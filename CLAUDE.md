@@ -340,6 +340,35 @@ Follow `day01/part1.fab`:
   looked-up point that can lie off the map (Day 3 part 2's `treeAt`).
 - `import { answer as alignedAnswer } from "./part1.fab"` reuses a function whose name the
   importing file also defines.
+- **An elided implicit in a hypothesis loops the checker** (0.48.0). After `switch xs` refines
+  a hypothesis `IsTrue(f(x, xs))`, where `f<A>` or `f<n : Nat>` has its implicit left to inference,
+  converting it to its unfolding ends in `budget error: conversion nested too deeply` (any
+  `--force-depth`). `fable:list`'s `any`/`all` included. Write the supply in the hypothesis
+  (`IsTrue(any<Int>(p, xs))`), or make the parameter explicit and `erased` (Day 5's
+  `data Entry(n : Nat)`, `listed(erased n : Nat, …)`, gone from the JS). An implicit index the
+  `switch` refines (`allLead<k : Nat>` over `Vec<_>[k]`) is fine.
+- **A `switch` on a projection `e.left` refines only the goal** (0.48.0), not hypotheses that
+  name `e.left`, and a hypothesis about a sibling `e.v` then stops converting with `e.v`
+  (`` … these print alike, but they part at `e.v` ``). `switch e { MkE(v, left) => switch left … }`
+  doesn't refine them either. State the test over the fields
+  (`closedFrom(…, w : Int, left : Nat)`), let the caller project, and split the variable. Day 5.
+- To rewrite with `Id<Int>[a, b]` (`switch same { Refl => … }`), `a` and `b` must be variables:
+  move the fact in a small helper that takes them as parameters (Day 5's `along`).
+- `eqSound(a, b, isTrueId(a === b, h))` (`fable:intprops`, `fable:prop`) turns a run-time
+  `IsTrue(a === b)` on `Int` into `Id<Int>[a, b]`. Linear `Int` arithmetic then converts by
+  itself, so `cong`/`trans` chains need no ring lemmas (Day 5's `addExact`).
+- `fable:prop` (0.48.0) has the `IsTrue` kit: `andL`, `andR`, `andI`, `orElim`, `orFalse`,
+  `andFalseBy`, `bothWays`, `contraT`, `byCases`, `isTrueId`, `idIsTrue`. Import them; only
+  `||` introduction (`orL`, `orR`) is missing.
+- **`stringSplit` is total but not evaluated in types**, even on literals. `showInt`,
+  `parseIntStr`, `strcat`, `substr`, `strlen` and `joinWith` are. A compile-time example
+  (`const ex : IsTrue(press(…) === 1353 && …) = trivial;`) can't go through `stringSplit`.
+- A recursive call that passes a fresh `Nil` where the matched argument already is `Nil`
+  (`addOct(Nil, yr, …)` in the `xs = Nil` arm) is refused by the totality checker: pass the
+  variable itself (`addOct(xs, yr, …)`).
+- `decreasing` refuses `v / 8`, so a base conversion by division can't be named in a type. Day 5
+  builds octal from the decimal digits with Horner's rule over `data Oct8 { O0 | … | O7 }`:
+  structural, and proven exact.
 
 Working input skeleton:
 

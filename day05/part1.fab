@@ -1,0 +1,727 @@
+// Day 5, part 1: the sum of every number a fancy microwave can show after at
+// most three button presses.
+//
+//   fable run day05/part1.fab day05/example   # 4268
+//   fable run day05/part1.fab day05/input
+//
+// The tutorial is day05/README.md. Each definition below has a "Challenge:"
+// note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (day05/part1.md)
+// ===========================================================================
+//
+// Stripped of the story, the task has four parts, and the program follows them:
+//
+//   (a) "The screen initially displays the value 0. The available buttons
+//        ... [A] ... [*A] ... [/A] ... [A->B] ... [oct] ... [bksp]"
+//                                  -> six kinds of button, and what each does
+//                                     to the displayed value, written as
+//                                     literally as the text puts it: digits
+//                                     are appended, replaced and removed on
+//                                     the decimal text of the value      (section 1)
+//   (b) "the digits of its octal representation"
+//                                  -> octal digits as an 8-constructor type,
+//                                     so a digit above 7 can't be written,
+//                                     and a PROOF that the conversion keeps
+//                                     the value                         (section 2)
+//   (c) "every number that they can reach with at most three button
+//        presses (starting from the screen displaying 0)"
+//                                  -> the SPECIFICATION: a list of numbers,
+//                                     each with a witness sequence of at
+//                                     most three presses (sound), with no
+//                                     number twice, and a proposition that
+//                                     EVERY sequence of at most three presses
+//                                     ends on a listed number (complete)  (section 3)
+//                                  -> completeness ranges over all sequences;
+//                                     we run a cheap local test instead (the
+//                                     list is closed under one more press,
+//                                     with a budget), and PROVE that it
+//                                     implies the proposition            (sections 4, 5)
+//   (d) "the sum of all of these numbers (counting each distinct number only
+//        once)"                    -> the sum of the certified list      (section 8)
+//
+// Assumptions the program checks instead of trusting: every token is one of
+// the six buttons; every number is written in plain decimal (no sign, no
+// leading zero); [/0] is refused (it would divide by zero). The puzzle
+// doesn't say what [A->0] does to a leading digit ("10" becomes "00"): we read
+// the screen as a number, so "00" is 0. Our input has no [A->0].
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit, trim, isEmptyStr, startsWith, endsWith, containsStr } from "fable:string"
+import { showInt, parseIntStr, ediv, pow } from "fable:int"
+import { List, Cons, Nil, reverse, map, joinWith, lengthNat, appendList, zip } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Pair, MkPair } from "fable:pair"
+import { Nat, Z, S, natLeq } from "fable:nat"
+import { Vec, VNil, VCons, index, fromList, toList } from "fable:vec"
+import { Fin, FZ, FS, finAll } from "fable:fin"
+import { hashSetNew, hashSetAdd } from "fable:hashset"
+import { IsTrue, IsFalse, trivial, whenTrue, andL, andR, andI, orElim, byCases, isTrueId } from "fable:prop"
+import { Id, Refl, cong, trans } from "fable:id"
+import { eqSound } from "fable:intprops"
+
+// ---------------------------------------------------------------------------
+// 1. The buttons, as the puzzle describes them
+// ---------------------------------------------------------------------------
+
+// Challenge: "The available buttons (your puzzle input) might be any of the
+// following, where A and B are placeholders for numbers". Six kinds.
+data Button {
+    Append(a : Int)              // [A]
+  | Times(a : Int)               // [*A]
+  | Divide(a : Int)              // [/A]
+  | Replace(a : Int, b : Int)    // [A->B]
+  | Oct                          // [oct]
+  | Bksp                         // [bksp]
+}
+
+// Challenge: "[A]: When pressed, appends A to the displayed value. (If the
+// displayed value was 0, it is replaced with A instead.)"
+function appendSpec(v : Int, a : Int) -> Int =
+  v === 0 ? a : parseIntStr(strcat(showInt(v), showInt(a)))
+
+// Challenge: "[A->B]: When pressed, replaces all instances of A in the
+// displayed value with B." Cut the text at every A, glue it back with B.
+function replaceSpec(v : Int, a : Int, b : Int) -> Int =
+  parseIntStr(joinWith(showInt(b), stringSplit(showInt(v), showInt(a))))
+
+// Challenge: "[bksp]: When pressed, removes the rightmost digit of the
+// displayed value. (If the displayed value only had one digit, the value
+// becomes 0 instead.)" An empty text reads as 0.
+function bkspSpec(v : Int) -> Int {
+  const s = showInt(v);
+  return parseIntStr(substr(s, 0, strlen(s) - 1));
+}
+
+// Challenge: "[*A]: ... multiplies the displayed value by A", "[/A]: ...
+// divides the displayed value by A, rounded down", and "[oct] ... the digits
+// of its octal representation" (section 2). `ediv` is Euclidean division:
+// for a positive divisor it rounds down, whatever the sign of the value.
+function press(b : Button, v : Int) -> Int = switch b {
+  Append(a) => appendSpec(v, a);
+  Times(a) => v * a;
+  Divide(a) => ediv(v, a);
+  Replace(a, c) => replaceSpec(v, a, c);
+  Oct => octSpec(v);
+  Bksp => bkspSpec(v);
+}
+
+// The puzzle's own examples, checked by the compiler: these constants only
+// typecheck if `press` gives the numbers the puzzle text gives. ([A->B] and
+// [oct] go through `stringSplit`, which the checker doesn't evaluate; they
+// are checked at run time, by the example.)
+const examplesCompile : IsTrue(press(Append(3), 0) === 3 && press(Append(3), 3) === 33
+  && press(Times(11), 0) === 0 && press(Times(11), 123) === 1353
+  && press(Divide(7), 118) === 16 && press(Divide(7), 16) === 2
+  && press(Bksp, 26) === 2 && press(Bksp, 2) === 0 && press(Bksp, 0) === 0) = trivial;
+
+// ---------------------------------------------------------------------------
+// 2. Octal digits, by construction and by proof
+// ---------------------------------------------------------------------------
+//
+// The textbook conversion divides by 8 until nothing is left. The checker
+// can't see that it stops (`decreasing` refuses `v / 8`), so it can't be
+// named in a type, and `press` is. Instead we read the decimal digits left to
+// right (Horner's rule, acc := acc * 10 + d) and keep `acc` in base 8. Each
+// step recurses on a shorter list: total by structure, no fuel.
+
+// Challenge: "the digits of its octal representation". Eight digits, so a
+// digit above 7 can't be written down at all.
+data Oct8 { O0 | O1 | O2 | O3 | O4 | O5 | O6 | O7 }
+
+// Helper: a decimal digit of the displayed value.
+data Dec10 { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 }
+
+function val8(d : Oct8) -> Int = switch d { O0 => 0; O1 => 1; O2 => 2; O3 => 3; O4 => 4; O5 => 5; O6 => 6; O7 => 7; }
+function val10(d : Dec10) -> Int = switch d { D0 => 0; D1 => 1; D2 => 2; D3 => 3; D4 => 4; D5 => 5; D6 => 6; D7 => 7; D8 => 8; D9 => 9; }
+function show8(d : Oct8) -> String = switch d { O0 => "0"; O1 => "1"; O2 => "2"; O3 => "3"; O4 => "4"; O5 => "5"; O6 => "6"; O7 => "7"; }
+
+// Helper: a character of `showInt`'s output as a digit (it only prints 0-9
+// for the non-negative numbers a screen shows).
+function dec10(ch : String) -> Dec10 =
+  eq(ch, "1") ? D1 : eq(ch, "2") ? D2 : eq(ch, "3") ? D3 : eq(ch, "4") ? D4 : eq(ch, "5") ? D5 :
+  eq(ch, "6") ? D6 : eq(ch, "7") ? D7 : eq(ch, "8") ? D8 : eq(ch, "9") ? D9 : D0
+
+function bit(c : Bool) -> Int = c ? 1 : 0
+
+// Helper: the value of a little-endian list of octal digits.
+function octVal(xs : List<Oct8>) -> Int = switch xs {
+  Nil => 0;
+  Cons(d, rest) => val8(d) + 8 * octVal(rest);
+}
+
+// Helper: one column of an octal addition: two digits and a carry in make
+// at most 7 + 7 + 1 = 15, one digit and a carry out. `oct8` is only ever
+// asked for 0..7; `digitExact` below checks every case.
+function oct8(t : Int) -> Oct8 =
+  t === 1 ? O1 : t === 2 ? O2 : t === 3 ? O3 : t === 4 ? O4 : t === 5 ? O5 : t === 6 ? O6 : t === 7 ? O7 : O0
+
+function sumDigit(a : Oct8, b : Oct8, c : Bool) -> Oct8 {
+  const t = val8(a) + val8(b) + bit(c);
+  return oct8(t < 8 ? t : t - 8);
+}
+
+function sumCarry(a : Oct8, b : Oct8, c : Bool) -> Bool = val8(a) + val8(b) + bit(c) >= 8
+
+// Helper: school addition in base 8, least significant digit first. The
+// recursive calls pass `xs` or `ys` itself where it is already `Nil` (not a
+// fresh `Nil`), so the checker sees one argument shrink and the other stay.
+function addOct(xs : List<Oct8>, ys : List<Oct8>, c : Bool) -> List<Oct8> = switch xs {
+  Nil => switch ys {
+    Nil => c ? Cons(O1, Nil) : Nil;
+    Cons(y, yr) => Cons(sumDigit(O0, y, c), addOct(xs, yr, sumCarry(O0, y, c)));
+  };
+  Cons(x, xr) => switch ys {
+    Nil => Cons(sumDigit(x, O0, c), addOct(xr, ys, sumCarry(x, O0, c)));
+    Cons(y, yr) => Cons(sumDigit(x, y, c), addOct(xr, yr, sumCarry(x, y, c)));
+  };
+}
+
+// Helper: a decimal digit in base 8 (8 is 10 octal, 9 is 11).
+function ofDec(d : Dec10) -> List<Oct8> = switch d {
+  D0 => Cons(O0, Nil); D1 => Cons(O1, Nil); D2 => Cons(O2, Nil); D3 => Cons(O3, Nil); D4 => Cons(O4, Nil);
+  D5 => Cons(O5, Nil); D6 => Cons(O6, Nil); D7 => Cons(O7, Nil);
+  D8 => Cons(O0, Cons(O1, Nil)); D9 => Cons(O1, Cons(O1, Nil));
+}
+
+// Helper: times ten, as 8 * acc (a shift) plus 2 * acc.
+function times10(acc : List<Oct8>) -> List<Oct8> = addOct(Cons(O0, acc), addOct(acc, acc, false), false)
+
+// Helper: Horner's rule over the decimal digits, with the result in base 8.
+function hornerOct(ds : List<Dec10>, acc : List<Oct8>) -> List<Oct8> = switch ds {
+  Nil => acc;
+  Cons(d, rest) => hornerOct(rest, addOct(times10(acc), ofDec(d), false));
+}
+
+// Challenge: "[oct]: When pressed, replaces the displayed value with the
+// digits of its octal representation." Its decimal digits, converted, then
+// shown most significant first and read back as the new value (a leading 0
+// disappears in the reading, as it would on a screen).
+function octSpec(v : Int) -> Int =
+  parseIntStr(joinWith("", map(show8, reverse(hornerOct(map(dec10, stringSplit(showInt(v), "")), Nil)))))
+
+// Helper: the same Horner's rule on plain numbers: what the decimal digits
+// are worth.
+function hornerDec(ds : List<Dec10>, a : Int) -> Int = switch ds {
+  Nil => a;
+  Cons(d, rest) => hornerDec(rest, a * 10 + val10(d));
+}
+
+// The proof that the octal digits have the decimal digits' value. First one
+// column, for all 8 x 8 x 2 inputs: the checker evaluates each case.
+erased function digitExact(a : Oct8, b : Oct8, c : Bool) -> IsTrue(val8(sumDigit(a, b, c)) + 8 * bit(sumCarry(a, b, c)) === val8(a) + val8(b) + bit(c)) {
+  if (c) {
+    return switch a { O0 | O1 | O2 | O3 | O4 | O5 | O6 | O7 => switch b { O0 | O1 | O2 | O3 | O4 | O5 | O6 | O7 => trivial; }; };
+  } else {
+    return switch a { O0 | O1 | O2 | O3 | O4 | O5 | O6 | O7 => switch b { O0 | O1 | O2 | O3 | O4 | O5 | O6 | O7 => trivial; }; };
+  }
+}
+
+// Then a whole addition, column by column. `eqSound` (fable:intprops) turns
+// the `===` of a column into an equation; the rest is linear arithmetic,
+// which the checker normalises by itself.
+erased function columnExact(x : Oct8, y : Oct8, c : Bool, xs : List<Oct8>, ys : List<Oct8>,
+    rest : Id<Int>[octVal(addOct(xs, ys, sumCarry(x, y, c))), octVal(xs) + octVal(ys) + bit(sumCarry(x, y, c))])
+    -> Id<Int>[val8(sumDigit(x, y, c)) + 8 * octVal(addOct(xs, ys, sumCarry(x, y, c))), (val8(x) + 8 * octVal(xs)) + (val8(y) + 8 * octVal(ys)) + bit(c)] =
+  trans(cong((t : Int) => val8(sumDigit(x, y, c)) + 8 * t, rest),
+        cong((u : Int) => u + 8 * octVal(xs) + 8 * octVal(ys),
+             eqSound(val8(sumDigit(x, y, c)) + 8 * bit(sumCarry(x, y, c)), val8(x) + val8(y) + bit(c),
+                     isTrueId(val8(sumDigit(x, y, c)) + 8 * bit(sumCarry(x, y, c)) === val8(x) + val8(y) + bit(c), digitExact(x, y, c)))))
+
+erased function carryExact(c : Bool) -> Id<Int>[octVal(addOct(Nil, Nil, c)), octVal(Nil) + octVal(Nil) + bit(c)] {
+  if (c) { return Refl; } else { return Refl; }
+}
+
+erased function addExact(xs : List<Oct8>, ys : List<Oct8>, c : Bool) -> Id<Int>[octVal(addOct(xs, ys, c)), octVal(xs) + octVal(ys) + bit(c)] =
+  switch xs {
+    Nil => switch ys {
+      Nil => carryExact(c);
+      Cons(y, yr) => columnExact(O0, y, c, xs, yr, addExact(xs, yr, sumCarry(O0, y, c)));
+    };
+    Cons(x, xr) => switch ys {
+      Nil => columnExact(x, O0, c, xr, ys, addExact(xr, ys, sumCarry(x, O0, c)));
+      Cons(y, yr) => columnExact(x, y, c, xr, yr, addExact(xr, yr, sumCarry(x, y, c)));
+    };
+  }
+
+erased function ofDecExact(d : Dec10) -> Id<Int>[octVal(ofDec(d)), val10(d)] = switch d {
+  D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl;
+}
+
+erased function times10Exact(acc : List<Oct8>) -> Id<Int>[octVal(times10(acc)), 10 * octVal(acc)] =
+  trans(addExact(Cons(O0, acc), addOct(acc, acc, false), false),
+        cong((t : Int) => 8 * octVal(acc) + t, addExact(acc, acc, false)))
+
+erased function digitStepExact(acc : List<Oct8>, d : Dec10) -> Id<Int>[octVal(addOct(times10(acc), ofDec(d), false)), octVal(acc) * 10 + val10(d)] =
+  trans(addExact(times10(acc), ofDec(d), false),
+        trans(cong((t : Int) => t + octVal(ofDec(d)), times10Exact(acc)),
+              cong((t : Int) => 10 * octVal(acc) + t, ofDecExact(d))))
+
+// The theorem: Horner's rule in base 8 gives digits worth exactly what the
+// decimal digits are worth. So `octSpec` shows the octal representation.
+erased function hornerExact(ds : List<Dec10>, acc : List<Oct8>) -> Id<Int>[octVal(hornerOct(ds, acc)), hornerDec(ds, octVal(acc))] =
+  switch ds {
+    Nil => Refl;
+    Cons(d, rest) => trans(hornerExact(rest, addOct(times10(acc), ofDec(d), false)),
+      cong((t : Int) => hornerDec(rest, t), digitStepExact(acc, d)));
+  }
+
+// ---------------------------------------------------------------------------
+// 3. The specification: exactly the reachable numbers, each once
+// ---------------------------------------------------------------------------
+
+// Challenge: "Considering just the buttons on the Elves' fancy microwave".
+// The microwave's n buttons, in a vector of length n. A press is a `Fin[n]`,
+// a number below n, so "a button that isn't on the microwave" can't be
+// written (Day 3's Forest has the same shape: a size field that a later
+// field's type names).
+data Microwave { MkMicrowave(n : Nat, buttons : Vec<Button>[n]) }
+
+// Challenge: "starting from the screen displaying 0", press the buttons in
+// order. `index` is total: a `Fin[n]` always points into a `Vec<_>[n]`.
+function run(erased n : Nat, bs : Vec<Button>[n], v : Int, presses : List<Fin[n]>) -> Int = switch presses {
+  Nil => v;
+  Cons(i, rest) => run(n, bs, press(index(i, bs), v), rest);
+}
+
+// Challenge: "at most three button presses".
+const Three : Nat = S(S(S(Z)));
+
+// Challenge: "where each number is followed by an example method to obtain
+// it". A listed number, the presses that reach it, and a hint for the check
+// in section 4: how many presses it has `left` (3 minus its depth). The
+// specification never reads `left`: a wrong hint can only make the check
+// fail. `n` is an explicit parameter (see the note above `listed`).
+data Entry(n : Nat) { MkEntry(v : Int, path : List<Fin[n]>, left : Nat) }
+
+// Helper: x is on the list. `n` is an explicit parameter of every function
+// over entries. With an implicit `<n : Nat>`, a hypothesis written
+// `IsTrue(listed(x, set))` (the `<n>` left to inference) makes fable 0.48.0
+// loop (`budget error: conversion nested too deeply`) once a `switch`
+// refines `set`, as the proofs below do; writing `listed<n>(x, set)` in the
+// hypothesis would also avoid it. Marked `erased`, so it costs nothing at
+// run time: it only appears in types.
+function listed(erased n : Nat, x : Int, set : List<Entry(n)>) -> Bool = switch set {
+  Nil => false;
+  Cons(e, rest) => e.v === x || listed(n, x, rest);
+}
+
+// Challenge: "every number that they can reach with at most three button
+// presses". Sound: each listed number is reached by its own path, of at
+// most three presses. The check runs the path, with the puzzle's `press`.
+function witnessed(erased n : Nat, bs : Vec<Button>[n], set : List<Entry(n)>) -> Bool = switch set {
+  Nil => true;
+  Cons(e, rest) => natLeq(lengthNat(e.path), Three) && run(n, bs, 0, e.path) === e.v && witnessed(n, bs, rest);
+}
+
+// Challenge: "counting each distinct number only once". No number twice.
+// O(k^2) for k entries.
+function distinct(erased n : Nat, set : List<Entry(n)>) -> Bool = switch set {
+  Nil => true;
+  Cons(e, rest) => !listed(n, e.v, rest) && distinct(n, rest);
+}
+
+// Challenge: "every number that they can reach". Complete: EVERY sequence
+// of at most three presses ends on a listed number. That ranges over all
+// sequences (n^0 + n^1 + n^2 + n^3 of them), so it is a proposition, a Π
+// type, not a Bool we run.
+function Complete(m : Microwave, set : List<Entry(m.n)>) -> Prop =
+  (presses : List<Fin[m.n]>, few : IsTrue(natLeq(lengthNat(presses), Three))) -> IsTrue(listed(m.n, run(m.n, m.buttons, 0, presses), set))
+
+// ---------------------------------------------------------------------------
+// 4. The cheap test: closed under one more press
+// ---------------------------------------------------------------------------
+//
+// A sequence of presses is a walk: 0, then one press, then another. If 0 is
+// listed with 3 presses left, and every listed number with r + 1 presses
+// left has each successor listed with at least r left, then every walk of
+// at most 3 presses stays on the list (section 5 proves it). That is a
+// local condition: n presses per entry, not n^3 sequences.
+
+// Helper: x is listed with at least r presses left.
+function atLeast(erased n : Nat, x : Int, r : Nat, set : List<Entry(n)>) -> Bool = switch set {
+  Nil => false;
+  Cons(e, rest) => (e.v === x && natLeq(r, e.left)) || atLeast(n, x, r, rest);
+}
+
+// Helper: every button, pressed at v, leads to a number listed with at
+// least r presses left.
+function allLead<k : Nat>(erased n : Nat, bs : Vec<Button>[k], v : Int, r : Nat, set : List<Entry(n)>) -> Bool = switch bs {
+  VNil => true;
+  VCons(b, more) => atLeast(n, press(b, v), r, set) && allLead(n, more, v, r, set);
+}
+
+// Helper: an entry with no presses left needs nothing; one with S(r) left
+// needs all its successors listed with r left. Over the fields, not the
+// entry: the proof splits on `left`, a variable (see `stepEntry`).
+function closedFrom(erased n : Nat, bs : Vec<Button>[n], set : List<Entry(n)>, w : Int, left : Nat) -> Bool = switch left {
+  Z => true;
+  S(r) => allLead(n, bs, w, r, set);
+}
+
+// The test, for every entry of `part` (the proof walks `part`; the caller
+// passes the whole list). O(k * n * k) for k entries and n buttons.
+function closedAll(erased n : Nat, bs : Vec<Button>[n], set : List<Entry(n)>, part : List<Entry(n)>) -> Bool = switch part {
+  Nil => true;
+  Cons(e, rest) => closedFrom(n, bs, set, e.v, e.left) && closedAll(n, bs, set, rest);
+}
+
+// ---------------------------------------------------------------------------
+// 5. The proof: the cheap test implies completeness
+// ---------------------------------------------------------------------------
+//
+// All `erased`: the checker reads them, the JavaScript doesn't contain them.
+// The induction is on the presses (`reach`); the rest are its steps.
+
+// Helper: the two introductions for `||`. `fable:prop` has the rest of the
+// kit Day 4 wrote by hand (`andL`, `andR`, `andI`, `orElim`, `byCases`), but
+// not these two.
+erased function orL(x : Bool, y : Bool, p : IsTrue(x)) -> IsTrue(x || y) {
+  if (x) { return trivial; } else { return switch p { }; }
+}
+
+erased function orR(x : Bool, y : Bool, p : IsTrue(y)) -> IsTrue(x || y) {
+  if (x) { return trivial; } else { return p; }
+}
+
+// Helper: `natLeq` is transitive (`fable:natprops` states it with `Id`).
+erased function leTrans(a : Nat, b : Nat, c : Nat, p : IsTrue(natLeq(a, b)), q : IsTrue(natLeq(b, c))) -> IsTrue(natLeq(a, c)) =
+  switch a {
+    Z => trivial;
+    S(a1) => switch b {
+      Z => switch p { };
+      S(b1) => switch c { Z => switch q { }; S(c1) => leTrans(a1, b1, c1, p, q); };
+    };
+  }
+
+// Button i, pressed at v, leads to a listed number: pick it out of
+// `allLead` by walking the vector and the index together.
+erased function leadAt<k : Nat>(n : Nat, bs : Vec<Button>[k], v : Int, r : Nat, set : List<Entry(n)>, i : Fin[k],
+    h : IsTrue(allLead(n, bs, v, r, set))) -> IsTrue(atLeast(n, press(index(i, bs), v), r, set)) =
+  switch i {
+    FZ => switch bs { VCons(b, more) => andL(atLeast(n, press(b, v), r, set), allLead(n, more, v, r, set), h); };
+    FS(j) => switch bs { VCons(b, more) => leadAt(n, more, v, r, set, j, andR(atLeast(n, press(b, v), r, set), allLead(n, more, v, r, set), h)); };
+  }
+
+// Listed with r left means listed with any q <= r left.
+erased function weaken(n : Nat, x : Int, r : Nat, q : Nat, set : List<Entry(n)>, le : IsTrue(natLeq(q, r)),
+    h : IsTrue(atLeast(n, x, r, set))) -> IsTrue(atLeast(n, x, q, set)) =
+  switch set {
+    Nil => h;
+    Cons(e, rest) => byCases(e.v === x && natLeq(r, e.left),
+      (p : IsTrue(e.v === x && natLeq(r, e.left))) => orL(e.v === x && natLeq(q, e.left), atLeast(n, x, q, rest),
+        andI(e.v === x, natLeq(q, e.left), andL(e.v === x, natLeq(r, e.left), p),
+          leTrans(q, r, e.left, le, andR(e.v === x, natLeq(r, e.left), p)))),
+      (np : IsFalse(e.v === x && natLeq(r, e.left))) => orR(e.v === x && natLeq(q, e.left), atLeast(n, x, q, rest),
+        weaken(n, x, r, q, rest, le, orElim(e.v === x && natLeq(r, e.left), atLeast(n, x, r, rest), h, np))));
+  }
+
+// Helper: move a fact along a = b. Here `a` and `b` are variables, so the
+// `Refl` arm can unify them; `e.v` couldn't be.
+erased function along(n : Nat, bs : Vec<Button>[n], i : Fin[n], r : Nat, set : List<Entry(n)>, a : Int, b : Int,
+    same : Id<Int>[a, b], h : IsTrue(atLeast(n, press(index(i, bs), a), r, set))) -> IsTrue(atLeast(n, press(index(i, bs), b), r, set)) =
+  switch same { Refl => h; }
+
+// One entry (w, left) that lists v with at least S(r0) presses left: button i
+// leads from v to a number listed with r0 left. `eqSound` turns `w === v`
+// into an equation; `left` can't be Z, since S(r0) <= left.
+erased function stepEntry(n : Nat, bs : Vec<Button>[n], set : List<Entry(n)>, w : Int, left : Nat, v : Int, r0 : Nat, i : Fin[n],
+    closed : IsTrue(closedFrom(n, bs, set, w, left)), same : IsTrue(w === v), enough : IsTrue(natLeq(S(r0), left)))
+    -> IsTrue(atLeast(n, press(index(i, bs), v), r0, set)) =
+  switch left {
+    Z => switch enough { };
+    S(r1) => along(n, bs, i, r0, set, w, v, eqSound(w, v, isTrueId(w === v, same)),
+      weaken(n, press(index(i, bs), w), r1, r0, set, enough, leadAt(n, bs, w, r1, set, i, closed)));
+  }
+
+// One press from a listed number: find the entry that lists v (walking
+// `part`), and use its part of the closure test.
+erased function step(n : Nat, bs : Vec<Button>[n], set : List<Entry(n)>, part : List<Entry(n)>, v : Int, r0 : Nat, i : Fin[n],
+    closed : IsTrue(closedAll(n, bs, set, part)), has : IsTrue(atLeast(n, v, S(r0), part))) -> IsTrue(atLeast(n, press(index(i, bs), v), r0, set)) =
+  switch part {
+    Nil => switch has { };
+    Cons(e, rest) => byCases(e.v === v && natLeq(S(r0), e.left),
+      (p : IsTrue(e.v === v && natLeq(S(r0), e.left))) => stepEntry(n, bs, set, e.v, e.left, v, r0, i,
+        andL(closedFrom(n, bs, set, e.v, e.left), closedAll(n, bs, set, rest), closed),
+        andL(e.v === v, natLeq(S(r0), e.left), p), andR(e.v === v, natLeq(S(r0), e.left), p)),
+      (np : IsFalse(e.v === v && natLeq(S(r0), e.left))) => step(n, bs, set, rest, v, r0, i,
+        andR(closedFrom(n, bs, set, e.v, e.left), closedAll(n, bs, set, rest), closed),
+        orElim(e.v === v && natLeq(S(r0), e.left), atLeast(n, v, S(r0), rest), has, np)));
+  }
+
+// The induction: from a number listed with r presses left, any walk of at
+// most r presses ends on a listed number. By induction on the presses; a
+// press with no presses left contradicts `few`.
+erased function reach(n : Nat, bs : Vec<Button>[n], set : List<Entry(n)>, closed : IsTrue(closedAll(n, bs, set, set)),
+    v : Int, r : Nat, presses : List<Fin[n]>, has : IsTrue(atLeast(n, v, r, set)), few : IsTrue(natLeq(lengthNat(presses), r)))
+    -> IsTrue(atLeast(n, run(n, bs, v, presses), Z, set)) =
+  switch presses {
+    Nil => weaken(n, v, r, Z, set, trivial, has);
+    Cons(i, rest) => switch r {
+      Z => switch few { };
+      S(r0) => reach(n, bs, set, closed, press(index(i, bs), v), r0, rest, step(n, bs, set, set, v, r0, i, closed, has), few);
+    };
+  }
+
+// Listed with at least 0 presses left is listed.
+erased function found(n : Nat, x : Int, set : List<Entry(n)>, h : IsTrue(atLeast(n, x, Z, set))) -> IsTrue(listed(n, x, set)) =
+  switch set {
+    Nil => h;
+    Cons(e, rest) => byCases(e.v === x && natLeq(Z, e.left),
+      (p : IsTrue(e.v === x && natLeq(Z, e.left))) => orL(e.v === x, listed(n, x, rest), andL(e.v === x, natLeq(Z, e.left), p)),
+      (np : IsFalse(e.v === x && natLeq(Z, e.left))) => orR(e.v === x, listed(n, x, rest),
+        found(n, x, rest, orElim(e.v === x && natLeq(Z, e.left), atLeast(n, x, Z, rest), h, np))));
+  }
+
+// The theorem: 0 listed with three presses left, and the closure test, give
+// completeness.
+erased function complete(m : Microwave, set : List<Entry(m.n)>, start : IsTrue(atLeast(m.n, 0, Three, set)),
+    closed : IsTrue(closedAll(m.n, m.buttons, set, set))) -> Complete(m, set) =
+  (presses : List<Fin[m.n]>, few : IsTrue(natLeq(lengthNat(presses), Three))) =>
+    found(m.n, run(m.n, m.buttons, 0, presses), set, reach(m.n, m.buttons, set, closed, 0, Three, presses, start, few))
+
+// ---------------------------------------------------------------------------
+// 6. The algorithm: breadth-first search (plain code, not trusted)
+// ---------------------------------------------------------------------------
+
+// Helper: the decimal digits of a non-negative number, most significant
+// first (0 has the single digit 0).
+function digitsOf(v : Int) -> List<Int> {
+  let ds : List<Int> = Cons(v % 10, Nil);
+  let rest = v / 10;
+  while (rest > 0) { ds = Cons(rest % 10, ds); rest = rest / 10; }
+  return ds;
+}
+
+function fromDigits(ds : List<Int>) -> Int {
+  let v = 0;
+  for (d of ds) { v = v * 10 + d; }
+  return v;
+}
+
+// Helper: `pat` is a prefix of `xs`; then `xs` with that prefix dropped.
+function startsWithDigits(xs : List<Int>, pat : List<Int>) -> Bool = switch pat {
+  Nil => true;
+  Cons(p, prest) => switch xs { Nil => false; Cons(x, xrest) => x === p && startsWithDigits(xrest, prest); };
+}
+
+function dropDigits(xs : List<Int>, pat : List<Int>) -> List<Int> = switch pat {
+  Nil => xs;
+  Cons(p, prest) => switch xs { Nil => Nil; Cons(x, xrest) => dropDigits(xrest, prest); };
+}
+
+// Helper: replace each occurrence of `pat`, left to right, without overlaps.
+function replaceDigits(xs0 : List<Int>, pat : List<Int>, by : List<Int>) -> List<Int> {
+  let xs = xs0;
+  let out : List<Int> = Nil;
+  while (true) {
+    switch xs {
+      Nil => break;
+      Cons(x, rest) => {
+        if (startsWithDigits(xs, pat)) {
+          out = appendList(reverse(by), out);
+          xs = dropDigits(xs, pat);
+        } else {
+          out = Cons(x, out);
+          xs = rest;
+        }
+      }
+    }
+  }
+  return fromDigits(reverse(out)) === 0 ? Cons(0, Nil) : reverse(out);
+}
+
+// Helper: octal by repeated division, the textbook way.
+function octalQuick(v0 : Int) -> Int {
+  let v = v0;
+  let r = 0;
+  let place = 1;
+  while (v > 0) { r = r + (v % 8) * place; place = place * 10; v = v / 8; }
+  return r;
+}
+
+// The algorithm's own `press`: arithmetic and digit lists, not the text
+// operations of section 1. If the two disagree, the certificate refuses.
+// (It assumes a non-negative value, like the screen; the README's "What is
+// *not* proven" says why that is an assumption.)
+function quickPress(b : Button, v : Int) -> Int = switch b {
+  Append(a) => v === 0 ? a : v * pow(10, lengthInt(digitsOf(a))) + a;
+  Times(a) => v * a;
+  Divide(a) => v / a;
+  Replace(a, c) => fromDigits(replaceDigits(digitsOf(v), digitsOf(a), digitsOf(c)));
+  Oct => octalQuick(v);
+  Bksp => v / 10;
+}
+
+function lengthInt(xs : List<Int>) -> Int {
+  let k = 0;
+  for (x of xs) { k = k + 1; }
+  return k;
+}
+
+// Challenge: "every number that they can reach with at most three button
+// presses". Breadth-first search by levels, with a hash set of the numbers
+// seen. A number is expanded once, at the level where it is first seen, so
+// its `left` is the most it can have: what the closure test needs. Nothing
+// relies on that: if a hint is wrong, the closure test fails.
+// Each level costs (numbers on the level) x n presses, so all of it is
+// O(k * n) presses for k distinct numbers, instead of the n^3 sequences.
+effect function explore(m : Microwave) -{IO}-> List<Entry(m.n)> {
+  const pairs = zip(finAll(m.n), toList(m.buttons));
+  const seen = hashSetNew()!;
+  hashSetAdd(seen, 0)!;
+  const start = MkEntry(m.n, 0, Nil, Three);
+  let found : List<Entry(m.n)> = Cons(start, Nil);
+  let level : List<Entry(m.n)> = Cons(start, Nil);
+  let left = Three;
+  while (true) {
+    switch left {
+      Z => break;
+      S(r) => {
+        let next : List<Entry(m.n)> = Nil;
+        for (e of level) {
+          for (p of pairs) {
+            const w = quickPress(p.snd, e.v);
+            if (hashSetAdd(seen, w)!) {
+              const f = MkEntry(m.n, w, appendList(e.path, Cons(p.fst, Nil)), r);
+              next = Cons(f, next);
+              found = Cons(f, found);
+            }
+          }
+        }
+        level = next;
+        left = r;
+      }
+    }
+  }
+  return found;
+}
+
+// ---------------------------------------------------------------------------
+// 7. Parsing (plain code, not trusted beyond its types)
+// ---------------------------------------------------------------------------
+
+// Helper: a number written in plain decimal: no sign, no leading zero
+// (`parseIntStr` reads "x" as 0; the round trip catches it).
+function number(s : String) -> Option<Int> {
+  const k = parseIntStr(s);
+  return eq(showInt(k), s) && k >= 0 ? Some(k) : None;
+}
+
+function mapOpt(o : Option<Int>, f : (Int) -> Button) -> Option<Button> = switch o {
+  None => None;
+  Some(k) => Some(f(k));
+}
+
+// Helper: [A->B], split at the arrow.
+function replaceOf(inner : String) -> Option<Button> = switch stringSplit(inner, "->") {
+  Nil => None;
+  Cons(a, rest) => switch rest {
+    Nil => None;
+    Cons(b, more) => switch more {
+      Cons(c, z) => None;
+      Nil => switch number(a) {
+        None => None;
+        Some(x) => mapOpt(number(b), (y : Int) => Replace(x, y));
+      };
+    };
+  };
+}
+
+// Helper: [/A] with A = 0 is refused.
+function divideOf(s : String) -> Option<Button> = switch number(s) {
+  None => None;
+  Some(k) => k === 0 ? None : Some(Divide(k));
+}
+
+// Challenge: "[A] ... [*A] ... [/A] ... [A->B] ... [oct] ... [bksp]".
+// Anything else is refused.
+function buttonOfInner(inner : String) -> Option<Button> =
+  eq(inner, "oct") ? Some(Oct) :
+  eq(inner, "bksp") ? Some(Bksp) :
+  startsWith(inner, "*") ? mapOpt(number(substr(inner, 1, strlen(inner))), (k : Int) => Times(k)) :
+  startsWith(inner, "/") ? divideOf(substr(inner, 1, strlen(inner))) :
+  containsStr(inner, "->") ? replaceOf(inner) :
+  mapOpt(number(inner), (k : Int) => Append(k))
+
+function buttonOf(tok : String) -> Option<Button> =
+  startsWith(tok, "[") && endsWith(tok, "]") && strlen(tok) >= 2
+    ? buttonOfInner(substr(tok, 1, strlen(tok) - 1)) : None
+
+// Helper: every token of every line, skipping empty ones (repeated spaces).
+function buttonsAcc(toks : List<String>, acc : List<Button>) -> Option<List<Button>> = switch toks {
+  Nil => Some(reverse(acc));
+  Cons(t, rest) => isEmptyStr(t) ? buttonsAcc(rest, acc) : switch buttonOf(t) {
+    None => None;
+    Some(b) => buttonsAcc(rest, Cons(b, acc));
+  };
+}
+
+function tokens(lines : List<String>, acc : List<String>) -> List<String> = switch lines {
+  Nil => acc;
+  Cons(l, rest) => tokens(rest, appendList(acc, stringSplit(trim(l), " ")));
+}
+
+// Challenge: "The available buttons (your puzzle input)". An empty input is
+// a microwave without buttons: only 0 is reachable.
+function parseMicrowave(txt : String) -> Option<Microwave> = switch buttonsAcc(tokens(stringSplit(txt, "\n"), Nil), Nil) {
+  None => None;
+  Some(bs) => Some(MkMicrowave(lengthNat(bs), fromList(bs)));
+}
+
+// ---------------------------------------------------------------------------
+// 8. The certified answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "the sum of every number reachable in at most three button
+// presses". The answer for a microwave: a list of numbers with three erased
+// proofs. Each is reachable (`sound`), every reachable number is listed
+// (`complete`), and none is listed twice (`once`). So the list is the set of
+// reachable numbers, and its sum is the answer. The microwave is a value
+// parameter: an answer for one microwave can't be passed off for another.
+data Answer(m : Microwave) {
+  MkAnswer(set : List<Entry(m.n)>,
+           erased sound : IsTrue(witnessed(m.n, m.buttons, set)),
+           erased complete : Complete(m, set),
+           erased once : IsTrue(distinct(m.n, set)))
+}
+
+function sumEntries(erased n : Nat, set : List<Entry(n)>, acc : Int) -> Int = switch set {
+  Nil => acc;
+  Cons(e, rest) => sumEntries(n, rest, acc + e.v);
+}
+
+// Challenge: "The sum of all of these numbers".
+function total(m : Microwave, answer : Answer(m)) -> Int = sumEntries(m.n, answer.set, 0)
+
+// The four run-time checks. `complete` turns the last two into the
+// proposition. A bug in the search gives `None`, never a wrong sum.
+function certify(m : Microwave, set : List<Entry(m.n)>) -> Option<Answer(m)> =
+  whenTrue(witnessed(m.n, m.buttons, set),
+    (sound) => whenTrue(distinct(m.n, set),
+      (once) => whenTrue(atLeast(m.n, 0, Three, set),
+        (start) => whenTrue(closedAll(m.n, m.buttons, set, set),
+          (closed) => Some(MkAnswer(m, set, sound, complete(m, set, start, closed), once)),
+          None),
+        None),
+      None),
+    None)
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "day05/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(switch parseMicrowave(txt) {
+    Some(m) => switch certify(m, explore(m)!) {
+      Some(answer) => showInt(total(m, answer));
+      None => "no certified answer";
+    };
+    None => "not a list of microwave buttons";
+  });
+}
+
+export { Button, Append, Times, Divide, Replace, Oct, Bksp, press, Microwave, MkMicrowave, run, Three,
+         Entry, MkEntry, listed, witnessed, distinct, Complete, atLeast, allLead, closedFrom, closedAll, complete,
+         Answer, MkAnswer, total, sumEntries, certify, explore, quickPress, parseMicrowave,
+         orL, orR, leTrans }
