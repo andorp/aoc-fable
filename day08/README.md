@@ -384,9 +384,9 @@ In the `false` branch the hypothesis is `Id[None, Some(c)]`, closed with `switch
 lemma call:
 
 ```
-nth(s ++ reverse(zs), p) = nth(s ++ reverse(zs), |s| + k)   p = l + k = |s| + k  (`atOf`, `lg`)
+nth(s ++ reverse(zs), p) = nth(s ++ reverse(zs), |s| + k)   p = l + k = |s| + k  (`at`, `lg`)
                          = nth(reverse(zs), k)              `nthAppR`
-                         = nth(zs, j)                       |zs| = j + k + 1     (`nthRevOnto`, `blockFull`)
+                         = nth(zs, j)                       |zs| = j + k + 1     (`nthRevOnto`, `blockFull`, `full`)
                          = Some(c)                          `filled`, since nth(zs, j) is
                                                             nth(s, m + j) (`nthTake`, `nthDrop`),
                                                             which settles on c (`st`)
@@ -399,9 +399,12 @@ the string after exactly m steps, which is where the block was copied from. Sect
 that: `pinnedOf` says every string that reaches m + j has c there, and `filled` says the string
 after m steps does reach it, because the block was full.
 
-`atOf` and `fullOf` read the two halves of `fitsAt` as equations (`andL`/`andR`, then
-`natSound`, the induction that `natEq` is sound). They are stated for any `l`, which keeps
-`link`'s terms short: the length enters once, through `lg`.
+`link` takes the two halves of the test as equations, `at` (p = l + k) and `full` (the block
+has m + 1 letters), not as the `Bool`. `hopSound` gets them from the passed `fitsAt` with
+`atOf` and `fullOf` (`andL`/`andR`, then `natSound`, the induction that `natEq` is sound).
+Taking equations keeps `link` independent of how they were checked: part 2 gets the same two
+equations from binary arithmetic. `linkAt` is stated for any `l`, which keeps the terms short:
+the length enters once, through `lg`.
 
 **What a hop costs.** `lenAfter(l0, m)` is O(m²) `Nat` steps (each `addCut` peels m), and
 `natEq(p, natAdd(l, k))` is O(p). A chain has O(log log p) hops, so a letter costs O(p): the
@@ -497,8 +500,8 @@ Both bundles take about 40 ms on the input. Scaling the start shows the unary ce
 
 and a 1,000-letter password from position 1 (`cases/long-password`) takes 60 ms, 3,000 letters
 0.5 s. The plain algorithm is a few `Int` operations per letter at any start. The cost is the
-certificate's `Nat` arithmetic, linear in the position. A start of 10¹² would need positions in
-binary (Day 7's `Bits`), and list lemmas that don't count in unary.
+certificate's `Nat` arithmetic, linear in the position. Part 2 moves the start by 10¹⁴, and
+needs positions in binary.
 
 `fable check` takes 6–7 s: about 3 s for the declarations and proofs, 1 s for the 71-letter
 diagram and 3 s for the certified example.
@@ -520,7 +523,7 @@ Variants in the scratchpad, each a small change to `part1.fab`:
 | 3 | `follow` goes to m + k instead of m + j (j and k swapped) | checker | in `followSound`: `cannot unify (Id<Option<A>>[fits(…) ? follow<A>(seed, natAdd(natAdd(j, k), j), rest) : None<A>, …]) -> … with (Id<Option<A>>[follow<A>(seed, p, Cons<Hop>(MkHop(j, k), rest)), Some<A>(c)]) -> …` |
 | 4 | `stepLen` copies m letters, not m + 1 (`addCut(l, m, m)`) | checker | in `lenStep`: `cannot unify Id<Nat>[…, addCut(lengthNat<A>(s), m, S(m))] with Id<Nat>[lengthNat<A>(extend<A>(s, m)), stepLen(lengthNat<A>(s), m)]` |
 | 5 | `nthTake` claims the first j + k letters keep position j | checker | `cannot unify Id<Option<A>>[nth<A>(takeN<A>(natAdd(j, k), Nil<A>), j), …] with Id<Option<A>>[…, nth<A>(Nil<A>, j)]` |
-| 6 | `hopSound` hands `trivial` to `link` instead of the test | checker | `cannot unify Truth with IsTrue(fits(lengthNat<A>(seed), p, j, k))` |
+| 6 | `hopSound` hands `trivial` to `atOf` instead of the test | checker | `cannot unify Truth with IsTrue(fitsAt(p, natAdd(j, k), k, lenAfter(lengthNat<A>(seed), natAdd(j, k))))` |
 | 7 | `settle` claims `found` by `Refl` | checker | `cannot unify Id<Option<A>>[nth<A>(grow<A>(seed, level(hops)), p), nth<A>(…)] with Id<Option<A>>[nth<A>(grow<A>(seed, level(hops)), p), Some<A>(c)]` |
 | 8 | the spec forgets `reverse` | checker, by the diagram | `cannot unify … (that is, Id<String>["abcdeabccdedeabeabcc…", …]) with Id<String>[…, "abcdeacbedccaedebcaec…"]` |
 | 9 | `wordText` reads backwards | checker, by the example | `… (that is, Id<String>["debcaecd", "debcaecd"] …) with … "dceacbed"` |
@@ -549,8 +552,8 @@ untrusted plain code: the program refuses.
   uses a short block (it tests fullness), so this only shapes what `Pinned` says about such
   seeds, and the program refuses them past the second letter.
 - **Completeness.** That the program *answers* for every seed of two letters or more rests on
-  the arithmetic of section 1 (every block is full) and on the sweep of section 2, not on a
-  proof. The plain code could still miss a position. That would be a refusal, never a wrong
+  the arithmetic of section 1 (every block is full, proven in part 2 as `fullAt`) and on the
+  sweep of section 2, not on a proof that the plain code finds every chain. The plain code could still miss a position. That would be a refusal, never a wrong
   letter.
 - **Parsing**: that `paramsOf` reads the three lines as the puzzle means them, and the library
   functions it relies on (`stringSplit`, `trim`, `parseIntStr`, `showInt`, `stringCodeAt`).
@@ -562,3 +565,425 @@ untrusted plain code: the program refuses.
   `joinWith` and `fable:nat`'s `natAdd`, `natSub`, `intToNat`, which the specification and the
   proofs use as they are, and the JavaScript the compiler emits (`results.md` compares it with
   `fable run`).
+
+# Part 2: the same password, 10¹⁴ letters further on
+
+**Puzzle.** Add 100000000000000 to the start. For the example, the password now starts at the
+100000000000060th letter and reads `edebcaac`; ours starts at the 100000000001683rd.
+
+Building the string is out of the question: after m steps it has about m²/2 letters, so
+reaching 10¹⁴ takes about 14 million steps and a 100-terabyte string. Part 1's plain trace
+back doesn't care. It is `Int` arithmetic, and `Int` is a BigInt. A Python version of it
+(checked against the string-building one on every position up to 3,000 for four seeds) reads
+**vbwtwnjvbdtqwnjv**. The first letter takes six hops, from position 10¹⁴ + 1682 to
+26,532,776, 13,770, 263, 42, 8 and 0, in the seed.
+
+**What breaks.** Part 1's *certificate* counts in unary. A position is a chain of `S`, and the
+check walks it. Part 1's own table (section 9) is linear: 2.2 s at a start of 1.7 million.
+Extrapolated to 10¹⁴, that is about four years per password. Everything the program computes at run time
+must become binary. Its meaning must stay the `Nat` of the specification, because the
+specification (`grow`, `nth`, `Spot`, `Pinned`) doesn't change at all.
+
+**Plan.**
+
+1. Binary numbers, `Bin`, with `inc`, `add` and `mul`, each proven against `natAdd` and
+   `natMul` through `toNat : Bin -> Nat` (section 10). `toNat` appears only in types and erased
+   proofs, so nothing ever computes a `Nat` of 10¹⁴.
+2. A hop check without `lenAfter`. Part 1's length is a step-by-step recursion. For a seed of
+   two letters or more it has a closed form, l0 + m(m + 1)/2, and every block is full. Both
+   are proven once (section 11). A hop then costs one multiplication and two additions
+   (section 12), and part 1's `link` does the rest.
+3. The start from the input's text: the start and the offset are decimal numerals, and their
+   meaning is a specification too (section 13).
+4. A word type whose positions are binary, built in a loop. The first two attempts hit node's
+   stack and then the checker's evaluator (section 14).
+
+Today's new ideas:
+
+- **Binary naturals proven against unary ones.** Compute in `Bin`, reason in `Nat`. The proofs
+  are inductions on the bits, and need only six small `Nat` facts, with no commutativity.
+- **Two descriptions of one function.** Part 1's `lenAfter` is the definition, step by step.
+  `lenClosed` proves the closed form for every m, so the certificate can use it.
+- **A witness instead of a division**: the hop carries t = m(m + 1)/2, and the check is
+  2t = m(m + 1). Doubling is injective, so that pins t, with no halving to prove.
+- **The meaning of a numeral as a specification**: `numeral`, Horner's rule in `Nat`. It ties
+  the certified position to the input's digits, not to our conversion code.
+
+The code is in [`part2.fab`](part2.fab). It imports part 1's specification and lemmas
+(`grow`, `nth`, `Spot`, `pinnedOf`, `link`, `addCutIs`, `lenAfter`, …) and part 1's parser.
+
+## 10. Binary numbers, proven against `Nat`
+
+Least significant bit first, so that the recursion peels the low bit:
+
+```fable
+data Bin { BZ | B0(h : Bin) | B1(h : Bin) }
+
+function toNat(b : Bin) -> Nat = switch b { BZ => Z; B0(h) => dbl(toNat(h)); B1(h) => S(dbl(toNat(h))); }
+
+function inc(b : Bin) -> Bin = switch b { BZ => B1(BZ); B0(h) => B1(h); B1(h) => B0(inc(h)); }
+```
+
+`add` goes bit by bit, with the carry as an `inc`. `mul` is shift-and-add over the bits of its
+first argument:
+
+```fable
+function mul(a : Bin, b : Bin) -> Bin = switch a {
+  BZ => BZ;
+  B0(x) => B0(mul(x, b));
+  B1(x) => add(b, B0(mul(x, b)));
+}
+```
+
+A hop multiplies m by m + 1, about 25 bits each here: a few hundred bit steps.
+
+Each operation gets a soundness lemma, by induction on the bits. The interesting case of
+addition is two odd numbers, (2x + 1) + (2y + 1) = 2(x + y + 1):
+
+```fable
+    B1(y) => trans(cong((z : Nat) => dbl(z), incSound(add(x, y))),
+              trans(cong((z : Nat) => S(S(dbl(z))), addSound(x, y)),
+               trans(cong((z : Nat) => S(S(z)), dblAdd(toNat(x), toNat(y))),
+                     cong((z : Nat) => S(z), sym(plusSucc(dbl(toNat(x)), dbl(toNat(y))))))));
+```
+
+`incSound`, then the induction hypothesis, then 2(x + y) = 2x + 2y (`dblAdd`), then moving an
+`S` out of the right argument (`plusSucc`). Read right to left, each `cong` is a rewrite under
+a context. The whole kit is six facts about `Nat`, each an induction on the argument `natAdd`
+or `natMul` recurses on: `plusSwap` (b + (a + x) = a + (b + x)), `plusAssoc`, `dblAdd`,
+`dblPlus` (2a + x = a + (a + x)), `mulSucc` (a(b + 1) = a + ab) and `mulDbl` ((2a)b = 2(ab)).
+Commutativity is never needed. `mulSound` is then two lines:
+
+```fable
+erased function mulSound(a : Bin, b : Bin) -> Id<Nat>[toNat(mul(a, b)), natMul(toNat(a), toNat(b))] = switch a {
+  BZ => Refl;
+  B0(x) => trans(cong((z : Nat) => dbl(z), mulSound(x, b)), sym(mulDbl(toNat(x), toNat(b))));
+  B1(x) => trans(addSound(b, B0(mul(x, b))),
+            cong((z : Nat) => natAdd(toNat(b), z), trans(cong((z : Nat) => dbl(z), mulSound(x, b)), sym(mulDbl(toNat(x), toNat(b))))));
+}
+```
+
+**Equality, and the zeros.** A number has more than one spelling: `mul(B0(BZ), b)` leaves
+`B0(BZ)`, which is 0. Structural equality would be sound but would refuse correct
+certificates, so `binEq` lets a zero match any run of `B0`s (`isZero`). Its soundness lemma is
+the only fact the certificate needs about it:
+
+```fable
+erased function binSound(a : Bin, b : Bin, h : IsTrue(binEq(a, b))) -> Id<Nat>[toNat(a), toNat(b)] = switch a {
+```
+
+Only soundness: if `binEq` missed an equality, the program would refuse, not lie.
+
+**`toNat` never runs.** It is a function like any other, and it is called in the source in a
+few run-time positions: `MkSpot(seed, toNat(p), c, …)` passes it as `Spot`'s data parameter.
+But data parameters and erased fields are dropped from the JavaScript (`MkSpot` is
+`(c) => …`), so the bundles call `toNat` only in one place, `nth(seed, toNat(p))` at the end
+of a chain, where p is a seed position. That call sits behind a guard,
+`binToInt(p) < length(seed)`, which needs no proof: a broken chain ending at 10¹⁴ is refused
+instead of building a 10¹⁴-cell `Nat`.
+
+## 11. The length in closed form
+
+A hop needs the length of the string after m steps. Part 1's `lenAfter` follows the
+specification step by step: each step adds min(m + 1, l − m) letters. That is O(m²) `Nat`
+work, and m is 1.4·10⁷ here. With full blocks the length is l0 + tri(m), with
+tri(m) = 1 + 2 + … + m, and **every block is full for a seed of two letters or more**: step
+m + 1 needs l ≥ 2m + 1, and l0 + tri(m) − (2m + 1) = (m − 1)(m − 2)/2 + (l0 − 2) ≥ 0.
+
+That last inequality is the paper argument to translate. Inequalities with `natSub` and `minN`
+are awkward, so the statement is an *addition*, which makes them compute away. From step 1
+on, the length is (n + 1) + (n + 2) + a slack:
+
+```fable
+function slack(r : Nat, n : Nat) -> Nat = switch n { Z => r; S(q) => natAdd(q, slack(r, q)); }
+
+erased function lenShape(r : Nat, n : Nat) -> Id<Nat>[lenAfter(S(S(r)), S(n)), natAdd(S(n), natAdd(S(S(n)), slack(r, n)))] = switch n {
+```
+
+(the seed has r + 2 letters). In that form, step n + 2's block is visibly there: drop n + 1
+letters (`subAdd`: (a + b) − a = b) and n + 2 are left, with `slack` to spare
+(`minAdd`: min(a, a + d) = a):
+
+```fable
+erased function fullFrom(n : Nat, d : Nat, l : Nat, e : Id<Nat>[l, natAdd(S(n), natAdd(S(S(n)), d))]) -> Id<Nat>[minN(S(S(n)), natSub(l, S(n))), S(S(n))] =
+  trans(cong((z : Nat) => minN(S(S(n)), natSub(z, S(n))), e),
+    trans(cong((z : Nat) => minN(S(S(n)), z), subAdd(S(n), natAdd(S(S(n)), d))), minAdd(S(S(n)), d)))
+```
+
+Starting at step 1 matters. From step 0 the slack would go r + 1, r, r, r + 1, …: its first
+step *subtracts* one. From step 1 it only ever adds n, and `lenShape`'s inductive step is
+`addCutIs` (part 1's single-pass length), `fullFrom` and one rearrangement (`plusTwo`). Then
+`fullAt` (every block is full) and the closed form follow:
+
+```fable
+erased function lenClosed(r : Nat, m : Nat) -> Id<Nat>[lenAfter(S(S(r)), m), natAdd(tri(m), S(S(r)))] = switch m {
+  Z => Refl;
+  S(q) => trans(addCutIs(lenAfter(S(S(r)), q), q, S(q)),
+           trans(cong((z : Nat) => natAdd(z, lenAfter(S(S(r)), q)), fullAt(r, q)),
+            trans(cong((z : Nat) => natAdd(S(q), z), lenClosed(r, q)), sym(plusAssoc(S(q), tri(q), S(S(r)))))));
+}
+```
+
+`fullSeed` and `closedSeed` restate both for a `seed` that passed `twoPlus(seed)` (a `switch`
+on the seed refines the hypothesis to `IsTrue(false)` for zero or one letter). The puzzle's
+own diagram is a seed of five letters; a one-letter seed has short blocks from step 2 on, and
+part 2 refuses it (part 1 certifies its second letter, `cases/one-letter-seed-step-1`).
+
+**tri(m) without dividing by two.** The plain code knows t = m(m + 1)/2. Rather than prove a
+binary halving, the hop carries t, and the check is 2t = m(m + 1):
+
+```fable
+erased function triDbl(m : Nat) -> Id<Nat>[dbl(tri(m)), natMul(m, S(m))] = switch m {
+```
+
+`dblInj` (doubling is injective) then turns a passed check into t = tri(m). This is the
+certificate pattern of every day so far, at the smallest scale: verifying a witness is easier
+than computing it.
+
+## 12. A binary hop
+
+A hop is part 1's (j, k) in binary, with the witness t:
+
+```fable
+data BHop { MkBHop(j : Bin, k : Bin, t : Bin) }
+
+function bfits<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin) -> Bool =
+  both(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))
+```
+
+Three tests: the seed has two letters, `B0(t)` (that is 2t) is m(m + 1), and p = t + l0 + k.
+`lenBin` counts the seed in binary, proven by `lenBinSound`. `bfollow` and `bfollowSound` have
+part 1's shape. The new part is `bstep`, which turns a passed `bfits` into part 1's `link`. In
+section 7 `link` takes two equations, `at` and `full`; here they come from
+
+```fable
+erased function posOf<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin, two : IsTrue(twoPlus(seed)),
+    ht : IsTrue(binEq(B0(t), mul(add(j, k), inc(add(j, k))))), hp : IsTrue(binEq(p, add(add(t, lenBin(seed)), k))))
+    -> Id<Nat>[toNat(p), natAdd(lenAfter(lengthNat(seed), natAdd(toNat(j), toNat(k))), toNat(k))] =
+```
+
+(the position: `binSound`, `addSound` twice, `triOf`, `lenBinSound`, `closedSeed`) and from
+`fullSeed` (the full block). `link` itself, with its list lemmas and the pinning argument, is
+part 1's, unchanged. Only the arithmetic that feeds it is new. That is why section 7's `link`
+was refactored to take the equations rather than part 1's `Bool`: the same lemma now serves
+two different checks.
+
+## 13. The start: a numeral is a specification too
+
+The answer must be about the position the puzzle names, start + 10¹⁴ − 1. The program has the
+start as an `Int`. Converting an `Int` to `Bin` by halving is easy, but the release can't
+prove anything about `n / 2` (no `Int` lemmas), so a type such as
+`Spot(seed, toNat(fromInt(start - 1 + 100000000000000)))` would certify the letters of
+whatever position `fromInt` returns. A bug there would print a wrong password with a valid
+certificate.
+
+So the start and the offset are read as what they are, decimal numerals, and their meaning is
+a specification, Horner's rule in `Nat`:
+
+```fable
+function numFrom(acc : Nat, ds : List<Digit>) -> Nat = switch ds {
+  Nil => acc;
+  Cons(d, rest) => numFrom(natAdd(natMul(acc, intToNat(10)), digitNat(d)), rest);
+}
+```
+
+`binFrom` is the same fold in binary (`add(mul(acc, tenBin), digitBin(d))`), and
+`binFromSound` proves it equal, from `addSound`, `mulSound` and `digitSound`. `digitSound` is a
+proof by computation over the ten digits: a typo in the binary table (`D7 => B0(B1(B1(BZ)))`)
+is a type error that prints both sides:
+`cannot unify Id<Nat>[toNat(digitBin(D7)), toNat(digitBin(D7))] (that is, Id<Nat>[S(S(S(S(S(S(Z)))))), S(S(S(S(S(S(Z))))))], …) with Id<Nat>[toNat(digitBin(D7)), digitNat(D7)] (that is, Id<Nat>[S(S(S(S(S(S(Z)))))), S(S(S(S(S(S(S(Z)))))))], …)`.
+The digits are parsed with `has Finite(Digit).all()`: the digit whose value prints as the
+character.
+
+The answer then states the start as an equation over the numerals, p + 1 = start + offset:
+
+```fable
+data Password(seed : List<String>, start : List<Digit>, offset : List<Digit>, n : Nat) {
+  MkPassword(p : Bin, e : Bin, erased first : Id<Nat>[S(toNat(p)), natAdd(numeral(start), numeral(offset))],
+             erased count : Id<Nat>[toNat(e), natAdd(n, toNat(p))], word : Letters(seed)[p, e])
+}
+```
+
+The offset is a parameter (the program's second argument, default `100000000000000`), so
+`fable run day08/part2.fab -- day08/input 0` is part 1 through part 2's code:
+`qvbdtwnjwqjdtwqv`. On positions 0–2999 for seeds of 2, 3, 5 and 8 letters, part 1 and part 2
+with offset 0 print the same 3,000 letters.
+
+## 14. The word, and an evaluator that evaluates erased proofs
+
+The word type took three tries, and each failure taught something.
+
+**Try 1: front to back.** `Letters(seed)[p, r]`, r letters from p, with the rest at `inc(p)`.
+No cast is needed (each `Then` puts its rest at `inc(p)`), but the builder recursed once per
+letter: a 6,000-letter password overflowed node's stack (`RangeError: Maximum call stack size
+exceeded`). Part 1's loop handled any length.
+
+**Try 2: part 1's `Word`, back to front.** Keep part 1's `Word(seed)[natAdd(r, s0), e]` with
+erased `Nat` indices, carry the binary position b of `natAdd(r, s0)` in the loop, with an
+erased equation `eb : Id<Nat>[toNat(b), natAdd(r, s0)]`. Each step checks the next chain's
+position against b and derives the next `eb` from the last one. It checked and ran fast,
+but `fable check` went from 10 s to 22 s. The compile-time example's share doubled with each
+letter: 0.8 s for 1 or 2 letters, 1.3 s for 6, 6.6 s for 8.
+
+The cause is the evaluator again (section 5), with a twist: **it evaluates erased arguments
+too**, even into a function that ignores them. In the loop, the new position proof went both to
+the spot (`MkSpot`'s erased fields) and to the next step, which builds its own proof from it.
+So each step evaluates the previous proof twice, and that one evaluates its predecessor twice:
+2ⁿ. A ten-line loop shows it. Passing `trans(e, Refl)` to an ignoring `use` *and* to the
+recursive call takes 1.3 s at 16 steps, 4.1 s at 18 and 16.5 s at 20. With `use(Refl, …)` it
+is 0.6 s at 16 steps.
+
+**Try 3: a proof per link.** The fix is to have no chain of proofs. Each link of the word
+carries its own, local, proof that the next position is one more:
+
+```fable
+data Letters(seed : List<String>)[p : Bin, e : Bin] {
+    Ends<e : Bin>() -> Letters(seed)[e, e]
+  | Then<p : Bin, b : Bin, e : Bin>(spot : Spot<String>(seed, toNat(p)), erased next : Id<Nat>[S(toNat(p)), toNat(b)], rest : Letters(seed)[b, e]) -> Letters(seed)[p, e]
+}
+```
+
+The loop takes each chain's binary position from the plain code (a hint, `MkChain(at, hops)`),
+checks `inc(at) = b` (`before`, a value holding the erased proof), and puts the letter in front.
+Nothing passes from one step's proof to the next:
+
+```fable
+function spellB(seed : List<String>, b : Bin, erased e : Bin, acc : Letters(seed)[b, e], chains : List<Chain>) -> Option<From(seed, e)> = switch chains {
+  Nil => Some(MkFrom(seed, e, b, acc));
+  Cons(ch, more) => switch before(ch.at, b) {
+    None => None;
+    Some(bf) => switch spotB(seed, ch.at, ch.hops) {
+      None => None;
+      Some(sp) => spellB(seed, ch.at, e, Then(seed, sp, bf.e, acc), more);
+    };
+  };
+}
+```
+
+The loop ends wherever the chains end. That is an unknown p, hence `From`, a word with its
+start as a field. Two binary tests on the finished word give the answer's two equations,
+each a fresh proof: p + 1 = start + offset (`firstOf`), and e = p + n (`countOf`, via
+`natBinOnto`, which adds n one `inc` at a time). That the word then has n letters is a
+lemma, not a reading of the type: `span` shows that a word from p to e has e − p letters (each
+link adds one), and `wordSize` cancels p (`plusCancel`):
+
+```fable
+erased function wordSize(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, a : Password(seed, sd, od, n)) -> Id<Nat>[size(seed, a.word), n] =
+  plusCancel(size(seed, a.word), n, toNat(a.p), trans(sym(span(seed, a.word)), a.count))
+```
+
+This is a loop again (`spellB` is a `while (true)` in both bundles), and the check is back to
+8–9 s.
+
+**What the compile-time examples can afford.** The examples run `answerIn`, the function
+`main` calls after parsing, on the puzzle's seed: offset 0 (`dceacbed`) and offset 1000
+(`eccaedeb`, three or four hops per letter, checked against the Python reference). The
+puzzle's own part 2 example, offset 10¹⁴, runs only at run time (`day08/example`): Horner's
+rule reads its accumulator more than once per digit, and without sharing the checker's cost
+grows about ×3 per digit: checking with a 9-digit offset took 16 s, with 11 digits 141 s. The
+JavaScript reads 15 digits in microseconds.
+
+## 15. The plain code, with fuel
+
+Part 1's plain code (Newton's `isqrt`, the trace back) is general recursion, fine at run time.
+But a type can only name total functions:
+
+```
+totality error: `part2.answerFor` may not terminate, so it cannot appear in a type: it reaches `newton`, whose recursion has no argument that gets structurally smaller. …
+```
+
+Part 1's example avoided that by writing the hops as literals. Part 2's examples run the plain
+code itself, so every loop gets a `Nat` of fuel, 256 rounds, far more than any of them needs:
+
+```fable
+function newtonF(n : Int, x : Int, y : Int, f : Nat) -> Int = switch f {
+  Z => x;
+  S(g) => y >= x ? x : newtonF(n, y, (y + n / y) / 2, g);
+}
+```
+
+Fuel is harmless in untrusted code: running out gives a wrong hint, and the certificate
+refuses it. The same holds for `bitsOf`, the `Int`-to-`Bin` conversion of the hints, which
+halves at most 256 times. An offset of 10⁷⁶ (253 bits) still works (`cases/offset-10-76`),
+and 10⁷⁸ is refused (`cases/offset-10-78`). Section 13's start check is what makes that a
+refusal and not a wrong answer.
+
+## Running part 2
+
+```
+fable run day08/part2.fab day08/example          # edebcaac
+fable run day08/part2.fab day08/input            # vbwtwnjvbdtqwnjv
+fable run day08/part2.fab -- day08/input 0       # qvbdtwnjwqjdtwqv, part 1's answer
+scripts/run.sh 8 2                               # both JavaScript builds, with timings
+```
+
+Both bundles take about 40 ms on the input. The size of the position no longer matters, only
+the length of the password does:
+
+| run | time |
+|---|---|
+| input (16 letters at 10¹⁴) | 0.04 s |
+| offset 10⁷⁶ | 0.04 s |
+| 1,000 letters at 10¹⁴ | 0.11 s |
+| 10,000 letters | 0.57 s |
+| 100,000 letters | 5.6 s |
+
+About six hops per letter, each a few binary multiplications on ~50 bits. A sweep of 150
+random runs (seeds of 2–12 letters, starts up to 10¹⁵, offsets up to 10³⁰, lengths up to 20,
+both bundles) matches the Python reference everywhere. `fable check` takes 8–9 s, 6 s of
+it for part 1, which part 2 imports.
+
+The new cases are `.args` files for the offset: offset 0 on the input (part 1's answer),
+offset 1000 on the example (the compile-time one), 10⁷⁶, 10⁷⁸ (refused: past the fuel), and
+`1e14` (refused: not a number). Part 1 ignores the argument. Every older case also runs through
+part 2 at offset 10¹⁴, and [`results.md`](results.md) shows all three builds agree.
+
+## Try breaking part 2
+
+| # | change | caught by | result |
+|---|---|---|---|
+| 1 | `bfits` drops the 2t = m(m + 1) test | checker | in `bstep`: `cannot unify IsTrue(bfits<A>(seed, p, j, k, t)) with IsTrue(both(twoPlus<A>(seed), both(binEq(B0(t), …` |
+| 2 | `bfits` drops the position test | checker | the same message |
+| 3 | `bfits` drops the two-letter test | checker | the same message |
+| 4 | variant 1, consistent: `bstep` hands `posOf` `trivial` for the test | checker | `cannot unify Truth with IsTrue(binEq(B0(t), mul(add(j, k), inc(add(j, k)))))` |
+| 5 | the test is t = m(m + 1), forgetting to double | checker | in `bstep`, as 1 |
+| 6 | `bfits` reads the seed's length as `bin(length(seed))` | checker | in `bstep`, as 1: only `lenBin` has a proof |
+| 7 | `bfollow` goes to m + k (j and k swapped) | checker | in `bfollowSound`: `cannot unify (Id<Option<A>>[bfits<A>(seed, p, j, k, t) ? bfollow<A>(seed, add(add(j, k), j), rest) : None<A>, …` |
+| 8 | `tenBin` is 9 | checker | in `binFromSound`: `cannot unify Id<Nat>[toNat(binFrom(add(mul(acc, tenBin), digitBin(d)), rest)), …` |
+| 9 | `digitBin` has D7 as 6 | checker | in `digitSound`, the message of section 13 |
+| 10 | the answer drops the start test (`both(true, …)` in `wordTest`) | checker | in `finish`: `cannot unify IsTrue(wordTest(sd, od, n, p, e)) with IsTrue(both(binEq(inc(p), …` |
+| 11 | the answer drops the length test | checker | the same message |
+| 12 | `Password` says p = start + offset (1-based) | checker | in `finish`: `cannot unify Id<Nat>[S(toNat(p)), natAdd(numeral(sd), numeral(od))] with Id<Nat>[toNat(p), …]` |
+| 13 | `spellB` calls `before(b, ch.at)`, the wrong way round | checker | `cannot unify Id<Nat>[S(toNat(b)), toNat(ch.at)] with Id<Nat>[S(toNat(ch.at)), toNat(b)]`, but see below |
+| 14 | the plain code's k is one too big | the example | `"refused: a position of the password has no certified letter"` at compile time |
+
+Variants 1–13 are type errors. As in part 1, dropping a test (1–3, 5, 10, 11) fails first
+where the proof spells out the full test; variant 4 is the consistent version, and fails at
+the missing fact. Variant 14 is untrusted code: the compile-time example refuses, and so does
+the input at run time (`refused: …`, with the examples removed).
+
+**A hidden error.** Variant 13's type error is real, but `fable check` doesn't print it:
+it prints only the compile-time example's failure (the word is refused). Delete the examples
+and the error at `spellB` appears. A 24-line file shows it: a type error in a constructor
+argument whose implicits (`Then<p, b, e>`) are inferred is not reported when a later example
+fails. A failing example usually means a bug in the code it runs, so check this before
+debugging the code: comment the examples out and check again. (The program is never accepted:
+when the example passes, the type error is reported.)
+
+## What is *not* proven in part 2
+
+Part 1's list applies (the specification, parsing, the compiler and the libraries), with these
+changes:
+
+- **The meaning of a numeral**, `numeral` (Horner's rule in `Nat`, most significant digit
+  first) and the digit table `digitInt`, are specification. The start's digits come from part
+  1's parser (`showInt` of a start that printed back as the input's text), and the offset's from
+  the command line: parsing.
+- **The read-out** `lettersText` is unproven. It is pinned by the two compile-time examples and
+  by the run-time `day08/example`.
+- **Seeds of one letter** are refused: the closed form needs two letters (`twoPlus`). Part 1
+  certifies a one-letter seed's second letter; part 2 doesn't.
+- **Completeness**, as in part 1: the program answers whenever the plain code's hints are
+  right, which the sweep tests but nothing proves. A wrong hint is a refusal.
+- Nothing about binary arithmetic is trusted: `inc`, `add`, `mul`, `binEq`, `lenBin`,
+  `natBinOnto` and the closed form of the length are all proven against `Nat`.

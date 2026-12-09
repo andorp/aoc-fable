@@ -20,6 +20,12 @@ const S = (pred) => ({ tag: "S", pred });
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
+const Id = (x, y) => "Id";
+
+
+const Done = { tag: "Done" };
+
+const Spot = (seed, p) => "Spot";
 const MkSpot = (c) => ({ tag: "MkSpot", c });
 
 const Empty = { tag: "Empty" };
@@ -27,6 +33,7 @@ const More = (spot, rest) => ({ tag: "More", spot, rest });
 
 const MkHop = (j, k) => ({ tag: "MkHop", j, k });
 
+const Params = "Params";
 const MkParams = (seed, start, len) => ({ tag: "MkParams", seed, start, len });
 
 const String$whas$wEq = { eq: ($x0, $x1) => $x0 === $x1 };
@@ -111,6 +118,29 @@ function intToNat($p0) {
       $t = $n;
       $p0 = n - 1n;
       continue;
+    }
+  }
+}
+
+function appendList($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let xs = $p0;
+    let ys = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = ys; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let h = $v.head; let t = $v.tail; let $n = Cons(h, undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = t; $p1 = ys; continue; }
     }
   }
 }
@@ -341,6 +371,18 @@ function minN($p0, $p1) {
   }
 }
 
+function predN(n) {
+  const $s = n;
+  switch ($s.tag) {
+    case "Z": { return Z; }
+    default: return $s.pred;
+  }
+}
+
+function both(a, b) {
+  return a ? b : false;
+}
+
 function part1$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
@@ -354,6 +396,76 @@ function part1$m$nth($p0, $p1) {
 } }
     }
   }
+}
+
+function takeN($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let n = $p0;
+    let xs = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let q = $v.pred; let $v1 = xs; switch ($v1.tag) {
+  case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+  default: { let x = $v1.head; let t = $v1.tail; let $n = Cons(x, undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = q; $p1 = t; continue; }
+} }
+    }
+  }
+}
+
+function dropN($p0, $p1) {
+  while (true) {
+    let n = $p0;
+    let xs = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return xs; }
+      default: { let q = $v.pred; let $v1 = xs; switch ($v1.tag) {
+  case "Nil": { return Nil; }
+  default: { let t = $v1.tail; $p0 = q; $p1 = t; continue; }
+} }
+    }
+  }
+}
+
+function extend(s, m) {
+  return appendList(s, reverseOnto(takeN(S(m), dropN(m, s)), Nil));
+}
+
+function grow(seed, n) {
+  const $s = n;
+  switch ($s.tag) {
+    case "Z": { return seed; }
+    default: { let m = $s.pred; return extend(grow(seed, m), m); }
+  }
+}
+
+function Settles(o, c) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return Done; }
+    default: return Id($s.value, c);
+  }
+}
+
+function Pinned(seed, p, c) {
+  return "(n : Nat) -> Settles<?A<A, seed, p, c, n>>(part1.nth<?A<A, seed, p, c, n>>(grow<?A<A, seed, p, c, n>>(seed, n), p), c)";
 }
 
 function stepLen(l, m) {

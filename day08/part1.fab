@@ -435,35 +435,43 @@ erased function followSound<A>(seed : List<A>, p : Nat, hops : List<Hop>, c : A)
 erased function hopSound<A>(seed : List<A>, p : Nat, j : Nat, k : Nat, rest : List<Hop>, c : A, s : Bool, e : Id<Bool>[fits(lengthNat(seed), p, j, k), s])
     -> (h : Id<Option<A>>[s ? follow(seed, natAdd(natAdd(j, k), j), rest) : None, Some(c)]) -> Id<Option<A>>[nth(grow(seed, S(natAdd(j, k))), p), Some(c)] {
   if (s) {
-    return (h) => link(seed, p, j, k, c, level(rest), trueOf(fits(lengthNat(seed), p, j, k), e),
+    return (h) => link(seed, p, j, k, c, level(rest),
+                       atOf(p, natAdd(j, k), k, lenAfter(lengthNat(seed), natAdd(j, k)), trueOf(fits(lengthNat(seed), p, j, k), e)),
+                       fullOf(p, natAdd(j, k), k, lenAfter(lengthNat(seed), natAdd(j, k)), trueOf(fits(lengthNat(seed), p, j, k), e)),
                        followSound(seed, natAdd(natAdd(j, k), j), rest, c)(h));
   } else {
     return (h) => switch h { };
   }
 }
 
-// The key lemma. If the hop fits, the letter at p after step m + 1 (with
-// m = j + k) is the letter at m + j, which string `a` of the process has
-// as c.
-erased function link<A>(seed : List<A>, p : Nat, j : Nat, k : Nat, c : A, a : Nat, ok : IsTrue(fits(lengthNat(seed), p, j, k)), deeper : Id<Option<A>>[nth(grow(seed, a), natAdd(natAdd(j, k), j)), Some(c)]) -> Id<Option<A>>[nth(grow(seed, S(natAdd(j, k))), p), Some(c)] =
-  linkAt(grow(seed, natAdd(j, k)), lenAfter(lengthNat(seed), natAdd(j, k)), p, j, k, c, lenGrow(seed, natAdd(j, k)), ok,
+// The key lemma. If p is letter k of the block that step m + 1 appends
+// (with m = j + k, `at`), and that block is full (`full`), the letter at p
+// after the step is the letter at m + j, which string `a` of the process
+// has as c. The two equations are what a passed `fits` gives (`atOf`,
+// `fullOf`); part 2 gets them from binary arithmetic instead.
+erased function link<A>(seed : List<A>, p : Nat, j : Nat, k : Nat, c : A, a : Nat,
+    at : Id<Nat>[p, natAdd(lenAfter(lengthNat(seed), natAdd(j, k)), k)],
+    full : Id<Nat>[minN(S(natAdd(j, k)), natSub(lenAfter(lengthNat(seed), natAdd(j, k)), natAdd(j, k))), S(natAdd(j, k))],
+    deeper : Id<Option<A>>[nth(grow(seed, a), natAdd(natAdd(j, k), j)), Some(c)]) -> Id<Option<A>>[nth(grow(seed, S(natAdd(j, k))), p), Some(c)] =
+  linkAt(grow(seed, natAdd(j, k)), lenAfter(lengthNat(seed), natAdd(j, k)), p, j, k, c, lenGrow(seed, natAdd(j, k)), at, full,
          pinnedOf(seed, natAdd(natAdd(j, k), j), c, a, deeper)(natAdd(j, k)))
 
 // Helper (proofs): `link` for any string s of length l, with zs the block
 // that step m + 1 copies:
 //
-//   nth(s ++ reverse(zs), p) = nth(s ++ reverse(zs), |s| + k)   p = l + k = |s| + k  (`atOf`, `lg`)
+//   nth(s ++ reverse(zs), p) = nth(s ++ reverse(zs), |s| + k)   p = l + k = |s| + k  (`at`, `lg`)
 //                            = nth(reverse(zs), k)              `nthAppR`
-//                            = nth(zs, j)                       |zs| = j + k + 1     (`nthRevOnto`, `blockFull`)
+//                            = nth(zs, j)                       |zs| = j + k + 1     (`nthRevOnto`, `blockFull`, `full`)
 //                            = Some(c)                          `filled`, since nth(zs, j) is
 //                                                               nth(s, m + j) (`nthTake`, `nthDrop`),
 //                                                               which settles on c (`st`)
 erased function linkAt<A>(s : List<A>, l : Nat, p : Nat, j : Nat, k : Nat, c : A, lg : Id<Nat>[lengthNat(s), l],
-    ok : IsTrue(fitsAt(p, natAdd(j, k), k, l)), st : Settles(nth(s, natAdd(natAdd(j, k), j)), c)) -> Id<Option<A>>[nth(extend(s, natAdd(j, k)), p), Some(c)] =
-  trans(cong((z : Nat) => nth(extend(s, natAdd(j, k)), z), trans(atOf(p, natAdd(j, k), k, l, ok), cong((z : Nat) => natAdd(z, k), sym(lg)))),
+    at : Id<Nat>[p, natAdd(l, k)], full : Id<Nat>[minN(S(natAdd(j, k)), natSub(l, natAdd(j, k))), S(natAdd(j, k))],
+    st : Settles(nth(s, natAdd(natAdd(j, k), j)), c)) -> Id<Option<A>>[nth(extend(s, natAdd(j, k)), p), Some(c)] =
+  trans(cong((z : Nat) => nth(extend(s, natAdd(j, k)), z), trans(at, cong((z : Nat) => natAdd(z, k), sym(lg)))),
     trans(nthAppR(s, reverse(takeN(S(natAdd(j, k)), dropN(natAdd(j, k), s))), k),
-      trans(nthRevOnto(takeN(S(natAdd(j, k)), dropN(natAdd(j, k), s)), Nil, j, k, blockFull(s, natAdd(j, k), l, lg, fullOf(p, natAdd(j, k), k, l, ok))),
-        filled(takeN(S(natAdd(j, k)), dropN(natAdd(j, k), s)), j, k, c, blockFull(s, natAdd(j, k), l, lg, fullOf(p, natAdd(j, k), k, l, ok)),
+      trans(nthRevOnto(takeN(S(natAdd(j, k)), dropN(natAdd(j, k), s)), Nil, j, k, blockFull(s, natAdd(j, k), l, lg, full)),
+        filled(takeN(S(natAdd(j, k)), dropN(natAdd(j, k), s)), j, k, c, blockFull(s, natAdd(j, k), l, lg, full),
                transport((o : Option<A>) => Settles(o, c), sym(trans(nthTake(j, k, dropN(natAdd(j, k), s)), nthDrop(natAdd(j, k), s, j))))(st)))))
 
 // Helper (proofs): the two halves of a passed `fitsAt`, as equations.
@@ -667,3 +675,7 @@ effect function main() -{IO}-> Unit {
   const txt = switch readText(path)! { Some(s) => s; None => ""; };
   print(solve(txt));
 }
+
+export { nth, takeN, dropN, extend, grow, Done, Settles, Pinned, Spot, MkSpot, minN, predN, both, andL, andR, trueOf, transport,
+  predEq, plusZero, plusSucc, natEq, natSound, stepLen, addCut, addMin, addCutIs, lenAfter, lenGrow, pinnedOf, link,
+  Params, MkParams, paramsOf, exampleSeed, isqrt, newton }

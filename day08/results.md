@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 2417 lines, `js/part1.opt.js`: 695 lines.
+`js/part1.js`: 2417 lines, `js/part1.opt.js`: 807 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -17,6 +17,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/crlf` | `dceacbed` | same | same |
 | `cases/empty` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/empty-seed` | `refused: the input is not a seed, a start and a length` | same | same |
+| `cases/example-offset-1000 1000` | `dceacbed` | same | same |
 | `cases/far-start` | `qwnjvvqwtdjqwnjd` | same | same |
 | `cases/length-zero` | *(no output)* | same | same |
 | `cases/long-password` | `vnjqwtdbvjnwqjdtwqvbdtwnjvbdtqwnjvbddjqwnjvbwtdjqwnjvvqwtdjqwnjdbvqwtdjqwnwtdbvqwtdjqwjnwtdbvqwtdjqbvjnwtdbvqwtdjtdbvjnwtdbvqwtdwqtdbvjnwtdbvqwtjnwqtdbvjnwtdbvqwbvjnwqtdbvjnwtdbvqddbvjnwqtdbvjnwtdbvqjddbvjnwqtdbvjnwtdbnwqjddbvjnwqtdbvjnwtdvjnwqjddbvjnwqtdbvjnwtwbvjnwqjddbvjnwqtdbvjnwdtwbvjnwqjddbvjnwqtdbvjnqjdtwbvjnwqjddbvjnwqtdbvjnwqjdtwbvjnwqjddbvjnwqtdbvvjnwqjdtwbvjnwqjddbvjnwqtdbqvvjnwqjdtwbvjnwqjddbvjnwqtdtwqvvjnwqjdtwbvjnwqjddbvjnwqtjdtwqvvjnwqjdtwbvjnwqjddbvjnwqwqjdtwqvvjnwqjdtwbvjnwqjddbvjnwjnwqjdtwqvvjnwqjdtwbvjnwqjddbvjnbdjnwqjdtwqvvjnwqjdtwbvjnwqjddbvjqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjddbvtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjddbjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjddwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjdwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjndtwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjqjdtwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjwqjdtwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbwn` | same | same |
@@ -24,10 +25,44 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/negative-start` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/non-letter-seed` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/not-a-number` | `refused: the input is not a seed, a start and a length` | same | same |
+| `cases/offset-10-76 10000000000000000000000000000000000000000000000000000000000000000000000000000` | `qvbdtwnjwqjdtwqv` | same | same |
+| `cases/offset-10-78 1000000000000000000000000000000000000000000000000000000000000000000000000000000` | `qvbdtwnjwqjdtwqv` | same | same |
+| `cases/offset-not-a-number 1e14` | `qvbdtwnjwqjdtwqv` | same | same |
+| `cases/offset-zero 0` | `qvbdtwnjwqjdtwqv` | same | same |
 | `cases/one-letter-seed` | `refused: a position of the password has no certified letter` | same | same |
 | `cases/one-letter-seed-step-1` | `aa` | same | same |
 | `cases/start-in-seed` | `bcd` | same | same |
 | `cases/start-zero` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/two-letter-seed` | `abaabbaaabbaaaabbbbaaabaabbaaaaaaabbaabbaaaabbabbbbaaaabbaab` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 3240 lines, `js/part2.opt.js`: 997 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `edebcaac` | same | same |
+| `input` | `vbwtwnjvbdtqwnjv` | same | same |
+| `cases/across-the-seed-end` | `bcaede` | same | same |
+| `cases/crlf` | `edebcaac` | same | same |
+| `cases/empty` | `refused: the input is not a seed, a start and a length` | same | same |
+| `cases/empty-seed` | `refused: the input is not a seed, a start and a length` | same | same |
+| `cases/example-offset-1000 1000` | `eccaedeb` | same | same |
+| `cases/far-start` | `jqnjvbdtqwnjvbdd` | same | same |
+| `cases/length-zero` | *(no output)* | same | same |
+| `cases/long-password` | `jvbwqvbdtwdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqvbdtwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqvbdvbwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqvbnjvbwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqvqwnjvbwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqdjqwnjvbwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwbddjqwnjvbwtdjqnjvbdtqwnjvbddjqwnjvbwtd` | same | same |
+| `cases/missing-line` | `refused: the input is not a seed, a start and a length` | same | same |
+| `cases/negative-start` | `refused: the input is not a seed, a start and a length` | same | same |
+| `cases/non-letter-seed` | `refused: the input is not a seed, a start and a length` | same | same |
+| `cases/not-a-number` | `refused: the input is not a seed, a start and a length` | same | same |
+| `cases/offset-10-76 10000000000000000000000000000000000000000000000000000000000000000000000000000` | `wtdbvqwwnjvbwtdj` | same | same |
+| `cases/offset-10-78 1000000000000000000000000000000000000000000000000000000000000000000000000000000` | `refused: a position of the password has no certified letter` | same | same |
+| `cases/offset-not-a-number 1e14` | `refused: the offset is not a number` | same | same |
+| `cases/offset-zero 0` | `qvbdtwnjwqjdtwqv` | same | same |
+| `cases/one-letter-seed` | `refused: a position of the password has no certified letter` | same | same |
+| `cases/one-letter-seed-step-1` | `refused: a position of the password has no certified letter` | same | same |
+| `cases/start-in-seed` | `deb` | same | same |
+| `cases/start-zero` | `refused: the input is not a seed, a start and a length` | same | same |
+| `cases/two-letter-seed` | `aabbaaaabbabbaabbaaaaaaabbaabbaaaabbabaabbaaaaaaabbaabbaaaab` | same | same |
 
 **All builds agree with `fable run`.**

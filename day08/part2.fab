@@ -1,0 +1,748 @@
+// Day 8, part 2: the password at the start plus 100000000000000.
+//
+//   fable run day08/part2.fab day08/example          # edebcaac
+//   fable run day08/part2.fab day08/input
+//   fable run day08/part2.fab -- day08/input 0       # part 1's answer, through part 2's code
+//
+// The tutorial is day08/README.md ("Part 2"). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it
+// necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (day08/part2.md)
+// ===========================================================================
+//
+//   (a) "You need to add 100000000000000 to the "Password start" value"
+//                              -> the offset is a parameter, a decimal
+//                                 numeral like the start (a second
+//                                 argument; part 1 is offset 0). Both are
+//                                 read as lists of digits, and their
+//                                 meaning is the SPECIFICATION
+//                                 `numeral`, in `Nat`               (sections 5, 9)
+//   (b) "the 8 letters starting with the 100000000000060th letter"
+//                              -> a `Password`: a start position p with
+//                                 p + 1 = start + offset, and one
+//                                 certified letter at p, p + 1, ...  (section 6)
+//   (c) "After running the string extension algorithm a bit longer"
+//                              -> part 1's specification, `grow`, and its
+//                                 letter `Spot`, unchanged: what changes
+//                                 is the size of the numbers        (part 1)
+//
+// Part 1's certificate counts in unary: position 10^14 would be a chain of
+// 10^14 `S`. Here every number the program handles is binary (`Bin`,
+// section 2), with addition and multiplication proven against `natAdd` and
+// `natMul`. `Nat` appears only in types and erased proofs, where nothing
+// computes it. A hop is checked with one multiplication and two additions,
+// thanks to the closed form of the length, proven for seeds of two letters
+// or more (section 3).
+//
+// Assumptions it checks instead of trusting: part 1's three lines; the
+// offset is plain digits; the seed has at least two letters (with one
+// letter the blocks are short and the closed form doesn't hold: part 1
+// certifies position 1 of a one-letter seed, part 2 refuses it).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, length, lengthNat } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natSub, natMul, intToNat } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Finite } from "fable:finite"
+import { nth, grow, Spot, MkSpot, minN, both, andL, andR, trueOf, predEq, plusZero, plusSucc, addCutIs, lenAfter,
+  pinnedOf, link, Params, MkParams, paramsOf, exampleSeed } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. Natural numbers: doubling, and the facts binary arithmetic needs
+// ---------------------------------------------------------------------------
+//
+// Part 1's `plusZero` and `plusSucc`, and these. Each is an induction on the
+// left argument, the one `natAdd` and `natMul` recurse on; none needs
+// commutativity.
+
+// Helper: 2n, the value of a binary digit shift.
+function dbl(n : Nat) -> Nat = switch n { Z => Z; S(p) => S(S(dbl(p))); }
+
+// Helper (proofs): b + (a + x) = a + (b + x).
+erased function plusSwap(a : Nat, b : Nat, x : Nat) -> Id<Nat>[natAdd(b, natAdd(a, x)), natAdd(a, natAdd(b, x))] = switch b {
+  Z => Refl;
+  S(q) => trans(cong((z : Nat) => S(z), plusSwap(a, q, x)), sym(plusSucc(a, natAdd(q, x))));
+}
+
+// Helper (proofs): (a + b) + c = a + (b + c).
+erased function plusAssoc(a : Nat, b : Nat, c : Nat) -> Id<Nat>[natAdd(natAdd(a, b), c), natAdd(a, natAdd(b, c))] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(z), plusAssoc(p, b, c));
+}
+
+// Helper (proofs): a + (y + 2) = (a + y) + 2.
+erased function plusTwo(a : Nat, y : Nat) -> Id<Nat>[natAdd(a, S(S(y))), S(S(natAdd(a, y)))] =
+  trans(plusSucc(a, S(y)), cong((z : Nat) => S(z), plusSucc(a, y)))
+
+// Helper (proofs): 2(a + b) = 2a + 2b.
+erased function dblAdd(a : Nat, b : Nat) -> Id<Nat>[dbl(natAdd(a, b)), natAdd(dbl(a), dbl(b))] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(S(z)), dblAdd(p, b));
+}
+
+// Helper (proofs): 2a + x = a + (a + x).
+erased function dblPlus(a : Nat, x : Nat) -> Id<Nat>[natAdd(dbl(a), x), natAdd(a, natAdd(a, x))] = switch a {
+  Z => Refl;
+  S(p) => trans(cong((z : Nat) => S(S(z)), dblPlus(p, x)), cong((z : Nat) => S(z), sym(plusSucc(p, natAdd(p, x)))));
+}
+
+// Helper (proofs): doubling is injective, so a test of 2t can pin t.
+erased function dblInj(a : Nat, b : Nat, e : Id<Nat>[dbl(a), dbl(b)]) -> Id<Nat>[a, b] = switch a {
+  Z => switch b { Z => Refl; S(q) => impossible "0 is not 2(q + 1)"; };
+  S(p) => switch b {
+    Z => impossible "2(p + 1) is not 0";
+    S(q) => cong((z : Nat) => S(z), dblInj(p, q, predEq(dbl(p), dbl(q), predEq(S(dbl(p)), S(dbl(q)), e))));
+  };
+}
+
+// Helper (proofs): a(b + 1) = a + ab.
+erased function mulSucc(a : Nat, b : Nat) -> Id<Nat>[natMul(a, S(b)), natAdd(a, natMul(a, b))] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(z), trans(cong((z : Nat) => natAdd(b, z), mulSucc(p, b)), plusSwap(p, b, natMul(p, b))));
+}
+
+// Helper (proofs): (2a)b = 2(ab).
+erased function mulDbl(a : Nat, b : Nat) -> Id<Nat>[natMul(dbl(a), b), dbl(natMul(a, b))] = switch a {
+  Z => Refl;
+  S(p) => trans(cong((z : Nat) => natAdd(b, natAdd(b, z)), mulDbl(p, b)),
+                sym(trans(dblAdd(b, natMul(p, b)), dblPlus(b, dbl(natMul(p, b))))));
+}
+
+// Helper (proofs): (a + b) - a = b.
+erased function subAdd(a : Nat, b : Nat) -> Id<Nat>[natSub(natAdd(a, b), a), b] = switch a {
+  Z => Refl;
+  S(p) => subAdd(p, b);
+}
+
+// Helper (proofs): min(a, a + d) = a.
+erased function minAdd(a : Nat, d : Nat) -> Id<Nat>[minN(a, natAdd(a, d)), a] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(z), minAdd(p, d));
+}
+
+// ---------------------------------------------------------------------------
+// 2. Binary numbers
+// ---------------------------------------------------------------------------
+//
+// Least significant bit first: `B0(h)` is 2h, `B1(h)` is 2h + 1. `toNat`
+// is the meaning, and every operation is proven to compute its `Nat`
+// counterpart. `toNat` itself never runs: it appears only in types.
+
+// Helper: a natural number in binary.
+data Bin { BZ | B0(h : Bin) | B1(h : Bin) }
+
+// Helper: what a binary number means.
+function toNat(b : Bin) -> Nat = switch b { BZ => Z; B0(h) => dbl(toNat(h)); B1(h) => S(dbl(toNat(h))); }
+
+// Helper: b + 1.
+function inc(b : Bin) -> Bin = switch b { BZ => B1(BZ); B0(h) => B1(h); B1(h) => B0(inc(h)); }
+
+// Helper: a + b, bit by bit, the carry as an `inc`.
+function add(a : Bin, b : Bin) -> Bin = switch a {
+  BZ => b;
+  B0(x) => switch b { BZ => a; B0(y) => B0(add(x, y)); B1(y) => B1(add(x, y)); };
+  B1(x) => switch b { BZ => a; B0(y) => B1(add(x, y)); B1(y) => B0(inc(add(x, y))); };
+}
+
+// Helper: ab, shift and add over the bits of a.
+function mul(a : Bin, b : Bin) -> Bin = switch a {
+  BZ => BZ;
+  B0(x) => B0(mul(x, b));
+  B1(x) => add(b, B0(mul(x, b)));
+}
+
+// Helper: equality of values. `mul` can leave a zero as `B0(BZ)`, so a zero
+// matches any run of `B0`s.
+function isZero(b : Bin) -> Bool = switch b { BZ => true; B0(h) => isZero(h); B1(h) => false; }
+
+function binEq(a : Bin, b : Bin) -> Bool = switch a {
+  BZ => isZero(b);
+  B0(x) => switch b { BZ => isZero(x); B0(y) => binEq(x, y); B1(y) => false; };
+  B1(x) => switch b { BZ => false; B0(y) => false; B1(y) => binEq(x, y); };
+}
+
+// Helper (proofs): each operation means what its note says.
+erased function incSound(b : Bin) -> Id<Nat>[toNat(inc(b)), S(toNat(b))] = switch b {
+  BZ => Refl;
+  B0(h) => Refl;
+  B1(h) => cong((z : Nat) => dbl(z), incSound(h));
+}
+
+erased function addSound(a : Bin, b : Bin) -> Id<Nat>[toNat(add(a, b)), natAdd(toNat(a), toNat(b))] = switch a {
+  BZ => Refl;
+  B0(x) => switch b {
+    BZ => sym(plusZero(dbl(toNat(x))));
+    B0(y) => trans(cong((z : Nat) => dbl(z), addSound(x, y)), dblAdd(toNat(x), toNat(y)));
+    B1(y) => trans(cong((z : Nat) => S(dbl(z)), addSound(x, y)),
+               trans(cong((z : Nat) => S(z), dblAdd(toNat(x), toNat(y))), sym(plusSucc(dbl(toNat(x)), dbl(toNat(y))))));
+  };
+  B1(x) => switch b {
+    BZ => sym(plusZero(S(dbl(toNat(x)))));
+    B0(y) => trans(cong((z : Nat) => S(dbl(z)), addSound(x, y)), cong((z : Nat) => S(z), dblAdd(toNat(x), toNat(y))));
+    B1(y) => trans(cong((z : Nat) => dbl(z), incSound(add(x, y))),
+              trans(cong((z : Nat) => S(S(dbl(z))), addSound(x, y)),
+               trans(cong((z : Nat) => S(S(z)), dblAdd(toNat(x), toNat(y))),
+                     cong((z : Nat) => S(z), sym(plusSucc(dbl(toNat(x)), dbl(toNat(y))))))));
+  };
+}
+
+erased function mulSound(a : Bin, b : Bin) -> Id<Nat>[toNat(mul(a, b)), natMul(toNat(a), toNat(b))] = switch a {
+  BZ => Refl;
+  B0(x) => trans(cong((z : Nat) => dbl(z), mulSound(x, b)), sym(mulDbl(toNat(x), toNat(b))));
+  B1(x) => trans(addSound(b, B0(mul(x, b))),
+            cong((z : Nat) => natAdd(toNat(b), z), trans(cong((z : Nat) => dbl(z), mulSound(x, b)), sym(mulDbl(toNat(x), toNat(b))))));
+}
+
+erased function zeroSound(b : Bin, h : IsTrue(isZero(b))) -> Id<Nat>[toNat(b), Z] = switch b {
+  BZ => Refl;
+  B0(x) => cong((z : Nat) => dbl(z), zeroSound(x, h));
+  B1(x) => switch h { };
+}
+
+erased function binSound(a : Bin, b : Bin, h : IsTrue(binEq(a, b))) -> Id<Nat>[toNat(a), toNat(b)] = switch a {
+  BZ => sym(zeroSound(b, h));
+  B0(x) => switch b {
+    BZ => cong((z : Nat) => dbl(z), zeroSound(x, h));
+    B0(y) => cong((z : Nat) => dbl(z), binSound(x, y, h));
+    B1(y) => switch h { };
+  };
+  B1(x) => switch b {
+    BZ => switch h { };
+    B0(y) => switch h { };
+    B1(y) => cong((z : Nat) => S(dbl(z)), binSound(x, y, h));
+  };
+}
+
+// Helper: the length of a list, in binary (proven by `lenBinSound`).
+function lenBin<A>(xs : List<A>) -> Bin = switch xs { Nil => BZ; Cons(x, t) => inc(lenBin(t)); }
+
+erased function lenBinSound<A>(xs : List<A>) -> Id<Nat>[toNat(lenBin(xs)), lengthNat(xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, t) => trans(incSound(lenBin(t)), cong((z : Nat) => S(z), lenBinSound(t)));
+}
+
+// ---------------------------------------------------------------------------
+// 3. The length in closed form
+// ---------------------------------------------------------------------------
+//
+// Part 1's `lenAfter` follows the specification step by step, taking the
+// minimum with what is left to copy. For a seed of l0 >= 2 letters every
+// block is full, so after m steps the string has l0 + tri(m) letters, with
+// tri(m) = 1 + 2 + ... + m. "Every block is full" means l0 + tri(m) >=
+// 2m + 1 at every m, which is (m - 1)(m - 2)/2 + (l0 - 2) >= 0. We state
+// it as an addition, so that `natSub` and `minN` compute away:
+//
+//   lenAfter(r + 2, n + 1) = (n + 1) + (n + 2) + slack(r, n)
+//
+// with slack(r, 0) = r and slack(r, n + 1) = n + slack(r, n). Step n + 1
+// copies n + 2 letters starting after the first n + 1: they are there, with
+// `slack` to spare.
+
+// Helper: 1 + 2 + ... + m.
+function tri(m : Nat) -> Nat = switch m { Z => Z; S(q) => natAdd(S(q), tri(q)); }
+
+// Helper (proofs): 2 tri(m) = m(m + 1), the test the certificate can run.
+erased function triDbl(m : Nat) -> Id<Nat>[dbl(tri(m)), natMul(m, S(m))] = switch m {
+  Z => Refl;
+  S(q) => trans(dblAdd(S(q), tri(q)),
+           trans(cong((z : Nat) => natAdd(dbl(S(q)), z), triDbl(q)),
+            trans(dblPlus(S(q), natMul(q, S(q))),
+             trans(cong((z : Nat) => S(z), plusSucc(q, natAdd(q, natMul(q, S(q))))),
+                   cong((z : Nat) => S(S(natAdd(q, z))), sym(mulSucc(q, S(q))))))));
+}
+
+// Helper: the letters to spare after a step (see above).
+function slack(r : Nat, n : Nat) -> Nat = switch n { Z => r; S(q) => natAdd(q, slack(r, q)); }
+
+// Helper (proofs): a string of (n + 1) + (n + 2) + d letters has the n + 2
+// letters that step n + 2 copies.
+erased function fullFrom(n : Nat, d : Nat, l : Nat, e : Id<Nat>[l, natAdd(S(n), natAdd(S(S(n)), d))]) -> Id<Nat>[minN(S(S(n)), natSub(l, S(n))), S(S(n))] =
+  trans(cong((z : Nat) => minN(S(S(n)), natSub(z, S(n))), e),
+    trans(cong((z : Nat) => minN(S(S(n)), z), subAdd(S(n), natAdd(S(S(n)), d))), minAdd(S(S(n)), d)))
+
+// Helper (proofs): the length with its slack, by induction on the steps.
+erased function lenShape(r : Nat, n : Nat) -> Id<Nat>[lenAfter(S(S(r)), S(n)), natAdd(S(n), natAdd(S(S(n)), slack(r, n)))] = switch n {
+  Z => Refl;
+  S(q) => trans(addCutIs(lenAfter(S(S(r)), S(q)), S(q), S(S(q))),
+           trans(cong((z : Nat) => natAdd(z, lenAfter(S(S(r)), S(q))), fullFrom(q, slack(r, q), lenAfter(S(S(r)), S(q)), lenShape(r, q))),
+            trans(cong((z : Nat) => natAdd(S(S(q)), z), lenShape(r, q)),
+                  cong((z : Nat) => natAdd(S(S(q)), S(z)), plusTwo(q, natAdd(q, slack(r, q)))))));
+}
+
+// Helper (proofs): every block is full, for a seed of r + 2 letters.
+erased function fullAt(r : Nat, m : Nat) -> Id<Nat>[minN(S(m), natSub(lenAfter(S(S(r)), m), m)), S(m)] = switch m {
+  Z => Refl;
+  S(n) => fullFrom(n, slack(r, n), lenAfter(S(S(r)), S(n)), lenShape(r, n));
+}
+
+// Helper (proofs): the closed form, l0 + tri(m) (written tri(m) + l0).
+erased function lenClosed(r : Nat, m : Nat) -> Id<Nat>[lenAfter(S(S(r)), m), natAdd(tri(m), S(S(r)))] = switch m {
+  Z => Refl;
+  S(q) => trans(addCutIs(lenAfter(S(S(r)), q), q, S(q)),
+           trans(cong((z : Nat) => natAdd(z, lenAfter(S(S(r)), q)), fullAt(r, q)),
+            trans(cong((z : Nat) => natAdd(S(q), z), lenClosed(r, q)), sym(plusAssoc(S(q), tri(q), S(S(r)))))));
+}
+
+// Helper: the seed has at least two letters.
+function twoPlus<A>(seed : List<A>) -> Bool = switch seed {
+  Nil => false;
+  Cons(a, t) => switch t { Nil => false; Cons(b, u) => true; };
+}
+
+// Helper (proofs): the two facts above, for a seed that passed `twoPlus`.
+erased function fullSeed<A>(seed : List<A>, m : Nat, h : IsTrue(twoPlus(seed))) -> Id<Nat>[minN(S(m), natSub(lenAfter(lengthNat(seed), m), m)), S(m)] = switch seed {
+  Nil => switch h { };
+  Cons(a, t) => switch t { Nil => switch h { }; Cons(b, u) => fullAt(lengthNat(u), m); };
+}
+
+erased function closedSeed<A>(seed : List<A>, m : Nat, h : IsTrue(twoPlus(seed))) -> Id<Nat>[lenAfter(lengthNat(seed), m), natAdd(tri(m), lengthNat(seed))] = switch seed {
+  Nil => switch h { };
+  Cons(a, t) => switch t { Nil => switch h { }; Cons(b, u) => lenClosed(lengthNat(u), m); };
+}
+
+// ---------------------------------------------------------------------------
+// 4. The certificate: binary hops
+// ---------------------------------------------------------------------------
+//
+// Part 1's hop (j, k): position p is letter k of the block that step m + 1
+// appends (m = j + k), and that letter is a copy of the letter at m + j.
+// Here j and k are binary, and the hop carries t = tri(m) as a witness:
+//
+//   2t = m(m + 1)          one multiplication: t is tri(m)    (`triOf`)
+//   p = t + l0 + k         two additions: p is letter k of the block,
+//                          by the closed form                 (`posOf`)
+//
+// plus the seed's two letters, which make every block full (`fullSeed`).
+// `bstep` turns these into part 1's `link`, which does the rest.
+
+// Helper: one hop, with tri(j + k).
+data BHop { MkBHop(j : Bin, k : Bin, t : Bin) }
+
+// Helper: the step after which the first hop's position exists.
+function blevel(hops : List<BHop>) -> Nat = switch hops {
+  Nil => Z;
+  Cons(h, rest) => switch h { MkBHop(j, k, t) => S(natAdd(toNat(j), toNat(k))); };
+}
+
+// Helper: the test of hop (j, k, t) from position p.
+function bfits<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin) -> Bool =
+  both(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))
+
+// Helper: a binary number as an `Int`, for a guard only.
+function binToInt(b : Bin) -> Int = switch b { BZ => 0; B0(h) => 2 * binToInt(h); B1(h) => 2 * binToInt(h) + 1; }
+
+// Challenge: "copy those letters in the reverse order to the end of the
+// string". Follow the hops from p; at the end, read the seed. The guard
+// keeps a bad chain from turning a huge p into a `Nat`: it can only refuse.
+function bfollow<A>(seed : List<A>, p : Bin, hops : List<BHop>) -> Option<A> = switch hops {
+  Nil => binToInt(p) < length(seed) ? nth(seed, toNat(p)) : None;
+  Cons(h, rest) => switch h {
+    MkBHop(j, k, t) => bfits(seed, p, j, k, t) ? bfollow(seed, add(add(j, k), j), rest) : None;
+  };
+}
+
+// The theorem: what `bfollow` reads is the letter of the specification at
+// the position p means.
+erased function bfollowSound<A>(seed : List<A>, p : Bin, hops : List<BHop>, c : A) -> (h : Id<Option<A>>[bfollow(seed, p, hops), Some(c)]) -> Id<Option<A>>[nth(grow(seed, blevel(hops)), toNat(p)), Some(c)] = switch hops {
+  Nil => seedSound(seed, p, c, binToInt(p) < length(seed), Refl);
+  Cons(hop, rest) => switch hop {
+    MkBHop(j, k, t) => bhopSound(seed, p, j, k, t, rest, c, bfits(seed, p, j, k, t), Refl);
+  };
+}
+
+// Helper (proofs): the end of a chain, split on its guard `s`.
+erased function seedSound<A>(seed : List<A>, p : Bin, c : A, s : Bool, e : Id<Bool>[binToInt(p) < length(seed), s])
+    -> (h : Id<Option<A>>[s ? nth(seed, toNat(p)) : None, Some(c)]) -> Id<Option<A>>[nth(grow(seed, Z), toNat(p)), Some(c)] {
+  if (s) { return (h) => h; } else { return (h) => switch h { }; }
+}
+
+// Helper (proofs): one hop, split on its test `s`.
+erased function bhopSound<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin, rest : List<BHop>, c : A, s : Bool, e : Id<Bool>[bfits(seed, p, j, k, t), s])
+    -> (h : Id<Option<A>>[s ? bfollow(seed, add(add(j, k), j), rest) : None, Some(c)]) -> Id<Option<A>>[nth(grow(seed, S(natAdd(toNat(j), toNat(k)))), toNat(p)), Some(c)] {
+  if (s) {
+    return (h) => bstep(seed, p, j, k, t, c, blevel(rest), trueOf(bfits(seed, p, j, k, t), e),
+                        bfollowSound(seed, add(add(j, k), j), rest, c)(h));
+  } else {
+    return (h) => switch h { };
+  }
+}
+
+// Helper (proofs): a passed binary hop is part 1's `link` with its two
+// equations; the next position, m + j, in `Nat`.
+erased function bstep<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin, c : A, a : Nat, ok : IsTrue(bfits(seed, p, j, k, t)),
+    deeper : Id<Option<A>>[nth(grow(seed, a), toNat(add(add(j, k), j))), Some(c)]) -> Id<Option<A>>[nth(grow(seed, S(natAdd(toNat(j), toNat(k)))), toNat(p)), Some(c)] =
+  link(seed, toNat(p), toNat(j), toNat(k), c, a,
+       posOf(seed, p, j, k, t, andL(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))(ok),
+             andL(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k)))(andR(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))(ok)),
+             andR(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k)))(andR(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))(ok))),
+       fullSeed(seed, natAdd(toNat(j), toNat(k)), andL(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))(ok)),
+       trans(cong((z : Nat) => nth(grow(seed, a), z), sym(trans(addSound(add(j, k), j), cong((z : Nat) => natAdd(z, toNat(j)), addSound(j, k))))), deeper))
+
+// Helper (proofs): a passed 2t = m(m + 1) makes t = tri(m).
+erased function triOf(j : Bin, k : Bin, t : Bin, h : IsTrue(binEq(B0(t), mul(add(j, k), inc(add(j, k)))))) -> Id<Nat>[toNat(t), tri(natAdd(toNat(j), toNat(k)))] =
+  dblInj(toNat(t), tri(natAdd(toNat(j), toNat(k))),
+    trans(binSound(B0(t), mul(add(j, k), inc(add(j, k))), h),
+     trans(mulSound(add(j, k), inc(add(j, k))),
+      trans(cong((z : Nat) => natMul(toNat(add(j, k)), z), incSound(add(j, k))),
+       trans(cong((z : Nat) => natMul(z, S(z)), addSound(j, k)), sym(triDbl(natAdd(toNat(j), toNat(k)))))))))
+
+// Helper (proofs): a passed p = t + l0 + k puts p at letter k of the block.
+erased function posOf<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin, two : IsTrue(twoPlus(seed)),
+    ht : IsTrue(binEq(B0(t), mul(add(j, k), inc(add(j, k))))), hp : IsTrue(binEq(p, add(add(t, lenBin(seed)), k))))
+    -> Id<Nat>[toNat(p), natAdd(lenAfter(lengthNat(seed), natAdd(toNat(j), toNat(k))), toNat(k))] =
+  trans(binSound(p, add(add(t, lenBin(seed)), k), hp),
+   trans(addSound(add(t, lenBin(seed)), k),
+    cong((z : Nat) => natAdd(z, toNat(k)),
+     trans(addSound(t, lenBin(seed)),
+      trans(cong((z : Nat) => natAdd(z, toNat(lenBin(seed))), triOf(j, k, t, ht)),
+       trans(cong((z : Nat) => natAdd(tri(natAdd(toNat(j), toNat(k))), z), lenBinSound(seed)),
+             sym(closedSeed(seed, natAdd(toNat(j), toNat(k)), two))))))))
+
+// ---------------------------------------------------------------------------
+// 5. The start: decimal numerals
+// ---------------------------------------------------------------------------
+//
+// The start (from the input) and the offset (from the puzzle) are decimal.
+// Their meaning is `numeral`, a `Nat`: the SPECIFICATION of a numeral, most
+// significant digit first, n = 10 acc + d. `binNum` reads the same digits
+// in binary, and `binNumSound` proves the two agree, so the start position
+// is tied to the input's text, not to our conversion.
+
+// Challenge: "Password start: 60". A decimal digit.
+data Digit { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 } has <Finite>
+
+// Helper: the value of a digit, the one table everything else is checked
+// against.
+function digitInt(d : Digit) -> Int = switch d { D0 => 0; D1 => 1; D2 => 2; D3 => 3; D4 => 4; D5 => 5; D6 => 6; D7 => 7; D8 => 8; D9 => 9; }
+
+function digitNat(d : Digit) -> Nat = intToNat(digitInt(d))
+
+// Helper: the digit in binary, checked against `digitNat` by computation.
+function digitBin(d : Digit) -> Bin = switch d {
+  D0 => BZ; D1 => B1(BZ); D2 => B0(B1(BZ)); D3 => B1(B1(BZ)); D4 => B0(B0(B1(BZ)));
+  D5 => B1(B0(B1(BZ))); D6 => B0(B1(B1(BZ))); D7 => B1(B1(B1(BZ))); D8 => B0(B0(B0(B1(BZ)))); D9 => B1(B0(B0(B1(BZ))));
+}
+
+erased function digitSound(d : Digit) -> Id<Nat>[toNat(digitBin(d)), digitNat(d)] = switch d {
+  D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl;
+}
+
+// Challenge: "You need to add 100000000000000 to the "Password start"
+// value". The number a list of digits writes.
+function numFrom(acc : Nat, ds : List<Digit>) -> Nat = switch ds {
+  Nil => acc;
+  Cons(d, rest) => numFrom(natAdd(natMul(acc, intToNat(10)), digitNat(d)), rest);
+}
+
+function numeral(ds : List<Digit>) -> Nat = numFrom(Z, ds)
+
+// Helper: the same, in binary.
+const tenBin : Bin = B0(B1(B0(B1(BZ))));
+
+function binFrom(acc : Bin, ds : List<Digit>) -> Bin = switch ds {
+  Nil => acc;
+  Cons(d, rest) => binFrom(add(mul(acc, tenBin), digitBin(d)), rest);
+}
+
+function binNum(ds : List<Digit>) -> Bin = binFrom(BZ, ds)
+
+// Helper (proofs): the binary reading is the numeral.
+erased function binFromSound(acc : Bin, ds : List<Digit>) -> Id<Nat>[toNat(binFrom(acc, ds)), numFrom(toNat(acc), ds)] = switch ds {
+  Nil => Refl;
+  Cons(d, rest) => trans(binFromSound(add(mul(acc, tenBin), digitBin(d)), rest),
+    cong((z : Nat) => numFrom(z, rest),
+      trans(addSound(mul(acc, tenBin), digitBin(d)),
+       trans(cong((z : Nat) => natAdd(z, toNat(digitBin(d))), mulSound(acc, tenBin)),
+             cong((z : Nat) => natAdd(natMul(toNat(acc), intToNat(10)), z), digitSound(d))))));
+}
+
+// ---------------------------------------------------------------------------
+// 6. The certified answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "the 8 letters starting with the 100000000000060th letter".
+// Certified letters at consecutive positions from p up to (not including)
+// e, all binary. Each link carries its own proof that the next position is
+// one more, so the word is built from the back in a loop, with no proof
+// passed from one step to the next (section 14 of the tutorial says why
+// that matters to the checker).
+data Letters(seed : List<String>)[p : Bin, e : Bin] {
+    Ends<e : Bin>() -> Letters(seed)[e, e]
+  | Then<p : Bin, b : Bin, e : Bin>(spot : Spot<String>(seed, toNat(p)), erased next : Id<Nat>[S(toNat(p)), toNat(b)], rest : Letters(seed)[b, e]) -> Letters(seed)[p, e]
+}
+
+// Challenge: "Add 100000000000000 to your password start. What is the new
+// password?" n letters from position p, where the start-th letter, counted
+// from 1, is position start - 1: p + 1 = start + offset. The word ends at
+// e = p + n.
+data Password(seed : List<String>, start : List<Digit>, offset : List<Digit>, n : Nat) {
+  MkPassword(p : Bin, e : Bin, erased first : Id<Nat>[S(toNat(p)), natAdd(numeral(start), numeral(offset))],
+             erased count : Id<Nat>[toNat(e), natAdd(n, toNat(p))], word : Letters(seed)[p, e])
+}
+
+// Helper: the hops of one position, with the position in binary (a hint,
+// checked against the position the word needs next).
+data Chain { MkChain(at : Bin, hops : List<BHop>) }
+
+// Helper: the certified letter at p.
+function spotB<A>(seed : List<A>, p : Bin, hops : List<BHop>) -> Option<Spot<A>(seed, toNat(p))> = settleB(seed, p, hops, bfollow(seed, p, hops), Refl)
+
+function settleB<A>(seed : List<A>, p : Bin, hops : List<BHop>, o : Option<A>, erased e : Id<Option<A>>[bfollow(seed, p, hops), o]) -> Option<Spot<A>(seed, toNat(p))> = switch o {
+  None => None;
+  Some(c) => Some(MkSpot(seed, toNat(p), c, blevel(hops), bfollowSound(seed, p, hops, c)(e), pinnedOf(seed, toNat(p), c, blevel(hops), bfollowSound(seed, p, hops, c)(e))));
+}
+
+// Helper: "p + 1 is b", as a value the loop can match on.
+data Before(p : Bin, b : Bin) { MkBefore(erased e : Id<Nat>[S(toNat(p)), toNat(b)]) }
+
+function before(p : Bin, b : Bin) -> Option<Before(p, b)> = beforeBy(p, b, binEq(inc(p), b), Refl)
+
+function beforeBy(p : Bin, b : Bin, s : Bool, erased e : Id<Bool>[binEq(inc(p), b), s]) -> Option<Before(p, b)> {
+  if (s) {
+    return Some(MkBefore(p, b, trans(sym(incSound(p)), binSound(inc(p), b, trueOf(binEq(inc(p), b), e)))));
+  } else {
+    return None;
+  }
+}
+
+// Helper: a word that ends at e, from wherever the loop got to.
+data From(seed : List<String>, e : Bin) { MkFrom(p : Bin, word : Letters(seed)[p, e]) }
+
+// Challenge: "the 8 letters starting with the 100000000000060th letter".
+// The word from b to e so far: each chain's position must be one before b,
+// and its letter goes in front. `chains` holds one chain per position, the
+// last position first. A loop, however long the password.
+function spellB(seed : List<String>, b : Bin, erased e : Bin, acc : Letters(seed)[b, e], chains : List<Chain>) -> Option<From(seed, e)> = switch chains {
+  Nil => Some(MkFrom(seed, e, b, acc));
+  Cons(ch, more) => switch before(ch.at, b) {
+    None => None;
+    Some(bf) => switch spotB(seed, ch.at, ch.hops) {
+      None => None;
+      Some(sp) => spellB(seed, ch.at, e, Then(seed, sp, bf.e, acc), more);
+    };
+  };
+}
+
+// Helper: n + b in binary, one `inc` at a time (a loop).
+function natBinOnto(n : Nat, b : Bin) -> Bin = switch n { Z => b; S(q) => natBinOnto(q, inc(b)); }
+
+erased function natBinSound(n : Nat, b : Bin) -> Id<Nat>[toNat(natBinOnto(n, b)), natAdd(n, toNat(b))] = switch n {
+  Z => Refl;
+  S(q) => trans(natBinSound(q, inc(b)), trans(cong((z : Nat) => natAdd(q, z), incSound(b)), plusSucc(q, toNat(b))));
+}
+
+// Helper: the two tests on the finished word, start and length.
+function wordTest(sd : List<Digit>, od : List<Digit>, n : Nat, p : Bin, e : Bin) -> Bool =
+  both(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)))
+
+// Helper (proofs): a passed start test, as the equation the answer carries.
+erased function firstOf(sd : List<Digit>, od : List<Digit>, p : Bin, h : IsTrue(binEq(inc(p), add(binNum(sd), binNum(od)))))
+    -> Id<Nat>[S(toNat(p)), natAdd(numeral(sd), numeral(od))] =
+  trans(sym(incSound(p)),
+   trans(binSound(inc(p), add(binNum(sd), binNum(od)), h),
+    trans(addSound(binNum(sd), binNum(od)),
+     trans(cong((z : Nat) => natAdd(z, toNat(binNum(od))), binFromSound(BZ, sd)),
+           cong((z : Nat) => natAdd(numeral(sd), z), binFromSound(BZ, od))))))
+
+// Helper (proofs): a passed length test, as the equation the answer carries.
+erased function countOf(n : Nat, p : Bin, e : Bin, h : IsTrue(binEq(e, natBinOnto(n, p)))) -> Id<Nat>[toNat(e), natAdd(n, toNat(p))] =
+  trans(binSound(e, natBinOnto(n, p), h), natBinSound(n, p))
+
+// Challenge: "What is the new password?" The certified password, if every
+// position from the plain code's start to its end e has a certified letter,
+// and the word starts at start + offset - 1 and has n letters.
+function passwordOf(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, e : Bin, chains : List<Chain>) -> Option<Password(seed, sd, od, n)> =
+  switch spellB(seed, e, e, Ends(seed), chains) {
+    None => None;
+    Some(w) => switch w { MkFrom(p, word) => finish(seed, sd, od, n, p, e, word, wordTest(sd, od, n, p, e), Refl); };
+  }
+
+function finish(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, p : Bin, e : Bin, word : Letters(seed)[p, e], s : Bool,
+    erased t : Id<Bool>[wordTest(sd, od, n, p, e), s]) -> Option<Password(seed, sd, od, n)> {
+  if (s) {
+    return Some(MkPassword(seed, sd, od, n, p, e,
+      firstOf(sd, od, p, andL(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)))(trueOf(wordTest(sd, od, n, p, e), t))),
+      countOf(n, p, e, andR(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)))(trueOf(wordTest(sd, od, n, p, e), t))),
+      word));
+  } else {
+    return None;
+  }
+}
+
+// Helper: the number of letters in a word.
+function size<p : Bin, e : Bin>(erased seed : List<String>, w : Letters(seed)[p, e]) -> Nat = switch w {
+  Ends => Z;
+  Then(sp, next, rest) => S(size(seed, rest));
+}
+
+// Helper (proofs): a word from p to e has e - p letters, since each link
+// adds one.
+erased function span<p : Bin, e : Bin>(seed : List<String>, w : Letters(seed)[p, e]) -> Id<Nat>[toNat(e), natAdd(size(seed, w), toNat(p))] = switch w {
+  Ends => Refl;
+  Then(sp, next, rest) => trans(span(seed, rest), trans(cong((z : Nat) => natAdd(size(seed, rest), z), sym(next)), plusSucc(size(seed, rest), toNat(p))));
+}
+
+// Helper (proofs): a + c = b + c gives a = b.
+erased function plusCancel(a : Nat, b : Nat, c : Nat, e : Id<Nat>[natAdd(a, c), natAdd(b, c)]) -> Id<Nat>[a, b] = switch c {
+  Z => trans(sym(plusZero(a)), trans(e, plusZero(b)));
+  S(d) => plusCancel(a, b, d, predEq(natAdd(a, d), natAdd(b, d), trans(sym(plusSucc(a, d)), trans(e, plusSucc(b, d)))));
+}
+
+// Challenge: "the 8 letters". A password has n letters: what `count`
+// says about its ends, read through `span`.
+erased function wordSize(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, a : Password(seed, sd, od, n)) -> Id<Nat>[size(seed, a.word), n] =
+  plusCancel(size(seed, a.word), n, toNat(a.p), trans(sym(span(seed, a.word)), a.count))
+
+// Challenge: "What is the new password?" The read-out: the letters in order.
+function lettersText<p : Bin, e : Bin>(erased seed : List<String>, w : Letters(seed)[p, e], acc : String) -> String = switch w {
+  Ends => acc;
+  Then(sp, next, rest) => lettersText(seed, rest, strcat(acc, sp.c));
+}
+
+function passwordText(erased seed : List<String>, erased sd : List<Digit>, erased od : List<Digit>, erased n : Nat, pw : Option<Password(seed, sd, od, n)>) -> String = switch pw {
+  None => "refused: a position of the password has no certified letter";
+  Some(a) => lettersText(seed, a.word, "");
+}
+
+// ---------------------------------------------------------------------------
+// 7. Parsing
+// ---------------------------------------------------------------------------
+
+// Helper (parsing): the digit a character writes, found by printing each
+// digit's value.
+function digitOf(c : String) -> Option<Digit> = digitIn(c, has Finite(Digit).all())
+
+function digitIn(c : String, ds : List<Digit>) -> Option<Digit> = switch ds {
+  Nil => None;
+  Cons(d, rest) => eq(showInt(digitInt(d)), c) ? Some(d) : digitIn(c, rest);
+}
+
+// Helper (parsing): a non-empty string of digits, as digits.
+function numeralOf(s : String) -> Option<List<Digit>> = switch stringSplit(s, "") {
+  Nil => None;
+  Cons(c, rest) => digitsOf(Cons(c, rest), Nil);
+}
+
+function digitsOf(cs : List<String>, acc : List<Digit>) -> Option<List<Digit>> = switch cs {
+  Nil => isEmpty(acc) ? None : Some(reverse(acc));
+  Cons(c, rest) => switch digitOf(c) { None => None; Some(d) => digitsOf(rest, Cons(d, acc)); };
+}
+
+function isEmpty<A>(xs : List<A>) -> Bool = switch xs { Nil => true; Cons(x, t) => false; }
+
+// ---------------------------------------------------------------------------
+// 8. The plain algorithm: part 1's trace, in BigInt, as binary hints
+// ---------------------------------------------------------------------------
+//
+// Not trusted. Part 1's trace back (triangular numbers, Newton's square
+// root), with t = m(m + 1)/2 added to each hop. `Int` is a BigInt, so
+// 10^14 is no problem; the hints are converted to `Bin` by halving, which
+// no proof needs: a wrong bit is a refusal. Every loop here runs on
+// `fuel` (256 rounds, far more than any of them needs), which makes the
+// plain code total, so the compile-time examples can run it (section 9).
+
+// Helper: n in binary, at most `fuel` bits (0 when n <= 0).
+function bitsOf(n : Int, fuel : Nat) -> Bin = switch fuel {
+  Z => BZ;
+  S(f) => n <= 0 ? BZ : (n % 2 === 0 ? B0(bitsOf(n / 2, f)) : B1(bitsOf(n / 2, f)));
+}
+
+const fuel : Nat = intToNat(256);
+
+function bin(n : Int) -> Bin = bitsOf(n, fuel)
+
+// Helper: the value of a list of digits, as a plain `Int`.
+function digitsInt(ds : List<Digit>, acc : Int) -> Int = switch ds { Nil => acc; Cons(d, rest) => digitsInt(rest, 10 * acc + digitInt(d)); }
+
+// Helper: the integer square root, by Newton's method from above (part 1's
+// `isqrt`, with fuel).
+function isqrtF(n : Int) -> Int = n < 2 ? n : newtonF(n, n, (n + 1) / 2, fuel)
+
+function newtonF(n : Int, x : Int, y : Int, f : Nat) -> Int = switch f {
+  Z => x;
+  S(g) => y >= x ? x : newtonF(n, y, (y + n / y) / 2, g);
+}
+
+// Helper: the hops from position p (from 0) into a seed of l0 letters.
+function chainB(l0 : Int, p : Int, acc : List<BHop>, f : Nat) -> List<BHop> = switch f {
+  Z => reverse(acc);
+  S(g) => p < l0 ? reverse(acc) : hopFrom(l0, p, (isqrtF(8 * (p - l0) + 1) - 1) / 2, acc, g);
+}
+
+// Helper: the hop from p, in the block of step m + 1.
+function hopFrom(l0 : Int, p : Int, m : Int, acc : List<BHop>, g : Nat) -> List<BHop> =
+  hopTo(l0, p, m, p - l0 - m * (m + 1) / 2, m * (m + 1) / 2, acc, g)
+
+function hopTo(l0 : Int, p : Int, m : Int, k : Int, t : Int, acc : List<BHop>, g : Nat) -> List<BHop> =
+  m + (m - k) >= p ? reverse(Cons(MkBHop(bin(m - k), bin(k), bin(t)), acc))
+                   : chainB(l0, m + (m - k), Cons(MkBHop(bin(m - k), bin(k), bin(t)), acc), g)
+
+// Helper: one chain per position for r positions from p, the last
+// position first.
+function chainsB(l0 : Int, p : Int, r : Nat, acc : List<Chain>) -> List<Chain> = switch r {
+  Z => acc;
+  S(q) => chainsB(l0, p + 1, q, Cons(MkChain(bin(p), chainB(l0, p, Nil, fuel)), acc));
+}
+
+// Helper: a `Nat` as an `Int`, with an accumulator (`fable:nat`'s
+// `natToInt` is not a loop).
+function natToIntAcc(n : Nat, acc : Int) -> Int = switch n { Z => acc; S(q) => natToIntAcc(q, acc + 1); }
+
+// ---------------------------------------------------------------------------
+// 9. Main
+// ---------------------------------------------------------------------------
+
+// The answer for parsed parameters and an offset: part 1's `Params`, its
+// start as digits again (part 1's parser checked that it prints back as
+// the input's text).
+function answerFor(ps : Params, od : List<Digit>) -> String = switch numeralOf(showInt(ps.start)) {
+  None => "refused: the start is not a numeral";
+  Some(sd) => answerIn(ps.seed, sd, od, intToNat(ps.len));
+}
+
+// The answer for a seed, the start and offset digits, and a length. The
+// plain code's start position and chains are hints.
+function answerIn(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat) -> String =
+  answerAt(seed, sd, od, n, digitsInt(sd, 0) + digitsInt(od, 0) - 1)
+
+function answerAt(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, s0 : Int) -> String =
+  passwordText(seed, sd, od, n, passwordOf(seed, sd, od, n, bin(s0 + natToIntAcc(n, 0)), chainsB(length(seed), s0, n, Nil)))
+
+// The examples, certified at compile time: part 1's (offset 0), and the
+// same start with offset 1000 (positions 1059 to 1066, three or four
+// hops each). The checker runs the plain code for the hints, the binary checks
+// and the read-out. `toNat` is never computed: it appears only in the
+// types of erased fields. (The digits are given as lists: `stringSplit`,
+// which `numeralOf` uses, doesn't evaluate in types.) The puzzle's own
+// part 2 example, offset 10^14, runs at run time only (`day08/example`):
+// the checker's evaluator doesn't share an argument, and reading 15 digits
+// costs about 3^15 there, 16 s at 9 digits and 141 s at 11.
+const sixty : List<Digit> = Cons(D6, Cons(D0, Nil));
+
+const exampleOne : Id<String>[answerIn(exampleSeed, sixty, Cons(D0, Nil), intToNat(8)), "dceacbed"] = Refl;
+
+const exampleThousand : Id<String>[answerIn(exampleSeed, sixty, Cons(D1, Cons(D0, Cons(D0, Cons(D0, Nil)))), intToNat(8)), "eccaedeb"] = Refl;
+
+// The whole run, as the line to print.
+function solve(txt : String, offset : String) -> String = switch numeralOf(offset) {
+  None => "refused: the offset is not a number";
+  Some(od) => switch paramsOf(stringSplit(txt, "\n")) {
+    None => "refused: the input is not a seed, a start and a length";
+    Some(ps) => answerFor(ps, od);
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(q, rest) => q; Nil => "day08/input"; };
+  const offset = switch argv { Cons(q, rest) => switch rest { Cons(o, more) => o; Nil => "100000000000000"; }; Nil => "100000000000000"; };
+  const txt = switch readText(path)! { Some(s) => s; None => ""; };
+  print(solve(txt, offset));
+}

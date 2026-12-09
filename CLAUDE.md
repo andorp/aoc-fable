@@ -597,5 +597,41 @@ effect function main() -{IO}-> Unit {
 - **Pin a list specification against the puzzle's diagram** with `joinWith("", …)`, which
   evaluates in types: `const ex : Id<String>[joinWith("", grow(seed, intToNat(11))), "abcde…"] = Refl;`
   (Day 8). A proof only shows the code meets the specification as written.
+- **Big numbers: compute in binary, reason in `Nat`** (Day 8 part 2). `data Bin { BZ | B0(h) |
+  B1(h) }` (low bit first), `toNat` as the meaning, and `inc`/`add`/`mul` proven against
+  `natAdd`/`natMul` by induction on the bits (`incSound`, `addSound`, `mulSound`). Six `Nat`
+  facts suffice, no commutativity: `plusSwap`, `plusAssoc`, `dblAdd`, `dblPlus`, `mulSucc`,
+  `mulDbl`. Equality must let a zero match `B0(BZ)` (`mul` produces it). `toNat(p)` may appear
+  in run-time code as a data parameter or in erased fields (`MkSpot(seed, toNat(p), c, …)`):
+  neither the JavaScript nor the checker computes it there. Guard the one place that really
+  converts (a seed read) with a cheap unproven test, so a bad hint refuses instead of
+  building a huge `Nat`.
+- **A witness instead of a division**: to use m(m + 1)/2, take t from the plain code and test
+  2t = m(m + 1); `dblInj` (doubling is injective) gives t. No halving lemma needed.
+- **An inequality as an addition.** To show `minN(S(m), natSub(l, m))` is `S(m)` for all m,
+  prove l = m + (m + 1) + slack by induction (`lenShape`); `subAdd` and `minAdd` then compute
+  it away. Pick the starting step so the slack only ever grows (Day 8 part 2 starts at step 1).
+- **A numeral is a specification.** An `Int` → `Bin` conversion by halving can't be proven in
+  the release, and a type naming its result certifies whatever it returns. Read the digits
+  (`data Digit … has <Finite>`) and give their meaning as Horner's rule in `Nat`
+  (`numFrom`); the binary fold is proven equal (`binFromSound`). Plain-code `Bin`s stay hints.
+- **The checker evaluates erased arguments, and re-evaluates them per use.** A loop that passes
+  an erased proof both to a helper and into the next step's proof doubles its check time per
+  step: `loop(q, trans(e, Refl), use(trans(e, Refl), acc))` with `use` ignoring its erased
+  argument takes 1.3 s at 16 steps, 4.1 s at 18, 16.5 s at 20. Don't chain proofs through a
+  loop that a compile-time example runs: give each link its own local proof (Day 8 part 2's
+  `Letters`, `Then(spot, erased next, rest)`), and check global facts once at the end.
+- **Horner's rule in the checker is ×3 per digit** (the accumulator is read more than once):
+  a 9-digit numeral took 16 s, 11 digits 141 s. Keep compile-time examples to short numerals.
+- **A type can only name total functions**: plain code with general recursion (Newton's
+  `isqrt`) gives `totality error: … it reaches `newton`, whose recursion has no argument that
+  gets structurally smaller`. To run the plain code in a compile-time example, give its loops a
+  `Nat` of fuel (`newtonF(…, f : Nat)`): running out is a wrong hint, which the certificate
+  refuses.
+- **A failing compile-time example can hide an earlier type error** (0.48.0): an error in a
+  constructor argument whose implicits are inferred (`Then(sp, bf.e, acc)` for
+  `Then<p, b, e>`) is not printed when a later `const … = Refl` example fails; only the
+  example's mismatch is. When an example fails unexpectedly, delete the examples and check
+  again. (When the example passes, the error is reported: nothing ill-typed is accepted.)
 
 Add new gotchas to this section as we find them.
