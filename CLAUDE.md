@@ -65,9 +65,30 @@ proven sound, `binEq`), `decimal.fab` (`Digit`, `numeral`, `binNum` proven equal
 `mulDbl`, `triDbl`, …. From Day 9: `eqB` and its lemmas (`prop.fab`), `orElse` (`option.fab`), the
 walks `allOk`/`pairsOk`/`zipOk` with `allAt`/`pairsAt`/`zipAt` and `nthNext`/`nthBeyond`
 (`list.fab`), `shift` (`nat.fab`). And `parseUnsigned`, `isqrt`, `isqrtF` (`int.fab`). Days 7–9
-import every general helper from there; what stays in a day is about its puzzle. Import from it before writing a helper again, and put a new
-general-purpose helper there (with where it comes from) rather than in a day. `lib/README.md` has
-the full list and what couldn't be copied (the `Int` laws).
+import every general helper from there; what stays in a day is about its puzzle. Import from it
+before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
+`Int` laws).
+
+**Missing from the libraries? Write it in `lib/`.** When a day needs something that neither the
+release's standard library nor `lib/` has (a function, a data structure such as a grid, a graph,
+a queue or a map, a lemma or proven property, a proof-carrying variant of an existing function),
+implement it in `lib/`, not in the day. Extend the module it belongs to (a list lemma goes in
+`list.fab`, a `Nat` fact in `natprops.fab`), or start a new module when no existing one fits. The
+same holds when a `lib/` piece falls short: generalize or extend it in place, and update the days
+that use it. `lib/` is the starting point for additions to the FableScript distribution, so write
+it to that standard:
+- **general**: generic over the element type where the release allows it, with no puzzle names
+  or puzzle-specific assumptions;
+- **documented**: the module header says what it provides and which day it comes from, and
+  `lib/README.md` lists it in the table and, under "Toward the distribution", what adapting it
+  would take;
+- **checked with the release**, with every lemma `erased` so that none reaches the JavaScript;
+- **certified where cheap**: ship the lemmas that make a function usable in proofs (soundness,
+  lengths, what a lookup returns), not only the function.
+
+If a checker limitation stops a piece from being general, write it as generally as the release
+allows and note the limitation in `lib/README.md`. The day then imports it from `"../lib/…"`, and
+the day's README still teaches the piece where the day first uses it, with a link to the module.
 
 The two docs share section numbers. Each Hitchhiker section ends with a `More: HANDBOOK §N` line.
 To find a section in the handbook, run `grep -n '^## N\.' fablescript/HANDBOOK.md`.

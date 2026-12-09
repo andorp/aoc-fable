@@ -95,8 +95,15 @@ Use the format in `CLAUDE.md` ("Solution file format"):
    saying it is a helper the puzzle doesn't ask for directly).
 4. `main` takes the input path as its first argument and defaults to `dayXX/input`.
 5. Before writing a general-purpose helper (`both`, `andL`, `nth` over `Nat`, a `Nat` lemma, a
-   list lemma), look in `lib/` (`lib/README.md`) and import it from `"../lib/…"`. A new helper
-   that another day could use goes into `lib/`, with a note on where it comes from.
+   list lemma), look in `lib/` (`lib/README.md`) and import it from `"../lib/…"`.
+6. **If the libraries lack it, implement it in `lib/`.** Anything general that neither the
+   standard library nor `lib/` has (a function, a data structure, a lemma, a proven property, a
+   proof-carrying variant) is written in `lib/`, not in the day: extend the module it belongs to,
+   or start a new one; if an existing `lib/` piece falls short, generalize it in place and keep
+   the days that use it compiling. `lib/` feeds the FableScript distribution, so follow
+   `CLAUDE.md`'s "Missing from the libraries? Write it in `lib/`": generic, a module header with
+   its origin, checked with the release, lemmas `erased`, and an entry in `lib/README.md` (the
+   table, and "Toward the distribution"). Only what is about the puzzle stays in the day.
 
 Write the proof section as part of the file, not as a later improvement: the theorem's type
 first (with a hole, `?proof`, and `fable query goal dayXX/part1.fab@?proof` to see the goal), then
@@ -174,7 +181,8 @@ Every ```` ```fable ```` snippet must be a copy of the running code. Check it wi
 Add any new FableScript gotchas to `CLAUDE.md`. Update the project's `README.md`: add or extend
 the day's row in "The days" (the title, linked to `dayXX/README.md`, and the day's ideas), and fix
 anything else the day made out of date. Then commit the day's work (`dayXX/`, with
-`reference/`, `CLAUDE.md` and `README.md`) in one commit. Report the answer, and remind the user that **they** submit it. Push
+`reference/`, `CLAUDE.md`, `README.md`, and any new or extended `lib/` modules with
+`lib/README.md`) in one commit. Report the answer, and remind the user that **they** submit it. Push
 only when asked.
 
 ---
@@ -211,7 +219,9 @@ parameter. (Day 1's first draft also used placeholder entries of count 0, which 
 ### 4. Write, verify, break, document
 
 Repeat part 1's steps 3–5 for `part2.fab`, including the proofs: a part 1 lemma that still
-applies is imported, not re-argued, and a new argument is proven, not written in prose. Part 2 often scales the problem (more steps, a bigger
+applies is imported, not re-argued, and a new argument is proven, not written in prose. A general
+piece that part 2 needs and the libraries lack goes into `lib/` (part 1, step 3.6), and so does a
+part 1 helper that turns out to be general. Part 2 often scales the problem (more steps, a bigger
 grid, a longer run): re-estimate the complexity of both the algorithm and the checker first.
 
 - The same file format, with its own `READING THE CHALLENGE (dayXX/part2.md)` block.
@@ -222,5 +232,5 @@ grid, a longer run): re-estimate the complexity of both the algorithm and the ch
 ### 5. Hand over
 
 Update `CLAUDE.md` with new gotchas and the day's row in `README.md` with part 2's ideas, commit
-the day's work, and report the answer for the user to
+the day's work (with any `lib/` additions), and report the answer for the user to
 submit. Push only when asked. `origin` uses the `github-andorp` SSH alias.
