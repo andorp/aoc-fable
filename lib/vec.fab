@@ -1,0 +1,113 @@
+// lib/vec.fab: `Vec` functions the release's `fable:vec` lacks, from the FableScript development
+// library's `fable:vec`, as they are there.
+//
+//     import { fromListExact, init, last, snoc, take, drop } from "../lib/vec.fab"
+//
+// `fromListExact(n, xs)` is the vector of exactly n elements, or `None`: it recurses on n, so the
+// length comes out as the n you already have, with no length proof (Days 3 and 9 wrote it as
+// `toVec`). `fromListExactToList` proves it is `xs` exactly when the lengths agree. `take` and `drop`
+// split a `Vec<A>[natAdd(k, m)]`, `init` and `last` take a non-empty one apart from the back.
+
+import { Nat, Z, S, natAdd } from "fable:nat"
+import { List, Cons, Nil, lengthNat } from "fable:list"
+import { Vec, VNil, VCons, toList } from "fable:vec"
+import { Option, Some, None, optionMap } from "fable:option"
+import { Id, Refl, cong, trans } from "fable:id"
+
+// The last element, total for the same reason `head` is. The inner split on the tail is what
+// refines `k`: an empty tail teaches `k = Z`, a non-empty one `k = S(m)`.
+function last<A, k : Nat>(xs : Vec<A>[S(k)]) -> A {
+  return switch xs {
+    VCons(h, t) => switch t { VNil => h; VCons(h2, t2) => last(t); };
+  };
+}
+
+// A `List` becomes a `Vec` at a length the caller ALREADY HAS — a width read off the first row,
+// say — or `None` if the list is not exactly that long. `fromList` cannot do this: its result is
+// at `lengthNat(xs)`, which meets a given `n` only through a proof (`natprops.fab`' `natEqId`
+// gives one). Recursing on `n` needs none: each step peels one `S` off the index and one element
+// off the list, and the result's index is `n` by construction.
+function fromListExact<A>(n : Nat, xs : List<A>) -> Option<Vec<A>[n]> {
+  return switch n {
+    Z => switch xs { Nil => Some(VNil); Cons(h, t) => None; };
+    S(k) => switch xs { Nil => None; Cons(h, t) => consSome(h, fromListExact(k, t)); };
+  };
+}
+
+// one more element in front of a vector that may be absent: `fromListExact`'s step, named so its
+// lemma below can speak of it
+function consSome<A, k : Nat>(x : A, o : Option<Vec<A>[k]>) -> Option<Vec<A>[S(k)]> {
+  return switch o { None => None; Some(v) => Some(VCons(x, v)); };
+}
+
+// What `fromListExact` answers, stated: its `Some` holds exactly `xs`, and it answers `Some`
+// exactly when `xs` has length `n`. Read through `toList`, by induction on `n` and `xs`; the
+// successor step moves `toList` through `consSome` (`toListConsSome`) and the `Cons` through the
+// predecessors' conditional (`consWhen`).
+erased function fromListExactToList<A>(n : Nat, xs : List<A>)
+    -> Id<Option<List<A>>>[optionMap((v : Vec<A>[n]) => toList(v), fromListExact(n, xs)), eq(lengthNat(xs), n) ? Some(xs) : None] {
+  return switch n {
+    Z => switch xs { Nil => Refl; Cons(h, t) => Refl; };
+    S(k) => switch xs {
+      Nil => Refl;
+      Cons(h, t) => trans(toListConsSome(h, fromListExact(k, t)),
+        trans(cong((o : Option<List<A>>) => optionMap((l : List<A>) => Cons(h, l), o), fromListExactToList(k, t)),
+              consWhen(h, t, eq(lengthNat(t), k))));
+    };
+  };
+}
+
+// `toList` after `consSome` is `Cons` after `toList`
+erased function toListConsSome<A, k : Nat>(x : A, o : Option<Vec<A>[k]>)
+    -> Id<Option<List<A>>>[optionMap((v : Vec<A>[S(k)]) => toList(v), consSome(x, o)),
+                           optionMap((l : List<A>) => Cons(x, l), optionMap((v : Vec<A>[k]) => toList(v), o))] {
+  return switch o { None => Refl; Some(v) => Refl; };
+}
+
+// a `Cons` moves into both arms of a conditional `Some`
+erased function consWhen<A>(x : A, xs : List<A>, b : Bool)
+    -> Id<Option<List<A>>>[optionMap((l : List<A>) => Cons(x, l), b ? Some(xs) : None), b ? Some(Cons(x, xs)) : None] {
+  if (b) { return Refl; } else { return Refl; }
+}
+
+// `x` at the END: the mirror of `VCons`. One longer, like `VCons`, but the length moves through
+// the recursion rather than the constructor.
+function snoc<A, k : Nat>(xs : Vec<A>[k], x : A) -> Vec<A>[S(k)] {
+  return switch xs { VNil => VCons(x, VNil); VCons(h, t) => VCons(h, snoc(t, x)); };
+}
+
+// `x` before the first element it comes `before`, or at the end: one longer, so nothing is lost.
+// On a vector sorted by `before`, a strict order, the result is sorted too.
+function insertBy<A, k : Nat>(before : (A, A) -> Bool, x : A, xs : Vec<A>[k]) -> Vec<A>[S(k)] {
+  return switch xs {
+    VNil => VCons(x, VNil);
+    VCons(h, t) => before(x, h) ? VCons(x, xs) : VCons(h, insertBy(before, x, t));
+  };
+}
+
+// Every element but the last: the mirror of `tail`. With `insertBy` it is the bounded sorted
+// insertion of a top-k board, `init(insertBy(before, x, board))`, which keeps the length.
+function init<A, k : Nat>(xs : Vec<A>[S(k)]) -> Vec<A>[k] {
+  return switch xs {
+    VCons(h, t) => switch t { VNil => VNil; VCons(h2, t2) => VCons(h, init(t)); };
+  };
+}
+
+// `x` in front, the last element out: a shift register of fixed length.
+function pushOut<A, k : Nat>(x : A, xs : Vec<A>[k]) -> Vec<A>[k] {
+  return init(VCons(x, xs));
+}
+
+// The first `k` elements of a vector at least `k` long. The length is stated as `natAdd(k, m)`,
+// which reduces one `S` per element taken, so no `VNil` case can arise; `m` is read off the
+// argument (`Vec<A>[S(S(S(Z)))]` with `k = S(Z)` gives `m = S(S(Z))`).
+function take<A, m : Nat>(k : Nat, xs : Vec<A>[natAdd(k, m)]) -> Vec<A>[k] {
+  return switch k { Z => VNil; S(j) => switch xs { VCons(h, t) => VCons(h, take(j, t)); }; };
+}
+
+// Everything after the first `k` elements, by the same arithmetic.
+function drop<A, m : Nat>(k : Nat, xs : Vec<A>[natAdd(k, m)]) -> Vec<A>[m] {
+  return switch k { Z => xs; S(j) => switch xs { VCons(h, t) => drop(j, t); }; };
+}
+
+export { last, fromListExact, consSome, fromListExactToList, toListConsSome, consWhen, snoc, insertBy, init, pushOut, take, drop }

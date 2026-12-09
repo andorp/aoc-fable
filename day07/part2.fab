@@ -61,11 +61,13 @@ import { hashMapNew, hashMapGet, hashMapGetOr, hashMapSet, hashMapDelete, hashMa
 import { arrayNew, arrayFill, arrayLength, arrayGet, arrayGetOr, arraySet, arrayPush, arraySortBy, arrayFromList, arrayToList } from "fable:array"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Bits, BE, toInt, both, Name, NCons, NEnd, nameEq, nameSound, Pos, MkPos, posEq, posSound, Offset, Up, Instr, At, From, Between,
-  andL, andR, move, shift, halfway, half, add, value, Means, HalfOk, moveMeans, halfMeans, holds, Elem, Here, There,
+import { Bits, BE, toInt, Name, NCons, NEnd, nameEq, nameSound, Pos, MkPos, posEq, posSound, Offset, Up, Instr, At, From, Between,
+  move, shift, halfway, half, add, value, Means, HalfOk, moveMeans, halfMeans, holds, Elem, Here, There,
   fuel5, fuel64, bitsOfFuel, bitsOf, pt, nameOf, parseName, Raw, RAt, RFrom, RBetween, parseLines, instrs, idOf,
   Listed, MkListed, Whole, listedAll, Tree, Item, MkItem, nameCmp, pointIn, build } from "./part1.fab"
-
+import { both, andL, andR, andI, idIsTrue } from "../lib/prop.fab"
+import { natEq } from "../lib/nat.fab"
+import { natSound } from "../lib/natprops.fab"
 
 // ---------------------------------------------------------------------------
 // 1. The specification: worlds, and what an instruction says about one
@@ -105,7 +107,6 @@ function allFit(w : (Name) -> Pos, ins : List<Instr>) -> Bool = switch ins { Nil
 // world that fits the instructions puts x at v.
 function Forced(ins : List<Instr>, x : Name, v : Pos) -> Type =
   (ax : Axis, w : (Name) -> Pos, ok : IsTrue(allFit(w, ins))) -> Id<Int>[at(ax, w, x), toInt(coord(ax, v))]
-
 
 // ---------------------------------------------------------------------------
 // 2. Each instruction as a linear equation
@@ -163,7 +164,6 @@ function Zero(mul : (Nat, Int) -> Int) -> Type = (v : Int) -> Id<Int>[mul(Z, v),
 function times(k : Nat, v : Int) -> Int = switch k { Z => 0; S(j) => v + times(j, v); }
 erased function timesStep(j : Nat, v : Int) -> Id<Int>[times(S(j), v), v + times(j, v)] = Refl
 erased function timesZero(v : Int) -> Id<Int>[times(Z, v), 0] = Refl
-
 
 // ---------------------------------------------------------------------------
 // 3. Linear reasoning, and the laws of `mul`
@@ -227,7 +227,6 @@ erased function one(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), x :
   fromZero(mul(S(Z), x) - mul(Z, x), x, toZero(st(Z, x)))
 erased function two(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), x : Int) -> Id<Int>[mul(S(S(Z)), x) - mul(Z, x), 2 * x] =
   fromZero(mul(S(S(Z)), x) - mul(Z, x), 2 * x, plus(toZero(st(S(Z), x)), toZero(st(Z, x))))
-
 
 // ---------------------------------------------------------------------------
 // 4. A world that fits an instruction satisfies its equation
@@ -334,7 +333,6 @@ erased function gapIs(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), a
     -> (h : IsTrue(fits(w, i))) -> Id<Int>[evalTerms(mul, ax, w, termsOf(i)), 0 - konst(ax, i)] =
   (h) => fromZero(evalTerms(mul, ax, w, termsOf(i)), 0 - konst(ax, i), toZero(fitGap(mul, st, zr, ax, w, i)(h)))
 
-
 // ---------------------------------------------------------------------------
 // 5. The combination: weighted equations, added up name by name
 // ---------------------------------------------------------------------------
@@ -387,9 +385,6 @@ function addAll(p : Nat, q : Nat, ts : List<Term>, acc : List<Term>) -> List<Ter
   Cons(t, rest) => addAll(p, q, rest, insertTerm(scaleTerm(p, q, t), acc));
 }
 
-// Helper (proofs): a Bool known to be true by an equation.
-erased function trueOf(b : Bool, e : Id<Bool>[b, true]) -> IsTrue(b) = switch e { Refl => trivial; }
-
 erased function reduceOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, n : Name, a : Nat, b : Nat)
     -> Id<Int>[termVal(mul, ax, w, reduce(n, a, b)), mul(a, at(ax, w, n)) - mul(b, at(ax, w, n))] = switch a {
   Z => Refl;
@@ -416,8 +411,8 @@ erased function insertBy(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul)
       minus(plus(minus(plus(plus(toZero(keepOk(mul, ax, w, reduce(m, natAdd(c, a), natAdd(d, b)), rest)), toZero(reduceOk(mul, st, zr, ax, w, m, natAdd(c, a), natAdd(d, b)))),
                             toZero(mAdd(mul, st, zr, c, a, at(ax, w, m)))),
                        toZero(mAdd(mul, st, zr, d, b, at(ax, w, m)))),
-                 toZero(cong((k : Name) => mul(a, at(ax, w, k)), nameSound(m, n, trueOf(nameEq(m, n), e))))),
-            toZero(cong((k : Name) => mul(b, at(ax, w, k)), nameSound(m, n, trueOf(nameEq(m, n), e))))));
+                 toZero(cong((k : Name) => mul(a, at(ax, w, k)), nameSound(m, n, idIsTrue(nameEq(m, n), e))))),
+            toZero(cong((k : Name) => mul(b, at(ax, w, k)), nameSound(m, n, idIsTrue(nameEq(m, n), e))))));
   } else {
     return fromZero(evalTerms(mul, ax, w, Cons(MkTerm(m, c, d), insertAt(n, a, b, rest))),
       mul(a, at(ax, w, n)) - mul(b, at(ax, w, n)) + evalTerms(mul, ax, w, Cons(MkTerm(m, c, d), rest)), toZero(ih));
@@ -502,60 +497,48 @@ erased function combineOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul
     MkEntry(i, given, p, q) => (h) => fromZero(
       evalTerms(mul, ax, w, combine(ins, rest, addAll(p, q, termsOf(i), acc))) + (mul(p, konst(ax, i)) - mul(q, konst(ax, i)) + constOf(mul, ax, ins, rest)),
       evalTerms(mul, ax, w, acc),
-      plus(minus(plus(plus(minus(plus(toZero(combineOk(mul, st, zr, ax, w, ins, rest, addAll(p, q, termsOf(i), acc))(andR(fits(w, i), fitsAll(ins, w, rest))(h))),
+      plus(minus(plus(plus(minus(plus(toZero(combineOk(mul, st, zr, ax, w, ins, rest, addAll(p, q, termsOf(i), acc))(andR(fits(w, i), fitsAll(ins, w, rest), h))),
                                        toZero(addAllOk(mul, st, zr, ax, w, p, q, termsOf(i), acc))),
-                                  toZero(cong((z : Int) => mul(q, z), gapIs(mul, st, zr, ax, w, i)(andL(fits(w, i), fitsAll(ins, w, rest))(h))))),
-                            toZero(cong((z : Int) => mul(p, z), gapIs(mul, st, zr, ax, w, i)(andL(fits(w, i), fitsAll(ins, w, rest))(h))))),
+                                  toZero(cong((z : Int) => mul(q, z), gapIs(mul, st, zr, ax, w, i)(andL(fits(w, i), fitsAll(ins, w, rest), h))))),
+                            toZero(cong((z : Int) => mul(p, z), gapIs(mul, st, zr, ax, w, i)(andL(fits(w, i), fitsAll(ins, w, rest), h))))),
                        toZero(mSub(mul, st, zr, p, 0, konst(ax, i)))),
                  toZero(mSub(mul, st, zr, q, 0, konst(ax, i)))),
            minus(toZero(mZero(mul, st, zr, p)), toZero(mZero(mul, st, zr, q)))));
   };
 }
 
-
 // ---------------------------------------------------------------------------
 // 6. The test: everything cancels except c times X
 // ---------------------------------------------------------------------------
-
-// Helper: equality of naturals, and its soundness.
-function natSame(a : Nat, b : Nat) -> Bool = switch a {
-  Z => switch b { Z => true; S(j) => false; };
-  S(i) => switch b { Z => false; S(j) => natSame(i, j); };
-}
-
-erased function natSound(a : Nat, b : Nat, h : IsTrue(natSame(a, b))) -> Id<Nat>[a, b] = switch a {
-  Z => switch b { Z => Refl; S(j) => switch h { }; };
-  S(i) => switch b { Z => switch h { }; S(j) => cong((k : Nat) => S(k), natSound(i, j, h)); };
-}
 
 // The run-time test on the combination: every term cancels (plus = minus),
 // except exactly one, x's, which is c - 0. A list where x's term was already
 // seen goes on with c = 0, so a second term for x must cancel too.
 function onlyAt(x : Name, c : Nat, ts : List<Term>) -> Bool = switch ts {
-  Nil => natSame(c, Z);
+  Nil => natEq(c, Z);
   Cons(t, rest) => switch t {
-    MkTerm(n, a, b) => natSame(a, b) ? onlyAt(x, c, rest) : both(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))));
+    MkTerm(n, a, b) => natEq(a, b) ? onlyAt(x, c, rest) : both(nameEq(n, x), both(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest))));
   };
 }
 
 // Helper (proofs): one step of `onlyOk`, with the computed test as the
 // variable s (as in `insertBy`).
 erased function onlyBy(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, x : Name, c : Nat,
-    n : Name, a : Nat, b : Nat, rest : List<Term>, s : Bool, e : Id<Bool>[natSame(a, b), s],
+    n : Name, a : Nat, b : Nat, rest : List<Term>, s : Bool, e : Id<Bool>[natEq(a, b), s],
     ihc : (h : IsTrue(onlyAt(x, c, rest))) -> Id<Int>[evalTerms(mul, ax, w, rest), mul(c, at(ax, w, x))],
     ihz : (h : IsTrue(onlyAt(x, Z, rest))) -> Id<Int>[evalTerms(mul, ax, w, rest), mul(Z, at(ax, w, x))])
-    -> (h : IsTrue(s ? onlyAt(x, c, rest) : both(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))))
+    -> (h : IsTrue(s ? onlyAt(x, c, rest) : both(nameEq(n, x), both(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest))))))
     -> Id<Int>[evalTerms(mul, ax, w, Cons(MkTerm(n, a, b), rest)), mul(c, at(ax, w, x))] {
   if (s) {
     return (h) => fromZero(evalTerms(mul, ax, w, Cons(MkTerm(n, a, b), rest)), mul(c, at(ax, w, x)),
-      minus(toZero(ihc(h)), toZero(cong((k : Nat) => mul(k, at(ax, w, n)), sym(natSound(a, b, trueOf(natSame(a, b), e)))))));
+      minus(toZero(ihc(h)), toZero(cong((k : Nat) => mul(k, at(ax, w, n)), sym(natSound(a, b, idIsTrue(natEq(a, b), e)))))));
   } else {
     return (h) => fromZero(evalTerms(mul, ax, w, Cons(MkTerm(n, a, b), rest)), mul(c, at(ax, w, x)),
-      plus(plus(minus(minus(plus(toZero(cong((k : Name) => mul(a, at(ax, w, k)), nameSound(n, x, andL(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))(h)))),
-                                 toZero(cong((k : Nat) => mul(k, at(ax, w, x)), natSound(a, c, andL(natSame(a, c), onlyAt(x, Z, rest))(andR(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest)))(andR(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))(h))))))),
-                            toZero(cong((k : Nat) => mul(k, at(ax, w, n)), natSound(b, Z, andL(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest)))(andR(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))(h)))))),
+      plus(plus(minus(minus(plus(toZero(cong((k : Name) => mul(a, at(ax, w, k)), nameSound(n, x, andL(nameEq(n, x), both(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest))), h)))),
+                                 toZero(cong((k : Nat) => mul(k, at(ax, w, x)), natSound(a, c, andL(natEq(a, c), onlyAt(x, Z, rest), andR(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest)), andR(nameEq(n, x), both(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest))), h))))))),
+                            toZero(cong((k : Nat) => mul(k, at(ax, w, n)), natSound(b, Z, andL(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest)), andR(nameEq(n, x), both(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest))), h)))))),
                       toZero(zr(at(ax, w, n)))),
-                 toZero(ihz(andR(natSame(a, c), onlyAt(x, Z, rest))(andR(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest)))(andR(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))(h)))))),
+                 toZero(ihz(andR(natEq(a, c), onlyAt(x, Z, rest), andR(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest)), andR(nameEq(n, x), both(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest))), h)))))),
             toZero(zr(at(ax, w, x)))));
   }
 }
@@ -565,11 +548,10 @@ erased function onlyOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), 
     -> (h : IsTrue(onlyAt(x, c, ts))) -> Id<Int>[evalTerms(mul, ax, w, ts), mul(c, at(ax, w, x))] = switch ts {
   Nil => (h) => sym(trans(cong((k : Nat) => mul(k, at(ax, w, x)), natSound(c, Z, h)), zr(at(ax, w, x))));
   Cons(t, rest) => switch t {
-    MkTerm(n, a, b) => onlyBy(mul, st, zr, ax, w, x, c, n, a, b, rest, natSame(a, b), Refl,
+    MkTerm(n, a, b) => onlyBy(mul, st, zr, ax, w, x, c, n, a, b, rest, natEq(a, b), Refl,
       onlyOk(mul, st, zr, ax, w, x, c, rest), onlyOk(mul, st, zr, ax, w, x, Z, rest));
   };
 }
-
 
 // ---------------------------------------------------------------------------
 // 7. Two worlds, and the answer
@@ -647,22 +629,17 @@ erased function forcedOf(ins : List<Instr>, used : List<Entry(ins)>, x : Name, k
     mul : (Nat, Int) -> Int, sc : Scaled(mul, ins, used, x, S(k), v), c : Cancel(mul)) -> ForcedBy(ins, used, x, v) =
   (ax, w, ok) => fromZero(at(ax, w, x), toInt(coord(ax, v)), c(k, at(ax, w, x) - toInt(coord(ax, v)), sc(ax, w, ok)))
 
-// Helper (proofs): both, introduced.
-erased function andI(a : Bool, b : Bool) -> (ha : IsTrue(a)) -> (hb : IsTrue(b)) -> IsTrue(both(a, b)) {
-  if (a) { return (ha) => (hb) => hb; } else { return (ha) => (hb) => switch ha { }; }
-}
-
 // Helper (proofs): a world that fits the document fits each of its members.
 erased function fitsOfElem(w : (Name) -> Pos, i : Instr, ins : List<Instr>, e : Elem[i, ins]) -> (h : IsTrue(allFit(w, ins))) -> IsTrue(fits(w, i)) = switch e {
-  Here<x, t>() => (h) => andL(fits(w, x), allFit(w, t))(h);
-  There<x, y, t>(later) => (h) => fitsOfElem(w, x, t, later)(andR(fits(w, y), allFit(w, t))(h));
+  Here<x, t>() => (h) => andL(fits(w, x), allFit(w, t), h);
+  There<x, y, t>(later) => (h) => fitsOfElem(w, x, t, later)(andR(fits(w, y), allFit(w, t), h));
 }
 
 // Helper (proofs): … and so the entries, which are members by their `Elem`.
 erased function fitsAllOf(w : (Name) -> Pos, ins : List<Instr>, es : List<Entry(ins)>) -> (h : IsTrue(allFit(w, ins))) -> IsTrue(fitsAll(ins, w, es)) = switch es {
   Nil => (h) => trivial;
   Cons(e, rest) => switch e {
-    MkEntry(i, given, p, q) => (h) => andI(fits(w, i), fitsAll(ins, w, rest))(fitsOfElem(w, i, ins, given)(h))(fitsAllOf(w, ins, rest)(h));
+    MkEntry(i, given, p, q) => (h) => andI(fits(w, i), fitsAll(ins, w, rest), fitsOfElem(w, i, ins, given)(h), fitsAllOf(w, ins, rest)(h));
   };
 }
 
@@ -712,7 +689,6 @@ function exWorld(n : Name) -> Pos =
 const exAnswer : Answer(exIns, exX) = certified(exIns, exEntries, exX, S(Z), exWorld, pt(16, 6), trivial, Refl, trivial);
 
 const exReadOut : IsTrue(eq(coordinates(exIns, exX, exAnswer), "16,6")) = trivial;
-
 
 // ---------------------------------------------------------------------------
 // 8. The plain algorithm: sparse Gauss-Jordan elimination over the rationals
@@ -1051,7 +1027,6 @@ effect function worldOf(sys : System, ws : Weights) -{IO}-> Option<Tree> {
   arraySortBy((u : Item, v : Item) => nameCmp(u.key, v.key), items)!;
   return Some(build(items, 0, arrayLength(items)!)!);
 }
-
 
 // ---------------------------------------------------------------------------
 // 9. The certificate, and main

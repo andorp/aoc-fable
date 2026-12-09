@@ -486,6 +486,10 @@ function whenTrue(b, k, no) {
   return b ? k($irr) : no;
 }
 
+function both(a, b) {
+  return a ? b : false;
+}
+
 function toInt(b) {
   const $s = b;
   switch ($s.tag) {
@@ -493,14 +497,6 @@ function toInt(b) {
     case "B0": { return 2n * toInt($s.rest); }
     default: return 2n * toInt($s.rest) + 1n;
   }
-}
-
-function both(a, b) {
-  return a ? b : false;
-}
-
-function implies(a, b) {
-  return a ? b : true;
 }
 
 function bitsEq($p0, $p1) {
@@ -1940,7 +1936,7 @@ function sourcesOf(r, a, b) {
   }
 }
 
-function certify(ins, t, d) {
+function part1$m$certify(ins, t, d) {
   return whenTrue(allClosed((n) => relevantIn(t, n), (n) => pointIn(t, n), ins), (closed) => whenTrue(relevantIn(t, shovel), (rs) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return None; }
@@ -2002,7 +1998,7 @@ function solve(txt) {
                         {
                           const t = $s.value;
                           {
-                            const $s = certify(ins, t, d);
+                            const $s = part1$m$certify(ins, t, d);
                             if ($s.tag === "None") {
                               return "refused: no certificate (the closure test or the SHOVEL's name check fails; the instructions may contradict each other)";
                             } else {

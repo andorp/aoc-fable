@@ -257,7 +257,7 @@ function trimEndAt($p0, $p1, $p2) {
   }
 }
 
-function part1$m$nth($p0, $p1) {
+function $d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -580,7 +580,7 @@ function bfollow($p0, $p1, $p2) {
     let $v = hops;
     switch ($v.tag) {
       case "Nil": { if (binToInt(p) < lengthAcc(seed, 0n)) {
-  return part1$m$nth(seed, toNat(p));
+  return $d$d$d$d$dlib$dlist$m$nth(seed, toNat(p));
 } else {
   return None;
 } }

@@ -1,0 +1,213 @@
+// lib/list.fab: lists indexed by `Nat`, their lemmas, reversal twice, and a sort a type may call.
+//
+//     import { nth, takeNat, dropNat, nthDrop, lenAppend, reverseReverse, sortBy } from "../lib/list.fab"
+//
+// The release's `fable:list` counts positions with `Int` (`nth`, `take`, `drop`), so a proof can't
+// split on the index, and its `sortBy` can't be reached from a type (its recursion is not
+// structural). Here:
+//   - `nth`, `headOf`, `tailOf` and the lemmas about positions and lengths: written for Days 8 and 9;
+//   - `takeNat`, `dropNat`, `reverseOntoTwice`, `appendNil`, `reverseReverse` and the bottom-up merge
+//     sort (`sort`, `sortBy`): the FableScript development library's `fable:list`, as they are there.
+//
+// `natAdd` recurses on its left argument, so each lemma is stated in the shape its induction peels:
+// a length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and only `plusZero` and
+// `plusSucc` are needed.
+
+import { List, Cons, Nil, appendList, reverse, reverseOnto, lengthNat } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natSub } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { minN } from "./nat.fab"
+import { predEq, plusZero, plusSucc } from "./natprops.fab"
+
+// ---------------------------------------------------------------------------
+// L1. Positions and counts in `Nat`
+// ---------------------------------------------------------------------------
+
+// the element at position i (0 first), if the list is that long
+function nth<A>(xs : List<A>, i : Nat) -> Option<A> = switch xs {
+  Nil => None;
+  Cons(x, t) => switch i { Z => Some(x); S(q) => nth(t, q); };
+}
+
+function headOf<A>(xs : List<A>) -> Option<A> = switch xs { Nil => None; Cons(x, rest) => Some(x); }
+function tailOf<A>(xs : List<A>) -> List<A> = switch xs { Nil => Nil; Cons(x, rest) => rest; }
+
+// The same two as `take`/`drop` by a `Nat` count: no negative count to make sense of, and the descent
+// is structural, so neither needs a measure clause. (Development library.)
+function takeNat<A>(n : Nat, xs : List<A>) -> List<A> = switch n {
+  Z => Nil;
+  S(k) => switch xs { Nil => Nil; Cons(h, t) => Cons(h, takeNat(k, t)); };
+}
+
+function dropNat<A>(n : Nat, xs : List<A>) -> List<A> = switch n {
+  Z => xs;
+  S(k) => switch xs { Nil => Nil; Cons(h, t) => dropNat(k, t); };
+}
+
+// ---------------------------------------------------------------------------
+// L2. What `nth` sees after each operation (Day 8)
+// ---------------------------------------------------------------------------
+
+// appending keeps the elements that were there
+erased function nthAppL<A>(xs : List<A>, ys : List<A>, i : Nat, x : A, h : Id<Option<A>>[nth(xs, i), Some(x)]) -> Id<Option<A>>[nth(appendList(xs, ys), i), Some(x)] = switch xs {
+  Nil => impossible "nth(Nil, i) is None, not Some(x)";
+  Cons(y, t) => switch i { Z => h; S(q) => nthAppL(t, ys, q, x, h); };
+}
+
+// after the old elements come the appended ones
+erased function nthAppR<A>(xs : List<A>, ys : List<A>, k : Nat) -> Id<Option<A>>[nth(appendList(xs, ys), natAdd(lengthNat(xs), k)), nth(ys, k)] = switch xs {
+  Nil => Refl;
+  Cons(x, t) => nthAppR(t, ys, k);
+}
+
+// `reverseOnto(t, acc)` puts `acc` after the |t| reversed elements
+erased function revOntoAt<A>(t : List<A>, acc : List<A>, i : Nat) -> Id<Option<A>>[nth(reverseOnto(t, acc), natAdd(lengthNat(t), i)), nth(acc, i)] = switch t {
+  Nil => Refl;
+  Cons(y, u) => trans(cong((z : Nat) => nth(reverseOnto(u, Cons(y, acc)), z), sym(plusSucc(lengthNat(u), i))),
+                      revOntoAt(u, Cons(y, acc), S(i)));
+}
+
+// reversed, a list of j + k + 1 elements has at position k the element that was at position j
+erased function nthRevOnto<A>(xs : List<A>, acc : List<A>, j : Nat, k : Nat, e : Id<Nat>[lengthNat(xs), S(natAdd(j, k))]) -> Id<Option<A>>[nth(reverseOnto(xs, acc), k), nth(xs, j)] = switch xs {
+  Nil => impossible "a list of j + k + 1 elements is not empty";
+  Cons(x, t) => switch j {
+    Z => trans(cong((z : Nat) => nth(reverseOnto(t, Cons(x, acc)), z), sym(trans(plusZero(lengthNat(t)), predEq(lengthNat(t), k, e)))),
+               revOntoAt(t, Cons(x, acc), Z));
+    S(q) => nthRevOnto(t, Cons(x, acc), q, k, predEq(lengthNat(t), S(natAdd(q, k)), e));
+  };
+}
+
+// the first j + k + 1 elements keep the element at j
+erased function nthTake<A>(j : Nat, k : Nat, xs : List<A>) -> Id<Option<A>>[nth(takeNat(S(natAdd(j, k)), xs), j), nth(xs, j)] = switch xs {
+  Nil => Refl;
+  Cons(x, t) => switch j { Z => Refl; S(q) => nthTake(q, k, t); };
+}
+
+// after dropping m elements, position j is position m + j
+erased function nthDrop<A>(m : Nat, s : List<A>, j : Nat) -> Id<Option<A>>[nth(dropNat(m, s), j), nth(s, natAdd(m, j))] = switch m {
+  Z => Refl;
+  S(q) => switch s { Nil => Refl; Cons(x, t) => nthDrop(q, t, j); };
+}
+
+// ---------------------------------------------------------------------------
+// L3. Lengths (Day 8)
+// ---------------------------------------------------------------------------
+
+erased function lenAppend<A>(xs : List<A>, ys : List<A>) -> Id<Nat>[lengthNat(appendList(xs, ys)), natAdd(lengthNat(ys), lengthNat(xs))] = switch xs {
+  Nil => sym(plusZero(lengthNat(ys)));
+  Cons(x, t) => trans(cong((z : Nat) => S(z), lenAppend(t, ys)), sym(plusSucc(lengthNat(ys), lengthNat(t))));
+}
+
+erased function lenRevOnto<A>(xs : List<A>, acc : List<A>) -> Id<Nat>[lengthNat(reverseOnto(xs, acc)), natAdd(lengthNat(xs), lengthNat(acc))] = switch xs {
+  Nil => Refl;
+  Cons(x, t) => trans(lenRevOnto(t, Cons(x, acc)), plusSucc(lengthNat(t), lengthNat(acc)));
+}
+
+erased function lenTake<A>(n : Nat, xs : List<A>) -> Id<Nat>[lengthNat(takeNat(n, xs)), minN(n, lengthNat(xs))] = switch n {
+  Z => Refl;
+  S(q) => switch xs { Nil => Refl; Cons(x, t) => cong((z : Nat) => S(z), lenTake(q, t)); };
+}
+
+erased function lenDrop<A>(m : Nat, s : List<A>) -> Id<Nat>[lengthNat(dropNat(m, s)), natSub(lengthNat(s), m)] = switch m {
+  Z => Refl;
+  S(q) => switch s { Nil => Refl; Cons(x, t) => lenDrop(q, t); };
+}
+
+// ---------------------------------------------------------------------------
+// L4. Walking a list with an invariant `dropNat(k, xs) = ys` (Day 9)
+// ---------------------------------------------------------------------------
+
+// what is left after dropping k starts with the k-th element
+erased function dropNth<A>(k : Nat, xs : List<A>, ys : List<A>, e : Id<List<A>>[dropNat<A>(k, xs), ys]) -> Id<Option<A>>[nth<A>(xs, k), headOf<A>(ys)] = switch k {
+  Z => cong((zs : List<A>) => headOf<A>(zs), e);
+  S(j) => switch xs { Nil => switch e { Refl => Refl; }; Cons(x, rest) => dropNth(j, rest, ys, e); };
+}
+
+// dropping one more drops the head of what was left
+erased function dropStep<A>(k : Nat, xs : List<A>, ys : List<A>, e : Id<List<A>>[dropNat<A>(k, xs), ys]) -> Id<List<A>>[dropNat<A>(S(k), xs), tailOf<A>(ys)] = switch k {
+  Z => switch xs { Nil => cong((zs : List<A>) => tailOf<A>(zs), e); Cons(x, rest) => cong((zs : List<A>) => tailOf<A>(zs), e); };
+  S(j) => switch xs { Nil => switch e { Refl => Refl; }; Cons(x, rest) => dropStep(j, rest, ys, e); };
+}
+
+// ---------------------------------------------------------------------------
+// L5. Reversing twice (development library)
+// ---------------------------------------------------------------------------
+//
+// Reversing `xs` onto `acc` and the result onto `ys` is `acc` reversed onto `xs ++ ys`: a plain
+// induction on `xs` that carries `acc` along. `reverse(reverse(xs))` is its instance at
+// `acc = ys = Nil`, which leaves `appendList(xs, Nil)`, and `appendNil` closes it.
+
+erased function reverseOntoTwice<A>(xs : List<A>, acc : List<A>, ys : List<A>)
+    -> Id<List<A>>[reverseOnto(reverseOnto(xs, acc), ys), reverseOnto(acc, appendList(xs, ys))] = switch xs {
+  Nil => Refl;
+  Cons(h, t) => reverseOntoTwice(t, Cons(h, acc), ys);
+}
+
+// xs ++ [] = xs
+erased function appendNil<A>(xs : List<A>) -> Id<List<A>>[appendList(xs, Nil), xs] = switch xs {
+  Nil => Refl;
+  Cons(h, t) => cong((r : List<A>) => Cons(h, r), appendNil(t));
+}
+
+// reverse(reverse(xs)) = xs
+erased function reverseReverse<A>(xs : List<A>) -> Id<List<A>>[reverse(reverse(xs)), xs] =
+  trans(reverseOntoTwice(xs, Nil, Nil), appendNil(xs))
+
+// ---------------------------------------------------------------------------
+// L6. A sort a type may call (development library)
+// ---------------------------------------------------------------------------
+//
+// Merge sort, bottom-up: stable and O(n log n) in comparisons. Every recursion in it is structural, so
+// the totality checker accepts it with no measure and a type may name `sortBy` (the release's
+// `fable:list` `sortBy` is refused there: `… it reaches sortBy, whose recursion has no argument that
+// gets structurally smaller`). Each element enters as a run of height 0 on a stack; whenever the two
+// newest runs have the same height they merge, as a binary counter carries, so the stack holds at most
+// log2(n) + 1 runs; at the end the stack is merged newest-first. A merge always puts the older run on
+// the left, and `mergeBy` keeps the left element on a tie, which is the stability. The tail calls
+// run as loops.
+
+function sort<A has Ord>(xs : List<A>) -> List<A> = sortBy((a : A, b : A) => cmp(a, b), xs)
+
+function sortBy<A>(c : (A, A) -> Int, xs : List<A>) -> List<A> = mergeRuns(c, pushRuns(c, xs, Nil), Nil)
+
+// a sorted run and its height: a run of height h has merged 2^h elements
+data Run<A> { MkRun(height : Int, run : List<A>) }
+
+// every element of `xs` pushed as a run of height 0
+function pushRuns<A>(c : (A, A) -> Int, xs : List<A>, stack : List<Run<A>>) -> List<Run<A>> = switch xs {
+  Nil => stack;
+  Cons(h, t) => pushRuns(c, t, carryRun(c, MkRun(0, Cons(h, Nil)), stack));
+}
+
+// the stack merged newest-first onto `acc`, each older run on the left
+function mergeRuns<A>(c : (A, A) -> Int, stack : List<Run<A>>, acc : List<A>) -> List<A> = switch stack {
+  Nil => acc;
+  Cons(r, rest) => mergeRuns(c, rest, mergeBy(c, r.run, acc));
+}
+
+// push a run, merging it into the top of the stack while the two are the same height
+function carryRun<A>(c : (A, A) -> Int, r : Run<A>, stack : List<Run<A>>) -> List<Run<A>> = switch stack {
+  Nil => Cons(r, Nil);
+  Cons(top, rest) => top.height === r.height
+    ? carryRun(c, MkRun(r.height + 1, mergeBy(c, top.run, r.run)), rest)
+    : Cons(r, stack);
+}
+
+// merge two sorted lists, the left element first on a tie
+function mergeBy<A>(c : (A, A) -> Int, xs : List<A>, ys : List<A>) -> List<A> = switch xs {
+  Nil => ys;
+  Cons(a, as) => switch ys {
+    Nil => xs;
+    Cons(b, bs) => c(a, b) <= 0 ? Cons(a, mergeBy(c, as, ys)) : Cons(b, mergeBy(c, xs, bs));
+  };
+}
+
+export {
+  nth, headOf, tailOf, takeNat, dropNat,
+  nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
+  lenAppend, lenRevOnto, lenTake, lenDrop,
+  dropNth, dropStep,
+  reverseOntoTwice, appendNil, reverseReverse,
+  Run, MkRun, sort, sortBy, mergeBy
+}

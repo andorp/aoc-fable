@@ -43,8 +43,20 @@ dayXX/results.md                  generated: every case under fable run, node js
 dayXX/reference/                  reference implementations outside FableScript (partN.py, sweeps): the oracle
 scripts/build-js.py               builds both JS bundles and writes results.md (exit 1 on a difference)
 scripts/run.sh <day> [part] [in]  runs both bundles on the input (rebuilds stale ones), with timings
+scripts/check-snippets.py         every ```fable line of a README appears in the day's .fab, lib/ or the stdlib
 dayXX/README.md                   the day's tutorial
+lib/*.fab, lib/README.md          our library for the release: imported as "../lib/x.fab" (see below)
 ```
+
+**The library (`lib/`).** The release's standard library lacks what the development library has
+(the `IsTrue` kit, `natprops`, `Nat`-counted list functions, a structural sort) and what our
+proofs keep needing. `lib/` holds one checked copy of each: `prop.fab` (`both`/`either`/`implies`,
+`andL`/`andR`/`andI`/`mp`/`orElim`/…/`idIsTrue`), `id.fab` (`transport`, `transportT`), `nat.fab`
+(`natEq`, `minN`, `predN`), `natprops.fab` (order, `natSound`, `plusZero`/`plusSucc`/`plusAssoc`/…),
+`list.fab` (`nth`, `takeNat`, `dropNat` and their lemmas, `reverseReverse`, `sortBy`), `vec.fab`
+(`fromListExact`, `init`, `take`, …). Import from it before writing a helper again, and put a new
+general-purpose helper there (with where it comes from) rather than in a day. `lib/README.md` has
+the full list and what couldn't be copied (the `Int` laws).
 
 The two docs share section numbers. Each Hitchhiker section ends with a `More: HANDBOOK §N` line.
 To find a section in the handbook, run `grep -n '^## N\.' fablescript/HANDBOOK.md`.
@@ -266,8 +278,8 @@ development checkout, which also prints `0.48.0`, and use features the release l
 - A local variable or parameter may shadow an imported function (`let all = 0` next to
   `fable:list`'s `all`): the local name hides the import only in its own scope.
 - `fable:vec`'s `fromList` gives `Vec<A>[lengthNat(xs)]`, not `Vec<A>[w]` for a `w` you already
-  have. Write `toVec(w : Nat, xs) -> Option<Vec<A>[w]>` that recurses on `w`: no length proof
-  needed (Day 3).
+  have. `lib/vec.fab`'s `fromListExact(w : Nat, xs) -> Option<Vec<A>[w]>` recurses on `w`: no
+  length proof needed (Day 3 wrote it as `toVec`).
 - `fable:list`'s `zip` stops at the shorter list (use it for "c and c + k inside the row");
   `fable:vec`'s `zip`/`zipWith` can't, since both sides share the index.
 - Inside a loop, a statement `switch` arm may fall through, even as an empty block
@@ -477,7 +489,7 @@ effect function main() -{IO}-> Unit {
 ### The release, 0.48.0 (Day 7)
 
 - **No `fable:intprops`, and `fable:prop` has only `IsTrue`, `IsFalse`, `trivial`, `whenTrue`,
-  `whenFalse`, `whenTrueElse`.** Write `andL`/`andR`/`mp` yourself (below). Nothing turns
+  `whenFalse`, `whenTrueElse`.** `andL`/`andR`/`mp` are in `lib/prop.fab`. Nothing turns
   `IsTrue(a === b)` on `Int` (or `eq` on `String`) into an `Id`. A proof that compares two
   computed numbers needs a structural number type: Day 7's binary `Bits`, whose equality is
   proven sound by induction, with `add`/`sub`/`half` proven exact against `toInt`.
@@ -498,7 +510,7 @@ effect function main() -{IO}-> Unit {
   **goal lambda**: take the hypothesis as an argument of the goal,
   `-> (h : IsTrue(posEq(a, b))) -> Id<Pos>[a, b]`, and return `(h) => …` from each branch
   (Day 7's `posSoundBy`, `closedOf`, `agrees`). Rewriting along an `Id` the same way:
-  `transport<x, y>(P, e) -> (h : P(x)) -> P(y) = switch e { Refl => (h) => h; }`.
+  `transport<A, x, y>(P, e) -> (h : P(x)) -> P(y) = switch e { Refl => (h) => h; }` (`lib/id.fab`).
 - **Linear `Int` arithmetic converts in the release too.** `cong((z : Int) => 2 * z + 1, ih)` meets
   a goal `Id<Int>[2 * t + 1, (2 * a + 1) + (2 * b + 1) + 1]` with no ring lemmas (Day 7's
   `addExact`, `subExact`).
@@ -545,7 +557,7 @@ effect function main() -{IO}-> Unit {
   (`forced`) instead.
 - **Splitting on a computed `Bool` in a proof**: pass it as a variable `s` with
   `e : Id<Bool>[nameEq(m, n), s]` (the caller passes `nameEq(m, n)` and `Refl`), split with
-  `if (s)`, and recover `IsTrue(nameEq(m, n))` with `trueOf(b, e : Id<Bool>[b, true]) = switch e { Refl => trivial; }`
+  `if (s)`, and recover `IsTrue(nameEq(m, n))` with `idIsTrue(b, e : Id<Bool>[b, true])` (`lib/prop.fab`)
   (Day 7 part 2's `insertBy`, `onlyBy`).
 - **The `Unit` value is `{}`** (the empty record, HANDBOOK §11): `return {};`. `return;` is
   ``parse error: `;` cannot begin an expression``, and `return ();` is refused with "`()` is not
@@ -560,13 +572,13 @@ effect function main() -{IO}-> Unit {
 ### The release, 0.48.0 (Day 8)
 
 - **`fable:list`'s `nth`, `take` and `drop` count with `Int`**, so a proof can't split on the
-  index. For list positions in a specification, write `nth`/`takeN`/`dropN` over `Nat`,
-  recursing on the number first (Day 8). `appendList`, `reverse` (= `reverseOnto(xs, Nil)`),
+  index. For list positions in a specification, use `lib/list.fab`'s `nth`/`takeNat`/`dropNat`
+  over `Nat`, which recurse on the number first (Day 8). `appendList`, `reverse` (= `reverseOnto(xs, Nil)`),
   `lengthNat` and `joinWith` are structural and reduce in types as they are.
 - **State a list lemma in the shape the induction peels.** `natAdd` recurses on the left, so a
   length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and `natAdd(q, S(k))` needs
   `plusSucc`. Only `plusZero` and `plusSucc` were needed for all of Day 8's list lemmas (`nth`
-  through `appendList`, `reverseOnto`, `takeN`, `dropN`, and four length lemmas).
+  through `appendList`, `reverseOnto`, `takeNat`, `dropNat`, and four length lemmas, now in `lib/list.fab`).
 - **An arm whose refinement empties a hypothesis must be `impossible`.** In the `Nil` arm of a
   lemma with `e : Id<Nat>[lengthNat(xs), S(…)]` (or `h : Id<Option<A>>[nth(xs, i), Some(x)]`),
   `switch e { }` is refused: ``coverage error: arm Nil can never match: its refinement gives `e`
@@ -678,5 +690,23 @@ effect function main() -{IO}-> Unit {
   it cannot appear in a type: it reaches `deduce`, whose `while` loop … has no proven ranking
   function``): a fixpoint computed by "repeat until nothing changes" can't be a compile-time
   example. Pin the parts after it instead (Day 9's read-out on hand-written views).
+
+### Our library, `lib/` (Days 7–9 refactor)
+
+- **There is no library path.** No `--lib` flag, no `fable.json` import map (HANDBOOK §13). Import
+  by relative path, `"../lib/prop.fab"`; it works the same in `check`, `run`, `build`, `--opt`.
+  An absolute path is refused: ``scope error: cannot find module `/home/…/lib/id.fab` ``.
+- **No cumulativity between `Prop` and `Type`.** A family into `Prop` passed where one into `Type`
+  is expected (`transport((z : Bool) => IsTrue(z), e)` against `P : (A) -> Type`) is
+  `cannot unify Prop with Type`, and the other way round. Hence `transport` (into `Prop`) and
+  `transportT` (into `Type`).
+- **The `IsTrue` kit over `both` takes the hypothesis as an argument.** With `&&` the lemmas need
+  the curried goal-lambda form (and even then `IsTrue(false && b)` isn't empty); over `both`,
+  `if (x)` refines `p : IsTrue(both(x, y))`, so `andL(a, b, h)` checks, as in the development
+  library. Goal-lambda proofs call it the same way (`(h) => andL(a, b, h)`).
+- **The plain bundle carries the whole imported module**; `--opt` drops unused functions. Erased
+  lemmas are gone from both. Checking a day also checks its imports (+0.5–1 s).
+- A name defined in both `lib/list.fab` and `fable:list` (`sortBy`, `mergeBy`) is fine in one
+  bundle: the emitted names carry the module path (`…lib$dlist$m$sortBy`, `fable$nlist$m$sortBy`).
 
 Add new gotchas to this section as we find them.

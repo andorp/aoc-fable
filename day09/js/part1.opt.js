@@ -241,6 +241,51 @@ function whenTrue(b, k, no) {
   return b ? k($irr) : no;
 }
 
+function both(a, b) {
+  return a ? b : false;
+}
+
+function implies(a, b) {
+  return a ? b : true;
+}
+
+function $d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+  while (true) {
+    let xs = $p0;
+    let i = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return None; }
+      default: { let x = $v.head; let t = $v.tail; let $v1 = i; switch ($v1.tag) {
+  case "Z": { return Some(x); }
+  default: { let q = $v1.pred; $p0 = t; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function fromListExact(n, xs) {
+  const $s = n;
+  switch ($s.tag) {
+    case "Z": { const $s$1 = xs; switch ($s$1.tag) {
+  case "Nil": { return Some(VNil); }
+  default: return None;
+} }
+    default: { const $s$1 = xs; switch ($s$1.tag) {
+  case "Nil": { return None; }
+  default: return consSome($s$1.head, fromListExact($s.pred, $s$1.tail));
+} }
+  }
+}
+
+function consSome(x, o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: return Some(VCons(x, $s.value));
+  }
+}
+
 function part1$dDir$whas$wEq$m$eq($a, $b) {
   const $s = $a;
   switch ($s.tag) {
@@ -371,43 +416,16 @@ function grid(b) {
   return linesOf(b.rows);
 }
 
-function part1$m$nth($p0, $p1) {
-  while (true) {
-    let xs = $p0;
-    let k = $p1;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return None; }
-      default: { let x = $v.head; let rest = $v.tail; let $v1 = k; switch ($v1.tag) {
-  case "Z": { return Some(x); }
-  default: { let j = $v1.pred; $p0 = rest; $p1 = j; continue; }
-} }
-    }
-  }
-}
-
 function tileIn(o, c) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return None; }
-    default: return part1$m$nth($s.value, c);
+    default: return $d$d$d$d$dlib$dlist$m$nth($s.value, c);
   }
 }
 
 function at(b, r, c) {
-  return tileIn(part1$m$nth(linesOf(b.rows), r), c);
-}
-
-function both(a, b) {
-  return a ? b : false;
-}
-
-function implies(a, b) {
-  return a ? b : true;
-}
-
-function not(v) {
-  return v ? false : true;
+  return tileIn($d$d$d$d$dlib$dlist$m$nth(linesOf(b.rows), r), c);
 }
 
 function nb(r, c, d) {
@@ -790,12 +808,12 @@ function viewsG($p0) {
 }
 
 function nth2(vs, r, c) {
-  return part1$m$nth((((o) => ((($sw) => {
+  return $d$d$d$d$dlib$dlist$m$nth((((o) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return Nil; }
     default: return $sw.value;
   }
-}))(o)))(part1$m$nth(vs, r)), c);
+}))(o)))($d$d$d$d$dlib$dlist$m$nth(vs, r)), c);
 }
 
 function side(w, d) {
@@ -935,7 +953,7 @@ function pairsOk($p0, $p1) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), part1$m$nth(rest, Z))) {
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
   $p0 = g;
   $p1 = rest;
   continue;
@@ -988,7 +1006,7 @@ function zipOk($p0, $p1, $p2) {
 
 function rowOk(row) {
   const a = allOk(cellOk, row);
-  const b = (((a) => (((b) => a ? b : false))(hOk(None, part1$m$nth(row, Z)))))(pairsOk(hOk, row));
+  const b = (((a) => (((b) => a ? b : false))(hOk(None, $d$d$d$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hOk, row));
   return a ? b : false;
 }
 
@@ -1017,7 +1035,7 @@ function vRows(a, b) {
 
 function closed(vs) {
   const a = allOk(rowFine, vs);
-  const b = (((a) => (((b) => a ? b : false))(vRows(None, part1$m$nth(vs, Z)))))(pairsOk(vRows, vs));
+  const b = (((a) => (((b) => a ? b : false))(vRows(None, $d$d$d$d$dlib$dlist$m$nth(vs, Z)))))(pairsOk(vRows, vs));
   return a ? b : false;
 }
 
@@ -1037,7 +1055,7 @@ function shapeOf(u, ri, dn, le) {
   return u ? ri ? dn ? None : le ? None : Some(L) : dn ? le ? None : Some(Bar) : le ? Some(J) : None : ri ? dn ? le ? None : Some(F) : le ? Some(Dash) : None : dn ? le ? Some(Seven) : None : None;
 }
 
-function certify(g) {
+function part1$m$certify(g) {
   return whenTrue(closed(viewsG(g)), (ok) => Some(MkAnswer(viewsG(g))), None);
 }
 
@@ -1136,23 +1154,6 @@ function tilesAcc($p0, $p1) {
   }
 }
 
-function toVec(w, xs) {
-  const $s = w;
-  switch ($s.tag) {
-    case "Z": { const $s$1 = xs; switch ($s$1.tag) {
-  case "Nil": { return Some(VNil); }
-  default: return None;
-} }
-    default: { const $s$1 = xs; switch ($s$1.tag) {
-  case "Nil": { return None; }
-  default: { let x = $s$1.head; const $s$2 = toVec($s.pred, $s$1.tail); switch ($s$2.tag) {
-  case "None": { return None; }
-  default: return Some(VCons(x, $s$2.value));
-} }
-} }
-  }
-}
-
 function rowsAcc($p0, $p1, $p2) {
   while (true) {
     let w = $p0;
@@ -1163,7 +1164,7 @@ function rowsAcc($p0, $p1, $p2) {
       case "Nil": { return Some(reverseOnto(acc, Nil)); }
       default: { let line = $v.head; let rest = $v.tail; let $v1 = tilesAcc(stringSplit(line, ""), Nil); switch ($v1.tag) {
   case "None": { return None; }
-  default: { let ts = $v1.value; let $v2 = toVec(w, ts); switch ($v2.tag) {
+  default: { let ts = $v1.value; let $v2 = fromListExact(w, ts); switch ($v2.tag) {
   case "None": { return None; }
   default: { let row = $v2.value; $p0 = w; $p1 = rest; $p2 = Cons(row, acc); continue; }
 } }
@@ -1188,7 +1189,7 @@ function parseBoard(txt) {
   const $s = rowsAcc(n, lines, Nil);
   switch ($s.tag) {
     case "None": { return None; }
-    default: { const $s$1 = toVec(n, $s.value); switch ($s$1.tag) {
+    default: { const $s$1 = fromListExact(n, $s.value); switch ($s$1.tag) {
   case "None": { return None; }
   default: return Some(MkBoard(n, $s$1.value));
 } }
@@ -1225,7 +1226,7 @@ function main() {
   switch ($sw.tag) {
     case "None": { return "refused: the board is not a square of the eight tile characters"; }
     default: { let b = $sw.value; {
-  const $sw = certify(deduce(b));
+  const $sw = part1$m$certify(deduce(b));
   switch ($sw.tag) {
     case "None": { return "refused: the closure test fails (the board contradicts itself, or the sweeps missed a deduction)"; }
     default: { let answer = $sw.value; return showInt(gridTime(answer.vs, 0n, 0n)); }

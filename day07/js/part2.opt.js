@@ -583,6 +583,10 @@ function whenTrue(b, k, no) {
   return b ? k($irr) : no;
 }
 
+function both(a, b) {
+  return a ? b : false;
+}
+
 function toInt(b) {
   const $s = b;
   switch ($s.tag) {
@@ -590,10 +594,6 @@ function toInt(b) {
     case "B0": { return 2n * toInt($s.rest); }
     default: return 2n * toInt($s.rest) + 1n;
   }
-}
-
-function both(a, b) {
-  return a ? b : false;
 }
 
 function bitsEq($p0, $p1) {
@@ -1370,6 +1370,24 @@ function build(items, lo, hi) {
   }
 }
 
+function natEq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $v1 = b; switch ($v1.tag) {
+  case "Z": { return true; }
+  default: return false;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
 function fits(w, i) {
   const $s = i;
   switch ($s.tag) {
@@ -1526,24 +1544,6 @@ function combine($p0, $p1) {
   }
 }
 
-function natSame($p0, $p1) {
-  while (true) {
-    let a = $p0;
-    let b = $p1;
-    let $v = a;
-    switch ($v.tag) {
-      case "Z": { let $v1 = b; switch ($v1.tag) {
-  case "Z": { return true; }
-  default: return false;
-} }
-      default: { let i = $v.pred; let $v1 = b; switch ($v1.tag) {
-  case "Z": { return false; }
-  default: { let j = $v1.pred; $p0 = i; $p1 = j; continue; }
-} }
-    }
-  }
-}
-
 function onlyAt($p0, $p1, $p2) {
   while (true) {
     let x = $p0;
@@ -1551,18 +1551,18 @@ function onlyAt($p0, $p1, $p2) {
     let ts = $p2;
     let $v = ts;
     switch ($v.tag) {
-      case "Nil": { return natSame(c, Z); }
+      case "Nil": { return natEq(c, Z); }
       default: { let t = $v.head; let rest = $v.tail; let $v1 = t; {
   let n = $v1.n;
   let a = $v1.plus;
   let b = $v1.minus;
-  if (natSame(a, b)) {
+  if (natEq(a, b)) {
     $p0 = x;
     $p1 = c;
     $p2 = rest;
     continue;
   } else {
-    return both(nameEq(n, x), both(natSame(b, Z), (((a) => (((b) => a ? b : false))(onlyAt(x, Z, rest))))(natSame(a, c))));
+    return both(nameEq(n, x), both(natEq(b, Z), (((a) => (((b) => a ? b : false))(onlyAt(x, Z, rest))))(natEq(a, c))));
   }
 } }
     }

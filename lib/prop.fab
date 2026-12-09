@@ -1,0 +1,112 @@
+// lib/prop.fab: taking a `Bool` verdict apart, for proofs about run-time tests.
+//
+//     import { both, either, implies, andL, andR, mp, idIsTrue } from "../lib/prop.fab"
+//
+// The FableScript development library has these lemmas in `fable:prop`; the release (0.48.0) has
+// only `IsTrue`, `IsFalse`, `trivial`, `whenTrue`, `whenFalse` and `whenTrueElse`. They are copied
+// here with one change: they are stated over `both`/`either` instead of `&&`/`||`. The release
+// reduces `true && b` to `b` and `false && b` to `false` only when b is known too, so
+// `IsTrue(x && y)` can't be taken apart by splitting x. `both(a, b) = a ? b : false` reduces as soon
+// as a is known. Use `both`/`either`/`implies` in every `Bool` a proof splits.
+//
+// Each lemma splits its `Bool` with `if`, which refines a `Bool` variable in each branch (a `switch`
+// on a `Bool` is refused). In the branch where the verdict is false the hypothesis is
+// `IsTrue(false)`, which has no constructor, and `switch p { }` discharges it. Every lemma is
+// `erased`: none of it is in the JavaScript.
+
+import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
+import { Option, Some, None } from "fable:option"
+import { Id, Refl } from "fable:id"
+
+// `&&`, `||` and `->` on `Bool`, as functions that reduce when their first argument is known.
+function both(a : Bool, b : Bool) -> Bool = a ? b : false
+function either(a : Bool, b : Bool) -> Bool = a ? true : b
+function implies(a : Bool, b : Bool) -> Bool = a ? b : true
+function not(a : Bool) -> Bool = a ? false : true
+
+// IsTrue(both(x, y)) gives IsTrue(x)
+erased function andL(x : Bool, y : Bool, p : IsTrue(both(x, y))) -> IsTrue(x) {
+  if (x) { return trivial; } else { return switch p { }; }
+}
+
+// IsTrue(both(x, y)) gives IsTrue(y)
+erased function andR(x : Bool, y : Bool, p : IsTrue(both(x, y))) -> IsTrue(y) {
+  if (x) { return p; } else { return switch p { }; }
+}
+
+// IsTrue(x) and IsTrue(y) give IsTrue(both(x, y))
+erased function andI(x : Bool, y : Bool, p : IsTrue(x), q : IsTrue(y)) -> IsTrue(both(x, y)) {
+  if (x) { return q; } else { return switch p { }; }
+}
+
+// IsTrue(x) gives IsTrue(either(x, y))  (written here: the development library has no `||` introduction)
+erased function orL(x : Bool, y : Bool, p : IsTrue(x)) -> IsTrue(either(x, y)) {
+  if (x) { return trivial; } else { return switch p { }; }
+}
+
+// IsTrue(y) gives IsTrue(either(x, y))  (written here)
+erased function orR(x : Bool, y : Bool, q : IsTrue(y)) -> IsTrue(either(x, y)) {
+  if (x) { return trivial; } else { return q; }
+}
+
+// IsFalse(x) and IsFalse(y) give IsFalse(either(x, y))
+erased function orFalse(x : Bool, y : Bool, p : IsFalse(x), q : IsFalse(y)) -> IsFalse(either(x, y)) {
+  if (x) { return switch p { }; } else { return q; }
+}
+
+// IsTrue(either(x, y)) and IsFalse(x) give IsTrue(y)
+erased function orElim(x : Bool, y : Bool, p : IsTrue(either(x, y)), q : IsFalse(x)) -> IsTrue(y) {
+  if (x) { return switch q { }; } else { return p; }
+}
+
+// modus ponens: IsTrue(implies(x, y)) and IsTrue(x) give IsTrue(y)  (written here)
+erased function mp(x : Bool, y : Bool, p : IsTrue(implies(x, y)), q : IsTrue(x)) -> IsTrue(y) {
+  if (x) { return p; } else { return switch q { }; }
+}
+
+// if x forces y false, then both(x, y) is false
+erased function andFalseBy(x : Bool, y : Bool, f : (p : IsTrue(x)) -> IsFalse(y)) -> IsFalse(both(x, y)) {
+  if (x) { return f(trivial); } else { return trivial; }
+}
+
+// a verdict cannot be both
+erased function bothWays(x : Bool, p : IsTrue(x), q : IsFalse(x)) -> Absurd {
+  if (x) { return switch q { }; } else { return switch p { }; }
+}
+
+// contraposition: if b forces c false, and c holds, then b is false
+erased function contraT(b : Bool, c : Bool, f : (p : IsTrue(b)) -> IsFalse(c), h : IsTrue(c)) -> IsFalse(b) {
+  if (b) { return bothWays(c, h, f(trivial)); } else { return trivial; }
+}
+
+// case analysis on a verdict, into any proposition
+erased function byCases<P : Prop>(b : Bool, yes : (p : IsTrue(b)) -> P, no : (p : IsFalse(b)) -> P) -> P {
+  if (b) { return yes(trivial); } else { return no(trivial); }
+}
+
+// The bridge between `IsTrue(b)` and the `Id` form. `idIsTrue` is also how a proof splits on a computed
+// `Bool`: pass it as a variable s with `e : Id<Bool>[expr, s]`, split with `if (s)`, and recover
+// `IsTrue(expr)` with `idIsTrue(expr, e)` in the `true` branch.
+erased function isTrueId(b : Bool, p : IsTrue(b)) -> Id<Bool>[b, true] {
+  if (b) { return Refl; } else { return switch p { }; }
+}
+
+erased function idIsTrue(b : Bool, e : Id<Bool>[b, true]) -> IsTrue(b) {
+  if (b) { return trivial; } else { return switch e { }; }
+}
+
+// A VALUE THAT CARRIES ITS PROOF. `value` and the proof about that value are one constructor's two
+// fields, so a value other than the checked one can't be packed with the proof. The predicate is a
+// data parameter, so the type says what was checked; it is deleted from the JavaScript, as the
+// erased proof is. (The release takes a constructor's data parameters explicitly: `MkCertified(p, x, ok)`.)
+data Certified<A>(p : (A) -> Bool) { MkCertified(value : A, erased ok : IsTrue(p(value))) }
+
+// Check and package in one step: `Some` exactly when `p(x)` holds.
+function certify<A>(p : (A) -> Bool, x : A) -> Option<Certified<A>(p)> =
+  whenTrue(p(x), (erased ok : IsTrue(p(x))) => Some(MkCertified(p, x, ok)), None)
+
+export {
+  Certified, MkCertified, certify,
+  both, either, implies, not,
+  andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue
+}

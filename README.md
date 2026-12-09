@@ -49,8 +49,9 @@ opens with a "READING THE CHALLENGE" block that maps the puzzle's sentences to t
 
 ## Running a solution
 
-You need the `fable` compiler (and `node` for the JavaScript builds). Days 1–3, 7 and 8 check
-with the released fable 0.48.0. Days 4–6 were written against the FableScript development checkout,
+You need the `fable` compiler (and `node` for the JavaScript builds). Days 1–3 and 7 on check
+with the released fable 0.48.0; from Day 7 on they import the pieces the release's standard
+library lacks from [`lib/`](lib/README.md), by relative path (`"../lib/prop.fab"`). Days 4–6 were written against the FableScript development checkout,
 and need library parts and checker features released after 0.48.0. The FableScript reference
 (`HITCHHIKER-GUIDE.md`, `HANDBOOK.md`) is not part of this repository: the solutions expect a local
 copy in `fablescript/`, which git ignores.
@@ -79,8 +80,10 @@ dayXX/README.md             the day's tutorial
 dayXX/js/                   the generated JavaScript: partN.js (plain) and partN.opt.js (--opt)
 dayXX/results.md            every case under fable run and both JavaScript builds, compared
 dayXX/reference/            reference implementations in Python, outside FableScript (from Day 8)
+lib/                        our library for the release: the IsTrue kit, Nat laws, Nat-indexed lists (README)
 recipes/solve-day.md        the order of work for solving a day
-scripts/                    build-js.py (builds and compares), run.sh (runs both builds)
+scripts/                    build-js.py (builds and compares), run.sh (runs both builds),
+                            check-snippets.py (README code matches the .fab files)
 CLAUDE.md                   project rules: file format, style, implementation strategy, pitfalls
 ```
 

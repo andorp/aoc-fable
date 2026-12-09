@@ -59,6 +59,8 @@ import { hashMapNew, hashMapGet, hashMapSet } from "fable:hashmap"
 import { arrayNew, arrayFill, arrayLength, arrayGet, arrayGetOr, arraySet, arrayPush, arrayPop, arraySortBy, arrayFromList } from "fable:array"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, implies, andL, andR, mp } from "../lib/prop.fab"
+import { transport } from "../lib/id.fab"
 
 // ---------------------------------------------------------------------------
 // 1. Binary numbers, with a proven meaning
@@ -82,13 +84,6 @@ function toInt(b : Bits) -> Int = switch b { BE => 0; B0(r) => 2 * toInt(r); B1(
 
 // Helper: one bit as an integer.
 function bit(c : Bool) -> Int = c ? 1 : 0
-
-// Helper: `a && b`, spelled with the ternary. Release 0.48.0 doesn't reduce
-// `false && b` in a type when `b` is unknown; `both(false, b)` it does.
-function both(a : Bool, b : Bool) -> Bool = a ? b : false
-
-// Helper: `a` implies `b`.
-function implies(a : Bool, b : Bool) -> Bool = a ? b : true
 
 // Helper: equal spelling. Section 1's proofs show that `true` means equal.
 function bitsEq(a : Bits, b : Bits) -> Bool = switch a {
@@ -277,31 +272,13 @@ data Instr {
 // Helper: the location an instruction describes.
 function target(i : Instr) -> Name = switch i { At(n, p) => n; From(n, dx, dy, m) => n; Between(n, a, b) => n; }
 
-// Helper (proofs): from `IsTrue(both(a, b))`, each half. Release 0.48.0
-// has no `andL`/`andR`. `if (a)` refines the hypothesis here too (because
-// `both` is a ternary, not `&&`), but we state them curried, in the "goal
-// lambda" form that `posSoundBy`, `closedOf` and `agrees` need, so that the
-// lemmas compose alike.
-erased function andL(a : Bool, b : Bool) -> (h : IsTrue(both(a, b))) -> IsTrue(a) {
-  if (a) { return (h) => trivial; } else { return (h) => switch h { }; }
-}
-
-erased function andR(a : Bool, b : Bool) -> (h : IsTrue(both(a, b))) -> IsTrue(b) {
-  if (a) { return (h) => h; } else { return (h) => switch h { }; }
-}
-
-// Helper (proofs): modus ponens for `implies`.
-erased function mp(a : Bool, b : Bool) -> (h : IsTrue(implies(a, b))) -> (ha : IsTrue(a)) -> IsTrue(b) {
-  if (a) { return (h) => (ha) => h; } else { return (h) => (ha) => switch ha { }; }
-}
-
 // Helper: soundness of `nameEq` and `posEq`.
 erased function nameSound(a : Name, b : Name, h : IsTrue(nameEq(a, b))) -> Id<Name>[a, b] = switch a {
   NEnd => switch b { NEnd => Refl; NCons(l, s) => switch h { }; };
   NCons(k, r) => switch b {
     NEnd => switch h { };
-    NCons(l, s) => consSame(k, l, r, s, bitsSound(k, l, andL(bitsEq(k, l), nameEq(r, s))(h)),
-                            nameSound(r, s, andR(bitsEq(k, l), nameEq(r, s))(h)));
+    NCons(l, s) => consSame(k, l, r, s, bitsSound(k, l, andL(bitsEq(k, l), nameEq(r, s), h)),
+                            nameSound(r, s, andR(bitsEq(k, l), nameEq(r, s), h)));
   };
 }
 
@@ -318,8 +295,8 @@ erased function posSound(a : Pos, b : Pos, h : IsTrue(posEq(a, b))) -> Id<Pos>[a
 // `Bits` did, above), so the hypothesis rides along as a lambda.
 erased function posSoundBy(a : Pos, b : Pos) -> (h : IsTrue(posEq(a, b))) -> Id<Pos>[a, b] = switch a {
   MkPos(ax, ay) => switch b {
-    MkPos(bx, by) => (h) => posSame(ax, bx, ay, by, bitsSound(ax, bx, andL(bitsEq(ax, bx), bitsEq(ay, by))(h)),
-                                    bitsSound(ay, by, andR(bitsEq(ax, bx), bitsEq(ay, by))(h)));
+    MkPos(bx, by) => (h) => posSame(ax, bx, ay, by, bitsSound(ax, bx, andL(bitsEq(ax, bx), bitsEq(ay, by), h)),
+                                    bitsSound(ay, by, andR(bitsEq(ax, bx), bitsEq(ay, by), h)));
   };
 }
 
@@ -469,17 +446,14 @@ function allClosed(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, ins : List<I
 // Helper (proofs): the test holds for every listed instruction.
 erased function closedOf(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, i : Instr, ins : List<Instr>, e : Elem[i, ins])
     -> (c : IsTrue(allClosed(rel, m, ins))) -> IsTrue(closedAt(rel, m, i)) = switch e {
-  Here<x, t> => (c) => andL(closedAt(rel, m, i), allClosed(rel, m, t))(c);
-  There<x, y, t>(later) => (c) => closedOf(rel, m, i, t, later)(andR(closedAt(rel, m, y), allClosed(rel, m, t))(c));
+  Here<x, t> => (c) => andL(closedAt(rel, m, i), allClosed(rel, m, t), c);
+  There<x, y, t>(later) => (c) => closedOf(rel, m, i, t, later)(andR(closedAt(rel, m, y), allClosed(rel, m, t), c));
 }
 
 // Helper (proofs): for a relevant name, its instruction's half of the test.
 erased function stepOf(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, i : Instr, ins : List<Instr>, e : Elem[i, ins],
     c : IsTrue(allClosed(rel, m, ins)), r : IsTrue(rel(target(i)))) -> IsTrue(both(sourcesIn(rel, i), settles(m, i))) =
-  mp(rel(target(i)), both(sourcesIn(rel, i), settles(m, i)))(closedOf(rel, m, i, ins, e)(c))(r)
-
-// Helper (proofs): rewrite a point inside a proposition.
-erased function transport<x : Pos, y : Pos>(P : (Pos) -> Prop, e : Id<Pos>[x, y]) -> (h : P(x)) -> P(y) = switch e { Refl => (h) => h; }
+  mp(rel(target(i)), both(sourcesIn(rel, i), settles(m, i)), closedOf(rel, m, i, ins, e)(c), r)
 
 // Helper (proofs): the model's point for n is what the instruction yields.
 erased function settleStep(on : Option<Pos>, s : Option<Pos>, p : Pos) -> (cl : IsTrue(settlesBy(on, s))) -> (mv : IsTrue(holds(s, p))) -> IsTrue(holds(on, p)) = switch s {
@@ -515,16 +489,16 @@ erased function betweenStep(on : Option<Pos>, oa : Option<Pos>, ob : Option<Pos>
 erased function agrees(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, ins : List<Instr>, c : IsTrue(allClosed(rel, m, ins)),
     n : Name, p : Pos, d : Located(ins)[n, p]) -> (r : IsTrue(rel(n))) -> IsTrue(holds(m(n), p)) = switch d {
   ByAt<n1, p1>(given) => (r) =>
-    andR(true, holds(m(n1), p1))(stepOf(rel, m, At(n1, p1), ins, given, c, r));
+    andR(true, holds(m(n1), p1), stepOf(rel, m, At(n1, p1), ins, given, c, r));
   ByFrom<n1, dx, dy, k, q, p1>(given, start, moved) => (r) =>
     fromStep(m(n1), m(k), q, dx, dy, p1)(
-      agrees(rel, m, ins, c, k, q, start)(andL(rel(k), settlesFrom(m(n1), m(k), dx, dy))(stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r))))(
-      andR(rel(k), settlesFrom(m(n1), m(k), dx, dy))(stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r)))(moved);
+      agrees(rel, m, ins, c, k, q, start)(andL(rel(k), settlesFrom(m(n1), m(k), dx, dy), stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r))))(
+      andR(rel(k), settlesFrom(m(n1), m(k), dx, dy), stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r)))(moved);
   ByBetween<n1, a, b, qa, qb, p1>(given, left, right, mid) => (r) =>
     betweenStep(m(n1), m(a), m(b), qa, qb, p1)(
-      agrees(rel, m, ins, c, a, qa, left)(andL(rel(a), rel(b))(andL(both(rel(a), rel(b)), settlesBetween(m(n1), m(a), m(b)))(stepOf(rel, m, Between(n1, a, b), ins, given, c, r)))))(
-      agrees(rel, m, ins, c, b, qb, right)(andR(rel(a), rel(b))(andL(both(rel(a), rel(b)), settlesBetween(m(n1), m(a), m(b)))(stepOf(rel, m, Between(n1, a, b), ins, given, c, r)))))(
-      andR(both(rel(a), rel(b)), settlesBetween(m(n1), m(a), m(b)))(stepOf(rel, m, Between(n1, a, b), ins, given, c, r)))(mid);
+      agrees(rel, m, ins, c, a, qa, left)(andL(rel(a), rel(b), andL(both(rel(a), rel(b)), settlesBetween(m(n1), m(a), m(b)), stepOf(rel, m, Between(n1, a, b), ins, given, c, r)))))(
+      agrees(rel, m, ins, c, b, qb, right)(andR(rel(a), rel(b), andL(both(rel(a), rel(b)), settlesBetween(m(n1), m(a), m(b)), stepOf(rel, m, Between(n1, a, b), ins, given, c, r)))))(
+      andR(both(rel(a), rel(b)), settlesBetween(m(n1), m(a), m(b)), stepOf(rel, m, Between(n1, a, b), ins, given, c, r)))(mid);
 }
 
 // Helper (proofs): one model point, two derivations: the same point.
@@ -1069,8 +1043,8 @@ effect function main() -{IO}-> Unit {
   print(solve(txt)!);
 }
 
-export { Bits, BE, B0, B1, toInt, both, implies, bitsEq, bitsSound, fuel64, bitsOfFuel, bitsOf, Name, NEnd, NCons, nameEq, nameSound,
-  Pos, MkPos, posEq, posSound, Offset, Up, Down, Instr, At, From, Between, target, andL, andR, move, shift, halfway, value,
-  Means, HalfOk, Done, moveMeans, halfMeans, holds, pt, Elem, Here, There, Listed, MkListed, Suffix, Whole, Drop, listedAll,
-  nameOf, nameText, Raw, RAt, RFrom, RBetween, Line, MkLine, parseLines, instrs, idOf, Tree, Leaf, Node, Item, MkItem, nameCmp,
-  pointIn, build, half, add, parseName, fuel5 }
+export { Bits, BE, B0, B1, toInt, bitsEq, bitsSound, fuel64, bitsOfFuel, bitsOf, Name, NEnd, NCons, nameEq,
+  nameSound, Pos, MkPos, posEq, posSound, Offset, Up, Down, Instr, At, From, Between, target, move, shift,
+  halfway, value, Means, HalfOk, Done, moveMeans, halfMeans, holds, pt, Elem, Here, There, Listed, MkListed,
+  Suffix, Whole, Drop, listedAll, nameOf, nameText, Raw, RAt, RFrom, RBetween, Line, MkLine, parseLines,
+  instrs, idOf, Tree, Leaf, Node, Item, MkItem, nameCmp, pointIn, build, half, add, parseName, fuel5 }

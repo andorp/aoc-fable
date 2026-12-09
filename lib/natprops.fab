@@ -1,0 +1,270 @@
+// lib/natprops.fab: laws of `Nat`, proved by induction: its order, its equality, and the
+// arithmetic facts our proofs needed.
+//
+//     import { natSound, natLtIrr, natLeqTrans, plusZero, plusSucc, plusAssoc } from "../lib/natprops.fab"
+//
+// Sections N1-N4 are the FableScript development library's `fable:natprops`, as it is there (with
+// `natSound` proved directly, since `natEq` is structural here). `fable:nat`'s `natLeq` and `natLt`
+// recurse on their arguments, so every fact about them is a structural induction: split the numbers,
+// let the two `S(_)` cases reduce to the predecessors' statement, and recurse. The cases where the
+// hypothesis is `Id<Bool>[false, true]` are refuted (`impossible`): the refinement leaves the proof
+// argument at an equation between two distinct constructors, which nothing inhabits. N4 states the
+// prelude's derived `eq` and `cmp` at `Nat`.
+//
+// Section N5, the arithmetic, was written for Days 7 and 8. `natAdd` and `natMul` recurse on their
+// left argument, so `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation;
+// the lemmas give the other side and the reshuffles. No commutativity was needed so far.
+//
+// Every law is an `erased function` (absent from the emitted program); the two decisions, `natEqId`
+// and `natTrichotomy`, run, and carry their evidence erased.
+
+import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt } from "fable:nat"
+import { IsTrue, IsFalse } from "fable:prop"
+import { Id, Refl, cong, sym, trans } from "fable:id"
+import { Option, Some, None } from "fable:option"
+import { natEq, predN } from "./nat.fab"
+
+// ---------------------------------------------------------------------------
+// N1. `natLt`: irreflexive, transitive, asymmetric
+// ---------------------------------------------------------------------------
+
+// n < n is false
+erased function natLtIrr(n : Nat) -> Id<Bool>[natLt(n, n), false] {
+  return switch n { Z => Refl; S(p) => natLtIrr(p); };
+}
+
+// a < b and b < c give a < c
+erased function natLtTrans(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLt(a, b), true],
+                           q : Id<Bool>[natLt(b, c), true]) -> Id<Bool>[natLt(a, c), true] {
+  return switch c {
+    Z => impossible "nothing is below Z: q is Id<Bool>[false, true]";
+    S(r) => switch b {
+      Z => impossible "nothing is below Z: p is Id<Bool>[false, true]";
+      S(s) => switch a { Z => Refl; S(t) => natLtTrans(t, s, r, p, q); };
+    };
+  };
+}
+
+// a < b gives b < a false
+erased function natLtAsym(a : Nat, b : Nat, p : Id<Bool>[natLt(a, b), true]) -> Id<Bool>[natLt(b, a), false] {
+  return switch b {
+    Z => impossible "nothing is below Z: p is Id<Bool>[false, true]";
+    S(s) => switch a { Z => Refl; S(t) => natLtAsym(t, s, p); };
+  };
+}
+
+// a < b gives a <= b
+erased function natLtLeq(a : Nat, b : Nat, p : Id<Bool>[natLt(a, b), true]) -> Id<Bool>[natLeq(a, b), true] {
+  return switch b {
+    Z => impossible "nothing is below Z: p is Id<Bool>[false, true]";
+    S(s) => switch a { Z => Refl; S(t) => natLtLeq(t, s, p); };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// N2. `natLeq`: a partial order
+// ---------------------------------------------------------------------------
+
+// n <= n
+erased function natLeqRefl(n : Nat) -> Id<Bool>[natLeq(n, n), true] {
+  return switch n { Z => Refl; S(p) => natLeqRefl(p); };
+}
+
+// a <= b and b <= c give a <= c
+erased function natLeqTrans(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLeq(a, b), true],
+                            q : Id<Bool>[natLeq(b, c), true]) -> Id<Bool>[natLeq(a, c), true] {
+  return switch a {
+    Z => Refl;
+    S(t) => switch b {
+      Z => impossible "S(t) <= Z is false: p is Id<Bool>[false, true]";
+      S(s) => switch c {
+        Z => impossible "S(s) <= Z is false: q is Id<Bool>[false, true]";
+        S(r) => natLeqTrans(t, s, r, p, q);
+      };
+    };
+  };
+}
+
+// a <= b and b <= a give a = b
+erased function natLeqAntisym(a : Nat, b : Nat, p : Id<Bool>[natLeq(a, b), true],
+                              q : Id<Bool>[natLeq(b, a), true]) -> Id<Nat>[a, b] {
+  return switch a {
+    Z => switch b { Z => Refl; S(s) => impossible "S(s) <= Z is false: q is Id<Bool>[false, true]"; };
+    S(t) => switch b {
+      Z => impossible "S(t) <= Z is false: p is Id<Bool>[false, true]";
+      S(s) => cong((k : Nat) => S(k), natLeqAntisym(t, s, p, q));
+    };
+  };
+}
+
+// a <= b and a != b give a < b, in the `IsTrue` form a run-time test's certificate holds
+erased function ltOfLeNe(j : Nat, k : Nat, le : IsTrue(natLeq(j, k)), ne : IsFalse(natEq(j, k))) -> IsTrue(natLt(j, k)) {
+  return switch j {
+    Z => switch k { Z => switch ne { }; S(s) => le; };
+    S(t) => switch k { Z => switch le { }; S(s) => ltOfLeNe(t, s, le, ne); };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// N3. The decisions: equality with its `Id`, and trichotomy
+// ---------------------------------------------------------------------------
+
+// Equality that keeps its evidence: `Some` carries the `Id` a caller transports along (a
+// `vec.fromList` result moved from `Vec<A>[lengthNat(xs)]` to `Vec<A>[w]`). The successor case
+// matches the predecessors' proof to `Refl`, which refines `p` to `q`, so the answer is `Refl`
+// again; the runtime walk is two numbers down to the first difference.
+function natEqId(a : Nat, b : Nat) -> Option<Id<Nat>[a, b]> {
+  return switch a {
+    Z => switch b { Z => Some(Refl); S(q) => None; };
+    S(p) => switch b {
+      Z => None;
+      S(q) => switch natEqId(p, q) { None => None; Some(e) => switch e { Refl => Some(Refl); }; };
+    };
+  };
+}
+
+// The trichotomy view: exactly one of a < b, a = b, b < a, with its evidence erased.
+data NatTri[a : Nat, b : Nat] {
+  NatTriLt<x : Nat, y : Nat>(erased h : Id<Bool>[natLt(x, y), true]) -> NatTri[x, y]
+  | NatTriEq<x : Nat, y : Nat>(erased h : Id<Nat>[x, y]) -> NatTri[x, y]
+  | NatTriGt<x : Nat, y : Nat>(erased h : Id<Bool>[natLt(y, x), true]) -> NatTri[x, y]
+}
+
+// compare two `Nat`s, with the evidence of the outcome (runtime: a walk to the first difference)
+function natTrichotomy(a : Nat, b : Nat) -> NatTri[a, b] {
+  return switch a {
+    Z => switch b { Z => NatTriEq(Refl); S(q) => NatTriLt(Refl); };
+    S(p) => switch b {
+      Z => NatTriGt(Refl);
+      S(q) => switch natTrichotomy(p, q) {
+        NatTriLt(h) => NatTriLt(h);
+        NatTriEq(h) => NatTriEq(cong((k : Nat) => S(k), h));
+        NatTriGt(h) => NatTriGt(h);
+      };
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// N4. The prelude's `Eq` and `Ord` at `Nat` (the derived instances)
+// ---------------------------------------------------------------------------
+
+// eq(x, x) is true
+erased function eqNatRefl(x : Nat) -> Id<Bool>[eq(x, x), true] {
+  return switch x { Z => Refl; S(p) => eqNatRefl(p); };
+}
+
+// eq(x, y) true gives x = y
+erased function eqNatSound(x : Nat, y : Nat, h : Id<Bool>[eq(x, y), true]) -> Id<Nat>[x, y] {
+  return switch x {
+    Z => switch y { Z => Refl; S(q) => impossible "eq(Z, S(q)) is false: h is Id<Bool>[false, true]"; };
+    S(p) => switch y {
+      Z => impossible "eq(S(p), Z) is false: h is Id<Bool>[false, true]";
+      S(q) => cong((k : Nat) => S(k), eqNatSound(p, q, h));
+    };
+  };
+}
+
+// natEq(a, b) true gives a = b, in the `IsTrue` form. (`natEq` is the structural test here, so this is an
+// induction of its own rather than `eqNatSound`.)
+erased function natSound(a : Nat, b : Nat, p : IsTrue(natEq(a, b))) -> Id<Nat>[a, b] = switch a {
+  Z => switch b { Z => Refl; S(q) => switch p { }; };
+  S(r) => switch b { Z => switch p { }; S(q) => cong((z : Nat) => S(z), natSound(r, q, p)); };
+}
+
+// cmp(x, x) is 0
+erased function cmpNatRefl(x : Nat) -> Id<Int>[cmp(x, x), 0] {
+  return switch x { Z => Refl; S(p) => cmpNatRefl(p); };
+}
+
+// cmp(y, x) = 0 - cmp(x, y)
+erased function cmpNatAnti(x : Nat, y : Nat) -> Id<Int>[cmp(y, x), 0 - cmp(x, y)] {
+  return switch x {
+    Z => switch y { Z => Refl; S(q) => Refl; };
+    S(p) => switch y { Z => Refl; S(q) => cmpNatAnti(p, q); };
+  };
+}
+
+// (cmp(x, y) < 0) = natLt(x, y): the comparator's `< 0` is the order of `fable:nat`
+erased function cmpNatLt(x : Nat, y : Nat) -> Id<Bool>[cmp(x, y) < 0, natLt(x, y)] {
+  return switch x {
+    Z => switch y { Z => Refl; S(q) => Refl; };
+    S(p) => switch y { Z => Refl; S(q) => cmpNatLt(p, q); };
+  };
+}
+
+// cmp(x, y) < 0 and cmp(y, z) < 0 give cmp(x, z) < 0. It goes through `cmpNatLt` and `natLtTrans`
+// rather than splitting `x`, `y` and `z` itself: a split does not reach a hypothesis whose index is
+// an operator over the split variable (`cmp(y, z) < 0` stays unrefined in the arm), so the
+// refutations it would need are refused; the hypotheses are moved to `natLt` first, where it does.
+erased function cmpNatTrans(x : Nat, y : Nat, z : Nat, h1 : Id<Bool>[cmp(x, y) < 0, true],
+                            h2 : Id<Bool>[cmp(y, z) < 0, true]) -> Id<Bool>[cmp(x, z) < 0, true] {
+  return trans(cmpNatLt(x, z), natLtTrans(x, y, z, trans(sym(cmpNatLt(x, y)), h1), trans(sym(cmpNatLt(y, z)), h2)));
+}
+
+// cmp(x, y) = 0 gives x = y
+erased function cmpNatZero(x : Nat, y : Nat, h : Id<Int>[cmp(x, y), 0]) -> Id<Nat>[x, y] {
+  return switch x {
+    Z => switch y { Z => Refl; S(q) => impossible "cmp(Z, S(q)) is -1: h is Id<Int>[0 - 1, 0]"; };
+    S(p) => switch y {
+      Z => impossible "cmp(S(p), Z) is 1: h is Id<Int>[1, 0]";
+      S(q) => cong((k : Nat) => S(k), cmpNatZero(p, q, h));
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// N5. Arithmetic (written for Days 7 and 8)
+// ---------------------------------------------------------------------------
+
+// S(a) = S(b) gives a = b
+erased function predEq(a : Nat, b : Nat, e : Id<Nat>[S(a), S(b)]) -> Id<Nat>[a, b] = cong((z : Nat) => predN(z), e)
+
+// a + 0 = a
+erased function plusZero(a : Nat) -> Id<Nat>[natAdd(a, Z), a] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(z), plusZero(p));
+}
+
+// a + S(b) = S(a + b)
+erased function plusSucc(a : Nat, b : Nat) -> Id<Nat>[natAdd(a, S(b)), S(natAdd(a, b))] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(z), plusSucc(p, b));
+}
+
+// b + (a + x) = a + (b + x)
+erased function plusSwap(a : Nat, b : Nat, x : Nat) -> Id<Nat>[natAdd(b, natAdd(a, x)), natAdd(a, natAdd(b, x))] = switch b {
+  Z => Refl;
+  S(q) => trans(cong((z : Nat) => S(z), plusSwap(a, q, x)), sym(plusSucc(a, natAdd(q, x))));
+}
+
+// (a + b) + c = a + (b + c)
+erased function plusAssoc(a : Nat, b : Nat, c : Nat) -> Id<Nat>[natAdd(natAdd(a, b), c), natAdd(a, natAdd(b, c))] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(z), plusAssoc(p, b, c));
+}
+
+// a + c = b + c gives a = b
+erased function plusCancel(a : Nat, b : Nat, c : Nat, e : Id<Nat>[natAdd(a, c), natAdd(b, c)]) -> Id<Nat>[a, b] = switch c {
+  Z => trans(sym(plusZero(a)), trans(e, plusZero(b)));
+  S(d) => plusCancel(a, b, d, predEq(natAdd(a, d), natAdd(b, d), trans(sym(plusSucc(a, d)), trans(e, plusSucc(b, d)))));
+}
+
+// a * S(b) = a + a * b
+erased function mulSucc(a : Nat, b : Nat) -> Id<Nat>[natMul(a, S(b)), natAdd(a, natMul(a, b))] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(z), trans(cong((z : Nat) => natAdd(b, z), mulSucc(p, b)), plusSwap(p, b, natMul(p, b))));
+}
+
+// (a + b) - a = b
+erased function subAdd(a : Nat, b : Nat) -> Id<Nat>[natSub(natAdd(a, b), a), b] = switch a {
+  Z => Refl;
+  S(p) => subAdd(p, b);
+}
+
+export {
+  NatTri, NatTriEq, NatTriGt, NatTriLt,
+  cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
+  natLeqRefl, natSound, natLeqTrans, natLtAsym, natLtIrr, natLtLeq, natLtTrans, natTrichotomy,
+  predEq, plusZero, plusSucc, plusSwap, plusAssoc, plusCancel, mulSucc, subAdd
+}

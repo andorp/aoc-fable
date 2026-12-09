@@ -51,31 +51,23 @@ import { Nat, Z, S, natAdd, natSub, natMul, intToNat } from "fable:nat"
 import { IsTrue, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { Finite } from "fable:finite"
-import { nth, grow, Spot, MkSpot, minN, both, andL, andR, trueOf, predEq, plusZero, plusSucc, addCutIs, lenAfter,
-  pinnedOf, link, Params, MkParams, paramsOf, exampleSeed } from "./part1.fab"
+import { grow, Spot, MkSpot, addCutIs, lenAfter, pinnedOf, link, Params, MkParams, paramsOf, exampleSeed } from "./part1.fab"
+import { both, andL, andR, idIsTrue } from "../lib/prop.fab"
+import { minN } from "../lib/nat.fab"
+import { predEq, plusZero, plusSucc, plusSwap, plusAssoc, plusCancel, mulSucc, subAdd } from "../lib/natprops.fab"
+import { nth } from "../lib/list.fab"
 
 // ---------------------------------------------------------------------------
 // 1. Natural numbers: doubling, and the facts binary arithmetic needs
 // ---------------------------------------------------------------------------
 //
-// Part 1's `plusZero` and `plusSucc`, and these. Each is an induction on the
+// `plusZero`, `plusSucc`, `plusSwap`, `plusAssoc`, `plusCancel`, `mulSucc`
+// and `subAdd` (lib/natprops.fab), and these. Each is an induction on the
 // left argument, the one `natAdd` and `natMul` recurse on; none needs
 // commutativity.
 
 // Helper: 2n, the value of a binary digit shift.
 function dbl(n : Nat) -> Nat = switch n { Z => Z; S(p) => S(S(dbl(p))); }
-
-// Helper (proofs): b + (a + x) = a + (b + x).
-erased function plusSwap(a : Nat, b : Nat, x : Nat) -> Id<Nat>[natAdd(b, natAdd(a, x)), natAdd(a, natAdd(b, x))] = switch b {
-  Z => Refl;
-  S(q) => trans(cong((z : Nat) => S(z), plusSwap(a, q, x)), sym(plusSucc(a, natAdd(q, x))));
-}
-
-// Helper (proofs): (a + b) + c = a + (b + c).
-erased function plusAssoc(a : Nat, b : Nat, c : Nat) -> Id<Nat>[natAdd(natAdd(a, b), c), natAdd(a, natAdd(b, c))] = switch a {
-  Z => Refl;
-  S(p) => cong((z : Nat) => S(z), plusAssoc(p, b, c));
-}
 
 // Helper (proofs): a + (y + 2) = (a + y) + 2.
 erased function plusTwo(a : Nat, y : Nat) -> Id<Nat>[natAdd(a, S(S(y))), S(S(natAdd(a, y)))] =
@@ -102,23 +94,11 @@ erased function dblInj(a : Nat, b : Nat, e : Id<Nat>[dbl(a), dbl(b)]) -> Id<Nat>
   };
 }
 
-// Helper (proofs): a(b + 1) = a + ab.
-erased function mulSucc(a : Nat, b : Nat) -> Id<Nat>[natMul(a, S(b)), natAdd(a, natMul(a, b))] = switch a {
-  Z => Refl;
-  S(p) => cong((z : Nat) => S(z), trans(cong((z : Nat) => natAdd(b, z), mulSucc(p, b)), plusSwap(p, b, natMul(p, b))));
-}
-
 // Helper (proofs): (2a)b = 2(ab).
 erased function mulDbl(a : Nat, b : Nat) -> Id<Nat>[natMul(dbl(a), b), dbl(natMul(a, b))] = switch a {
   Z => Refl;
   S(p) => trans(cong((z : Nat) => natAdd(b, natAdd(b, z)), mulDbl(p, b)),
                 sym(trans(dblAdd(b, natMul(p, b)), dblPlus(b, dbl(natMul(p, b))))));
-}
-
-// Helper (proofs): (a + b) - a = b.
-erased function subAdd(a : Nat, b : Nat) -> Id<Nat>[natSub(natAdd(a, b), a), b] = switch a {
-  Z => Refl;
-  S(p) => subAdd(p, b);
 }
 
 // Helper (proofs): min(a, a + d) = a.
@@ -367,7 +347,7 @@ erased function seedSound<A>(seed : List<A>, p : Bin, c : A, s : Bool, e : Id<Bo
 erased function bhopSound<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin, rest : List<BHop>, c : A, s : Bool, e : Id<Bool>[bfits(seed, p, j, k, t), s])
     -> (h : Id<Option<A>>[s ? bfollow(seed, add(add(j, k), j), rest) : None, Some(c)]) -> Id<Option<A>>[nth(grow(seed, S(natAdd(toNat(j), toNat(k)))), toNat(p)), Some(c)] {
   if (s) {
-    return (h) => bstep(seed, p, j, k, t, c, blevel(rest), trueOf(bfits(seed, p, j, k, t), e),
+    return (h) => bstep(seed, p, j, k, t, c, blevel(rest), idIsTrue(bfits(seed, p, j, k, t), e),
                         bfollowSound(seed, add(add(j, k), j), rest, c)(h));
   } else {
     return (h) => switch h { };
@@ -379,10 +359,10 @@ erased function bhopSound<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin,
 erased function bstep<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin, c : A, a : Nat, ok : IsTrue(bfits(seed, p, j, k, t)),
     deeper : Id<Option<A>>[nth(grow(seed, a), toNat(add(add(j, k), j))), Some(c)]) -> Id<Option<A>>[nth(grow(seed, S(natAdd(toNat(j), toNat(k)))), toNat(p)), Some(c)] =
   link(seed, toNat(p), toNat(j), toNat(k), c, a,
-       posOf(seed, p, j, k, t, andL(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))(ok),
-             andL(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k)))(andR(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))(ok)),
-             andR(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k)))(andR(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))(ok))),
-       fullSeed(seed, natAdd(toNat(j), toNat(k)), andL(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))))(ok)),
+       posOf(seed, p, j, k, t, andL(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))), ok),
+             andL(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k)), andR(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))), ok)),
+             andR(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k)), andR(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))), ok))),
+       fullSeed(seed, natAdd(toNat(j), toNat(k)), andL(twoPlus(seed), both(binEq(B0(t), mul(add(j, k), inc(add(j, k)))), binEq(p, add(add(t, lenBin(seed)), k))), ok)),
        trans(cong((z : Nat) => nth(grow(seed, a), z), sym(trans(addSound(add(j, k), j), cong((z : Nat) => natAdd(z, toNat(j)), addSound(j, k))))), deeper))
 
 // Helper (proofs): a passed 2t = m(m + 1) makes t = tri(m).
@@ -506,7 +486,7 @@ function before(p : Bin, b : Bin) -> Option<Before(p, b)> = beforeBy(p, b, binEq
 
 function beforeBy(p : Bin, b : Bin, s : Bool, erased e : Id<Bool>[binEq(inc(p), b), s]) -> Option<Before(p, b)> {
   if (s) {
-    return Some(MkBefore(p, b, trans(sym(incSound(p)), binSound(inc(p), b, trueOf(binEq(inc(p), b), e)))));
+    return Some(MkBefore(p, b, trans(sym(incSound(p)), binSound(inc(p), b, idIsTrue(binEq(inc(p), b), e)))));
   } else {
     return None;
   }
@@ -568,8 +548,8 @@ function finish(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat
     erased t : Id<Bool>[wordTest(sd, od, n, p, e), s]) -> Option<Password(seed, sd, od, n)> {
   if (s) {
     return Some(MkPassword(seed, sd, od, n, p, e,
-      firstOf(sd, od, p, andL(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)))(trueOf(wordTest(sd, od, n, p, e), t))),
-      countOf(n, p, e, andR(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)))(trueOf(wordTest(sd, od, n, p, e), t))),
+      firstOf(sd, od, p, andL(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)), idIsTrue(wordTest(sd, od, n, p, e), t))),
+      countOf(n, p, e, andR(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)), idIsTrue(wordTest(sd, od, n, p, e), t))),
       word));
   } else {
     return None;
@@ -587,12 +567,6 @@ function size<p : Bin, e : Bin>(erased seed : List<String>, w : Letters(seed)[p,
 erased function span<p : Bin, e : Bin>(seed : List<String>, w : Letters(seed)[p, e]) -> Id<Nat>[toNat(e), natAdd(size(seed, w), toNat(p))] = switch w {
   Ends => Refl;
   Then(sp, next, rest) => trans(span(seed, rest), trans(cong((z : Nat) => natAdd(size(seed, rest), z), sym(next)), plusSucc(size(seed, rest), toNat(p))));
-}
-
-// Helper (proofs): a + c = b + c gives a = b.
-erased function plusCancel(a : Nat, b : Nat, c : Nat, e : Id<Nat>[natAdd(a, c), natAdd(b, c)]) -> Id<Nat>[a, b] = switch c {
-  Z => trans(sym(plusZero(a)), trans(e, plusZero(b)));
-  S(d) => plusCancel(a, b, d, predEq(natAdd(a, d), natAdd(b, d), trans(sym(plusSucc(a, d)), trans(e, plusSucc(b, d)))));
 }
 
 // Challenge: "the 8 letters". A password has n letters: what `count`

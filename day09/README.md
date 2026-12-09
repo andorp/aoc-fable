@@ -36,7 +36,7 @@ Today's ideas:
   holds them. A neighbour's deduction therefore plugs straight into a new deduction about
   (r, c): the positions line up by construction, and nothing is looked up.
 - **Invariants as first-order equations.** The grid is built from the board with an erased
-  equation that says which part of the board is left (`dropL(c, row) = cells`), and a few named
+  equation that says which part of the board is left (`dropNat(c, row) = cells`), and a few named
   lemmas. A function-typed invariant ("for every column j…") is what one would write first,
   and the release refuses it.
 - **Completeness from local closure.** The run-time test looks at each cell and each pair of
@@ -51,8 +51,10 @@ binder.
 The code is in [`part1.fab`](part1.fab). Hitchhiker sections: §5 (refinement), §6 and §19
 (indexed families), §7 (conversion by evaluation), §9 (`prop`, `IsTrue`), §23 (erasure), §24
 (totality), §25 (loops). Like Days 7 and 8, the code is checked with the released fable 0.48.0.
-So we write our own `andL`/`andR`/`mp`, use `both`/`implies` instead of `&&` in tested `Bool`s,
-and pass data parameters to constructors explicitly (`MkKnown(b, r, c, d, v, why)`).
+So `andL`/`andR`/`mp`, `both`/`implies` (used instead of `&&` in tested `Bool`s) and
+`transport` come from the repository's library, [`lib/`](../lib/README.md), with the `Nat`-indexed
+list functions (`nth`, `dropNat`, `dropNth`, `dropStep`) and `fromListExact`, and we pass data
+parameters to constructors explicitly (`MkKnown(b, r, c, d, v, why)`).
 
 ## 1. Reading the puzzle as a specification
 
@@ -245,7 +247,7 @@ lemmas:
 ```fable
 function initLine(erased b : Board, erased r : Nat, erased c : Nat, row : List<Tile>, cells : List<Tile>,
     erased onRow : Id<Option<List<Tile>>>[nth<List<Tile>>(grid(b), r), Some(row)],
-    erased left : Id<List<Tile>>[dropL<Tile>(c, row), cells]) -> Line(b, r)[c] = switch cells {
+    erased left : Id<List<Tile>>[dropNat<Tile>(c, row), cells]) -> Line(b, r)[c] = switch cells {
   Nil => LEnd(b, r, trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left)));
   Cons(t, more) => LCell(b, r, initCell(b, r, c, t, trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left))),
                          initLine(b, r, S(c), row, more, onRow, dropStep(c, row, cells, left)));
@@ -254,7 +256,8 @@ function initLine(erased b : Board, erased r : Nat, erased c : Nat, row : List<T
 
 `left` says that dropping c tiles from the row leaves `cells`. `dropNth` turns that into "the
 c-th tile is the head of `cells`", `dropStep` moves it one column on, and `atRow` says that the
-tile at (r, c) is the c-th of row r. Each is a three-line induction. `initGrid` does the same
+tile at (r, c) is the c-th of row r. Each is a three-line induction (`dropNth` and `dropStep` are
+general list facts, in [`lib/list.fab`](../lib/list.fab)). `initGrid` does the same
 for rows. In the JavaScript both are loops (the recursive call is under a constructor).
 
 ## 5. The sweep: every step a rule
@@ -378,8 +381,8 @@ that each branch's `switch` refines them.
 erased function allAt<A>(g : (Option<A>) -> Bool, none : IsTrue(g(None)), xs : List<A>, k : Nat) -> (h : IsTrue(allOk<A>(g, xs))) -> IsTrue(g(nth<A>(xs, k))) = switch xs {
   Nil => (h) => none;
   Cons(x, rest) => switch k {
-    Z => (h) => andL(g(Some(x)), allOk<A>(g, rest))(h);
-    S(j) => (h) => allAt(g, none, rest, j)(andR(g(Some(x)), allOk<A>(g, rest))(h));
+    Z => (h) => andL(g(Some(x)), allOk<A>(g, rest), h);
+    S(j) => (h) => allAt(g, none, rest, j)(andR(g(Some(x)), allOk<A>(g, rest), h));
   };
 }
 ```
@@ -476,7 +479,8 @@ again.
 
 `parseBoard` trims the text, reads the first line's length as n, turns every line into tiles
 (`tileOfChar`, refusing any other character), and makes each row a `Vec<Tile>[n]` and the rows
-a `Vec<…>[n]` with Day 3's `toVec`. A ragged, non-square or foreign board is refused there.
+a `Vec<…>[n]` with `fromListExact` (Day 3's `toVec`, as the development library names it; in
+`lib/vec.fab`). A ragged, non-square or foreign board is refused there.
 The input repeated three times (420 × 140) is refused as non-square, which is why the scale
 tests below tile the board in both directions.
 

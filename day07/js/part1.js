@@ -47,6 +47,9 @@ const Truth = "Truth";
 const Id = (x, y) => "Id";
 const Refl = { tag: "Refl" };
 
+const Certified = (p) => "Certified";
+const MkCertified = (value) => ({ tag: "MkCertified", value });
+
 const Bits = "Bits";
 const BE = { tag: "BE" };
 const B0 = (rest) => ({ tag: "B0", rest });
@@ -2189,6 +2192,26 @@ function whenTrueElse(b, k, no) {
   return b ? k($irr) : no();
 }
 
+function both(a, b) {
+  return a ? b : false;
+}
+
+function either(a, b) {
+  return a ? true : b;
+}
+
+function implies(a, b) {
+  return a ? b : true;
+}
+
+function not(a) {
+  return a ? false : true;
+}
+
+function $d$d$d$d$dlib$dprop$m$certify(p, x) {
+  return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
+}
+
 function toInt(b) {
   {
     const $sw = b;
@@ -2202,14 +2225,6 @@ function toInt(b) {
 
 function bit(c) {
   return c ? 1n : 0n;
-}
-
-function both(a, b) {
-  return a ? b : false;
-}
-
-function implies(a, b) {
-  return a ? b : true;
 }
 
 function bitsEq($p0, $p1) {
@@ -3685,7 +3700,7 @@ function sourcesOf(r, a, b) {
   }
 }
 
-function certify(ins, t, d) {
+function part1$m$certify(ins, t, d) {
   return whenTrue(allClosed((n) => relevantIn(t, n), (n) => pointIn(t, n), ins), (closed) => whenTrue(relevantIn(t, shovel), (rs) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return None; }
@@ -3743,7 +3758,7 @@ function solve(txt) {
                         {
                           const t = $s.value;
                           {
-                            const $s = certify(ins, t, d);
+                            const $s = part1$m$certify(ins, t, d);
                             if ($s.tag === "None") {
                               return "refused: no certificate (the closure test or the SHOVEL's name check fails; the instructions may contradict each other)";
                             } else {

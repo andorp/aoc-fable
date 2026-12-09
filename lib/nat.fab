@@ -1,0 +1,26 @@
+// lib/nat.fab: `Nat` functions the release's `fable:nat` lacks.
+//
+//     import { natEq, minN, predN } from "../lib/nat.fab"
+//
+// The development library has `natEq` in `fable:nat`, as the derived `eq`. Here it is the structural
+// test (same name, same meaning): a `switch` on both numbers, which a proof by induction unfolds one
+// `S` at a time. `minN` and `predN` were written for Day 8. All three recurse on their first argument.
+
+import { Nat, Z, S } from "fable:nat"
+
+// a = b
+function natEq(a : Nat, b : Nat) -> Bool = switch a {
+  Z => switch b { Z => true; S(q) => false; };
+  S(p) => switch b { Z => false; S(q) => natEq(p, q); };
+}
+
+// the smaller of a and b (`fable:nat`'s `natMin` compares with `natLeq` first: two passes)
+function minN(a : Nat, b : Nat) -> Nat = switch a {
+  Z => Z;
+  S(p) => switch b { Z => Z; S(q) => S(minN(p, q)); };
+}
+
+// n - 1, and 0 at 0
+function predN(n : Nat) -> Nat = switch n { Z => Z; S(p) => p; }
+
+export { natEq, minN, predN }

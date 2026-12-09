@@ -1,0 +1,21 @@
+// lib/id.fab: rewriting along an equation.
+//
+//     import { transport } from "../lib/id.fab"
+//
+// Written here (the release's `fable:id` has `Id`, `Refl`, `sym`, `trans`, `cong`, and `subst…`
+// forms that are erased or fixed to one type). `transport` carries a value of `P(x)` to `P(y)` along
+// `Id<A>[x, y]`. It returns a function of the hypothesis (the "goal lambda") instead of taking it as
+// an argument: a `switch` on the equation then refines the goal `(h : P(x)) -> P(y)`, where it would
+// not refine a hypothesis already in scope.
+//
+// Two versions, because the release has no cumulativity: a family into `Prop` (`IsTrue(…)`) is refused
+// where one into `Type` is expected (`cannot unify Prop with Type`), and the other way round.
+// `transport` is for propositions (`IsTrue`, an inductive `prop`), `transportT` for types (an `Id`).
+
+import { Id, Refl } from "fable:id"
+
+erased function transport<A, x : A, y : A>(P : (A) -> Prop, e : Id<A>[x, y]) -> (h : P(x)) -> P(y) = switch e { Refl => (h) => h; }
+
+erased function transportT<A, x : A, y : A>(P : (A) -> Type, e : Id<A>[x, y]) -> (h : P(x)) -> P(y) = switch e { Refl => (h) => h; }
+
+export { transport, transportT }

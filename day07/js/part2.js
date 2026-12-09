@@ -47,6 +47,9 @@ const Truth = "Truth";
 const Id = (x, y) => "Id";
 const Refl = { tag: "Refl" };
 
+const Certified = (p) => "Certified";
+const MkCertified = (value) => ({ tag: "MkCertified", value });
+
 const Bits = "Bits";
 const BE = { tag: "BE" };
 const B0 = (rest) => ({ tag: "B0", rest });
@@ -108,6 +111,11 @@ const Node = (left, key, val, right) => ({ tag: "Node", left, key, val, right })
 
 const Item = "Item";
 const MkItem = (key, val) => ({ tag: "MkItem", key, val });
+
+const NatTri = (a, b) => "NatTri";
+const NatTriLt = { tag: "NatTriLt" };
+const NatTriEq = { tag: "NatTriEq" };
+const NatTriGt = { tag: "NatTriGt" };
 
 const Axis = "Axis";
 const Across = { tag: "Across" };
@@ -2214,6 +2222,26 @@ function whenTrueElse(b, k, no) {
   return b ? k($irr) : no();
 }
 
+function both(a, b) {
+  return a ? b : false;
+}
+
+function either(a, b) {
+  return a ? true : b;
+}
+
+function implies(a, b) {
+  return a ? b : true;
+}
+
+function not(a) {
+  return a ? false : true;
+}
+
+function $d$d$d$d$dlib$dprop$m$certify(p, x) {
+  return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
+}
+
 function toInt(b) {
   {
     const $sw = b;
@@ -2227,14 +2255,6 @@ function toInt(b) {
 
 function bit(c) {
   return c ? 1n : 0n;
-}
-
-function both(a, b) {
-  return a ? b : false;
-}
-
-function implies(a, b) {
-  return a ? b : true;
 }
 
 function bitsEq($p0, $p1) {
@@ -3710,7 +3730,7 @@ function sourcesOf(r, a, b) {
   }
 }
 
-function certify(ins, t, d) {
+function part1$m$certify(ins, t, d) {
   return whenTrue(allClosed((n) => relevantIn(t, n), (n) => pointIn(t, n), ins), (closed) => whenTrue(relevantIn(t, shovel), (rs) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return None; }
@@ -3768,7 +3788,7 @@ function part1$m$solve(txt) {
                         {
                           const t = $s.value;
                           {
-                            const $s = certify(ins, t, d);
+                            const $s = part1$m$certify(ins, t, d);
                             if ($s.tag === "None") {
                               return "refused: no certificate (the closure test or the SHOVEL's name check fails; the instructions may contradict each other)";
                             } else {
@@ -3806,6 +3826,125 @@ function part1$m$main() {
   }
 }))(readText(path));
   ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(part1$m$solve(txt));
+}
+
+function natEq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $v1 = b; switch ($v1.tag) {
+  case "Z": { return true; }
+  default: return false;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function minN($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let q = $v1.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function predN(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: return $sw.pred;
+    }
+  }
+}
+
+function natEqId(a, b) {
+  {
+    const $sw = a;
+    switch ($sw.tag) {
+      case "Z": { {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Z": { return Some(Refl); }
+    default: return None;
+  }
+} }
+      default: { let p = $sw.pred; {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Z": { return None; }
+    default: { let q = $sw.pred; {
+  const $sw = natEqId(p, q);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let e = $sw.value; {
+  const $sw = e;
+  return Some(Refl);
+} }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function natTrichotomy(a, b) {
+  {
+    const $sw = a;
+    switch ($sw.tag) {
+      case "Z": { {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Z": { return NatTriEq; }
+    default: return NatTriLt;
+  }
+} }
+      default: { let p = $sw.pred; {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Z": { return NatTriGt; }
+    default: { let q = $sw.pred; {
+  const $sw = natTrichotomy(p, q);
+  switch ($sw.tag) {
+    case "NatTriLt": { return NatTriLt; }
+    case "NatTriEq": { return NatTriEq; }
+    default: return NatTriGt;
+  }
+} }
+  }
+} }
+    }
+  }
 }
 
 function coord(ax, p) {
@@ -4108,24 +4247,6 @@ function constOf(mul, ax, ins, es) {
   }
 }
 
-function natSame($p0, $p1) {
-  while (true) {
-    let a = $p0;
-    let b = $p1;
-    let $v = a;
-    switch ($v.tag) {
-      case "Z": { let $v1 = b; switch ($v1.tag) {
-  case "Z": { return true; }
-  default: return false;
-} }
-      default: { let i = $v.pred; let $v1 = b; switch ($v1.tag) {
-  case "Z": { return false; }
-  default: { let j = $v1.pred; $p0 = i; $p1 = j; continue; }
-} }
-    }
-  }
-}
-
 function onlyAt($p0, $p1, $p2) {
   while (true) {
     let x = $p0;
@@ -4133,15 +4254,15 @@ function onlyAt($p0, $p1, $p2) {
     let ts = $p2;
     let $v = ts;
     switch ($v.tag) {
-      case "Nil": { return natSame(c, Z); }
+      case "Nil": { return natEq(c, Z); }
       default: { let t = $v.head; let rest = $v.tail; let $v1 = t; switch ($v1.tag) {
-  default: { let n = $v1.n; let a = $v1.plus; let b = $v1.minus; if (natSame(a, b)) {
+  default: { let n = $v1.n; let a = $v1.plus; let b = $v1.minus; if (natEq(a, b)) {
   $p0 = x;
   $p1 = c;
   $p2 = rest;
   continue;
 } else {
-  return both(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))));
+  return both(nameEq(n, x), both(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest))));
 } }
 } }
     }

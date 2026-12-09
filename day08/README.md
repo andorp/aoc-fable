@@ -12,7 +12,7 @@ string for 58 steps, to 1,719 letters, and read **qvbdtwnjwqjdtwqv**.
 **Plan.**
 
 1. Write the step as literally as possible, on lists: "the N letters from the Nth" is
-   `takeN(S(m), dropN(m, s))`, "in the reverse order" is `reverse`, "to the end" is
+   `takeNat(S(m), dropNat(m, s))`, "in the reverse order" is `reverse`, "to the end" is
    `appendList`. That is the specification, `grow(seed, n)`. The program never runs it on the
    input.
 2. Never build the string. Every letter of a block was *copied* from an earlier position, so a
@@ -28,8 +28,8 @@ string for 58 steps, to 1,719 letters, and read **qvbdtwnjwqjdtwqv**.
 
 Today's ideas:
 
-- **Reasoning about positions in a list.** The specification is list code (`nth`, `takeN`,
-  `dropN`, `reverse`, `appendList`), and the proofs are one small induction per list operation:
+- **Reasoning about positions in a list.** The specification is list code (`nth`, `takeNat`,
+  `dropNat`, `reverse`, `appendList`), and the proofs are one small induction per list operation:
   "after the old letters come the new ones", "reversed, position k is position j". Positions are
   `Nat`, so each fact is structural.
 - **A certificate that is a chain of back-pointers.** The plain code says where each letter
@@ -47,8 +47,10 @@ bug with a family that has an implicit type, a value parameter and an index (sec
 The code is in [`part1.fab`](part1.fab). Hitchhiker sections: §5 (refinement, `impossible`),
 §6 and §19 (indexed families), §7 (conversion by evaluation), §9 (`IsTrue`), §23 (erasure), §24
 (totality), §25 (loops). Like Day 7, the code is checked with the released fable 0.48.0, so we
-write our own `andL`/`andR`, use `both` instead of `&&` in tested `Bool`s, and pass data
-parameters to constructors explicitly (`MkSpot(seed, p, c, …)`).
+take `andL`/`andR` from the repository's library (`lib/prop.fab`), use `both` instead of `&&` in
+tested `Bool`s, and pass data parameters to constructors explicitly (`MkSpot(seed, p, c, …)`).
+The general-purpose pieces written for this day (`nth`, the list lemmas of section 4, the `Nat`
+facts) now live in that library, [`lib/`](../lib/README.md); the code shown here is the same.
 
 ## 1. Reading the puzzle as a specification
 
@@ -66,7 +68,7 @@ parameters to constructors explicitly (`MkSpot(seed, p, c, …)`).
 What the puzzle leaves open: step N needs 2N − 1 letters to exist. With a seed of l₀ ≥ 2
 letters they always do: after m steps there are l₀ + m(m+1)/2 letters, and
 l₀ + m(m+1)/2 − (2m + 1) ≥ (m − 1)(m − 2)/2 ≥ 0. A one-letter seed falls short at step 2.
-Our specification then copies the letters there are (`takeN` stops at the end of the list),
+Our specification then copies the letters there are (`takeNat` stops at the end of the list),
 which grows a one-letter seed by one letter per step. The program refuses there instead
 (`cases/one-letter-seed`), because the certificate tests that each block it uses is full.
 
@@ -140,11 +142,12 @@ function nth<A>(xs : List<A>, i : Nat) -> Option<A> = switch xs {
 }
 ```
 
-`takeN(n, xs)` and `dropN(n, xs)` recurse on `n` first, then on the list, the same way. Then the
-puzzle's sentence, word for word:
+`takeNat(n, xs)` and `dropNat(n, xs)` recurse on `n` first, then on the list, the same way (all three
+are in [`lib/list.fab`](../lib/list.fab); `takeNat`/`dropNat` are the development library's).
+Then the puzzle's sentence, word for word:
 
 ```fable
-function extend<A>(s : List<A>, m : Nat) -> List<A> = appendList(s, reverse(takeN(S(m), dropN(m, s))))
+function extend<A>(s : List<A>, m : Nat) -> List<A> = appendList(s, reverse(takeNat(S(m), dropNat(m, s))))
 
 function grow<A>(seed : List<A>, n : Nat) -> List<A> = switch n { Z => seed; S(m) => extend(grow(seed, m), m); }
 ```
@@ -160,7 +163,7 @@ const exampleGrown : Id<String>[joinWith("", grow(exampleSeed, intToNat(11))),
 ```
 
 A proof only shows that the code meets the specification *as written*. An off-by-one in
-`takeN(S(m), dropN(m, s))` would be proven as faithfully as the right version, and this line is
+`takeNat(S(m), dropNat(m, s))` would be proven as faithfully as the right version, and this line is
 what catches it. Without `reverse`, it is `cannot unify … (that is, Id<String>["abcdeabccdede…",
 …]) with …`.
 
@@ -207,11 +210,12 @@ operation gets a lemma about `nth`, by induction:
 | `nthAppL` | a letter of `xs` is still there in `appendList(xs, ys)` |
 | `nthAppR` | `nth(appendList(xs, ys), |xs| + k) = nth(ys, k)` |
 | `nthRevOnto` | reversed, a list of j + k + 1 letters has at k the letter that was at j |
-| `nthTake` | `nth(takeN(j + k + 1, xs), j) = nth(xs, j)` |
-| `nthDrop` | `nth(dropN(m, s), j) = nth(s, m + j)` |
+| `nthTake` | `nth(takeNat(j + k + 1, xs), j) = nth(xs, j)` |
+| `nthDrop` | `nth(dropNat(m, s), j) = nth(s, m + j)` |
 | `filled` | a list of j + k + 1 letters that settles on c at j has `Some(c)` there |
 
-and four about lengths (`lenAppend`, `lenRevOnto`, `lenTake`, `lenDrop`). The interesting one is
+and four about lengths (`lenAppend`, `lenRevOnto`, `lenTake`, `lenDrop`). All but `filled` are
+general list facts, kept in [`lib/list.fab`](../lib/list.fab). The interesting one is
 reversal. `fable:list`'s `reverse(xs)` is `reverseOnto(xs, Nil)`, an accumulator loop, so the
 lemma is about `reverseOnto` with any accumulator:
 
@@ -231,9 +235,9 @@ argument, so `natAdd(S(q), k)` is `S(natAdd(q, k))` by computation, and `natAdd(
 not. The length is stated as `S(natAdd(j, k))`, j first, because the induction peels j: in
 the `S(q)` arm the hypothesis `e` becomes `S(S(natAdd(q, k)))` with no lemma, and `predEq`
 (`S` is injective, `cong` with `predN`) gives the recursive call its hypothesis. `nthTake` takes
-`S(natAdd(j, k))` letters for the same reason. Only two arithmetic facts are needed in the whole
-file, `plusZero` (a + 0 = a) and `plusSucc` (a + (b + 1) = (a + b) + 1), both one-line
-inductions.
+`S(natAdd(j, k))` letters for the same reason. Only two arithmetic facts are needed for all of
+part 1, `plusZero` (a + 0 = a) and `plusSucc` (a + (b + 1) = (a + b) + 1), both one-line
+inductions (in [`lib/natprops.fab`](../lib/natprops.fab)).
 
 **`impossible`, not an empty `switch`.** In the `Nil` arm, `e` becomes `Id<Nat>[Z, S(…)]`, which
 no `Refl` can inhabit. Writing `switch e { }` there is refused:
@@ -313,7 +317,7 @@ The proofs of "for every step count" all come from one fact: a letter, once ther
 ```fable
 erased function stays<A>(seed : List<A>, a : Nat, d : Nat, i : Nat, x : A, h : Id<Option<A>>[nth(grow(seed, a), i), Some(x)]) -> Id<Option<A>>[nth(grow(seed, natAdd(d, a)), i), Some(x)] = switch d {
   Z => h;
-  S(q) => nthAppL(grow(seed, natAdd(q, a)), reverse(takeN(S(natAdd(q, a)), dropN(natAdd(q, a), grow(seed, natAdd(q, a))))), i, x, stays(seed, a, q, i, x, h));
+  S(q) => nthAppL(grow(seed, natAdd(q, a)), reverse(takeNat(S(natAdd(q, a)), dropNat(natAdd(q, a), grow(seed, natAdd(q, a))))), i, x, stays(seed, a, q, i, x, h));
 }
 ```
 
@@ -377,7 +381,7 @@ erased function followSound<A>(seed : List<A>, p : Nat, hops : List<Hop>, c : A)
 
 The hypothesis is in the goal (a "goal lambda", Day 7), so the `switch hops` refines it. The
 test `fits(…)` is a computed `Bool`, so `hopSound` takes it as a variable `s` with
-`e : Id<Bool>[fits(…), s]`, splits with `if (s)`, and recovers `IsTrue(fits(…))` with `trueOf`.
+`e : Id<Bool>[fits(…), s]`, splits with `if (s)`, and recovers `IsTrue(fits(…))` with `idIsTrue` (`lib/prop.fab`).
 In the `false` branch the hypothesis is `Id[None, Some(c)]`, closed with `switch h { }`.
 
 **The key lemma**, `link`, is where the argument lives. Its comment, and every step of it, is a
@@ -392,7 +396,7 @@ nth(s ++ reverse(zs), p) = nth(s ++ reverse(zs), |s| + k)   p = l + k = |s| + k 
                                                             which settles on c (`st`)
 ```
 
-with s = `grow(seed, m)`, zs = `takeN(S(m), dropN(m, s))` and l = `lenAfter(…)` (`lg` is
+with s = `grow(seed, m)`, zs = `takeNat(S(m), dropNat(m, s))` and l = `lenAfter(…)` (`lg` is
 `lenGrow`). The last step is the subtle one. The rest of the chain proves that position m + j
 has c in the string after `level(rest)` steps, which may be *more* steps than m. We need it in
 the string after exactly m steps, which is where the block was copied from. Section 6 bridges
@@ -522,7 +526,7 @@ Variants in the scratchpad, each a small change to `part1.fab`:
 | 2 | `fitsAt` drops the position test | checker | the same message: once `fitsAt` is no longer the `both` of the two tests, neither `atOf` nor `fullOf` reads back |
 | 3 | `follow` goes to m + k instead of m + j (j and k swapped) | checker | in `followSound`: `cannot unify (Id<Option<A>>[fits(…) ? follow<A>(seed, natAdd(natAdd(j, k), j), rest) : None<A>, …]) -> … with (Id<Option<A>>[follow<A>(seed, p, Cons<Hop>(MkHop(j, k), rest)), Some<A>(c)]) -> …` |
 | 4 | `stepLen` copies m letters, not m + 1 (`addCut(l, m, m)`) | checker | in `lenStep`: `cannot unify Id<Nat>[…, addCut(lengthNat<A>(s), m, S(m))] with Id<Nat>[lengthNat<A>(extend<A>(s, m)), stepLen(lengthNat<A>(s), m)]` |
-| 5 | `nthTake` claims the first j + k letters keep position j | checker | `cannot unify Id<Option<A>>[nth<A>(takeN<A>(natAdd(j, k), Nil<A>), j), …] with Id<Option<A>>[…, nth<A>(Nil<A>, j)]` |
+| 5 | `nthTake` (in `lib/list.fab`) claims the first j + k letters keep position j | checker | `cannot unify Id<Option<A>>[nth<A>(takeNat<A>(natAdd(j, k), Nil<A>), j), …] with Id<Option<A>>[…, nth<A>(Nil<A>, j)]` |
 | 6 | `hopSound` hands `trivial` to `atOf` instead of the test | checker | `cannot unify Truth with IsTrue(fitsAt(p, natAdd(j, k), k, lenAfter(lengthNat<A>(seed), natAdd(j, k))))` |
 | 7 | `settle` claims `found` by `Refl` | checker | `cannot unify Id<Option<A>>[nth<A>(grow<A>(seed, level(hops)), p), nth<A>(…)] with Id<Option<A>>[nth<A>(grow<A>(seed, level(hops)), p), Some<A>(c)]` |
 | 8 | the spec forgets `reverse` | checker, by the diagram | `cannot unify … (that is, Id<String>["abcdeabccdedeabeabcc…", …]) with Id<String>[…, "abcdeacbedccaedebcaec…"]` |
@@ -548,7 +552,7 @@ untrusted plain code: the program refuses.
   Everything between the specification and the printed letters is proven: the hops, the
   lengths (`lenGrow`), and that every string of the process agrees (`agree`).
 - **A short block.** When the string is too short for step N (only with a one-letter seed),
-  the puzzle doesn't say what happens. Our `takeN` copies what there is. The certificate never
+  the puzzle doesn't say what happens. Our `takeNat` copies what there is. The certificate never
   uses a short block (it tests fullness), so this only shapes what `Pinned` says about such
   seeds, and the program refuses them past the second letter.
 - **Completeness.** That the program *answers* for every seed of two letters or more rests on
@@ -656,6 +660,8 @@ addition is two odd numbers, (2x + 1) + (2y + 1) = 2(x + y + 1):
 a context. The whole kit is six facts about `Nat`, each an induction on the argument `natAdd`
 or `natMul` recurses on: `plusSwap` (b + (a + x) = a + (b + x)), `plusAssoc`, `dblAdd`,
 `dblPlus` (2a + x = a + (a + x)), `mulSucc` (a(b + 1) = a + ab) and `mulDbl` ((2a)b = 2(ab)).
+The general ones (`plusSwap`, `plusAssoc`, `mulSucc`, and `subAdd`, `plusCancel` below) are in
+[`lib/natprops.fab`](../lib/natprops.fab); the ones about `dbl` stay in `part2.fab`.
 Commutativity is never needed. `mulSound` is then two lines:
 
 ```fable

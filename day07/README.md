@@ -54,7 +54,8 @@ not with the development checkout that Days 4–6 used. Two things those days re
 in the release, and today's code works without them:
 
 - `fable:intprops` (`eqSound` for `Int`) and the `IsTrue` kit (`andL`, `andR`, …) in
-  `fable:prop`. We write our own `andL`/`andR`/`mp`, and compare numbers as `Bits` (section 3).
+  `fable:prop`. The kit is in the repository's library, `lib/prop.fab` (section 4), and we
+  compare numbers as `Bits` (section 3).
 - Constructors taking their data parameters implicitly. In the release they are explicit:
   `MkAnswer(ins, p, …)`, `Drop(ins, s)`, `ByAt(ins, given)`.
 
@@ -243,28 +244,30 @@ refined, so the fix is to make the hypothesis part of the goal, a "goal lambda":
 ```fable
 erased function posSoundBy(a : Pos, b : Pos) -> (h : IsTrue(posEq(a, b))) -> Id<Pos>[a, b] = switch a {
   MkPos(ax, ay) => switch b {
-    MkPos(bx, by) => (h) => posSame(ax, bx, ay, by, bitsSound(ax, bx, andL(bitsEq(ax, bx), bitsEq(ay, by))(h)),
-                                    bitsSound(ay, by, andR(bitsEq(ax, bx), bitsEq(ay, by))(h)));
+    MkPos(bx, by) => (h) => posSame(ax, bx, ay, by, bitsSound(ax, bx, andL(bitsEq(ax, bx), bitsEq(ay, by), h)),
+                                    bitsSound(ay, by, andR(bitsEq(ax, bx), bitsEq(ay, by), h)));
   };
 }
 ```
 
-The release has no `andL`/`andR` in `fable:prop`, so we write them. We state them in the same
-curried, goal-lambda form, so that they compose with the lemmas that need it:
+The release has no `andL`/`andR` in `fable:prop`. The development library has them, and the
+repository's library [`lib/prop.fab`](../lib/prop.fab) copies them, with `both` in place of `&&`:
 
 ```fable
-erased function andL(a : Bool, b : Bool) -> (h : IsTrue(both(a, b))) -> IsTrue(a) {
-  if (a) { return (h) => trivial; } else { return (h) => switch h { }; }
+erased function andL(x : Bool, y : Bool, p : IsTrue(both(x, y))) -> IsTrue(x) {
+  if (x) { return trivial; } else { return switch p { }; }
 }
 ```
 
 `both(a, b)` is `a ? b : false`, not `a && b`. In the release, `IsTrue(false && b)` doesn't
 reduce to `Absurd` while `b` is unknown, so `switch h { }` is refused (`coverage error: empty
 switch: …`). `both(false, b)` reduces. Using `both` everywhere a proof splits a conjunction
-avoids the problem. With `both`, `if (a)` refines a hypothesis `h : IsTrue(both(a, b))` as
-well, so the uncurried `andL(a, b, h)` with `return switch h { }` also checks. Our first draft
-used `&&`, and it failed. We blamed `if` for that, until a two-line test showed that `&&` was
-the cause.
+avoids the problem. With `both`, `if (x)` refines a hypothesis `p : IsTrue(both(x, y))` as
+well, so `andL` can take the hypothesis as an argument, as the development library's does. Our
+first draft used `&&`, and it failed. We blamed `if` for that, until a two-line test showed that
+`&&` was the cause, and wrote `andL`/`andR` in the curried goal-lambda form
+(`andL(a, b)(h)`) to get around it. That was not needed: the argument form, called as
+`andL(a, b, h)`, composes with the goal-lambda lemmas just as well.
 
 ## 5. The specification: derivations
 
@@ -346,11 +349,11 @@ derivation, one case per rule:
 erased function agrees(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, ins : List<Instr>, c : IsTrue(allClosed(rel, m, ins)),
     n : Name, p : Pos, d : Located(ins)[n, p]) -> (r : IsTrue(rel(n))) -> IsTrue(holds(m(n), p)) = switch d {
   ByAt<n1, p1>(given) => (r) =>
-    andR(true, holds(m(n1), p1))(stepOf(rel, m, At(n1, p1), ins, given, c, r));
+    andR(true, holds(m(n1), p1), stepOf(rel, m, At(n1, p1), ins, given, c, r));
   ByFrom<n1, dx, dy, k, q, p1>(given, start, moved) => (r) =>
     fromStep(m(n1), m(k), q, dx, dy, p1)(
-      agrees(rel, m, ins, c, k, q, start)(andL(rel(k), settlesFrom(m(n1), m(k), dx, dy))(stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r))))(
-      andR(rel(k), settlesFrom(m(n1), m(k), dx, dy))(stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r)))(moved);
+      agrees(rel, m, ins, c, k, q, start)(andL(rel(k), settlesFrom(m(n1), m(k), dx, dy), stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r))))(
+      andR(rel(k), settlesFrom(m(n1), m(k), dx, dy), stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r)))(moved);
 ```
 
 In words: *if the model passes the test, then for every derivation of a relevant name n at p,
@@ -392,10 +395,12 @@ cannot unify IsTrue(allClosed(m, ins)) with IsTrue(both(closedAt(m, i), allClose
 
 So `agrees`, `closedOf`, `fromStep`, `settleStep` and `sameAs` all take their hypotheses as
 arguments of the goal, `-> (r : …) -> …`, and return lambdas from each arm. Rewriting along an
-equation is the same trick, once and for all:
+equation is the same trick, once and for all (in [`lib/id.fab`](../lib/id.fab); it has a twin,
+`transportT`, for families into `Type`, since the release doesn't let a `Prop` family stand
+for a `Type` one):
 
 ```fable
-erased function transport<x : Pos, y : Pos>(P : (Pos) -> Prop, e : Id<Pos>[x, y]) -> (h : P(x)) -> P(y) = switch e { Refl => (h) => h; }
+erased function transport<A, x : A, y : A>(P : (A) -> Prop, e : Id<A>[x, y]) -> (h : P(x)) -> P(y) = switch e { Refl => (h) => h; }
 ```
 
 ## 7. The certified answer
@@ -834,9 +839,9 @@ The run-time test reads the combined list:
 
 ```fable
 function onlyAt(x : Name, c : Nat, ts : List<Term>) -> Bool = switch ts {
-  Nil => natSame(c, Z);
+  Nil => natEq(c, Z);
   Cons(t, rest) => switch t {
-    MkTerm(n, a, b) => natSame(a, b) ? onlyAt(x, c, rest) : both(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))));
+    MkTerm(n, a, b) => natEq(a, b) ? onlyAt(x, c, rest) : both(nameEq(n, x), both(natEq(b, Z), both(natEq(a, c), onlyAt(x, Z, rest))));
   };
 }
 ```
@@ -858,7 +863,7 @@ Each function comes with a lemma saying what it computes **in any world**:
 **Splitting on a computed `Bool`.** `insertOk` must split on `nameEq(m, n)`, an expression,
 and `if` refines only variables. The helper `insertBy` takes the test as a variable `s` with
 the equation `e : Id<Bool>[nameEq(m, n), s]`, and `insertOk` calls it with `nameEq(m, n)` and
-`Refl`. Inside, `if (s)` refines the goal's `s ? … : …`. On the true side, `trueOf(…, e)`
+`Refl`. Inside, `if (s)` refines the goal's `s ? … : …`. On the true side, `idIsTrue(…, e)` (`lib/prop.fab`)
 gives `IsTrue(nameEq(m, n))`, `nameSound` turns it into m = n, and `cong` moves n's coefficient
 onto m:
 
@@ -870,7 +875,7 @@ erased function insertBy(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul)
                mul(a, at(ax, w, n)) - mul(b, at(ax, w, n)) + evalTerms(mul, ax, w, Cons(MkTerm(m, c, d), rest))] {
 ```
 
-`onlyOk` uses the same device for `natSame(a, b)` (`onlyBy`).
+`onlyOk` uses the same device for `natEq(a, b)` (`onlyBy`).
 
 ## 14. Two worlds, and the one step the release can't prove
 
@@ -1060,8 +1065,8 @@ Variants in the scratchpad, each a small change to `part2.fab`:
 
 | # | change | caught by | result |
 |---|---|---|---|
-| 1 | `onlyAt` accepts at the end without checking that x was found: `Nil => true` | checker | `cannot unify IsTrue(onlyAt(x, c, Nil<Term>)) with IsTrue(natSame(c, Z))` |
-| 2 | `onlyAt` doesn't check the name: `both(true, …)` for `nameEq(n, x)` | checker | in `onlyBy`: `cannot unify IsTrue(both(true, both(natSame(b, Z), …))) with IsTrue(both(nameEq(n, x), …))` |
+| 1 | `onlyAt` accepts at the end without checking that x was found: `Nil => true` | checker | `cannot unify IsTrue(onlyAt(x, c, Nil<Term>)) with IsTrue(natEq(c, Z))` |
+| 2 | `onlyAt` doesn't check the name: `both(true, …)` for `nameEq(n, x)` | checker | in `onlyBy`: `cannot unify IsTrue(both(true, both(natEq(b, Z), …))) with IsTrue(both(nameEq(n, x), …))` |
 | 3 | `onlyAt` doesn't check x's coefficient | checker | in `onlyBy`, likewise |
 | 4 | `fitsAll` skips the instruction's own `fits` | checker | in `combineOk`: `cannot unify IsTrue(fitsAll(ins, w, Cons<Entry(ins)>(MkEntry(ins, i, given, p, q), rest))) with IsTrue(both(fits(w, i), fitsAll(ins, w, rest)))` |
 | 5 | `termsOf`: `between` with coefficient 1 for n | checker | in `fitGap`: `cannot unify Id<Int>[mul(S(S(Z)), at(ax, w, n))-…` |

@@ -94,6 +94,9 @@ Use the format in `CLAUDE.md` ("Solution file format"):
 3. A `Challenge:` note above every definition, quoting the sentence that makes it necessary (or
    saying it is a helper the puzzle doesn't ask for directly).
 4. `main` takes the input path as its first argument and defaults to `dayXX/input`.
+5. Before writing a general-purpose helper (`both`, `andL`, `nth` over `Nat`, a `Nat` lemma, a
+   list lemma), look in `lib/` (`lib/README.md`) and import it from `"../lib/…"`. A new helper
+   that another day could use goes into `lib/`, with a note on where it comes from.
 
 Write the proof section as part of the file, not as a later improvement: the theorem's type
 first (with a hole, `?proof`, and `fable query goal dayXX/part1.fab@?proof` to see the goal), then
@@ -162,8 +165,9 @@ always"). Each must point to a proof in the code; if one doesn't, translate it i
 comments by running them too: Day 4 once claimed that reading past the end gives the first
 instruction, and it gives the last.
 
-Every ```` ```fable ```` snippet must be a copy of the running code. Check it with a script: every
-non-blank snippet line must appear in the `.fab` file (Day 1 used a short Python loop).
+Every ```` ```fable ```` snippet must be a copy of the running code. Check it with
+`scripts/check-snippets.py dayXX/README.md`: every non-blank snippet line must appear in the day's
+`.fab` files, in `lib/`, or in the standard library.
 
 ### 6. Hand over
 

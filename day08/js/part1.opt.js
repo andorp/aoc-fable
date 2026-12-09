@@ -371,19 +371,7 @@ function minN($p0, $p1) {
   }
 }
 
-function predN(n) {
-  const $s = n;
-  switch ($s.tag) {
-    case "Z": { return Z; }
-    default: return $s.pred;
-  }
-}
-
-function both(a, b) {
-  return a ? b : false;
-}
-
-function part1$m$nth($p0, $p1) {
+function $d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -398,7 +386,7 @@ function part1$m$nth($p0, $p1) {
   }
 }
 
-function takeN($p0, $p1) {
+function takeNat($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -412,40 +400,40 @@ function takeN($p0, $p1) {
   $t.tail = $b;
   return $h;
 } }
-      default: { let q = $v.pred; let $v1 = xs; switch ($v1.tag) {
+      default: { let k = $v.pred; let $v1 = xs; switch ($v1.tag) {
   case "Nil": { let $b = Nil; if ($t === undefined) {
   return $b;
 } else {
   $t.tail = $b;
   return $h;
 } }
-  default: { let x = $v1.head; let t = $v1.tail; let $n = Cons(x, undefined); if ($t === undefined) {
+  default: { let h = $v1.head; let t = $v1.tail; let $n = Cons(h, undefined); if ($t === undefined) {
   $h = $n;
 } else {
   $t.tail = $n;
-} $t = $n; $p0 = q; $p1 = t; continue; }
+} $t = $n; $p0 = k; $p1 = t; continue; }
 } }
     }
   }
 }
 
-function dropN($p0, $p1) {
+function dropNat($p0, $p1) {
   while (true) {
     let n = $p0;
     let xs = $p1;
     let $v = n;
     switch ($v.tag) {
       case "Z": { return xs; }
-      default: { let q = $v.pred; let $v1 = xs; switch ($v1.tag) {
+      default: { let k = $v.pred; let $v1 = xs; switch ($v1.tag) {
   case "Nil": { return Nil; }
-  default: { let t = $v1.tail; $p0 = q; $p1 = t; continue; }
+  default: { let t = $v1.tail; $p0 = k; $p1 = t; continue; }
 } }
     }
   }
 }
 
 function extend(s, m) {
-  return appendList(s, reverseOnto(takeN(S(m), dropN(m, s)), Nil));
+  return appendList(s, reverseOnto(takeNat(S(m), dropNat(m, s)), Nil));
 }
 
 function grow(seed, n) {
@@ -465,7 +453,7 @@ function Settles(o, c) {
 }
 
 function Pinned(seed, p, c) {
-  return "(n : Nat) -> Settles<?A<A, seed, p, c, n>>(part1.nth<?A<A, seed, p, c, n>>(grow<?A<A, seed, p, c, n>>(seed, n), p), c)";
+  return "(n : Nat) -> Settles<?A<A, seed, p, c, n>>(.....lib.list.nth<?A<A, seed, p, c, n>>(grow<?A<A, seed, p, c, n>>(seed, n), p), c)";
 }
 
 function stepLen(l, m) {
@@ -541,7 +529,7 @@ function follow($p0, $p1, $p2) {
     let hops = $p2;
     let $v = hops;
     switch ($v.tag) {
-      case "Nil": { return part1$m$nth(seed, p); }
+      case "Nil": { return $d$d$d$d$dlib$dlist$m$nth(seed, p); }
       default: { let h = $v.head; let rest = $v.tail; let $v1 = h; {
   let j = $v1.j;
   let k = $v1.k;
