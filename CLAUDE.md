@@ -669,9 +669,11 @@ effect function main() -{IO}-> Unit {
 - A bare `break;` followed by a statement is
   ``parse error: unreachable statement after `break` — nothing after it can run``.
 - **Profile the certified program** (`node --cpu-prof`): Day 9's proofs cost nothing at run
-  time. Building the view list each round for a change count cost more than the sweep, and
-  even a plain count over the linked grid costs about as much as a sweep (a walk over a large
-  linked structure costs about as much as updating it). BigInt additions were not the cost.
+  time. A change count after each sweep cost about as much as the sweep (a second walk over a
+  large linked structure costs about as much as updating it). **Return the "changed" flag with
+  the result instead**: a non-indexed `data Swept(b, r, c) { MkSwept(line : Line(b, r)[c], changed : Bool) }`
+  (projectable), OR-ed on the way back up. It was as fast as an `Array` flag set with `!`, and
+  keeps the sweep pure.
 - **A `while` loop can't be named in a type** (``totality error: `runIt` may not terminate, so
   it cannot appear in a type: it reaches `deduce`, whose `while` loop … has no proven ranking
   function``): a fixpoint computed by "repeat until nothing changes" can't be a compile-time

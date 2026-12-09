@@ -102,6 +102,12 @@ const Below = (b, r, c) => "Below";
 const BRow = (line) => ({ tag: "BRow", line });
 const BNone = { tag: "BNone" };
 
+const Swept = (b, r, c) => "Swept";
+const MkSwept = (line, changed) => ({ tag: "MkSwept", line, changed });
+
+const SweptG = (b, r) => "SweptG";
+const MkSweptG = (grid, changed) => ({ tag: "MkSweptG", grid, changed });
+
 const View = "View";
 const MkView = (tile, up, right, down, left) => ({ tag: "MkView", tile, up, right, down, left });
 
@@ -2988,18 +2994,49 @@ function downNext(w) {
   }
 }
 
-function sweepLine(line, nl, up, down) {
+function fresh(o, n) {
+  return part1$m$isSome(n) ? !part1$m$isSome(o) : false;
+}
+
+function grew(x, y) {
   {
-    const $sw = line;
-    switch ($sw.tag) {
-      case "LEnd": { return LEnd; }
-      default: { let x = $sw.cell; let rest = $sw.rest; return sweepOn(update(x, upNb(up), rightNb(rest), downNb(down), nl), rest, up, down); }
+    const $sw = x;
+    let u = $sw.up;
+    let ri = $sw.right;
+    let dn = $sw.down;
+    let le = $sw.left;
+    {
+      const $sw = y;
+      let u2 = $sw.up;
+      let ri2 = $sw.right;
+      let dn2 = $sw.down;
+      let le2 = $sw.left;
+      return fresh(u, u2) || fresh(ri, ri2) || fresh(dn, dn2) || fresh(le, le2);
     }
   }
 }
 
-function sweepOn(x, rest, up, down) {
-  return LCell(x, sweepLine(rest, NCell(x), upNext(up), downNext(down)));
+function sweepLine(line, nl, up, down) {
+  {
+    const $sw = line;
+    switch ($sw.tag) {
+      case "LEnd": { return MkSwept(LEnd, false); }
+      default: { let x = $sw.cell; let rest = $sw.rest; return sweepOn(x, update(x, upNb(up), rightNb(rest), downNb(down), nl), rest, up, down); }
+    }
+  }
+}
+
+function sweepOn(x, y, rest, up, down) {
+  return consCell(y, grew(x, y), sweepLine(rest, NCell(y), upNext(up), downNext(down)));
+}
+
+function consCell(y, g, s) {
+  {
+    const $sw = s;
+    let line = $sw.line;
+    let ch = $sw.changed;
+    return MkSwept(LCell(y, line), g ? true : ch);
+  }
 }
 
 function belowOf(rest) {
@@ -3016,14 +3053,28 @@ function sweepGrid(g, above) {
   {
     const $sw = g;
     switch ($sw.tag) {
-      case "GEnd": { return GEnd; }
+      case "GEnd": { return MkSweptG(GEnd, false); }
       default: { let line = $sw.line; let rest = $sw.rest; return sweepRest(sweepLine(line, NOff, above, belowOf(rest)), rest); }
     }
   }
 }
 
-function sweepRest(line, rest) {
-  return GRow(line, sweepGrid(rest, ARow(line)));
+function sweepRest(s, rest) {
+  {
+    const $sw = s;
+    let line = $sw.line;
+    let ch = $sw.changed;
+    return consRow(line, ch, sweepGrid(rest, ARow(line)));
+  }
+}
+
+function consRow(line, ch, s) {
+  {
+    const $sw = s;
+    let g = $sw.grid;
+    let ch2 = $sw.changed;
+    return MkSweptG(GRow(line, g), ch ? true : ch2);
+  }
 }
 
 function val(o) {
@@ -3667,63 +3718,15 @@ function parseBoard(txt) {
   }
 }
 
-function unknown(o) {
-  {
-    const $sw = o;
-    switch ($sw.tag) {
-      case "None": { return 1n; }
-      default: return 0n;
-    }
-  }
-}
-
-function openCell(x, acc) {
-  {
-    const $sw = x;
-    let t = $sw.tile;
-    let u = $sw.up;
-    let ri = $sw.right;
-    let dn = $sw.down;
-    let le = $sw.left;
-    return both(live(Some(t)), !((part1$m$isSome(u) && part1$m$isSome(ri) && part1$m$isSome(dn) && part1$m$isSome(le)))) ? acc + unknown(u) + unknown(ri) + unknown(dn) + unknown(le) : acc;
-  }
-}
-
-function openL($p0, $p1) {
-  while (true) {
-    let line = $p0;
-    let acc = $p1;
-    let $v = line;
-    switch ($v.tag) {
-      case "LEnd": { return acc; }
-      default: { let x = $v.cell; let rest = $v.rest; $p0 = rest; $p1 = openCell(x, acc); continue; }
-    }
-  }
-}
-
-function openG($p0, $p1) {
-  while (true) {
-    let g = $p0;
-    let acc = $p1;
-    let $v = g;
-    switch ($v.tag) {
-      case "GEnd": { return acc; }
-      default: { let line = $v.line; let rest = $v.rest; $p0 = rest; $p1 = openL(line, acc); continue; }
-    }
-  }
-}
-
 function deduce(b) {
   let g = initGrid(grid(b));
-  let open = openG(g, 0n);
   while (true) {
-    g = sweepGrid(g, ATop);
-    const now = openG(g, 0n);
-    if (now === open) {
+    const s = sweepGrid(g, ATop);
+    g = s.grid;
+    if (!s.changed) {
       break;
     } else {
 }
-    open = now;
   }
   return g;
 }

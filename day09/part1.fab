@@ -500,15 +500,36 @@ function downNext(erased b : Board, erased r : Nat, erased c : Nat, w : Below(b,
   BNone(off) => BNone(b, r, off);
 }
 
-// One sweep of a line: each cell sees its new left neighbour, its old right
-// one, the new line above and the old line below.
-function sweepLine(erased b : Board, erased r : Nat, erased c : Nat, line : Line(b, r)[c], nl : Nb(b, r, c, Left), up : Above(b)[r, c], down : Below(b, r)[c]) -> Line(b, r)[c] = switch line {
-  LEnd(off) => LEnd(b, r, off);
-  LCell(x, rest) => sweepOn(b, r, c, update(b, r, c, x, upNb(b, r, c, up), rightNb(b, r, c, rest), downNb(b, r, c, down), nl), rest, up, down);
+// Helper: a cell gained a side in this sweep (`look` and `fill` keep the
+// sides already known, so sides are only ever added).
+function fresh(erased b : Board, erased r : Nat, erased c : Nat, erased d : Dir, o : Option<Known(b, r, c, d)>, n : Option<Known(b, r, c, d)>) -> Bool =
+  isSome(n) ? !isSome(o) : false
+
+function grew(erased b : Board, erased r : Nat, erased c : Nat, x : Cell(b, r, c), y : Cell(b, r, c)) -> Bool = switch x {
+  MkCell(t, isAt, u, ri, dn, le) => switch y {
+    MkCell(t2, isAt2, u2, ri2, dn2, le2) =>
+      fresh(b, r, c, Up, u, u2) || fresh(b, r, c, Right, ri, ri2) || fresh(b, r, c, Down, dn, dn2) || fresh(b, r, c, Left, le, le2);
+  };
 }
 
-function sweepOn(erased b : Board, erased r : Nat, erased c : Nat, x : Cell(b, r, c), rest : Line(b, r)[S(c)], up : Above(b)[r, c], down : Below(b, r)[c]) -> Line(b, r)[c] =
-  LCell(b, r, x, sweepLine(b, r, S(c), rest, NCell(b, r, S(c), Left, Refl, x), upNext(b, r, c, up), downNext(b, r, c, down)))
+// A swept line, and whether the sweep deduced anything on it: the flag
+// travels back up with the result, as the reference's `changed` variable
+// is set by the cell that changes. No second walk over the grid.
+data Swept(b : Board, r : Nat, c : Nat) { MkSwept(line : Line(b, r)[c], changed : Bool) }
+
+// One sweep of a line: each cell sees its new left neighbour, its old right
+// one, the new line above and the old line below.
+function sweepLine(erased b : Board, erased r : Nat, erased c : Nat, line : Line(b, r)[c], nl : Nb(b, r, c, Left), up : Above(b)[r, c], down : Below(b, r)[c]) -> Swept(b, r, c) = switch line {
+  LEnd(off) => MkSwept(b, r, c, LEnd(b, r, off), false);
+  LCell(x, rest) => sweepOn(b, r, c, x, update(b, r, c, x, upNb(b, r, c, up), rightNb(b, r, c, rest), downNb(b, r, c, down), nl), rest, up, down);
+}
+
+function sweepOn(erased b : Board, erased r : Nat, erased c : Nat, x : Cell(b, r, c), y : Cell(b, r, c), rest : Line(b, r)[S(c)], up : Above(b)[r, c], down : Below(b, r)[c]) -> Swept(b, r, c) =
+  consCell(b, r, c, y, grew(b, r, c, x, y), sweepLine(b, r, S(c), rest, NCell(b, r, S(c), Left, Refl, y), upNext(b, r, c, up), downNext(b, r, c, down)))
+
+function consCell(erased b : Board, erased r : Nat, erased c : Nat, y : Cell(b, r, c), g : Bool, s : Swept(b, r, S(c))) -> Swept(b, r, c) = switch s {
+  MkSwept(line, ch) => MkSwept(b, r, c, LCell(b, r, y, line), g ? true : ch);
+}
 
 // Helper: the line below row r, as `sweepLine` wants it.
 function belowOf(erased b : Board, erased r : Nat, rest : Grid(b)[S(r)]) -> Below(b, r)[Z] = switch rest {
@@ -516,14 +537,22 @@ function belowOf(erased b : Board, erased r : Nat, rest : Grid(b)[S(r)]) -> Belo
   GRow(line, more) => BRow(b, r, line);
 }
 
+// A swept grid, and whether the sweep deduced anything.
+data SweptG(b : Board, r : Nat) { MkSweptG(grid : Grid(b)[r], changed : Bool) }
+
 // One sweep of the grid, top to bottom.
-function sweepGrid(erased b : Board, erased r : Nat, g : Grid(b)[r], above : Above(b)[r, Z]) -> Grid(b)[r] = switch g {
-  GEnd(off) => GEnd(b, off);
+function sweepGrid(erased b : Board, erased r : Nat, g : Grid(b)[r], above : Above(b)[r, Z]) -> SweptG(b, r) = switch g {
+  GEnd(off) => MkSweptG(b, r, GEnd(b, off), false);
   GRow(line, rest) => sweepRest(b, r, sweepLine(b, r, Z, line, NOff(b, r, Z, Left, trivial), above, belowOf(b, r, rest)), rest);
 }
 
-function sweepRest(erased b : Board, erased r : Nat, line : Line(b, r)[Z], rest : Grid(b)[S(r)]) -> Grid(b)[r] =
-  GRow(b, line, sweepGrid(b, S(r), rest, ARow(b, line)))
+function sweepRest(erased b : Board, erased r : Nat, s : Swept(b, r, Z), rest : Grid(b)[S(r)]) -> SweptG(b, r) = switch s {
+  MkSwept(line, ch) => consRow(b, r, line, ch, sweepGrid(b, S(r), rest, ARow(b, line)));
+}
+
+function consRow(erased b : Board, erased r : Nat, line : Line(b, r)[Z], ch : Bool, s : SweptG(b, S(r))) -> SweptG(b, r) = switch s {
+  MkSweptG(g, ch2) => MkSweptG(b, r, GRow(b, line, g), ch ? true : ch2);
+}
 
 // ---------------------------------------------------------------------------
 // 5. What the grid says, and the closure test
@@ -1193,37 +1222,13 @@ function parseBoard(txt : String) -> Option<Board> {
 // 9. Main
 // ---------------------------------------------------------------------------
 
-// Helper: how many sides of traces are still unknown (the sweeps stop when
-// it stops falling). Read off the cells directly: building the views each
-// round cost more than the sweep itself. Even so, this second walk over the
-// grid per round costs about as much as a sweep (README, section 9).
-function unknown(erased b : Board, erased r : Nat, erased c : Nat, erased d : Dir, o : Option<Known(b, r, c, d)>) -> Int = switch o { None => 1; Some(k) => 0; }
-
-function openCell(erased b : Board, erased r : Nat, erased c : Nat, x : Cell(b, r, c), acc : Int) -> Int = switch x {
-  MkCell(t, isAt, u, ri, dn, le) => both(live(Some(t)), !(isSome(u) && isSome(ri) && isSome(dn) && isSome(le)))
-    ? acc + unknown(b, r, c, Up, u) + unknown(b, r, c, Right, ri) + unknown(b, r, c, Down, dn) + unknown(b, r, c, Left, le)
-    : acc;
-}
-
-function openL(erased b : Board, erased r : Nat, erased c : Nat, line : Line(b, r)[c], acc : Int) -> Int = switch line {
-  LEnd(off) => acc;
-  LCell(x, rest) => openL(b, r, S(c), rest, openCell(b, r, c, x, acc));
-}
-
-function openG(erased b : Board, erased r : Nat, g : Grid(b)[r], acc : Int) -> Int = switch g {
-  GEnd(off) => acc;
-  GRow(line, rest) => openG(b, S(r), rest, openL(b, r, Z, line, acc));
-}
-
 // Sweep until a sweep deduces nothing new.
 function deduce(b : Board) -> Grid(b)[Z] {
   let g : Grid(b)[Z] = initGrid(b, Z, grid(b), Refl);
-  let open = openG(b, Z, g, 0);
   while (true) {
-    g = sweepGrid(b, Z, g, ATop(b));
-    const now = openG(b, Z, g, 0);
-    if (now === open) { break; }
-    open = now;
+    const s = sweepGrid(b, Z, g, ATop(b));
+    g = s.grid;
+    if (!s.changed) { break; }
   }
   return g;
 }

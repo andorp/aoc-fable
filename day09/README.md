@@ -128,7 +128,7 @@ lemmas, so we didn't. The closure test (section 6) doesn't depend on how the swe
 cheaper or a lazier sweep can only make the program refuse, never answer wrongly
 (variants 18–20 below).
 
-The input takes about 0.4 s in node, the 3 × 3 tiling 3.3–3.8 s (section 9).
+The input takes about 0.35 s in node, the 3 × 3 tiling 2.6–3.2 s (section 9).
 
 ## 3. The specification
 
@@ -312,7 +312,6 @@ the checker says
 stores comes with a deduction the checker verified**: soundness by construction.
 
 `update` skips obstructions and cells whose four sides are known, and returns them unchanged.
-On the input most cells are finished after a few rounds.
 
 ## 6. The closure test
 
@@ -481,42 +480,64 @@ a `Vec<…>[n]` with Day 3's `toVec`. A ragged, non-square or foreign board is r
 The input repeated three times (420 × 140) is refused as non-square, which is why the scale
 tests below tile the board in both directions.
 
-`deduce` sweeps until the number of unknown sides of live cells stops falling:
+`deduce` sweeps until a sweep deduces nothing:
 
 ```fable
 function deduce(b : Board) -> Grid(b)[Z] {
   let g : Grid(b)[Z] = initGrid(b, Z, grid(b), Refl);
-  let open = openG(b, Z, g, 0);
   while (true) {
-    g = sweepGrid(b, Z, g, ATop(b));
-    const now = openG(b, Z, g, 0);
-    if (now === open) { break; }
-    open = now;
+    const s = sweepGrid(b, Z, g, ATop(b));
+    g = s.grid;
+    if (!s.changed) { break; }
   }
   return g;
 }
 ```
 
-**Profiling** (`node --cpu-prof`). The first version counted known sides on the *views*,
-building the view list each round: `viewsL` was the biggest item of the profile, ahead of the
-sweep. Counting on the grid directly removed that, and took the input from 0.53 s to 0.41 s.
-(A second change, skipping finished cells in the count, made no measurable difference: the
-BigInt additions were not the cost.) On the 3 × 3 tiling, 3.3 s in all, the profile now
-splits into:
+The flag comes out of the sweep, the way the Python reference's `changed` variable does: there,
+the cell whose shapes shrink sets it (`if keep != poss[r][c]: …; changed = True`). The sweep
+is pure, so instead of setting a variable it returns the flag with the line it rebuilt:
+
+```fable
+data Swept(b : Board, r : Nat, c : Nat) { MkSwept(line : Line(b, r)[c], changed : Bool) }
+
+function consCell(erased b : Board, erased r : Nat, erased c : Nat, y : Cell(b, r, c), g : Bool, s : Swept(b, r, S(c))) -> Swept(b, r, c) = switch s {
+  MkSwept(line, ch) => MkSwept(b, r, c, LCell(b, r, y, line), g ? true : ch);
+}
+```
+
+`g` is `grew(b, r, c, x, y)`: did the update add a side to the old cell x? `look` and `fill`
+keep the sides already known, so a side can only be added. `SweptG(b, r)` does the same for
+rows. Both are non-indexed `data` with value parameters, so `s.grid` and `s.changed` project
+(an indexed constructor with forced implicit fields wouldn't). An effectful version, with
+`arraySet(flag, 0, true)!` in the cell that grows, as in Python, ran at the same speed. The
+pure one keeps the sweep pure, and the flag is in its result type.
+
+**Profiling** (`node --cpu-prof`) shaped this loop. The first version *counted* known sides
+after each sweep, and stopped when the count stopped growing:
+
+- Counting on the *views*, building the view list each round, made `viewsL` the biggest
+  item of the profile, ahead of the sweep.
+- Counting on the grid directly took the input from 0.53 s to 0.41 s. On the 3 × 3 tiling
+  the count still took 0.80 s of 3.3 s, against 0.94 s for the sweeps themselves. It is a
+  second walk over the same 176,400 linked cells per round. Walking costs about as much as
+  updating, since both chase pointers through a structure too large for the cache. (Skipping
+  finished cells in the count changed nothing measurable, so the BigInt additions were not
+  the cost.)
+- The flag removed the count: 0.35 s on the input, and 2.6 s instead of 3.3 s on the tiling.
+
+On the 3 × 3 tiling, the profile is now:
 
 | part | time |
 |---|---|
-| the sweeps, 41 rounds (`sweepGrid` and below) | 0.94 s |
-| the change count after each sweep (`openG`) | 0.80 s |
-| the closure test, once (`closed`) | 0.49 s |
-| garbage collection | 0.33 s |
-| parsing, building the grid, the views, the read-out | 0.7 s |
+| the sweeps, 41 rounds (`sweepGrid` and below) | about 1.6 s |
+| the closure test, once (`closed`) | 0.48 s |
+| garbage collection | 0.38 s |
+| parsing, building the grid, the views, the read-out | 0.13 s |
 
-The count is a second walk over the same 176,400 linked cells per round, and walking costs
-about as much as updating: both chase pointers through a structure too large for the cache.
-Having the sweep report whether it changed anything would save most of that 0.8 s. But the
-sweep would have to return a pair, or count in an effect, and on the input the whole run is
-0.4 s, so we left it. The proofs cost nothing at run time.
+(The sweep's share is read from the profile's samples under `sweepGrid`, plus the samples
+whose call stack the profiler cut off inside the deep `sweepLine` recursion.) The proofs cost
+nothing at run time.
 
 **Erase the positions.** Every function of the sweep takes `b`, `r`, `c` only to state types,
 and the first draft took them as ordinary parameters. `fable check` refused where they came
@@ -532,10 +553,11 @@ that, and they are gone from the JavaScript: `function sweepLine(line, nl, up, d
 specification's own functions (`at`, `nb`, `nth2`) read r and c, and keep them.
 
 **Loops and recursion.** `initLine`, `initGrid`, `viewsL`, `viewsG`, the three test walks,
-the counts and the read-out compile to `while (true)` loops. The sweep does not:
+and the read-out compile to `while (true)` loops. The sweep does not:
 `sweepLine` calls `sweepOn` (to use the updated cell twice: in the new line, and as the next
-cell's left neighbour), which calls `sweepLine` under `LCell`. That mutual recursion is a
-JavaScript call per column, and `sweepGrid`/`sweepRest` one per row. A block body
+cell's left neighbour), which hands the rest of the sweep to `consCell` to put the cell and the
+flag in front. That mutual recursion is a JavaScript call per column, and
+`sweepGrid`/`sweepRest`/`consRow` one per row. A block body
 (`const y = update(…); return LCell(…, sweepLine(…));`) compiles to the same recursion. The
 depth is n, harmless at n = 420.
 
@@ -553,9 +575,9 @@ both builds (`scripts/run.sh`), with the input tiled to check the scaling:
 
 | board | `js/part1.js` | `js/part1.opt.js` |
 |---|---|---|
-| input, 140 × 140 | 0.37 s | 0.40 s |
-| tiled 2 × 2, 280 × 280 | 1.6 s | 1.7 s |
-| tiled 3 × 3, 420 × 420 | 3.3 s | 3.8 s |
+| input, 140 × 140 | 0.35 s | 0.36–0.38 s |
+| tiled 2 × 2, 280 × 280 | 1.3 s | 1.4 s |
+| tiled 3 × 3, 420 × 420 | 2.6 s | 3.1–3.2 s |
 
 The time grows with the area, times the number of sweeps (30 on the input, 41 on the tilings).
 At 9× the input it is over a second: the constant of the sweeps (section 2).
@@ -598,13 +620,15 @@ Variants in the scratchpad, each a small change to `part1.fab`:
 | 18 | `settle` skips the "exactly two" step | certificate | `refused: the closure test fails …` on the example and the input (the tiny board, all known, still gives 50104) |
 | 19 | `deduce` stops after one sweep | certificate | the same refusal on the example and the input |
 | 20 | `deduce` never sweeps | certificate | the same refusal |
+| 21 | `consCell` forgets the cell's own change (`ch` for `g ? true : ch`) | certificate | the flag is never raised, `deduce` stops after one sweep: the same refusal |
 
 Variants 1–9 weaken the closure test, and each one is a **type error** in the lemma that used
 the missing part. Variants 10–14 are bugs in the sweep or the views: the types of `Known`,
 `Cell` and `Line` reject each one where it is written. Variant 12 is the classic grid bug, and
 it can't be written. Variant 15 breaks the proof that the read-out drops no deduced tile. Variants 16–17 are in the parts no proof covers (the read-out, the
-specification's table), and the compile-time examples catch them. Variants 18–20 make the
-plain algorithm lazier, and the certificate refuses. A sweep can lose deductions, but it can't
+specification's table), and the compile-time examples catch them. Variants 18–21 make the
+plain algorithm lazier (21 loses the "changed" flag, which nothing proves), and the
+certificate refuses. A sweep can lose deductions, but it can't
 lose them silently.
 
 ## What is *not* proven
