@@ -609,6 +609,10 @@ Today's new ideas:
 - **The meaning of a numeral as a specification**: `numeral`, Horner's rule in `Nat`. It ties
   the certified position to the input's digits, not to our conversion code.
 
+Hitchhiker sections: §6 (indexed families, `Letters`), §16 (derived `Finite` for `Digit`), §23
+(erasure: `toNat` and the proofs vanish), §24 (totality, and the fuel of section 15), §25
+(loops).
+
 The code is in [`part2.fab`](part2.fab). It imports part 1's specification and lemmas
 (`grow`, `nth`, `Spot`, `pinnedOf`, `link`, `addCutIs`, `lenAfter`, …) and part 1's parser.
 
@@ -928,7 +932,7 @@ the length of the password does:
 | 10,000 letters | 0.57 s |
 | 100,000 letters | 5.6 s |
 
-About six hops per letter, each a few binary multiplications on ~50 bits. A sweep of 150
+About six hops per letter, each one multiplication and two additions on numbers of up to 50 bits. A sweep of 150
 random runs (seeds of 2–12 letters, starts up to 10¹⁵, offsets up to 10³⁰, lengths up to 20,
 both bundles) matches the Python reference everywhere. `fable check` takes 8–9 s, 6 s of
 it for part 1, which part 2 imports.

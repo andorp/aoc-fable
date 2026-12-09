@@ -620,7 +620,7 @@ effect function main() -{IO}-> Unit {
   step: `loop(q, trans(e, Refl), use(trans(e, Refl), acc))` with `use` ignoring its erased
   argument takes 1.3 s at 16 steps, 4.1 s at 18, 16.5 s at 20. Don't chain proofs through a
   loop that a compile-time example runs: give each link its own local proof (Day 8 part 2's
-  `Letters`, `Then(spot, erased next, rest)`), and check global facts once at the end.
+  `Letters`, `Then<p, b, e>(spot, erased next, rest)`), and check global facts once at the end.
 - **Horner's rule in the checker is ×3 per digit** (the accumulator is read more than once):
   a 9-digit numeral took 16 s, 11 digits 141 s. Keep compile-time examples to short numerals.
 - **A type can only name total functions**: plain code with general recursion (Newton's
@@ -629,7 +629,7 @@ effect function main() -{IO}-> Unit {
   `Nat` of fuel (`newtonF(…, f : Nat)`): running out is a wrong hint, which the certificate
   refuses.
 - **A failing compile-time example can hide an earlier type error** (0.48.0): an error in a
-  constructor argument whose implicits are inferred (`Then(sp, bf.e, acc)` for
+  constructor argument whose implicits are inferred (`Then(seed, sp, bf.e, acc)` for
   `Then<p, b, e>`) is not printed when a later `const … = Refl` example fails; only the
   example's mismatch is. When an example fails unexpectedly, delete the examples and check
   again. (When the example passes, the error is reported: nothing ill-typed is accepted.)
