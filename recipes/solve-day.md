@@ -16,7 +16,20 @@ Day 1 (`day01/`) is the worked example for every step.
    Python). Day 1 used `sort | uniq -c | sort -rn`. The reference answer lets us trust the
    FableScript result, and it shows edge cases early. Day 1's reference showed whether third place
    was tied.
-4. Look for what the puzzle *assumes* but doesn't say: ties, empty input, fewer elements than
+4. **Save the reference implementation in `dayXX/reference/`**, as `part1.py` (later `part2.py`),
+   plus anything else written to check the solution: a brute force, a random sweep that runs both
+   bundles against the reference (Day 8's `sweep.py`). Rules:
+   - it runs from the repository root on the puzzle's input file and takes the same arguments as
+     the `.fab` (`python3 dayXX/reference/part1.py dayXX/input`), so outputs compare directly;
+   - standard library only (Python 3, or shell), no installed packages;
+   - a docstring at the top: what it computes, the technique and its complexity, how to run it,
+     and the expected answers on the example and the input;
+   - keep it independent of the FableScript solution: it is the oracle, so it must not share its
+     algorithm by translation when a more literal one is affordable (Day 8 part 1 builds the
+     string; part 2's trace back is checked against it on small positions).
+   They are kept to improve FableScript: an independent oracle for each day, and a baseline to
+   compare the compiler's output and speed against.
+5. Look for what the puzzle *assumes* but doesn't say: ties, empty input, fewer elements than
    asked for, uniqueness. Those assumptions are what the certificate will check.
 
 ### 2. Design: decide what the types guarantee
@@ -156,8 +169,8 @@ non-blank snippet line must appear in the `.fab` file (Day 1 used a short Python
 
 Add any new FableScript gotchas to `CLAUDE.md`. Update the project's `README.md`: add or extend
 the day's row in "The days" (the title, linked to `dayXX/README.md`, and the day's ideas), and fix
-anything else the day made out of date. Then commit the day's work (`dayXX/`, `CLAUDE.md` and
-`README.md`) in one commit. Report the answer, and remind the user that **they** submit it. Push
+anything else the day made out of date. Then commit the day's work (`dayXX/`, with
+`reference/`, `CLAUDE.md` and `README.md`) in one commit. Report the answer, and remind the user that **they** submit it. Push
 only when asked.
 
 ---
@@ -168,7 +181,10 @@ only when asked.
 
 ### 1. Read and get a reference answer
 
-Same as part 1: the example answer from the text, plus a reference from the shell.
+Same as part 1: the example answer from the text, plus a reference from the shell, saved as
+`dayXX/reference/part2.py` (step 1.4 of part 1). When part 2 needs a cleverer algorithm than
+part 1's reference, check the new reference against the old one on small inputs, and keep
+that check (in the sweep, or as an `assert`).
 
 ### 2. Find what changes, and what breaks
 

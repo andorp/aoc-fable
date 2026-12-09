@@ -40,6 +40,7 @@ dayXX/js/partN.js, partN.opt.js   generated JavaScript, plain and --opt, kept fo
 dayXX/cases/                      edge-case inputs (refusals, ties, empty input)
 dayXX/[cases/]X.args              extra arguments for case X (after the input path), read by build-js.py
 dayXX/results.md                  generated: every case under fable run, node js/partN.js, node js/partN.opt.js
+dayXX/reference/                  reference implementations outside FableScript (partN.py, sweeps): the oracle
 scripts/build-js.py               builds both JS bundles and writes results.md (exit 1 on a difference)
 scripts/run.sh <day> [part] [in]  runs both bundles on the input (rebuilds stale ones), with timings
 dayXX/README.md                   the day's tutorial
@@ -55,7 +56,8 @@ exact signatures.
 The detailed order of work is in `recipes/solve-day.md`. The local `/solve-day <day> [part1|part2]`
 command (`.claude/commands/`, git-ignored) runs it. Summary:
 
-1. Read `dayXX/part1.md` (or `part2.md`) and look at the shape of `dayXX/input`.
+1. Read `dayXX/part1.md` (or `part2.md`) and look at the shape of `dayXX/input`. Compute a
+   reference answer outside FableScript and save the program in `dayXX/reference/partN.py`.
 2. Work out the example from the puzzle text by hand. Use it as the first test, before the real
    input.
 3. Write `dayXX/partN.fab`. It takes the input path as its first argument and defaults to

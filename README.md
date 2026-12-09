@@ -61,6 +61,8 @@ scripts/run.sh 2 1                          # both JavaScript builds on the inpu
 scripts/build-js.py                         # rebuild all JavaScript and the results tables
 ```
 
+The reference implementations run the same way: `python3 day08/reference/part2.py day08/input`.
+
 Arguments after the input path go to the program (Day 6 part 2 takes points and a light). One
 starting with `-` needs `--` first: `fable run day06/part2.fab -- day06/example -1,0 -2,2 0,0 7`.
 
@@ -75,6 +77,7 @@ dayXX/part1.fab, part2.fab  the solutions
 dayXX/README.md             the day's tutorial
 dayXX/js/                   the generated JavaScript: partN.js (plain) and partN.opt.js (--opt)
 dayXX/results.md            every case under fable run and both JavaScript builds, compared
+dayXX/reference/            reference implementations in Python, outside FableScript (from Day 8)
 recipes/solve-day.md        the order of work for solving a day
 scripts/                    build-js.py (builds and compares), run.sh (runs both builds)
 CLAUDE.md                   project rules: file format, style, implementation strategy, pitfalls

@@ -7,3 +7,6 @@
 
 # FableScript docs: a local copy, not part of this repository
 fablescript/
+
+# Python bytecode from the reference implementations
+__pycache__/
