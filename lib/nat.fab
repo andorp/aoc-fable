@@ -1,12 +1,13 @@
 // lib/nat.fab: `Nat` functions the release's `fable:nat` lacks.
 //
-//     import { natEq, minN, predN } from "../lib/nat.fab"
+//     import { natEq, minN, predN, dbl, tri, natToIntAcc } from "../lib/nat.fab"
 //
 // The development library has `natEq` in `fable:nat`, as the derived `eq`. Here it is the structural
 // test (same name, same meaning): a `switch` on both numbers, which a proof by induction unfolds one
-// `S` at a time. `minN` and `predN` were written for Day 8. All three recurse on their first argument.
+// `S` at a time. `minN`, `predN`, `dbl`, `tri` and `natToIntAcc` were written for Day 8. All recurse on
+// their first argument.
 
-import { Nat, Z, S } from "fable:nat"
+import { Nat, Z, S, natAdd } from "fable:nat"
 
 // a = b
 function natEq(a : Nat, b : Nat) -> Bool = switch a {
@@ -23,4 +24,14 @@ function minN(a : Nat, b : Nat) -> Nat = switch a {
 // n - 1, and 0 at 0
 function predN(n : Nat) -> Nat = switch n { Z => Z; S(p) => p; }
 
-export { natEq, minN, predN }
+// 2n (Day 8: the value of a binary digit shift, lib/bin.fab)
+function dbl(n : Nat) -> Nat = switch n { Z => Z; S(p) => S(S(dbl(p))); }
+
+// 1 + 2 + ... + m, the m-th triangular number (Day 8)
+function tri(m : Nat) -> Nat = switch m { Z => Z; S(q) => natAdd(S(q), tri(q)); }
+
+// acc + n as an `Int`, a loop (`fable:nat`'s `natToInt` is not one, and overflows node's stack around
+// 10,000; Day 8)
+function natToIntAcc(n : Nat, acc : Int) -> Int = switch n { Z => acc; S(q) => natToIntAcc(q, acc + 1); }
+
+export { natEq, minN, predN, dbl, tri, natToIntAcc }

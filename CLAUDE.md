@@ -53,9 +53,16 @@ lib/*.fab, lib/README.md          our library for the release: imported as "../l
 proofs keep needing. `lib/` holds one checked copy of each: `prop.fab` (`both`/`either`/`implies`,
 `andL`/`andR`/`andI`/`mp`/`orElim`/…/`idIsTrue`), `id.fab` (`transport`, `transportT`), `nat.fab`
 (`natEq`, `minN`, `predN`), `natprops.fab` (order, `natSound`, `plusZero`/`plusSucc`/`plusAssoc`/…),
-`list.fab` (`nth`, `takeNat`, `dropNat` and their lemmas, `reverseReverse`, `sortBy`), `vec.fab`
+`list.fab` (`nth`, `takeNat`, `dropNat` and their lemmas, `filled`, `reverseReverse`, `sortBy`), `vec.fab`
 (`fromListExact`, `init`, `take`, …), `boolprops.fab` (40 `Bool` laws), `numberprops.fab`, `int.fab`
-(`parseInt` returning `Option`, `min`, `max`, `emod`, `ediv`). Import from it before writing a helper again, and put a new
+(`parseInt` returning `Option`, `min`, `max`, `emod`, `ediv`). Written for Days 7–8 and moved
+there: `bits.fab` (Day 7's binary naturals with `Int` meaning: `Bits`, `add`/`sub`/`half` proven
+exact, `bitsOf`), `bin.fab` (Day 8's binary naturals with `Nat` meaning: `Bin`, `inc`/`add`/`mul`
+proven sound, `binEq`), `decimal.fab` (`Digit`, `numeral`, `binNum` proven equal, `numeralOf`),
+`elem.fab` (generic `Elem<A>`, `Suffix<A>`, `Listed<A>`, `listedAll`), `linear.fab` (`toZero`/
+`fromZero`/`plus`/`minus`, `mul` with `Step`/`Zero`/`Cancel`, `times`, `mAdd`/`mMul`/…), `option.fab`
+(`Done`, `Settles`), and in `nat.fab`/`natprops.fab` `dbl`, `tri`, `natToIntAcc`, `dblAdd`, `dblInj`,
+`mulDbl`, `triDbl`, …. Import from it before writing a helper again, and put a new
 general-purpose helper there (with where it comes from) rather than in a day. `lib/README.md` has
 the full list and what couldn't be copied (the `Int` laws).
 
@@ -493,8 +500,8 @@ effect function main() -{IO}-> Unit {
 - **No `fable:intprops`, and `fable:prop` has only `IsTrue`, `IsFalse`, `trivial`, `whenTrue`,
   `whenFalse`, `whenTrueElse`.** `andL`/`andR`/`mp` are in `lib/prop.fab`. Nothing turns
   `IsTrue(a === b)` on `Int` (or `eq` on `String`) into an `Id`. A proof that compares two
-  computed numbers needs a structural number type: Day 7's binary `Bits`, whose equality is
-  proven sound by induction, with `add`/`sub`/`half` proven exact against `toInt`.
+  computed numbers needs a structural number type: binary `Bits` (`lib/bits.fab`, from Day 7),
+  whose equality is proven sound by induction, with `add`/`sub`/`half` proven exact against `toInt`.
 - **`&&` doesn't reduce in a type when an operand is unknown**: `IsTrue(false && b)` is not
   `Absurd` (`switch h { }` is refused with `coverage error: empty switch: …`), and
   `IsTrue(true && b)` is not `IsTrue(b)`. Define `both(a, b) = a ? b : false` (and
@@ -530,8 +537,9 @@ effect function main() -{IO}-> Unit {
 - **A recursion as deep as a derivation overflows node's stack** (Day 7: 3,000 steps). Build
   proof-carrying values in a topological order instead, with a memo array (the worklist's
   placing order: `deriveAll`).
-- **Membership without equality**: `prop Elem[x, xs] { Here … | There … }`, and every element
-  with its proof from one loop carrying an erased `Suffix(xs)[t]` (Day 7's `listedAll`, `widen`).
+- **Membership without equality**: `prop Elem<A>[x, xs] { Here … | There … }`, and every element
+  with its proof from one loop carrying an erased `Suffix<A>(xs)[t]` (`listedAll`, `widen`, now
+  generic in `lib/elem.fab`; `A` is inferred at each use: `Elem[At(n, p), ins]`).
   A test over the list holds at each member by induction on `Elem` (`closedOf`).
 - **Proof by linear combination** (Day 7 part 2). The release normalizes linear `Int` sums with
   literal coefficients; a product of two unknowns is an opaque atom (`k * (a + b)` is not
@@ -710,5 +718,14 @@ effect function main() -{IO}-> Unit {
   lemmas are gone from both. Checking a day also checks its imports (+0.5–1 s).
 - A name defined in both `lib/list.fab` and `fable:list` (`sortBy`, `mergeBy`) is fine in one
   bundle: the emitted names carry the module path (`…lib$dlist$m$sortBy`, `fable$nlist$m$sortBy`).
+  The same holds between our own modules: `lib/bits.fab` and `lib/bin.fab` both define `B0`, `B1`
+  and `add`, and `lib/bits.fab`'s `dbl` (on `Bits`) is not `lib/nat.fab`'s (on `Nat`); a day
+  that needs both imports one under another name (`import { add as binAdd } from …`).
+- **A generic indexed `prop` with a value parameter checks** (0.48.0): `prop Suffix<A>(xs : List<A>)[t : List<A>]`,
+  `data Listed<A>(xs : List<A>)`, and a compile-time example switching on a `Listed<A>` value
+  all check (`lib/elem.fab`). Day 8's checker bug is about a `data` family with an implicit type,
+  a value parameter *and* an index. A constructor of a generic `prop` must not rebind the type
+  parameter: `Here<A, x : A, …>` is ``type error: constructor Here has a field named `A`, which
+  shadows a data parameter``; write `Here<x : A, t : List<A>>`.
 
 Add new gotchas to this section as we find them.

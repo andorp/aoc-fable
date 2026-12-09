@@ -20,11 +20,6 @@ const S = (pred) => ({ tag: "S", pred });
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
-const Id = (x, y) => "Id";
-
-
-const Done = { tag: "Done" };
-
 const Spot = (seed, p) => "Spot";
 const MkSpot = (c) => ({ tag: "MkSpot", c });
 
@@ -441,14 +436,6 @@ function grow(seed, n) {
   switch ($s.tag) {
     case "Z": { return seed; }
     default: { let m = $s.pred; return extend(grow(seed, m), m); }
-  }
-}
-
-function Settles(o, c) {
-  const $s = o;
-  switch ($s.tag) {
-    case "None": { return Done; }
-    default: return Id($s.value, c);
   }
 }
 

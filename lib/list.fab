@@ -19,6 +19,7 @@ import { Nat, Z, S, natAdd, natSub } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { minN } from "./nat.fab"
 import { predEq, plusZero, plusSucc } from "./natprops.fab"
+import { Settles } from "./option.fab"
 
 // ---------------------------------------------------------------------------
 // L1. Positions and counts in `Nat`
@@ -114,6 +115,16 @@ erased function lenDrop<A>(m : Nat, s : List<A>) -> Id<Nat>[lengthNat(dropNat(m,
   S(q) => switch s { Nil => Refl; Cons(x, t) => lenDrop(q, t); };
 }
 
+// a list of j + k + 1 elements has one at j, so if it settles on c there, the element is c
+// (`Settles`, lib/option.fab; Day 8)
+erased function filled<A>(xs : List<A>, j : Nat, k : Nat, c : A, e : Id<Nat>[lengthNat(xs), S(natAdd(j, k))], st : Settles(nth(xs, j), c)) -> Id<Option<A>>[nth(xs, j), Some(c)] = switch xs {
+  Nil => impossible "a list of j + k + 1 elements is not empty";
+  Cons(x, t) => switch j {
+    Z => cong((z : A) => Some(z), st);
+    S(q) => filled(t, q, k, c, predEq(lengthNat(t), S(natAdd(q, k)), e), st);
+  };
+}
+
 // ---------------------------------------------------------------------------
 // L4. Walking a list with an invariant `dropNat(k, xs) = ys` (Day 9)
 // ---------------------------------------------------------------------------
@@ -206,7 +217,7 @@ function mergeBy<A>(c : (A, A) -> Int, xs : List<A>, ys : List<A>) -> List<A> = 
 export {
   nth, headOf, tailOf, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
-  lenAppend, lenRevOnto, lenTake, lenDrop,
+  lenAppend, lenRevOnto, lenTake, lenDrop, filled,
   dropNth, dropStep,
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy

@@ -26,12 +26,18 @@ kept apart by the module's path.
 |---|---|---|
 | [`prop.fab`](prop.fab) | `both`, `either`, `implies`, `not`; `andL`, `andR`, `andI`, `orFalse`, `orElim`, `andFalseBy`, `bothWays`, `contraT`, `byCases`, `isTrueId`, `idIsTrue`; `Certified`, `certify` | development `fable:prop`, **adapted**: stated over `both`/`either` instead of `&&`/`\|\|`, and `MkCertified(p, x, ok)` with its data parameter written out. `orL`, `orR`, `mp` and the four `Bool` functions written here (Days 7–9) |
 | [`id.fab`](id.fab) | `transport` (into `Prop`), `transportT` (into `Type`) | written here (Days 7–9) |
-| [`nat.fab`](nat.fab) | `natEq`, `minN`, `predN` | `natEq` is the development `fable:nat`'s name and meaning, written structurally; `minN`, `predN` from Day 8 |
-| [`natprops.fab`](natprops.fab) | N1–N4: order (`natLtIrr`, `natLtTrans`, `natLeqTrans`, `natLeqAntisym`, `ltOfLeNe`, …), decisions (`natEqId`, `natTrichotomy`), the derived `eq`/`cmp` (`eqNatSound`, `cmpNatTrans`, …), `natSound`. N5: `predEq`, `plusZero`, `plusSucc`, `plusSwap`, `plusAssoc`, `plusCancel`, `mulSucc`, `subAdd` | N1–N4 development `fable:natprops`, **as is** (except `natSound`, proved by its own induction); N5 from Days 7–8 |
-| [`list.fab`](list.fab) | `nth`, `headOf`, `tailOf`, `takeNat`, `dropNat`; `nthAppL`, `nthAppR`, `revOntoAt`, `nthRevOnto`, `nthTake`, `nthDrop`; `lenAppend`, `lenRevOnto`, `lenTake`, `lenDrop`; `dropNth`, `dropStep`; `reverseOntoTwice`, `appendNil`, `reverseReverse`; `sort`, `sortBy`, `mergeBy` | `takeNat`, `dropNat`, the reversal lemmas and the structural bottom-up merge sort from the development `fable:list`, **as is**; the rest from Days 8 and 9 |
+| [`nat.fab`](nat.fab) | `natEq`, `minN`, `predN`, `dbl`, `tri`, `natToIntAcc` | `natEq` is the development `fable:nat`'s name and meaning, written structurally; the rest from Day 8 |
+| [`natprops.fab`](natprops.fab) | N1–N4: order (`natLtIrr`, `natLtTrans`, `natLeqTrans`, `natLeqAntisym`, `ltOfLeNe`, …), decisions (`natEqId`, `natTrichotomy`), the derived `eq`/`cmp` (`eqNatSound`, `cmpNatTrans`, …), `natSound`. N5: `predEq`, `plusZero`, `plusSucc`, `plusSwap`, `plusAssoc`, `plusCancel`, `mulSucc`, `subAdd`. N6: `plusTwo`, `dblAdd`, `dblPlus`, `dblInj`, `mulDbl`, `minAdd`, `triDbl` | N1–N4 development `fable:natprops`, **as is** (except `natSound`, proved by its own induction); N5 from Days 7–8; N6 from Day 8 part 2 |
+| [`list.fab`](list.fab) | `nth`, `headOf`, `tailOf`, `takeNat`, `dropNat`; `nthAppL`, `nthAppR`, `revOntoAt`, `nthRevOnto`, `nthTake`, `nthDrop`; `lenAppend`, `lenRevOnto`, `lenTake`, `lenDrop`, `filled`; `dropNth`, `dropStep`; `reverseOntoTwice`, `appendNil`, `reverseReverse`; `sort`, `sortBy`, `mergeBy` | `takeNat`, `dropNat`, the reversal lemmas and the structural bottom-up merge sort from the development `fable:list`, **as is**; the rest from Days 8 and 9 |
 | [`vec.fab`](vec.fab) | `fromListExact` (+ `fromListExactToList`), `last`, `init`, `snoc`, `insertBy`, `pushOut`, `take`, `drop` | development `fable:vec`, **as is** |
 | [`boolprops.fab`](boolprops.fab) | 40 laws of `Bool` over `&&`/`\|\|`/`!`/`?:`: negation, commutativity, associativity, units, distributivity, absorption, De Morgan, the conditional, the derived `eq`/`cmp` (`eqBoolSound`, `cmpBoolTrans`, …) | development `fable:boolprops` sections B1–B6, **as is** |
 | [`numberprops.fab`](numberprops.fab) | refutations of the laws `Number` breaks (`addNotAssoc`, `eqNotRefl`, `subSelfNotZero`, …) | development `fable:numberprops`, **as is** |
+| [`option.fab`](option.fab) | `Done` (the unit type, the promise of a missing result), `Settles` | written here (Days 7–8) |
+| [`bits.fab`](bits.fab) | `Bits` (`BE`, `B0`, `B1`): binary naturals, canonical, meaning `toInt : Bits -> Int`; `bitsEq` + `bitsSound`; `succ`, `add` (with carry), `pred`, `sub` (with borrow), `half`, each proven exact (`addExact`, `subExact`, `predExact`, `halfExact`, …, promises `SubOk`, `HalfOk`, `Means`); `bitsOfFuel`, `bitsOf` (checked by reading back); `bitsCmp` (an order on spellings, not numeric) | written here (Day 7) |
+| [`bin.fab`](bin.fab) | `Bin` (`BZ`, `B0`, `B1`): binary naturals, zero may be `B0(BZ)`, meaning `toNat : Bin -> Nat`; `inc`, `add`, `mul` proven sound (`incSound`, `addSound`, `mulSound`); `binEq` (equality of values) + `binSound`; `lenBin` + `lenBinSound`; `binOfFuel` (unchecked, for hints) | written here (Day 8 part 2) |
+| [`decimal.fab`](decimal.fab) | `Digit` (`D0`…`D9`, `has <Finite>`), `numeral` (Horner's rule in `Nat`, the specification of a numeral), `binNum` + `binFromSound` (the binary reading is the numeral), `numeralOf` (parse digits), `digitsInt` | written here (Day 8 part 2) |
+| [`elem.fab`](elem.fab) | `Elem<A>[x, xs]` (`Here`, `There`), `Suffix<A>(xs)[t]` (`Whole`, `Drop`), `widen`, `Listed<A>(xs)` (`MkListed`), `listedAll` (every element with its proof, in one loop) | written here (Day 7, for one type; generic here) |
+| [`linear.fab`](linear.fab) | `toZero`, `fromZero`, `plus`, `minus` (proof by linear combination); `Step`, `Zero` (laws of a multiplication `mul : (Nat, Int) -> Int`), `times` (+ `timesStep`, `timesZero`), `mAdd`, `mMul`, `mSub`, `mSum`, `mZero`, `one`, `two`; `Cancel` (the law the release can't prove, to state as a hypothesis) | written here (Day 7 part 2) |
 | [`int.fab`](int.fab) | `parseInt` (`Option`, refuses `"5x7"`, `""`, `"+5"`), `min`, `max`, `emod`, `ediv` | development `fable:int`'s additions, **as is** |
 
 Every lemma is an `erased function`, so none of them reaches the JavaScript.
@@ -45,6 +51,27 @@ round. Days 7 and 9 rewrite `IsTrue` facts (`transport`); Day 8 rewrites an `Id`
 unknown operand. Over `both`, `if (x)` refines the hypothesis `p : IsTrue(both(x, y))` as well,
 so the development library's argument form checks, and the goal-lambda lemmas call it as they
 called the curried one.
+
+## Toward the distribution
+
+The modules written here (all but the development copies above) are meant to be adapted into the
+FableScript distribution later. What that will take, as far as we can see:
+
+- **Two binary types.** `Bits` (Day 7: canonical, meaning in `Int`, with subtraction and halving)
+  and `Bin` (Day 8: zero may be `B0(BZ)`, meaning in `Nat`, with multiplication) were written for
+  different needs and kept as they are. One library type would want both meanings (`toInt` from
+  `toNat`), all five operations, and one choice of spelling for zero. They share names (`B0`, `B1`,
+  `add`), as do `bits.fab`'s `dbl` and `nat.fab`'s.
+- **`Bits` exists because the release can't compare `Int`s in a proof.** With the development
+  library's `eqSound` (`IsTrue(a === b)` to `Id<Int>[a, b]`), Day 7 could have computed on `Int`.
+  `Bin` is different: it keeps huge numbers small at run time while the proofs speak `Nat`.
+- **`linear.fab`'s `Cancel`** follows from the development `fable:intprops`. There it is a
+  lemma, not a hypothesis. The `mul`-as-a-parameter style works around a checker loop (in the
+  module's header) and could go if that is fixed.
+- **`elem.fab`** is plain and generic. `listedAll`'s name and argument order could follow the
+  library's conventions.
+- **`decimal.fab`'s `numeral`** is costly in the checker (about ×3 per digit, in the header). A
+  distribution version would want it cheaper to evaluate.
 
 ## What could not be copied
 
@@ -82,5 +109,7 @@ Days 4–6 were written against the development build and still need it (they im
   `scripts/build-js.py` always rebuilds.
 - Add to it only what checks with the release and is used by a day. Say in the module's header
   where each part comes from.
+- Moved code keeps its day's section number: the day's section becomes a short note saying what
+  is in `lib/` (Days 7 and 8), so the README's section references still hold.
 - Keep a README's code snippets in step: `scripts/check-snippets.py` checks every ` ```fable `
   line of a README against the day's `.fab` files, this folder, and the installed standard library.

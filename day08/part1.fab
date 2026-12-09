@@ -61,8 +61,9 @@ import { Id, Refl, cong, trans, sym } from "fable:id"
 import { both, andL, andR, idIsTrue } from "../lib/prop.fab"
 import { transportT } from "../lib/id.fab"
 import { natEq, minN, predN } from "../lib/nat.fab"
-import { natSound, predEq, plusZero, plusSucc } from "../lib/natprops.fab"
-import { nth, takeNat, dropNat, nthAppL, nthAppR, nthRevOnto, nthTake, nthDrop, lenAppend, lenRevOnto, lenTake, lenDrop } from "../lib/list.fab"
+import { natSound, plusZero, plusSucc } from "../lib/natprops.fab"
+import { nth, takeNat, dropNat, nthAppL, nthAppR, nthRevOnto, nthTake, nthDrop, lenAppend, lenRevOnto, lenTake, lenDrop, filled } from "../lib/list.fab"
+import { Done, Settles } from "../lib/option.fab"
 
 // ---------------------------------------------------------------------------
 // 1. Natural numbers and lists by `Nat` (from ../lib)
@@ -93,12 +94,9 @@ function extend<A>(s : List<A>, m : Nat) -> List<A> = appendList(s, reverse(take
 // seed." The string after n steps.
 function grow<A>(seed : List<A>, n : Nat) -> List<A> = switch n { Z => seed; S(m) => extend(grow(seed, m), m); }
 
-// Helper: the unit type, for "nothing to say" when a string is too short.
-data Done { Done }
-
 // Helper: what a string that may not reach a position says about it: if it
-// has a letter there, the letter is c.
-function Settles<A>(o : Option<A>, c : A) -> Type = switch o { None => Done; Some(x) => Id<A>[x, c]; }
+// has a letter there, the letter is c. `Settles<A>(o, c)` (lib/option.fab):
+// `Id<A>[x, c]` for `Some(x)`, the unit type `Done` for `None`.
 
 // Challenge: "Once the string is long enough to contain the password, it
 // can be read from the string". The letter at p doesn't depend on when we
@@ -128,17 +126,8 @@ data Word(seed : List<String>)[p : Nat, q : Nat] {
 // `nthAppR`, `nthRevOnto`, `nthTake`, `nthDrop`), and four about lengths
 // (`lenAppend`, `lenRevOnto`, `lenTake`, `lenDrop`), are in lib/list.fab.
 // Each is an induction on the list, or on the number that the operation
-// consumes. One more, specific to this puzzle:
-
-// Helper (proofs): a list of j + k + 1 letters has a letter at j, so if it
-// settles on c there, the letter is c.
-erased function filled<A>(xs : List<A>, j : Nat, k : Nat, c : A, e : Id<Nat>[lengthNat(xs), S(natAdd(j, k))], st : Settles(nth(xs, j), c)) -> Id<Option<A>>[nth(xs, j), Some(c)] = switch xs {
-  Nil => impossible "a list of j + k + 1 letters is not empty";
-  Cons(x, t) => switch j {
-    Z => cong((z : A) => Some(z), st);
-    S(q) => filled(t, q, k, c, predEq(lengthNat(t), S(natAdd(q, k)), e), st);
-  };
-}
+// consumes. One more, `filled` (also lib/list.fab): a list of j + k + 1
+// letters has a letter at j, so if it settles on c there, the letter is c.
 
 // Helper: the length after one step, from the length before it: the block
 // copied by step S(m) has min(m + 1, l - m) letters. Not the closed form
@@ -542,4 +531,4 @@ effect function main() -{IO}-> Unit {
   print(solve(txt));
 }
 
-export { extend, grow, Done, Settles, Pinned, Spot, MkSpot, stepLen, addCut, addMin, addCutIs, lenAfter, lenGrow, pinnedOf, link, Params, MkParams, paramsOf, exampleSeed, isqrt, newton }
+export { extend, grow, Pinned, Spot, MkSpot, stepLen, addCut, addMin, addCutIs, lenAfter, lenGrow, pinnedOf, link, Params, MkParams, paramsOf, exampleSeed, isqrt, newton }

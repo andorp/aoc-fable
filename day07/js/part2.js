@@ -50,12 +50,19 @@ const Refl = { tag: "Refl" };
 const Certified = (p) => "Certified";
 const MkCertified = (value) => ({ tag: "MkCertified", value });
 
+const Done = { tag: "Done" };
+
+const Elem = (x, xs) => "Elem";
+
+const Suffix = (xs, t) => "Suffix";
+
+const Listed = (xs) => "Listed";
+const MkListed = (i) => ({ tag: "MkListed", i });
+
 const Bits = "Bits";
 const BE = { tag: "BE" };
 const B0 = (rest) => ({ tag: "B0", rest });
 const B1 = (rest) => ({ tag: "B1", rest });
-
-const Done = { tag: "Done" };
 
 const Name = "Name";
 const NEnd = { tag: "NEnd" };
@@ -72,8 +79,6 @@ const Instr = "Instr";
 const At = (n, p) => ({ tag: "At", n, p });
 const From = (n, dx, dy, m) => ({ tag: "From", n, dx, dy, m });
 const Between = (n, a, b) => ({ tag: "Between", n, a, b });
-
-const Elem = (x, xs) => "Elem";
 
 const Located = (ins, n, p) => "Located";
 
@@ -93,11 +98,6 @@ const MkLine = (raw, ins) => ({ tag: "MkLine", raw, ins });
 
 const Plain = "Plain";
 const MkPlain = (ids, names, target, srcA, srcB, placed, px, py, reason, order) => ({ tag: "MkPlain", ids, names, target, srcA, srcB, placed, px, py, reason, order });
-
-const Listed = (ins) => "Listed";
-const MkListed = (i) => ({ tag: "MkListed", i });
-
-const Suffix = (xs, t) => "Suffix";
 
 const Derived = (ins) => "Derived";
 const MkDerived = (n, p) => ({ tag: "MkDerived", n, p });
@@ -2242,6 +2242,28 @@ function $d$d$d$d$dlib$dprop$m$certify(p, x) {
   return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
 }
 
+function Settles(o, c) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return Done; }
+      default: { let x = $sw.value; return Id(x, c); }
+    }
+  }
+}
+
+function listedAll($p0, $p1) {
+  while (true) {
+    let t = $p0;
+    let acc = $p1;
+    let $v = t;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
+    }
+  }
+}
+
 function toInt(b) {
   {
     const $sw = b;
@@ -2282,7 +2304,7 @@ function bitsEq($p0, $p1) {
   }
 }
 
-function dbl(r) {
+function $d$d$d$d$dlib$dbits$m$dbl(r) {
   {
     const $sw = r;
     switch ($sw.tag) {
@@ -2293,7 +2315,7 @@ function dbl(r) {
   }
 }
 
-function part1$m$odd(r) {
+function $d$d$d$d$dlib$dbits$m$odd(r) {
   return B1(r);
 }
 
@@ -2382,7 +2404,7 @@ function add($p0, $p1, $p2) {
   $p2 = false;
   continue;
 } else {
-  let $b = dbl(add(x, y, false));
+  let $b = $d$d$d$d$dlib$dbits$m$dbl(add(x, y, false));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2391,7 +2413,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   default: { let y = $v1.rest; if (c) {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2431,7 +2453,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   case "B0": { let y = $v1.rest; if (c) {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2464,7 +2486,7 @@ function add($p0, $p1, $p2) {
   $p2 = true;
   continue;
 } else {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2492,8 +2514,8 @@ function pred(a) {
     const $sw = a;
     switch ($sw.tag) {
       case "BE": { return None; }
-      case "B0": { let x = $sw.rest; return mapB(part1$m$odd, pred(x)); }
-      default: { let x = $sw.rest; return Some(dbl(x)); }
+      case "B0": { let x = $sw.rest; return mapB($d$d$d$d$dlib$dbits$m$odd, pred(x)); }
+      default: { let x = $sw.rest; return Some($d$d$d$d$dlib$dbits$m$dbl(x)); }
     }
   }
 }
@@ -2507,16 +2529,16 @@ function sub(x, m, b) {
   const $sw = x;
   switch ($sw.tag) {
     case "BE": { return None; }
-    case "B0": { let u = $sw.rest; return b ? mapB(part1$m$odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false)); }
-    default: { let u = $sw.rest; return b ? mapB(dbl, sub(u, y, false)) : mapB(part1$m$odd, sub(u, y, false)); }
+    case "B0": { let u = $sw.rest; return b ? mapB($d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
+    default: { let u = $sw.rest; return b ? mapB($d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)) : mapB($d$d$d$d$dlib$dbits$m$odd, sub(u, y, false)); }
   }
 } }
       default: { let y = $sw.rest; {
   const $sw = x;
   switch ($sw.tag) {
     case "BE": { return None; }
-    case "B0": { let u = $sw.rest; return b ? mapB(dbl, sub(u, y, true)) : mapB(part1$m$odd, sub(u, y, true)); }
-    default: { let u = $sw.rest; return b ? mapB(part1$m$odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false)); }
+    case "B0": { let u = $sw.rest; return b ? mapB($d$d$d$d$dlib$dbits$m$dbl, sub(u, y, true)) : mapB($d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)); }
+    default: { let u = $sw.rest; return b ? mapB($d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
   }
 } }
     }
@@ -2616,6 +2638,39 @@ function bitsOfFuel($p0, $p1) {
 }
 
 const fuel64 = intToNat(64n);
+
+function bitsOf(v) {
+  return v < 0n ? None : readsAs(v, bitsOfFuel(v, fuel64));
+}
+
+function readsAs(v, b) {
+  return toInt(b) === v ? Some(b) : None;
+}
+
+function bitsCmp($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "BE": { let $v1 = b; switch ($v1.tag) {
+  case "BE": { return 0n; }
+  case "B0": { return 0n - 1n; }
+  default: return 0n - 1n;
+} }
+      case "B0": { let r = $v.rest; let $v1 = b; switch ($v1.tag) {
+  case "BE": { return 1n; }
+  case "B0": { let s = $v1.rest; $p0 = r; $p1 = s; continue; }
+  default: return 0n - 1n;
+} }
+      default: { let r = $v.rest; let $v1 = b; switch ($v1.tag) {
+  case "BE": { return 1n; }
+  case "B0": { return 1n; }
+  default: { let s = $v1.rest; $p0 = r; $p1 = s; continue; }
+} }
+    }
+  }
+}
 
 const fuel5 = intToNat(5n);
 
@@ -2814,14 +2869,6 @@ function allClosed($p0, $p1, $p2) {
 
 function part1$m$coordinates(a) {
   return showInt(toInt(a.p.x)) + ("," + showInt(toInt(a.p.y)));
-}
-
-function bitsOf(v) {
-  return v < 0n ? None : readsAs(v, bitsOfFuel(v, fuel64));
-}
-
-function readsAs(v, b) {
-  return toInt(b) === v ? Some(b) : None;
 }
 
 function lettersOf($p0) {
@@ -3383,18 +3430,6 @@ function locate(raws) {
   return p;
 }
 
-function listedAll($p0, $p1) {
-  while (true) {
-    let t = $p0;
-    let acc = $p1;
-    let $v = t;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
-    }
-  }
-}
-
 function expect(want, s) {
   return whenTrue(nameEq(s.n, want), (ok) => Some(MkFound(s.p)), None);
 }
@@ -3501,31 +3536,6 @@ function deriveFrom(i, sa, sb) {
   }
 } }
   }
-} }
-    }
-  }
-}
-
-function bitsCmp($p0, $p1) {
-  while (true) {
-    let a = $p0;
-    let b = $p1;
-    let $v = a;
-    switch ($v.tag) {
-      case "BE": { let $v1 = b; switch ($v1.tag) {
-  case "BE": { return 0n; }
-  case "B0": { return 0n - 1n; }
-  default: return 0n - 1n;
-} }
-      case "B0": { let r = $v.rest; let $v1 = b; switch ($v1.tag) {
-  case "BE": { return 1n; }
-  case "B0": { let s = $v1.rest; $p0 = r; $p1 = s; continue; }
-  default: return 0n - 1n;
-} }
-      default: { let r = $v.rest; let $v1 = b; switch ($v1.tag) {
-  case "BE": { return 1n; }
-  case "B0": { return 1n; }
-  default: { let s = $v1.rest; $p0 = r; $p1 = s; continue; }
 } }
     }
   }
@@ -3887,6 +3897,59 @@ function predN(n) {
   }
 }
 
+function $d$d$d$d$dlib$dnat$m$dbl(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: { let p = $sw.pred; return S(S($d$d$d$d$dlib$dnat$m$dbl(p))); }
+    }
+  }
+}
+
+function tri($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let m = $p0;
+    let $v = m;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let q = $v.pred; let $ap = S(q); while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = q; continue; }
+    }
+  }
+}
+
+function natToIntAcc($p0, $p1) {
+  while (true) {
+    let n = $p0;
+    let acc = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return acc; }
+      default: { let q = $v.pred; $p0 = q; $p1 = acc + 1n; continue; }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -3945,6 +4008,28 @@ function natTrichotomy(a, b) {
 } }
     }
   }
+}
+
+function Step(mul) {
+  return "(j : Nat, v : Int) -> Id<Int>(mul(S(j), v), v+mul(j, v))";
+}
+
+function Zero(mul) {
+  return "(v : Int) -> Id<Int>(mul(Z, v), 0)";
+}
+
+function times(k, v) {
+  {
+    const $sw = k;
+    switch ($sw.tag) {
+      case "Z": { return 0n; }
+      default: { let j = $sw.pred; return v + times(j, v); }
+    }
+  }
+}
+
+function Cancel(mul) {
+  return "(k : Nat, d : Int, Id<Int>(mul(S(k), d), 0)) -> Id<Int>(d, 0)";
 }
 
 function coord(ax, p) {
@@ -4034,24 +4119,6 @@ function konst(ax, i) {
       case "At": { let p = $sw.p; return 0n - toInt(coord(ax, p)); }
       case "From": { let dx = $sw.dx; let dy = $sw.dy; return 0n - value(offsetOn(ax, dx, dy)); }
       default: return 0n;
-    }
-  }
-}
-
-function Step(mul) {
-  return "(j : Nat, v : Int) -> Id<Int>(mul(S(j), v), v+mul(j, v))";
-}
-
-function Zero(mul) {
-  return "(v : Int) -> Id<Int>(mul(Z, v), 0)";
-}
-
-function times(k, v) {
-  {
-    const $sw = k;
-    switch ($sw.tag) {
-      case "Z": { return 0n; }
-      default: { let j = $sw.pred; return v + times(j, v); }
     }
   }
 }
@@ -4275,10 +4342,6 @@ function ForcedBy(ins, used, x, v) {
 
 function Scaled(mul, ins, used, x, c, v) {
   return "(ax : Axis, w : (Name) -> Pos, IsTrue(fitsAll(ins, w, used))) -> Id<Int>(mul(c, at(ax, w, x)-toInt(coord(ax, v))), 0)";
-}
-
-function Cancel(mul) {
-  return "(k : Nat, d : Int, Id<Int>(mul(S(k), d), 0)) -> Id<Int>(d, 0)";
 }
 
 function certified(ins, used, x, k, v) {

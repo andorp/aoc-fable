@@ -1,0 +1,97 @@
+// lib/linear.fab: linear reasoning over `Int`, and a multiplication by a `Nat` with its laws.
+//
+//     import { toZero, fromZero, plus, minus, Step, Zero, Cancel, times, timesStep, timesZero,
+//              mAdd, mMul, mSub, mSum, mZero, one, two } from "../lib/linear.fab"
+//
+// Written here (Day 7 part 2). The release normalizes linear sums of `Int` with literal coefficients:
+// it adds, cancels and reorders them by itself. It has no ring, order or cancellation laws beyond
+// that, and a product of two unknowns is an opaque atom (`k * (a + b)` is not distributed).
+//
+// LINEAR COMBINATIONS. To prove `Id<Int>[G1, G2]` from known equations, move each to the form
+// "difference = 0" (`toZero`), add and subtract them (`plus`, `minus`), and read the goal off the sum
+// (`fromZero`): `fromZero(G1, G2, plus(minus(toZero(e1), toZero(e2)), …))`. The combination only has
+// to be right; if it isn't, the error prints both sides as sums of atoms.
+//
+// MULTIPLICATION BY A `Nat`. `k * x` with k unknown proves nothing, so a coefficient multiplies
+// through a parameter `mul : (Nat, Int) -> Int`, with its two laws `Step(mul)` and `Zero(mul)` as
+// further parameters; `mAdd`, `mMul`, `mSub`, `mSum`, `mZero` follow by induction, linearly in the
+// atoms `mul(…)`. `times` is a multiplication that satisfies both laws by `Refl`.
+//
+// Keep `mul` abstract (release 0.48.0): a type in which two applications of the recursive `times`,
+// stuck on the same unknown natural, meet in one sum or on two sides of one `Id`
+// (`times(k, u) + times(k, v)`, `Id<Int>[times(S(k), a), times(S(k), b)]`) ends in
+// `budget error: definitions force too deeply`. Instantiate `mul` with `times` only in types that
+// mention it once, and state laws against zero (`Cancel`).
+//
+// `Cancel` ((k + 1)·d = 0 gives d = 0) can't be proven in the release, which has no cancellation or
+// order axioms for `Int`. Day 7 part 2 puts it in the answer's type as a hypothesis.
+
+import { Nat, Z, S, natAdd, natMul } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+
+// the laws of a multiplication by a natural
+function Step(mul : (Nat, Int) -> Int) -> Type = (j : Nat, v : Int) -> Id<Int>[mul(S(j), v), v + mul(j, v)]
+function Zero(mul : (Nat, Int) -> Int) -> Type = (v : Int) -> Id<Int>[mul(Z, v), 0]
+
+// a multiplication by a natural; both laws hold by computation
+function times(k : Nat, v : Int) -> Int = switch k { Z => 0; S(j) => v + times(j, v); }
+erased function timesStep(j : Nat, v : Int) -> Id<Int>[times(S(j), v), v + times(j, v)] = Refl
+erased function timesZero(v : Int) -> Id<Int>[times(Z, v), 0] = Refl
+
+// the law the release can't prove: (k + 1)·d = 0 only for d = 0
+function Cancel(mul : (Nat, Int) -> Int) -> Type = (k : Nat, d : Int, e : Id<Int>[mul(S(k), d), 0]) -> Id<Int>[d, 0]
+
+// an equation as a difference that is zero, and back
+erased function toZero<a : Int, b : Int>(e : Id<Int>[a, b]) -> Id<Int>[a - b, 0] = cong((z : Int) => z - b, e)
+erased function fromZero(a : Int, b : Int, e : Id<Int>[a - b, 0]) -> Id<Int>[a, b] = cong((z : Int) => z + b, e)
+
+// two equations added, and subtracted
+erased function plus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 : Id<Int>[c, d]) -> Id<Int>[a + c, b + d] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+erased function minus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 : Id<Int>[c, d]) -> Id<Int>[a - c, b - d] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+
+// (a + b)·x = a·x + b·x, by induction on a.
+erased function mAdd(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), a : Nat, b : Nat, x : Int)
+    -> Id<Int>[mul(natAdd(a, b), x), mul(a, x) + mul(b, x)] = switch a {
+  Z => fromZero(mul(b, x), mul(Z, x) + mul(b, x), toZero(sym(zr(x))));
+  S(j) => fromZero(mul(S(natAdd(j, b)), x), mul(S(j), x) + mul(b, x),
+    minus(plus(toZero(st(natAdd(j, b), x)), toZero(mAdd(mul, st, zr, j, b, x))), toZero(st(j, x))));
+}
+
+// (p·a)·x = p·(a·x).
+erased function mMul(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat, a : Nat, x : Int)
+    -> Id<Int>[mul(natMul(p, a), x), mul(p, mul(a, x))] = switch p {
+  Z => trans(zr(x), sym(zr(mul(a, x))));
+  S(j) => fromZero(mul(natAdd(a, natMul(j, a)), x), mul(S(j), mul(a, x)),
+    minus(plus(toZero(mAdd(mul, st, zr, a, natMul(j, a), x)), toZero(mMul(mul, st, zr, j, a, x))), toZero(st(j, mul(a, x)))));
+}
+
+// p·(u - v) = p·u - p·v, and p·(u + v) = p·u + p·v.
+erased function mSub(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat, u : Int, v : Int)
+    -> Id<Int>[mul(p, u - v), mul(p, u) - mul(p, v)] = switch p {
+  Z => fromZero(mul(Z, u - v), mul(Z, u) - mul(Z, v), plus(minus(toZero(zr(u - v)), toZero(zr(u))), toZero(zr(v))));
+  S(j) => fromZero(mul(S(j), u - v), mul(S(j), u) - mul(S(j), v),
+    plus(minus(plus(toZero(st(j, u - v)), toZero(mSub(mul, st, zr, j, u, v))), toZero(st(j, u))), toZero(st(j, v))));
+}
+
+erased function mSum(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat, u : Int, v : Int)
+    -> Id<Int>[mul(p, u + v), mul(p, u) + mul(p, v)] = switch p {
+  Z => fromZero(mul(Z, u + v), mul(Z, u) + mul(Z, v), minus(minus(toZero(zr(u + v)), toZero(zr(u))), toZero(zr(v))));
+  S(j) => fromZero(mul(S(j), u + v), mul(S(j), u) + mul(S(j), v),
+    minus(minus(plus(toZero(st(j, u + v)), toZero(mSum(mul, st, zr, j, u, v))), toZero(st(j, u))), toZero(st(j, v))));
+}
+
+// p·0 = 0.
+erased function mZero(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat) -> Id<Int>[mul(p, 0), 0] = switch p {
+  Z => zr(0);
+  S(j) => trans(st(j, 0), mZero(mul, st, zr, j));
+}
+
+// the coefficients 1 and 2 as a (plus, minus) pair, read as integers (Day 7 part 2's `termsOf`)
+erased function one(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), x : Int) -> Id<Int>[mul(S(Z), x) - mul(Z, x), x] =
+  fromZero(mul(S(Z), x) - mul(Z, x), x, toZero(st(Z, x)))
+erased function two(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), x : Int) -> Id<Int>[mul(S(S(Z)), x) - mul(Z, x), 2 * x] =
+  fromZero(mul(S(S(Z)), x) - mul(Z, x), 2 * x, plus(toZero(st(S(Z), x)), toZero(st(Z, x))))
+
+export { toZero, fromZero, plus, minus, Step, Zero, Cancel, times, timesStep, timesZero, mAdd, mMul, mSub, mSum, mZero, one, two }

@@ -25,6 +25,8 @@ const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 const KeyInt = { tag: "KeyInt" };
 const KeyString = { tag: "KeyString" };
 
+const MkListed = (i) => ({ tag: "MkListed", i });
+
 const BE = { tag: "BE" };
 const B0 = (rest) => ({ tag: "B0", rest });
 const B1 = (rest) => ({ tag: "B1", rest });
@@ -48,8 +50,6 @@ const RFrom = (n, dx, dy, m) => ({ tag: "RFrom", n, dx, dy, m });
 const RBetween = (n, a, b) => ({ tag: "RBetween", n, a, b });
 
 const MkLine = (raw, ins) => ({ tag: "MkLine", raw, ins });
-
-const MkListed = (i) => ({ tag: "MkListed", i });
 
 const Leaf = { tag: "Leaf" };
 const Node = (left, key, val, right) => ({ tag: "Node", left, key, val, right });
@@ -587,6 +587,18 @@ function both(a, b) {
   return a ? b : false;
 }
 
+function listedAll($p0, $p1) {
+  while (true) {
+    let t = $p0;
+    let acc = $p1;
+    let $v = t;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
+    }
+  }
+}
+
 function toInt(b) {
   const $s = b;
   switch ($s.tag) {
@@ -621,7 +633,7 @@ function bitsEq($p0, $p1) {
   }
 }
 
-function dbl(r) {
+function $d$d$d$d$dlib$dbits$m$dbl(r) {
   const $s = r;
   switch ($s.tag) {
     case "BE": { return BE; }
@@ -630,7 +642,7 @@ function dbl(r) {
   }
 }
 
-function part1$m$odd(r) {
+function $d$d$d$d$dlib$dbits$m$odd(r) {
   return B1(r);
 }
 
@@ -719,7 +731,7 @@ function add($p0, $p1, $p2) {
   $p2 = false;
   continue;
 } else {
-  let $b = dbl(add(x, y, false));
+  let $b = $d$d$d$d$dlib$dbits$m$dbl(add(x, y, false));
   if ($t === undefined) {
     return $b;
   } else {
@@ -728,7 +740,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   default: { let y = $v1.rest; if (c) {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -768,7 +780,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   case "B0": { let y = $v1.rest; if (c) {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -801,7 +813,7 @@ function add($p0, $p1, $p2) {
   $p2 = true;
   continue;
 } else {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -826,8 +838,8 @@ function pred(a) {
   const $s = a;
   switch ($s.tag) {
     case "BE": { return None; }
-    case "B0": { return mapB(part1$m$odd, pred($s.rest)); }
-    default: return Some(dbl($s.rest));
+    case "B0": { return mapB($d$d$d$d$dlib$dbits$m$odd, pred($s.rest)); }
+    default: return Some($d$d$d$d$dlib$dbits$m$dbl($s.rest));
   }
 }
 
@@ -837,13 +849,13 @@ function sub(x, m, b) {
     case "BE": { return b ? pred(x) : Some(x); }
     case "B0": { let y = $s.rest; const $s$1 = x; switch ($s$1.tag) {
   case "BE": { return None; }
-  case "B0": { let u = $s$1.rest; return b ? mapB(part1$m$odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false)); }
-  default: { let u = $s$1.rest; return b ? mapB(dbl, sub(u, y, false)) : mapB(part1$m$odd, sub(u, y, false)); }
+  case "B0": { let u = $s$1.rest; return b ? mapB($d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
+  default: { let u = $s$1.rest; return b ? mapB($d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)) : mapB($d$d$d$d$dlib$dbits$m$odd, sub(u, y, false)); }
 } }
     default: { let y = $s.rest; const $s$1 = x; switch ($s$1.tag) {
   case "BE": { return None; }
-  case "B0": { let u = $s$1.rest; return b ? mapB(dbl, sub(u, y, true)) : mapB(part1$m$odd, sub(u, y, true)); }
-  default: { let u = $s$1.rest; return b ? mapB(part1$m$odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false)); }
+  case "B0": { let u = $s$1.rest; return b ? mapB($d$d$d$d$dlib$dbits$m$dbl, sub(u, y, true)) : mapB($d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)); }
+  default: { let u = $s$1.rest; return b ? mapB($d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
 } }
   }
 }
@@ -910,6 +922,39 @@ function bitsOfFuel($p0, $p1) {
 
 const fuel64 = intToNat(64n);
 
+function bitsOf(v) {
+  return v < 0n ? None : readsAs(v, bitsOfFuel(v, fuel64));
+}
+
+function readsAs(v, b) {
+  return toInt(b) === v ? Some(b) : None;
+}
+
+function bitsCmp($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "BE": { let $v1 = b; switch ($v1.tag) {
+  case "BE": { return 0n; }
+  case "B0":
+  default: return -1n;
+} }
+      case "B0": { let r = $v.rest; let $v1 = b; switch ($v1.tag) {
+  case "BE": { return 1n; }
+  case "B0": { let s = $v1.rest; $p0 = r; $p1 = s; continue; }
+  default: return -1n;
+} }
+      default: { let r = $v.rest; let $v1 = b; switch ($v1.tag) {
+  case "BE":
+  case "B0": { return 1n; }
+  default: { let s = $v1.rest; $p0 = r; $p1 = s; continue; }
+} }
+    }
+  }
+}
+
 const fuel5 = intToNat(5n);
 
 function nameEq(a, b) {
@@ -973,14 +1018,6 @@ function holds(o, p) {
 }
 
 const shovel = lettersOf(stringSplit("SHOVEL", ""));
-
-function bitsOf(v) {
-  return v < 0n ? None : readsAs(v, bitsOfFuel(v, fuel64));
-}
-
-function readsAs(v, b) {
-  return toInt(b) === v ? Some(b) : None;
-}
 
 function lettersOf($p0) {
   let $h = undefined;
@@ -1259,43 +1296,6 @@ function idOf(ids, names, s) {
         }
         return k;
       }
-    }
-  }
-}
-
-function listedAll($p0, $p1) {
-  while (true) {
-    let t = $p0;
-    let acc = $p1;
-    let $v = t;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
-    }
-  }
-}
-
-function bitsCmp($p0, $p1) {
-  while (true) {
-    let a = $p0;
-    let b = $p1;
-    let $v = a;
-    switch ($v.tag) {
-      case "BE": { let $v1 = b; switch ($v1.tag) {
-  case "BE": { return 0n; }
-  case "B0":
-  default: return -1n;
-} }
-      case "B0": { let r = $v.rest; let $v1 = b; switch ($v1.tag) {
-  case "BE": { return 1n; }
-  case "B0": { let s = $v1.rest; $p0 = r; $p1 = s; continue; }
-  default: return -1n;
-} }
-      default: { let r = $v.rest; let $v1 = b; switch ($v1.tag) {
-  case "BE":
-  case "B0": { return 1n; }
-  default: { let s = $v1.rest; $p0 = r; $p1 = s; continue; }
-} }
     }
   }
 }

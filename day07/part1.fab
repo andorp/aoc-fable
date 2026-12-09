@@ -54,13 +54,16 @@ import { stringSplit, trim, isEmptyStr, stringCodeAt, stringFromCode } from "fab
 import { showInt, parseIntStr } from "fable:int"
 import { List, Cons, Nil, reverse } from "fable:list"
 import { Option, None, Some } from "fable:option"
-import { Nat, Z, S, intToNat } from "fable:nat"
+import { Nat, intToNat } from "fable:nat"
 import { hashMapNew, hashMapGet, hashMapSet } from "fable:hashmap"
 import { arrayNew, arrayFill, arrayLength, arrayGet, arrayGetOr, arraySet, arrayPush, arrayPop, arraySortBy, arrayFromList } from "fable:array"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { both, implies, andL, andR, mp } from "../lib/prop.fab"
 import { transport } from "../lib/id.fab"
+import { Done } from "../lib/option.fab"
+import { Elem, Here, There, Whole, Listed, MkListed, listedAll } from "../lib/elem.fab"
+import { Bits, toInt, bitsEq, bitsSound, add, sub, half, SubOk, HalfOk, Means, addExact, subExact, halfExact, bitsOfFuel, fuel64, bitsOf, bitsCmp } from "../lib/bits.fab"
 
 // ---------------------------------------------------------------------------
 // 1. Binary numbers, with a proven meaning
@@ -73,168 +76,13 @@ import { transport } from "../lib/id.fab"
 // test is proven sound by induction. To make sure that its arithmetic is the
 // integers' arithmetic, every operation is proven exact against `toInt`.
 
-// Helper: a natural number in binary, least significant bit first.
-// `B0(B1(BE))` is 2. The operations below never put a `B0` on top of `BE`,
-// so each number has one spelling.
-data Bits { BE | B0(rest : Bits) | B1(rest : Bits) }
+// `Bits` and its operations are in lib/bits.fab: `toInt` (the meaning),
+// `bitsEq` with its soundness `bitsSound`, `add`, `sub`, `pred`, `half`,
+// and their exactness lemmas (`addExact`, `subExact`, `halfExact`), whose
+// promises are `SubOk`, `HalfOk` and `Means`. They were written for this
+// day. Each operation is proven against `toInt` by induction on the bits.
 
-// Helper: what a `Bits` means. The specification's only link to the
-// integers of the puzzle text, and the read-out of the answer.
-function toInt(b : Bits) -> Int = switch b { BE => 0; B0(r) => 2 * toInt(r); B1(r) => 2 * toInt(r) + 1; }
-
-// Helper: one bit as an integer.
-function bit(c : Bool) -> Int = c ? 1 : 0
-
-// Helper: equal spelling. Section 1's proofs show that `true` means equal.
-function bitsEq(a : Bits, b : Bits) -> Bool = switch a {
-  BE => switch b { BE => true; B0(s) => false; B1(s) => false; };
-  B0(r) => switch b { BE => false; B0(s) => bitsEq(r, s); B1(s) => false; };
-  B1(r) => switch b { BE => false; B0(s) => false; B1(s) => bitsEq(r, s); };
-}
-
-// Helper: soundness of `bitsEq`, by induction. A `switch` on a variable
-// refines the hypothesis `h` too: in a mismatched arm it is `IsTrue(false)`.
-erased function bitsSound(a : Bits, b : Bits, h : IsTrue(bitsEq(a, b))) -> Id<Bits>[a, b] = switch a {
-  BE => switch b { BE => Refl; B0(s) => switch h { }; B1(s) => switch h { }; };
-  B0(r) => switch b { BE => switch h { }; B0(s) => cong((z : Bits) => B0(z), bitsSound(r, s, h)); B1(s) => switch h { }; };
-  B1(r) => switch b { BE => switch h { }; B0(s) => switch h { }; B1(s) => cong((z : Bits) => B1(z), bitsSound(r, s, h)); };
-}
-
-// Helper: 2r, without a `B0` on top of `BE`.
-function dbl(r : Bits) -> Bits = switch r { BE => BE; B0(s) => B0(r); B1(s) => B0(r); }
-
-// Helper: 2r + 1 (a named function, so the proofs below can name it).
-function odd(r : Bits) -> Bits = B1(r)
-
-// Helper: r + 1.
-function succ(a : Bits) -> Bits = switch a { BE => B1(BE); B0(x) => B1(x); B1(x) => B0(succ(x)); }
-
-// Helper: a + b + c, school addition with a carry, one bit at a time.
-function add(a : Bits, b : Bits, c : Bool) -> Bits = switch a {
-  BE => c ? succ(b) : b;
-  B0(x) => switch b {
-    BE => c ? succ(a) : a;
-    B0(y) => c ? B1(add(x, y, false)) : dbl(add(x, y, false));
-    B1(y) => c ? dbl(add(x, y, true)) : B1(add(x, y, false));
-  };
-  B1(x) => switch b {
-    BE => c ? succ(a) : a;
-    B0(y) => c ? dbl(add(x, y, true)) : B1(add(x, y, false));
-    B1(y) => c ? B1(add(x, y, true)) : dbl(add(x, y, true));
-  };
-}
-
-// Helper: `f` applied under `Some`.
-function mapB(f : (Bits) -> Bits, o : Option<Bits>) -> Option<Bits> = switch o { None => None; Some(r) => Some(f(r)); }
-
-// Helper: a - 1, or `None` below zero.
-function pred(a : Bits) -> Option<Bits> = switch a { BE => None; B0(x) => mapB(odd, pred(x)); B1(x) => Some(dbl(x)); }
-
-// Helper: x - m - b, school subtraction with a borrow, or `None` below zero.
-function sub(x : Bits, m : Bits, b : Bool) -> Option<Bits> = switch m {
-  BE => b ? pred(x) : Some(x);
-  B0(y) => switch x {
-    BE => None;
-    B0(u) => b ? mapB(odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false));
-    B1(u) => b ? mapB(dbl, sub(u, y, false)) : mapB(odd, sub(u, y, false));
-  };
-  B1(y) => switch x {
-    BE => None;
-    B0(u) => b ? mapB(dbl, sub(u, y, true)) : mapB(odd, sub(u, y, true));
-    B1(u) => b ? mapB(odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false));
-  };
-}
-
-// Helper: w / 2, or `None` when w is odd.
-function half(w : Bits) -> Option<Bits> = switch w { BE => Some(BE); B0(r) => Some(r); B1(r) => None; }
-
-// Helper: the unit type, for "nothing to prove" when a result is `None`.
-data Done { Done }
-
-// Helper: what a subtraction promises: the result r has r + k = x.
-function SubOk(x : Int, k : Int, o : Option<Bits>) -> Type = switch o { None => Done; Some(r) => Id<Int>[toInt(r) + k, x]; }
-
-// Helper: what a halving promises: the result r has 2r = w.
-function HalfOk(w : Int, o : Option<Bits>) -> Type = switch o { None => Done; Some(r) => Id<Int>[2 * toInt(r), w]; }
-
-// Helper: what a move promises: the result is the integer v.
-function Means(v : Int, o : Option<Bits>) -> Type = switch o { None => Done; Some(r) => Id<Int>[toInt(r), v]; }
-
-// The exactness lemmas. Each case is a `cong` of the induction hypothesis;
-// the checker closes the rest by its linear normal form for `Int`
-// (`2 * (a + b + 1)` converts with `(2 * a + 1) + (2 * b + 1)`).
-erased function dblExact(r : Bits) -> Id<Int>[toInt(dbl(r)), 2 * toInt(r)] = switch r { BE => Refl; B0(s) => Refl; B1(s) => Refl; }
-
-erased function succExact(a : Bits) -> Id<Int>[toInt(succ(a)), toInt(a) + 1] = switch a {
-  BE => Refl;
-  B0(x) => Refl;
-  B1(x) => cong((z : Int) => 2 * z, succExact(x));
-}
-
-erased function addExact(a : Bits, b : Bits, c : Bool) -> Id<Int>[toInt(add(a, b, c)), toInt(a) + toInt(b) + bit(c)] = switch a {
-  BE => c ? succExact(b) : Refl;
-  B0(x) => switch b {
-    BE => c ? succExact(a) : Refl;
-    B0(y) => c ? cong((z : Int) => 2 * z + 1, addExact(x, y, false))
-               : trans(dblExact(add(x, y, false)), cong((z : Int) => 2 * z, addExact(x, y, false)));
-    B1(y) => c ? trans(dblExact(add(x, y, true)), cong((z : Int) => 2 * z, addExact(x, y, true)))
-               : cong((z : Int) => 2 * z + 1, addExact(x, y, false));
-  };
-  B1(x) => switch b {
-    BE => c ? succExact(a) : Refl;
-    B0(y) => c ? trans(dblExact(add(x, y, true)), cong((z : Int) => 2 * z, addExact(x, y, true)))
-               : cong((z : Int) => 2 * z + 1, addExact(x, y, false));
-    B1(y) => c ? cong((z : Int) => 2 * z + 1, addExact(x, y, true))
-               : trans(dblExact(add(x, y, true)), cong((z : Int) => 2 * z, addExact(x, y, true)));
-  };
-}
-
-// Helper: a result r + k = x, put under one more bit (`odd` or `dbl`).
-erased function liftOdd(x : Int, k : Int, c : Int, o : Option<Bits>, h : SubOk(x, k, o)) -> SubOk(2 * x + c, 2 * k + c - 1, mapB(odd, o)) = switch o {
-  None => Done;
-  Some(r) => cong((z : Int) => 2 * z + c, h);
-}
-
-erased function liftDbl(x : Int, k : Int, c : Int, o : Option<Bits>, h : SubOk(x, k, o)) -> SubOk(2 * x + c, 2 * k + c, mapB(dbl, o)) = switch o {
-  None => Done;
-  Some(r) => trans(cong((z : Int) => z + 2 * k + c, dblExact(r)), cong((z : Int) => 2 * z + c, h));
-}
-
-erased function predExact(a : Bits) -> SubOk(toInt(a), 1, pred(a)) = switch a {
-  BE => Done;
-  B0(u) => liftOdd(toInt(u), 1, 0, pred(u), predExact(u));
-  B1(u) => cong((z : Int) => z + 1, dblExact(u));
-}
-
-erased function subExact(x : Bits, m : Bits, b : Bool) -> SubOk(toInt(x), toInt(m) + bit(b), sub(x, m, b)) = switch m {
-  BE => b ? predExact(x) : Refl;
-  B0(y) => switch x {
-    BE => Done;
-    B0(u) => b ? liftOdd(toInt(u), toInt(y) + 1, 0, sub(u, y, true), subExact(u, y, true))
-               : liftDbl(toInt(u), toInt(y), 0, sub(u, y, false), subExact(u, y, false));
-    B1(u) => b ? liftDbl(toInt(u), toInt(y), 1, sub(u, y, false), subExact(u, y, false))
-               : liftOdd(toInt(u), toInt(y), 1, sub(u, y, false), subExact(u, y, false));
-  };
-  B1(y) => switch x {
-    BE => Done;
-    B0(u) => b ? liftDbl(toInt(u), toInt(y) + 1, 0, sub(u, y, true), subExact(u, y, true))
-               : liftOdd(toInt(u), toInt(y) + 1, 0, sub(u, y, true), subExact(u, y, true));
-    B1(u) => b ? liftOdd(toInt(u), toInt(y) + 1, 1, sub(u, y, true), subExact(u, y, true))
-               : liftDbl(toInt(u), toInt(y), 1, sub(u, y, false), subExact(u, y, false));
-  };
-}
-
-erased function halfExact(w : Bits) -> HalfOk(toInt(w), half(w)) = switch w { BE => Refl; B0(r) => Refl; B1(r) => Done; }
-
-// Helper: v in binary, for 0 <= v < 2^fuel. Structural in the
-// fuel, so it is total; the parser checks the result with `toInt`.
-function bitsOfFuel(v : Int, fuel : Nat) -> Bits = switch fuel {
-  Z => BE;
-  S(f) => v === 0 ? BE : (v % 2 === 1 ? B1(bitsOfFuel(v / 2, f)) : B0(bitsOfFuel(v / 2, f)));
-}
-
-// Helper: fuel for every number below 2^64, and for one letter.
-const fuel64 : Nat = intToNat(64);
+// Helper: fuel for one letter (A = 1 to Z = 26, five bits).
 const fuel5 : Nat = intToNat(5);
 
 // ---------------------------------------------------------------------------
@@ -356,13 +204,6 @@ function pt(x : Int, y : Int) -> Pos = MkPos(bitsOfFuel(x, fuel64), bitsOfFuel(y
 const workedSteps : IsTrue(both(holds(shift(pt(10606, 13707), Up(bitsOfFuel(17, fuel64)), Down(bitsOfFuel(161, fuel64))), pt(10623, 13546)),
                          both(holds(halfway(pt(10379, 13888), pt(10623, 13546)), pt(10501, 13717)),
                               holds(shift(pt(10501, 13717), Down(bitsOfFuel(91, fuel64)), Up(bitsOfFuel(60, fuel64))), pt(10410, 13777))))) = trivial;
-
-// Helper: an instruction is in the list, given by where it is (0, 1, …
-// steps down). A proof, no equality test: `Here` is the head itself.
-prop Elem[x : Instr, xs : List<Instr>] {
-    Here<x : Instr, t : List<Instr>>() -> Elem[x, Cons(x, t)]
-  | There<x : Instr, y : Instr, t : List<Instr>>(later : Elem[x, t]) -> Elem[x, Cons(y, t)]
-}
 
 // Helper: `o` is a point, and that point is p.
 function holds(o : Option<Pos>, p : Pos) -> Bool = switch o { None => false; Some(r) => posEq(r, p); }
@@ -531,12 +372,6 @@ function coordinates(erased ins : List<Instr>, a : Answer(ins)) -> String =
 // ---------------------------------------------------------------------------
 // 6. Parsing
 // ---------------------------------------------------------------------------
-
-// Helper (parsing): a natural number in binary, if it is one: the
-// conversion is checked by reading it back with `toInt`.
-function bitsOf(v : Int) -> Option<Bits> = v < 0 ? None : readsAs(v, bitsOfFuel(v, fuel64))
-
-function readsAs(v : Int, b : Bits) -> Option<Bits> = toInt(b) === v ? Some(b) : None
 
 // Helper (parsing): the letters of a name, A = 1. A non-letter gets 0, and
 // `nameText` then reads the name back differently, so `parseName` refuses it.
@@ -807,27 +642,6 @@ effect function locate(raws : Array<Raw>) -{IO}-> Plain {
 // 8. The certificate: a derivation, and the model
 // ---------------------------------------------------------------------------
 
-// Helper: an instruction with the proof that it is in the document.
-data Listed(ins : List<Instr>) { MkListed(i : Instr, erased given : Elem[i, ins]) }
-
-// Helper: t is what is left of xs after dropping some head elements.
-prop Suffix(xs : List<Instr>)[t : List<Instr>] {
-    Whole -> Suffix(xs)[xs]
-  | Drop<y : Instr, t : List<Instr>>(s : Suffix(xs)[Cons(y, t)]) -> Suffix(xs)[t]
-}
-
-// Helper (proofs): membership in a suffix is membership in the whole.
-erased function widen(xs : List<Instr>, x : Instr, t : List<Instr>, s : Suffix(xs)[t]) -> (e : Elem[x, t]) -> Elem[x, xs] = switch s {
-  Whole => (e) => e;
-  Drop<y, t2>(s2) => (e) => widen(xs, x, Cons(y, t2), s2)(There(e));
-}
-
-// Every instruction with its `Elem` proof, by one walk (a loop); last first.
-function listedAll(erased ins : List<Instr>, t : List<Instr>, erased s : Suffix(ins)[t], acc : List<Listed(ins)>) -> List<Listed(ins)> = switch t {
-  Nil => acc;
-  Cons(i, rest) => listedAll(ins, rest, Drop(ins, s), Cons(MkListed(ins, i, widen(ins, i, t, s)(Here)), acc));
-}
-
 // Helper: a derivation of some name; `Found` is one for a name fixed in advance.
 data Derived(ins : List<Instr>) { MkDerived(n : Name, p : Pos, erased d : Located(ins)[n, p]) }
 data Found(ins : List<Instr>, n : Name) { MkFound(p : Pos, erased d : Located(ins)[n, p]) }
@@ -901,13 +715,8 @@ function deriveFrom(erased ins : List<Instr>, i : Instr, erased given : Elem[i, 
 // relevant names. Any tree will do for the proof; a wrong one is refused.
 data Tree { Leaf | Node(left : Tree, key : Name, val : Option<Pos>, right : Tree) }
 
-// Helper: an order on names, for the search tree. No proof needed.
-function bitsCmp(a : Bits, b : Bits) -> Int = switch a {
-  BE => switch b { BE => 0; B0(s) => 0 - 1; B1(s) => 0 - 1; };
-  B0(r) => switch b { BE => 1; B0(s) => bitsCmp(r, s); B1(s) => 0 - 1; };
-  B1(r) => switch b { BE => 1; B0(s) => 1; B1(s) => bitsCmp(r, s); };
-}
-
+// Helper: an order on names, for the search tree (`bitsCmp`, lib/bits.fab,
+// on each letter). No proof needed.
 function nameCmp(a : Name, b : Name) -> Int = switch a {
   NEnd => switch b { NEnd => 0; NCons(l, s) => 0 - 1; };
   NCons(k, r) => switch b { NEnd => 1; NCons(l, s) => bitsCmp(k, l) !== 0 ? bitsCmp(k, l) : nameCmp(r, s); };
@@ -1043,8 +852,7 @@ effect function main() -{IO}-> Unit {
   print(solve(txt)!);
 }
 
-export { Bits, BE, B0, B1, toInt, bitsEq, bitsSound, fuel64, bitsOfFuel, bitsOf, Name, NEnd, NCons, nameEq,
+export { Name, NEnd, NCons, nameEq,
   nameSound, Pos, MkPos, posEq, posSound, Offset, Up, Down, Instr, At, From, Between, target, move, shift,
-  halfway, value, Means, HalfOk, Done, moveMeans, halfMeans, holds, pt, Elem, Here, There, Listed, MkListed,
-  Suffix, Whole, Drop, listedAll, nameOf, nameText, Raw, RAt, RFrom, RBetween, Line, MkLine, parseLines,
-  instrs, idOf, Tree, Leaf, Node, Item, MkItem, nameCmp, pointIn, build, half, add, parseName, fuel5 }
+  halfway, value, moveMeans, halfMeans, holds, pt, nameOf, nameText, Raw, RAt, RFrom, RBetween, Line, MkLine, parseLines,
+  instrs, idOf, Tree, Leaf, Node, Item, MkItem, nameCmp, pointIn, build, parseName, fuel5 }

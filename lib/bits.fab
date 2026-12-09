@@ -1,0 +1,201 @@
+// lib/bits.fab: natural numbers in binary, with their meaning as `Int` proven.
+//
+//     import { Bits, BE, B0, B1, toInt, bitsEq, bitsSound, add, sub, half, addExact, subExact, halfExact } from "../lib/bits.fab"
+//
+// Written here (Day 7). The release can't turn `IsTrue(a === b)` on `Int` into `Id<Int>[a, b]` (the
+// development library's `eqSound` rests on built-in lemmas the release lacks). A proof that compares
+// two computed numbers therefore computes on a structural number type instead: `Bits`, whose equality
+// test is proven sound by induction (`bitsSound`), and whose operations are each proven exact against
+// `toInt` (`addExact`, `subExact`, `predExact`, `halfExact`, …). The checker closes those proofs by its
+// linear normal form for `Int`: `2 * (a + b + 1)` converts with `(2 * a + 1) + (2 * b + 1)`.
+//
+// Least significant bit first, and canonical: no operation puts a `B0` on top of `BE`, so each number
+// has one spelling and `bitsEq` is equality of spellings. Subtraction, predecessor and halving may fail
+// (below zero, odd): they return an `Option`, and their promise is a type over it (`SubOk`, `HalfOk`,
+// `Means`, with `Done` for `None`, lib/option.fab).
+//
+// Compare lib/bin.fab (Day 8): binary naturals whose meaning is a `Nat`, with multiplication, where a
+// zero may be spelled `B0(BZ)`.
+
+import { Nat, Z, S, intToNat } from "fable:nat"
+import { Option, None, Some } from "fable:option"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans } from "fable:id"
+import { Done } from "./option.fab"
+
+// a natural number in binary, least significant bit first. `B0(B1(BE))` is 2. The operations below never put a `B0` on top of `BE`,
+// so each number has one spelling.
+data Bits { BE | B0(rest : Bits) | B1(rest : Bits) }
+
+// what a `Bits` means: the link to the integers (Day 7: of the puzzle text, and the read-out).
+function toInt(b : Bits) -> Int = switch b { BE => 0; B0(r) => 2 * toInt(r); B1(r) => 2 * toInt(r) + 1; }
+
+// one bit as an integer.
+function bit(c : Bool) -> Int = c ? 1 : 0
+
+// equal spelling. `bitsSound` shows that `true` means equal.
+function bitsEq(a : Bits, b : Bits) -> Bool = switch a {
+  BE => switch b { BE => true; B0(s) => false; B1(s) => false; };
+  B0(r) => switch b { BE => false; B0(s) => bitsEq(r, s); B1(s) => false; };
+  B1(r) => switch b { BE => false; B0(s) => false; B1(s) => bitsEq(r, s); };
+}
+
+// soundness of `bitsEq`, by induction. A `switch` on a variable
+// refines the hypothesis `h` too: in a mismatched arm it is `IsTrue(false)`.
+erased function bitsSound(a : Bits, b : Bits, h : IsTrue(bitsEq(a, b))) -> Id<Bits>[a, b] = switch a {
+  BE => switch b { BE => Refl; B0(s) => switch h { }; B1(s) => switch h { }; };
+  B0(r) => switch b { BE => switch h { }; B0(s) => cong((z : Bits) => B0(z), bitsSound(r, s, h)); B1(s) => switch h { }; };
+  B1(r) => switch b { BE => switch h { }; B0(s) => switch h { }; B1(s) => cong((z : Bits) => B1(z), bitsSound(r, s, h)); };
+}
+
+// 2r, without a `B0` on top of `BE`.
+function dbl(r : Bits) -> Bits = switch r { BE => BE; B0(s) => B0(r); B1(s) => B0(r); }
+
+// 2r + 1 (a named function, so the proofs below can name it).
+function odd(r : Bits) -> Bits = B1(r)
+
+// r + 1.
+function succ(a : Bits) -> Bits = switch a { BE => B1(BE); B0(x) => B1(x); B1(x) => B0(succ(x)); }
+
+// a + b + c, school addition with a carry, one bit at a time.
+function add(a : Bits, b : Bits, c : Bool) -> Bits = switch a {
+  BE => c ? succ(b) : b;
+  B0(x) => switch b {
+    BE => c ? succ(a) : a;
+    B0(y) => c ? B1(add(x, y, false)) : dbl(add(x, y, false));
+    B1(y) => c ? dbl(add(x, y, true)) : B1(add(x, y, false));
+  };
+  B1(x) => switch b {
+    BE => c ? succ(a) : a;
+    B0(y) => c ? dbl(add(x, y, true)) : B1(add(x, y, false));
+    B1(y) => c ? B1(add(x, y, true)) : dbl(add(x, y, true));
+  };
+}
+
+// `f` applied under `Some`.
+function mapB(f : (Bits) -> Bits, o : Option<Bits>) -> Option<Bits> = switch o { None => None; Some(r) => Some(f(r)); }
+
+// a - 1, or `None` below zero.
+function pred(a : Bits) -> Option<Bits> = switch a { BE => None; B0(x) => mapB(odd, pred(x)); B1(x) => Some(dbl(x)); }
+
+// x - m - b, school subtraction with a borrow, or `None` below zero.
+function sub(x : Bits, m : Bits, b : Bool) -> Option<Bits> = switch m {
+  BE => b ? pred(x) : Some(x);
+  B0(y) => switch x {
+    BE => None;
+    B0(u) => b ? mapB(odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false));
+    B1(u) => b ? mapB(dbl, sub(u, y, false)) : mapB(odd, sub(u, y, false));
+  };
+  B1(y) => switch x {
+    BE => None;
+    B0(u) => b ? mapB(dbl, sub(u, y, true)) : mapB(odd, sub(u, y, true));
+    B1(u) => b ? mapB(odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false));
+  };
+}
+
+// w / 2, or `None` when w is odd.
+function half(w : Bits) -> Option<Bits> = switch w { BE => Some(BE); B0(r) => Some(r); B1(r) => None; }
+
+// what a subtraction promises: the result r has r + k = x.
+function SubOk(x : Int, k : Int, o : Option<Bits>) -> Type = switch o { None => Done; Some(r) => Id<Int>[toInt(r) + k, x]; }
+
+// what a halving promises: the result r has 2r = w.
+function HalfOk(w : Int, o : Option<Bits>) -> Type = switch o { None => Done; Some(r) => Id<Int>[2 * toInt(r), w]; }
+
+// what an operation that may fail promises: the result is the integer v.
+function Means(v : Int, o : Option<Bits>) -> Type = switch o { None => Done; Some(r) => Id<Int>[toInt(r), v]; }
+
+// The exactness lemmas. Each case is a `cong` of the induction hypothesis;
+// the checker closes the rest by its linear normal form for `Int`
+// (`2 * (a + b + 1)` converts with `(2 * a + 1) + (2 * b + 1)`).
+erased function dblExact(r : Bits) -> Id<Int>[toInt(dbl(r)), 2 * toInt(r)] = switch r { BE => Refl; B0(s) => Refl; B1(s) => Refl; }
+
+erased function succExact(a : Bits) -> Id<Int>[toInt(succ(a)), toInt(a) + 1] = switch a {
+  BE => Refl;
+  B0(x) => Refl;
+  B1(x) => cong((z : Int) => 2 * z, succExact(x));
+}
+
+erased function addExact(a : Bits, b : Bits, c : Bool) -> Id<Int>[toInt(add(a, b, c)), toInt(a) + toInt(b) + bit(c)] = switch a {
+  BE => c ? succExact(b) : Refl;
+  B0(x) => switch b {
+    BE => c ? succExact(a) : Refl;
+    B0(y) => c ? cong((z : Int) => 2 * z + 1, addExact(x, y, false))
+               : trans(dblExact(add(x, y, false)), cong((z : Int) => 2 * z, addExact(x, y, false)));
+    B1(y) => c ? trans(dblExact(add(x, y, true)), cong((z : Int) => 2 * z, addExact(x, y, true)))
+               : cong((z : Int) => 2 * z + 1, addExact(x, y, false));
+  };
+  B1(x) => switch b {
+    BE => c ? succExact(a) : Refl;
+    B0(y) => c ? trans(dblExact(add(x, y, true)), cong((z : Int) => 2 * z, addExact(x, y, true)))
+               : cong((z : Int) => 2 * z + 1, addExact(x, y, false));
+    B1(y) => c ? cong((z : Int) => 2 * z + 1, addExact(x, y, true))
+               : trans(dblExact(add(x, y, true)), cong((z : Int) => 2 * z, addExact(x, y, true)));
+  };
+}
+
+// a result r + k = x, put under one more bit (`odd` or `dbl`).
+erased function liftOdd(x : Int, k : Int, c : Int, o : Option<Bits>, h : SubOk(x, k, o)) -> SubOk(2 * x + c, 2 * k + c - 1, mapB(odd, o)) = switch o {
+  None => Done;
+  Some(r) => cong((z : Int) => 2 * z + c, h);
+}
+
+erased function liftDbl(x : Int, k : Int, c : Int, o : Option<Bits>, h : SubOk(x, k, o)) -> SubOk(2 * x + c, 2 * k + c, mapB(dbl, o)) = switch o {
+  None => Done;
+  Some(r) => trans(cong((z : Int) => z + 2 * k + c, dblExact(r)), cong((z : Int) => 2 * z + c, h));
+}
+
+erased function predExact(a : Bits) -> SubOk(toInt(a), 1, pred(a)) = switch a {
+  BE => Done;
+  B0(u) => liftOdd(toInt(u), 1, 0, pred(u), predExact(u));
+  B1(u) => cong((z : Int) => z + 1, dblExact(u));
+}
+
+erased function subExact(x : Bits, m : Bits, b : Bool) -> SubOk(toInt(x), toInt(m) + bit(b), sub(x, m, b)) = switch m {
+  BE => b ? predExact(x) : Refl;
+  B0(y) => switch x {
+    BE => Done;
+    B0(u) => b ? liftOdd(toInt(u), toInt(y) + 1, 0, sub(u, y, true), subExact(u, y, true))
+               : liftDbl(toInt(u), toInt(y), 0, sub(u, y, false), subExact(u, y, false));
+    B1(u) => b ? liftDbl(toInt(u), toInt(y), 1, sub(u, y, false), subExact(u, y, false))
+               : liftOdd(toInt(u), toInt(y), 1, sub(u, y, false), subExact(u, y, false));
+  };
+  B1(y) => switch x {
+    BE => Done;
+    B0(u) => b ? liftDbl(toInt(u), toInt(y) + 1, 0, sub(u, y, true), subExact(u, y, true))
+               : liftOdd(toInt(u), toInt(y) + 1, 0, sub(u, y, true), subExact(u, y, true));
+    B1(u) => b ? liftOdd(toInt(u), toInt(y) + 1, 1, sub(u, y, true), subExact(u, y, true))
+               : liftDbl(toInt(u), toInt(y), 1, sub(u, y, false), subExact(u, y, false));
+  };
+}
+
+erased function halfExact(w : Bits) -> HalfOk(toInt(w), half(w)) = switch w { BE => Refl; B0(r) => Refl; B1(r) => Done; }
+
+// v in binary, for 0 <= v < 2^fuel. Structural in the fuel, so it is total and a type may call it;
+// nothing checks the conversion (`bitsOf` does).
+function bitsOfFuel(v : Int, fuel : Nat) -> Bits = switch fuel {
+  Z => BE;
+  S(f) => v === 0 ? BE : (v % 2 === 1 ? B1(bitsOfFuel(v / 2, f)) : B0(bitsOfFuel(v / 2, f)));
+}
+
+// fuel for every number below 2^64
+const fuel64 : Nat = intToNat(64);
+
+// v in binary, if 0 <= v < 2^64: the conversion is checked by reading it back with `toInt`
+function bitsOf(v : Int) -> Option<Bits> = v < 0 ? None : readsAs(v, bitsOfFuel(v, fuel64))
+
+function readsAs(v : Int, b : Bits) -> Option<Bits> = toInt(b) === v ? Some(b) : None
+
+// a total order on spellings, for search trees: -1, 0, 1. NOT the numeric order (it compares the
+// lowest bit first); nothing is proven about it, so use it only where any order will do.
+function bitsCmp(a : Bits, b : Bits) -> Int = switch a {
+  BE => switch b { BE => 0; B0(s) => 0 - 1; B1(s) => 0 - 1; };
+  B0(r) => switch b { BE => 1; B0(s) => bitsCmp(r, s); B1(s) => 0 - 1; };
+  B1(r) => switch b { BE => 1; B0(s) => 1; B1(s) => bitsCmp(r, s); };
+}
+
+export {
+  Bits, BE, B0, B1, toInt, bit, bitsEq, bitsSound, dbl, odd, succ, add, mapB, pred, sub, half,
+  SubOk, HalfOk, Means, dblExact, succExact, addExact, liftOdd, liftDbl, predExact, subExact, halfExact,
+  bitsOfFuel, fuel64, bitsOf, readsAs, bitsCmp
+}

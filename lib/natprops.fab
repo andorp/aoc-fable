@@ -11,7 +11,7 @@
 // argument at an equation between two distinct constructors, which nothing inhabits. N4 states the
 // prelude's derived `eq` and `cmp` at `Nat`.
 //
-// Section N5, the arithmetic, was written for Days 7 and 8. `natAdd` and `natMul` recurse on their
+// Sections N5 and N6, the arithmetic, were written for Days 7 and 8. `natAdd` and `natMul` recurse on their
 // left argument, so `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation;
 // the lemmas give the other side and the reshuffles. No commutativity was needed so far.
 //
@@ -22,7 +22,7 @@ import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt } from "fable:nat"
 import { IsTrue, IsFalse } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
-import { natEq, predN } from "./nat.fab"
+import { natEq, predN, minN, dbl, tri } from "./nat.fab"
 
 // ---------------------------------------------------------------------------
 // N1. `natLt`: irreflexive, transitive, asymmetric
@@ -262,9 +262,65 @@ erased function subAdd(a : Nat, b : Nat) -> Id<Nat>[natSub(natAdd(a, b), a), b] 
   S(p) => subAdd(p, b);
 }
 
+// ---------------------------------------------------------------------------
+// N6. Doubling and triangular numbers (Day 8)
+// ---------------------------------------------------------------------------
+//
+// The facts binary arithmetic needs (lib/bin.fab), and the closed form of a triangular number. Each is
+// an induction on the left argument; none needs commutativity.
+
+// a + (y + 2) = (a + y) + 2.
+erased function plusTwo(a : Nat, y : Nat) -> Id<Nat>[natAdd(a, S(S(y))), S(S(natAdd(a, y)))] =
+  trans(plusSucc(a, S(y)), cong((z : Nat) => S(z), plusSucc(a, y)))
+
+// 2(a + b) = 2a + 2b.
+erased function dblAdd(a : Nat, b : Nat) -> Id<Nat>[dbl(natAdd(a, b)), natAdd(dbl(a), dbl(b))] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(S(z)), dblAdd(p, b));
+}
+
+// 2a + x = a + (a + x).
+erased function dblPlus(a : Nat, x : Nat) -> Id<Nat>[natAdd(dbl(a), x), natAdd(a, natAdd(a, x))] = switch a {
+  Z => Refl;
+  S(p) => trans(cong((z : Nat) => S(S(z)), dblPlus(p, x)), cong((z : Nat) => S(z), sym(plusSucc(p, natAdd(p, x)))));
+}
+
+// doubling is injective, so a test of 2t can pin t.
+erased function dblInj(a : Nat, b : Nat, e : Id<Nat>[dbl(a), dbl(b)]) -> Id<Nat>[a, b] = switch a {
+  Z => switch b { Z => Refl; S(q) => impossible "0 is not 2(q + 1)"; };
+  S(p) => switch b {
+    Z => impossible "2(p + 1) is not 0";
+    S(q) => cong((z : Nat) => S(z), dblInj(p, q, predEq(dbl(p), dbl(q), predEq(S(dbl(p)), S(dbl(q)), e))));
+  };
+}
+
+// (2a)b = 2(ab).
+erased function mulDbl(a : Nat, b : Nat) -> Id<Nat>[natMul(dbl(a), b), dbl(natMul(a, b))] = switch a {
+  Z => Refl;
+  S(p) => trans(cong((z : Nat) => natAdd(b, natAdd(b, z)), mulDbl(p, b)),
+                sym(trans(dblAdd(b, natMul(p, b)), dblPlus(b, dbl(natMul(p, b))))));
+}
+
+// min(a, a + d) = a.
+erased function minAdd(a : Nat, d : Nat) -> Id<Nat>[minN(a, natAdd(a, d)), a] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Nat) => S(z), minAdd(p, d));
+}
+
+// 2 tri(m) = m(m + 1)
+erased function triDbl(m : Nat) -> Id<Nat>[dbl(tri(m)), natMul(m, S(m))] = switch m {
+  Z => Refl;
+  S(q) => trans(dblAdd(S(q), tri(q)),
+           trans(cong((z : Nat) => natAdd(dbl(S(q)), z), triDbl(q)),
+            trans(dblPlus(S(q), natMul(q, S(q))),
+             trans(cong((z : Nat) => S(z), plusSucc(q, natAdd(q, natMul(q, S(q))))),
+                   cong((z : Nat) => S(S(natAdd(q, z))), sym(mulSucc(q, S(q))))))));
+}
+
 export {
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
   natLeqRefl, natSound, natLeqTrans, natLtAsym, natLtIrr, natLtLeq, natLtTrans, natTrichotomy,
-  predEq, plusZero, plusSucc, plusSwap, plusAssoc, plusCancel, mulSucc, subAdd
+  predEq, plusZero, plusSucc, plusSwap, plusAssoc, plusCancel, mulSucc, subAdd,
+  plusTwo, dblAdd, dblPlus, dblInj, mulDbl, minAdd, triDbl
 }

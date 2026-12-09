@@ -1,0 +1,93 @@
+// lib/decimal.fab: decimal numerals, with their meaning as `Nat` and a binary reading proven equal.
+//
+//     import { Digit, D0, D1, numeral, binNum, binFromSound, numeralOf } from "../lib/decimal.fab"
+//
+// Written here (Day 8 part 2). A numeral is a specification: an `Int` -> binary conversion by halving
+// can't be proven in the release, and a type that names its result certifies whatever it returns. So
+// a number from the input is read as its digits (`numeralOf`), their meaning is Horner's rule in `Nat`
+// (`numeral`), and the binary fold (`binNum`, lib/bin.fab) is proven equal to it (`binFromSound`). A
+// certificate whose type mentions `numeral(ds)` is then tied to the input's text.
+//
+// The checker evaluates Horner's rule at about x3 per digit (the accumulator is read more than once):
+// a 9-digit numeral in a compile-time example took 16 s. Keep examples to short numerals.
+
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, isEmpty } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natMul, intToNat } from "fable:nat"
+import { Id, Refl, cong, trans } from "fable:id"
+import { Finite } from "fable:finite"
+import { Bin, BZ, B0, B1, toNat, add, mul, addSound, mulSound } from "./bin.fab"
+
+// a decimal digit
+data Digit { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 } has <Finite>
+
+// the value of a digit, the one table everything else is checked against
+function digitInt(d : Digit) -> Int = switch d { D0 => 0; D1 => 1; D2 => 2; D3 => 3; D4 => 4; D5 => 5; D6 => 6; D7 => 7; D8 => 8; D9 => 9; }
+
+function digitNat(d : Digit) -> Nat = intToNat(digitInt(d))
+
+// the digit in binary, checked against `digitNat` by computation
+function digitBin(d : Digit) -> Bin = switch d {
+  D0 => BZ; D1 => B1(BZ); D2 => B0(B1(BZ)); D3 => B1(B1(BZ)); D4 => B0(B0(B1(BZ)));
+  D5 => B1(B0(B1(BZ))); D6 => B0(B1(B1(BZ))); D7 => B1(B1(B1(BZ))); D8 => B0(B0(B0(B1(BZ)))); D9 => B1(B0(B0(B1(BZ))));
+}
+
+erased function digitSound(d : Digit) -> Id<Nat>[toNat(digitBin(d)), digitNat(d)] = switch d {
+  D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl;
+}
+
+// the number a list of digits writes, most significant first: Horner's rule, n = 10 acc + d. The
+// SPECIFICATION of a numeral
+function numFrom(acc : Nat, ds : List<Digit>) -> Nat = switch ds {
+  Nil => acc;
+  Cons(d, rest) => numFrom(natAdd(natMul(acc, intToNat(10)), digitNat(d)), rest);
+}
+
+function numeral(ds : List<Digit>) -> Nat = numFrom(Z, ds)
+
+// the same, in binary
+const tenBin : Bin = B0(B1(B0(B1(BZ))));
+
+function binFrom(acc : Bin, ds : List<Digit>) -> Bin = switch ds {
+  Nil => acc;
+  Cons(d, rest) => binFrom(add(mul(acc, tenBin), digitBin(d)), rest);
+}
+
+function binNum(ds : List<Digit>) -> Bin = binFrom(BZ, ds)
+
+// the binary reading is the numeral
+erased function binFromSound(acc : Bin, ds : List<Digit>) -> Id<Nat>[toNat(binFrom(acc, ds)), numFrom(toNat(acc), ds)] = switch ds {
+  Nil => Refl;
+  Cons(d, rest) => trans(binFromSound(add(mul(acc, tenBin), digitBin(d)), rest),
+    cong((z : Nat) => numFrom(z, rest),
+      trans(addSound(mul(acc, tenBin), digitBin(d)),
+       trans(cong((z : Nat) => natAdd(z, toNat(digitBin(d))), mulSound(acc, tenBin)),
+             cong((z : Nat) => natAdd(natMul(toNat(acc), intToNat(10)), z), digitSound(d))))));
+}
+
+// the digit a character writes, found by printing each digit's value
+function digitOf(c : String) -> Option<Digit> = digitIn(c, has Finite(Digit).all())
+
+function digitIn(c : String, ds : List<Digit>) -> Option<Digit> = switch ds {
+  Nil => None;
+  Cons(d, rest) => eq(showInt(digitInt(d)), c) ? Some(d) : digitIn(c, rest);
+}
+
+// a non-empty string of digits, as digits (`None` for anything else, a sign included)
+function numeralOf(s : String) -> Option<List<Digit>> = switch stringSplit(s, "") {
+  Nil => None;
+  Cons(c, rest) => digitsOf(Cons(c, rest), Nil);
+}
+
+function digitsOf(cs : List<String>, acc : List<Digit>) -> Option<List<Digit>> = switch cs {
+  Nil => isEmpty(acc) ? None : Some(reverse(acc));
+  Cons(c, rest) => switch digitOf(c) { None => None; Some(d) => digitsOf(rest, Cons(d, acc)); };
+}
+
+// the value of a list of digits, as a plain `Int` (start with acc = 0; unproven, for plain code)
+function digitsInt(ds : List<Digit>, acc : Int) -> Int = switch ds { Nil => acc; Cons(d, rest) => digitsInt(rest, 10 * acc + digitInt(d)); }
+
+export { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
+  binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt }

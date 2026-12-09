@@ -1,0 +1,126 @@
+// lib/bin.fab: natural numbers in binary, with their meaning as `Nat` proven.
+//
+//     import { Bin, BZ, B0, B1, toNat, inc, add, mul, binEq, incSound, addSound, mulSound, binSound } from "../lib/bin.fab"
+//
+// Written here (Day 8 part 2). Compute in binary, reason in `Nat`: `toNat` is the meaning, and every
+// operation is proven to compute its `Nat` counterpart by induction on the bits (`incSound`,
+// `addSound`, `mulSound`), from four `Nat` facts (`plusZero`, `plusSucc`, `dblAdd`, `mulDbl`,
+// lib/natprops.fab) and no commutativity. `toNat`
+// itself never runs: it appears only in types and erased proofs, where nothing computes it. So a
+// number like 10^14 is 47 bits at run time and a `Nat` only in the proof.
+//
+// Least significant bit first: `B0(h)` is 2h, `B1(h)` is 2h + 1. Not canonical: `mul` can leave a zero
+// as `B0(BZ)`, so `binEq` is equality of values (a zero matches any run of `B0`s), proven by
+// `binSound`.
+//
+// Compare lib/bits.fab (Day 7): canonical binary naturals whose meaning is an `Int`, with subtraction
+// and halving.
+
+import { Nat, Z, S, natAdd, natMul } from "fable:nat"
+import { List, Cons, Nil, lengthNat } from "fable:list"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { dbl } from "./nat.fab"
+import { plusZero, plusSucc, dblAdd, mulDbl } from "./natprops.fab"
+
+// a natural number in binary.
+data Bin { BZ | B0(h : Bin) | B1(h : Bin) }
+
+// what a binary number means.
+function toNat(b : Bin) -> Nat = switch b { BZ => Z; B0(h) => dbl(toNat(h)); B1(h) => S(dbl(toNat(h))); }
+
+// b + 1.
+function inc(b : Bin) -> Bin = switch b { BZ => B1(BZ); B0(h) => B1(h); B1(h) => B0(inc(h)); }
+
+// a + b, bit by bit, the carry as an `inc`.
+function add(a : Bin, b : Bin) -> Bin = switch a {
+  BZ => b;
+  B0(x) => switch b { BZ => a; B0(y) => B0(add(x, y)); B1(y) => B1(add(x, y)); };
+  B1(x) => switch b { BZ => a; B0(y) => B1(add(x, y)); B1(y) => B0(inc(add(x, y))); };
+}
+
+// ab, shift and add over the bits of a.
+function mul(a : Bin, b : Bin) -> Bin = switch a {
+  BZ => BZ;
+  B0(x) => B0(mul(x, b));
+  B1(x) => add(b, B0(mul(x, b)));
+}
+
+// equality of values. `mul` can leave a zero as `B0(BZ)`, so a zero
+// matches any run of `B0`s.
+function isZero(b : Bin) -> Bool = switch b { BZ => true; B0(h) => isZero(h); B1(h) => false; }
+
+function binEq(a : Bin, b : Bin) -> Bool = switch a {
+  BZ => isZero(b);
+  B0(x) => switch b { BZ => isZero(x); B0(y) => binEq(x, y); B1(y) => false; };
+  B1(x) => switch b { BZ => false; B0(y) => false; B1(y) => binEq(x, y); };
+}
+
+// each operation means what its note says.
+erased function incSound(b : Bin) -> Id<Nat>[toNat(inc(b)), S(toNat(b))] = switch b {
+  BZ => Refl;
+  B0(h) => Refl;
+  B1(h) => cong((z : Nat) => dbl(z), incSound(h));
+}
+
+erased function addSound(a : Bin, b : Bin) -> Id<Nat>[toNat(add(a, b)), natAdd(toNat(a), toNat(b))] = switch a {
+  BZ => Refl;
+  B0(x) => switch b {
+    BZ => sym(plusZero(dbl(toNat(x))));
+    B0(y) => trans(cong((z : Nat) => dbl(z), addSound(x, y)), dblAdd(toNat(x), toNat(y)));
+    B1(y) => trans(cong((z : Nat) => S(dbl(z)), addSound(x, y)),
+               trans(cong((z : Nat) => S(z), dblAdd(toNat(x), toNat(y))), sym(plusSucc(dbl(toNat(x)), dbl(toNat(y))))));
+  };
+  B1(x) => switch b {
+    BZ => sym(plusZero(S(dbl(toNat(x)))));
+    B0(y) => trans(cong((z : Nat) => S(dbl(z)), addSound(x, y)), cong((z : Nat) => S(z), dblAdd(toNat(x), toNat(y))));
+    B1(y) => trans(cong((z : Nat) => dbl(z), incSound(add(x, y))),
+              trans(cong((z : Nat) => S(S(dbl(z))), addSound(x, y)),
+               trans(cong((z : Nat) => S(S(z)), dblAdd(toNat(x), toNat(y))),
+                     cong((z : Nat) => S(z), sym(plusSucc(dbl(toNat(x)), dbl(toNat(y))))))));
+  };
+}
+
+erased function mulSound(a : Bin, b : Bin) -> Id<Nat>[toNat(mul(a, b)), natMul(toNat(a), toNat(b))] = switch a {
+  BZ => Refl;
+  B0(x) => trans(cong((z : Nat) => dbl(z), mulSound(x, b)), sym(mulDbl(toNat(x), toNat(b))));
+  B1(x) => trans(addSound(b, B0(mul(x, b))),
+            cong((z : Nat) => natAdd(toNat(b), z), trans(cong((z : Nat) => dbl(z), mulSound(x, b)), sym(mulDbl(toNat(x), toNat(b))))));
+}
+
+erased function zeroSound(b : Bin, h : IsTrue(isZero(b))) -> Id<Nat>[toNat(b), Z] = switch b {
+  BZ => Refl;
+  B0(x) => cong((z : Nat) => dbl(z), zeroSound(x, h));
+  B1(x) => switch h { };
+}
+
+erased function binSound(a : Bin, b : Bin, h : IsTrue(binEq(a, b))) -> Id<Nat>[toNat(a), toNat(b)] = switch a {
+  BZ => sym(zeroSound(b, h));
+  B0(x) => switch b {
+    BZ => cong((z : Nat) => dbl(z), zeroSound(x, h));
+    B0(y) => cong((z : Nat) => dbl(z), binSound(x, y, h));
+    B1(y) => switch h { };
+  };
+  B1(x) => switch b {
+    BZ => switch h { };
+    B0(y) => switch h { };
+    B1(y) => cong((z : Nat) => S(dbl(z)), binSound(x, y, h));
+  };
+}
+
+// the length of a list, in binary (proven by `lenBinSound`).
+function lenBin<A>(xs : List<A>) -> Bin = switch xs { Nil => BZ; Cons(x, t) => inc(lenBin(t)); }
+
+erased function lenBinSound<A>(xs : List<A>) -> Id<Nat>[toNat(lenBin(xs)), lengthNat(xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, t) => trans(incSound(lenBin(t)), cong((z : Nat) => S(z), lenBinSound(t)));
+}
+
+// n in binary, at most `fuel` bits (0 when n <= 0). Not checked: a hint for a certificate, which
+// refuses a wrong one (Day 8 part 2)
+function binOfFuel(n : Int, fuel : Nat) -> Bin = switch fuel {
+  Z => BZ;
+  S(f) => n <= 0 ? BZ : (n % 2 === 0 ? B0(binOfFuel(n / 2, f)) : B1(binOfFuel(n / 2, f)));
+}
+
+export { Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel }

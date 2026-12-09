@@ -61,13 +61,15 @@ import { hashMapNew, hashMapGet, hashMapGetOr, hashMapSet, hashMapDelete, hashMa
 import { arrayNew, arrayFill, arrayLength, arrayGet, arrayGetOr, arraySet, arrayPush, arraySortBy, arrayFromList, arrayToList } from "fable:array"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Bits, BE, toInt, Name, NCons, NEnd, nameEq, nameSound, Pos, MkPos, posEq, posSound, Offset, Up, Instr, At, From, Between,
-  move, shift, halfway, half, add, value, Means, HalfOk, moveMeans, halfMeans, holds, Elem, Here, There,
-  fuel5, fuel64, bitsOfFuel, bitsOf, pt, nameOf, parseName, Raw, RAt, RFrom, RBetween, parseLines, instrs, idOf,
-  Listed, MkListed, Whole, listedAll, Tree, Item, MkItem, nameCmp, pointIn, build } from "./part1.fab"
+import { Name, NCons, NEnd, nameEq, nameSound, Pos, MkPos, posEq, posSound, Offset, Up, Instr, At, From, Between,
+  move, shift, halfway, value, moveMeans, halfMeans, holds, fuel5, pt, nameOf, parseName, Raw, RAt, RFrom, RBetween, parseLines, instrs, idOf,
+  Tree, Item, MkItem, nameCmp, pointIn, build } from "./part1.fab"
 import { both, andL, andR, andI, idIsTrue } from "../lib/prop.fab"
 import { natEq } from "../lib/nat.fab"
 import { natSound } from "../lib/natprops.fab"
+import { toZero, fromZero, plus, minus, Step, Zero, Cancel, times, timesStep, timesZero, mAdd, mMul, mSub, mSum, mZero, one, two } from "../lib/linear.fab"
+import { Elem, Here, There, Whole, Listed, MkListed, listedAll } from "../lib/elem.fab"
+import { Bits, BE, toInt, half, add, Means, HalfOk, fuel64, bitsOfFuel, bitsOf } from "../lib/bits.fab"
 
 // ---------------------------------------------------------------------------
 // 1. The specification: worlds, and what an instruction says about one
@@ -156,14 +158,9 @@ function konst(ax : Axis, i : Instr) -> Int = switch i {
   Between(n, a, b) => 0;
 }
 
-// Helper (proofs): the laws of a multiplication by a natural.
-function Step(mul : (Nat, Int) -> Int) -> Type = (j : Nat, v : Int) -> Id<Int>[mul(S(j), v), v + mul(j, v)]
-function Zero(mul : (Nat, Int) -> Int) -> Type = (v : Int) -> Id<Int>[mul(Z, v), 0]
-
-// Helper: the multiplication itself. Both laws hold by computation.
-function times(k : Nat, v : Int) -> Int = switch k { Z => 0; S(j) => v + times(j, v); }
-erased function timesStep(j : Nat, v : Int) -> Id<Int>[times(S(j), v), v + times(j, v)] = Refl
-erased function timesZero(v : Int) -> Id<Int>[times(Z, v), 0] = Refl
+// Helper (proofs): the laws of a multiplication by a natural, `Step` and
+// `Zero`, and `times`, which satisfies both by computation (`timesStep`,
+// `timesZero`), are in lib/linear.fab.
 
 // ---------------------------------------------------------------------------
 // 3. Linear reasoning, and the laws of `mul`
@@ -175,58 +172,11 @@ erased function timesZero(v : Int) -> Id<Int>[times(Z, v), 0] = Refl
 // sides as linear sums, so the combination only has to be right; no ring
 // lemma is called.
 
-// Helper (proofs): an equation as a difference that is zero, and back.
-erased function toZero<a : Int, b : Int>(e : Id<Int>[a, b]) -> Id<Int>[a - b, 0] = cong((z : Int) => z - b, e)
-erased function fromZero(a : Int, b : Int, e : Id<Int>[a - b, 0]) -> Id<Int>[a, b] = cong((z : Int) => z + b, e)
-
-// Helper (proofs): two equations added, and subtracted.
-erased function plus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 : Id<Int>[c, d]) -> Id<Int>[a + c, b + d] =
-  switch e1 { Refl => switch e2 { Refl => Refl; }; }
-erased function minus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 : Id<Int>[c, d]) -> Id<Int>[a - c, b - d] =
-  switch e1 { Refl => switch e2 { Refl => Refl; }; }
-
-// Helper (proofs): (a + b)·x = a·x + b·x, by induction on a.
-erased function mAdd(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), a : Nat, b : Nat, x : Int)
-    -> Id<Int>[mul(natAdd(a, b), x), mul(a, x) + mul(b, x)] = switch a {
-  Z => fromZero(mul(b, x), mul(Z, x) + mul(b, x), toZero(sym(zr(x))));
-  S(j) => fromZero(mul(S(natAdd(j, b)), x), mul(S(j), x) + mul(b, x),
-    minus(plus(toZero(st(natAdd(j, b), x)), toZero(mAdd(mul, st, zr, j, b, x))), toZero(st(j, x))));
-}
-
-// Helper (proofs): (p·a)·x = p·(a·x).
-erased function mMul(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat, a : Nat, x : Int)
-    -> Id<Int>[mul(natMul(p, a), x), mul(p, mul(a, x))] = switch p {
-  Z => trans(zr(x), sym(zr(mul(a, x))));
-  S(j) => fromZero(mul(natAdd(a, natMul(j, a)), x), mul(S(j), mul(a, x)),
-    minus(plus(toZero(mAdd(mul, st, zr, a, natMul(j, a), x)), toZero(mMul(mul, st, zr, j, a, x))), toZero(st(j, mul(a, x)))));
-}
-
-// Helper (proofs): p·(u - v) = p·u - p·v, and p·(u + v) = p·u + p·v.
-erased function mSub(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat, u : Int, v : Int)
-    -> Id<Int>[mul(p, u - v), mul(p, u) - mul(p, v)] = switch p {
-  Z => fromZero(mul(Z, u - v), mul(Z, u) - mul(Z, v), plus(minus(toZero(zr(u - v)), toZero(zr(u))), toZero(zr(v))));
-  S(j) => fromZero(mul(S(j), u - v), mul(S(j), u) - mul(S(j), v),
-    plus(minus(plus(toZero(st(j, u - v)), toZero(mSub(mul, st, zr, j, u, v))), toZero(st(j, u))), toZero(st(j, v))));
-}
-
-erased function mSum(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat, u : Int, v : Int)
-    -> Id<Int>[mul(p, u + v), mul(p, u) + mul(p, v)] = switch p {
-  Z => fromZero(mul(Z, u + v), mul(Z, u) + mul(Z, v), minus(minus(toZero(zr(u + v)), toZero(zr(u))), toZero(zr(v))));
-  S(j) => fromZero(mul(S(j), u + v), mul(S(j), u) + mul(S(j), v),
-    minus(minus(plus(toZero(st(j, u + v)), toZero(mSum(mul, st, zr, j, u, v))), toZero(st(j, u))), toZero(st(j, v))));
-}
-
-// Helper (proofs): p·0 = 0.
-erased function mZero(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat) -> Id<Int>[mul(p, 0), 0] = switch p {
-  Z => zr(0);
-  S(j) => trans(st(j, 0), mZero(mul, st, zr, j));
-}
-
-// Helper (proofs): the coefficients 1 and 2 of `termsOf`, read as integers.
-erased function one(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), x : Int) -> Id<Int>[mul(S(Z), x) - mul(Z, x), x] =
-  fromZero(mul(S(Z), x) - mul(Z, x), x, toZero(st(Z, x)))
-erased function two(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), x : Int) -> Id<Int>[mul(S(S(Z)), x) - mul(Z, x), 2 * x] =
-  fromZero(mul(S(S(Z)), x) - mul(Z, x), 2 * x, plus(toZero(st(S(Z), x)), toZero(st(Z, x))))
+// The idiom's four one-liners (`toZero`, `fromZero`, `plus`, `minus`) and
+// the laws of `mul` they prove (`mAdd`: (a + b)·x = a·x + b·x, `mMul`:
+// (p·a)·x = p·(a·x), `mSub`, `mSum`, `mZero`; `one` and `two` read the
+// coefficients 1 and 2 of `termsOf`) are in lib/linear.fab, written for this
+// day. Each law is an induction on the natural, linear in the atoms `mul(…)`.
 
 // ---------------------------------------------------------------------------
 // 4. A world that fits an instruction satisfies its equation
@@ -599,8 +549,8 @@ function ForcedBy(ins : List<Instr>, used : List<Entry(ins)>, x : Name, v : Pos)
 function Scaled(mul : (Nat, Int) -> Int, ins : List<Instr>, used : List<Entry(ins)>, x : Name, c : Nat, v : Pos) -> Type =
   (ax : Axis, w : (Name) -> Pos, ok : IsTrue(fitsAll(ins, w, used))) -> Id<Int>[mul(c, at(ax, w, x) - toInt(coord(ax, v))), 0]
 
-// The one law the release can't prove: (k + 1)·d = 0 only for d = 0.
-function Cancel(mul : (Nat, Int) -> Int) -> Type = (k : Nat, d : Int, e : Id<Int>[mul(S(k), d), 0]) -> Id<Int>[d, 0]
+// The one law the release can't prove, (k + 1)·d = 0 only for d = 0, is
+// `Cancel` (lib/linear.fab).
 
 // Challenge: "What are the coordinates of the X?" The certified answer: the
 // point v; a world w0 that fits the instructions used and puts x at v (so

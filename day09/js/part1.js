@@ -57,6 +57,8 @@ const NatTriLt = { tag: "NatTriLt" };
 const NatTriEq = { tag: "NatTriEq" };
 const NatTriGt = { tag: "NatTriGt" };
 
+const Done = { tag: "Done" };
+
 const Run = () => "Run";
 const MkRun = (height, run) => ({ tag: "MkRun", height, run });
 
@@ -2492,6 +2494,59 @@ function predN(n) {
   }
 }
 
+function dbl(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: { let p = $sw.pred; return S(S(dbl(p))); }
+    }
+  }
+}
+
+function tri($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let m = $p0;
+    let $v = m;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let q = $v.pred; let $ap = S(q); while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = q; continue; }
+    }
+  }
+}
+
+function natToIntAcc($p0, $p1) {
+  while (true) {
+    let n = $p0;
+    let acc = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return acc; }
+      default: { let q = $v.pred; $p0 = q; $p1 = acc + 1n; continue; }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -2548,6 +2603,16 @@ function natTrichotomy(a, b) {
 } }
   }
 } }
+    }
+  }
+}
+
+function Settles(o, c) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return Done; }
+      default: { let x = $sw.value; return Id(x, c); }
     }
   }
 }

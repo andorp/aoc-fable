@@ -214,14 +214,15 @@ operation gets a lemma about `nth`, by induction:
 | `nthDrop` | `nth(dropNat(m, s), j) = nth(s, m + j)` |
 | `filled` | a list of j + k + 1 letters that settles on c at j has `Some(c)` there |
 
-and four about lengths (`lenAppend`, `lenRevOnto`, `lenTake`, `lenDrop`). All but `filled` are
-general list facts, kept in [`lib/list.fab`](../lib/list.fab). The interesting one is
+and four about lengths (`lenAppend`, `lenRevOnto`, `lenTake`, `lenDrop`). All are general list
+facts, kept in [`lib/list.fab`](../lib/list.fab) (`filled` with `Settles`, from
+[`lib/option.fab`](../lib/option.fab)). The interesting one is
 reversal. `fable:list`'s `reverse(xs)` is `reverseOnto(xs, Nil)`, an accumulator loop, so the
 lemma is about `reverseOnto` with any accumulator:
 
 ```fable
 erased function nthRevOnto<A>(xs : List<A>, acc : List<A>, j : Nat, k : Nat, e : Id<Nat>[lengthNat(xs), S(natAdd(j, k))]) -> Id<Option<A>>[nth(reverseOnto(xs, acc), k), nth(xs, j)] = switch xs {
-  Nil => impossible "a list of j + k + 1 letters is not empty";
+  Nil => impossible "a list of j + k + 1 elements is not empty";
   Cons(x, t) => switch j {
     Z => trans(cong((z : Nat) => nth(reverseOnto(t, Cons(x, acc)), z), sym(trans(plusZero(lengthNat(t)), predEq(lengthNat(t), k, e)))),
                revOntoAt(t, Cons(x, acc), Z));
@@ -661,7 +662,8 @@ a context. The whole kit is six facts about `Nat`, each an induction on the argu
 or `natMul` recurses on: `plusSwap` (b + (a + x) = a + (b + x)), `plusAssoc`, `dblAdd`,
 `dblPlus` (2a + x = a + (a + x)), `mulSucc` (a(b + 1) = a + ab) and `mulDbl` ((2a)b = 2(ab)).
 The general ones (`plusSwap`, `plusAssoc`, `mulSucc`, and `subAdd`, `plusCancel` below) are in
-[`lib/natprops.fab`](../lib/natprops.fab); the ones about `dbl` stay in `part2.fab`.
+[`lib/natprops.fab`](../lib/natprops.fab), and so are the ones about `dbl` (section N6). `Bin`
+and its soundness lemmas are in [`lib/bin.fab`](../lib/bin.fab), for later days to import.
 Commutativity is never needed. `mulSound` is then two lines:
 
 ```fable
@@ -797,6 +799,7 @@ function numFrom(acc : Nat, ds : List<Digit>) -> Nat = switch ds {
 }
 ```
 
+(`Digit`, `numeral` and the binary reading below are in [`lib/decimal.fab`](../lib/decimal.fab).)
 `binFrom` is the same fold in binary (`add(mul(acc, tenBin), digitBin(d))`), and
 `binFromSound` proves it equal, from `addSound`, `mulSound` and `digitSound`. `digitSound` is a
 proof by computation over the ten digits: a typo in the binary table (`D7 => B0(B1(B1(BZ)))`)

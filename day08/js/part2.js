@@ -49,10 +49,10 @@ const NatTriLt = { tag: "NatTriLt" };
 const NatTriEq = { tag: "NatTriEq" };
 const NatTriGt = { tag: "NatTriGt" };
 
+const Done = { tag: "Done" };
+
 const Run = () => "Run";
 const MkRun = (height, run) => ({ tag: "MkRun", height, run });
-
-const Done = { tag: "Done" };
 
 const Spot = (seed, p) => "Spot";
 const MkSpot = (c) => ({ tag: "MkSpot", c });
@@ -76,9 +76,6 @@ const BZ = { tag: "BZ" };
 const B0 = (h) => ({ tag: "B0", h });
 const B1 = (h) => ({ tag: "B1", h });
 
-const BHop = "BHop";
-const MkBHop = (j, k, t) => ({ tag: "MkBHop", j, k, t });
-
 const Digit = "Digit";
 const D0 = { tag: "D0" };
 const D1 = { tag: "D1" };
@@ -90,6 +87,9 @@ const D6 = { tag: "D6" };
 const D7 = { tag: "D7" };
 const D8 = { tag: "D8" };
 const D9 = { tag: "D9" };
+
+const BHop = "BHop";
+const MkBHop = (j, k, t) => ({ tag: "MkBHop", j, k, t });
 
 const Letters = (seed, p, e) => "Letters";
 const Ends = { tag: "Ends" };
@@ -765,7 +765,7 @@ function iterateN($p0, $p1, $p2) {
   }
 }
 
-function fable$nlist$m$isEmpty(xs) {
+function isEmpty(xs) {
   {
     const $sw = xs;
     switch ($sw.tag) {
@@ -1917,8 +1917,6 @@ function whenTrueElse(b, k, no) {
   return b ? k($irr) : no();
 }
 
-const Finite = (A) => "{ all : () -> List<A> }";
-
 function both(a, b) {
   return a ? b : false;
 }
@@ -1998,6 +1996,59 @@ function predN(n) {
   }
 }
 
+function dbl(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: { let p = $sw.pred; return S(S(dbl(p))); }
+    }
+  }
+}
+
+function tri($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let m = $p0;
+    let $v = m;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let q = $v.pred; let $ap = S(q); while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = q; continue; }
+    }
+  }
+}
+
+function natToIntAcc($p0, $p1) {
+  while (true) {
+    let n = $p0;
+    let acc = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return acc; }
+      default: { let q = $v.pred; $p0 = q; $p1 = acc + 1n; continue; }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -2054,6 +2105,16 @@ function natTrichotomy(a, b) {
 } }
   }
 } }
+    }
+  }
+}
+
+function Settles(o, c) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return Done; }
+      default: { let x = $sw.value; return Id(x, c); }
     }
   }
 }
@@ -2255,16 +2316,6 @@ function grow(seed, n) {
     switch ($sw.tag) {
       case "Z": { return seed; }
       default: { let m = $sw.pred; return extend(grow(seed, m), m); }
-    }
-  }
-}
-
-function Settles(o, c) {
-  {
-    const $sw = o;
-    switch ($sw.tag) {
-      case "None": { return Done; }
-      default: { let x = $sw.value; return Id(x, c); }
     }
   }
 }
@@ -2666,16 +2717,6 @@ function part1$m$main() {
   ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(part1$m$solve(txt));
 }
 
-function dbl(n) {
-  {
-    const $sw = n;
-    switch ($sw.tag) {
-      case "Z": { return Z; }
-      default: { let p = $sw.pred; return S(S(dbl(p))); }
-    }
-  }
-}
-
 function toNat(b) {
   {
     const $sw = b;
@@ -2842,33 +2883,194 @@ function lenBin(xs) {
   }
 }
 
-function tri($p0) {
+function binOfFuel($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
-    let m = $p0;
-    let $v = m;
+    let n = $p0;
+    let fuel = $p1;
+    let $v = fuel;
     switch ($v.tag) {
-      case "Z": { let $b = Z; if ($t === undefined) {
+      case "Z": { let $b = BZ; if ($t === undefined) {
   return $b;
 } else {
-  $t.pred = $b;
+  $t.h = $b;
   return $h;
 } }
-      default: { let q = $v.pred; let $ap = S(q); while (true) {
-  if ($ap.tag !== "S") {
-    break;
-  } else {
-}
-  let $an = S(undefined);
+      default: { let f = $v.pred; if (n <= 0n) {
+  let $b = BZ;
   if ($t === undefined) {
-    $h = $an;
+    return $b;
   } else {
-    $t.pred = $an;
+    $t.h = $b;
+    return $h;
   }
-  $t = $an;
-  $ap = $ap.pred;
-} $p0 = q; continue; }
+} else {
+  if (((($a, $b) => $b === 0n ? 0n : $a % $b))(n, 2n) === 0n) {
+    let $n = B0(undefined);
+    if ($t === undefined) {
+      $h = $n;
+    } else {
+      $t.h = $n;
+    }
+    $t = $n;
+    $p0 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, 2n);
+    $p1 = f;
+    continue;
+  } else {
+    let $n = B1(undefined);
+    if ($t === undefined) {
+      $h = $n;
+    } else {
+      $t.h = $n;
+    }
+    $t = $n;
+    $p0 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, 2n);
+    $p1 = f;
+    continue;
+  }
+} }
+    }
+  }
+}
+
+const Finite = (A) => "{ all : () -> List<A> }";
+
+const Digit$whas$wFinite = { all: () => Cons(D0, Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Cons(D8, Cons(D9, Nil)))))))))) };
+
+function digitInt(d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "D0": { return 0n; }
+      case "D1": { return 1n; }
+      case "D2": { return 2n; }
+      case "D3": { return 3n; }
+      case "D4": { return 4n; }
+      case "D5": { return 5n; }
+      case "D6": { return 6n; }
+      case "D7": { return 7n; }
+      case "D8": { return 8n; }
+      default: return 9n;
+    }
+  }
+}
+
+function digitNat(d) {
+  return intToNat(digitInt(d));
+}
+
+function digitBin(d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "D0": { return BZ; }
+      case "D1": { return B1(BZ); }
+      case "D2": { return B0(B1(BZ)); }
+      case "D3": { return B1(B1(BZ)); }
+      case "D4": { return B0(B0(B1(BZ))); }
+      case "D5": { return B1(B0(B1(BZ))); }
+      case "D6": { return B0(B1(B1(BZ))); }
+      case "D7": { return B1(B1(B1(BZ))); }
+      case "D8": { return B0(B0(B0(B1(BZ)))); }
+      default: return B1(B0(B0(B1(BZ))));
+    }
+  }
+}
+
+function numFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), digitNat(d)); $p1 = rest; continue; }
+    }
+  }
+}
+
+function numeral(ds) {
+  return numFrom(Z, ds);
+}
+
+const tenBin = B0(B1(B0(B1(BZ))));
+
+function binFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = add(mul(acc, tenBin), digitBin(d)); $p1 = rest; continue; }
+    }
+  }
+}
+
+function binNum(ds) {
+  return binFrom(BZ, ds);
+}
+
+function digitOf(c) {
+  return digitIn(c, Digit$whas$wFinite.all());
+}
+
+function digitIn($p0, $p1) {
+  while (true) {
+    let c = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return None; }
+      default: { let d = $v.head; let rest = $v.tail; if (String$whas$wEq.eq(showInt(digitInt(d)), c)) {
+  return Some(d);
+} else {
+  $p0 = c;
+  $p1 = rest;
+  continue;
+} }
+    }
+  }
+}
+
+function numeralOf(s) {
+  {
+    const $sw = stringSplit(s, "");
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let c = $sw.head; let rest = $sw.tail; return digitsOf(Cons(c, rest), Nil); }
+    }
+  }
+}
+
+function digitsOf($p0, $p1) {
+  while (true) {
+    let cs = $p0;
+    let acc = $p1;
+    let $v = cs;
+    switch ($v.tag) {
+      case "Nil": { if (isEmpty(acc)) {
+  return None;
+} else {
+  return Some(reverse(acc));
+} }
+      default: { let c = $v.head; let rest = $v.tail; let $v1 = digitOf(c); switch ($v1.tag) {
+  case "None": { return None; }
+  default: { let d = $v1.value; $p0 = rest; $p1 = Cons(d, acc); continue; }
+} }
+    }
+  }
+}
+
+function digitsInt($p0, $p1) {
+  while (true) {
+    let ds = $p0;
+    let acc = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = rest; $p1 = 10n * acc + digitInt(d); continue; }
     }
   }
 }
@@ -2975,82 +3177,6 @@ function bfollow($p0, $p1, $p2) {
 } }
     }
   }
-}
-
-const Digit$whas$wFinite = { all: () => Cons(D0, Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Cons(D8, Cons(D9, Nil)))))))))) };
-
-function digitInt(d) {
-  {
-    const $sw = d;
-    switch ($sw.tag) {
-      case "D0": { return 0n; }
-      case "D1": { return 1n; }
-      case "D2": { return 2n; }
-      case "D3": { return 3n; }
-      case "D4": { return 4n; }
-      case "D5": { return 5n; }
-      case "D6": { return 6n; }
-      case "D7": { return 7n; }
-      case "D8": { return 8n; }
-      default: return 9n;
-    }
-  }
-}
-
-function digitNat(d) {
-  return intToNat(digitInt(d));
-}
-
-function digitBin(d) {
-  {
-    const $sw = d;
-    switch ($sw.tag) {
-      case "D0": { return BZ; }
-      case "D1": { return B1(BZ); }
-      case "D2": { return B0(B1(BZ)); }
-      case "D3": { return B1(B1(BZ)); }
-      case "D4": { return B0(B0(B1(BZ))); }
-      case "D5": { return B1(B0(B1(BZ))); }
-      case "D6": { return B0(B1(B1(BZ))); }
-      case "D7": { return B1(B1(B1(BZ))); }
-      case "D8": { return B0(B0(B0(B1(BZ)))); }
-      default: return B1(B0(B0(B1(BZ))));
-    }
-  }
-}
-
-function numFrom($p0, $p1) {
-  while (true) {
-    let acc = $p0;
-    let ds = $p1;
-    let $v = ds;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), digitNat(d)); $p1 = rest; continue; }
-    }
-  }
-}
-
-function numeral(ds) {
-  return numFrom(Z, ds);
-}
-
-const tenBin = B0(B1(B0(B1(BZ))));
-
-function binFrom($p0, $p1) {
-  while (true) {
-    let acc = $p0;
-    let ds = $p1;
-    let $v = ds;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let d = $v.head; let rest = $v.tail; $p0 = add(mul(acc, tenBin), digitBin(d)); $p1 = rest; continue; }
-    }
-  }
-}
-
-function binNum(ds) {
-  return binFrom(BZ, ds);
 }
 
 function spotB(seed, p, hops) {
@@ -3182,134 +3308,10 @@ function passwordText(pw) {
   }
 }
 
-function digitOf(c) {
-  return digitIn(c, Digit$whas$wFinite.all());
-}
-
-function digitIn($p0, $p1) {
-  while (true) {
-    let c = $p0;
-    let ds = $p1;
-    let $v = ds;
-    switch ($v.tag) {
-      case "Nil": { return None; }
-      default: { let d = $v.head; let rest = $v.tail; if (String$whas$wEq.eq(showInt(digitInt(d)), c)) {
-  return Some(d);
-} else {
-  $p0 = c;
-  $p1 = rest;
-  continue;
-} }
-    }
-  }
-}
-
-function numeralOf(s) {
-  {
-    const $sw = stringSplit(s, "");
-    switch ($sw.tag) {
-      case "Nil": { return None; }
-      default: { let c = $sw.head; let rest = $sw.tail; return digitsOf(Cons(c, rest), Nil); }
-    }
-  }
-}
-
-function digitsOf($p0, $p1) {
-  while (true) {
-    let cs = $p0;
-    let acc = $p1;
-    let $v = cs;
-    switch ($v.tag) {
-      case "Nil": { if (part2$m$isEmpty(acc)) {
-  return None;
-} else {
-  return Some(reverse(acc));
-} }
-      default: { let c = $v.head; let rest = $v.tail; let $v1 = digitOf(c); switch ($v1.tag) {
-  case "None": { return None; }
-  default: { let d = $v1.value; $p0 = rest; $p1 = Cons(d, acc); continue; }
-} }
-    }
-  }
-}
-
-function part2$m$isEmpty(xs) {
-  {
-    const $sw = xs;
-    switch ($sw.tag) {
-      case "Nil": { return true; }
-      default: return false;
-    }
-  }
-}
-
-function bitsOf($p0, $p1) {
-  let $h = undefined;
-  let $t = undefined;
-  while (true) {
-    let n = $p0;
-    let fuel = $p1;
-    let $v = fuel;
-    switch ($v.tag) {
-      case "Z": { let $b = BZ; if ($t === undefined) {
-  return $b;
-} else {
-  $t.h = $b;
-  return $h;
-} }
-      default: { let f = $v.pred; if (n <= 0n) {
-  let $b = BZ;
-  if ($t === undefined) {
-    return $b;
-  } else {
-    $t.h = $b;
-    return $h;
-  }
-} else {
-  if (((($a, $b) => $b === 0n ? 0n : $a % $b))(n, 2n) === 0n) {
-    let $n = B0(undefined);
-    if ($t === undefined) {
-      $h = $n;
-    } else {
-      $t.h = $n;
-    }
-    $t = $n;
-    $p0 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, 2n);
-    $p1 = f;
-    continue;
-  } else {
-    let $n = B1(undefined);
-    if ($t === undefined) {
-      $h = $n;
-    } else {
-      $t.h = $n;
-    }
-    $t = $n;
-    $p0 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, 2n);
-    $p1 = f;
-    continue;
-  }
-} }
-    }
-  }
-}
-
 const fuel = intToNat(256n);
 
 function bin(n) {
-  return bitsOf(n, fuel);
-}
-
-function digitsInt($p0, $p1) {
-  while (true) {
-    let ds = $p0;
-    let acc = $p1;
-    let $v = ds;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let d = $v.head; let rest = $v.tail; $p0 = rest; $p1 = 10n * acc + digitInt(d); continue; }
-    }
-  }
+  return binOfFuel(n, fuel);
 }
 
 function isqrtF(n) {
@@ -3366,18 +3368,6 @@ function chainsB($p0, $p1, $p2, $p3) {
     switch ($v.tag) {
       case "Z": { return acc; }
       default: { let q = $v.pred; $p0 = l0; $p1 = p + 1n; $p2 = q; $p3 = Cons(MkChain(bin(p), chainB(l0, p, Nil, fuel)), acc); continue; }
-    }
-  }
-}
-
-function natToIntAcc($p0, $p1) {
-  while (true) {
-    let n = $p0;
-    let acc = $p1;
-    let $v = n;
-    switch ($v.tag) {
-      case "Z": { return acc; }
-      default: { let q = $v.pred; $p0 = q; $p1 = acc + 1n; continue; }
     }
   }
 }

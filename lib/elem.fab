@@ -1,0 +1,48 @@
+// lib/elem.fab: membership in a list as a proof, and every element with its proof.
+//
+//     import { Elem, Here, There, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll } from "../lib/elem.fab"
+//
+// Written here (Day 7, where it was stated for one element type; generic here, checked with the
+// release). `Elem<A>[x, xs]` says where x is in xs (0, 1, … steps down), with no equality test: `Here`
+// is the head itself. A rule of an inductive specification can name an element of the input by an
+// `Elem` proof (Day 7's `Located`), and a test that runs over the whole list holds at each member, by
+// induction on the `Elem` (Day 7's `closedOf`).
+//
+// `listedAll` pairs every element with its `Elem` proof in one walk, a loop: it carries an erased
+// `Suffix<A>(xs)[t]` ("t is what is left of xs") and turns membership in t into membership in xs with
+// `widen`. The proofs are erased: `listedAll` costs what a list reversal costs.
+//
+// A `switch` on an `Elem` refines the goal, not a hypothesis that mentions its indices (release
+// 0.48.0): take the hypothesis in the goal, `-> (c : IsTrue(…)) -> …`, as `widen` does.
+
+import { List, Cons, Nil } from "fable:list"
+
+// x is in xs, at the position the proof spells out
+prop Elem<A>[x : A, xs : List<A>] {
+    Here<x : A, t : List<A>>() -> Elem<A>[x, Cons(x, t)]
+  | There<x : A, y : A, t : List<A>>(later : Elem<A>[x, t]) -> Elem<A>[x, Cons(y, t)]
+}
+
+// t is what is left of xs after dropping some head elements
+prop Suffix<A>(xs : List<A>)[t : List<A>] {
+    Whole -> Suffix<A>(xs)[xs]
+  | Drop<y : A, t : List<A>>(s : Suffix<A>(xs)[Cons(y, t)]) -> Suffix<A>(xs)[t]
+}
+
+// membership in a suffix is membership in the whole
+erased function widen<A>(xs : List<A>, x : A, t : List<A>, s : Suffix<A>(xs)[t]) -> (e : Elem<A>[x, t]) -> Elem<A>[x, xs] = switch s {
+  Whole => (e) => e;
+  Drop<y, t2>(s2) => (e) => widen(xs, x, Cons(y, t2), s2)(There(e));
+}
+
+// an element of xs with the proof that it is one (erased: only `i` reaches the JavaScript)
+data Listed<A>(xs : List<A>) { MkListed(i : A, erased given : Elem<A>[i, xs]) }
+
+// every element of t, a suffix of xs, with its proof, prepended to acc: last first. Start it as
+// `listedAll(xs, xs, Whole(xs), Nil)`.
+function listedAll<A>(erased xs : List<A>, t : List<A>, erased s : Suffix<A>(xs)[t], acc : List<Listed<A>(xs)>) -> List<Listed<A>(xs)> = switch t {
+  Nil => acc;
+  Cons(i, rest) => listedAll(xs, rest, Drop(xs, s), Cons(MkListed(xs, i, widen(xs, i, t, s)(Here)), acc));
+}
+
+export { Elem, Here, There, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll }

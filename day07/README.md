@@ -141,7 +141,9 @@ To the checker `===` on unknown `Int`s is a primitive it can't open. Peano `Nat`
 equality by induction, but coordinates around 15,000 deep in `S(S(…))` are slow, and they overflow
 the stack (`natToInt` does at 10,000, Day 4).
 
-So the specification computes on **binary naturals**, least significant bit first:
+So the specification computes on **binary naturals**, least significant bit first. They now
+live in the repository's library, [`lib/bits.fab`](../lib/bits.fab), so that later days can
+import them; the code below is the same:
 
 ```fable
 data Bits { BE | B0(rest : Bits) | B1(rest : Bits) }
@@ -276,11 +278,14 @@ on instructions, which contain names, so we use a membership *proof*. It says *w
 instruction is, with no equality test:
 
 ```fable
-prop Elem[x : Instr, xs : List<Instr>] {
-    Here<x : Instr, t : List<Instr>>() -> Elem[x, Cons(x, t)]
-  | There<x : Instr, y : Instr, t : List<Instr>>(later : Elem[x, t]) -> Elem[x, Cons(y, t)]
+prop Elem<A>[x : A, xs : List<A>] {
+    Here<x : A, t : List<A>>() -> Elem<A>[x, Cons(x, t)]
+  | There<x : A, y : A, t : List<A>>(later : Elem<A>[x, t]) -> Elem<A>[x, Cons(y, t)]
 }
 ```
+
+It is generic, in [`lib/elem.fab`](../lib/elem.fab) (it was first written for `Instr` only). The
+type parameter is inferred at every use: `Elem[At(n, p), ins]` below is `Elem<Instr>[…]`.
 
 Then the rules. Each constructor is one kind of sentence, and it names its instruction by an
 `Elem` proof:
@@ -426,14 +431,14 @@ function coordinates(erased ins : List<Instr>, a : Answer(ins)) -> String =
 
 ## 8. Building the certificate at run time
 
-**Every instruction with its `Elem` proof**, in one loop. `Suffix(xs)[t]` says that t is xs
+**Every instruction with its `Elem` proof**, in one loop (`lib/elem.fab`). `Suffix(xs)[t]` says that t is xs
 with some head elements dropped. The walk carries an erased `Suffix` proof, and `widen` turns
 "x is the head of the suffix" into "x is in xs":
 
 ```fable
-function listedAll(erased ins : List<Instr>, t : List<Instr>, erased s : Suffix(ins)[t], acc : List<Listed(ins)>) -> List<Listed(ins)> = switch t {
+function listedAll<A>(erased xs : List<A>, t : List<A>, erased s : Suffix<A>(xs)[t], acc : List<Listed<A>(xs)>) -> List<Listed<A>(xs)> = switch t {
   Nil => acc;
-  Cons(i, rest) => listedAll(ins, rest, Drop(ins, s), Cons(MkListed(ins, i, widen(ins, i, t, s)(Here)), acc));
+  Cons(i, rest) => listedAll(xs, rest, Drop(xs, s), Cons(MkListed(xs, i, widen(xs, i, t, s)(Here)), acc));
 }
 ```
 
@@ -596,8 +601,9 @@ D and E are free to move together. Nobody asks where they are.
 route from known points, and here there is no route. So the specification becomes
 *model-theoretic*. A **world** puts every name at a point, and it **fits** an instruction when
 the instruction holds in it. "The coordinates of the X" are v when every fitting world puts X
-at v. Part 1's parser, its `Bits` arithmetic with its exactness lemmas, `posEq`, `shift`,
-`halfway` and `Elem` are reused through `import { … } from "./part1.fab"`.
+at v. Part 1's parser, `posEq`, `shift` and `halfway` are reused through
+`import { … } from "./part1.fab"`, and the `Bits` arithmetic with its exactness lemmas and
+`Elem` through the library (`lib/bits.fab`, `lib/elem.fab`).
 
 **Plan.**
 
@@ -753,6 +759,10 @@ erased function plus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 
 erased function minus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 : Id<Int>[c, d]) -> Id<Int>[a - c, b - d] =
   switch e1 { Refl => switch e2 { Refl => Refl; }; }
 ```
+
+These four, the laws of `mul` below (`mAdd`, `mMul`, `mSub`, `mSum`, `mZero`), `Step`, `Zero`,
+`times` and `Cancel` are in the repository's library, [`lib/linear.fab`](../lib/linear.fab), for
+later days to import.
 
 To prove G₁ = G₂, write each known equation as "difference = 0", add and subtract them, and
 pass the sum to `fromZero(G₁, G₂, …)`. The checker normalizes both sides and compares. The

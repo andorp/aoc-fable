@@ -80,7 +80,9 @@ dayXX/README.md             the day's tutorial
 dayXX/js/                   the generated JavaScript: partN.js (plain) and partN.opt.js (--opt)
 dayXX/results.md            every case under fable run and both JavaScript builds, compared
 dayXX/reference/            reference implementations in Python, outside FableScript (from Day 8)
-lib/                        our library for the release: the IsTrue kit, Nat laws, Nat-indexed lists (README)
+lib/                        our library for the release: the IsTrue kit, Nat laws, Nat-indexed lists,
+                            binary and decimal numbers with proven meanings, membership proofs,
+                            linear Int reasoning (README)
 recipes/solve-day.md        the order of work for solving a day
 scripts/                    build-js.py (builds and compares), run.sh (runs both builds),
                             check-snippets.py (README code matches the .fab files)
