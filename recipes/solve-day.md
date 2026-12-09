@@ -111,8 +111,10 @@ loop, `showInt` needs an import.
    and the fable version. So is anything missing from the libraries that would have been
    convenient: a missing **function** (e.g. a parser that returns `Option`), a missing **library**
    (a data structure, grids, graphs), or a missing **certified part** of an existing library (a
-   lemma, a proven property, a proof-carrying variant). Where and how to report is in the local
-   `/solve-day` command, not in this repository. **Never mention the upstream issues (numbers,
+   lemma, a proven property, a proof-carrying variant). When we have written such a piece
+   ourselves, the report includes its full source (definitions, proofs, imports, the fable
+   version), so that the maintainers can start from code that checks. Where and how to report
+   is in the local `/solve-day` command, not in this repository. **Never mention the upstream issues (numbers,
    links, tracker) in this repository**: describe the problem itself instead.
 5. **Time it.** `scripts/run.sh <day> <part>` on the input: both bundles should finish well under a
    second. If not, find whether the algorithm or the checker is the cost, and fix that (step 2).
