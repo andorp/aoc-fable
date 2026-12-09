@@ -390,6 +390,27 @@ Follow `day01/part1.fab`:
   that it implies the O(k²) "not listed further down" (Day 5 part 2's `notListed`, `distinctOf`).
   The sort stays untrusted: the check runs on its output.
 
+- **An index fixes a length, not the elements.** `mid(j, tail(tail(v)))` type-checks as well as
+  `mid(j, init(tail(v)))` (both give `Vec<A>[Side(j)]`) and picks the wrong light. A compile-time
+  example (`const exampleChecks : IsTrue(… middle(examplePicture) === 6) = trivial;`) pins the
+  meaning (Day 6).
+- **Write the size function the recursion needs.** For an odd side use your own
+  `double(S(j)) = S(S(double(j)))` and `Side(k) = S(double(k))`. `fable:nat`'s `natAdd` recurses
+  on its left argument, so with `S(natAdd(k, k))` the step `init(tail(v))` is refused:
+  `cannot unify Vec<A>[natAdd(j, S(j))] with Vec<A>[S(natAdd(j, j))]` (Day 6's `mid`).
+- `HashSet` is *not* a builtin type name, unlike `Array` and `HashMap`: a signature that names
+  `HashSet<Int>` needs `import { HashSet, … } from "fable:hashset"`, else
+  `` scope error: `HashSet` is not in scope here — it is defined in another module but not imported ``.
+- **Distinct by an injective lookup** (Day 6): number the list, store `(x, i)` in any pure map, and
+  test `lookup(x) === i` for each entry. A lookup is a function, so equal entries would get equal
+  numbers: the test proves `distinct` with no sort and no soundness lemma for the map
+  (`numbered`, `distinctOf`). Rewrite with `eqSound` + `switch same { Refl => … }` on variables,
+  then `cong((z : Int) => z < i, …)` and `ltIrr`.
+- A "hidden structure" answer (the grid isn't in the input) is certified by the structure:
+  `data Answer(m) { MkAnswer(grid : Layout, erased ok : IsTrue(unfolds(m, grid))) }`, and the
+  number is a spec function of it (`middle(answer.grid)`). Make degenerate witnesses
+  unrepresentable (a non-empty `Manual`, so the one-cell layout is refused: `oneCellRefused`).
+
 Working input skeleton:
 
 ```fable
