@@ -30,6 +30,9 @@ kept apart by the module's path.
 | [`natprops.fab`](natprops.fab) | N1–N4: order (`natLtIrr`, `natLtTrans`, `natLeqTrans`, `natLeqAntisym`, `ltOfLeNe`, …), decisions (`natEqId`, `natTrichotomy`), the derived `eq`/`cmp` (`eqNatSound`, `cmpNatTrans`, …), `natSound`. N5: `predEq`, `plusZero`, `plusSucc`, `plusSwap`, `plusAssoc`, `plusCancel`, `mulSucc`, `subAdd` | N1–N4 development `fable:natprops`, **as is** (except `natSound`, proved by its own induction); N5 from Days 7–8 |
 | [`list.fab`](list.fab) | `nth`, `headOf`, `tailOf`, `takeNat`, `dropNat`; `nthAppL`, `nthAppR`, `revOntoAt`, `nthRevOnto`, `nthTake`, `nthDrop`; `lenAppend`, `lenRevOnto`, `lenTake`, `lenDrop`; `dropNth`, `dropStep`; `reverseOntoTwice`, `appendNil`, `reverseReverse`; `sort`, `sortBy`, `mergeBy` | `takeNat`, `dropNat`, the reversal lemmas and the structural bottom-up merge sort from the development `fable:list`, **as is**; the rest from Days 8 and 9 |
 | [`vec.fab`](vec.fab) | `fromListExact` (+ `fromListExactToList`), `last`, `init`, `snoc`, `insertBy`, `pushOut`, `take`, `drop` | development `fable:vec`, **as is** |
+| [`boolprops.fab`](boolprops.fab) | 40 laws of `Bool` over `&&`/`\|\|`/`!`/`?:`: negation, commutativity, associativity, units, distributivity, absorption, De Morgan, the conditional, the derived `eq`/`cmp` (`eqBoolSound`, `cmpBoolTrans`, …) | development `fable:boolprops` sections B1–B6, **as is** |
+| [`numberprops.fab`](numberprops.fab) | refutations of the laws `Number` breaks (`addNotAssoc`, `eqNotRefl`, `subSelfNotZero`, …) | development `fable:numberprops`, **as is** |
+| [`int.fab`](int.fab) | `parseInt` (`Option`, refuses `"5x7"`, `""`, `"+5"`), `min`, `max`, `emod`, `ediv` | development `fable:int`'s additions, **as is** |
 
 Every lemma is an `erased function`, so none of them reaches the JavaScript.
 
@@ -51,8 +54,15 @@ called the curried one.
   way to declare an axiom, so these laws can't be stated as theorems here. Days 7–8 compare
   numbers in structural types instead (`Bits`, `Bin`); Day 7 part 2 puts the one `Int` law it
   needs in the answer's type as a hypothesis.
-- **`fable:boolprops`**: it needs `fable:monoid`'s `LawfulMonoid`, which the release's
-  `fable:monoid` doesn't export. Nothing here needs it yet.
+- **`fable:boolprops` section B7** (the laws of `anyMonoid`/`allMonoid`, and `LawfulMonoid`):
+  the release's monoids combine with `||`/`&&`, which don't reduce with an unknown operand
+  (`anyAssoc` is refused at `true || y`).
+- **`fable:lawful`** (lawful `Eq`/`Ord`/`Functor`/… traits): its trait heads use syntax the
+  release can't parse (``parse error: a trait head declares bare subject parameters … (a
+  superclass premise is not supported yet)``). The same holds for the development prelude's
+  `ToString` trait.
+- The other development modules (`fin`, `dec`, `bytes`, `boilerplate`) differ from the release
+  only in comments.
 
 Days 4–6 were written against the development build and still need it (they import
 `fable:intprops`); they don't use this folder.
@@ -68,6 +78,8 @@ Days 4–6 were written against the development build and still need it (they im
 ## Using it
 
 - Import from `"../lib/<module>.fab"`. A module here imports its own dependencies by `"./x.fab"`.
+- `scripts/run.sh` rebuilds a bundle when any `.fab` of the day or of `lib/` is newer than it;
+  `scripts/build-js.py` always rebuilds.
 - Add to it only what checks with the release and is used by a day. Say in the module's header
   where each part comes from.
 - Keep a README's code snippets in step: `scripts/check-snippets.py` checks every ` ```fable `

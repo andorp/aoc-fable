@@ -1,0 +1,53 @@
+// lib/numberprops.fab: the laws `Number` breaks, each proved broken.
+//
+//     import { addNotAssoc, eqNotRefl, zeroNotRightUnit } from "../lib/numberprops.fab"
+//
+// The FableScript development library's `fable:numberprops`, as it is there. A `Number` is an
+// IEEE-754 double. The checker computes every operation on ground doubles in a type, exactly as
+// the engine does, and its identity is SameValue (`Object.is`: every `NaN` is one value, `+0` and
+// `-0` are two; HANDBOOK §3). So the algebra of the reals does not hold, and `Number`'s identity
+// won't yield numeric theorems.
+//
+// WHAT IS HERE IS WHAT NEEDS NO TRUST. Each function takes a universal law as a hypothesis and
+// refutes it at one ground instance the checker computes: the law's two sides evaluate to
+// different doubles there, so the hypothesis at that instance is an equation between two distinct
+// literals, and an empty `switch` on it is a proof of `Never`. No fact about `Number` is admitted.
+//
+// Every proof is an `erased function`.
+
+import { Id } from "fable:id"
+
+// `+` is not associative: (0.1 + 0.2) + 0.3 and 0.1 + (0.2 + 0.3) are different doubles
+erased function addNotAssoc(h : (x : Number, y : Number, z : Number) -> Id<Number>[(x + y) + z, x + (y + z)]) -> Never {
+  return switch h(0.1, 0.2, 0.3) { };
+}
+// `*` is not associative, at the same three
+erased function mulNotAssoc(h : (x : Number, y : Number, z : Number) -> Id<Number>[(x * y) * z, x * (y * z)]) -> Never {
+  return switch h(0.1, 0.2, 0.3) { };
+}
+// `*` does not distribute over `+`: 0.1 * (0.1 + 0.3) is not 0.1 * 0.1 + 0.1 * 0.3
+erased function notDistrib(h : (x : Number, y : Number, z : Number) -> Id<Number>[x * (y + z), x * y + x * z]) -> Never {
+  return switch h(0.1, 0.1, 0.3) { };
+}
+// `===` is not reflexive: `NaN === NaN` is `false`
+erased function eqNotRefl(h : (x : Number) -> Id<Bool>[x === x, true]) -> Never {
+  return switch h(0.0 / 0.0) { };
+}
+// `0.0` is not a right unit of `+`: `-0.0 + 0.0` is `+0`, a different value from `-0` under SameValue
+erased function zeroNotRightUnit(h : (x : Number) -> Id<Number>[x + 0.0, x]) -> Never {
+  return switch h(-0.0) { };
+}
+// negation does not distribute over `+`: `-(0.0 + -0.0)` is `-0`, `-0.0 + 0.0` is `+0`
+erased function negNotAdditive(h : (x : Number, y : Number) -> Id<Number>[-(x + y), (-x) + (-y)]) -> Never {
+  return switch h(0.0, -0.0) { };
+}
+// `<=` is not the negation of `>`: at `NaN` both `NaN <= 1.0` and `1.0 < NaN` are `false`
+erased function leNotNotGt(h : (x : Number, y : Number) -> Id<Bool>[x <= y, !(y < x)]) -> Never {
+  return switch h(0.0 / 0.0, 1.0) { };
+}
+// `x - x` is not `0.0`: `Infinity - Infinity` is `NaN`
+erased function subSelfNotZero(h : (x : Number) -> Id<Number>[x - x, 0.0]) -> Never {
+  return switch h(1.0 / 0.0) { };
+}
+
+export { addNotAssoc, eqNotRefl, leNotNotGt, mulNotAssoc, negNotAdditive, notDistrib, subSelfNotZero, zeroNotRightUnit }

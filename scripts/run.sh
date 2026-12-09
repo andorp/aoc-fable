@@ -19,7 +19,10 @@ input="${3:-$day/input}"
 
 build() {  # build <out.js> [--opt]
   mkdir -p "$day/js"
-  if [ ! -f "$1" ] || [ "$part.fab" -nt "$1" ]; then
+  # stale if any source it may import is newer: the day's .fab files (part 2 imports part 1) or lib/
+  local src newer=""
+  for src in "$day"/*.fab lib/*.fab; do [ "$src" -nt "$1" ] && newer=1; done
+  if [ ! -f "$1" ] || [ -n "$newer" ]; then
     fable build "$part.fab" ${2:-} -o "$1" >/dev/null || { echo "fable build ${2:-} failed" >&2; exit 1; }
   fi
 }

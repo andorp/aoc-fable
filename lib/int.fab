@@ -1,0 +1,46 @@
+// lib/int.fab: `Int` functions the release's `fable:int` lacks.
+//
+//     import { parseInt, min, max, emod, ediv } from "../lib/int.fab"
+//
+// The FableScript development library's additions to `fable:int`, as they are there. `parseInt`
+// is the parser for input that may be malformed: the release's `parseIntStr` never fails (each
+// non-digit counts as 0, so `"5x7"` gives 507 and `""` gives 0), which is why Days 1-8 guard it
+// with a round trip through `showInt`. Note that the two accept different strings: `parseInt`
+// takes leading zeros (`"007"` is `Some(7)`), the round trip refuses them.
+
+import { Option, Some, None, optionMap } from "fable:option"
+import { abs, digitVal } from "fable:int"
+
+// Parse an integer that may be malformed: `None` unless the string is an optional leading
+// minus followed by at least one decimal digit and nothing else. `parseInt("-42")` is
+// `Some(-42)`, `parseInt("007")` is `Some(7)`, and `""`, `"-"`, `"5x7"`, `" 42"` and `"+5"`
+// are `None`. Total, and recursive rather than a loop, so that it computes in a type too.
+function parseInt(s : String) -> Option<Int> =
+  strEq(charAt(s, 0), "-")
+    ? optionMap((n : Int) => 0 - n, parseDigits(s, 1, strlen(s) - 1))
+    : parseDigits(s, 0, strlen(s))
+
+// the `rem` characters from `i` as a non-empty run of digits, or `None`
+function parseDigits(s : String, i : Int, rem : Int) -> Option<Int> = rem <= 0 ? None : parseDigitsAcc(s, i, rem, 0)
+
+// the walk under `parseDigits`, counting down (the measure is a parameter)
+function parseDigitsAcc(s : String, i : Int, rem : Int, acc : Int) -> Option<Int> decreasing (rem) {
+  return rem <= 0 ? Some(acc)
+    : strEq(charAt(s, i), "0") || digitVal(charAt(s, i)) > 0
+      ? parseDigitsAcc(s, i + 1, rem - 1, acc * 10 + digitVal(charAt(s, i)))
+      : None;
+}
+
+// the smaller of a and b (a on a tie)
+function min(a : Int, b : Int) -> Int = b < a ? b : a
+
+// the larger of a and b (a on a tie)
+function max(a : Int, b : Int) -> Int = a < b ? b : a
+
+// the Euclidean remainder: in 0 .. abs(d) - 1 for d ≠ 0 (as Agda's and Lean's)
+function emod(a : Int, d : Int) -> Int = a % d < 0 ? a % d + abs(d) : a % d
+
+// the Euclidean quotient: ediv(a, d) * d + emod(a, d) = a for d ≠ 0
+function ediv(a : Int, d : Int) -> Int = a % d < 0 ? (d < 0 ? a / d + 1 : a / d - 1) : a / d
+
+export { parseInt, parseDigits, parseDigitsAcc, min, max, emod, ediv }

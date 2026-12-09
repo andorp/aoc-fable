@@ -54,7 +54,8 @@ proofs keep needing. `lib/` holds one checked copy of each: `prop.fab` (`both`/`
 `andL`/`andR`/`andI`/`mp`/`orElim`/…/`idIsTrue`), `id.fab` (`transport`, `transportT`), `nat.fab`
 (`natEq`, `minN`, `predN`), `natprops.fab` (order, `natSound`, `plusZero`/`plusSucc`/`plusAssoc`/…),
 `list.fab` (`nth`, `takeNat`, `dropNat` and their lemmas, `reverseReverse`, `sortBy`), `vec.fab`
-(`fromListExact`, `init`, `take`, …). Import from it before writing a helper again, and put a new
+(`fromListExact`, `init`, `take`, …), `boolprops.fab` (40 `Bool` laws), `numberprops.fab`, `int.fab`
+(`parseInt` returning `Option`, `min`, `max`, `emod`, `ediv`). Import from it before writing a helper again, and put a new
 general-purpose helper there (with where it comes from) rather than in a day. `lib/README.md` has
 the full list and what couldn't be copied (the `Int` laws).
 
@@ -250,7 +251,8 @@ development checkout, which also prints `0.48.0`, and use features the release l
   the goal evaluated, and a failing case is named in the error.
 - `stringSplit(s, "")` splits a string into its characters.
 - `parseIntStr` never fails: a non-digit counts as 0 (`"5x7"` gives 507, `""` gives 0). Guard it with
-  a round trip, `eq(showInt(parseIntStr(s)), s)` (Day 1's `parseId`).
+  a round trip, `eq(showInt(parseIntStr(s)), s)` (Day 1's `parseId`), or use `lib/int.fab`'s
+  `parseInt`, which returns `None` for a malformed string (but accepts leading zeros, `"007"`).
 - A top-level `const` needs a closing `;`. An `=` function body doesn't (`function f(…) -> T = e`).
 - `has <Finite>` on an enumeration (`import { Finite } from "fable:finite"`) gives
   `has Finite(Color).all()`, every constructor in declaration order. It computes in types too.

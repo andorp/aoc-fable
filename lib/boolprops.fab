@@ -1,0 +1,564 @@
+// lib/boolprops.fab: the laws of `Bool`, proved by cases: no host fact, no hypothesis record.
+//
+//     import { andComm, orAssoc, deMorganAnd, condSame, eqBoolSound } from "../lib/boolprops.fab"
+//
+// Sections B1-B6 of the FableScript development library's `fable:boolprops`, as they are there.
+// (Its section B7, the laws of `fable:monoid`'s `anyMonoid` and `allMonoid`, is left out: the
+// release's monoids combine with `||`/`&&`, which don't reduce with an unknown operand, so
+// `anyAssoc` is refused at `true || y`.)
+//
+// A `Bool` has two values and every operator on it computes, so every law is a case split down
+// to ground terms: `if (x)` on a `Bool` variable refines the goal in each branch, and the two
+// ground sides then compute to one literal. Nothing here is admitted. Every proof is an
+// `erased function`: it is read by the checker and absent from the emitted program.
+//
+// WHY BY CASES AND NOT BY `Refl`. A law whose left operand is a literal (`false && x = false`,
+// `true && x = x`) is `Refl` on its own, since `&&` and `||` short-circuit in conversion. A law
+// whose open operand comes first (`x && false = false`) is not, and neither is any law with two
+// open operands. The cases prove every law the same way, so the library does not depend on which
+// side an operand is written.
+//
+// THE PRELUDE'S `Eq` AND `Ord` AT `Bool` (section B6) are stated about the methods (`eq(x, y)`,
+// `cmp(x, y)`). `cmp` is the JavaScript comparator form (`-1`, `0`, `1`).
+//
+// The laws are stated over `&&`/`||`/`!`, which is what a program writes; `lib/prop.fab`'s
+// `both`/`either` are for the `IsTrue` lemmas.
+
+import { Id, Refl, sym, trans } from "fable:id"
+
+// ---------------------------------------------------------------------------
+// B1. Negation
+// ---------------------------------------------------------------------------
+
+// double negation
+erased function notNot(x : Bool) -> Id<Bool>[!!x, x] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// `!true` is `false`
+erased function notTrueEq() -> Id<Bool>[!true, false] {
+  return Refl;
+}
+
+// `!false` is `true`
+erased function notFalseEq() -> Id<Bool>[!false, true] {
+  return Refl;
+}
+
+// ---------------------------------------------------------------------------
+// B2. `&&`
+// ---------------------------------------------------------------------------
+
+// commutativity
+erased function andComm(x : Bool, y : Bool) -> Id<Bool>[x && y, y && x] {
+  if (x) {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// associativity
+erased function andAssoc(x : Bool, y : Bool, z : Bool) -> Id<Bool>[(x && y) && z, x && (y && z)] {
+  if (x) {
+    if (y) {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    } else {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    }
+  } else {
+    if (y) {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    } else {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    }
+  }
+}
+
+// `true` is a left unit
+erased function andTrueL(x : Bool) -> Id<Bool>[true && x, x] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// `true` is a right unit
+erased function andTrueR(x : Bool) -> Id<Bool>[x && true, x] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// `false` absorbs on the left
+erased function andFalseL(x : Bool) -> Id<Bool>[false && x, false] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// `false` absorbs on the right
+erased function andFalseR(x : Bool) -> Id<Bool>[x && false, false] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// idempotence
+erased function andIdem(x : Bool) -> Id<Bool>[x && x, x] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// B3. `||`
+// ---------------------------------------------------------------------------
+
+// commutativity
+erased function orComm(x : Bool, y : Bool) -> Id<Bool>[x || y, y || x] {
+  if (x) {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// associativity
+erased function orAssoc(x : Bool, y : Bool, z : Bool) -> Id<Bool>[(x || y) || z, x || (y || z)] {
+  if (x) {
+    if (y) {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    } else {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    }
+  } else {
+    if (y) {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    } else {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    }
+  }
+}
+
+// `false` is a left unit
+erased function orFalseL(x : Bool) -> Id<Bool>[false || x, x] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// `false` is a right unit
+erased function orFalseR(x : Bool) -> Id<Bool>[x || false, x] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// `true` absorbs on the left
+erased function orTrueL(x : Bool) -> Id<Bool>[true || x, true] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// `true` absorbs on the right
+erased function orTrueR(x : Bool) -> Id<Bool>[x || true, true] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// idempotence
+erased function orIdem(x : Bool) -> Id<Bool>[x || x, x] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// B4. The Boolean lattice
+// ---------------------------------------------------------------------------
+
+// `&&` distributes over `||`
+erased function andOrDistrib(x : Bool, y : Bool, z : Bool) -> Id<Bool>[x && (y || z), (x && y) || (x && z)] {
+  if (x) {
+    if (y) {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    } else {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    }
+  } else {
+    if (y) {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    } else {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    }
+  }
+}
+
+// `||` distributes over `&&`
+erased function orAndDistrib(x : Bool, y : Bool, z : Bool) -> Id<Bool>[x || (y && z), (x || y) && (x || z)] {
+  if (x) {
+    if (y) {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    } else {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    }
+  } else {
+    if (y) {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    } else {
+      if (z) {
+        return Refl;
+      } else {
+        return Refl;
+      }
+    }
+  }
+}
+
+// absorption, `&&` outside
+erased function absorbAnd(x : Bool, y : Bool) -> Id<Bool>[x && (x || y), x] {
+  if (x) {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// absorption, `||` outside
+erased function absorbOr(x : Bool, y : Bool) -> Id<Bool>[x || (x && y), x] {
+  if (x) {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// De Morgan, `&&`
+erased function deMorganAnd(x : Bool, y : Bool) -> Id<Bool>[!(x && y), !x || !y] {
+  if (x) {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// De Morgan, `||`
+erased function deMorganOr(x : Bool, y : Bool) -> Id<Bool>[!(x || y), !x && !y] {
+  if (x) {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// a value and its negation
+erased function complementAnd(x : Bool) -> Id<Bool>[x && !x, false] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// excluded middle, as a computation
+erased function complementOr(x : Bool) -> Id<Bool>[x || !x, true] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// B5. The conditional
+// ---------------------------------------------------------------------------
+
+// a `true` test picks the first branch
+erased function condTrue(y : Bool, z : Bool) -> Id<Bool>[true ? y : z, y] {
+  if (y) {
+    if (z) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (z) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// a `false` test picks the second
+erased function condFalse(y : Bool, z : Bool) -> Id<Bool>[false ? y : z, z] {
+  if (y) {
+    if (z) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (z) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// equal branches
+erased function condSame(x : Bool, y : Bool) -> Id<Bool>[x ? y : y, y] {
+  if (x) {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// the identity conditional
+erased function condId(x : Bool) -> Id<Bool>[x ? true : false, x] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// the negating conditional
+erased function condNot(x : Bool) -> Id<Bool>[x ? false : true, !x] {
+  if (x) {
+    return Refl;
+  } else {
+    return Refl;
+  }
+}
+
+// `&&` is a conditional
+erased function andAsCond(x : Bool, y : Bool) -> Id<Bool>[x && y, x ? y : false] {
+  if (x) {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+
+// `||` is a conditional
+erased function orAsCond(x : Bool, y : Bool) -> Id<Bool>[x || y, x ? true : y] {
+  if (x) {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  } else {
+    if (y) {
+      return Refl;
+    } else {
+      return Refl;
+    }
+  }
+}
+// ---------------------------------------------------------------------------
+// B6. The prelude's `Eq` and `Ord` at `Bool`
+// ---------------------------------------------------------------------------
+
+// `eq` is reflexive
+erased function eqBoolRefl(x : Bool) -> Id<Bool>[eq(x, x), true] {
+  if (x) { return Refl; } else { return Refl; }
+}
+// `eq` answers `true` only at equal values
+erased function eqBoolSound(x : Bool, y : Bool, h : Id<Bool>[eq(x, y), true]) -> Id<Bool>[x, y] {
+  if (x) { if (y) { return Refl; } else { return switch h { }; } }
+  else { if (y) { return switch h { }; } else { return Refl; } }
+}
+// `eq` is symmetric
+erased function eqBoolSym(x : Bool, y : Bool) -> Id<Bool>[eq(x, y), eq(y, x)] {
+  if (x) { if (y) { return Refl; } else { return Refl; } }
+  else { if (y) { return Refl; } else { return Refl; } }
+}
+// `cmp` is `0` on the diagonal
+erased function cmpBoolRefl(x : Bool) -> Id<Int>[cmp(x, x), 0] {
+  if (x) { return Refl; } else { return Refl; }
+}
+// swapping the operands negates `cmp`
+erased function cmpBoolAnti(x : Bool, y : Bool) -> Id<Int>[cmp(y, x), 0 - cmp(x, y)] {
+  if (x) { if (y) { return Refl; } else { return Refl; } }
+  else { if (y) { return Refl; } else { return Refl; } }
+}
+// `cmp(x, y) < 0` unfolded to the method's body. A case split on `x` does not refine `cmp(x, y) < 0`
+// (a method under a primitive operator, finding F4), so the transitivity proof rewrites its hypotheses
+// by this lemma first. Retire it when F4 lands: then `cmpBoolTrans` splits on its hypotheses directly.
+erased function cmpBoolLt(x : Bool, y : Bool) -> Id<Bool>[cmp(x, y) < 0, (x ? (y ? 0 : 1) : (y ? 0 - 1 : 0)) < 0] {
+  return Refl;
+}
+// `cmp(x, y) < 0` is transitive
+erased function cmpBoolTrans(x : Bool, y : Bool, z : Bool, h1 : Id<Bool>[cmp(x, y) < 0, true], h2 : Id<Bool>[cmp(y, z) < 0, true])
+    -> Id<Bool>[cmp(x, z) < 0, true] {
+  const g1 : Id<Bool>[(x ? (y ? 0 : 1) : (y ? 0 - 1 : 0)) < 0, true] = trans(sym(cmpBoolLt(x, y)), h1);
+  const g2 : Id<Bool>[(y ? (z ? 0 : 1) : (z ? 0 - 1 : 0)) < 0, true] = trans(sym(cmpBoolLt(y, z)), h2);
+  if (x) {
+    if (y) { return switch g1 { }; } else { return switch g1 { }; }
+  } else {
+    if (y) {
+      if (z) { return switch g2 { }; } else { return switch g2 { }; }
+    } else { return switch g1 { }; }
+  }
+}
+// `cmp` is `0` only at equal values
+erased function cmpBoolZero(x : Bool, y : Bool, h : Id<Int>[cmp(x, y), 0]) -> Id<Bool>[x, y] {
+  if (x) { if (y) { return Refl; } else { return switch h { }; } }
+  else { if (y) { return switch h { }; } else { return Refl; } }
+}
+
+export { notNot, notTrueEq, notFalseEq, andComm, andAssoc, andTrueL, andTrueR, andFalseL, andFalseR, andIdem, orComm, orAssoc, orFalseL, orFalseR, orTrueL, orTrueR, orIdem, andOrDistrib, orAndDistrib, absorbAnd, absorbOr, deMorganAnd, deMorganOr, complementAnd, complementOr, condTrue, condFalse, condSame, condId, condNot, andAsCond, orAsCond, eqBoolRefl, eqBoolSound, eqBoolSym, cmpBoolRefl, cmpBoolAnti, cmpBoolLt, cmpBoolTrans, cmpBoolZero }
