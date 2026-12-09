@@ -158,7 +158,9 @@ The toolbox so far: indexed families (`Vec<A>[n]`, `Fin[n]`; §6, §19), `prop` 
 `Id<A>[x, y]` (§9), Π types into `Prop` for "for all" claims and `IsTrue` lemmas proven by case
 split (§7, §9; Day 4), refinement by `switch` so impossible cases are omitted (§5), structural
 recursion and `decreasing` for totality (§24, §25), `Dec(b)` for decisions with evidence, derived
-instances (§16), erasure (§23).
+instances (§16), erasure (§23), an inductive relation as the specification (a `prop` with one
+constructor per rule, its values derivations) and induction over derivations against a closed
+model (Day 7).
 
 ### Solution file format (`dayXX/partN.fab`)
 
@@ -197,6 +199,11 @@ Follow `day01/part1.fab`:
 - The code in the README must match the `.fab` file that actually runs.
 
 ## FableScript gotchas we've hit (verified with fable 0.48.0)
+
+**Which build.** Days 1–3 and 7 on are checked with the **released** fable 0.48.0
+(`0.48.0 (release 7ca6dea5a, 2026-12-01)`, installed globally). Days 4–6 were written against the
+development checkout, which also prints `0.48.0`, and use features the release lacks
+(`fable:intprops`, the `IsTrue` kit in `fable:prop`, implicit constructor data parameters). The gotchas marked *(release, Day 7)* describe the release.
 
 - `===` is refused on `String` (`cannot unify String with Int`). Use `eq(a, b)` (prelude) or
   `isEmptyStr` (`fable:string`).
@@ -335,8 +342,9 @@ Follow `day01/part1.fab`:
 - **A witness per case of a "for all"**: a `Nat`-walk witness (`MkClash(a, m)`: spot a and the
   spot S(m) periods on, found by dropping, not by `natMul`) is cheap to check and keeps the proof
   structural. Day 4 part 2: part 1's program took 7.4 s on the long barcode, part 2's 0.27 s.
-- `lower` is a reserved builtin name: a binder `lower` is
-  `` type error: `lower` is a reserved builtin name and cannot be redefined ``.
+- `lower` and `lift` are reserved builtin names: a binder `lower` is
+  `` type error: `lower` is a reserved builtin name and cannot be redefined `` (`lift` likewise;
+  Day 7 renamed its lemma `widen`).
 - A `HashSet<Int>` key `r * width + c` is unique only for `0 <= c < width`: bounds-check every
   looked-up point that can lie off the map (Day 3 part 2's `treeAt`).
 - `import { answer as alignedAnswer } from "./part1.fab"` reuses a function whose name the
@@ -412,8 +420,9 @@ Follow `day01/part1.fab`:
   number is a spec function of it (`middle(answer.grid)`). Make degenerate witnesses
   unrepresentable (a non-empty `Manual`, so the one-cell layout is refused: `oneCellRefused`).
 
-- **Constructors take their data parameters implicitly** (the FableScript checkout of 2026-12-09,
-  still printing `fable 0.48.0`). `MkAnswer(m, g, ok)` for `data Answer(m : Manual) { MkAnswer(…) }`
+- **Constructors take their data parameters implicitly** (the development checkout of 2026-12-09,
+  still printing `fable 0.48.0`; **not the release**, where they are explicit: Day 7's
+  `MkAnswer(ins, p, found, unique)`, `Drop(ins, s)`, `ByAt(ins, given)`). `MkAnswer(m, g, ok)` for `data Answer(m : Manual) { MkAnswer(…) }`
   is ``a constructor's data parameter is not written among its arguments: `m` is implicit, …
   drop the argument `m` written for it, or supply it as `<m>` before the fields``. Write
   `MkAnswer(g, ok)`; `<m>` first if nothing else fixes it. Days 1–5 were written for the old rule.
@@ -461,5 +470,51 @@ effect function main() -{IO}-> Unit {
   // ...
 }
 ```
+
+### The release, 0.48.0 (Day 7)
+
+- **No `fable:intprops`, and `fable:prop` has only `IsTrue`, `IsFalse`, `trivial`, `whenTrue`,
+  `whenFalse`, `whenTrueElse`.** Write `andL`/`andR`/`mp` yourself (below). Nothing turns
+  `IsTrue(a === b)` on `Int` (or `eq` on `String`) into an `Id`. A proof that compares two
+  computed numbers needs a structural number type: Day 7's binary `Bits`, whose equality is
+  proven sound by induction, with `add`/`sub`/`half` proven exact against `toInt`.
+- **`&&` doesn't reduce in a type when an operand is unknown**: `IsTrue(false && b)` is not
+  `Absurd` (`switch h { }` is refused with `coverage error: empty switch: …`), and
+  `IsTrue(true && b)` is not `IsTrue(b)`. Define `both(a, b) = a ? b : false` (and
+  `implies(a, b) = a ? b : true`) and use them in every `Bool` a proof splits. A recursive call
+  in a ternary arm (`c ? allClosed(…) : false`) is still a loop.
+- **`parseIntStr` reads a leading `-`**, so Day 1's round trip alone accepts `"-1"`: `+-1`
+  passed as an offset. For unsigned digits add `parseIntStr(s) >= 0` (Day 7's `digits`). A name
+  check by spelling back can let a non-letter through too, when the encoder maps every unknown
+  character to one code: test the character range directly (`capitals`).
+- **A `switch` on a proof of an indexed `prop` (an `Elem`, a derivation) refines the goal, not
+  a hypothesis** that mentions its indices. The same holds for a `switch p { MkP(x, y) => … }`
+  when the hypothesis reads `p` through a projection (`p.x`). A `switch` on a variable *does*
+  refine a hypothesis whose function matches on it (`bitsSound`'s `h`), and so does `if (a)`
+  for `h : IsTrue(both(a, b))` (with `&&` it fails, but because of `&&`). The fix is the
+  **goal lambda**: take the hypothesis as an argument of the goal,
+  `-> (h : IsTrue(posEq(a, b))) -> Id<Pos>[a, b]`, and return `(h) => …` from each branch
+  (Day 7's `posSoundBy`, `closedOf`, `agrees`). Rewriting along an `Id` the same way:
+  `transport<x, y>(P, e) -> (h : P(x)) -> P(y) = switch e { Refl => (h) => h; }`.
+- **Linear `Int` arithmetic converts in the release too.** `cong((z : Int) => 2 * z + 1, ih)` meets
+  a goal `Id<Int>[2 * t + 1, (2 * a + 1) + (2 * b + 1) + 1]` with no ring lemmas (Day 7's
+  `addExact`, `subExact`).
+- **An indexed `prop`'s constructors bind its indices**: `Here<x : Instr, t : List<Instr>>() ->
+  Elem[x, Cons(x, t)]`. Without `x` in the binder list: `scope error: unbound variable: x`.
+- **A `const` read by a function reached from an earlier `const`'s initializer** is refused:
+  `` `fuel5` is not established yet: initializing `shovel` calls `nameOf`, which reaches
+  `lettersOf`, whose body reads `fuel5` before its own `const` has run ``. Declare it above.
+- **No default for an `Array` of proof-carrying values**: `arrayGetOr(listed, k, d)` needs a
+  `d : Listed(ins)`, which needs a membership proof. Use `arrayGet` (an `Option`).
+- **A data parameter used only in types** can be `erased` in a function's signature
+  (`viaFrom(erased ins : List<Instr>, …)`), and disappears from the JavaScript. If the function
+  runs a test over it (`allClosed(…, ins)`), it is `` quantity error: `ins` is erased (0 runtime
+  uses) but is used between 0 and many times ``.
+- **A recursion as deep as a derivation overflows node's stack** (Day 7: 3,000 steps). Build
+  proof-carrying values in a topological order instead, with a memo array (the worklist's
+  placing order: `deriveAll`).
+- **Membership without equality**: `prop Elem[x, xs] { Here … | There … }`, and every element
+  with its proof from one loop carrying an erased `Suffix(xs)[t]` (Day 7's `listedAll`, `widen`).
+  A test over the list holds at each member by induction on `Elem` (`closedOf`).
 
 Add new gotchas to this section as we find them.

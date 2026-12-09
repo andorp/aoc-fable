@@ -43,10 +43,13 @@ opens with a "READING THE CHALLENGE" block that maps the puzzle's sentences to t
 | 4 | [Perilous Pier](day04/README.md) | "fewest" as a proposition (a Π type into `Prop`), proofs by case split over `IsTrue`, choosing the representation the proof needs (a `Nat` counter, not `%`), a list of certified results indexed by the input; part 2: a witness per shorter length, and a proof that the printer is periodic, by induction without arithmetic |
 | 5 | [Rhythmic Factory](day05/README.md) | a set certified as sound (a witness per element), complete (a Π type over every press sequence) and distinct, completeness from a local closure test with a budget, proven by induction, BFS by levels with a hash set; totality by representation (octal digits as a type, Horner's rule), proven exact; part 2: closure without a budget, looked up in a pure bit trie proven sound (an index needs soundness, not correctness), distinctness from a strictly ascending list, proven |
 | 6 | [Obscured Airfield](day06/README.md) | a witness for a hidden structure (the grid is certified, the answer read off it), a square layout of odd side by construction (`Side(k) = S(double(k))`, a structural middle), "exactly" as two inclusions served by one sound index, distinctness by an injective lookup (no sort, no soundness needed), a compile-time counterexample showing why the specification needs it; unfolding a grid from a corner in O(V + E); part 2: a "for all" over every placement (8 turns × every shift) from a test of 8, the shift forced by linear arithmetic (`eqSound`, `cong`), the turns covered by computation over a derived `Finite`, two trusted one-line moves whose eight compositions the compiler checks are different |
+| 7 | [Lava Flows](day07/README.md) | a specification that is an inductive relation (`prop Located(ins)[n, p]`, one constructor per kind of sentence, a value is a derivation), membership as a proof (`Elem`, no equality test), uniqueness by induction over derivations against a closed model of the relevant names (any lookup will do), binary naturals with a sound equality and add/sub/half proven exact by linear arithmetic, hypotheses as goal lambdas (release 0.48.0); propagation with a worklist (Kahn-style, O(n)), derivations built in placing order (a loop, not a recursion) |
 
 ## Running a solution
 
-You need the `fable` compiler (and `node` for the JavaScript builds). The FableScript reference
+You need the `fable` compiler (and `node` for the JavaScript builds). Days 1–3 and 7 check with
+the released fable 0.48.0. Days 4–6 were written against the FableScript development checkout,
+and need library parts and checker features released after 0.48.0. The FableScript reference
 (`HITCHHIKER-GUIDE.md`, `HANDBOOK.md`) is not part of this repository: the solutions expect a local
 copy in `fablescript/`, which git ignores.
 
