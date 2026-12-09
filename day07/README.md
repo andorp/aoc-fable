@@ -6,10 +6,10 @@ Following the instructions "as necessary", where is the SHOVEL? In the example, 
 halfway between F and C. C is a step from D, D is halfway between E and B, and B is a step from
 A. That puts the SHOVEL at **10185,13797**.
 
-Our input has 824 lines and 633 names. A short Python script repeats passes until nothing
-changes. It places 234 names, the SHOVEL at **10475,11012**, and every placement it makes agrees
-with every instruction it can evaluate. It also shows what the puzzle means by "a lot of extra
-unrelated instructions":
+Our input has 824 lines and 936 names, 633 of them described by some line. A short Python
+script repeats passes until nothing changes. It places 234 names, the SHOVEL at
+**10475,11012**, and every placement it makes agrees with every instruction it can evaluate.
+It also shows what the puzzle means by "a lot of extra unrelated instructions":
 
 - 184 names are described two or three times (`KBQD is -234,-110 from SKP` *and*
   `KBQD is between TTCBF and WGDH`);
@@ -560,3 +560,551 @@ refuses an odd sum.
 
 The plain algorithm (the worklist, the reasons, the order, the model's points, the relevant set,
 the search tree) is not trusted: a bug in it gives a refusal (variants 8 and 9).
+
+# Part 2: the X, pinned by linear algebra
+
+**Puzzle.** The barrel is buried "under a giant X". Check the instructions again: what are the
+coordinates of the X? The puzzle gives no example this time.
+
+In our input X appears in a single line, `PHP is between X and FQKVDM`. No line *describes* X
+(none starts with `X is`), and part 1's worklist never places it, nor PHP or FQKVDM. X is fixed only because the
+instructions, read as equations, leave it no room. A Python script solves them by Gaussian
+elimination over the rationals: X is at **14327,13754**. A second computation in the same
+script agrees: it finds weights for the instructions that add up to "X = constant" (section
+10), and the weighted constants give the same point.
+
+**Our own example** (`cases/x-example`, since the puzzle has none):
+
+```
+A is at 10,4
+B is between A and C
+C is +6,+2 from B
+X is between C and A
+D is -5,+3 from E
+```
+
+B and C form a cycle: B needs C, and C needs B. Part 1 places A and stops. As equations,
+2B = A + C and C = B + (6,2) give C = A + (12,4) = (22,8), and then X = (C + A)/2 = **16,6**.
+D and E are free to move together. Nobody asks where they are.
+
+**What changes, and what breaks.** The specification. Part 1's `Located` is a derivation, a
+route from known points, and here there is no route. So the specification becomes
+*model-theoretic*. A **world** puts every name at a point, and it **fits** an instruction when
+the instruction holds in it. "The coordinates of the X" are v when every fitting world puts X
+at v. Part 1's parser, its `Bits` arithmetic with its exactness lemmas, `posEq`, `shift`,
+`halfway` and `Elem` are reused through `import { … } from "./part1.fab"`.
+
+**Plan.**
+
+1. `Forced(ins, x, v)`: every world that fits the instructions puts x at v. This "for all"
+   ranges over functions, so no test can enumerate it: it has to be proven.
+2. The certificate is a **linear combination**: integer weights for some of the instructions
+   such that, added up name by name, every name cancels except X. The plain code finds the
+   weights by Gauss-Jordan elimination. The program re-adds the weighted instructions and
+   checks the cancellation. Checking the weights takes one pass, while finding them takes an
+   elimination.
+3. A proof that the test implies `Forced`, by induction over the combination. One step, the
+   division by the common denominator, can't be proven in the release. It becomes a
+   hypothesis in the answer's type.
+4. **Existence.** A world in natural numbers that fits the instructions the weights use,
+   found by the plain code and checked with `fits`. Without it, the claim could be empty.
+
+Today's ideas:
+
+- **A specification over all models**, proven from a certificate of linear dependence: weights
+  y with Aᵀy = e_X, the textbook certificate that a linear system determines one unknown.
+- **Proof by linear combination.** The checker normalizes linear `Int` sums. Four small
+  lemmas (`toZero`, `plus`, `minus`, `fromZero`) turn that into a proof method: add the known
+  equations up, and the checker confirms that the sum is the goal.
+- **An abstract operation with laws.** Multiplication is a parameter `mul` with two laws,
+  which keeps every type linear and stays clear of a checker problem.
+- **Two worlds instead of a constant.** The constant of the combined equation is never
+  computed. A second fitting world cancels it.
+- **An unprovable step stated in the type** (`Cancel`), so the trusted base is in the answer's
+  type, not in a comment.
+
+The code is in [`part2.fab`](part2.fab). Hitchhiker sections: §7 (Π types), §9 (`Id`, `cong`,
+`IsTrue`), §23 (erasure), §24 (totality), §28 (`fable:hashmap`, `fable:array`).
+
+## 9. The specification: worlds that fit
+
+```fable
+function fits(w : (Name) -> Pos, i : Instr) -> Bool = switch i {
+  At(n, p) => posEq(w(n), p);
+  From(n, dx, dy, m) => holds(shift(w(m), dx, dy), w(n));
+  Between(n, a, b) => holds(halfway(w(a), w(b)), w(n));
+}
+
+function allFit(w : (Name) -> Pos, ins : List<Instr>) -> Bool = switch ins { Nil => true; Cons(i, rest) => both(fits(w, i), allFit(w, rest)); }
+
+function Forced(ins : List<Instr>, x : Name, v : Pos) -> Type =
+  (ax : Axis, w : (Name) -> Pos, ok : IsTrue(allFit(w, ins))) -> Id<Int>[at(ax, w, x), toInt(coord(ax, v))]
+```
+
+A world is a plain function from names to points. `fits` is part 1's three rules read as
+conditions instead of steps: the computed point must *be* `w(n)` (`holds`, `posEq`). `Forced`
+quantifies over every axis and every world. Its result is an `Id`, so it lives in `Type`, not
+`Prop` (Day 6's gotcha). It is stated per axis, as an equation of integers, because that is the
+form the proof produces. `at(ax, w, n)` is `toInt` of one coordinate:
+
+```fable
+data Axis { Across | Upward }
+
+function coord(ax : Axis, p : Pos) -> Bits = switch ax { Across => p.x; Upward => p.y; }
+
+function at(ax : Axis, w : (Name) -> Pos, n : Name) -> Int = toInt(coord(ax, w(n)))
+```
+
+## 10. Sizing it up: an elimination, and a certificate that is cheaper to check
+
+824 instructions, 936 names. Each instruction is one linear equation per axis (the same
+coefficients on both axes) with at most three names. All 824 equations are independent (rank
+824). 936 − 824 = 112 degrees of freedom remain, so most names *can* move. X can't. Whether a
+name is pinned is a property of the whole system: X is pinned through 619 of the instructions.
+
+- **Following instructions** (part 1) places 234 names, and X is not among them. Even
+  solving each instruction for whichever one name is missing, backwards too ("A is between
+  B and C" gives C = 2A − B), places only 311 names, and still not X. X needs several
+  equations solved together, as in a cycle (our example's B and C).
+- **Dense Gaussian elimination**, 824 × 936 over rationals, is about 824² · 936 ≈ 6 · 10⁸
+  fraction operations on BigInts: seconds to minutes in node.
+- **Sparse elimination.** Each row has at most three entries, and eliminating keeps them
+  short. A Python version takes 0.1 s. That is the plain code (section 15).
+
+**The certificate.** X = v follows from the equations A·z = r exactly when the row "1·X" is a
+combination of the rows: weights y with Aᵀy = e_X. Then X = y·r. The weights are rationals.
+Times their common denominator L, they are integers. On the input, L = 32, 619 weights are
+non-zero, the largest is 256 in absolute value, and 310 are negative. **Checking** them means
+adding up 619 weighted rows name by name and looking at what is left: L·X and nothing else.
+That is linear in the size of the combination. **Finding** them is an elimination. As in part 1,
+the program checks a witness instead of searching for one.
+
+## 11. Instructions as equations, with multiplication as a parameter
+
+Per axis, an instruction is "terms + constant = 0":
+
+| instruction | equation |
+|---|---|
+| `n is at p` | n − p = 0 |
+| `n is dx,dy from m` | n − m − d = 0 |
+| `n is between a and b` | 2n − a − b = 0 |
+
+```fable
+data Term { MkTerm(n : Name, plus : Nat, minus : Nat) }
+
+function termsOf(i : Instr) -> List<Term> = switch i {
+  At(n, p) => Cons(MkTerm(n, S(Z), Z), Nil);
+  From(n, dx, dy, m) => Cons(MkTerm(n, S(Z), Z), Cons(MkTerm(m, Z, S(Z)), Nil));
+  Between(n, a, b) => Cons(MkTerm(n, S(S(Z)), Z), Cons(MkTerm(a, Z, S(Z)), Cons(MkTerm(b, Z, S(Z)), Nil)));
+}
+```
+
+A coefficient is a pair of naturals, plus and minus: the integer plus − minus. Why not an
+`Int`? Because of what the release's checker can do with `Int`. It normalizes **linear**
+expressions: `cong((z : Int) => 2 * z + 1, ih)` meets `(2 * a + 1) + (2 * b + 1) + 1` with no
+lemma (part 1's `addExact`). But a product of two unknowns is an opaque atom. `k * (a + b)`
+is not `k * a + k * b` for an unknown `k`, and the release has no lemma that says so (no
+`fable:intprops`). The combination multiplies unknown coefficients by unknown coordinates all
+the time.
+
+So multiplication by a natural is a **parameter** with two laws, and every lemma is stated for
+any `mul` that satisfies them:
+
+```fable
+function termVal(mul : (Nat, Int) -> Int, ax : Axis, w : (Name) -> Pos, t : Term) -> Int = switch t {
+  MkTerm(n, a, b) => mul(a, at(ax, w, n)) - mul(b, at(ax, w, n));
+}
+
+function Step(mul : (Nat, Int) -> Int) -> Type = (j : Nat, v : Int) -> Id<Int>[mul(S(j), v), v + mul(j, v)]
+function Zero(mul : (Nat, Int) -> Int) -> Type = (v : Int) -> Id<Int>[mul(Z, v), 0]
+
+function times(k : Nat, v : Int) -> Int = switch k { Z => 0; S(j) => v + times(j, v); }
+erased function timesStep(j : Nat, v : Int) -> Id<Int>[times(S(j), v), v + times(j, v)] = Refl
+erased function timesZero(v : Int) -> Id<Int>[times(Z, v), 0] = Refl
+```
+
+`mul(k, x)` is a neutral application of a variable. The normalizer treats it as an atom, and
+everything stays linear in those atoms. The real multiplication `times` satisfies both laws by
+computation. Distributivity and associativity with `natAdd`/`natMul` (`mAdd`, `mMul`, `mSub`,
+`mSum`, `mZero`) follow from the laws by induction on the natural.
+
+There is a second reason not to use `times` directly. A type with two `times` calls stuck on
+the same unknown natural, like `times(j, u) + times(j, v)` or `Id<Int>[times(S(k), a), times(S(k),
+b)]`, sends the checker into a loop: `budget error: definitions force too deeply (force budget
+103)`. It happens even for `c : Cancel(times)` returned as itself. A larger `--force-depth`
+only ends in a stack overflow. With `mul` abstract, the atoms don't unfold, and the problem
+can't arise.
+
+## 12. Proof by linear combination
+
+Most of the proofs in `part2.fab` use one idiom:
+
+```fable
+erased function toZero<a : Int, b : Int>(e : Id<Int>[a, b]) -> Id<Int>[a - b, 0] = cong((z : Int) => z - b, e)
+erased function fromZero(a : Int, b : Int, e : Id<Int>[a - b, 0]) -> Id<Int>[a, b] = cong((z : Int) => z + b, e)
+
+erased function plus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 : Id<Int>[c, d]) -> Id<Int>[a + c, b + d] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+erased function minus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 : Id<Int>[c, d]) -> Id<Int>[a - c, b - d] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+```
+
+To prove G₁ = G₂, write each known equation as "difference = 0", add and subtract them, and
+pass the sum to `fromZero(G₁, G₂, …)`. The checker normalizes both sides and compares. The
+combination has to be right, but no ring lemma is called and no rewriting is done. For example,
+the induction step of (a + b)·x = a·x + b·x:
+
+```fable
+erased function mAdd(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), a : Nat, b : Nat, x : Int)
+    -> Id<Int>[mul(natAdd(a, b), x), mul(a, x) + mul(b, x)] = switch a {
+  Z => fromZero(mul(b, x), mul(Z, x) + mul(b, x), toZero(sym(zr(x))));
+  S(j) => fromZero(mul(S(natAdd(j, b)), x), mul(S(j), x) + mul(b, x),
+    minus(plus(toZero(st(natAdd(j, b), x)), toZero(mAdd(mul, st, zr, j, b, x))), toZero(st(j, x))));
+}
+```
+
+When the combination is wrong, the error shows both sides as sums of atoms, so the mismatch can
+be read off. A first draft of `one` (the coefficient 1 read as an integer) added the `Zero` law
+twice too many:
+
+```
+type error: cannot unify Id<Int>[mul(S(Z), x)-(x+mul(Z, x))+mul(Z, x)-0+mul(Z, x)-0, 0]
+                    with Id<Int>[mul(S(Z), x)-mul(Z, x)-x, 0]
+```
+
+The left side has two extra `+mul(Z, x)`. Dropping both `zr` terms fixes it, and so does
+flipping a `plus` to `minus` when a sign is the problem.
+
+**From `fits` to the equation.** `fitGap` proves that a fitting world satisfies its
+instruction's equation, on each axis. It is where `termsOf` and `konst` meet the
+specification, so a wrong coefficient or a wrong sign there is a type error (variants 5 and 6
+below):
+
+```fable
+erased function fitGap(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, i : Instr)
+    -> (h : IsTrue(fits(w, i))) -> Id<Int>[evalTerms(mul, ax, w, termsOf(i)) + konst(ax, i), 0] = switch i {
+```
+
+`shift` and `halfway` unfold to a `switch` on two optional coordinates. The lemmas `lands` and
+`halves` state the step once, for a helper `pairUp(ox, oy)` with the coordinates as
+variables, and split on them with the hypothesis in the goal (part 1's goal lambda):
+
+```fable
+erased function landsX(ox : Option<Bits>, oy : Option<Bits>, p : Pos, v : Int)
+    -> (h : IsTrue(holds(pairUp(ox, oy), p))) -> (mv : Means(v, ox)) -> Id<Int>[toInt(p.x), v] = switch ox {
+  None => (h) => (mv) => switch h { };
+  Some(x) => switch oy {
+    None => (h) => (mv) => switch h { };
+    Some(y) => (h) => (mv) => trans(sym(cong((q : Pos) => toInt(q.x), posSound(MkPos(x, y), p, h))), mv);
+  };
+}
+```
+
+`Means` and `HalfOk` are part 1's statements of what `move` and `half` compute. `fitGap`
+passes `move(w(m).x, dx)` and `move(w(m).y, dy)` for `ox`, `oy`, and the checker accepts
+`holds(shift(w(m), dx, dy), w(n))` as `holds(pairUp(…), w(n))` by unfolding.
+
+## 13. Adding up the certificate
+
+An entry is an instruction of the document, with its `Elem` proof (part 1's `listedAll`), and
+its weight p − q:
+
+```fable
+data Entry(ins : List<Instr>) { MkEntry(i : Instr, erased given : Elem[i, ins], p : Nat, q : Nat) }
+```
+
+`combine` adds p − q times each instruction's terms into an association list with one term
+per name. `insertAt` merges by `nameEq`, and `reduce` cancels the common part of plus and
+minus, so a name that cancels reads `MkTerm(n, k, k)`:
+
+```fable
+function insertAt(n : Name, a : Nat, b : Nat, acc : List<Term>) -> List<Term> = switch acc {
+  Nil => Cons(MkTerm(n, a, b), Nil);
+  Cons(h, rest) => switch h {
+    MkTerm(m, c, d) => nameEq(m, n) ? keep(reduce(m, natAdd(c, a), natAdd(d, b)), rest) : Cons(h, insertAt(n, a, b, rest));
+  };
+}
+```
+
+`keep` drops a term that cancelled to 0 − 0 (its lemma `keepOk` is `Refl` in each case: the
+two `mul(Z, x)` atoms cancel in the normal form). So the list holds only the names still in
+play. On a chain of `from`s that is two names, and without `keep` it grew to the whole chain.
+
+The run-time test reads the combined list:
+
+```fable
+function onlyAt(x : Name, c : Nat, ts : List<Term>) -> Bool = switch ts {
+  Nil => natSame(c, Z);
+  Cons(t, rest) => switch t {
+    MkTerm(n, a, b) => natSame(a, b) ? onlyAt(x, c, rest) : both(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))));
+  };
+}
+```
+
+Every term cancels (`keep` has dropped most of them already), except exactly one: x's, with
+coefficient c − 0. After x is found, the
+rest is read with c = 0, so a second, uncancelled term for x fails the test.
+
+Each function comes with a lemma saying what it computes **in any world**:
+
+| function | lemma |
+|---|---|
+| `insertAt(n, a, b, acc)` | `insertOk`: worth a·n − b·n plus what acc was worth |
+| `scaleTerm(p, q, t)` | `scaleOk`: worth p·t − q·t |
+| `addAll(p, q, ts, acc)` | `addAllOk`: acc plus p·ts − q·ts |
+| `combine(ins, es, acc)` | `combineOk`: in a world that fits the entries, the result plus the weighted constants is worth acc |
+| `onlyAt(x, c, ts)` | `onlyOk`: ts is worth c·x |
+
+**Splitting on a computed `Bool`.** `insertOk` must split on `nameEq(m, n)`, an expression,
+and `if` refines only variables. The helper `insertBy` takes the test as a variable `s` with
+the equation `e : Id<Bool>[nameEq(m, n), s]`, and `insertOk` calls it with `nameEq(m, n)` and
+`Refl`. Inside, `if (s)` refines the goal's `s ? … : …`. On the true side, `trueOf(…, e)`
+gives `IsTrue(nameEq(m, n))`, `nameSound` turns it into m = n, and `cong` moves n's coefficient
+onto m:
+
+```fable
+erased function insertBy(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos,
+    n : Name, a : Nat, b : Nat, m : Name, c : Nat, d : Nat, rest : List<Term>, s : Bool, e : Id<Bool>[nameEq(m, n), s],
+    ih : Id<Int>[evalTerms(mul, ax, w, insertAt(n, a, b, rest)), mul(a, at(ax, w, n)) - mul(b, at(ax, w, n)) + evalTerms(mul, ax, w, rest)])
+    -> Id<Int>[evalTerms(mul, ax, w, s ? keep(reduce(m, natAdd(c, a), natAdd(d, b)), rest) : Cons(MkTerm(m, c, d), insertAt(n, a, b, rest))),
+               mul(a, at(ax, w, n)) - mul(b, at(ax, w, n)) + evalTerms(mul, ax, w, Cons(MkTerm(m, c, d), rest))] {
+```
+
+`onlyOk` uses the same device for `natSame(a, b)` (`onlyBy`).
+
+## 14. Two worlds, and the one step the release can't prove
+
+Sections 12 and 13 give, for any world w that fits the entries, c·X(w) + C = 0, where C is the
+weighted sum of the instructions' constants (`oneWorld`). We never compute C. The plain code's
+world w0 fits the entries too, so c·X(w0) + C = 0, and subtracting gives:
+
+```fable
+erased function twoWorlds(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, w0 : (Name) -> Pos,
+    ins : List<Instr>, es : List<Entry(ins)>, x : Name, c : Nat)
+    -> (fit : IsTrue(fitsAll(ins, w, es))) -> (fit0 : IsTrue(fitsAll(ins, w0, es))) -> (only : IsTrue(onlyAt(x, c, combine(ins, es, Nil))))
+    -> Id<Int>[mul(c, at(ax, w, x)), mul(c, at(ax, w0, x))] =
+  (fit) => (fit0) => (only) => fromZero(mul(c, at(ax, w, x)), mul(c, at(ax, w0, x)),
+    minus(toZero(oneWorld(mul, st, zr, ax, w, ins, es, x, c)(fit)(only)), toZero(oneWorld(mul, st, zr, ax, w0, ins, es, x, c)(fit0)(only))))
+```
+
+So w0 does two jobs. It shows that the instructions used have a solution, so the claim isn't
+empty. And it stands in for the constant, which would otherwise need the weighted sum of 619
+constants computed in the type.
+
+What's left is to divide by c. That needs integer cancellation, (k + 1)·d = 0 only for d = 0,
+and the release can't prove it: it has no order or cancellation axioms for `Int`, and the
+normalizer can't do it. So it is a hypothesis, stated against zero so that `times` appears once
+in it (section 11):
+
+```fable
+function Scaled(mul : (Nat, Int) -> Int, ins : List<Instr>, used : List<Entry(ins)>, x : Name, c : Nat, v : Pos) -> Type =
+  (ax : Axis, w : (Name) -> Pos, ok : IsTrue(fitsAll(ins, w, used))) -> Id<Int>[mul(c, at(ax, w, x) - toInt(coord(ax, v))), 0]
+
+function Cancel(mul : (Nat, Int) -> Int) -> Type = (k : Nat, d : Int, e : Id<Int>[mul(S(k), d), 0]) -> Id<Int>[d, 0]
+
+data Answer(ins : List<Instr>, x : Name) {
+  MkAnswer(v : Pos, erased k : Nat, erased used : List<Entry(ins)>, erased w0 : (Name) -> Pos,
+           erased fit0 : IsTrue(fitsAll(ins, w0, used)), erased at0 : Id<Pos>[w0(x), v],
+           erased scaled : Scaled(times, ins, used, x, S(k), v),
+           erased pinned : (c : Cancel(times)) -> ForcedBy(ins, used, x, v),
+           erased forced : (c : Cancel(times)) -> Forced(ins, x, v))
+}
+```
+
+Read the fields as the claims:
+
+- `scaled`, **with no hypothesis**: in every world that fits the instructions used,
+  (k + 1)·(X − v) = 0, with `times` as the multiplication.
+- `pinned` and `forced`, **given cancellation**: every such world puts X at v, and so does
+  every world that fits the whole document. `everywhere` gets the second from the first: each
+  entry's `Elem` proof says its instruction is in the document, and `fitsOfElem` takes it out
+  of `allFit`.
+- `w0`, `fit0` and `at0`: a world in natural numbers that fits the instructions used and puts X
+  at v.
+
+The trusted step is in the type, where `fable check` keeps it honest. Remove it from the
+construction (variant 8) and the field no longer type-checks:
+`cannot unify Scaled(times, ins, used, x, S(k), v) with ForcedBy(ins, used, x, v)`.
+
+A note on the field types. Why store `forced` at all, when `everywhere` turns `pinned` into
+it? Because handing an applied field on, `everywhere(ins, a.used, x, a.v, a.pinned(c))`, is
+refused: ``totality error: `pinned` is applied inside a value handed at … but is not a named
+definition (a parameter, a projected local, …)``. In an erased position the checker won't
+apply a function it can't look up when the result is a Π type into a proposition: it can't
+see that the function terminates. The eta-expanded `(ax, w, ok) => a.pinned(c)(ax, w, ok)`
+is accepted. Storing the consequence as its own field is simpler for a reader of the type.
+Both fields are stated at `times`, not for every `mul`, which keeps them clear of the checker
+loop of section 11 and reads better.
+
+**Existence only for the instructions used.** Why not a world that fits the whole document?
+Because the whole document has none in natural numbers: the system forces
+KGP − MPKPWJ = 179.5 on x. Half-integer points are fine for the puzzle and irrelevant to X,
+but our `Pos` holds naturals. So `fit0` covers the 619 instructions the weights use, and the
+plain code checks that the whole document is consistent over the rationals (a refusal
+otherwise, not a certificate).
+
+**The read-out, pinned.** `coordinates` turns the answer into text, and nothing proves it
+right. Our example's whole certified answer is built at compile time, with every proof
+computed by the checker, and the read-out is checked on it:
+
+```fable
+const exAnswer : Answer(exIns, exX) = certified(exIns, exEntries, exX, S(Z), exWorld, pt(16, 6), trivial, Refl, trivial);
+
+const exReadOut : IsTrue(eq(coordinates(exIns, exX, exAnswer), "16,6")) = trivial;
+```
+
+A read-out with x and y swapped, a wrong weight in `exEntries` or a wrong point in `exWorld`
+each fails to compile (variants 11 to 13).
+
+## 15. The plain algorithm: sparse Gauss-Jordan elimination
+
+Not trusted. The rationals are BigInt fractions in lowest terms (`data Rat`, `gcd` from
+`fable:int`), so nothing overflows. A row is a `HashMap<Int, Rat>`, with names (or
+instructions) as keys from 0, and the right-hand sides at keys −1 and −2, so one routine
+eliminates both systems:
+
+- **The weights.** The transposed system: one row per name, one column per instruction, the
+  right-hand side 1 in X's row. After elimination each pivot row holds a pivot weight, the
+  free weights set to 0. If a row reduces to "0 = 1", X is not pinned
+  (`X is not pinned down: …`).
+- **The world.** The rows the weights use, eliminated again. Pivots with coefficient ±1 are
+  preferred, which keeps most values whole. The free names start at 12000 (every coordinate
+  stays positive on the input). Then a **parity repair**: while some pivot's value is a
+  fraction, one free name in its row moves by one. On the input there are 112 free names, and
+  one repair is needed (a pivot row with ½ on a free name).
+- **Consistency.** All rows, with their right-hand sides: a row that reduces to "0 = r" with
+  r ≠ 0 means the instructions contradict each other. This is a refusal, not part of the
+  certificate.
+
+**Full reduction, with an index.** Gauss-Jordan clears each new pivot from every earlier pivot
+row. The first version found those rows by scanning all of them. That is quadratic in the
+rank: 0.2 s on the input, but 5.2 s on ten renamed copies of it (9,360 names). `uses` maps a
+name to the pivot rows that mention it, and keeps a row listed after its entry cancels (it
+is skipped then). With the index, the renamed ×10 takes about 0.6 s.
+
+**Choosing the pivot: fill-in.** A chain of 3,000 `from` steps still took 15 s. The pivot was
+the smallest key, so in `Q0 − Q1 = d` it was Q0. Every earlier pivot row that mentioned Q0
+then got Q1 instead, and the next row moved them all on to Q2. Each row touched all earlier
+ones: O(n²) updates. This is *fill-in*, the classic problem of sparse elimination. The
+standard cure is a Markowitz-style rule: pick the name that the fewest pivot rows mention
+(`fills`, a count per name kept next to `uses`), since each of those rows must be updated. On
+the chain that is always the new name, mentioned by no row. The first version of the rule
+counted by walking the `uses` list, which on a chain grows by one per row. That was quadratic
+again (1.5 s per elimination at 20,000 steps) until the count got its own map. Now: 0.25 s for
+3,000 steps, 1.2–1.4 s for 20,000 (part 1: about 1 s).
+
+**A pitfall: zeros must go.** `X is between X and X` is 2X − X − X = 0, which says nothing.
+The first `equations` stored its right-hand side 0 as an entry, so the row reduced to
+"0 = 0 (stored)" and was counted as a contradiction. `store` drops a coefficient that becomes
+zero, and every write goes through it (`cases/x-free`).
+
+**What it costs.** With n instructions, N names, E entries (instructions used), and T ≤ 3
+terms per instruction:
+
+| step | cost | on the input |
+|---|---|---|
+| parse, `systemOf` | O(n) | 824 rows, 936 names |
+| three eliminations (plain) | sparse; rows stay short | with parsing, about 0.1 s |
+| `listedAll` | O(n) | |
+| `combine` | O(E · T · names in play) | 619 entries; `keep` drops cancelled names |
+| `onlyAt` | O(names in the list) | |
+| `fitsAll` | O(E · (log N · name length + log C)) | 619 instructions |
+
+The certificate's merge pass is linear in the names still in play, so it is quadratic only
+when many names stay uncancelled at once. Here the whole certificate (`listedAll`, `combine`,
+`onlyAt`, `fitsAll`) costs about 0.09 s, measured by stopping a variant right after the
+eliminations. `fitsAll` is written `fits(w, i) ? fitsAll(…) : false`, not with `both`, so that
+it compiles to a loop (`both(a, b)` unfolds to the same ternary, so the proofs don't change).
+One more limit: weights are unary naturals. L = 32 is cheap, but a chain of k nested
+`between`s gives L = 2^k, which would be out of reach at k ≈ 30. Binary naturals with proven
+`mul` laws would lift that.
+
+Both bundles take 0.16–0.2 s on the input, about 0.25 s on the input repeated ×3, about 0.45 s
+×10, about 0.55 s on ten renamed copies (a 9,360-name system, X still in the first copy), and
+1.2–1.4 s on a chain of 20,000 `from` steps, where every step is in the certificate.
+`fable run` takes about 7 s, nearly all of it the checker, which evaluates `exAnswer` among
+other things.
+
+## Running part 2
+
+```
+fable run day07/part2.fab day07/cases/x-example        # 16,6 (our own example)
+fable run day07/part2.fab day07/input                  # 14327,13754
+fable run day07/part2.fab -- day07/example SHOVEL      # 10185,13797: part 1's answer, by elimination
+scripts/run.sh 7 2                                     # both JavaScript builds, with timings
+```
+
+A second argument names another target. With SHOVEL, part 2 finds part 1's answers on the
+example and on the input (10475,11012) by an entirely different route: elimination and a
+linear certificate instead of a worklist and a derivation. `example.args` makes the build
+script run the example that way.
+
+The cases for part 2 (part 1's cases mostly give `refused: no instruction mentions X`):
+
+| case | what | result |
+|---|---|---|
+| `x-example` | the example above: a cycle, scale 2 | `16,6` |
+| `x-scale-three` | two `between`s around X: 3X = A + 2C, scale 3 | `3,2` |
+| `x-free` | X only relative to Y, and two lines that say nothing (`X is between X and X`) | `X is not pinned down: …` |
+| `x-half` | X halfway between 1,0 and 2,0 | `refused: no world in natural numbers found …` |
+| `x-negative` | X at −2,5 | `refused: no world in natural numbers found …` |
+| `x-conflict` | two different places for X | `refused: the instructions contradict each other` |
+| `target-not-a-name` | target `x1` | `refused: the target is not a name` |
+
+`x-half` and `x-negative` are refusals by design: X *is* pinned, at 1.5,0 and at −2,5, but our
+worlds are natural, so no natural world fits and the answer would be empty.
+
+## Try breaking part 2
+
+Variants in the scratchpad, each a small change to `part2.fab`:
+
+| # | change | caught by | result |
+|---|---|---|---|
+| 1 | `onlyAt` accepts at the end without checking that x was found: `Nil => true` | checker | `cannot unify IsTrue(onlyAt(x, c, Nil<Term>)) with IsTrue(natSame(c, Z))` |
+| 2 | `onlyAt` doesn't check the name: `both(true, …)` for `nameEq(n, x)` | checker | in `onlyBy`: `cannot unify IsTrue(both(true, both(natSame(b, Z), …))) with IsTrue(both(nameEq(n, x), …))` |
+| 3 | `onlyAt` doesn't check x's coefficient | checker | in `onlyBy`, likewise |
+| 4 | `fitsAll` skips the instruction's own `fits` | checker | in `combineOk`: `cannot unify IsTrue(fitsAll(ins, w, Cons<Entry(ins)>(MkEntry(ins, i, given, p, q), rest))) with IsTrue(both(fits(w, i), fitsAll(ins, w, rest)))` |
+| 5 | `termsOf`: `between` with coefficient 1 for n | checker | in `fitGap`: `cannot unify Id<Int>[mul(S(S(Z)), at(ax, w, n))-…` |
+| 6 | `konst`: the `from` constant with the wrong sign | checker | in `fitGap`, likewise |
+| 7 | `reduce` drops one side's S when cancelling | checker | in `reduceOk`: `cannot unify Id<Int>[termVal(mul, ax, w, reduce(n, i, j)), …] with …` |
+| 8 | `forced` built from `Scaled`, skipping `Cancel` | checker | `cannot unify Scaled(times, ins, used, x, S(k), v) with ForcedBy(ins, used, x, v)` |
+| 9 | `insertAt` merges without adding the new coefficient | checker | in `insertOk` |
+| 10 | the scale passed as L instead of L − 1 (c = L + 1) | certificate | `refused: no certificate (…)` on the example and the input |
+| 11 | `coordinates` prints y,x | checker, by the example | `cannot unify Truth with IsTrue(eq(coordinates(exIns, exX, exAnswer), "16,6"))` |
+| 12 | a wrong weight in `exEntries` | checker | `cannot unify Truth with IsTrue(onlyAt(exX, S(S(Z)), combine(exIns, exEntries, Nil<Term>)))` |
+| 13 | a wrong point in `exWorld` | checker | `cannot unify Truth with IsTrue(fitsAll(exIns, exWorld, exEntries))` |
+| 14 | the weights with the wrong sign | certificate | `refused: no certificate (…)` |
+| 15 | the world with x and y swapped | certificate | `refused: no certificate (…)` |
+| 16 | entries for the first and last instructions dropped | certificate | `refused: no certificate (…)` |
+| 17 | no parity repair | nothing needed / certificate | the example still gives `16,6`; the input is refused (`no world in natural numbers …`) |
+
+Variants 1–9 attack the test or the proof: each is a **type error**. Variants 10 and 14–16
+are bugs in the untrusted plain code, and the program refuses. Variant 17 is half harmless:
+the example's world is whole without repair, and on the input the fractional world is caught
+before it reaches the certificate. The free names' starting value is harmless too (20000
+instead of 12000 gives the same answer). Any fitting world will do, since `twoWorlds` makes X
+the same in all of them.
+
+## What is *not* proven in part 2
+
+Everything listed for part 1 still holds (parsing, the compiler, node, and part 1's own
+specification functions `shift`, `halfway`, `posEq`). In addition:
+
+- **Integer cancellation**, (k + 1)·d = 0 ⇒ d = 0, the hypothesis `Cancel(times)` in the
+  answer's type. It is a fact about the integers, but the release 0.48.0 has no order or
+  cancellation axioms for `Int`, and its normalizer handles only linear arithmetic. Without
+  it, what is proven is `scaled`: every fitting world has L·(X − v) = 0 with L = 32.
+- **The specification is trusted**: that `fits` is what the three sentences say (it is part 1's
+  arithmetic, read as conditions) and that `Forced` is what "the coordinates of the X" means.
+  The equations (`termsOf`, `konst`) are *not* trusted: `fitGap` proves them against `fits`.
+- **Natural worlds.** A world puts every name at natural coordinates (part 1's `Pos`), so
+  `Forced` says nothing about worlds with negative or half-integer points. The same weights
+  pin X there too, but our types can't state it. It matters: the whole document has no natural
+  world (KGP − MPKPWJ = 179.5), so `forced`, which is about worlds fitting *all* instructions,
+  is about an empty set of natural worlds on our input. The content is in `pinned` and
+  `w0`: the instructions the weights use have a natural world, and in every such world X is at
+  v. That the whole document is consistent over the rationals is checked by plain code (a
+  refusal if not), not certified.
+- **The read-out**: `coordinates` is checked on the example (`exReadOut`), not proven.
+- **`times` is the multiplication.** The lemmas hold for any `mul` with the two laws, and
+  `times` satisfies them by `Refl`. That `times(k, v)` is k·v is its definition.

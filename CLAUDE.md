@@ -160,7 +160,8 @@ split (§7, §9; Day 4), refinement by `switch` so impossible cases are omitted 
 recursion and `decreasing` for totality (§24, §25), `Dec(b)` for decisions with evidence, derived
 instances (§16), erasure (§23), an inductive relation as the specification (a `prop` with one
 constructor per rule, its values derivations) and induction over derivations against a closed
-model (Day 7).
+model (Day 7), a specification over all models proven from a linear-combination certificate,
+with an unprovable law as a hypothesis in the answer's type (Day 7 part 2).
 
 ### Solution file format (`dayXX/partN.fab`)
 
@@ -516,5 +517,42 @@ effect function main() -{IO}-> Unit {
 - **Membership without equality**: `prop Elem[x, xs] { Here … | There … }`, and every element
   with its proof from one loop carrying an erased `Suffix(xs)[t]` (Day 7's `listedAll`, `widen`).
   A test over the list holds at each member by induction on `Elem` (`closedOf`).
+- **Proof by linear combination** (Day 7 part 2). The release normalizes linear `Int` sums with
+  literal coefficients; a product of two unknowns is an opaque atom (`k * (a + b)` is not
+  distributed). Prove `Id<Int>[G1, G2]` as `fromZero(G1, G2, plus(minus(toZero(e1), toZero(e2)), …))`
+  with `toZero(e : Id[a, b]) : Id[a - b, 0]`, `fromZero`, `plus`, `minus` (four one-liners). If
+  the combination is wrong, the error prints both sides as sums of atoms: count them.
+- **No `Int` cancellation, distributivity or order in the release.** Multiply by a `Nat` through
+  a *parameter* `mul : (Nat, Int) -> Int` with laws `Step(mul)`, `Zero(mul)` as further
+  parameters, and prove `mAdd`/`mMul`/`mSub` by induction; `times` satisfies both laws by
+  `Refl`. What can't be proven ((k + 1)·d = 0 ⇒ d = 0) goes in the answer's type as a hypothesis,
+  `erased forced : (c : Cancel(times)) -> Forced(…)`, and first in "What is *not* proven".
+- **Checker loop on two stuck calls of one recursive function** (0.48.0, also the dev checkout):
+  `times(j, u) + times(j, v)` vs its swap, or `Id<Int>[times(S(k), a), times(S(k), b)]` reached
+  through a definition (even `c : Cancel(times)` returned as itself), gives `budget error:
+  definitions force too deeply (force budget 103)`; `--force-depth=1000` (with `=`) only
+  overflows the stack. Different stuck naturals, one atom, or a non-recursive function are fine.
+  Keep `mul` abstract and instantiate with `times` only in types that mention it once (state
+  laws against zero: `Id<Int>[mul(S(k), d), 0]`).
+- **An applied function parameter whose result is a Π type into a proposition can't be handed
+  on in an erased position**: with `F(v) = (w : Int) -> Id<Int>[w, v]` and `p : (c : Int) -> F(v)`,
+  `take(v, p(c))` is ``totality error: `p` is applied inside a value handed at … but is not a
+  named definition (a parameter, a projected local, …)`` (the parenthetical lists what `p` *is*).
+  The same holds for a projected field (`a.pinned(c)`, Day 7 part 2). Eta-expand:
+  `take(v, (w) => p(c)(w))` is accepted. Day 7 part 2 stores the consequence as its own field
+  (`forced`) instead.
+- **Splitting on a computed `Bool` in a proof**: pass it as a variable `s` with
+  `e : Id<Bool>[nameEq(m, n), s]` (the caller passes `nameEq(m, n)` and `Refl`), split with
+  `if (s)`, and recover `IsTrue(nameEq(m, n))` with `trueOf(b, e : Id<Bool>[b, true]) = switch e { Refl => trivial; }`
+  (Day 7 part 2's `insertBy`, `onlyBy`).
+- **The `Unit` value is `{}`** (the empty record, HANDBOOK §11): `return {};`. `return;` is
+  ``parse error: `;` cannot begin an expression``, and `return ();` is refused with "`()` is not
+  the unit". So a `-> Unit` effect function whose statement `if` must return on both arms
+  writes `if (…) { …; return {}; }` (Day 7's `store`).
+- `===` on `Bool` is refused (`cannot unify Bool with Int`): write `u ? v : !v`.
+- **A certificate's world can be any fitting one** (Day 7 part 2's `twoWorlds`): when the
+  claim is "every model agrees on X", a second model from the plain code cancels the unknown
+  constant, so the constant is never computed. It also shows the claim isn't empty. Check
+  first that such a model exists: Day 7's whole input has none in natural numbers.
 
 Add new gotchas to this section as we find them.

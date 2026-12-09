@@ -7,11 +7,11 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 3785 lines, `js/part1.opt.js`: 1991 lines.
+`js/part1.js`: 3785 lines, `js/part1.opt.js`: 2046 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
-| `example` | `10185,13797` | same | same |
+| `example SHOVEL` | `10185,13797` | same | same |
 | `input` | `10475,11012` | same | same |
 | `cases/bad-line` | `refused: a line is not an instruction the program can read` | same | same |
 | `cases/between-itself` | `3,4` | same | same |
@@ -30,8 +30,51 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/no-shovel` | `refused: no instruction mentions the SHOVEL` | same | same |
 | `cases/non-letter-name` | `refused: a line is not an instruction the program can read` | same | same |
 | `cases/odd-midpoint` | `refused: no derivation of the SHOVEL` | same | same |
+| `cases/target-not-a-name x1` | `refused: no instruction mentions the SHOVEL` | same | same |
 | `cases/undefined-source` | `refused: no derivation of the SHOVEL` | same | same |
 | `cases/unplaced-source-on-path` | `5,5` | same | same |
 | `cases/unsigned-offset` | `refused: a line is not an instruction the program can read` | same | same |
+| `cases/x-conflict` | `refused: no instruction mentions the SHOVEL` | same | same |
+| `cases/x-example` | `refused: no instruction mentions the SHOVEL` | same | same |
+| `cases/x-free` | `refused: no instruction mentions the SHOVEL` | same | same |
+| `cases/x-half` | `refused: no instruction mentions the SHOVEL` | same | same |
+| `cases/x-negative` | `refused: no instruction mentions the SHOVEL` | same | same |
+| `cases/x-scale-three` | `refused: no instruction mentions the SHOVEL` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5081 lines, `js/part2.opt.js`: 2588 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example SHOVEL` | `10185,13797` | same | same |
+| `input` | `14327,13754` | same | same |
+| `cases/bad-line` | `refused: a line is not an instruction the program can read` | same | same |
+| `cases/between-itself` | `refused: no instruction mentions X` | same | same |
+| `cases/big-number` | `refused: a line is not an instruction the program can read` | same | same |
+| `cases/conflict-off-path` | `refused: no instruction mentions X` | same | same |
+| `cases/conflict-on-path` | `refused: no instruction mentions X` | same | same |
+| `cases/consistent-duplicate` | `refused: no instruction mentions X` | same | same |
+| `cases/crlf` | `refused: no instruction mentions X` | same | same |
+| `cases/cycle` | `X is not pinned down: the instructions leave it free to move` | same | same |
+| `cases/double-sign` | `refused: a line is not an instruction the program can read` | same | same |
+| `cases/empty` | `refused: no instruction mentions X` | same | same |
+| `cases/leading-zero` | `refused: a line is not an instruction the program can read` | same | same |
+| `cases/lowercase-name` | `refused: a line is not an instruction the program can read` | same | same |
+| `cases/negative-coordinate` | `refused: no instruction mentions X` | same | same |
+| `cases/negative-on-the-way` | `refused: no instruction mentions X` | same | same |
+| `cases/no-shovel` | `refused: no instruction mentions X` | same | same |
+| `cases/non-letter-name` | `refused: a line is not an instruction the program can read` | same | same |
+| `cases/odd-midpoint` | `refused: no instruction mentions X` | same | same |
+| `cases/target-not-a-name x1` | `refused: the target is not a name` | same | same |
+| `cases/undefined-source` | `refused: no instruction mentions X` | same | same |
+| `cases/unplaced-source-on-path` | `refused: no instruction mentions X` | same | same |
+| `cases/unsigned-offset` | `refused: a line is not an instruction the program can read` | same | same |
+| `cases/x-conflict` | `refused: the instructions contradict each other` | same | same |
+| `cases/x-example` | `16,6` | same | same |
+| `cases/x-free` | `X is not pinned down: the instructions leave it free to move` | same | same |
+| `cases/x-half` | `refused: no world in natural numbers found for the instructions used` | same | same |
+| `cases/x-negative` | `refused: no world in natural numbers found for the instructions used` | same | same |
+| `cases/x-scale-three` | `3,2` | same | same |
 
 **All builds agree with `fable run`.**

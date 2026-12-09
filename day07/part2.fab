@@ -1,0 +1,1136 @@
+// Day 7, part 2: the coordinates of the X, the point that every world fitting
+// the location instructions agrees on.
+//
+//   fable run day07/part2.fab day07/cases/x-example   # 16,6 (our own example)
+//   fable run day07/part2.fab day07/input
+//   fable run day07/part2.fab -- day07/example SHOVEL  # 10185,13797: part 1's answer, another way
+//
+// The tutorial is day07/README.md ("Part 2"). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (day07/part2.md)
+// ===========================================================================
+//
+//   (a) "they buried it under a giant X"
+//                              -> X is one more name in the instructions. The
+//                                 target is a parameter of the answer's
+//                                 type, `Answer(ins, x)`; a second argument
+//                                 names another target              (sections 7, 9)
+//   (b) "Check your location instructions again"
+//                              -> the same instructions, parsed by part 1,
+//                                 and what each one says about a world:
+//                                 `fits`, built from part 1's `shift`,
+//                                 `halfway` and `posEq`              (section 1)
+//   (c) "What are the coordinates of the X?"
+//                              -> "the" coordinates: every world that fits
+//                                 the instructions puts X at the same
+//                                 point, `Forced(ins, x, v)` (the
+//                                 SPECIFICATION). No route is needed: in
+//                                 the input no line describes X, and X
+//                                 is fixed only by several equations
+//                                 solved together                    (section 1)
+//
+// The plain code (section 8, not trusted) solves the instructions as a linear
+// system: Gauss-Jordan elimination over the rationals finds weights that add
+// the instructions up to "X = constant", and a world in natural numbers that
+// fits the instructions those weights use. The certificate (sections 2 to 7)
+// re-adds the weighted instructions name by name, checks that everything but
+// X cancels, and checks that the world fits. Every step from those two tests
+// to `Forced` is proven, except one law of the integers the release can't
+// prove, cancellation (`Cancel`, section 7): the answer states it as a
+// hypothesis, in its type.
+//
+// Assumptions it checks instead of trusting: every line is one of the three
+// forms (part 1's parser); the target is a name the instructions mention; the
+// instructions don't contradict each other (an elimination over the
+// rationals, plain code: a refusal, not a certificate); a world in natural
+// numbers exists for the instructions the weights use (the world is checked
+// with `fits`). The whole input has no such world: KGP and MPKPWJ are 179.5
+// apart on x. So the existence half of the answer is about the instructions
+// the weights use, and `Forced` about all of them follows from it.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt, gcd, lcm } from "fable:int"
+import { List, Cons, Nil, reverse } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natMul, intToNat } from "fable:nat"
+import { hashMapNew, hashMapGet, hashMapGetOr, hashMapSet, hashMapDelete, hashMapKeys, hashMapHas } from "fable:hashmap"
+import { arrayNew, arrayFill, arrayLength, arrayGet, arrayGetOr, arraySet, arrayPush, arraySortBy, arrayFromList, arrayToList } from "fable:array"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Bits, BE, toInt, both, Name, NCons, NEnd, nameEq, nameSound, Pos, MkPos, posEq, posSound, Offset, Up, Instr, At, From, Between,
+  andL, andR, move, shift, halfway, half, add, value, Means, HalfOk, moveMeans, halfMeans, holds, Elem, Here, There,
+  fuel5, fuel64, bitsOfFuel, bitsOf, pt, nameOf, parseName, Raw, RAt, RFrom, RBetween, parseLines, instrs, idOf,
+  Listed, MkListed, Whole, listedAll, Tree, Item, MkItem, nameCmp, pointIn, build } from "./part1.fab"
+
+
+// ---------------------------------------------------------------------------
+// 1. The specification: worlds, and what an instruction says about one
+// ---------------------------------------------------------------------------
+//
+// Part 1's specification was a derivation: follow instructions from known
+// points. That can't reach X. In the input no line describes X; even solving
+// each instruction for whichever name is missing (backwards too) places 311
+// names and not X. It takes several equations at once, as in a cycle like
+// "B is between A and C" with "C is +6,+2 from B" (our example,
+// cases/x-example), where neither B nor C can be placed first. So the specification here is
+// about *worlds*: a world puts every name somewhere, and fits an instruction
+// when what the instruction says holds in it. "The coordinates of the X" are
+// the ones every fitting world agrees on.
+
+// Helper: one of the two axes. The proofs work one axis at a time.
+data Axis { Across | Upward }
+
+function coord(ax : Axis, p : Pos) -> Bits = switch ax { Across => p.x; Upward => p.y; }
+
+// Helper: the coordinate of a name in a world, as an integer.
+function at(ax : Axis, w : (Name) -> Pos, n : Name) -> Int = toInt(coord(ax, w(n)))
+
+// Challenge: "Check your location instructions again". What an instruction
+// says, with part 1's arithmetic: "X is at", "going … from there", "exactly
+// halfway between".
+function fits(w : (Name) -> Pos, i : Instr) -> Bool = switch i {
+  At(n, p) => posEq(w(n), p);
+  From(n, dx, dy, m) => holds(shift(w(m), dx, dy), w(n));
+  Between(n, a, b) => holds(halfway(w(a), w(b)), w(n));
+}
+
+// Helper: a world fits every instruction of the document.
+function allFit(w : (Name) -> Pos, ins : List<Instr>) -> Bool = switch ins { Nil => true; Cons(i, rest) => both(fits(w, i), allFit(w, rest)); }
+
+// Challenge: "What are the coordinates of the X?" The SPECIFICATION: every
+// world that fits the instructions puts x at v.
+function Forced(ins : List<Instr>, x : Name, v : Pos) -> Type =
+  (ax : Axis, w : (Name) -> Pos, ok : IsTrue(allFit(w, ins))) -> Id<Int>[at(ax, w, x), toInt(coord(ax, v))]
+
+
+// ---------------------------------------------------------------------------
+// 2. Each instruction as a linear equation
+// ---------------------------------------------------------------------------
+//
+// Per axis, an instruction is an equation "terms + constant = 0":
+//   n is at p             n - p = 0
+//   n is dx,dy from m     n - m - d = 0
+//   n is between a and b  2n - a - b = 0
+// A term's coefficient is a pair of naturals, plus and minus (the integer
+// plus - minus), and a multiplication by a natural is a parameter `mul`
+// with two laws (`Step`, `Zero`). The checker's normal form for `Int` is
+// linear: it adds and cancels sums with literal coefficients, but a product
+// of two unknowns is an opaque atom, so `k * x` with k unknown proves
+// nothing. With `mul(k, x)` as the atom and its laws as lemmas, every proof
+// below is linear in atoms. Why not the recursive `times` itself, see
+// section 7.
+
+// Helper: a name with its coefficient, plus - minus.
+data Term { MkTerm(n : Name, plus : Nat, minus : Nat) }
+
+// Helper: a term's value in a world, for a multiplication `mul`.
+function termVal(mul : (Nat, Int) -> Int, ax : Axis, w : (Name) -> Pos, t : Term) -> Int = switch t {
+  MkTerm(n, a, b) => mul(a, at(ax, w, n)) - mul(b, at(ax, w, n));
+}
+
+function evalTerms(mul : (Nat, Int) -> Int, ax : Axis, w : (Name) -> Pos, ts : List<Term>) -> Int = switch ts {
+  Nil => 0;
+  Cons(t, rest) => termVal(mul, ax, w, t) + evalTerms(mul, ax, w, rest);
+}
+
+// Challenge: "X is at", "from", "between": the terms of each equation. A name
+// may appear twice ("C is between C and D"); the combination below merges it.
+function termsOf(i : Instr) -> List<Term> = switch i {
+  At(n, p) => Cons(MkTerm(n, S(Z), Z), Nil);
+  From(n, dx, dy, m) => Cons(MkTerm(n, S(Z), Z), Cons(MkTerm(m, Z, S(Z)), Nil));
+  Between(n, a, b) => Cons(MkTerm(n, S(S(Z)), Z), Cons(MkTerm(a, Z, S(Z)), Cons(MkTerm(b, Z, S(Z)), Nil)));
+}
+
+function offsetOn(ax : Axis, dx : Offset, dy : Offset) -> Offset = switch ax { Across => dx; Upward => dy; }
+
+// Helper: the constant of each equation. Only proofs read it: the run-time
+// test never computes a constant (section 7).
+function konst(ax : Axis, i : Instr) -> Int = switch i {
+  At(n, p) => 0 - toInt(coord(ax, p));
+  From(n, dx, dy, m) => 0 - value(offsetOn(ax, dx, dy));
+  Between(n, a, b) => 0;
+}
+
+// Helper (proofs): the laws of a multiplication by a natural.
+function Step(mul : (Nat, Int) -> Int) -> Type = (j : Nat, v : Int) -> Id<Int>[mul(S(j), v), v + mul(j, v)]
+function Zero(mul : (Nat, Int) -> Int) -> Type = (v : Int) -> Id<Int>[mul(Z, v), 0]
+
+// Helper: the multiplication itself. Both laws hold by computation.
+function times(k : Nat, v : Int) -> Int = switch k { Z => 0; S(j) => v + times(j, v); }
+erased function timesStep(j : Nat, v : Int) -> Id<Int>[times(S(j), v), v + times(j, v)] = Refl
+erased function timesZero(v : Int) -> Id<Int>[times(Z, v), 0] = Refl
+
+
+// ---------------------------------------------------------------------------
+// 3. Linear reasoning, and the laws of `mul`
+// ---------------------------------------------------------------------------
+//
+// One idiom proves every equation below: move each known equation to the
+// form "difference = 0" (`toZero`), add and subtract them (`plus`, `minus`),
+// and read the goal off the sum (`fromZero`). The checker normalizes both
+// sides as linear sums, so the combination only has to be right; no ring
+// lemma is called.
+
+// Helper (proofs): an equation as a difference that is zero, and back.
+erased function toZero<a : Int, b : Int>(e : Id<Int>[a, b]) -> Id<Int>[a - b, 0] = cong((z : Int) => z - b, e)
+erased function fromZero(a : Int, b : Int, e : Id<Int>[a - b, 0]) -> Id<Int>[a, b] = cong((z : Int) => z + b, e)
+
+// Helper (proofs): two equations added, and subtracted.
+erased function plus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 : Id<Int>[c, d]) -> Id<Int>[a + c, b + d] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+erased function minus<a : Int, b : Int, c : Int, d : Int>(e1 : Id<Int>[a, b], e2 : Id<Int>[c, d]) -> Id<Int>[a - c, b - d] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+
+// Helper (proofs): (a + b)·x = a·x + b·x, by induction on a.
+erased function mAdd(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), a : Nat, b : Nat, x : Int)
+    -> Id<Int>[mul(natAdd(a, b), x), mul(a, x) + mul(b, x)] = switch a {
+  Z => fromZero(mul(b, x), mul(Z, x) + mul(b, x), toZero(sym(zr(x))));
+  S(j) => fromZero(mul(S(natAdd(j, b)), x), mul(S(j), x) + mul(b, x),
+    minus(plus(toZero(st(natAdd(j, b), x)), toZero(mAdd(mul, st, zr, j, b, x))), toZero(st(j, x))));
+}
+
+// Helper (proofs): (p·a)·x = p·(a·x).
+erased function mMul(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat, a : Nat, x : Int)
+    -> Id<Int>[mul(natMul(p, a), x), mul(p, mul(a, x))] = switch p {
+  Z => trans(zr(x), sym(zr(mul(a, x))));
+  S(j) => fromZero(mul(natAdd(a, natMul(j, a)), x), mul(S(j), mul(a, x)),
+    minus(plus(toZero(mAdd(mul, st, zr, a, natMul(j, a), x)), toZero(mMul(mul, st, zr, j, a, x))), toZero(st(j, mul(a, x)))));
+}
+
+// Helper (proofs): p·(u - v) = p·u - p·v, and p·(u + v) = p·u + p·v.
+erased function mSub(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat, u : Int, v : Int)
+    -> Id<Int>[mul(p, u - v), mul(p, u) - mul(p, v)] = switch p {
+  Z => fromZero(mul(Z, u - v), mul(Z, u) - mul(Z, v), plus(minus(toZero(zr(u - v)), toZero(zr(u))), toZero(zr(v))));
+  S(j) => fromZero(mul(S(j), u - v), mul(S(j), u) - mul(S(j), v),
+    plus(minus(plus(toZero(st(j, u - v)), toZero(mSub(mul, st, zr, j, u, v))), toZero(st(j, u))), toZero(st(j, v))));
+}
+
+erased function mSum(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat, u : Int, v : Int)
+    -> Id<Int>[mul(p, u + v), mul(p, u) + mul(p, v)] = switch p {
+  Z => fromZero(mul(Z, u + v), mul(Z, u) + mul(Z, v), minus(minus(toZero(zr(u + v)), toZero(zr(u))), toZero(zr(v))));
+  S(j) => fromZero(mul(S(j), u + v), mul(S(j), u) + mul(S(j), v),
+    minus(minus(plus(toZero(st(j, u + v)), toZero(mSum(mul, st, zr, j, u, v))), toZero(st(j, u))), toZero(st(j, v))));
+}
+
+// Helper (proofs): p·0 = 0.
+erased function mZero(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), p : Nat) -> Id<Int>[mul(p, 0), 0] = switch p {
+  Z => zr(0);
+  S(j) => trans(st(j, 0), mZero(mul, st, zr, j));
+}
+
+// Helper (proofs): the coefficients 1 and 2 of `termsOf`, read as integers.
+erased function one(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), x : Int) -> Id<Int>[mul(S(Z), x) - mul(Z, x), x] =
+  fromZero(mul(S(Z), x) - mul(Z, x), x, toZero(st(Z, x)))
+erased function two(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), x : Int) -> Id<Int>[mul(S(S(Z)), x) - mul(Z, x), 2 * x] =
+  fromZero(mul(S(S(Z)), x) - mul(Z, x), 2 * x, plus(toZero(st(S(Z), x)), toZero(st(Z, x))))
+
+
+// ---------------------------------------------------------------------------
+// 4. A world that fits an instruction satisfies its equation
+// ---------------------------------------------------------------------------
+//
+// `fits` speaks part 1's language: optional binary points, `posEq`. Part 1
+// proved what its arithmetic means (`moveMeans`, `halfMeans`); here one
+// coordinate of the point is taken out. `shift` and `halfway` unfold to
+// `pairUp` of their two coordinates, so a lemma about `pairUp` with the
+// coordinates as variables covers both. The hypothesis goes in the goal
+// (`(h) => …`): a `switch` refines the goal, not a hypothesis that is
+// already in scope (part 1's gotcha).
+
+// Helper (proofs): a point made of two optional coordinates.
+function pairUp(ox : Option<Bits>, oy : Option<Bits>) -> Option<Pos> = switch ox {
+  None => None;
+  Some(x) => switch oy { None => None; Some(y) => Some(MkPos(x, y)); };
+}
+
+function pick(ax : Axis, ox : Option<Bits>, oy : Option<Bits>) -> Option<Bits> = switch ax { Across => ox; Upward => oy; }
+
+// Helper (proofs): if the point lands on p, p's coordinate is what the
+// computation meant (`Means`, part 1).
+erased function landsX(ox : Option<Bits>, oy : Option<Bits>, p : Pos, v : Int)
+    -> (h : IsTrue(holds(pairUp(ox, oy), p))) -> (mv : Means(v, ox)) -> Id<Int>[toInt(p.x), v] = switch ox {
+  None => (h) => (mv) => switch h { };
+  Some(x) => switch oy {
+    None => (h) => (mv) => switch h { };
+    Some(y) => (h) => (mv) => trans(sym(cong((q : Pos) => toInt(q.x), posSound(MkPos(x, y), p, h))), mv);
+  };
+}
+
+erased function landsY(ox : Option<Bits>, oy : Option<Bits>, p : Pos, v : Int)
+    -> (h : IsTrue(holds(pairUp(ox, oy), p))) -> (mv : Means(v, oy)) -> Id<Int>[toInt(p.y), v] = switch ox {
+  None => (h) => (mv) => switch h { };
+  Some(x) => switch oy {
+    None => (h) => (mv) => switch h { };
+    Some(y) => (h) => (mv) => trans(sym(cong((q : Pos) => toInt(q.y), posSound(MkPos(x, y), p, h))), mv);
+  };
+}
+
+erased function lands(ax : Axis, ox : Option<Bits>, oy : Option<Bits>, p : Pos, v : Int)
+    -> (h : IsTrue(holds(pairUp(ox, oy), p))) -> (mv : Means(v, pick(ax, ox, oy))) -> Id<Int>[toInt(coord(ax, p)), v] = switch ax {
+  Across => landsX(ox, oy, p, v);
+  Upward => landsY(ox, oy, p, v);
+}
+
+// Helper (proofs): the same for a halving (`HalfOk`, part 1): twice p's
+// coordinate is the sum.
+erased function halvesX(ox : Option<Bits>, oy : Option<Bits>, p : Pos, v : Int)
+    -> (h : IsTrue(holds(pairUp(ox, oy), p))) -> (mv : HalfOk(v, ox)) -> Id<Int>[2 * toInt(p.x), v] = switch ox {
+  None => (h) => (mv) => switch h { };
+  Some(x) => switch oy {
+    None => (h) => (mv) => switch h { };
+    Some(y) => (h) => (mv) => trans(sym(cong((q : Pos) => 2 * toInt(q.x), posSound(MkPos(x, y), p, h))), mv);
+  };
+}
+
+erased function halvesY(ox : Option<Bits>, oy : Option<Bits>, p : Pos, v : Int)
+    -> (h : IsTrue(holds(pairUp(ox, oy), p))) -> (mv : HalfOk(v, oy)) -> Id<Int>[2 * toInt(p.y), v] = switch ox {
+  None => (h) => (mv) => switch h { };
+  Some(x) => switch oy {
+    None => (h) => (mv) => switch h { };
+    Some(y) => (h) => (mv) => trans(sym(cong((q : Pos) => 2 * toInt(q.y), posSound(MkPos(x, y), p, h))), mv);
+  };
+}
+
+erased function halves(ax : Axis, ox : Option<Bits>, oy : Option<Bits>, p : Pos, v : Int)
+    -> (h : IsTrue(holds(pairUp(ox, oy), p))) -> (mv : HalfOk(v, pick(ax, ox, oy))) -> Id<Int>[2 * toInt(coord(ax, p)), v] = switch ax {
+  Across => halvesX(ox, oy, p, v);
+  Upward => halvesY(ox, oy, p, v);
+}
+
+// Helper (proofs): part 1's exactness lemmas, for one axis.
+erased function moveOn(ax : Axis, q : Pos, dx : Offset, dy : Offset)
+    -> Means(toInt(coord(ax, q)) + value(offsetOn(ax, dx, dy)), pick(ax, move(q.x, dx), move(q.y, dy))) = switch ax {
+  Across => moveMeans(q.x, dx);
+  Upward => moveMeans(q.y, dy);
+}
+
+erased function halfOn(ax : Axis, a : Pos, b : Pos)
+    -> HalfOk(toInt(coord(ax, a)) + toInt(coord(ax, b)), pick(ax, half(add(a.x, b.x, false)), half(add(a.y, b.y, false)))) = switch ax {
+  Across => halfMeans(a.x, b.x);
+  Upward => halfMeans(a.y, b.y);
+}
+
+// Challenge: "X is at", "from", "between". A fitting world satisfies the
+// instruction's equation, on each axis. Here `fits` meets the equations of
+// section 2: a typo in `termsOf` or `konst` fails this proof.
+erased function fitGap(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, i : Instr)
+    -> (h : IsTrue(fits(w, i))) -> Id<Int>[evalTerms(mul, ax, w, termsOf(i)) + konst(ax, i), 0] = switch i {
+  At(n, p) => (h) => fromZero(evalTerms(mul, ax, w, termsOf(At(n, p))) + konst(ax, At(n, p)), 0,
+    plus(toZero(one(mul, st, zr, at(ax, w, n))), toZero(cong((q : Pos) => toInt(coord(ax, q)), posSound(w(n), p, h)))));
+  From(n, dx, dy, m) => (h) => fromZero(evalTerms(mul, ax, w, termsOf(From(n, dx, dy, m))) + konst(ax, From(n, dx, dy, m)), 0,
+    plus(minus(toZero(one(mul, st, zr, at(ax, w, n))), toZero(one(mul, st, zr, at(ax, w, m)))),
+      toZero(lands(ax, move(w(m).x, dx), move(w(m).y, dy), w(n), at(ax, w, m) + value(offsetOn(ax, dx, dy)))(h)(moveOn(ax, w(m), dx, dy)))));
+  Between(n, a, b) => (h) => fromZero(evalTerms(mul, ax, w, termsOf(Between(n, a, b))) + konst(ax, Between(n, a, b)), 0,
+    plus(minus(minus(toZero(two(mul, st, zr, at(ax, w, n))), toZero(one(mul, st, zr, at(ax, w, a)))), toZero(one(mul, st, zr, at(ax, w, b)))),
+      toZero(halves(ax, half(add(w(a).x, w(b).x, false)), half(add(w(a).y, w(b).y, false)), w(n), at(ax, w, a) + at(ax, w, b))(h)(halfOn(ax, w(a), w(b))))));
+}
+
+// Helper (proofs): the same, solved for the terms.
+erased function gapIs(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, i : Instr)
+    -> (h : IsTrue(fits(w, i))) -> Id<Int>[evalTerms(mul, ax, w, termsOf(i)), 0 - konst(ax, i)] =
+  (h) => fromZero(evalTerms(mul, ax, w, termsOf(i)), 0 - konst(ax, i), toZero(fitGap(mul, st, zr, ax, w, i)(h)))
+
+
+// ---------------------------------------------------------------------------
+// 5. The combination: weighted equations, added up name by name
+// ---------------------------------------------------------------------------
+//
+// The certificate is a list of entries: an instruction of the document (with
+// its `Elem` proof, part 1) and an integer weight p - q, as two naturals.
+// `combine` adds up p - q times each instruction's terms into one list with
+// one term per name (an association list; `insertAt` merges by `nameEq`).
+// Each function comes with its lemma: the combined terms are worth, in any
+// world, the weighted sum of the parts. The run-time test is the function;
+// the lemma says what passing it means.
+
+// Helper: cancel the common part of plus and minus, so that a coefficient
+// that adds up to zero reads MkTerm(n, Z, Z).
+function reduce(n : Name, a : Nat, b : Nat) -> Term = switch a {
+  Z => MkTerm(n, Z, b);
+  S(i) => switch b { Z => MkTerm(n, a, Z); S(j) => reduce(n, i, j); };
+}
+
+// Helper: add a·n - b·n to the list: merge with n's term, or append one.
+function insertAt(n : Name, a : Nat, b : Nat, acc : List<Term>) -> List<Term> = switch acc {
+  Nil => Cons(MkTerm(n, a, b), Nil);
+  Cons(h, rest) => switch h {
+    MkTerm(m, c, d) => nameEq(m, n) ? keep(reduce(m, natAdd(c, a), natAdd(d, b)), rest) : Cons(h, insertAt(n, a, b, rest));
+  };
+}
+
+// Helper: put a term in front, unless it cancelled to 0 - 0. Keeps the list
+// as short as the names still in play (a chain of `from`s: two).
+function keep(t : Term, rest : List<Term>) -> List<Term> = switch t {
+  MkTerm(n, a, b) => switch a { Z => switch b { Z => rest; S(j) => Cons(t, rest); }; S(i) => Cons(t, rest); };
+}
+
+// Helper (proofs): dropping a 0 - 0 term changes nothing.
+erased function keepOk(mul : (Nat, Int) -> Int, ax : Axis, w : (Name) -> Pos, t : Term, rest : List<Term>)
+    -> Id<Int>[evalTerms(mul, ax, w, keep(t, rest)), termVal(mul, ax, w, t) + evalTerms(mul, ax, w, rest)] = switch t {
+  MkTerm(n, a, b) => switch a { Z => switch b { Z => Refl; S(j) => Refl; }; S(i) => Refl; };
+}
+
+function insertTerm(t : Term, acc : List<Term>) -> List<Term> = switch t { MkTerm(n, a, b) => insertAt(n, a, b, acc); }
+
+// Helper: a term times p - q: (p - q)(a - b) = (pa + qb) - (pb + qa).
+function scaleTerm(p : Nat, q : Nat, t : Term) -> Term = switch t {
+  MkTerm(n, a, b) => MkTerm(n, natAdd(natMul(p, a), natMul(q, b)), natAdd(natMul(p, b), natMul(q, a)));
+}
+
+// Helper: add p - q times the terms ts to acc.
+function addAll(p : Nat, q : Nat, ts : List<Term>, acc : List<Term>) -> List<Term> = switch ts {
+  Nil => acc;
+  Cons(t, rest) => addAll(p, q, rest, insertTerm(scaleTerm(p, q, t), acc));
+}
+
+// Helper (proofs): a Bool known to be true by an equation.
+erased function trueOf(b : Bool, e : Id<Bool>[b, true]) -> IsTrue(b) = switch e { Refl => trivial; }
+
+erased function reduceOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, n : Name, a : Nat, b : Nat)
+    -> Id<Int>[termVal(mul, ax, w, reduce(n, a, b)), mul(a, at(ax, w, n)) - mul(b, at(ax, w, n))] = switch a {
+  Z => Refl;
+  S(i) => switch b {
+    Z => Refl;
+    S(j) => fromZero(termVal(mul, ax, w, reduce(n, i, j)), mul(S(i), at(ax, w, n)) - mul(S(j), at(ax, w, n)),
+      plus(minus(toZero(reduceOk(mul, st, zr, ax, w, n, i, j)), toZero(st(i, at(ax, w, n)))), toZero(st(j, at(ax, w, n)))));
+  };
+}
+
+// Helper (proofs): one step of `insertOk`. The test `nameEq(m, n)` is an
+// expression, and `if` refines only variables, so it comes in as the
+// variable s with the equation e (`insertOk` passes `Refl`). When it is
+// true, `nameSound` turns it into m = n, and `cong` moves n's coefficient
+// onto m.
+erased function insertBy(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos,
+    n : Name, a : Nat, b : Nat, m : Name, c : Nat, d : Nat, rest : List<Term>, s : Bool, e : Id<Bool>[nameEq(m, n), s],
+    ih : Id<Int>[evalTerms(mul, ax, w, insertAt(n, a, b, rest)), mul(a, at(ax, w, n)) - mul(b, at(ax, w, n)) + evalTerms(mul, ax, w, rest)])
+    -> Id<Int>[evalTerms(mul, ax, w, s ? keep(reduce(m, natAdd(c, a), natAdd(d, b)), rest) : Cons(MkTerm(m, c, d), insertAt(n, a, b, rest))),
+               mul(a, at(ax, w, n)) - mul(b, at(ax, w, n)) + evalTerms(mul, ax, w, Cons(MkTerm(m, c, d), rest))] {
+  if (s) {
+    return fromZero(evalTerms(mul, ax, w, keep(reduce(m, natAdd(c, a), natAdd(d, b)), rest)),
+      mul(a, at(ax, w, n)) - mul(b, at(ax, w, n)) + evalTerms(mul, ax, w, Cons(MkTerm(m, c, d), rest)),
+      minus(plus(minus(plus(plus(toZero(keepOk(mul, ax, w, reduce(m, natAdd(c, a), natAdd(d, b)), rest)), toZero(reduceOk(mul, st, zr, ax, w, m, natAdd(c, a), natAdd(d, b)))),
+                            toZero(mAdd(mul, st, zr, c, a, at(ax, w, m)))),
+                       toZero(mAdd(mul, st, zr, d, b, at(ax, w, m)))),
+                 toZero(cong((k : Name) => mul(a, at(ax, w, k)), nameSound(m, n, trueOf(nameEq(m, n), e))))),
+            toZero(cong((k : Name) => mul(b, at(ax, w, k)), nameSound(m, n, trueOf(nameEq(m, n), e))))));
+  } else {
+    return fromZero(evalTerms(mul, ax, w, Cons(MkTerm(m, c, d), insertAt(n, a, b, rest))),
+      mul(a, at(ax, w, n)) - mul(b, at(ax, w, n)) + evalTerms(mul, ax, w, Cons(MkTerm(m, c, d), rest)), toZero(ih));
+  }
+}
+
+// Helper (proofs): inserting adds the term's value.
+erased function insertOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos,
+    n : Name, a : Nat, b : Nat, acc : List<Term>)
+    -> Id<Int>[evalTerms(mul, ax, w, insertAt(n, a, b, acc)), mul(a, at(ax, w, n)) - mul(b, at(ax, w, n)) + evalTerms(mul, ax, w, acc)] = switch acc {
+  Nil => Refl;
+  Cons(h, rest) => switch h {
+    MkTerm(m, c, d) => insertBy(mul, st, zr, ax, w, n, a, b, m, c, d, rest, nameEq(m, n), Refl, insertOk(mul, st, zr, ax, w, n, a, b, rest));
+  };
+}
+
+erased function insertTermOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, t : Term, acc : List<Term>)
+    -> Id<Int>[evalTerms(mul, ax, w, insertTerm(t, acc)), termVal(mul, ax, w, t) + evalTerms(mul, ax, w, acc)] = switch t {
+  MkTerm(n, a, b) => insertOk(mul, st, zr, ax, w, n, a, b, acc);
+}
+
+// Helper (proofs): scaling a term scales its value.
+erased function scaleOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, p : Nat, q : Nat, t : Term)
+    -> Id<Int>[termVal(mul, ax, w, scaleTerm(p, q, t)), mul(p, termVal(mul, ax, w, t)) - mul(q, termVal(mul, ax, w, t))] = switch t {
+  MkTerm(n, a, b) => fromZero(termVal(mul, ax, w, scaleTerm(p, q, MkTerm(n, a, b))),
+    mul(p, termVal(mul, ax, w, MkTerm(n, a, b))) - mul(q, termVal(mul, ax, w, MkTerm(n, a, b))),
+    plus(minus(minus(minus(plus(plus(minus(toZero(mAdd(mul, st, zr, natMul(p, a), natMul(q, b), at(ax, w, n))),
+                                           toZero(mAdd(mul, st, zr, natMul(p, b), natMul(q, a), at(ax, w, n)))),
+                                     toZero(mMul(mul, st, zr, p, a, at(ax, w, n)))),
+                                toZero(mMul(mul, st, zr, q, b, at(ax, w, n)))),
+                           toZero(mMul(mul, st, zr, p, b, at(ax, w, n)))),
+                     toZero(mMul(mul, st, zr, q, a, at(ax, w, n)))),
+               toZero(mSub(mul, st, zr, p, mul(a, at(ax, w, n)), mul(b, at(ax, w, n))))),
+         toZero(mSub(mul, st, zr, q, mul(a, at(ax, w, n)), mul(b, at(ax, w, n))))));
+}
+
+// Helper (proofs): `addAll` adds p - q times the value of ts.
+erased function addAllOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, p : Nat, q : Nat,
+    ts : List<Term>, acc : List<Term>)
+    -> Id<Int>[evalTerms(mul, ax, w, addAll(p, q, ts, acc)),
+               evalTerms(mul, ax, w, acc) + mul(p, evalTerms(mul, ax, w, ts)) - mul(q, evalTerms(mul, ax, w, ts))] = switch ts {
+  Nil => fromZero(evalTerms(mul, ax, w, acc), evalTerms(mul, ax, w, acc) + mul(p, 0) - mul(q, 0),
+    minus(toZero(mZero(mul, st, zr, q)), toZero(mZero(mul, st, zr, p))));
+  Cons(t, rest) => fromZero(evalTerms(mul, ax, w, addAll(p, q, rest, insertTerm(scaleTerm(p, q, t), acc))),
+    evalTerms(mul, ax, w, acc) + mul(p, evalTerms(mul, ax, w, Cons(t, rest))) - mul(q, evalTerms(mul, ax, w, Cons(t, rest))),
+    plus(minus(plus(plus(toZero(addAllOk(mul, st, zr, ax, w, p, q, rest, insertTerm(scaleTerm(p, q, t), acc))),
+                         toZero(insertTermOk(mul, st, zr, ax, w, scaleTerm(p, q, t), acc))),
+                    toZero(scaleOk(mul, st, zr, ax, w, p, q, t))),
+               toZero(mSum(mul, st, zr, p, termVal(mul, ax, w, t), evalTerms(mul, ax, w, rest)))),
+         toZero(mSum(mul, st, zr, q, termVal(mul, ax, w, t), evalTerms(mul, ax, w, rest)))));
+}
+
+// Helper: one instruction of the document, with the proof that it is one
+// (part 1's `Elem`), and its weight p - q.
+data Entry(ins : List<Instr>) { MkEntry(i : Instr, erased given : Elem[i, ins], p : Nat, q : Nat) }
+
+// Helper: a world fits every instruction the certificate uses.
+function fitsAll(erased ins : List<Instr>, w : (Name) -> Pos, es : List<Entry(ins)>) -> Bool = switch es {
+  Nil => true;
+  Cons(e, rest) => switch e { MkEntry(i, given, p, q) => fits(w, i) ? fitsAll(ins, w, rest) : false; };
+}
+
+// Helper: the weighted sum of the entries' terms, one term per name.
+function combine(erased ins : List<Instr>, es : List<Entry(ins)>, acc : List<Term>) -> List<Term> = switch es {
+  Nil => acc;
+  Cons(e, rest) => switch e { MkEntry(i, given, p, q) => combine(ins, rest, addAll(p, q, termsOf(i), acc)); };
+}
+
+// Helper (proofs): the weighted sum of the constants. Never run.
+function constOf(mul : (Nat, Int) -> Int, ax : Axis, ins : List<Instr>, es : List<Entry(ins)>) -> Int = switch es {
+  Nil => 0;
+  Cons(e, rest) => switch e { MkEntry(i, given, p, q) => mul(p, konst(ax, i)) - mul(q, konst(ax, i)) + constOf(mul, ax, ins, rest); };
+}
+
+// Helper (proofs): in a world that fits the entries, the combined terms plus
+// the combined constants are worth what the accumulator was worth.
+erased function combineOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos,
+    ins : List<Instr>, es : List<Entry(ins)>, acc : List<Term>)
+    -> (h : IsTrue(fitsAll(ins, w, es))) -> Id<Int>[evalTerms(mul, ax, w, combine(ins, es, acc)) + constOf(mul, ax, ins, es), evalTerms(mul, ax, w, acc)] = switch es {
+  Nil => (h) => Refl;
+  Cons(e, rest) => switch e {
+    MkEntry(i, given, p, q) => (h) => fromZero(
+      evalTerms(mul, ax, w, combine(ins, rest, addAll(p, q, termsOf(i), acc))) + (mul(p, konst(ax, i)) - mul(q, konst(ax, i)) + constOf(mul, ax, ins, rest)),
+      evalTerms(mul, ax, w, acc),
+      plus(minus(plus(plus(minus(plus(toZero(combineOk(mul, st, zr, ax, w, ins, rest, addAll(p, q, termsOf(i), acc))(andR(fits(w, i), fitsAll(ins, w, rest))(h))),
+                                       toZero(addAllOk(mul, st, zr, ax, w, p, q, termsOf(i), acc))),
+                                  toZero(cong((z : Int) => mul(q, z), gapIs(mul, st, zr, ax, w, i)(andL(fits(w, i), fitsAll(ins, w, rest))(h))))),
+                            toZero(cong((z : Int) => mul(p, z), gapIs(mul, st, zr, ax, w, i)(andL(fits(w, i), fitsAll(ins, w, rest))(h))))),
+                       toZero(mSub(mul, st, zr, p, 0, konst(ax, i)))),
+                 toZero(mSub(mul, st, zr, q, 0, konst(ax, i)))),
+           minus(toZero(mZero(mul, st, zr, p)), toZero(mZero(mul, st, zr, q)))));
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// 6. The test: everything cancels except c times X
+// ---------------------------------------------------------------------------
+
+// Helper: equality of naturals, and its soundness.
+function natSame(a : Nat, b : Nat) -> Bool = switch a {
+  Z => switch b { Z => true; S(j) => false; };
+  S(i) => switch b { Z => false; S(j) => natSame(i, j); };
+}
+
+erased function natSound(a : Nat, b : Nat, h : IsTrue(natSame(a, b))) -> Id<Nat>[a, b] = switch a {
+  Z => switch b { Z => Refl; S(j) => switch h { }; };
+  S(i) => switch b { Z => switch h { }; S(j) => cong((k : Nat) => S(k), natSound(i, j, h)); };
+}
+
+// The run-time test on the combination: every term cancels (plus = minus),
+// except exactly one, x's, which is c - 0. A list where x's term was already
+// seen goes on with c = 0, so a second term for x must cancel too.
+function onlyAt(x : Name, c : Nat, ts : List<Term>) -> Bool = switch ts {
+  Nil => natSame(c, Z);
+  Cons(t, rest) => switch t {
+    MkTerm(n, a, b) => natSame(a, b) ? onlyAt(x, c, rest) : both(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))));
+  };
+}
+
+// Helper (proofs): one step of `onlyOk`, with the computed test as the
+// variable s (as in `insertBy`).
+erased function onlyBy(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, x : Name, c : Nat,
+    n : Name, a : Nat, b : Nat, rest : List<Term>, s : Bool, e : Id<Bool>[natSame(a, b), s],
+    ihc : (h : IsTrue(onlyAt(x, c, rest))) -> Id<Int>[evalTerms(mul, ax, w, rest), mul(c, at(ax, w, x))],
+    ihz : (h : IsTrue(onlyAt(x, Z, rest))) -> Id<Int>[evalTerms(mul, ax, w, rest), mul(Z, at(ax, w, x))])
+    -> (h : IsTrue(s ? onlyAt(x, c, rest) : both(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))))
+    -> Id<Int>[evalTerms(mul, ax, w, Cons(MkTerm(n, a, b), rest)), mul(c, at(ax, w, x))] {
+  if (s) {
+    return (h) => fromZero(evalTerms(mul, ax, w, Cons(MkTerm(n, a, b), rest)), mul(c, at(ax, w, x)),
+      minus(toZero(ihc(h)), toZero(cong((k : Nat) => mul(k, at(ax, w, n)), sym(natSound(a, b, trueOf(natSame(a, b), e)))))));
+  } else {
+    return (h) => fromZero(evalTerms(mul, ax, w, Cons(MkTerm(n, a, b), rest)), mul(c, at(ax, w, x)),
+      plus(plus(minus(minus(plus(toZero(cong((k : Name) => mul(a, at(ax, w, k)), nameSound(n, x, andL(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))(h)))),
+                                 toZero(cong((k : Nat) => mul(k, at(ax, w, x)), natSound(a, c, andL(natSame(a, c), onlyAt(x, Z, rest))(andR(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest)))(andR(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))(h))))))),
+                            toZero(cong((k : Nat) => mul(k, at(ax, w, n)), natSound(b, Z, andL(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest)))(andR(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))(h)))))),
+                      toZero(zr(at(ax, w, n)))),
+                 toZero(ihz(andR(natSame(a, c), onlyAt(x, Z, rest))(andR(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest)))(andR(nameEq(n, x), both(natSame(b, Z), both(natSame(a, c), onlyAt(x, Z, rest))))(h)))))),
+            toZero(zr(at(ax, w, x)))));
+  }
+}
+
+// What passing the test means: in any world, the terms are worth c times x.
+erased function onlyOk(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, x : Name, c : Nat, ts : List<Term>)
+    -> (h : IsTrue(onlyAt(x, c, ts))) -> Id<Int>[evalTerms(mul, ax, w, ts), mul(c, at(ax, w, x))] = switch ts {
+  Nil => (h) => sym(trans(cong((k : Nat) => mul(k, at(ax, w, x)), natSound(c, Z, h)), zr(at(ax, w, x))));
+  Cons(t, rest) => switch t {
+    MkTerm(n, a, b) => onlyBy(mul, st, zr, ax, w, x, c, n, a, b, rest, natSame(a, b), Refl,
+      onlyOk(mul, st, zr, ax, w, x, c, rest), onlyOk(mul, st, zr, ax, w, x, Z, rest));
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// 7. Two worlds, and the answer
+// ---------------------------------------------------------------------------
+//
+// Sections 5 and 6 give, for any world w that fits the entries,
+//   c·X(w) + C = 0,     C the weighted sum of the constants.
+// C is never computed. A second fitting world w0, the one the plain code
+// found, gives c·X(w0) + C = 0 as well, so c·X(w) = c·X(w0): `twoWorlds`.
+// That is proven for any `mul` with the two laws. Dividing by c is the one
+// step the release can't prove: it has no order or cancellation axioms for
+// `Int`. The answer states it as a hypothesis, `Cancel`, in its type.
+//
+// The lemmas take `mul` as a parameter, not `times`, because of a checker
+// problem (fable 0.48.0): a type in which two applications of a recursive
+// function, stuck on the same unknown natural, meet in one sum or on two
+// sides of one `Id` (`times(k, u) + times(k, v)`, `Id<Int>[times(S(k), a),
+// times(S(k), b)]`) ends in "budget error: definitions force too deeply",
+// even `c : Cancel(times)` given back as itself. So `mul` is instantiated
+// with `times` only in types where it appears once (`Scaled`, `Cancel`
+// stated against zero).
+
+// Helper (proofs): one fitting world: c·X(w) + C = 0.
+erased function oneWorld(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos,
+    ins : List<Instr>, es : List<Entry(ins)>, x : Name, c : Nat)
+    -> (fit : IsTrue(fitsAll(ins, w, es))) -> (only : IsTrue(onlyAt(x, c, combine(ins, es, Nil))))
+    -> Id<Int>[mul(c, at(ax, w, x)) + constOf(mul, ax, ins, es), 0] =
+  (fit) => (only) => fromZero(mul(c, at(ax, w, x)) + constOf(mul, ax, ins, es), 0,
+    minus(toZero(combineOk(mul, st, zr, ax, w, ins, es, Nil)(fit)), toZero(onlyOk(mul, st, zr, ax, w, x, c, combine(ins, es, Nil))(only))))
+
+// Two fitting worlds put c·X at the same place.
+erased function twoWorlds(mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul), ax : Axis, w : (Name) -> Pos, w0 : (Name) -> Pos,
+    ins : List<Instr>, es : List<Entry(ins)>, x : Name, c : Nat)
+    -> (fit : IsTrue(fitsAll(ins, w, es))) -> (fit0 : IsTrue(fitsAll(ins, w0, es))) -> (only : IsTrue(onlyAt(x, c, combine(ins, es, Nil))))
+    -> Id<Int>[mul(c, at(ax, w, x)), mul(c, at(ax, w0, x))] =
+  (fit) => (fit0) => (only) => fromZero(mul(c, at(ax, w, x)), mul(c, at(ax, w0, x)),
+    minus(toZero(oneWorld(mul, st, zr, ax, w, ins, es, x, c)(fit)(only)), toZero(oneWorld(mul, st, zr, ax, w0, ins, es, x, c)(fit0)(only))))
+
+// Helper: the specification for the instructions the certificate uses.
+function ForcedBy(ins : List<Instr>, used : List<Entry(ins)>, x : Name, v : Pos) -> Type =
+  (ax : Axis, w : (Name) -> Pos, ok : IsTrue(fitsAll(ins, w, used))) -> Id<Int>[at(ax, w, x), toInt(coord(ax, v))]
+
+// What is proven without hypotheses: c·(X(w) - v) = 0 in every world that
+// fits the instructions used.
+function Scaled(mul : (Nat, Int) -> Int, ins : List<Instr>, used : List<Entry(ins)>, x : Name, c : Nat, v : Pos) -> Type =
+  (ax : Axis, w : (Name) -> Pos, ok : IsTrue(fitsAll(ins, w, used))) -> Id<Int>[mul(c, at(ax, w, x) - toInt(coord(ax, v))), 0]
+
+// The one law the release can't prove: (k + 1)·d = 0 only for d = 0.
+function Cancel(mul : (Nat, Int) -> Int) -> Type = (k : Nat, d : Int, e : Id<Int>[mul(S(k), d), 0]) -> Id<Int>[d, 0]
+
+// Challenge: "What are the coordinates of the X?" The certified answer: the
+// point v; a world w0 that fits the instructions used and puts x at v (so
+// they don't contradict each other, and the claim isn't empty); and, given
+// cancellation, the specification. `v` is the only field left in the
+// JavaScript.
+data Answer(ins : List<Instr>, x : Name) {
+  MkAnswer(v : Pos, erased k : Nat, erased used : List<Entry(ins)>, erased w0 : (Name) -> Pos,
+           erased fit0 : IsTrue(fitsAll(ins, w0, used)), erased at0 : Id<Pos>[w0(x), v],
+           erased scaled : Scaled(times, ins, used, x, S(k), v),
+           erased pinned : (c : Cancel(times)) -> ForcedBy(ins, used, x, v),
+           erased forced : (c : Cancel(times)) -> Forced(ins, x, v))
+}
+
+// Helper (proofs): `twoWorlds` with w0 at v, as a difference.
+erased function scaledOf(ins : List<Instr>, used : List<Entry(ins)>, x : Name, k : Nat, w0 : (Name) -> Pos, v : Pos,
+    fit0 : IsTrue(fitsAll(ins, w0, used)), at0 : Id<Pos>[w0(x), v], only : IsTrue(onlyAt(x, S(k), combine(ins, used, Nil))),
+    mul : (Nat, Int) -> Int, st : Step(mul), zr : Zero(mul)) -> Scaled(mul, ins, used, x, S(k), v) =
+  (ax, w, ok) => fromZero(mul(S(k), at(ax, w, x) - toInt(coord(ax, v))), 0,
+    plus(plus(toZero(mSub(mul, st, zr, S(k), at(ax, w, x), toInt(coord(ax, v)))),
+              toZero(twoWorlds(mul, st, zr, ax, w, w0, ins, used, x, S(k))(ok)(fit0)(only))),
+         toZero(cong((q : Pos) => mul(S(k), toInt(coord(ax, q))), at0))))
+
+// Helper (proofs): the last step, by cancellation.
+erased function forcedOf(ins : List<Instr>, used : List<Entry(ins)>, x : Name, k : Nat, v : Pos,
+    mul : (Nat, Int) -> Int, sc : Scaled(mul, ins, used, x, S(k), v), c : Cancel(mul)) -> ForcedBy(ins, used, x, v) =
+  (ax, w, ok) => fromZero(at(ax, w, x), toInt(coord(ax, v)), c(k, at(ax, w, x) - toInt(coord(ax, v)), sc(ax, w, ok)))
+
+// Helper (proofs): both, introduced.
+erased function andI(a : Bool, b : Bool) -> (ha : IsTrue(a)) -> (hb : IsTrue(b)) -> IsTrue(both(a, b)) {
+  if (a) { return (ha) => (hb) => hb; } else { return (ha) => (hb) => switch ha { }; }
+}
+
+// Helper (proofs): a world that fits the document fits each of its members.
+erased function fitsOfElem(w : (Name) -> Pos, i : Instr, ins : List<Instr>, e : Elem[i, ins]) -> (h : IsTrue(allFit(w, ins))) -> IsTrue(fits(w, i)) = switch e {
+  Here<x, t>() => (h) => andL(fits(w, x), allFit(w, t))(h);
+  There<x, y, t>(later) => (h) => fitsOfElem(w, x, t, later)(andR(fits(w, y), allFit(w, t))(h));
+}
+
+// Helper (proofs): … and so the entries, which are members by their `Elem`.
+erased function fitsAllOf(w : (Name) -> Pos, ins : List<Instr>, es : List<Entry(ins)>) -> (h : IsTrue(allFit(w, ins))) -> IsTrue(fitsAll(ins, w, es)) = switch es {
+  Nil => (h) => trivial;
+  Cons(e, rest) => switch e {
+    MkEntry(i, given, p, q) => (h) => andI(fits(w, i), fitsAll(ins, w, rest))(fitsOfElem(w, i, ins, given)(h))(fitsAllOf(w, ins, rest)(h));
+  };
+}
+
+// Helper (proofs): forced by the instructions used, forced by the document.
+erased function everywhere(ins : List<Instr>, used : List<Entry(ins)>, x : Name, v : Pos, f : ForcedBy(ins, used, x, v)) -> Forced(ins, x, v) =
+  (ax, w, ok) => f(ax, w, fitsAllOf(w, ins, used)(ok))
+
+// The answer from the two run-time tests (fit0, only) and the plain code's
+// world; `at0` is `Refl` when v is read off w0.
+function certified(ins : List<Instr>, used : List<Entry(ins)>, x : Name, k : Nat, erased w0 : (Name) -> Pos, v : Pos,
+    erased fit0 : IsTrue(fitsAll(ins, w0, used)), erased at0 : Id<Pos>[w0(x), v],
+    erased only : IsTrue(onlyAt(x, S(k), combine(ins, used, Nil)))) -> Answer(ins, x) =
+  MkAnswer(ins, x, v, k, used, w0, fit0, at0,
+    scaledOf(ins, used, x, k, w0, v, fit0, at0, only, times, timesStep, timesZero),
+    (c) => forcedOf(ins, used, x, k, v, times, scaledOf(ins, used, x, k, w0, v, fit0, at0, only, times, timesStep, timesZero), c),
+    (c) => everywhere(ins, used, x, v, forcedOf(ins, used, x, k, v, times, scaledOf(ins, used, x, k, w0, v, fit0, at0, only, times, timesStep, timesZero), c)))
+
+// Challenge: "What are the coordinates of the X?" The read-out, as part 1
+// prints it.
+function coordinates(erased ins : List<Instr>, erased x : Name, a : Answer(ins, x)) -> String =
+  strcat(showInt(toInt(a.v.x)), strcat(",", showInt(toInt(a.v.y))))
+
+// Our own example (cases/x-example, the puzzle gives none for part 2): a whole
+// certified answer built by the checker, every proof computed, and the
+// read-out pinned on it. B and C form a cycle, and the weights are 1, 1/2, 1
+// and 1/2, so the scale is 2: 2X = 2A + (2B - A - C) + 2(C - B - d) + (2X - C - A)
+// with d = (6,2) gives X = A + d = (16,6).
+function letter(k : Int) -> Name = NCons(bitsOfFuel(k, fuel5), NEnd)
+const exA : Name = letter(1);
+const exB : Name = letter(2);
+const exC : Name = letter(3);
+const exX : Name = letter(24);
+function up(k : Int) -> Offset = Up(bitsOfFuel(k, fuel64))
+
+const exIns : List<Instr> =
+  Cons(At(exA, pt(10, 4)), Cons(Between(exB, exA, exC), Cons(From(exC, up(6), up(2), exB), Cons(Between(exX, exC, exA), Nil))));
+
+const exEntries : List<Entry(exIns)> =
+  Cons(MkEntry(exIns, At(exA, pt(10, 4)), Here, S(S(Z)), Z),
+  Cons(MkEntry(exIns, Between(exB, exA, exC), There(Here), S(Z), Z),
+  Cons(MkEntry(exIns, From(exC, up(6), up(2), exB), There(There(Here)), S(S(Z)), Z),
+  Cons(MkEntry(exIns, Between(exX, exC, exA), There(There(There(Here))), S(Z), Z), Nil))));
+
+function exWorld(n : Name) -> Pos =
+  nameEq(n, exA) ? pt(10, 4) : (nameEq(n, exB) ? pt(16, 6) : (nameEq(n, exC) ? pt(22, 8) : pt(16, 6)))
+
+const exAnswer : Answer(exIns, exX) = certified(exIns, exEntries, exX, S(Z), exWorld, pt(16, 6), trivial, Refl, trivial);
+
+const exReadOut : IsTrue(eq(coordinates(exIns, exX, exAnswer), "16,6")) = trivial;
+
+
+// ---------------------------------------------------------------------------
+// 8. The plain algorithm: sparse Gauss-Jordan elimination over the rationals
+// ---------------------------------------------------------------------------
+//
+// Not trusted. The instructions are a linear system A·z = r, one row per
+// instruction, one column per name, the same matrix on both axes. X is pinned
+// exactly when e_X (the row "1·X") is a combination of the rows: weights y
+// with Aᵀ·y = e_X, found by eliminating the transposed system (one row per
+// name). Then X = y·r. The weights are rationals; times their common
+// denominator L they are the integers of the certificate, and L is its c.
+//
+// The world: the rows the weights use, eliminated again (preferring pivots
+// with coefficient ±1, which keeps values whole), the free names at 12000
+// (every coordinate stays positive on the input), then a parity repair:
+// while a pivot's value is a fraction, move one of the free names in its
+// row by one. Anything this search gets wrong, `fitsAll` refuses.
+//
+// Rows are sparse, `HashMap<Int, Rat>`: names (or instructions) as keys
+// from 0, right-hand sides at -1 and -2. Each new pivot is cleared from the
+// earlier pivot rows (full reduction), found through `uses`, an index from a
+// name to the rows that mention it. Without the index each new pivot scanned
+// every pivot row: 5 s on ten renamed copies of the input; with it, 0.6 s.
+// The pivot is the name the fewest pivot rows mention (`fills`), which avoids
+// fill-in: with the smallest key instead, a chain of 3,000 `from`s took 15 s.
+
+// Helper: a rational in lowest terms, with a positive denominator.
+data Rat { MkRat(num : Int, den : Int) }
+
+function rat(n : Int, d : Int) -> Rat = ratBy(d < 0 ? 0 - n : n, d < 0 ? 0 - d : d, gcd(n, d))
+function ratBy(n : Int, d : Int, g : Int) -> Rat = g === 0 ? MkRat(0, 1) : MkRat(n / g, d / g)
+function ratSub(a : Rat, b : Rat) -> Rat = rat(a.num * b.den - b.num * a.den, a.den * b.den)
+function ratMul(a : Rat, b : Rat) -> Rat = rat(a.num * b.num, a.den * b.den)
+function ratDiv(a : Rat, b : Rat) -> Rat = rat(a.num * b.den, a.den * b.num)
+function ratInt(v : Int) -> Rat = MkRat(v, 1)
+const ratZero : Rat = MkRat(0, 1);
+
+// Helper: set a coefficient, dropping it when it is zero.
+// (`{}`, the empty record, is the `Unit` value.)
+effect function store(d : HashMap<Int, Rat>, k : Int, v : Rat) -{IO}-> Unit {
+  if (v.num === 0) { const gone = hashMapDelete(d, k)!; return {}; }
+  hashMapSet(d, k, v)!;
+  return {};
+}
+
+effect function bump(d : HashMap<Int, Rat>, k : Int, v : Int) -{IO}-> Unit = store(d, k, ratSub(hashMapGetOr(d, k, ratZero)!, ratInt(0 - v)))!
+
+// Helper: d := d - c·r.
+effect function axpy(d : HashMap<Int, Rat>, c : Rat, r : HashMap<Int, Rat>) -{IO}-> Unit {
+  for (k of hashMapKeys(r)!) {
+    store(d, k, ratSub(hashMapGetOr(d, k, ratZero)!, ratMul(c, hashMapGetOr(r, k, ratZero)!)))!;
+  }
+}
+
+effect function copyRow(r : HashMap<Int, Rat>) -{IO}-> HashMap<Int, Rat> {
+  const d : HashMap<Int, Rat> = hashMapNew()!;
+  for (k of hashMapKeys(r)!) { hashMapSet(d, k, hashMapGetOr(r, k, ratZero)!)!; }
+  return d;
+}
+
+// Helper: the pivot of a reduced row: a coefficient ±1 if there is one, then
+// the name in the fewest pivot rows (each of those rows must be updated),
+// then the smallest key. -1 when only right-hand sides are left.
+effect function choosePivot(d : HashMap<Int, Rat>, fills : HashMap<Int, Int>) -{IO}-> Int {
+  let best = 0 - 1;
+  let unit = false;
+  let fill = 0;
+  for (k of hashMapKeys(d)!) {
+    if (k >= 0) {
+      const c = hashMapGetOr(d, k, ratZero)!;
+      const u = c.den === 1 && (c.num === 1 || c.num === 0 - 1);
+      const f = hashMapGetOr(fills, k, 0)!;
+      if (best < 0 || (u && !unit) || ((u ? unit : !unit) && (f < fill || (f === fill && k < best)))) { best = k; unit = u; fill = f; }
+    }
+  }
+  return best;
+}
+
+// Helper: the pivot rows by pivot (each one 1 on its pivot and 0 on the
+// others), in the order they were made, and the count of rows that reduced
+// to "0 = something else": contradictions.
+data Elim { MkElim(piv : HashMap<Int, HashMap<Int, Rat>>, order : Array<Int>, clash : Int) }
+
+// Helper: record that pivot row u mentions name k, and count it.
+effect function use(uses : HashMap<Int, List<Int>>, fills : HashMap<Int, Int>, k : Int, u : Int) -{IO}-> Unit {
+  hashMapSet(uses, k, Cons(u, hashMapGetOr(uses, k, Nil)!))!;
+  hashMapSet(fills, k, hashMapGetOr(fills, k, 0)! + 1)!;
+}
+
+effect function eliminate(rows : Array<HashMap<Int, Rat>>) -{IO}-> Elim {
+  const piv : HashMap<Int, HashMap<Int, Rat>> = hashMapNew()!;
+  const uses : HashMap<Int, List<Int>> = hashMapNew()!;
+  const fills : HashMap<Int, Int> = hashMapNew()!;
+  const order : Array<Int> = arrayNew()!;
+  let clash = 0;
+  const n = arrayLength(rows)!;
+  for (let i = 0; i < n; i = i + 1) {
+    switch (arrayGet(rows, i)!) {
+      None => { }
+      Some(row) => {
+        const d = copyRow(row)!;
+        for (v of hashMapKeys(row)!) {
+          if (v >= 0) {
+            switch (hashMapGet(piv, v)!) {
+              None => { }
+              Some(pr) => { switch (hashMapGet(d, v)!) { None => { } Some(c) => { axpy(d, c, pr)!; } } }
+            }
+          }
+        }
+        const pick = choosePivot(d, fills)!;
+        if (pick < 0) {
+          switch (hashMapKeys(d)!) { Nil => { } Cons(k, more) => { clash = clash + 1; } }
+        } else {
+          const c = hashMapGetOr(d, pick, ratZero)!;
+          for (k of hashMapKeys(d)!) { hashMapSet(d, k, ratDiv(hashMapGetOr(d, k, ratZero)!, c))!; }
+          for (u of hashMapGetOr(uses, pick, Nil)!) {
+            switch (hashMapGet(piv, u)!) {
+              None => { }
+              Some(pr) => {
+                switch (hashMapGet(pr, pick)!) {
+                  None => { }
+                  Some(cc) => {
+                    for (k of hashMapKeys(d)!) {
+                      if (k >= 0 && !hashMapHas(pr, k)!) { use(uses, fills, k, u)!; }
+                    }
+                    axpy(pr, cc, d)!;
+                  }
+                }
+              }
+            }
+          }
+          for (k of hashMapKeys(d)!) {
+            if (k >= 0 && k !== pick) { use(uses, fills, k, pick)!; }
+          }
+          hashMapSet(piv, pick, d)!;
+          arrayPush(order, pick)!;
+        }
+      }
+    }
+  }
+  return MkElim(piv, order, clash);
+}
+
+// Helper: the system: names numbered, one row of coefficients per
+// instruction, and the right-hand sides per axis.
+data System { MkSystem(ids : HashMap<String, Int>, names : Array<String>, lhs : Array<HashMap<Int, Rat>>, rx : Array<Int>, ry : Array<Int>) }
+
+effect function systemOf(raws : Array<Raw>) -{IO}-> System {
+  const ids : HashMap<String, Int> = hashMapNew()!;
+  const names : Array<String> = arrayNew()!;
+  const n = arrayLength(raws)!;
+  const lhs : Array<HashMap<Int, Rat>> = arrayNew()!;
+  const rx = arrayFill(n, 0)!;
+  const ry = arrayFill(n, 0)!;
+  for (let k = 0; k < n; k = k + 1) {
+    const d : HashMap<Int, Rat> = hashMapNew()!;
+    switch (arrayGetOr(raws, k, RAt("", 0, 0))!) {
+      RAt(t, x, y) => { bump(d, idOf(ids, names, t)!, 1)!; arraySet(rx, k, x)!; arraySet(ry, k, y)!; }
+      RFrom(t, dx, dy, m) => {
+        bump(d, idOf(ids, names, t)!, 1)!;
+        bump(d, idOf(ids, names, m)!, 0 - 1)!;
+        arraySet(rx, k, dx)!; arraySet(ry, k, dy)!;
+      }
+      RBetween(t, a, b) => {
+        bump(d, idOf(ids, names, t)!, 2)!;
+        bump(d, idOf(ids, names, a)!, 0 - 1)!;
+        bump(d, idOf(ids, names, b)!, 0 - 1)!;
+      }
+    }
+    arrayPush(lhs, d)!;
+  }
+  return MkSystem(ids, names, lhs, rx, ry);
+}
+
+// Helper: the weights per instruction, times the scale (their common
+// denominator).
+data Weights { MkWeights(w : Array<Int>, scale : Int) }
+
+// The certificate's weights: Aᵀ·y = e_x, the free weights at 0. None when the
+// transposed system has no solution: then x is not pinned.
+effect function weightsFor(sys : System, x : Int) -{IO}-> Option<Weights> {
+  const n = arrayLength(sys.lhs)!;
+  const count = arrayLength(sys.names)!;
+  const cols : Array<HashMap<Int, Rat>> = arrayNew()!;
+  for (let j = 0; j < count; j = j + 1) { arrayPush(cols, hashMapNew()!)!; }
+  for (let i = 0; i < n; i = i + 1) {
+    switch (arrayGet(sys.lhs, i)!) {
+      None => { }
+      Some(d) => {
+        for (k of hashMapKeys(d)!) {
+          switch (arrayGet(cols, k)!) { None => { } Some(col) => { hashMapSet(col, i, hashMapGetOr(d, k, ratZero)!)!; } }
+        }
+      }
+    }
+  }
+  hashMapSet(arrayGetOr(cols, x, hashMapNew()!)!, 0 - 1, ratInt(1))!;
+  const e = eliminate(cols)!;
+  if (e.clash > 0) { return None; }
+  let scale = 1;
+  for (v of arrayToList(e.order)!) { scale = lcm(scale, rhsOf(e, v, 0 - 1)!.den); }
+  const w = arrayFill(n, 0)!;
+  for (v of arrayToList(e.order)!) {
+    const r = rhsOf(e, v, 0 - 1)!;
+    arraySet(w, v, r.num * (scale / r.den))!;
+  }
+  return Some(MkWeights(w, scale));
+}
+
+effect function rhsOf(e : Elim, v : Int, key : Int) -{IO}-> Rat {
+  switch (hashMapGet(e.piv, v)!) {
+    None => { return ratZero; }
+    Some(row) => { return hashMapGetOr(row, key, ratZero)!; }
+  }
+}
+
+// Helper: the value of name v on one axis (key -1 or -2), with the free
+// names at f.
+effect function valueOf(e : Elim, v : Int, key : Int, f : Array<Rat>) -{IO}-> Rat {
+  switch (hashMapGet(e.piv, v)!) {
+    None => { return arrayGetOr(f, v, ratZero)!; }
+    Some(row) => {
+      let acc = hashMapGetOr(row, key, ratZero)!;
+      for (k of hashMapKeys(row)!) {
+        if (k >= 0 && k !== v) { acc = ratSub(acc, ratMul(hashMapGetOr(row, k, ratZero)!, arrayGetOr(f, k, ratZero)!)); }
+      }
+      return acc;
+    }
+  }
+}
+
+// Helper: the first pivot whose value is a fraction, or -1.
+effect function fractional(e : Elim, key : Int, f : Array<Rat>) -{IO}-> Int {
+  let bad = 0 - 1;
+  for (v of arrayToList(e.order)!) {
+    if (bad < 0 && valueOf(e, v, key, f)!.den !== 1) { bad = v; }
+  }
+  return bad;
+}
+
+// Helper: a free name with a fractional coefficient in pivot v's row, or -1.
+effect function lever(e : Elim, v : Int) -{IO}-> Int {
+  let g = 0 - 1;
+  switch (hashMapGet(e.piv, v)!) {
+    None => { return g; }
+    Some(row) => {
+      for (k of hashMapKeys(row)!) {
+        if (g < 0 && k >= 0 && k !== v && hashMapGetOr(row, k, ratZero)!.den !== 1) { g = k; }
+      }
+      return g;
+    }
+  }
+}
+
+// The parity repair, on one axis: move a free name until its row is whole.
+effect function settle(e : Elim, key : Int, f : Array<Rat>) -{IO}-> Bool {
+  let rounds = 0;
+  let done = false;
+  let stuck = false;
+  while (!done && !stuck && rounds < 1000) {
+    rounds = rounds + 1;
+    const bad = fractional(e, key, f)!;
+    if (bad < 0) { done = true; } else {
+      const g = lever(e, bad)!;
+      if (g < 0) { stuck = true; } else {
+        let tries = 0;
+        let whole = false;
+        while (!whole && tries < 64) {
+          tries = tries + 1;
+          arraySet(f, g, ratSub(arrayGetOr(f, g, ratZero)!, ratInt(0 - 1)))!;
+          whole = valueOf(e, bad, key, f)!.den === 1;
+        }
+        if (!whole) { stuck = true; }
+      }
+    }
+  }
+  return done;
+}
+
+const freeAt : Int = 12000;
+
+// Helper: the rows with right-hand sides: all of them, or those the weights
+// use. Marks the names they mention.
+effect function equations(sys : System, ws : Weights, all : Bool, inUse : Array<Bool>) -{IO}-> Array<HashMap<Int, Rat>> {
+  const n = arrayLength(sys.lhs)!;
+  const rows : Array<HashMap<Int, Rat>> = arrayNew()!;
+  for (let i = 0; i < n; i = i + 1) {
+    if (all || arrayGetOr(ws.w, i, 0)! !== 0) {
+      switch (arrayGet(sys.lhs, i)!) {
+        None => { }
+        Some(d) => {
+          const r = copyRow(d)!;
+          for (k of hashMapKeys(d)!) { arraySet(inUse, k, true)!; }
+          store(r, 0 - 1, ratInt(arrayGetOr(sys.rx, i, 0)!))!;
+          store(r, 0 - 2, ratInt(arrayGetOr(sys.ry, i, 0)!))!;
+          arrayPush(rows, r)!;
+        }
+      }
+    }
+  }
+  return rows;
+}
+
+// The instructions have a solution in rationals. Checked, not certified: a
+// "no" is a refusal.
+effect function consistent(sys : System) -{IO}-> Bool =
+  eliminate(equations(sys, MkWeights(arrayNew()!, 1), true, arrayFill(arrayLength(sys.names)!, false)!)!)!.clash === 0
+
+// The world for the instructions the weights use, as part 1's search tree.
+effect function worldOf(sys : System, ws : Weights) -{IO}-> Option<Tree> {
+  const count = arrayLength(sys.names)!;
+  const inUse = arrayFill(count, false)!;
+  const rows = equations(sys, ws, false, inUse)!;
+  const e = eliminate(rows)!;
+  if (e.clash > 0) { return None; }
+  const fx = arrayFill(count, ratInt(freeAt))!;
+  const fy = arrayFill(count, ratInt(freeAt))!;
+  if (!settle(e, 0 - 1, fx)! || !settle(e, 0 - 2, fy)!) { return None; }
+  const items : Array<Item> = arrayNew()!;
+  let ok = true;
+  for (let j = 0; j < count; j = j + 1) {
+    if (arrayGetOr(inUse, j, false)!) {
+      const vx = valueOf(e, j, 0 - 1, fx)!;
+      const vy = valueOf(e, j, 0 - 2, fy)!;
+      switch (vx.den === 1 ? bitsOf(vx.num) : None<Bits>) {
+        None => { ok = false; }
+        Some(bx) => {
+          switch (vy.den === 1 ? bitsOf(vy.num) : None<Bits>) {
+            None => { ok = false; }
+            Some(by) => { arrayPush(items, MkItem(nameOf(arrayGetOr(sys.names, j, "")!), Some(MkPos(bx, by))))!; }
+          }
+        }
+      }
+    }
+  }
+  if (!ok) { return None; }
+  arraySortBy((u : Item, v : Item) => nameCmp(u.key, v.key), items)!;
+  return Some(build(items, 0, arrayLength(items)!)!);
+}
+
+
+// ---------------------------------------------------------------------------
+// 9. The certificate, and main
+// ---------------------------------------------------------------------------
+
+// Helper: the world as a function. A name off the tree goes to 0,0; no
+// instruction used mentions it.
+function placeIn(t : Tree, n : Name) -> Pos = switch pointIn(t, n) { None => MkPos(BE, BE); Some(p) => p; }
+
+function natOf(v : Int) -> Nat = v > 0 ? intToNat(v) : Z
+
+// Helper: the entries: each instruction with a weight, its `Elem` proof
+// (part 1's `listedAll`), and the weight as p - q.
+effect function entriesOf(erased ins : List<Instr>, listed : Array<Listed(ins)>, ws : Weights) -{IO}-> List<Entry(ins)> {
+  let acc : List<Entry(ins)> = Nil;
+  const n = arrayLength(ws.w)!;
+  for (let i = 0; i < n; i = i + 1) {
+    const c = arrayGetOr(ws.w, i, 0)!;
+    if (c !== 0) {
+      switch (arrayGet(listed, i)!) {
+        None => { }
+        Some(l) => { switch (l) { MkListed(ii, given) => { acc = Cons(MkEntry(ins, ii, given, natOf(c), natOf(0 - c)), acc); } } }
+      }
+    }
+  }
+  return acc;
+}
+
+// The two run-time tests; `whenTrue` turns each pass into its proof.
+function certifyAt(ins : List<Instr>, x : Name, es : List<Entry(ins)>, k : Nat, t : Tree) -> Option<Answer(ins, x)> =
+  whenTrue(fitsAll(ins, (n : Name) => placeIn(t, n), es), (fit0) =>
+    whenTrue(onlyAt(x, S(k), combine(ins, es, Nil)), (only) =>
+      Some(certified(ins, es, x, k, (n : Name) => placeIn(t, n), placeIn(t, x), fit0, Refl, only)), None), None)
+
+// The whole run, as the line to print: the coordinates, or why not.
+effect function solve(txt : String, target : String) -{IO}-> String {
+  switch (parseLines(stringSplit(txt, "\n"), Nil)) {
+    None => { return "refused: a line is not an instruction the program can read"; }
+    Some(lines) => {
+      const ins = instrs(lines, Nil);
+      const raws : Array<Raw> = arrayNew()!;
+      for (l of lines) { arrayPush(raws, l.raw)!; }
+      const sys = systemOf(raws)!;
+      switch (parseName(target)) {
+        None => { return "refused: the target is not a name"; }
+        Some(x) => {
+          switch (hashMapGet(sys.ids, target)!) {
+            None => { return strcat("refused: no instruction mentions ", target); }
+            Some(xid) => {
+              if (!consistent(sys)!) { return "refused: the instructions contradict each other"; }
+              switch (weightsFor(sys, xid)!) {
+                None => { return strcat(target, " is not pinned down: the instructions leave it free to move"); }
+                Some(ws) => {
+                  switch (worldOf(sys, ws)!) {
+                    None => { return "refused: no world in natural numbers found for the instructions used"; }
+                    Some(t) => {
+                      const listed : Array<Listed(ins)> = arrayFromList(reverse(listedAll(ins, ins, Whole(ins), Nil)))!;
+                      const es = entriesOf(ins, listed, ws)!;
+                      switch (certifyAt(ins, x, es, intToNat(ws.scale - 1), t)) {
+                        None => { return "refused: no certificate (the combination does not cancel, or the world does not fit)"; }
+                        Some(answer) => { return coordinates(ins, x, answer); }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The input path, then the target's name (X if not given).
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(q, rest) => q; Nil => "day07/input"; };
+  const target = switch argv { Cons(q, rest) => switch rest { Cons(t, more) => t; Nil => "X"; }; Nil => "X"; };
+  const txt = switch readText(path)! { Some(s) => s; None => ""; };
+  print(solve(txt, target)!);
+}

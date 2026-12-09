@@ -24,43 +24,62 @@ const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
 const KeyString = { tag: "KeyString" };
 
+const Id = (x, y) => "Id";
+
+
+const Bits = "Bits";
 const BE = { tag: "BE" };
 const B0 = (rest) => ({ tag: "B0", rest });
 const B1 = (rest) => ({ tag: "B1", rest });
 
+const Done = { tag: "Done" };
+
+const Name = "Name";
 const NEnd = { tag: "NEnd" };
 const NCons = (letter, rest) => ({ tag: "NCons", letter, rest });
 
+const Pos = "Pos";
 const MkPos = (x, y) => ({ tag: "MkPos", x, y });
 
+const Offset = "Offset";
 const Up = (by) => ({ tag: "Up", by });
 const Down = (by) => ({ tag: "Down", by });
 
+const Instr = "Instr";
 const At = (n, p) => ({ tag: "At", n, p });
 const From = (n, dx, dy, m) => ({ tag: "From", n, dx, dy, m });
 const Between = (n, a, b) => ({ tag: "Between", n, a, b });
+
+const Elem = (x, xs) => "Elem";
 
 const MkAnswer = (p) => ({ tag: "MkAnswer", p });
 
 const MkPair2 = (x, y) => ({ tag: "MkPair2", x, y });
 
+const Raw = "Raw";
 const RAt = (n, x, y) => ({ tag: "RAt", n, x, y });
 const RFrom = (n, dx, dy, m) => ({ tag: "RFrom", n, dx, dy, m });
 const RBetween = (n, a, b) => ({ tag: "RBetween", n, a, b });
 
+const Line = "Line";
 const MkLine = (raw, ins) => ({ tag: "MkLine", raw, ins });
 
 const MkPlain = (ids, names, target, srcA, srcB, placed, px, py, reason, order) => ({ tag: "MkPlain", ids, names, target, srcA, srcB, placed, px, py, reason, order });
 
+const Listed = (ins) => "Listed";
 const MkListed = (i) => ({ tag: "MkListed", i });
+
+const Suffix = (xs, t) => "Suffix";
 
 const MkDerived = (n, p) => ({ tag: "MkDerived", n, p });
 
 const MkFound = (p) => ({ tag: "MkFound", p });
 
+const Tree = "Tree";
 const Leaf = { tag: "Leaf" };
 const Node = (left, key, val, right) => ({ tag: "Node", left, key, val, right });
 
+const Item = "Item";
 const MkItem = (key, val) => ({ tag: "MkItem", key, val });
 
 const String$whas$wEq = { eq: ($x0, $x1) => $x0 === $x1 };
@@ -480,6 +499,10 @@ function both(a, b) {
   return a ? b : false;
 }
 
+function implies(a, b) {
+  return a ? b : true;
+}
+
 function bitsEq($p0, $p1) {
   while (true) {
     let a = $p0;
@@ -741,6 +764,22 @@ function half(w) {
   }
 }
 
+function HalfOk(w, o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return Done; }
+    default: return Id(2n * toInt($s.value), w);
+  }
+}
+
+function Means(v, o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return Done; }
+    default: return Id(toInt($s.value), v);
+  }
+}
+
 function bitsOfFuel($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
@@ -849,6 +888,18 @@ function halfway(a, b) {
   default: return Some(MkPos($s.value, $s$1.value));
 } }
   }
+}
+
+function value(d) {
+  const $s = d;
+  switch ($s.tag) {
+    case "Up": { return toInt($s.by); }
+    default: return 0n - toInt($s.by);
+  }
+}
+
+function pt(x, y) {
+  return MkPos(bitsOfFuel(x, fuel64), bitsOfFuel(y, fuel64));
 }
 
 function holds(o, p) {
@@ -969,6 +1020,10 @@ function lettersOf($p0) {
 } $t = $n; $p0 = rest; continue; }
     }
   }
+}
+
+function nameOf(s) {
+  return lettersOf(stringSplit(s, ""));
 }
 
 function nameText(n) {

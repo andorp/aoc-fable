@@ -1068,3 +1068,9 @@ effect function main() -{IO}-> Unit {
   const txt = switch readText(path)! { Some(s) => s; None => ""; };
   print(solve(txt)!);
 }
+
+export { Bits, BE, B0, B1, toInt, both, implies, bitsEq, bitsSound, fuel64, bitsOfFuel, bitsOf, Name, NEnd, NCons, nameEq, nameSound,
+  Pos, MkPos, posEq, posSound, Offset, Up, Down, Instr, At, From, Between, target, andL, andR, move, shift, halfway, value,
+  Means, HalfOk, Done, moveMeans, halfMeans, holds, pt, Elem, Here, There, Listed, MkListed, Suffix, Whole, Drop, listedAll,
+  nameOf, nameText, Raw, RAt, RFrom, RBetween, Line, MkLine, parseLines, instrs, idOf, Tree, Leaf, Node, Item, MkItem, nameCmp,
+  pointIn, build, half, add, parseName, fuel5 }
