@@ -636,4 +636,45 @@ effect function main() -{IO}-> Unit {
   example's mismatch is. When an example fails unexpectedly, delete the examples and check
   again. (When the example passes, the error is reported: nothing ill-typed is accepted.)
 
+### The release, 0.48.0 (Day 9)
+
+- `Row` is a reserved builtin type name: ``type error: `Row` is a reserved builtin name and
+  cannot be redefined``. Day 9's row family is `Line`.
+- **A function-typed invariant can't be applied in an erased argument.** An erased parameter
+  `inv : (j : Nat) -> Id<…>` used as `inv(Z)` in an erased slot, or a hypothesis
+  `tl : Tiles(b, vs)` (a Π type into `Type`) applied as `tl(r, c)`, is
+  ``totality error: `inv` is applied in an `erased` argument but is not a named definition (it is
+  a parameter or a projected local), so the checker cannot prove it total …``, in an
+  `erased function` too. Carry a **first-order** equation instead (`Id<List<A>>[dropL(c, row), cells]`)
+  with named lemmas (`dropNth`, `dropStep`), or replace the parameter by a named lemma that
+  computes it (Day 9's `tileEq(b, g, r, c)`).
+- **A grid that knows where it is** (Day 9): `data Line(b, r)[c] { LEnd<c>(erased off : Id<…>[at(b, r, c), None]) | LCell<c>(cell : Cell(b, r, c), rest : Line(b, r)[S(c)]) }`,
+  and `Grid(b)[r]` likewise. Neighbours line up by type (the right one is `Cell(b, r, S(c))`),
+  so proof-carrying facts about neighbours need no position comparison. Walk the row above
+  and below in step (`Above`, `Below`). A worklist with an `Array` would lose the positions.
+- **Mark positions `erased` in run-time functions** whose `r`, `c`, `b` only state types. A
+  constructor's implicit `qr` passed on as an ordinary parameter is
+  ``quantity error: `qr` is erased (0 runtime uses) but is used between 0 and many times``.
+  Marked, they are gone from the JavaScript (`sweepLine(line, nl, up, down)`).
+- `shift(k, a) = switch k { Z => a; S(j) => shift(j, S(a)); }` makes "offset j
+  from column c + 1" and "offset j + 1 from column c" the same term by computation, so a
+  lemma over a `Line(b, r)[c]` recurses with no arithmetic lemma (Day 9's `tilesL`, `soundL`;
+  `shiftZ` at the end).
+- **A failing compile-time example also hides an earlier failing `Refl`** in an
+  `erased function` (Day 9's `shapeOfPoints`), not only a constructor argument (Day 8).
+- **A block body is not a loop either**: `{ const y = …; return LCell(…, f(…)); }` compiles to
+  plain recursion, like `= g(…)` with `g` calling `f` under the constructor. Only a single
+  expression with the call directly under the constructor is turned into a loop. Depth n is
+  fine for a 420-wide grid.
+- A bare `break;` followed by a statement is
+  ``parse error: unreachable statement after `break` — nothing after it can run``.
+- **Profile the certified program** (`node --cpu-prof`): Day 9's proofs cost nothing at run
+  time. Building the view list each round for a change count cost more than the sweep, and
+  even a plain count over the linked grid costs about as much as a sweep (a walk over a large
+  linked structure costs about as much as updating it). BigInt additions were not the cost.
+- **A `while` loop can't be named in a type** (``totality error: `runIt` may not terminate, so
+  it cannot appear in a type: it reaches `deduce`, whose `while` loop … has no proven ranking
+  function``): a fixpoint computed by "repeat until nothing changes" can't be a compile-time
+  example. Pin the parts after it instead (Day 9's read-out on hand-written views).
+
 Add new gotchas to this section as we find them.
