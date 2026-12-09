@@ -917,7 +917,7 @@ function newtonF(n : Int, x : Int, y : Int, f : Nat) -> Int = switch f {
 ```
 
 Fuel is harmless in untrusted code: running out gives a wrong hint, and the certificate
-refuses it. The same holds for `bitsOf`, the `Int`-to-`Bin` conversion of the hints, which
+refuses it. The same holds for `binOfFuel` (`lib/bin.fab`), the `Int`-to-`Bin` conversion of the hints, which
 halves at most 256 times. An offset of 10⁷⁶ (253 bits) still works (`cases/offset-10-76`),
 and 10⁷⁸ is refused (`cases/offset-10-78`). Section 13's start check is what makes that a
 refusal and not a wrong answer.

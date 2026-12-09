@@ -7,7 +7,9 @@
 // structural). Here:
 //   - `nth`, `headOf`, `tailOf` and the lemmas about positions and lengths: written for Days 8 and 9;
 //   - `takeNat`, `dropNat`, `reverseOntoTwice`, `appendNil`, `reverseReverse` and the bottom-up merge
-//     sort (`sort`, `sortBy`): the FableScript development library's `fable:list`, as they are there.
+//     sort (`sort`, `sortBy`): the FableScript development library's `fable:list`, as they are there;
+//   - `filled` (Day 8), and the tests over a list `allOk`/`pairsOk`/`zipOk` with what they give at
+//     every position, past the end included (`allAt`, `pairsAt`, `zipAt`, `nthBeyond`): Day 9.
 //
 // `natAdd` recurses on its left argument, so each lemma is stated in the shape its induction peels:
 // a length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and only `plusZero` and

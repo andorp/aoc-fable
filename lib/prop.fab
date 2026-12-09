@@ -13,6 +13,8 @@
 // on a `Bool` is refused). In the branch where the verdict is false the hypothesis is
 // `IsTrue(false)`, which has no constructor, and `switch p { }` discharges it. Every lemma is
 // `erased`: none of it is in the JavaScript.
+//
+// At the end: `eqB`, Boolean equality, with its soundness and the laws of an equivalence (Day 9).
 
 import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
 import { Option, Some, None } from "fable:option"
@@ -109,7 +111,8 @@ function certify<A>(p : (A) -> Bool, x : A) -> Option<Certified<A>(p)> =
 
 // ---------------------------------------------------------------------------
 // Boolean equality (Day 9). `===` on `Bool` is refused by the release (`cannot unify Bool with
-// Int`), and the derived `eq` is a trait call; `eqB` is a plain function that `if` splits.
+// Int`). `eqB` is a plain function, split by `if` on each argument; lib/boolprops.fab has the
+// laws of the derived `eq` at `Bool` (`eqBoolSound`, …), stated with `Id` rather than `IsTrue`.
 // ---------------------------------------------------------------------------
 
 // u and v are equal

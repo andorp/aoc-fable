@@ -72,6 +72,14 @@ FableScript distribution later. What that will take, as far as we can see:
   library's conventions.
 - **`decimal.fab`'s `numeral`** is costly in the checker (about ×3 per digit, in the header). A
   distribution version would want it cheaper to evaluate.
+- **Day 9's pieces.** `eqB` and its lemmas duplicate the derived `eq` at `Bool` and its laws
+  (`boolprops.fab`, stated with `Id`): one of the two should go. `shift(k, a)` is `natAdd`
+  with an accumulator, and its name is also a standard-library function's. The walks
+  (`allOk`, `allAt`, …) are general and close to `all`/`any` over a list.
+- **`int.fab`'s `parseUnsigned`** is the strict sibling of `parseInt` (no leading zeros, no sign);
+  a library would want one parser with the choice made explicit.
+- **Two modules with the same constructor names** (`bits.fab`, `bin.fab`) need module-qualified
+  names in expressions when both are imported (`bits.B1(BE)`): another reason for one type.
 
 ## What could not be copied
 
@@ -96,11 +104,12 @@ Days 4–6 were written against the development build and still need it (they im
 
 ## What it costs
 
-- **Check time.** Checking a day checks every module it imports. That adds about half a second
-  to a second: Day 9, 3.3 s → 3.9 s; Day 8 part 2, 8.1 s → 9.0 s.
+- **Check time.** Checking a day checks every module it imports. Before the library, with
+  everything in the days, then with all general helpers in `lib/`: Day 9 3.3 s → 4.2 s, Day 8
+  part 2 8.1 s → 9.7 s, Day 7 part 2 7.8 s → 7.7 s (measured on a busy machine; ±0.3 s).
 - **The plain bundle.** `fable build` (without `--opt`) emits every function of an imported
-  module, used or not: Day 9's `js/part1.js` grew from 3,760 to 4,182 lines. `--opt` drops what is
-  unused (1,237 → 1,238 lines), and run times are unchanged.
+  module, used or not: Day 9's `js/part1.js` grew from 3,760 to 4,215 lines. `--opt` drops what is
+  unused (Day 9: 1,237 → 1,238 lines), and run times are unchanged.
 
 ## Using it
 

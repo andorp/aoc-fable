@@ -561,7 +561,7 @@ refuses an odd sum.
 - **Parsing**: that `rawOf` reads the three sentence forms as the puzzle means them, and the
   library functions it relies on (`stringSplit`, `parseIntStr`, `showInt`, `stringCodeAt`,
   `stringFromCode`). The parser checks what it can: every number reads back as its text
-  (`digits`) and as its `Bits` (`bitsOf`), and every name is capital letters and spells back as
+  (`parseUnsigned`, `lib/int.fab`) and as its `Bits` (`bitsOf`, `lib/bits.fab`), and every name is capital letters and spells back as
   its text (`parseName`).
   From that last check, "different names get different `Name`s" follows because `nameText` is a
   function: two texts that spell back from one `Name` are equal. The step is about `String`

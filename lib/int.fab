@@ -7,6 +7,10 @@
 // non-digit counts as 0, so `"5x7"` gives 507 and `""` gives 0), which is why Days 1-8 guard it
 // with a round trip through `showInt`. Note that the two accept different strings: `parseInt`
 // takes leading zeros (`"007"` is `Some(7)`), the round trip refuses them.
+//
+// Written here: `parseUnsigned`, that round trip as a function (Days 7 and 8, whose case files
+// refuse `"007"`), and the integer square root `isqrt`, with a fuelled `isqrtF` a type may call
+// (Day 8).
 
 import { Option, Some, None, optionMap } from "fable:option"
 import { abs, digitVal, parseIntStr, showInt } from "fable:int"

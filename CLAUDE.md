@@ -671,7 +671,7 @@ effect function main() -{IO}-> Unit {
   `tl : Tiles(b, vs)` (a Π type into `Type`) applied as `tl(r, c)`, is
   ``totality error: `inv` is applied in an `erased` argument but is not a named definition (it is
   a parameter or a projected local), so the checker cannot prove it total …``, in an
-  `erased function` too. Carry a **first-order** equation instead (`Id<List<A>>[dropL(c, row), cells]`)
+  `erased function` too. Carry a **first-order** equation instead (`Id<List<A>>[dropNat(c, row), cells]`)
   with named lemmas (`dropNth`, `dropStep`), or replace the parameter by a named lemma that
   computes it (Day 9's `tileEq(b, g, r, c)`).
 - **A grid that knows where it is** (Day 9): `data Line(b, r)[c] { LEnd<c>(erased off : Id<…>[at(b, r, c), None]) | LCell<c>(cell : Cell(b, r, c), rest : Line(b, r)[S(c)]) }`,
@@ -722,9 +722,14 @@ effect function main() -{IO}-> Unit {
   lemmas are gone from both. Checking a day also checks its imports (+0.5–1 s).
 - A name defined in both `lib/list.fab` and `fable:list` (`sortBy`, `mergeBy`) is fine in one
   bundle: the emitted names carry the module path (`…lib$dlist$m$sortBy`, `fable$nlist$m$sortBy`).
-  The same holds between our own modules: `lib/bits.fab` and `lib/bin.fab` both define `B0`, `B1`
-  and `add`, and `lib/bits.fab`'s `dbl` (on `Bits`) is not `lib/nat.fab`'s (on `Nat`); a day
-  that needs both imports one under another name (`import { add as binAdd } from …`).
+  Between our own modules it takes care: `lib/bits.fab` and `lib/bin.fab` both define `B0`, `B1`
+  and `add` (and `bits.fab`'s `dbl` on `Bits` is not `nat.fab`'s on `Nat`). A function imports
+  under another name (`import { add as binAdd } from "../lib/bin.fab"`). A constructor can't be
+  hidden that way: importing the type brings its constructors, so `B1(BE)` is
+  ``scope error: ambiguous name `B1` — qualify it; candidates: bits.B1 (…), bin.B1 (…)`` even with
+  `B1 as Z1`. In an expression, qualify it with the module, `bits.B1(BE)`; in a `switch` pattern
+  write plain `B1(r)` (a qualified pattern is a parse error), and the scrutinee's type picks the
+  constructor. Checked under `check`, `run`, the plain build and `--opt`.
 - **A generic indexed `prop` with a value parameter checks** (0.48.0): `prop Suffix<A>(xs : List<A>)[t : List<A>]`,
   `data Listed<A>(xs : List<A>)`, and a compile-time example switching on a `Listed<A>` value
   all check (`lib/elem.fab`). Day 8's checker bug is about a `data` family with an implicit type,
