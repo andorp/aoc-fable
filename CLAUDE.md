@@ -213,8 +213,8 @@ Follow `day01/part1.fab`:
   total `head`/`tail` from `fable:vec`.
 - A statement `switch` whose arms fall through (e.g. each arm only `print`s) is refused outside a
   loop. Use an expression `switch`, e.g. `print(switch x { … })`.
-- `showInt` must be imported (`fable:int`). Only `print`, `strcat` and the four prelude traits
-  need no import.
+- `showInt` must be imported (`fable:int`). Only `print`, `strcat`, `strlen` and the four
+  prelude traits need no import.
 - `<`, `>` etc. on an unknown `Int` don't reduce, so e.g. `IsFalse(n < n)` can't be proven. For
   facts like that, check at run time and carry `IsTrue`, or index by `Nat`.
 - A proof inside a built-in Σ pair `[n, proof]` is **not** erased: it runs at run time. To make it
@@ -346,7 +346,8 @@ Follow `day01/part1.fab`:
   `--force-depth`). `fable:list`'s `any`/`all` included. Write the supply in the hypothesis
   (`IsTrue(any<Int>(p, xs))`), or make the parameter explicit and `erased` (Day 5's
   `data Entry(n : Nat)`, `listed(erased n : Nat, …)`, gone from the JS). An implicit index the
-  `switch` refines (`allLead<k : Nat>` over `Vec<_>[k]`) is fine.
+  `switch` refines (`allLead<k : Nat>` over `Vec<_>[k]`) is fine, and so is one fixed by an
+  argument's type (`inTrie<d : Nat>(x, t : Trie[d])`, Day 5 part 2).
 - **A `switch` on a projection `e.left` refines only the goal** (0.48.0), not hypotheses that
   name `e.left`, and a hypothesis about a sibling `e.v` then stops converting with `e.v`
   (`` … these print alike, but they part at `e.v` ``). `switch e { MkE(v, left) => switch left … }`
@@ -369,6 +370,25 @@ Follow `day01/part1.fab`:
 - `decreasing` refuses `v / 8`, so a base conversion by division can't be named in a type. Day 5
   builds octal from the decimal digits with Horner's rule over `data Oct8 { O0 | … | O7 }`:
   structural, and proven exact.
+- **An inferred ternary with a nullary constructor is refused** (0.48.0):
+  `switch (b ? Some(0) : None) { … }` is `cannot unify Option<Int> with <A> -> Option<A>` (`Nil`
+  likewise). It is fine where the type is known (a function's return, an annotated `const`, an
+  argument). Annotate, or write `None<Int>`.
+- **An index inside a certificate needs only soundness.** For a closure test with many lookups,
+  build a pure index (Day 5 part 2's bit trie `data Trie[d : Nat]`, depth in the type) and prove
+  only "what `find` finds was inserted", against a routing-free `inTrie`. A routing bug then
+  only makes lookups miss: a refusal, not a wrong answer, and no `%`/`/` facts are needed.
+- To split a proof on a computed `Bool` (`key % 2 === 0`), make it a parameter of a helper
+  (`insertBy(low : Bool, …)`, `findBy`) and split with `if (low)` in the helper's proof: an `if`
+  on the expression itself refines nothing.
+- `fable:prop`'s `orElim` drops only the **left** disjunct. Order a lemma's disjunction so the
+  side to discard comes first, or write `orCases` (case analysis on `||`, via `byCases`).
+- `fable:intprops`' order lemmas (`ltTrans`, `neqOfLt`, `eqSymFalse`) take and give
+  `Id<Bool>[…, true/false]`: convert with `isTrueId`/`idIsTrue`, and with a small `falseOf` for
+  `Id<Bool>[b, false]`. `neqOfLt(x, y, …)` is about `x === y`; for `y === x` add `eqSymFalse`.
+- **Distinct in O(k):** sort, check strictly ascending neighbours (`below`, `ascending`), and prove
+  that it implies the O(k²) "not listed further down" (Day 5 part 2's `notListed`, `distinctOf`).
+  The sort stays untrusted: the check runs on its output.
 
 Working input skeleton:
 

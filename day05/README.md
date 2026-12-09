@@ -277,8 +277,8 @@ function closedFrom(erased n : Nat, bs : Vec<Button>[n], set : List<Entry(n)>, w
 Why the budget? "Closed under every button" without one is false: the numbers reached with the
 third press have successors that need a fourth. The budget is what lets the list stop at depth 3.
 Each membership test scans the list, so the test costs O(k · n · k): 14,000 comparisons on the
-input, 2.9 million on a stress input with 33 distinct buttons (916 numbers), 70 ms in node. A
-bigger part 2 would want Day 3's balanced search tree here.
+input, 2.9 million on a stress input with 33 distinct buttons (916 numbers), 70 ms in node.
+Part 2's lists are a hundred times longer, and it needs a pure index (section 11).
 
 ## 6. The proof: the test implies completeness
 
@@ -497,3 +497,458 @@ arm. `fable query goal` on a hole shows the refined form.)
   `+ 1` there would compile.
 - **The search is checked, not proven**: a bug gives a refusal (variants 1–7).
 - **Parsing, the compiler and node** are trusted, beyond the refusals in `cases/`.
+
+# Part 2: any number of presses, on a four-digit screen
+
+**Puzzle.** The press limit is gone: find every number the microwave can show after *any* number
+of presses. In exchange, the screen has four digits: a press that would show more does nothing
+(at 8192, `[*2]` leaves 8192). The example now reaches 8,040 numbers, which sum to 35,332,647. A
+Python BFS gives **38595490** for our input: 8,400 numbers, the deepest 11 presses from 0.
+
+**What changes, and what breaks.** The buttons, their specification `press`, the search's
+`quickPress` and the parser are imported from part 1 unchanged. The specification changes in two
+places: a press is now `pressCap` (the cap), and `Complete` ranges over sequences of *any*
+length. What breaks is the size of part 1's certificate, which was written for 87 numbers:
+
+- **distinct** compares each number with all those after it: k²/2 = 35 million comparisons for
+  k = 8,400;
+- **closure** looks up each of the k · n = 75,600 successors by scanning the list. A miss scans
+  all of it, so up to 635 million comparisons. Measured in the `--opt` bundle, this test alone
+  takes about **2 s**: a scratch build that runs only the search and this test takes 2.1 s.
+
+Part 1's code doesn't carry over as a generic with the change as a parameter (Day 1's way):
+the budget was part of part 1's closure test, and without it the test, the entries and the
+induction all get simpler. So part 2 imports what didn't change and writes its own certificate.
+It keeps the shape of part 1's and makes both tests cheap. Closure looks
+successors up in a **bit trie**, with a proof that the trie never says yes for a number that
+isn't listed. Distinctness follows from an O(k) test: the list is **strictly ascending**, proven
+to imply part 1's `distinct`. The whole program then takes 0.27 s.
+
+The code is in [`part2.fab`](part2.fab). New ideas today: **an index inside a certificate**, which
+needs only soundness ("what it finds is there") and not correctness, and **a global property
+from a local test** once more: ascending neighbours give no repeats anywhere.
+
+## 9. The four-digit screen
+
+"If a button would cause the value displayed by the screen to exceed four digits, that button
+instead does nothing." Read literally, that is about the *text* on the screen:
+
+```fable
+function pressCap(b : Button, v : Int) -> Int {
+  const w = press(b, v);
+  return strlen(showInt(w)) <= 4 ? w : v;
+}
+```
+
+`w <= 9999` would say the same thing for a non-negative w, but the text test is the sentence
+itself. The search uses the number test (`quickCap`, section 14). The puzzle's own example is
+checked at compile time, as part 1's were. `strlen` and `showInt` evaluate in types (unlike
+`stringSplit`), so this goes through:
+
+```fable
+const capCompiles : IsTrue(pressCap(Times(2), 4096) === 8192 && pressCap(Times(2), 8192) === 8192) = trivial;
+```
+
+Change the cap to five digits in `pressCap` and the compiler refuses: `cannot unify Truth with
+IsTrue(false)` at `capCompiles`.
+
+`run` is part 1's, with `pressCap`.
+
+## 10. The specification without a budget
+
+An entry no longer needs a budget of presses left, only the number and its presses:
+
+```fable
+data Reached(n : Nat) { MkReached(v : Int, path : List<Fin[n]>) }
+```
+
+`listed`, `witnessed` and `distinct` are part 1's definitions over `Reached`. `Complete` drops
+the length bound:
+
+```fable
+function Complete(m : Microwave, set : List<Reached(m.n)>) -> Prop =
+  (presses : List<Fin[m.n]>) -> IsTrue(listed(m.n, run(m.n, m.buttons, 0, presses), set))
+```
+
+Part 1's closure test needed the budget: "closed under every button" was false there, since the
+third press leads out of the set of numbers reachable in three. Now that is exactly the statement
+we want. The set of reachable numbers is closed under every button, and the cap makes it finite
+(at most 10,000 numbers). So the test is simpler than part 1's: **start**, 0 is listed, and
+**closed**, every successor of a listed number is listed.
+
+## 11. The closure test through an index: a bit trie
+
+The test does k · n lookups, and they have to be cheap. A `HashSet` is `-{IO}->`, so it can't
+appear in a type (§28), and the closure test is named in `complete`'s type. We need a *pure*
+index, as on Day 3 part 2, and a proof about it.
+
+Day 3 built a balanced search tree from a sorted list. Here a simpler structure fits: a **bit
+trie** of fixed depth. A number goes left or right by its lowest bit, then by the next bit, ten
+times, and lands in a bucket. The depth is an index of the type, so every path has the same
+length by construction:
+
+```fable
+data Trie[d : Nat] {
+    Bucket(xs : List<Int>) -> Trie[Z]
+  | Fork<d : Nat>(zero : Trie[d], one : Trie[d]) -> Trie[S(d)]
+}
+```
+
+```fable
+const Depth : Nat = S(S(S(S(S(S(S(S(S(S(Z))))))))));
+```
+
+All our numbers are below 10,000, and numbers that share their low ten bits differ by a multiple
+of 1,024. So a bucket holds at most 10 numbers, and a lookup costs ten steps plus a short scan.
+Insertion and lookup route the same way:
+
+```fable
+function insert<d : Nat>(x : Int, key : Int, t : Trie[d]) -> Trie[d] = switch t {
+  Bucket(xs) => Bucket(Cons(x, xs));
+  Fork(a, b) => insertBy(key % 2 === 0, x, key / 2, a, b);
+}
+
+function insertBy<d : Nat>(low : Bool, x : Int, key : Int, a : Trie[d], b : Trie[d]) -> Trie[S(d)] =
+  low ? Fork(insert(x, key, a), b) : Fork(a, insert(x, key, b))
+```
+
+```fable
+function findKey<d : Nat>(x : Int, key : Int, t : Trie[d]) -> Bool = switch t {
+  Bucket(xs) => memInt(x, xs);
+  Fork(a, b) => findBy(key % 2 === 0, x, key / 2, a, b);
+}
+
+function findBy<d : Nat>(low : Bool, x : Int, key : Int, a : Trie[d], b : Trie[d]) -> Bool =
+  low ? findKey(x, key, a) : findKey(x, key, b)
+
+function find(x : Int, t : Trie[Depth]) -> Bool = findKey(x, x, t)
+```
+
+The bit is a parameter of `insertBy`/`findBy` for the proof's sake. A proof splits on it with
+`if (low)`, which refines the goal because `low` is a variable. An `if` on `key % 2 === 0` itself
+would refine nothing, the same lesson as part 1's projections: **split on variables**.
+
+**What the proof needs is soundness only.** The theorem used by completeness is "if `find` says
+yes, the number is listed". It does *not* need "if the number is listed, `find` says yes": that
+direction is about the routing, and a routing bug only makes `find` miss. A miss fails the
+closure test, and the program refuses. So the proof is about a routing-free notion, "x is
+anywhere in the trie":
+
+```fable
+function inTrie<d : Nat>(x : Int, t : Trie[d]) -> Bool = switch t {
+  Bucket(xs) => memInt(x, xs);
+  Fork(a, b) => inTrie(x, a) || inTrie(x, b);
+}
+```
+
+and four facts about it, each by induction on the trie or the list:
+
+```fable
+erased function findSound<d : Nat>(x : Int, key : Int, t : Trie[d], h : IsTrue(findKey(x, key, t))) -> IsTrue(inTrie(x, t)) =
+  switch t {
+    Bucket(xs) => h;
+    Fork(a, b) => findBySound(key % 2 === 0, x, key / 2, a, b, h);
+  }
+```
+
+```fable
+erased function insertSound<d : Nat>(y : Int, x : Int, key : Int, t : Trie[d], h : IsTrue(inTrie(y, insert(x, key, t))))
+    -> IsTrue(x === y || inTrie(y, t)) =
+  switch t {
+    Bucket(xs) => h;
+    Fork(a, b) => insertBySound(key % 2 === 0, y, x, key / 2, a, b, h);
+  }
+```
+
+`findSound`: what `find` finds is in the trie. `insertSound`: what is in the trie after inserting
+x was x, or was already there. `emptySound`: an empty trie holds nothing. `buildSound`: what is
+in the index of a list was listed. Together:
+
+```fable
+erased function indexSound(n : Nat, y : Int, set : List<Reached(n)>, h : IsTrue(find(y, indexOf(n, set)))) -> IsTrue(listed(n, y, set)) =
+  orElim(inTrie(y, emptyTrie(Depth)), listed(n, y, set),
+    buildSound(n, y, set, emptyTrie(Depth), findSound(y, y, indexOf(n, set), h)),
+    emptySound(y, Depth))
+```
+
+The case analysis on `||` is a small helper, since `fable:prop` has `orElim` (drop the *left*
+side, given that it is false) but no general elimination:
+
+```fable
+erased function orCases<P : Prop>(p : Bool, q : Bool, h : IsTrue(p || q), f : (hp : IsTrue(p)) -> P, g : (hq : IsTrue(q)) -> P) -> P =
+  byCases(p, f, (np : IsFalse(p)) => g(orElim(p, q, h, np)))
+```
+
+`buildSound`'s disjunction is written `inTrie(y, t) || listed(n, y, set)`, trie first, so that
+`indexSound` can drop the empty trie's side with `orElim` and `emptySound`.
+
+**An implicit index is fine.** Part 1 made `n` explicit everywhere: with an implicit `<n : Nat>`
+left to inference in a hypothesis, the conversion loops once a `switch` refines the list. `inTrie<d : Nat>`
+keeps its implicit, and `buildSound`'s hypotheses `IsTrue(inTrie(y, buildAcc(n, set, t)))` check
+without trouble. `d` is the index of `Trie[d]`, fixed by the trie's type, not a free parameter
+passed down the recursion. (We first wrote the supplies out, `inTrie<Depth>(…)`, out of caution.
+Removing them changed nothing.)
+
+**Why not a hash in the index?** Routing by bits *is* a hash, the identity on the low ten bits.
+What the trie avoids is arithmetic in the proof: nothing about `%` or `/` is ever proven, because
+soundness doesn't depend on them.
+
+## 12. The proof: closure implies completeness
+
+The closure test, through the index:
+
+```fable
+function allLead<k : Nat>(bs : Vec<Button>[k], v : Int, t : Trie[Depth]) -> Bool = switch bs {
+  VNil => true;
+  VCons(b, more) => find(pressCap(b, v), t) && allLead(more, v, t);
+}
+```
+
+```fable
+function closedAll(erased n : Nat, bs : Vec<Button>[n], t : Trie[Depth], part : List<Reached(n)>) -> Bool = switch part {
+  Nil => true;
+  Cons(e, rest) => allLead(bs, e.v, t) && closedAll(n, bs, t, rest);
+}
+```
+
+The proof is part 1's without the budget. `step` finds the entry that lists v, takes its part of
+the test, picks button i (`leadAt`), and turns the index's yes into "listed" with `indexSound`:
+
+```fable
+erased function step(n : Nat, bs : Vec<Button>[n], set : List<Reached(n)>, part : List<Reached(n)>, v : Int, i : Fin[n],
+    closed : IsTrue(closedAll(n, bs, indexOf(n, set), part)), has : IsTrue(listed(n, v, part)))
+    -> IsTrue(listed(n, pressCap(index(i, bs), v), set)) =
+  switch part {
+    Nil => switch has { };
+    Cons(e, rest) => byCases(e.v === v,
+      (same : IsTrue(e.v === v)) => along(n, bs, i, set, e.v, v, eqSound(e.v, v, isTrueId(e.v === v, same)),
+        indexSound(n, pressCap(index(i, bs), e.v), set,
+          leadAt(bs, e.v, indexOf(n, set), i, andL(allLead(bs, e.v, indexOf(n, set)), closedAll(n, bs, indexOf(n, set), rest), closed)))),
+      (other : IsFalse(e.v === v)) => step(n, bs, set, rest, v, i,
+        andR(allLead(bs, e.v, indexOf(n, set)), closedAll(n, bs, indexOf(n, set), rest), closed),
+        orElim(e.v === v, listed(n, v, rest), has, other)));
+  }
+```
+
+```fable
+erased function reach(n : Nat, bs : Vec<Button>[n], set : List<Reached(n)>, closed : IsTrue(closedAll(n, bs, indexOf(n, set), set)),
+    v : Int, presses : List<Fin[n]>, has : IsTrue(listed(n, v, set))) -> IsTrue(listed(n, run(n, bs, v, presses), set)) =
+  switch presses {
+    Nil => has;
+    Cons(i, rest) => reach(n, bs, set, closed, pressCap(index(i, bs), v), rest, step(n, bs, set, set, v, i, closed, has));
+  }
+```
+
+```fable
+erased function complete(m : Microwave, set : List<Reached(m.n)>, start : IsTrue(listed(m.n, 0, set)),
+    closed : IsTrue(closedAll(m.n, m.buttons, indexOf(m.n, set), set))) -> Complete(m, set) =
+  (presses : List<Fin[m.n]>) => reach(m.n, m.buttons, set, closed, 0, presses, start)
+```
+
+Compare part 1's `reach`: there, the budget had to be split (`switch r`) and an impossible case
+closed (`switch few { }`). Without the bound, the induction on the presses is all there is.
+
+## 13. Distinct from an O(k) test: strictly ascending
+
+If each number is smaller than the next, no number appears twice. That needs only neighbours:
+
+```fable
+function below(erased n : Nat, x : Int, set : List<Reached(n)>) -> Bool = switch set {
+  Nil => true;
+  Cons(e, rest) => x < e.v;
+}
+```
+
+```fable
+function ascending(erased n : Nat, set : List<Reached(n)>) -> Bool = switch set {
+  Nil => true;
+  Cons(e, rest) => below(n, e.v, rest) && ascending(n, rest);
+}
+```
+
+The proof that this implies part 1's `distinct` is an induction with one lemma: a number below
+the head of an ascending list is below all of it, so it isn't on the list.
+
+```fable
+erased function notListed(n : Nat, x : Int, set : List<Reached(n)>, lt : IsTrue(below(n, x, set)),
+    asc : IsTrue(ascending(n, set))) -> IsFalse(listed(n, x, set)) =
+  switch set {
+    Nil => trivial;
+    Cons(e, rest) => orFalse(e.v === x, listed(n, x, rest),
+      falseOf(e.v === x, eqSymFalse(x, e.v, neqOfLt(x, e.v, isTrueId(x < e.v, lt)), e.v === x, Refl)),
+      notListed(n, x, rest, belowTrans(n, x, e.v, rest, lt, andL(below(n, e.v, rest), ascending(n, rest), asc)),
+        andR(below(n, e.v, rest), ascending(n, rest), asc)));
+  }
+```
+
+```fable
+erased function distinctOf(n : Nat, set : List<Reached(n)>, asc : IsTrue(ascending(n, set))) -> IsTrue(distinct(n, set)) =
+  switch set {
+    Nil => trivial;
+    Cons(e, rest) => andI(!listed(n, e.v, rest), distinct(n, rest),
+      notListed(n, e.v, rest, andL(below(n, e.v, rest), ascending(n, rest), asc), andR(below(n, e.v, rest), ascending(n, rest), asc)),
+      distinctOf(n, rest, andR(below(n, e.v, rest), ascending(n, rest), asc)));
+  }
+```
+
+The `Int` facts come from `fable:intprops`: `ltTrans` (x < y and y < z give x < z), `neqOfLt`
+(x < y gives `x === y` false), `eqSymFalse` (and so `y === x` false: `listed` compares
+`e.v === x`, the other way round). They are stated with `Id<Bool>[…, true]` rather than `IsTrue`,
+so `isTrueId` and `idIsTrue` convert at each use. `falseOf` turns an `Id<Bool>[b, false]` into
+`IsFalse(b)`:
+
+```fable
+erased function falseOf(b : Bool, h : Id<Bool>[b, false]) -> IsFalse(b) {
+  if (b) { return switch h { }; } else { return trivial; }
+}
+```
+
+Weakening the test breaks the proof. With `x <= e.v` in `below`, `belowTrans` no longer has a
+strict inequality to pass to `ltTrans`:
+`cannot unify IsTrue(below(n, y, set)) with IsTrue(y<f.v)`.
+
+## 14. The algorithm: BFS until nothing is new, then sort
+
+```fable
+function quickCap(b : Button, v : Int) -> Int {
+  const w = quickPress(b, v);
+  return w <= 9999 ? w : v;
+}
+```
+
+```fable
+effect function explore(m : Microwave) -{IO}-> List<Reached(m.n)> {
+  const pairs = zip(finAll(m.n), toList(m.buttons));
+  const seen = hashSetNew()!;
+  hashSetAdd(seen, 0)!;
+  const start = MkReached(m.n, 0, Nil);
+  let found : List<Reached(m.n)> = Cons(start, Nil);
+  let level : List<Reached(m.n)> = Cons(start, Nil);
+  let more = true;
+  while (more) {
+    let next : List<Reached(m.n)> = Nil;
+    for (e of level) {
+      for (p of pairs) {
+        const w = quickCap(p.snd, e.v);
+        if (hashSetAdd(seen, w)!) {
+          const f = MkReached(m.n, w, appendList(e.path, Cons(p.fst, Nil)));
+          next = Cons(f, next);
+          found = Cons(f, found);
+        }
+      }
+    }
+    more = switch next { Nil => false; Cons(f, rest) => true; };
+    level = next;
+  }
+  const arr = arrayFromList(found)!;
+  arraySortBy((a : Reached(m.n), b : Reached(m.n)) => a.v < b.v ? 0 - 1 : (a.v > b.v ? 1 : 0), arr)!;
+  return arrayToList(arr)!;
+}
+```
+
+- **BFS by levels**, as in part 1, until a level adds nothing. Each number is expanded once:
+  k · n = 75,600 presses on our input. The hash set makes "seen before?" O(1).
+- **Sort** at the end so the list is ascending: `arraySortBy` from `fable:array` (a merge sort
+  over an `Array`), O(k log k). It is plain effectful code, and it is **not trusted**: `ascending`
+  checks its output. Forget the sort and the program refuses.
+- **The cost of the certificate.** Replaying the witnesses: the sum of the path lengths, 55,324
+  presses. Ascending: k comparisons. Building the index: 10 · k steps. Closure: 75,600 presses of
+  the *specification* (`press` works on decimal text, through `showInt`, `stringSplit` and the
+  octal conversion), each with a lookup of at most 20 steps (ten levels, a bucket of at most ten). The check costs as much as the search,
+  and more per press: profiling the ×10 run puts `showInt` and the octal conversion (`addOct`,
+  the digit table) on top, ahead of the trie lookups. That is the price of a literal
+  specification. On our input the whole program takes 0.27 s; at ×10 the buttons, it is just
+  over a second (see "Running part 2").
+
+## 15. The certified answer
+
+```fable
+function certify(m : Microwave, set : List<Reached(m.n)>) -> Option<Answer(m)> =
+  whenTrue(witnessed(m.n, m.buttons, set),
+    (sound) => whenTrue(ascending(m.n, set),
+      (asc) => whenTrue(listed(m.n, 0, set),
+        (start) => whenTrue(closedAll(m.n, m.buttons, indexOf(m.n, set), set),
+          (closed) => Some(MkAnswer(m, set, sound, complete(m, set, start, closed), distinctOf(m.n, set, asc))),
+          None),
+        None),
+      None),
+    None)
+```
+
+`Answer` is part 1's, over `Reached`. Four run-time checks: the witnesses, ascending order, 0
+listed, and closure through `indexOf(m.n, set)`. The theorems turn the last three into
+`distinct` and `Complete`. In the JavaScript the proofs are gone, `const part2$m$MkAnswer =
+(set) => …`, and every check is a loop (`function ascending($p0) { while (true) { … } }`), which
+matters now that lists hold 10,000 entries.
+
+## Running part 2
+
+```
+fable run day05/part2.fab day05/example     # 35332647
+fable run day05/part2.fab day05/input       # 38595490
+scripts/run.sh 5 2                          # both JavaScript builds, with timings
+```
+
+| input | numbers | plain | `--opt` |
+|---|---|---|---|
+| our input (9 buttons) | 8,400 | 290 ms | 268 ms |
+| input ×3 (27 buttons) | 8,400 | 508 ms | 458 ms |
+| input ×10 (90 buttons) | 8,400 | 1,216 ms | 1,093 ms |
+| stress, 33 distinct buttons | 10,000 | 554 ms | 462 ms |
+
+Repeating the input repeats the buttons, so the reachable set stays the same, but the search and
+the closure test both do k · n presses: at ×10, 756,000 specification presses. That run is just
+over a second, the specification's text handling dominating. The stress input reaches every
+number from 0 to 9999 (sum 49,995,000, as a Python check agrees). `fable run` takes about 7 s,
+mostly checking.
+
+The cap's edge cases are in `cases/cap-*`, each checked against the Python reference:
+
+- `[9]` alone gives 0, 9, 99, 999, 9999, sum 11,106: the fifth 9 is refused.
+- `[1] [*10]` stops at 1000, since 10,000 has five digits: every 0/1 string of up to four digits,
+  sum 8,888.
+- `[4095] [4096] [oct]`: 4095 in octal is 7777, but 4096 is 10000 and is refused.
+- `[1] [1->12345] [bksp]`: the replace never fits.
+- `[99999]`: a press that never fits leaves only 0.
+
+## Try breaking part 2
+
+Variants in the scratchpad, each a small change to `part2.fab`:
+
+| # | change | caught by | result |
+|---|---|---|---|
+| 1 | the search doesn't sort | certificate (ascending) | `no certified answer` |
+| 2 | the search stops after one level | certificate (closure) | `no certified answer` |
+| 3 | `quickCap`: `w < 9999` | certificate (closure) | `no certified answer` |
+| 4 | `insert` routes by `key % 2 === 1`, `find` by `=== 0` (with `insertSound` changed to match) | certificate (closure) | `no certified answer` |
+| 5 | `quickCap` forgets the cap | — | the search never ends: node runs out of memory |
+| 6 | `pressCap` allows five digits | checker | `cannot unify Truth with IsTrue(false)` at `capCompiles` |
+| 7 | `find` always says yes | checker | in `indexSound`: `cannot unify IsTrue(find(y, indexOf(n, set))) with IsTrue(findKey<Depth>(y, y, indexOf(n, set)))` |
+| 8 | closure checked against `emptyTrie(Depth)` | checker | `cannot unify IsTrue(closedAll(m.n, m.buttons, emptyTrie(Depth), set)) with IsTrue(closedAll(m.n, m.buttons, indexOf(m.n, set), set))` |
+| 9 | `below` with `<=` | checker | in `belowTrans`: `cannot unify IsTrue(below(n, y, set)) with IsTrue(y<f.v)` |
+| 10 | no `ascending` check (`whenTrue(true, …)`) | checker | `cannot unify IsTrue(true) … with IsTrue(ascending(m.n, set))` |
+| 11 | no start check | checker | `cannot unify IsTrue(true) … with IsTrue(listed(m.n, 0, set))` |
+| 12 | closure checks only the first button | checker | in `leadAt`: `cannot unify IsTrue(allLead<k>(bs, v, t)) with IsTrue(find(pressCap(b, v), t)&&allLead<m>(more, v, t))` |
+
+Variants 1–4 are bugs in the search or the index. Which check fails was measured with a scratch
+`main` that prints all four. Variant 4 is the one section 11 promised: the proof says nothing
+about the routing, and a routing bug only makes lookups miss, so the program refuses rather than
+certifying. Variant 5 is the one thing the certificate can't turn into a refusal: a search that
+never ends produces no list to check (see below). Variants 6–12 skip or weaken a test that a
+proof relies on, and each one is a type error.
+
+## What is *not* proven in part 2
+
+Everything listed for part 1 still holds, with `pressCap` in place of `press`. In addition:
+
+- **The cap is read as text**: `strlen(showInt(w)) <= 4`. The builtins `strlen` and `showInt`
+  are trusted to count the characters and print the usual decimal digits, as part 1 trusts
+  `showInt` for the digit buttons. For a negative w it would allow
+  `-999`, but the display is never negative (part 1's assumption).
+- **The search ends.** The cap keeps every number in 0..9999, so at most 10,000 are ever new, and
+  the loop stops. That argument needs the display to stay non-negative, which part 1 doesn't
+  prove, and `while (more)` is a plain loop the checker doesn't measure. A search that didn't
+  end would give no answer, never a wrong one (variant 5).
+- **What happens after the proof**: `total` adds up the list (`sumReached`).
+- **The sort and the search are checked, not proven**: a bug gives a refusal (variants 1–4).
+- **Parsing, the compiler and node**, as in part 1.
