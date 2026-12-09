@@ -42,7 +42,7 @@ opens with a "READING THE CHALLENGE" block that maps the puzzle's sentences to t
 | 3 | [Foggy Forest](day03/README.md) | a square map by construction (a size field that a later field's type names), a certified count instead of a gate function, squares at any rotation by their sides, a pure balanced search tree for a fast specification |
 | 4 | [Perilous Pier](day04/README.md) | "fewest" as a proposition (a Π type into `Prop`), proofs by case split over `IsTrue`, choosing the representation the proof needs (a `Nat` counter, not `%`), a list of certified results indexed by the input; part 2: a witness per shorter length, and a proof that the printer is periodic, by induction without arithmetic |
 | 5 | [Rhythmic Factory](day05/README.md) | a set certified as sound (a witness per element), complete (a Π type over every press sequence) and distinct, completeness from a local closure test with a budget, proven by induction, BFS by levels with a hash set; totality by representation (octal digits as a type, Horner's rule), proven exact; part 2: closure without a budget, looked up in a pure bit trie proven sound (an index needs soundness, not correctness), distinctness from a strictly ascending list, proven |
-| 6 | [Obscured Airfield](day06/README.md) | a witness for a hidden structure (the grid is certified, the answer read off it), a square layout of odd side by construction (`Side(k) = S(double(k))`, a structural middle), "exactly" as two inclusions served by one sound index, distinctness by an injective lookup (no sort, no soundness needed), a compile-time counterexample showing why the specification needs it; unfolding a grid from a corner in O(V + E) |
+| 6 | [Obscured Airfield](day06/README.md) | a witness for a hidden structure (the grid is certified, the answer read off it), a square layout of odd side by construction (`Side(k) = S(double(k))`, a structural middle), "exactly" as two inclusions served by one sound index, distinctness by an injective lookup (no sort, no soundness needed), a compile-time counterexample showing why the specification needs it; unfolding a grid from a corner in O(V + E); part 2: a "for all" over every placement (8 turns × every shift) from a test of 8, the shift forced by linear arithmetic (`eqSound`, `cong`), the turns covered by computation over a derived `Finite`, two trusted one-line moves whose eight compositions the compiler checks are different |
 
 ## Running a solution
 
@@ -57,12 +57,16 @@ scripts/run.sh 2 1                          # both JavaScript builds on the inpu
 scripts/build-js.py                         # rebuild all JavaScript and the results tables
 ```
 
+Arguments after the input path go to the program (Day 6 part 2 takes points and a light). One
+starting with `-` needs `--` first: `fable run day06/part2.fab -- day06/example -1,0 -2,2 0,0 7`.
+
 ## Layout
 
 ```
 dayXX/part1.md, part2.md    the puzzle text
 dayXX/input, example        the puzzle input and the puzzle's example
 dayXX/cases/                edge-case inputs: refusals, ties, empty input, more examples
+dayXX/[cases/]X.args        extra arguments for case X, after the input path (Day 6 part 2)
 dayXX/part1.fab, part2.fab  the solutions
 dayXX/README.md             the day's tutorial
 dayXX/js/                   the generated JavaScript: partN.js (plain) and partN.opt.js (--opt)

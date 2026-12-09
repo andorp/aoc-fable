@@ -434,3 +434,401 @@ is really the `Cons` case.)
 - **The layout search is checked, not proven**: a bug gives a refusal (variants 1, 2).
 - **Parsing (`stringSplit`, `parseIntStr`, `showInt`), the compiler and node** are trusted,
   beyond the refusals in `cases/`.
+
+# Part 2: turn the grid, and place it
+
+**Puzzle.** The grid's lights sit one unit apart, but we don't know which way round to lay the
+grid down. Three lights fix it: light 1 goes on 47,30, light 2 on 29,59, light 3 on 56,35. After
+"flipping and rotating the grid appropriately" to put them there, where is light 2026? In the
+example, lights 1, 2 and 3 go on 11,20, 10,22 and 12,20, and light 7 lands on 12,22.
+
+A Python script takes its layout, tries all eight flips and turns, with spacings 1 to 9, and
+finds exactly one fit: spacing 1, light 2026 at **42,37**. A second, weaker check agrees: the
+wire distances from lights 1, 2 and 3 to light 2026 (12, 35, 16) leave eight points on one
+diagonal line, and 42,37 is one of them.
+
+**What changes, and what breaks.** Nothing in part 1 breaks. Its certified layout is still the
+starting point, and `part2.fab` imports `Answer`, `certify`, `unfold`, the parser and the
+example picture from it. What is new is a step after it: the layout is placed in the plane,
+and the placement has its own specification and proof. The puzzle also assumes something new:
+"*exactly* the correct orientation". Three points are supposed to fix one placement. Three
+points in a row wouldn't: the grid's mirror image in that row fits as well, and puts other
+lights elsewhere. So the program checks that only one placement fits, and proves what that
+check means.
+
+**Plan.**
+
+1. A `Turn`: flip or not, then 0 to 3 quarter turns. All eight are made from two one-line
+   moves, and the compiler checks that they are eight different ones.
+2. The specification `positioned`: a placement (a turn and **any** shift) puts lights 1, 2 and
+   3 on their points.
+3. A theorem: light 1 *forces* the shift. Once the turn is known, the only shift that can work
+   is the one that slides light 1 onto its point.
+4. A test over the eight turns, each slid onto light 1: only one fits. And a proof that the test
+   gives the "for all": **every** placement that puts lights 1, 2 and 3 on their points is ours,
+   whatever its turn and whatever its shift.
+5. The answer is a certified placement, and the printed point is read off it by a specification
+   function, `coordinates`.
+
+Today's new idea is **a "for all" over an infinite domain, proven from a test over a finite
+one**. Shifts are any pair of `Int`s, so no test can try them all. A lemma reduces them to one
+shift per turn, and the eight turns are a finite `data` that the test can cover. The proof
+links the two: linear arithmetic for the shift (`eqSound` and `cong`, no ring lemmas), and
+proof by computation for the turns (coverage of `has Finite(Turn).all()`, soundness of the
+derived `eq`).
+
+The code is in [`part2.fab`](part2.fab). Hitchhiker sections: §9 (`Prop`, `Id`), §16 (derived
+`Eq` and `Finite`), §28 (`fable:intprops`).
+
+## 8. Turns: a flip, then quarter turns
+
+```fable
+data Point { MkPoint(x : Int, y : Int) }
+```
+
+```fable
+function quarter(p : Point) -> Point = MkPoint(0 - p.y, p.x)
+```
+
+```fable
+function flip(p : Point) -> Point = MkPoint(p.x, 0 - p.y)
+```
+
+```fable
+data Turn { T0 | T1 | T2 | T3 | F0 | F1 | F2 | F3 } has <Eq, Finite>
+```
+
+```fable
+function turned(t : Turn, p : Point) -> Point = quarters(quarterCount(t), flipped(t) ? flip(p) : p)
+```
+
+The specification has to say what "flipping and rotating" does, and a table of eight formulas
+is easy to get wrong. A typo in one of them would put light 2026 somewhere else and still be
+certified. So the trusted part is kept to two one-line moves, `quarter` and `flip`. A turn
+names how many quarters to make (`quarterCount`) and whether to flip first (`flipped`).
+Whether those two small tables really give eight *different* moves is something the compiler
+can check:
+
+```fable
+const eightTurns : IsTrue(apart(images(allTurns(), MkPoint(1, 2)))) = trivial;
+```
+
+(1, 2) is a point that no flip or turn leaves in place, so eight different moves send it to
+eight different points. Flips and quarter turns make exactly eight moves (the symmetries of a
+square), so the eight `Turn`s are all of them, each once. A typo in the table that
+makes two turns the same (`F1` making two quarters) is
+`cannot unify Truth with IsTrue(apart(images(allTurns(), MkPoint(1, 2)))) (that is, Absurd, …)`.
+
+`allTurns()` is `has Finite(Turn).all()`: the derived `Finite` instance lists every constructor,
+and it computes in types (Day 2).
+
+## 9. The specification: lights 1, 2 and 3 on their points
+
+```fable
+data Placement { MkPlacement(turn : Turn, dx : Int, dy : Int) }
+```
+
+```fable
+function place(pl : Placement, c : Point) -> Point =
+  MkPoint(turned(pl.turn, c).x + pl.dx, turned(pl.turn, c).y + pl.dy)
+```
+
+```fable
+function positioned(g : Layout, pl : Placement, a : Anchors) -> Bool =
+  at(lightAt(g, pl, 1), a.one) && at(lightAt(g, pl, 2), a.two) && at(lightAt(g, pl, 3), a.three)
+```
+
+A light's cell is (column, row), with one unit per wire ("Directly connected lights are all the
+same distance apart"). A placement turns the cell, then shifts it. `lightAt(g, pl, id)` finds
+the light's cell by a linear search of the layout (`cellOf`) and places it. `at` is false
+when the light isn't in the grid, so a manual without light 3 can't be positioned.
+
+The shift is a free pair of `Int`s. We could have built in the shift that puts light 1 on its
+point, leaving only the turn. That would have been a smaller specification, but further from
+the puzzle's words. Here the shift stays free, and the next section proves that light 1 decides
+it anyway.
+
+The compiler checks the puzzle's example: part 1's picture of the grid, flipped and turned one
+quarter (`F1`), puts light 7 on 12,22, and no other turn fits:
+
+```fable
+const examplePlaced : IsTrue(positioned(examplePicture, slid(examplePicture, exampleAnchors, F1), exampleAnchors)
+  && onlyTurn(examplePicture, exampleAnchors, F1, allTurns())
+  && at(lightAt(examplePicture, slid(examplePicture, exampleAnchors, F1), 7), MkPoint(12, 22))) = trivial;
+```
+
+When the program runs on the example, it unfolds the grid from another corner, and the turn
+it finds is `F3`, not `F1`. The point is the same, 12,22. A different layout needs a different
+turn, and it ends up as the same picture.
+
+## 10. Light 1 forces the shift
+
+```fable
+function slidBy(o : Option<Point>, t : Turn, a1 : Point) -> Placement = switch o {
+  None => MkPlacement(t, 0, 0);
+  Some(c) => MkPlacement(t, a1.x - turned(t, c).x, a1.y - turned(t, c).y);
+}
+```
+
+```fable
+function slid(g : Layout, a : Anchors, t : Turn) -> Placement = slidBy(cellOf(g, 1), t, a.one)
+```
+
+For each turn there is one candidate, `slid(g, a, t)`: turn the grid, then slide it so that
+light 1 lands on its point. The claim is that any placement putting light 1 on its point *is*
+that candidate. In symbols: if `turned(t, c).x + dx = a1.x`, then `dx = a1.x - turned(t, c).x`.
+That is school algebra, and it is still worth writing down as a lemma, since everything below
+relies on it:
+
+```fable
+erased function shiftForced(u : Int, d : Int, a : Int, h : IsTrue(u + d === a)) -> Id<Int>[d, a - u] =
+  cong((z : Int) => z - u, eqSound(u + d, a, isTrueId(u + d === a, h)))
+```
+
+`eqSound` turns the run-time `IsTrue(u + d === a)` into an equation `Id<Int>[u + d, a]`.
+`cong` subtracts u on both sides, giving `Id<Int>[(u + d) - u, a - u]`. The checker
+normalizes linear `Int` arithmetic, so `(u + d) - u` *is* `d`, and no ring lemma is needed
+(Day 5's `addExact` used the same fact). Then, for both coordinates at once:
+
+```fable
+erased function forcedAt(t : Turn, dx : Int, dy : Int, c : Point, a1 : Point,
+  h : IsTrue(at(placeAt(MkPlacement(t, dx, dy), Some(c)), a1)))
+  -> Id<Placement>[MkPlacement(t, dx, dy), MkPlacement(t, a1.x - turned(t, c).x, a1.y - turned(t, c).y)] =
+```
+
+```fable
+erased function forced(o : Option<Point>, a1 : Point, pl : Placement, h : IsTrue(at(placeAt(pl, o), a1)))
+  -> Id<Placement>[pl, slidBy(o, pl.turn, a1)] = switch o {
+  None => switch h { };
+  Some(c) => switch pl { MkPlacement(t, dx, dy) => forcedAt(t, dx, dy, c, a1, h); };
+}
+```
+
+`forcedAt` combines the two equations with `cong` and `trans`: first the x shift is replaced,
+then the y shift. Light 1's cell `o` is a parameter rather than `cellOf(g, 1)`, so that
+`switch o` can split it (Day 5: `if` and `switch` refine only variables). If light 1 isn't in
+the grid, `h` is `IsTrue(false)` and `switch h { }` closes the case.
+
+**A checker pitfall, and why `forcedAt` exists.** The first version did everything inside
+`forced`: after `switch pl`, it called `andL(turned(t, c).x + dx === a1.x, …, h)` directly.
+The checker refused it:
+
+```
+type error: cannot unify IsTrue(at(placeAt(pl, o), a1)) with IsTrue(turned(t, c).x+dx===a1.x&&turned(t, c).y+dy===a1.y)
+```
+
+`fable query goal` on a hole there shows `h` refined to `MkPlacement(t, dx, dy)`, but the
+refined hypothesis is accepted only *as written*, never at its unfolding. This is the same
+problem as Day 4's `IsTrue(true && y)`, met here through a plain function call. It doesn't
+matter whether the function reads `pl.dx` or matches `switch pl`. The way around it is a helper
+whose hypothesis *is* the refined call, `IsTrue(at(placeAt(MkPlacement(t, dx, dy), Some(c)), a1))`,
+with the fields as parameters. The `switch` arm only passes `h` on, and inside the helper the
+hypothesis unfolds normally.
+
+## 11. Only one turn fits: a "for all" from a test of eight
+
+The claim, as a type: every placement of `g` that puts lights 1, 2 and 3 on their points is
+`pl`.
+
+```fable
+function Settled(g : Layout, a : Anchors, pl : Placement) -> Type =
+  (other : Placement, h : IsTrue(positioned(g, other, a))) -> Id<Placement>[other, pl]
+```
+
+It returns `Type`, not `Prop` as Day 4's `NoShorter` did, because its result is an `Id`, and
+`Id` lives in `Type`. Written `-> Prop`, it is
+`type error: cannot unify Type with Prop`.
+
+The run-time test walks the list of turns. Each turn other than `t`, slid onto light 1, must
+miss light 2 or 3:
+
+```fable
+function onlyTurn(g : Layout, a : Anchors, t : Turn, ts : List<Turn>) -> Bool = switch ts {
+  Nil => true;
+  Cons(u, rest) => (eq(u, t) || !positioned(g, slid(g, a, u), a)) && onlyTurn(g, a, t, rest);
+}
+```
+
+Three facts turn that test into `Settled`:
+
+- **Every turn is listed**, by computation: each of the eight arms evaluates
+  `turnIn(t, allTurns())` to `true`.
+
+  ```fable
+  erased function listed(t : Turn) -> IsTrue(turnIn(t, allTurns())) =
+    switch t { T0 | T1 | T2 | T3 | F0 | F1 | F2 | F3 => trivial; }
+  ```
+
+- **The derived `eq` means equal**, by computation too: `turnSound(a, b, h) : Id<Turn>[a, b]`
+  has 8 × 8 cases. On the diagonal the answer is `Refl`, and everywhere else `h` is
+  `IsTrue(false)`.
+- **The test, read back** (`onlyOf`, by induction on the list): if the test passed, a listed turn
+  `u` whose slid placement fits is equal to `t`. Each step splits `turnIn`'s `||` with Day 5's
+  `orCases`. In the head case, `headOf` rewrites with `turnSound`'s equation
+  (`switch same { Refl => … }`), and `bothWays` rules out "fits and doesn't fit".
+
+Then the theorem. `forced` makes `other` equal to its own turn's slid placement. That one
+therefore fits too (`cong` carries `h` along the equation), the test says its turn is `t`, and
+one more `cong` finishes:
+
+```fable
+  const slide : Id<Placement>[other, slid(g, a, other.turn)] = forced(cellOf(g, 1), a.one, other,
+```
+
+```fable
+  const same : Id<Turn>[other.turn, t] =
+    turnSound(other.turn, t, onlyOf(g, a, t, other.turn, allTurns(), only, listed(other.turn), fits));
+  return trans(slide, cong((u : Turn) => slid(g, a, u), same));
+```
+
+```fable
+erased function settled(g : Layout, a : Anchors, t : Turn, only : IsTrue(onlyTurn(g, a, t, allTurns())))
+  -> Settled(g, a, slid(g, a, t)) =
+  (other : Placement, h : IsTrue(positioned(g, other, a))) => settledAt(g, a, t, only, other, h)
+```
+
+So one pass of a test over **8** placements proves a statement about **all** placements:
+8 turns times every pair of `Int`s.
+
+## 12. The certified placement
+
+```fable
+data Placed(m : Manual, a : Anchors) {
+  MkPlaced(answer : Answer(m), turn : Turn,
+    erased fits : IsTrue(positioned(answer.grid, slid(answer.grid, a, turn), a)),
+    erased only : Settled(answer.grid, a, slid(answer.grid, a, turn)))
+}
+```
+
+```fable
+function coordinates(m : Manual, a : Anchors, p : Placed(m, a), id : Int) -> Option<Point> =
+  lightAt(p.answer.grid, slid(p.answer.grid, a, p.turn), id)
+```
+
+`Placed` carries part 1's `Answer(m)`, the layout *with* its proof, so "the cell of light 1" is
+well defined: part 1's `distinct` puts every light in one cell. Two erased fields follow, the fit
+and the uniqueness. The answer is read off by `coordinates`, a specification function, as part
+1's `middle` is. That function is the last link between the proof and the printed text, so the
+compiler checks it on the example too. It builds a whole `Placed` for the example, with every
+proof computed by the checker (`trivial`, and `settled` given `trivial` for the test):
+
+```fable
+const examplePlacement : Placed(exampleManual, exampleAnchors) = MkPlaced(MkAnswer(examplePicture, trivial), F1, trivial,
+  settled(examplePicture, exampleAnchors, F1, trivial));
+```
+
+```fable
+const exampleAnswered : IsTrue(at(coordinates(exampleManual, exampleAnchors, examplePlacement, 7), MkPoint(12, 22))) = trivial;
+```
+
+`MkAnswer(examplePicture, trivial)` names no manual: under the new rule (below), the
+constructor takes `m` from the expected type, `Placed(exampleManual, …)`.
+
+In the JavaScript the proofs are gone:
+`const MkPlaced = (answer, turn) => ({ tag: "MkPlaced", answer, turn });`, and `onlyTurn` is a
+`while (true)` loop.
+
+The search, `findTurn`, returns the first turn whose slid placement fits: it is the
+specification, tried eight times. There's nothing smarter to do with eight candidates. Solving
+for the turn from the vector between lights 1 and 2 needs special cases whenever that vector is
+on an axis or a diagonal, and trying all eight covers them all. `placeGrid` runs both tests
+again on what `findTurn` returns, so a search bug gives a refusal.
+
+**Cost.** Each candidate costs at most 4 linear scans of the layout (light 1's cell, then
+lights 1, 2 and 3). The search tries at most 8 candidates, and the tests 1 + 7 more, so at most
+64 scans of 1,681 cells: about 100,000 steps, as much as part 1's certificate. A hash map from
+light to cell wouldn't pay for itself. Measured: both bundles take 70–90 ms on the input, the
+same as part 1.
+
+**A note on the compiler.** Between part 1 and part 2 the FableScript checkout changed one rule
+(`fable version` still prints 0.48.0): a constructor now takes its type's data parameters
+**implicitly**. Part 1's `MkAnswer(m, g, …)` is refused with
+``a constructor's data parameter is not written among its arguments: `m` is implicit, inferred from the fields or from the expected type — drop the argument `m` written for it, or supply it as `<m>` before the fields``.
+It is now `MkAnswer(g, …)`, and part 2 writes `MkPlaced(answer, t, fits, …)`.
+
+## Running part 2
+
+```
+fable run day06/part2.fab day06/example 11,20 10,22 12,20 7      # 12,22
+fable run day06/part2.fab day06/input                            # 42,37
+fable run day06/part2.fab -- day06/example -1,0 -2,2 0,0 7       # 0,2
+scripts/run.sh 6 2                                               # both JavaScript builds, with timings
+scripts/run.sh 6 2 day06/example 11,20 10,22 12,20 7
+```
+
+After the input path come the points of lights 1, 2 and 3 and the light to look up. Without
+them, the program uses the puzzle's points and light 2026. An argument starting with `-` would
+be read as an option of `fable run`, so negative coordinates go after `--`.
+`scripts/build-js.py` reads a case's arguments from a sibling file, `example.args` or
+`cases/<name>.args`. Part 1 ignores them.
+
+| input | plain | `--opt` |
+|---|---|---|
+| our input (41 × 41) | 87 ms | 70 ms |
+| input ×3 | 126 ms | 102 ms |
+| input ×10 | 206 ms | 183 ms |
+| generated 129 × 129 | 442 ms | 392 ms |
+
+All of them print 42,37, except the generated grid. For that one, a Python script built a
+layout from a *different* corner, took its cells for lights 1, 2 and 3 as the points, and gave
+the expected point for light 4242. The program, starting from its own corner, prints the same
+point. `fable run` takes about 7 s, nearly all of it checking.
+
+New cases, with their arguments:
+
+- `placed-unturned`, `placed-negative`: the example placed by other turns and shifts, one with
+  negative coordinates. Both match the Python reference.
+- `anchors-in-a-row`: lights 1, 2 and 3 in one row of a 3 × 3 grid, on 0,0, 1,0 and 2,0. Both
+  the grid and its mirror image fit, and they put light 5 on 1,1 and on 1,-1:
+  `no certified placement: lights 1, 2 and 3 don't fix one orientation`.
+- `anchors-two-apart` (the spacing doubled), `anchors-one-point`, `no-light-3`:
+  `lights 1, 2 and 3 can't be put on those points`.
+- `target-missing`: `no light 2026 in the grid`.
+- `bad-point`: a point without its y, which prints the usage line.
+
+Part 1's cases run with the puzzle's points: those that get past part 1 can't be placed there.
+
+## Try breaking part 2
+
+| # | change | caught by | result |
+|---|---|---|---|
+| 1 | `findTurn` returns the first turn untested | certificate | `no certified placement: …` |
+| 2 | `settled(…, trivial)`: skip the uniqueness test | checker | `cannot unify Truth with IsTrue(onlyTurn(answer.grid, a, t, allTurns()))` |
+| 3 | `MkPlaced(answer, t, trivial, …)`: skip the fit | checker | `cannot unify Truth with IsTrue(positioned(answer.grid, slid(answer.grid, a, t), a))` |
+| 4 | `onlyTurn`: `(eq(u, t) \|\| true)` | checker | in `onlyOf`: `cannot unify IsTrue(onlyTurn(g, a, t, ts)) with IsTrue((eq(v, t)\|\|!(…))&&onlyTurn(g, a, t, rest))` |
+| 5 | `onlyTurn` tests only the head of the list | checker | the same, in `onlyOf` |
+| 6 | `allTurns()` lists seven turns | checker | in `listed`: `cannot unify Truth with IsTrue(turnIn(F3, allTurns())) (that is, Absurd, …)` |
+| 7 | `slidBy` adds the x shift instead of subtracting | checker | at `examplePlaced`; without it, in `forced` |
+| 8 | the same, and `forcedAt`'s statement too | checker | in `forcedAt`: `cannot unify Id<Placement>[…, MkPlacement(t, a1.x-turned(t, c).x, …)] with Id<Placement>[…, MkPlacement(t, a1.x+turned(t, c).x, …)]` |
+| 9 | `quarterCount`: `F1` makes two quarters | checker, by `eightTurns` | `cannot unify Truth with IsTrue(apart(images(allTurns(), MkPoint(1, 2)))) (…)` |
+| 10 | `positioned` drops light 3 | checker | in `settledAt` |
+| 11 | `turnSound`: `T0 \| T1 => Refl` | checker | `cannot unify Id<Turn>[T0, T0] with Id<Turn>[T0, T1]` |
+| 12 | `coordinates` reads turn `T0`, not `p.turn` | checker, by the example | `cannot unify Truth with IsTrue(at(coordinates(exampleManual, exampleAnchors, examplePlacement, 7), MkPoint(12, 22))) (…)` |
+
+Variant 1 is a bug in the untrusted search, so the program refuses. Variants 2–6 skip or weaken
+a test and fail in the proof that relies on it. Variants 7 and 8 are the algebra of section 10:
+the shift can't be wrong in only one place. Variant 9 is the turn table, which only the
+compile-time check guards: the specification itself can't notice. Variant 10 changes the
+specification, and the proof no longer fits it. Variant 12 is in the step *after* the proof,
+reading the point off the certified placement: no proof talks about that, and only the
+compile-time example catches it.
+
+## What is *not* proven in part 2
+
+Everything listed for part 1 still holds. In addition:
+
+- **The specification is trusted**: `quarter` and `flip` (two one-liners), the turn table
+  (whose eight moves the compiler checks are different), `place`, `cellOf` and `positioned`.
+  That a cell is (column, row) and not (row, column) doesn't matter: the eight turns include
+  the swap.
+- **The point doesn't depend on the layout.** `Settled` covers every placement of *the layout
+  part 1 certified*. Another layout of the same manual is one of the eight turns of ours, so
+  it has the same placements and gives the same point. That step is the grid theorem from part
+  1's list ("the only layouts a grid's wiring allows are its eight turns and mirror images"),
+  and it is not proven. It matters more now than in part 1: there only the middle had to agree,
+  here every light does. The generated 129 × 129 test is evidence for it, not proof: a layout
+  grown from another corner gives the same point.
+- **What happens after the proof**: `coordinates` reads the point off the certified placement,
+  `shown` prints it, and `main` asks for the light it was given (`s.target`). `coordinates` is
+  checked on the example (`exampleAnswered`, variant 12), the rest only by running it.
+- **Parsing the arguments** (`parsePoint`, `parseId`), the compiler and node, as in part 1.

@@ -38,6 +38,7 @@ dayXX/part1.fab                   our solution to part 1
 dayXX/part2.fab                   our solution to part 2 (may import shared code from part1.fab)
 dayXX/js/partN.js, partN.opt.js   generated JavaScript, plain and --opt, kept for inspection
 dayXX/cases/                      edge-case inputs (refusals, ties, empty input)
+dayXX/[cases/]X.args              extra arguments for case X (after the input path), read by build-js.py
 dayXX/results.md                  generated: every case under fable run, node js/partN.js, node js/partN.opt.js
 scripts/build-js.py               builds both JS bundles and writes results.md (exit 1 on a difference)
 scripts/run.sh <day> [part] [in]  runs both bundles on the input (rebuilds stale ones), with timings
@@ -410,6 +411,38 @@ Follow `day01/part1.fab`:
   `data Answer(m) { MkAnswer(grid : Layout, erased ok : IsTrue(unfolds(m, grid))) }`, and the
   number is a spec function of it (`middle(answer.grid)`). Make degenerate witnesses
   unrepresentable (a non-empty `Manual`, so the one-cell layout is refused: `oneCellRefused`).
+
+- **Constructors take their data parameters implicitly** (the FableScript checkout of 2026-12-09,
+  still printing `fable 0.48.0`). `MkAnswer(m, g, ok)` for `data Answer(m : Manual) { MkAnswer(…) }`
+  is ``a constructor's data parameter is not written among its arguments: `m` is implicit, …
+  drop the argument `m` written for it, or supply it as `<m>` before the fields``. Write
+  `MkAnswer(g, ok)`; `<m>` first if nothing else fixes it. Days 1–5 were written for the old rule.
+- A Π type whose result is an `Id<…>` lives in `Type`: `function Settled(…) -> Prop = (…) -> Id<…>[…]`
+  is `cannot unify Type with Prop`. Write `-> Type` (Day 6 part 2). Into `IsTrue`/`IsFalse` it
+  is a `Prop` (Day 4's `NoShorter`).
+- **A `switch`-refined hypothesis is accepted only as written, not at its unfolding** (the
+  same problem as the `IsTrue(true && y)` one above, through a plain call). After
+  `switch pl { MkPlacement(t, dx, dy) => … }`, `andL(…, h)` on `h : IsTrue(at(placeAt(pl, o), a1))`
+  is refused, whether the called function reads `pl.dx` or matches. Pass `h` to a helper whose
+  hypothesis is the refined call with the fields as parameters
+  (`forcedAt(t, dx, dy, c, a1, h : IsTrue(at(placeAt(MkPlacement(t, dx, dy), Some(c)), a1)))`);
+  there it unfolds normally.
+- **A "for all" over an infinite domain from a finite test** (Day 6 part 2): reduce the infinite
+  part with a lemma (any shift that puts light 1 on its point is *the* shift:
+  `cong((z : Int) => z - u, eqSound(…))` gives `Id<Int>[d, a - u]`), then test the finite part
+  over `has Finite(T).all()` and read the test back by induction, with a coverage lemma by
+  computation (`switch t { A | B | … => trivial; }` for `IsTrue(turnIn(t, allTurns()))`) and a
+  soundness lemma for the derived `eq` (64 cases, `Refl` or `switch h { }`).
+- Keep a trusted table small: build the eight turns from two one-line moves (`quarter`, `flip`)
+  and let the compiler check that they are eight different moves (`apart(images(allTurns(), p))`
+  for a point with no symmetry). A typo in the table is then a compile error.
+- **Pin the read-out after the proof.** The function that turns a certified value into the
+  printed answer (`coordinates`, `middle`) is checked by nothing. Build a whole certified value
+  for the example at compile time (`MkPlaced(MkAnswer(examplePicture, trivial), F1, trivial,
+  settled(…, trivial))`, every proof computed) and check the read-out on it (Day 6 part 2's
+  `exampleAnswered`).
+- `fable run f.fab -1,0` is ``unrecognised option `-1,0` ``: arguments of the program go after
+  `--` (`fable run f.fab -- input -1,0`). Node bundles take them as they are.
 
 Working input skeleton:
 

@@ -699,7 +699,7 @@ function certify(m : Manual, g : Layout) -> Option<Answer(m)> =
   whenTrue(allFound(wires(m), indexOf(neighbours(g))),
     (wired) => whenTrue(allFound(neighbours(g), indexOf(wires(m))),
       (adjacent) => whenTrue(numbered(cells(g), 0, numberAcc(cells(g), 0, emptyTrie(Depth))),
-        (once) => Some(MkAnswer(m, g, andI(allLinked(wires(m), neighbours(g)) && allLinked(neighbours(g), wires(m)), distinct(cells(g)),
+        (once) => Some(MkAnswer(g, andI(allLinked(wires(m), neighbours(g)) && allLinked(neighbours(g), wires(m)), distinct(cells(g)),
           andI(allLinked(wires(m), neighbours(g)), allLinked(neighbours(g), wires(m)),
             allFoundSound(wires(m), neighbours(g), wired), allFoundSound(neighbours(g), wires(m), adjacent)),
           distinctOf(numberAcc(cells(g), 0, emptyTrie(Depth)), cells(g), 0, once)))),
@@ -724,4 +724,5 @@ effect function main() -{IO}-> Unit {
   });
 }
 
-export { Wire, MkWire, Line, Manual, wires, parseManual, Side, Layout, middle, unfolds, neighbours, cells, Answer, certify, unfold }
+export { Wire, MkWire, Line, Manual, wires, parseManual, parseId, Side, Layout, middle, unfolds, neighbours, cells, rowLists,
+  orCases, exampleManual, examplePicture, Answer, MkAnswer, certify, unfold }

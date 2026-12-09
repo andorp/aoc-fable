@@ -4,6 +4,7 @@
 #   scripts/run.sh 2              # day02/part1 on day02/input
 #   scripts/run.sh 1 2            # day01/part2
 #   scripts/run.sh 2 1 day02/example
+#   scripts/run.sh 6 2 day06/example 11,20 10,22 12,20 7   # extra arguments
 #
 # A bundle is rebuilt first when it is missing or older than its .fab file.
 set -u
@@ -28,7 +29,7 @@ build "$out.opt.js" --opt
 for js in "$out.js" "$out.opt.js"; do
   echo "== node $js $input"
   start=$(date +%s%N)
-  node "$js" "$input"
+  node "$js" "$input" "${@:4}"
   status=$?
   echo "-- exit $status, $(( ($(date +%s%N) - start) / 1000000 )) ms"
 done
