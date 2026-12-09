@@ -201,7 +201,7 @@ Follow `day01/part1.fab`:
 
 ## FableScript gotchas we've hit (verified with fable 0.48.0)
 
-**Which build.** Days 1–3 and 7 on are checked with the **released** fable 0.48.0
+**Which build.** Days 1–3 and 7 on (7, 8, …) are checked with the **released** fable 0.48.0
 (`0.48.0 (release 7ca6dea5a, 2026-12-01)`, installed globally). Days 4–6 were written against the
 development checkout, which also prints `0.48.0`, and use features the release lacks
 (`fable:intprops`, the `IsTrue` kit in `fable:prop`, implicit constructor data parameters). The gotchas marked *(release, Day 7)* describe the release.
@@ -554,5 +554,48 @@ effect function main() -{IO}-> Unit {
   claim is "every model agrees on X", a second model from the plain code cancels the unknown
   constant, so the constant is never computed. It also shows the claim isn't empty. Check
   first that such a model exists: Day 7's whole input has none in natural numbers.
+
+### The release, 0.48.0 (Day 8)
+
+- **`fable:list`'s `nth`, `take` and `drop` count with `Int`**, so a proof can't split on the
+  index. For list positions in a specification, write `nth`/`takeN`/`dropN` over `Nat`,
+  recursing on the number first (Day 8). `appendList`, `reverse` (= `reverseOnto(xs, Nil)`),
+  `lengthNat` and `joinWith` are structural and reduce in types as they are.
+- **State a list lemma in the shape the induction peels.** `natAdd` recurses on the left, so a
+  length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and `natAdd(q, S(k))` needs
+  `plusSucc`. Only `plusZero` and `plusSucc` were needed for all of Day 8's list lemmas (`nth`
+  through `appendList`, `reverseOnto`, `takeN`, `dropN`, and four length lemmas).
+- **An arm whose refinement empties a hypothesis must be `impossible`.** In the `Nil` arm of a
+  lemma with `e : Id<Nat>[lengthNat(xs), S(…)]` (or `h : Id<Option<A>>[nth(xs, i), Some(x)]`),
+  `switch e { }` is refused: ``coverage error: arm Nil can never match: its refinement gives `e`
+  the type …, which no constructor inhabits — mark the arm `impossible` ``. Write
+  `Nil => impossible "why";`. An `IsTrue(false)` hypothesis is different: `switch h { }` in the
+  arm is accepted (Day 7's `bitsSound`, Day 8's `natSound`).
+- **The checker's evaluator behaves as if it doesn't share arguments.** A function that a type
+  evaluates and that reads an argument twice in a recursion blows up at check time (×4–5 per
+  level, measured; the mechanism is inferred):
+  `f(S(m)) = S(twice(f(m)))` with `twice(x) = minN(x, x)` takes 3 s and 1.4 GB at n = 10 and
+  exhausts node's 4 GB heap at 12. With `twice(x) = x`, n = 100 is 0.5 s. Day 8's length after
+  a step, `natAdd(minN(S(m), natSub(l, m)), l)`, made the compile-time example take ~14 s
+  (3 s after the fix). Read
+  each argument once (`addCut`, `addMin`: one pass, peeling `l`) and prove the single-pass
+  function equal to the readable formula. The JavaScript is unaffected.
+- **Checker bug: a family with an implicit type, a value parameter and an index** (0.48.0).
+  `data W<A>(seed : List<A>)[p : Nat, q : Nat]` checks and runs, but when the checker
+  evaluates a `switch` on one of its values (a compile-time example), it fails with
+  `type error: switch: constructor arm does not line up with the value — more field values
+  than the arm has binders`, with **no location** (`"site":{}` under `--json`). Without the
+  `<A>`, or without the index, it checks. Make the family monomorphic (Day 8's `Word`).
+- **An indexed list built in a tail loop, with no cast**: count the remaining letters r
+  *down* and index the accumulator by `natAdd(r, s0)`. When r is `S(q)` that is
+  `S(natAdd(q, s0))` by computation, so a letter at `natAdd(q, s0)` goes in front, and at `Z`
+  the index is `s0` (Day 8's `spell`). Counting up gives `natAdd(s0, i)` and needs a lemma
+  per step.
+- **Splitting a proof on a computed `Option`**: pass it as a variable `o` with
+  `e : Id<Option<A>>[expr, o]` (the caller passes `expr` and `Refl`), and `switch o` refines
+  `e` (Day 8's `settleAt`, `settle`), the `Option` analogue of Day 7's `Bool` trick.
+- **Pin a list specification against the puzzle's diagram** with `joinWith("", …)`, which
+  evaluates in types: `const ex : Id<String>[joinWith("", grow(seed, intToNat(11))), "abcde…"] = Refl;`
+  (Day 8). A proof only shows the code meets the specification as written.
 
 Add new gotchas to this section as we find them.
