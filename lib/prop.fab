@@ -16,7 +16,8 @@
 
 import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
 import { Option, Some, None } from "fable:option"
-import { Id, Refl } from "fable:id"
+import { Id, Refl, sym } from "fable:id"
+import { transport } from "./id.fab"
 
 // `&&`, `||` and `->` on `Bool`, as functions that reduce when their first argument is known.
 function both(a : Bool, b : Bool) -> Bool = a ? b : false
@@ -105,8 +106,36 @@ data Certified<A>(p : (A) -> Bool) { MkCertified(value : A, erased ok : IsTrue(p
 function certify<A>(p : (A) -> Bool, x : A) -> Option<Certified<A>(p)> =
   whenTrue(p(x), (erased ok : IsTrue(p(x))) => Some(MkCertified(p, x, ok)), None)
 
+
+// ---------------------------------------------------------------------------
+// Boolean equality (Day 9). `===` on `Bool` is refused by the release (`cannot unify Bool with
+// Int`), and the derived `eq` is a trait call; `eqB` is a plain function that `if` splits.
+// ---------------------------------------------------------------------------
+
+// u and v are equal
+function eqB(u : Bool, v : Bool) -> Bool = u ? v : not(v)
+
+// `eqB` is equality, and an equivalence
+erased function boolSame(u : Bool, v : Bool) -> (h : IsTrue(eqB(u, v))) -> Id<Bool>[u, v] {
+  if (u) {
+    if (v) { return (h) => Refl; } else { return (h) => switch h { }; }
+  }
+  if (v) { return (h) => switch h { }; } else { return (h) => Refl; }
+}
+
+erased function eqTrans(p : Bool, q : Bool, v : Bool) -> (h1 : IsTrue(eqB(p, q))) -> (h2 : IsTrue(eqB(q, v))) -> IsTrue(eqB(p, v)) =
+  (h1) => (h2) => transport((z : Bool) => IsTrue(eqB(z, v)), sym(boolSame(p, q)(h1)))(h2)
+
+erased function eqSymm(p : Bool, q : Bool) -> (h : IsTrue(eqB(p, q))) -> IsTrue(eqB(q, p)) =
+  (h) => transport((z : Bool) => IsTrue(eqB(z, p)), boolSame(p, q)(h))(eqRefl(p))
+
+erased function eqRefl(p : Bool) -> IsTrue(eqB(p, p)) {
+  if (p) { return trivial; } else { return trivial; }
+}
+
 export {
   Certified, MkCertified, certify,
   both, either, implies, not,
-  andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue
+  andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue,
+  eqB, boolSame, eqTrans, eqSymm, eqRefl
 }

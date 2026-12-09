@@ -356,6 +356,8 @@ function closed(vs : List<List<View>>) -> Bool =
   both(allOk<List<View>>(rowFine, vs), both(pairsOk<List<View>>(vRows, vs), vRows(None, nth<List<View>>(vs, Z))))
 ```
 
+These three walks are general, and live in the repository's library,
+[`lib/list.fab`](../lib/list.fab), with the lemmas of section 7 (`allAt`, `pairsAt`, `zipAt`).
 `allOk(g, xs)` tests every element, `pairsOk(g, xs)` every element with the next (`None` after
 the last), and `zipOk(g, xs, ys)` two lists column by column (`None` where one runs out). The
 edges of the board are the `None` neighbours: the right and bottom ones come from the end of
@@ -372,7 +374,7 @@ edge. `mirrorLocal`: if x and y are traces, `faces(x, dx, y, dy)` holds, and y k
 v, then x knows side dx is v. `blockedLocal`: the same, with y not a trace and v = false.
 `tileLocal` for a known trace, and `twoLocal` for two equal sides. Each is a case split on the
 few `Option`s and `Bool`s involved, with `andL`/`andR`/`mp` and a soundness lemma for `eqB`
-(`boolSame`). As in Day 7, the hypotheses go into the goal as arguments (`-> (h : …) -> …`), so
+(`boolSame`; both in [`lib/prop.fab`](../lib/prop.fab)). As in Day 7, the hypotheses go into the goal as arguments (`-> (h : …) -> …`), so
 that each branch's `switch` refines them.
 
 **From the walks to every position.** Three list lemmas, each a short induction:
@@ -418,8 +420,9 @@ The deduction talks about the *board* (`live(at(b, r, c))`). The test talks abou
 *views*. `tileEq(b, g, r, c)` links the two: the tile of the view at (r, c) is the board's.
 It comes from the grid's types. Each cell's `isAt` gives it for the cells, each `LEnd`/`GEnd`
 gives it past the end of a line or of the board, and a helper `shift(k, a)` (k steps on from
-a, peeling into the accumulator) makes "offset j from column c + 1" and "offset j + 1 from
-column c" the same term by computation (`tilesL`, `tilesG`). Soundness reads the `why` field
+a, peeling into the accumulator; in `lib/nat.fab`, with `shiftZ` in `lib/natprops.fab`) makes
+"offset j from column c + 1" and "offset j + 1 from column c" the same term by computation
+(`tilesL`, `tilesG`). Soundness reads the `why` field
 of each `Known` back out the same way (`soundL`, `soundG`, `soundOf`).
 
 ## 8. The certified answer, and the read-out

@@ -34,4 +34,8 @@ function tri(m : Nat) -> Nat = switch m { Z => Z; S(q) => natAdd(S(q), tri(q)); 
 // 10,000; Day 8)
 function natToIntAcc(n : Nat, acc : Int) -> Int = switch n { Z => acc; S(q) => natToIntAcc(q, acc + 1); }
 
-export { natEq, minN, predN, dbl, tri, natToIntAcc }
+// k + a, peeling k into the accumulator: "offset j from column a + 1" and "offset j + 1 from
+// column a" are the same term by computation (Day 9: a walk along a row needs no arithmetic lemma)
+function shift(k : Nat, a : Nat) -> Nat = switch k { Z => a; S(j) => shift(j, S(a)); }
+
+export { natEq, minN, predN, dbl, tri, natToIntAcc, shift }

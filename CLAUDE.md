@@ -62,7 +62,10 @@ proven sound, `binEq`), `decimal.fab` (`Digit`, `numeral`, `binNum` proven equal
 `elem.fab` (generic `Elem<A>`, `Suffix<A>`, `Listed<A>`, `listedAll`), `linear.fab` (`toZero`/
 `fromZero`/`plus`/`minus`, `mul` with `Step`/`Zero`/`Cancel`, `times`, `mAdd`/`mMul`/…), `option.fab`
 (`Done`, `Settles`), and in `nat.fab`/`natprops.fab` `dbl`, `tri`, `natToIntAcc`, `dblAdd`, `dblInj`,
-`mulDbl`, `triDbl`, …. Import from it before writing a helper again, and put a new
+`mulDbl`, `triDbl`, …. From Day 9: `eqB` and its lemmas (`prop.fab`), `orElse` (`option.fab`), the
+walks `allOk`/`pairsOk`/`zipOk` with `allAt`/`pairsAt`/`zipAt` and `nthNext`/`nthBeyond`
+(`list.fab`), `shift` (`nat.fab`). And `parseUnsigned`, `isqrt`, `isqrtF` (`int.fab`). Days 7–9
+import every general helper from there; what stays in a day is about its puzzle. Import from it before writing a helper again, and put a new
 general-purpose helper there (with where it comes from) rather than in a day. `lib/README.md` has
 the full list and what couldn't be copied (the `Int` laws).
 
@@ -259,7 +262,8 @@ development checkout, which also prints `0.48.0`, and use features the release l
 - `stringSplit(s, "")` splits a string into its characters.
 - `parseIntStr` never fails: a non-digit counts as 0 (`"5x7"` gives 507, `""` gives 0). Guard it with
   a round trip, `eq(showInt(parseIntStr(s)), s)` (Day 1's `parseId`), or use `lib/int.fab`'s
-  `parseInt`, which returns `None` for a malformed string (but accepts leading zeros, `"007"`).
+  `parseInt`, which returns `None` for a malformed string (but accepts leading zeros, `"007"`),
+  or its `parseUnsigned` (the round trip plus `>= 0`: digits only, no sign, no leading zero).
 - A top-level `const` needs a closing `;`. An `=` function body doesn't (`function f(…) -> T = e`).
 - `has <Finite>` on an enumeration (`import { Finite } from "fable:finite"`) gives
   `has Finite(Color).all()`, every constructor in declaration order. It computes in types too.
@@ -508,7 +512,7 @@ effect function main() -{IO}-> Unit {
   `implies(a, b) = a ? b : true`) and use them in every `Bool` a proof splits. A recursive call
   in a ternary arm (`c ? allClosed(…) : false`) is still a loop.
 - **`parseIntStr` reads a leading `-`**, so Day 1's round trip alone accepts `"-1"`: `+-1`
-  passed as an offset. For unsigned digits add `parseIntStr(s) >= 0` (Day 7's `digits`). A name
+  passed as an offset. For unsigned digits add `parseIntStr(s) >= 0` (`lib/int.fab`'s `parseUnsigned`, from Day 7). A name
   check by spelling back can let a non-letter through too, when the encoder maps every unknown
   character to one code: test the character range directly (`capitals`).
 - **A `switch` on a proof of an indexed `prop` (an `Elem`, a derivation) refines the goal, not

@@ -241,7 +241,7 @@ function Option$x$u$x$whas$wOrd$m$cmp($d$Ord$A, $a, $b) {
   }
 }
 
-function fable$noption$m$isSome(o) {
+function isSome(o) {
   {
     const $sw = o;
     switch ($sw.tag) {
@@ -2435,6 +2435,10 @@ function $d$d$d$d$dlib$dprop$m$certify(p, x) {
   return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
 }
 
+function eqB(u, v) {
+  return u ? v : not(v);
+}
+
 function natEq($p0, $p1) {
   while (true) {
     let a = $p0;
@@ -2547,6 +2551,18 @@ function natToIntAcc($p0, $p1) {
   }
 }
 
+function $d$d$d$d$dlib$dnat$m$shift($p0, $p1) {
+  while (true) {
+    let k = $p0;
+    let a = $p1;
+    let $v = k;
+    switch ($v.tag) {
+      case "Z": { return a; }
+      default: { let j = $v.pred; $p0 = j; $p1 = S(a); continue; }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -2613,6 +2629,16 @@ function Settles(o, c) {
     switch ($sw.tag) {
       case "None": { return Done; }
       default: { let x = $sw.value; return Id(x, c); }
+    }
+  }
+}
+
+function orElse(x, y) {
+  {
+    const $sw = x;
+    switch ($sw.tag) {
+      case "None": { return y; }
+      default: return x;
     }
   }
 }
@@ -2798,6 +2824,82 @@ function $d$d$d$d$dlib$dlist$m$mergeBy($p0, $p1, $p2) {
   $p1 = xs;
   $p2 = bs;
   continue;
+} }
+} }
+    }
+  }
+}
+
+function allOk($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x))) {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function pairsOk($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function zipOk($p0, $p1, $p2) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let ys = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $v1 = ys; switch ($v1.tag) {
+  case "Nil": { return true; }
+  default: { let y = $v1.head; let rest = $v1.tail; if (g(None, Some(y))) {
+  $p0 = g;
+  $p1 = xs;
+  $p2 = rest;
+  continue;
+} else {
+  return false;
+} }
+} }
+      default: { let x = $v.head; let more = $v.tail; let $v1 = ys; switch ($v1.tag) {
+  case "Nil": { if (g(Some(x), None)) {
+  $p0 = g;
+  $p1 = more;
+  $p2 = ys;
+  continue;
+} else {
+  return false;
+} }
+  default: { let y = $v1.head; let rest = $v1.tail; if (g(Some(x), Some(y))) {
+  $p0 = g;
+  $p1 = more;
+  $p2 = rest;
+  continue;
+} else {
+  return false;
 } }
 } }
     }
@@ -3099,28 +3201,6 @@ function opp(d) {
   }
 }
 
-function cellsOf($p0) {
-  let $h = undefined;
-  let $t = undefined;
-  while (true) {
-    let v = $p0;
-    let $v = v;
-    switch ($v.tag) {
-      case "VNil": { let $b = Nil; if ($t === undefined) {
-  return $b;
-} else {
-  $t.tail = $b;
-  return $h;
-} }
-      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(x, undefined); if ($t === undefined) {
-  $h = $n;
-} else {
-  $t.tail = $n;
-} $t = $n; $p0 = rest; continue; }
-    }
-  }
-}
-
 function linesOf($p0) {
   let $h = undefined;
   let $t = undefined;
@@ -3134,7 +3214,7 @@ function linesOf($p0) {
   $t.tail = $b;
   return $h;
 } }
-      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(cellsOf(x), undefined); if ($t === undefined) {
+      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(toList(x), undefined); if ($t === undefined) {
   $h = $n;
 } else {
   $t.tail = $n;
@@ -3385,32 +3465,12 @@ function samePair(d, a, e, v1, v2) {
   return Some(MkKnown(true));
 }
 
-function orElse(x, y) {
-  {
-    const $sw = x;
-    switch ($sw.tag) {
-      case "None": { return y; }
-      default: return x;
-    }
-  }
-}
-
 function fill(d, own, a, ka, e, ke, f, kf) {
   {
     const $sw = own;
     switch ($sw.tag) {
       case "Some": { let k = $sw.value; return Some(k); }
       default: return orElse(byPair(d, a, ka, e, ke), orElse(byPair(d, a, ka, f, kf), byPair(d, e, ke, f, kf)));
-    }
-  }
-}
-
-function part1$m$isSome(o) {
-  {
-    const $sw = o;
-    switch ($sw.tag) {
-      case "None": { return false; }
-      default: return true;
     }
   }
 }
@@ -3423,7 +3483,7 @@ function update(x, nu, nr, nd, nl) {
     let ri = $sw.right;
     let dn = $sw.down;
     let le = $sw.left;
-    return both(live(Some(t)), !((part1$m$isSome(u) && part1$m$isSome(ri) && part1$m$isSome(dn) && part1$m$isSome(le)))) ? updateLive(t, u, ri, dn, le, nu, nr, nd, nl) : x;
+    return both(live(Some(t)), !((isSome(u) && isSome(ri) && isSome(dn) && isSome(le)))) ? updateLive(t, u, ri, dn, le, nu, nr, nd, nl) : x;
   }
 }
 
@@ -3510,7 +3570,7 @@ function downNext(w) {
 }
 
 function fresh(o, n) {
-  return part1$m$isSome(n) ? !part1$m$isSome(o) : false;
+  return isSome(n) ? !isSome(o) : false;
 }
 
 function grew(x, y) {
@@ -3723,10 +3783,6 @@ function sideV(o, d) {
   }
 }
 
-function eqB(u, v) {
-  return u ? v : not(v);
-}
-
 function isV(o, v) {
   {
     const $sw = o;
@@ -3828,82 +3884,6 @@ function cellOk(o) {
   }
 }
 
-function allOk($p0, $p1) {
-  while (true) {
-    let g = $p0;
-    let xs = $p1;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x))) {
-  $p0 = g;
-  $p1 = rest;
-  continue;
-} else {
-  return false;
-} }
-    }
-  }
-}
-
-function pairsOk($p0, $p1) {
-  while (true) {
-    let g = $p0;
-    let xs = $p1;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
-  $p0 = g;
-  $p1 = rest;
-  continue;
-} else {
-  return false;
-} }
-    }
-  }
-}
-
-function zipOk($p0, $p1, $p2) {
-  while (true) {
-    let g = $p0;
-    let xs = $p1;
-    let ys = $p2;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { let $v1 = ys; switch ($v1.tag) {
-  case "Nil": { return true; }
-  default: { let y = $v1.head; let rest = $v1.tail; if (g(None, Some(y))) {
-  $p0 = g;
-  $p1 = xs;
-  $p2 = rest;
-  continue;
-} else {
-  return false;
-} }
-} }
-      default: { let x = $v.head; let more = $v.tail; let $v1 = ys; switch ($v1.tag) {
-  case "Nil": { if (g(Some(x), None)) {
-  $p0 = g;
-  $p1 = more;
-  $p2 = ys;
-  continue;
-} else {
-  return false;
-} }
-  default: { let y = $v1.head; let rest = $v1.tail; if (g(Some(x), Some(y))) {
-  $p0 = g;
-  $p1 = more;
-  $p2 = rest;
-  continue;
-} else {
-  return false;
-} }
-} }
-    }
-  }
-}
-
 function rowOk(row) {
   return both(allOk(cellOk, row), both(pairsOk(hOk, row), hOk(None, $d$d$d$d$dlib$dlist$m$nth(row, Z))));
 }
@@ -3941,18 +3921,6 @@ function Tiles(b, vs) {
 
 function views(g) {
   return viewsG(g);
-}
-
-function part1$m$shift($p0, $p1) {
-  while (true) {
-    let k = $p0;
-    let a = $p1;
-    let $v = k;
-    switch ($v.tag) {
-      case "Z": { return a; }
-      default: { let j = $v.pred; $p0 = j; $p1 = S(a); continue; }
-    }
-  }
 }
 
 function Sound(b, vs) {
@@ -3994,7 +3962,7 @@ function hasShape(o) {
   const $sw = le;
   switch ($sw.tag) {
     case "None": { return true; }
-    default: { let pl = $sw.value; return part1$m$isSome(shapeOf(pu, pr, pd, pl)); }
+    default: { let pl = $sw.value; return isSome(shapeOf(pu, pr, pd, pl)); }
   }
 } }
   }

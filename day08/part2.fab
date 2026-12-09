@@ -53,6 +53,7 @@ import { Id, Refl, cong, trans, sym } from "fable:id"
 import { grow, Spot, MkSpot, addCutIs, lenAfter, pinnedOf, link, Params, MkParams, paramsOf, exampleSeed } from "./part1.fab"
 import { both, andL, andR, idIsTrue } from "../lib/prop.fab"
 import { minN, tri, natToIntAcc } from "../lib/nat.fab"
+import { isqrtF } from "../lib/int.fab"
 import { plusSucc, plusAssoc, plusCancel, subAdd, plusTwo, dblInj, minAdd, triDbl } from "../lib/natprops.fab"
 import { Bin, BZ, B0, B1, toNat, inc, add, mul, binEq, incSound, addSound, mulSound, binSound, lenBin, lenBinSound, binOfFuel } from "../lib/bin.fab"
 import { Digit, D0, D1, D6, numeral, binNum, binFromSound, numeralOf, digitsInt } from "../lib/decimal.fab"
@@ -440,19 +441,13 @@ function bin(n : Int) -> Bin = binOfFuel(n, fuel)
 // Helper: the value of a list of digits, as a plain `Int`: `digitsInt`
 // (lib/decimal.fab).
 
-// Helper: the integer square root, by Newton's method from above (part 1's
-// `isqrt`, with fuel).
-function isqrtF(n : Int) -> Int = n < 2 ? n : newtonF(n, n, (n + 1) / 2, fuel)
-
-function newtonF(n : Int, x : Int, y : Int, f : Nat) -> Int = switch f {
-  Z => x;
-  S(g) => y >= x ? x : newtonF(n, y, (y + n / y) / 2, g);
-}
+// Helper: the integer square root, by Newton's method from above, with
+// fuel: `isqrtF` (lib/int.fab, beside part 1's `isqrt`).
 
 // Helper: the hops from position p (from 0) into a seed of l0 letters.
 function chainB(l0 : Int, p : Int, acc : List<BHop>, f : Nat) -> List<BHop> = switch f {
   Z => reverse(acc);
-  S(g) => p < l0 ? reverse(acc) : hopFrom(l0, p, (isqrtF(8 * (p - l0) + 1) - 1) / 2, acc, g);
+  S(g) => p < l0 ? reverse(acc) : hopFrom(l0, p, (isqrtF(8 * (p - l0) + 1, fuel) - 1) / 2, acc, g);
 }
 
 // Helper: the hop from p, in the block of step m + 1.

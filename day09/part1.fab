@@ -65,14 +65,17 @@ import { args } from "fable:env"
 import { stringSplit, trim, isEmptyStr } from "fable:string"
 import { showInt } from "fable:int"
 import { List, Cons, Nil, reverse, lengthNat } from "fable:list"
-import { Option, None, Some } from "fable:option"
+import { Option, None, Some, isSome } from "fable:option"
 import { Nat, Z, S } from "fable:nat"
-import { Vec, VNil, VCons } from "fable:vec"
+import { Vec, VNil, VCons, toList } from "fable:vec"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { both, implies, not, andL, andR, mp } from "../lib/prop.fab"
+import { both, implies, not, andL, andR, mp, eqB, boolSame, eqTrans, eqSymm } from "../lib/prop.fab"
 import { transport } from "../lib/id.fab"
-import { nth, headOf, tailOf, dropNat, dropNth, dropStep } from "../lib/list.fab"
+import { nth, headOf, tailOf, dropNat, dropNth, dropStep, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, nthNext, nthBeyond } from "../lib/list.fab"
+import { shift } from "../lib/nat.fab"
+import { shiftZ } from "../lib/natprops.fab"
+import { orElse } from "../lib/option.fab"
 import { fromListExact } from "../lib/vec.fab"
 
 // ---------------------------------------------------------------------------
@@ -115,11 +118,10 @@ function opp(d : Dir) -> Dir = switch d { Up => Down; Right => Left; Down => Up;
 data Board { MkBoard(n : Nat, rows : Vec<Vec<Tile>[n]>[n]) }
 
 // Helper: the board as lists, which the specification reads by position.
-function cellsOf<n : Nat>(v : Vec<Tile>[n]) -> List<Tile> = switch v { VNil => Nil; VCons(x, rest) => Cons(x, cellsOf(rest)); }
 
 function linesOf<n : Nat, m : Nat>(v : Vec<Vec<Tile>[n]>[m]) -> List<List<Tile>> = switch v {
   VNil => Nil;
-  VCons(x, rest) => Cons(cellsOf(x), linesOf(rest));
+  VCons(x, rest) => Cons(toList(x), linesOf(rest));
 }
 
 function grid(b : Board) -> List<List<Tile>> = linesOf(b.rows)
@@ -357,7 +359,6 @@ function samePair(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, era
 }
 
 // Helper: the first answer of two.
-function orElse<A>(x : Option<A>, y : Option<A>) -> Option<A> = switch x { None => y; Some(k) => x; }
 
 // Side d, from any of the three pairs of the other sides (kept if known).
 function fill(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erased here : IsTrue(live(at(b, r, c))), own : Option<Known(b, r, c, d)>,
@@ -368,7 +369,6 @@ function fill(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erased 
 }
 
 // Helper: all four sides known.
-function isSome<A>(o : Option<A>) -> Bool = switch o { None => false; Some(x) => true; }
 
 // One cell of a sweep: obstructions and finished cells stay as they are;
 // otherwise each side looks across at its neighbour, then each side still
@@ -395,12 +395,8 @@ function settle(erased b : Board, erased r : Nat, erased c : Nat, t : Tile, eras
     fill(b, r, c, Down, here, dn, Up, u, Right, ri, Left, le, trivial, trivial, trivial),
     fill(b, r, c, Left, here, le, Up, u, Right, ri, Down, dn, trivial, trivial, trivial))
 
-// Helper (proofs): no tile at (r, c) means no tile further right.
-erased function nthNext<A>(xs : List<A>, c : Nat) -> (e : Id<Option<A>>[nth<A>(xs, c), None]) -> Id<Option<A>>[nth<A>(xs, S(c)), None] = switch xs {
-  Nil => (e) => Refl;
-  Cons(x, rest) => switch c { Z => (e) => switch e { }; S(k) => (e) => nthNext(rest, k)(e); };
-}
-
+// Helper (proofs): no tile at (r, c) means no tile further right (`nthNext`,
+// lib/list.fab, on the row).
 erased function noneNext(o : Option<List<Tile>>, c : Nat) -> (e : Id<Option<Tile>>[tileIn(o, c), None]) -> Id<Option<Tile>>[tileIn(o, S(c)), None] = switch o {
   None => (e) => Refl;
   Some(row) => (e) => nthNext<Tile>(row, c)(e);
@@ -559,8 +555,7 @@ function tileV(o : Option<View>) -> Option<Tile> = switch o { None => None; Some
 function liveV(o : Option<View>) -> Bool = live(tileV(o))
 function sideV(o : Option<View>, d : Dir) -> Option<Bool> = switch o { None => None; Some(w) => side(w, d); }
 
-// Helper: Boolean equality, and "a known side with value v".
-function eqB(u : Bool, v : Bool) -> Bool = u ? v : not(v)
+// Helper: "a known side with value v" (`eqB`, Boolean equality: lib/prop.fab).
 function isV(o : Option<Bool>, v : Bool) -> Bool = switch o { None => false; Some(u) => eqB(u, v); }
 
 // The view at a position knows that side d has value v.
@@ -609,26 +604,10 @@ function givenOk(w : View) -> Bool = switch w {
 
 function cellOk(o : Option<View>) -> Bool = switch o { None => true; Some(w) => both(givenOk(w), twoOk(w)); }
 
-// Helper: a test for every element, every element and the next, and
-// elements at the same place in two lists. `None` is "past the end". The
-// recursive calls are in ternary arms, so these are loops.
-function allOk<A>(g : (Option<A>) -> Bool, xs : List<A>) -> Bool = switch xs {
-  Nil => true;
-  Cons(x, rest) => g(Some(x)) ? allOk(g, rest) : false;
-}
-
-function pairsOk<A>(g : (Option<A>, Option<A>) -> Bool, xs : List<A>) -> Bool = switch xs {
-  Nil => true;
-  Cons(x, rest) => g(Some(x), nth<A>(rest, Z)) ? pairsOk(g, rest) : false;
-}
-
-function zipOk<A>(g : (Option<A>, Option<A>) -> Bool, xs : List<A>, ys : List<A>) -> Bool = switch xs {
-  Nil => switch ys { Nil => true; Cons(y, rest) => g(None, Some(y)) ? zipOk(g, xs, rest) : false; };
-  Cons(x, more) => switch ys {
-    Nil => g(Some(x), None) ? zipOk(g, more, ys) : false;
-    Cons(y, rest) => g(Some(x), Some(y)) ? zipOk(g, more, rest) : false;
-  };
-}
+// The walks (lib/list.fab): `allOk` tests every element, `pairsOk` every
+// element and the next, `zipOk` elements at the same place in two lists;
+// `None` is "past the end". Their recursive calls are in ternary arms, so
+// they are loops.
 
 // One row: every cell, every cell with the one to its right, and the
 // first cell with the left edge.
@@ -646,24 +625,6 @@ function closed(vs : List<List<View>>) -> Bool =
 // ---------------------------------------------------------------------------
 // 6. The proofs: the views hold exactly what can be deduced
 // ---------------------------------------------------------------------------
-
-// Helper (proofs): `eqB` is equality.
-erased function boolSame(u : Bool, v : Bool) -> (h : IsTrue(eqB(u, v))) -> Id<Bool>[u, v] {
-  if (u) {
-    if (v) { return (h) => Refl; } else { return (h) => switch h { }; }
-  }
-  if (v) { return (h) => switch h { }; } else { return (h) => Refl; }
-}
-
-erased function eqTrans(p : Bool, q : Bool, v : Bool) -> (h1 : IsTrue(eqB(p, q))) -> (h2 : IsTrue(eqB(q, v))) -> IsTrue(eqB(p, v)) =
-  (h1) => (h2) => transport((z : Bool) => IsTrue(eqB(z, v)), sym(boolSame(p, q)(h1)))(h2)
-
-erased function eqSymm(p : Bool, q : Bool) -> (h : IsTrue(eqB(p, q))) -> IsTrue(eqB(q, p)) =
-  (h) => transport((z : Bool) => IsTrue(eqB(z, p)), boolSame(p, q)(h))(eqRefl(p))
-
-erased function eqRefl(p : Bool) -> IsTrue(eqB(p, p)) {
-  if (p) { return trivial; } else { return trivial; }
-}
 
 // --- The local facts: one cell, or one cell and its neighbour ---
 
@@ -751,46 +712,9 @@ erased function twoLocal(o : Option<View>, a : Dir, e : Dir, d : Dir, v : Bool)
 }
 
 // --- From the walk to every position ---
-
-// Helper (proofs): what `allOk`, `pairsOk` and `zipOk` test holds at every
-// position, past the end included (where `g` is given `None`).
-erased function allAt<A>(g : (Option<A>) -> Bool, none : IsTrue(g(None)), xs : List<A>, k : Nat) -> (h : IsTrue(allOk<A>(g, xs))) -> IsTrue(g(nth<A>(xs, k))) = switch xs {
-  Nil => (h) => none;
-  Cons(x, rest) => switch k {
-    Z => (h) => andL(g(Some(x)), allOk<A>(g, rest), h);
-    S(j) => (h) => allAt(g, none, rest, j)(andR(g(Some(x)), allOk<A>(g, rest), h));
-  };
-}
-
-erased function pairsAt<A>(g : (Option<A>, Option<A>) -> Bool, none : IsTrue(g(None, None)), xs : List<A>, k : Nat)
-    -> (h : IsTrue(pairsOk<A>(g, xs))) -> IsTrue(g(nth<A>(xs, k), nth<A>(xs, S(k)))) = switch xs {
-  Nil => (h) => none;
-  Cons(x, rest) => switch k {
-    Z => (h) => andL(g(Some(x), nth<A>(rest, Z)), pairsOk<A>(g, rest), h);
-    S(j) => (h) => pairsAt(g, none, rest, j)(andR(g(Some(x), nth<A>(rest, Z)), pairsOk<A>(g, rest), h));
-  };
-}
-
-erased function zipAt<A>(g : (Option<A>, Option<A>) -> Bool, none : IsTrue(g(None, None)), xs : List<A>, ys : List<A>, k : Nat)
-    -> (h : IsTrue(zipOk<A>(g, xs, ys))) -> IsTrue(g(nth<A>(xs, k), nth<A>(ys, k))) = switch xs {
-  Nil => switch ys {
-    Nil => (h) => none;
-    Cons(y, rest) => switch k {
-      Z => (h) => andL(g(None, Some(y)), zipOk<A>(g, xs, rest), h);
-      S(j) => (h) => zipAt(g, none, xs, rest, j)(andR(g(None, Some(y)), zipOk<A>(g, xs, rest), h));
-    };
-  };
-  Cons(x, more) => switch ys {
-    Nil => switch k {
-      Z => (h) => andL(g(Some(x), None), zipOk<A>(g, more, ys), h);
-      S(j) => (h) => zipAt(g, none, more, ys, j)(andR(g(Some(x), None), zipOk<A>(g, more, ys), h));
-    };
-    Cons(y, rest) => switch k {
-      Z => (h) => andL(g(Some(x), Some(y)), zipOk<A>(g, more, rest), h);
-      S(j) => (h) => zipAt(g, none, more, rest, j)(andR(g(Some(x), Some(y)), zipOk<A>(g, more, rest), h));
-    };
-  };
-}
+//
+// What the walks test holds at every position, past the end included
+// (`allAt`, `pairsAt`, `zipAt`, lib/list.fab).
 
 // The test at each position: the cell, the edge to its right (and the left
 // edge of the board), the edge below (and the top edge).
@@ -882,24 +806,12 @@ erased function complete(b : Board, g : Grid(b)[Z], ok : IsTrue(closed(views(b, 
 }
 
 // --- Soundness, and the tiles: what the grid's types give ---
-
-// Helper: k steps right of a, peeling into the accumulator, so that the
-// line from column S(a) at offset j is the line from column a at offset
-// S(j), by computation.
-function shift(k : Nat, a : Nat) -> Nat = switch k { Z => a; S(j) => shift(j, S(a)); }
-
-erased function shiftS(k : Nat, a : Nat) -> Id<Nat>[shift(k, S(a)), S(shift(k, a))] = switch k { Z => Refl; S(j) => shiftS(j, S(a)); }
-
-erased function shiftZ(k : Nat) -> Id<Nat>[shift(k, Z), k] = switch k {
-  Z => Refl;
-  S(j) => trans(shiftS(j, Z), cong((m : Nat) => S(m), shiftZ(j)));
-}
-
-// Helper (proofs): no tile at (r, c) means none further right.
-erased function nthBeyond<A>(xs : List<A>, c : Nat, j : Nat) -> (e : Id<Option<A>>[nth<A>(xs, c), None]) -> Id<Option<A>>[nth<A>(xs, shift(j, c)), None] = switch j {
-  Z => (e) => e;
-  S(k) => (e) => nthBeyond(xs, S(c), k)(nthNext<A>(xs, c)(e));
-}
+//
+// `shift(k, a)` (lib/nat.fab) is k steps right of a, peeling into the
+// accumulator, so that the line from column S(a) at offset j is the line
+// from column a at offset S(j), by computation; `shiftZ` (lib/natprops.fab):
+// shift(k, 0) = k. `nthBeyond` (lib/list.fab): nothing at c means nothing
+// further right.
 
 erased function noneBeyond(o : Option<List<Tile>>, c : Nat, j : Nat) -> (e : Id<Option<Tile>>[tileIn(o, c), None]) -> Id<Option<Tile>>[tileIn(o, shift(j, c)), None] = switch o {
   None => (e) => Refl;

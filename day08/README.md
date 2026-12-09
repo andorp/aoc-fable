@@ -105,7 +105,7 @@ function chainOf(l0 : Int, p : Int, acc : List<Hop>) -> List<Hop> {
 ```
 
 `isqrt` is Newton's method from above on `Int` (a BigInt, so `8 * (p - l0) + 1` never
-overflows):
+overflows). It is in the repository's library, [`lib/int.fab`](../lib/int.fab):
 
 ```fable
 function isqrt(n : Int) -> Int = n < 2 ? n : newton(n, n, (n + 1) / 2)
@@ -906,7 +906,8 @@ totality error: `part2.answerFor` may not terminate, so it cannot appear in a ty
 ```
 
 Part 1's example avoided that by writing the hops as literals. Part 2's examples run the plain
-code itself, so every loop gets a `Nat` of fuel, 256 rounds, far more than any of them needs:
+code itself, so every loop gets a `Nat` of fuel, 256 rounds, far more than any of them needs
+(`isqrtF(n, fuel)` and `newtonF`, also in `lib/int.fab`):
 
 ```fable
 function newtonF(n : Int, x : Int, y : Int, f : Nat) -> Int = switch f {

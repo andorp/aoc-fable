@@ -366,6 +366,30 @@ function minN($p0, $p1) {
   }
 }
 
+function parseUnsigned(s) {
+  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
+}
+
+function isqrt(n) {
+  return n < 2n ? n : newton(n, n, ((n + 1n)) / 2n);
+}
+
+function newton($p0, $p1, $p2) {
+  while (true) {
+    let n = $p0;
+    let x = $p1;
+    let y = $p2;
+    if (y >= x) {
+      return x;
+    } else {
+      $p0 = n;
+      $p1 = y;
+      $p2 = ((y + (y === 0n ? 0n : n / y))) / 2n;
+      continue;
+    }
+  }
+}
+
 function $d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
@@ -603,10 +627,6 @@ function hop(j, k) {
 
 const exampleChains = Cons(Cons(hop(4n, 6n), Cons(hop(0n, 3n), Nil)), Cons(Cons(hop(5n, 5n), Cons(hop(4n, 0n), Cons(hop(2n, 0n), Nil))), Cons(Cons(hop(6n, 4n), Cons(hop(3n, 1n), Cons(hop(0n, 1n), Nil))), Cons(Cons(hop(7n, 3n), Cons(hop(2n, 2n), Cons(hop(1n, 0n), Nil))), Cons(Cons(hop(8n, 2n), Cons(hop(1n, 3n), Cons(hop(0n, 0n), Nil))), Cons(Cons(hop(9n, 1n), Cons(hop(0n, 4n), Nil)), Cons(Cons(hop(10n, 0n), Cons(hop(5n, 0n), Cons(hop(0n, 2n), Nil))), Cons(Cons(hop(0n, 9n), Cons(hop(1n, 1n), Nil)), Nil))))))));
 
-function digits(s) {
-  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
-}
-
 function letters($p0) {
   while (true) {
     let cs = $p0;
@@ -667,9 +687,9 @@ function paramsFrom(seed, start, len) {
   case "None": { return None; }
   default: { const $s$2 = len; switch ($s$2.tag) {
   case "None": { return None; }
-  default: { const $s$3 = digits($s$1.value); switch ($s$3.tag) {
+  default: { const $s$3 = parseUnsigned($s$1.value); switch ($s$3.tag) {
   case "None": { return None; }
-  default: { let a = $s$3.value; const $s$4 = digits($s$2.value); switch ($s$4.tag) {
+  default: { let a = $s$3.value; const $s$4 = parseUnsigned($s$2.value); switch ($s$4.tag) {
   case "None": { return None; }
   default: return a >= 1n && !((BigInt(s.length) === 0n)) && letters(stringSplit(s, "")) ? Some(MkParams(stringSplit(s, ""), a, $s$4.value)) : None;
 } }
@@ -695,26 +715,6 @@ function nonBlank($p0, $p1) {
   $p1 = Cons(s, acc);
   continue;
 } }
-    }
-  }
-}
-
-function isqrt(n) {
-  return n < 2n ? n : newton(n, n, ((n + 1n)) / 2n);
-}
-
-function newton($p0, $p1, $p2) {
-  while (true) {
-    let n = $p0;
-    let x = $p1;
-    let y = $p2;
-    if (y >= x) {
-      return x;
-    } else {
-      $p0 = n;
-      $p1 = y;
-      $p2 = ((y + (y === 0n ? 0n : n / y))) / 2n;
-      continue;
     }
   }
 }

@@ -131,6 +131,27 @@ function reverseOnto($p0, $p1) {
   }
 }
 
+function joinWith(sep, xs) {
+  const $s = xs;
+  switch ($s.tag) {
+    case "Nil": { return ""; }
+    default: return joinAcc(sep, $s.tail, $s.head);
+  }
+}
+
+function joinAcc($p0, $p1, $p2) {
+  while (true) {
+    let sep = $p0;
+    let xs = $p1;
+    let acc = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let h = $v.head; let t = $v.tail; $p0 = sep; $p1 = t; $p2 = acc + (sep + h); continue; }
+    }
+  }
+}
+
 const fsExists = (path) => $ffiInBool("fsExists", $ffiNode("node:fs", "existsSync")(path));
 
 const fsReadText = (path, encoding) => $ffiInStr("fsReadText", $ffiNode("node:fs", "readFileSync")(path, encoding));
@@ -477,6 +498,10 @@ function whenTrue(b, k, no) {
 
 function both(a, b) {
   return a ? b : false;
+}
+
+function parseUnsigned(s) {
+  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
 }
 
 function listedAll($p0, $p1) {
@@ -1070,23 +1095,11 @@ function capitals($p0) {
   }
 }
 
-function digits(s) {
-  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
-}
-
 function signed(s) {
   const $s = stringSplit(s, "");
   switch ($s.tag) {
     case "Nil": { return None; }
-    default: { let c = $s.head; let rest = $s.tail; return String$whas$wEq.eq(c, "+") ? digits(joinRest(rest)) : String$whas$wEq.eq(c, "-") ? negOpt(digits(joinRest(rest))) : None; }
-  }
-}
-
-function joinRest(cs) {
-  const $s = cs;
-  switch ($s.tag) {
-    case "Nil": { return ""; }
-    default: return $s.head + joinRest($s.tail);
+    default: { let c = $s.head; let rest = $s.tail; return String$whas$wEq.eq(c, "+") ? parseUnsigned(joinWith("", rest)) : String$whas$wEq.eq(c, "-") ? negOpt(parseUnsigned(joinWith("", rest))) : None; }
   }
 }
 
@@ -1153,7 +1166,7 @@ function rawOf(ws) {
     case "None": { return None; }
     default: { let v = $sw.value; return Some(RAt(w0, v.x, v.y)); }
   }
-}))(pairOf(w3, digits)) : None; }
+}))(pairOf(w3, parseUnsigned)) : None; }
     default: { let w4 = $sw.head; let r4 = $sw.tail; {
   const $sw = r4;
   switch ($sw.tag) {

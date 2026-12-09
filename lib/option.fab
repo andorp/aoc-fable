@@ -1,6 +1,6 @@
 // lib/option.fab: statements about a result that may be missing.
 //
-//     import { Done, Settles } from "../lib/option.fab"
+//     import { Done, Settles, orElse } from "../lib/option.fab"
 //
 // Written here (Days 7 and 8). A function that may give `None` promises something only about the
 // `Some` case; its promise is a type computed from the result, `Done` (nothing to prove) when it is
@@ -15,4 +15,7 @@ data Done { Done }
 // if `o` has a value, it is c (Day 8: a string that may not reach a position, and its letter there)
 function Settles<A>(o : Option<A>, c : A) -> Type = switch o { None => Done; Some(x) => Id<A>[x, c]; }
 
-export { Done, Settles }
+// x if it has a value, else y (Day 9)
+function orElse<A>(x : Option<A>, y : Option<A>) -> Option<A> = switch x { None => y; Some(k) => x; }
+
+export { Done, Settles, orElse }

@@ -1,6 +1,6 @@
 // lib/int.fab: `Int` functions the release's `fable:int` lacks.
 //
-//     import { parseInt, min, max, emod, ediv } from "../lib/int.fab"
+//     import { parseInt, parseUnsigned, min, max, emod, ediv, isqrt, isqrtF } from "../lib/int.fab"
 //
 // The FableScript development library's additions to `fable:int`, as they are there. `parseInt`
 // is the parser for input that may be malformed: the release's `parseIntStr` never fails (each
@@ -9,7 +9,8 @@
 // takes leading zeros (`"007"` is `Some(7)`), the round trip refuses them.
 
 import { Option, Some, None, optionMap } from "fable:option"
-import { abs, digitVal } from "fable:int"
+import { abs, digitVal, parseIntStr, showInt } from "fable:int"
+import { Nat, Z, S } from "fable:nat"
 
 // Parse an integer that may be malformed: `None` unless the string is an optional leading
 // minus followed by at least one decimal digit and nothing else. `parseInt("-42")` is
@@ -43,4 +44,29 @@ function emod(a : Int, d : Int) -> Int = a % d < 0 ? a % d + abs(d) : a % d
 // the Euclidean quotient: ediv(a, d) * d + emod(a, d) = a for d ≠ 0
 function ediv(a : Int, d : Int) -> Int = a % d < 0 ? (d < 0 ? a / d + 1 : a / d - 1) : a / d
 
-export { parseInt, parseDigits, parseDigitsAcc, min, max, emod, ediv }
+// ---------------------------------------------------------------------------
+// Written here (Days 7-8)
+// ---------------------------------------------------------------------------
+
+// plain decimal digits, strictly: `None` unless the number prints back as the text and isn't
+// negative. `parseIntStr` reads a non-digit as 0 and reads a leading `-`; the round trip refuses
+// a non-digit, a sign, `""` and leading zeros (`"007"`, which `parseInt` accepts). Days 7 and 8.
+function parseUnsigned(s : String) -> Option<Int> =
+  (parseIntStr(s) >= 0 && eq(showInt(parseIntStr(s)), s)) ? Some(parseIntStr(s)) : None
+
+// the integer square root (rounded down), by Newton's method from above. Not proven: for plain
+// code, whose results a certificate checks (Day 8)
+function isqrt(n : Int) -> Int = n < 2 ? n : newton(n, n, (n + 1) / 2)
+
+function newton(n : Int, x : Int, y : Int) -> Int = y >= x ? x : newton(n, y, (y + n / y) / 2)
+
+// the same with a `Nat` of fuel, so that a type may call it (Newton's recursion isn't structural):
+// out of fuel, the current guess. Day 8 part 2 gives 256 rounds
+function isqrtF(n : Int, fuel : Nat) -> Int = n < 2 ? n : newtonF(n, n, (n + 1) / 2, fuel)
+
+function newtonF(n : Int, x : Int, y : Int, f : Nat) -> Int = switch f {
+  Z => x;
+  S(g) => y >= x ? x : newtonF(n, y, (y + n / y) / 2, g);
+}
+
+export { parseInt, parseDigits, parseDigitsAcc, min, max, emod, ediv, parseUnsigned, isqrt, newton, isqrtF, newtonF }

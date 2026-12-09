@@ -237,6 +237,28 @@ function trimEndAt($p0, $p1, $p2) {
   }
 }
 
+function toList($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let xs = $p0;
+    let $v = xs;
+    switch ($v.tag) {
+      case "VNil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let h = $v.head; let t = $v.tail; let $n = Cons(h, undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = t; continue; }
+    }
+  }
+}
+
 function whenTrue(b, k, no) {
   return b ? k($irr) : no;
 }
@@ -249,6 +271,10 @@ function implies(a, b) {
   return a ? b : true;
 }
 
+function eqB(u, v) {
+  return u ? v : v ? false : true;
+}
+
 function $d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
@@ -259,6 +285,82 @@ function $d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
       default: { let x = $v.head; let t = $v.tail; let $v1 = i; switch ($v1.tag) {
   case "Z": { return Some(x); }
   default: { let q = $v1.pred; $p0 = t; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function allOk($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x))) {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function pairsOk($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function zipOk($p0, $p1, $p2) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let ys = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $v1 = ys; switch ($v1.tag) {
+  case "Nil": { return true; }
+  default: { let y = $v1.head; let rest = $v1.tail; if (g(None, Some(y))) {
+  $p0 = g;
+  $p1 = xs;
+  $p2 = rest;
+  continue;
+} else {
+  return false;
+} }
+} }
+      default: { let x = $v.head; let more = $v.tail; let $v1 = ys; switch ($v1.tag) {
+  case "Nil": { if (g(Some(x), None)) {
+  $p0 = g;
+  $p1 = more;
+  $p2 = ys;
+  continue;
+} else {
+  return false;
+} }
+  default: { let y = $v1.head; let rest = $v1.tail; if (g(Some(x), Some(y))) {
+  $p0 = g;
+  $p1 = more;
+  $p2 = rest;
+  continue;
+} else {
+  return false;
+} }
 } }
     }
   }
@@ -368,28 +470,6 @@ function opp(d) {
   }
 }
 
-function cellsOf($p0) {
-  let $h = undefined;
-  let $t = undefined;
-  while (true) {
-    let v = $p0;
-    let $v = v;
-    switch ($v.tag) {
-      case "VNil": { let $b = Nil; if ($t === undefined) {
-  return $b;
-} else {
-  $t.tail = $b;
-  return $h;
-} }
-      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(x, undefined); if ($t === undefined) {
-  $h = $n;
-} else {
-  $t.tail = $n;
-} $t = $n; $p0 = rest; continue; }
-    }
-  }
-}
-
 function linesOf($p0) {
   let $h = undefined;
   let $t = undefined;
@@ -403,7 +483,7 @@ function linesOf($p0) {
   $t.tail = $b;
   return $h;
 } }
-      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(cellsOf(x), undefined); if ($t === undefined) {
+      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(toList(x), undefined); if ($t === undefined) {
   $h = $n;
 } else {
   $t.tail = $n;
@@ -842,10 +922,6 @@ function sideV(o, d) {
   }
 }
 
-function eqB(u, v) {
-  return u ? v : v ? false : true;
-}
-
 function isV(o, v) {
   const $s = o;
   switch ($s.tag) {
@@ -925,82 +1001,6 @@ function cellOk(o) {
   switch ($s.tag) {
     case "None": { return true; }
     default: { let w = $s.value; const a = givenOk(w); const b = twoOk(w); return a ? b : false; }
-  }
-}
-
-function allOk($p0, $p1) {
-  while (true) {
-    let g = $p0;
-    let xs = $p1;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x))) {
-  $p0 = g;
-  $p1 = rest;
-  continue;
-} else {
-  return false;
-} }
-    }
-  }
-}
-
-function pairsOk($p0, $p1) {
-  while (true) {
-    let g = $p0;
-    let xs = $p1;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
-  $p0 = g;
-  $p1 = rest;
-  continue;
-} else {
-  return false;
-} }
-    }
-  }
-}
-
-function zipOk($p0, $p1, $p2) {
-  while (true) {
-    let g = $p0;
-    let xs = $p1;
-    let ys = $p2;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { let $v1 = ys; switch ($v1.tag) {
-  case "Nil": { return true; }
-  default: { let y = $v1.head; let rest = $v1.tail; if (g(None, Some(y))) {
-  $p0 = g;
-  $p1 = xs;
-  $p2 = rest;
-  continue;
-} else {
-  return false;
-} }
-} }
-      default: { let x = $v.head; let more = $v.tail; let $v1 = ys; switch ($v1.tag) {
-  case "Nil": { if (g(Some(x), None)) {
-  $p0 = g;
-  $p1 = more;
-  $p2 = ys;
-  continue;
-} else {
-  return false;
-} }
-  default: { let y = $v1.head; let rest = $v1.tail; if (g(Some(x), Some(y))) {
-  $p0 = g;
-  $p1 = more;
-  $p2 = rest;
-  continue;
-} else {
-  return false;
-} }
-} }
-    }
   }
 }
 

@@ -2212,12 +2212,122 @@ function $d$d$d$d$dlib$dprop$m$certify(p, x) {
   return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
 }
 
+function eqB(u, v) {
+  return u ? v : not(v);
+}
+
+function parseInt(s) {
+  return s.charAt(Number(0n)) === "-" ? optionMap((n) => 0n - n, parseDigits(s, 1n, BigInt(s.length) - 1n)) : parseDigits(s, 0n, BigInt(s.length));
+}
+
+function parseDigits(s, i, rem) {
+  return rem <= 0n ? None : parseDigitsAcc(s, i, rem, 0n);
+}
+
+function parseDigitsAcc($p0, $p1, $p2, $p3) {
+  while (true) {
+    let s = $p0;
+    let i = $p1;
+    let rem = $p2;
+    let acc = $p3;
+    if (rem <= 0n) {
+      return Some(acc);
+    } else {
+      if (s.charAt(Number(i)) === "0" || digitVal(s.charAt(Number(i))) > 0n) {
+        $p0 = s;
+        $p1 = i + 1n;
+        $p2 = rem - 1n;
+        $p3 = acc * 10n + digitVal(s.charAt(Number(i)));
+        continue;
+      } else {
+        return None;
+      }
+    }
+  }
+}
+
+function min(a, b) {
+  return b < a ? b : a;
+}
+
+function max(a, b) {
+  return a < b ? b : a;
+}
+
+function emod(a, d) {
+  return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) + abs(d) : ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d);
+}
+
+function ediv(a, d) {
+  return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? d < 0n ? ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) + 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) - 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d);
+}
+
+function parseUnsigned(s) {
+  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
+}
+
+function isqrt(n) {
+  return n < 2n ? n : newton(n, n, ((($a, $b) => $b === 0n ? 0n : $a / $b))(n + 1n, 2n));
+}
+
+function newton($p0, $p1, $p2) {
+  while (true) {
+    let n = $p0;
+    let x = $p1;
+    let y = $p2;
+    if (y >= x) {
+      return x;
+    } else {
+      $p0 = n;
+      $p1 = y;
+      $p2 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(y + ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, y), 2n);
+      continue;
+    }
+  }
+}
+
+function isqrtF(n, fuel) {
+  return n < 2n ? n : newtonF(n, n, ((($a, $b) => $b === 0n ? 0n : $a / $b))(n + 1n, 2n), fuel);
+}
+
+function newtonF($p0, $p1, $p2, $p3) {
+  while (true) {
+    let n = $p0;
+    let x = $p1;
+    let y = $p2;
+    let f = $p3;
+    let $v = f;
+    switch ($v.tag) {
+      case "Z": { return x; }
+      default: { let g = $v.pred; if (y >= x) {
+  return x;
+} else {
+  $p0 = n;
+  $p1 = y;
+  $p2 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(y + ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, y), 2n);
+  $p3 = g;
+  continue;
+} }
+    }
+  }
+}
+
 function Settles(o, c) {
   {
     const $sw = o;
     switch ($sw.tag) {
       case "None": { return Done; }
       default: { let x = $sw.value; return Id(x, c); }
+    }
+  }
+}
+
+function orElse(x, y) {
+  {
+    const $sw = x;
+    switch ($sw.tag) {
+      case "None": { return y; }
+      default: return x;
     }
   }
 }
@@ -2912,26 +3022,12 @@ function capitals($p0) {
   }
 }
 
-function digits(s) {
-  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
-}
-
 function signed(s) {
   {
     const $sw = stringSplit(s, "");
     switch ($sw.tag) {
       case "Nil": { return None; }
-      default: { let c = $sw.head; let rest = $sw.tail; return String$whas$wEq.eq(c, "+") ? digits(joinRest(rest)) : String$whas$wEq.eq(c, "-") ? negOpt(digits(joinRest(rest))) : None; }
-    }
-  }
-}
-
-function joinRest(cs) {
-  {
-    const $sw = cs;
-    switch ($sw.tag) {
-      case "Nil": { return ""; }
-      default: { let c = $sw.head; let rest = $sw.tail; return c + joinRest(rest); }
+      default: { let c = $sw.head; let rest = $sw.tail; return String$whas$wEq.eq(c, "+") ? parseUnsigned(joinWith("", rest)) : String$whas$wEq.eq(c, "-") ? negOpt(parseUnsigned(joinWith("", rest))) : None; }
     }
   }
 }
@@ -3018,7 +3114,7 @@ function rawOf(ws) {
     case "None": { return None; }
     default: { let v = $sw.value; return Some(RAt(w0, v.x, v.y)); }
   }
-}))(pairOf(w3, digits)) : None; }
+}))(pairOf(w3, parseUnsigned)) : None; }
     default: { let w4 = $sw.head; let r4 = $sw.tail; {
   const $sw = r4;
   switch ($sw.tag) {

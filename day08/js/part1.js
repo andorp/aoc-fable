@@ -1901,6 +1901,10 @@ function certify(p, x) {
   return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
 }
 
+function eqB(u, v) {
+  return u ? v : not(v);
+}
+
 function natEq($p0, $p1) {
   while (true) {
     let a = $p0;
@@ -2013,6 +2017,114 @@ function natToIntAcc($p0, $p1) {
   }
 }
 
+function shift($p0, $p1) {
+  while (true) {
+    let k = $p0;
+    let a = $p1;
+    let $v = k;
+    switch ($v.tag) {
+      case "Z": { return a; }
+      default: { let j = $v.pred; $p0 = j; $p1 = S(a); continue; }
+    }
+  }
+}
+
+function parseInt(s) {
+  return s.charAt(Number(0n)) === "-" ? optionMap((n) => 0n - n, parseDigits(s, 1n, BigInt(s.length) - 1n)) : parseDigits(s, 0n, BigInt(s.length));
+}
+
+function parseDigits(s, i, rem) {
+  return rem <= 0n ? None : parseDigitsAcc(s, i, rem, 0n);
+}
+
+function parseDigitsAcc($p0, $p1, $p2, $p3) {
+  while (true) {
+    let s = $p0;
+    let i = $p1;
+    let rem = $p2;
+    let acc = $p3;
+    if (rem <= 0n) {
+      return Some(acc);
+    } else {
+      if (s.charAt(Number(i)) === "0" || digitVal(s.charAt(Number(i))) > 0n) {
+        $p0 = s;
+        $p1 = i + 1n;
+        $p2 = rem - 1n;
+        $p3 = acc * 10n + digitVal(s.charAt(Number(i)));
+        continue;
+      } else {
+        return None;
+      }
+    }
+  }
+}
+
+function min(a, b) {
+  return b < a ? b : a;
+}
+
+function max(a, b) {
+  return a < b ? b : a;
+}
+
+function emod(a, d) {
+  return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) + abs(d) : ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d);
+}
+
+function ediv(a, d) {
+  return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? d < 0n ? ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) + 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) - 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d);
+}
+
+function parseUnsigned(s) {
+  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
+}
+
+function isqrt(n) {
+  return n < 2n ? n : newton(n, n, ((($a, $b) => $b === 0n ? 0n : $a / $b))(n + 1n, 2n));
+}
+
+function newton($p0, $p1, $p2) {
+  while (true) {
+    let n = $p0;
+    let x = $p1;
+    let y = $p2;
+    if (y >= x) {
+      return x;
+    } else {
+      $p0 = n;
+      $p1 = y;
+      $p2 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(y + ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, y), 2n);
+      continue;
+    }
+  }
+}
+
+function isqrtF(n, fuel) {
+  return n < 2n ? n : newtonF(n, n, ((($a, $b) => $b === 0n ? 0n : $a / $b))(n + 1n, 2n), fuel);
+}
+
+function newtonF($p0, $p1, $p2, $p3) {
+  while (true) {
+    let n = $p0;
+    let x = $p1;
+    let y = $p2;
+    let f = $p3;
+    let $v = f;
+    switch ($v.tag) {
+      case "Z": { return x; }
+      default: { let g = $v.pred; if (y >= x) {
+  return x;
+} else {
+  $p0 = n;
+  $p1 = y;
+  $p2 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(y + ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, y), 2n);
+  $p3 = g;
+  continue;
+} }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -2079,6 +2191,16 @@ function Settles(o, c) {
     switch ($sw.tag) {
       case "None": { return Done; }
       default: { let x = $sw.value; return Id(x, c); }
+    }
+  }
+}
+
+function orElse(x, y) {
+  {
+    const $sw = x;
+    switch ($sw.tag) {
+      case "None": { return y; }
+      default: return x;
     }
   }
 }
@@ -2264,6 +2386,82 @@ function $d$d$d$d$dlib$dlist$m$mergeBy($p0, $p1, $p2) {
   $p1 = xs;
   $p2 = bs;
   continue;
+} }
+} }
+    }
+  }
+}
+
+function allOk($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x))) {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function pairsOk($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function zipOk($p0, $p1, $p2) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let ys = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $v1 = ys; switch ($v1.tag) {
+  case "Nil": { return true; }
+  default: { let y = $v1.head; let rest = $v1.tail; if (g(None, Some(y))) {
+  $p0 = g;
+  $p1 = xs;
+  $p2 = rest;
+  continue;
+} else {
+  return false;
+} }
+} }
+      default: { let x = $v.head; let more = $v.tail; let $v1 = ys; switch ($v1.tag) {
+  case "Nil": { if (g(Some(x), None)) {
+  $p0 = g;
+  $p1 = more;
+  $p2 = ys;
+  continue;
+} else {
+  return false;
+} }
+  default: { let y = $v1.head; let rest = $v1.tail; if (g(Some(x), Some(y))) {
+  $p0 = g;
+  $p1 = more;
+  $p2 = rest;
+  continue;
+} else {
+  return false;
 } }
 } }
     }
@@ -2473,10 +2671,6 @@ const exampleGrown = Refl;
 
 const exampleAnswered = Refl;
 
-function digits(s) {
-  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
-}
-
 function letters($p0) {
   while (true) {
     let cs = $p0;
@@ -2562,11 +2756,11 @@ function paramsFrom(seed, start, len) {
   switch ($sw.tag) {
     case "None": { return None; }
     default: { let ln = $sw.value; {
-  const $sw = digits(st);
+  const $sw = parseUnsigned(st);
   switch ($sw.tag) {
     case "None": { return None; }
     default: { let a = $sw.value; {
-  const $sw = digits(ln);
+  const $sw = parseUnsigned(ln);
   switch ($sw.tag) {
     case "None": { return None; }
     default: { let b = $sw.value; return a >= 1n && !isEmptyStr(s) && letters(stringSplit(s, "")) ? Some(MkParams(stringSplit(s, ""), a, b)) : None; }
@@ -2598,26 +2792,6 @@ function nonBlank($p0, $p1) {
   $p1 = Cons(s, acc);
   continue;
 } }
-    }
-  }
-}
-
-function isqrt(n) {
-  return n < 2n ? n : newton(n, n, ((($a, $b) => $b === 0n ? 0n : $a / $b))(n + 1n, 2n));
-}
-
-function newton($p0, $p1, $p2) {
-  while (true) {
-    let n = $p0;
-    let x = $p1;
-    let y = $p2;
-    if (y >= x) {
-      return x;
-    } else {
-      $p0 = n;
-      $p1 = y;
-      $p2 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(y + ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, y), 2n);
-      continue;
     }
   }
 }

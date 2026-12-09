@@ -2242,12 +2242,122 @@ function $d$d$d$d$dlib$dprop$m$certify(p, x) {
   return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
 }
 
+function eqB(u, v) {
+  return u ? v : not(v);
+}
+
+function parseInt(s) {
+  return s.charAt(Number(0n)) === "-" ? optionMap((n) => 0n - n, parseDigits(s, 1n, BigInt(s.length) - 1n)) : parseDigits(s, 0n, BigInt(s.length));
+}
+
+function parseDigits(s, i, rem) {
+  return rem <= 0n ? None : parseDigitsAcc(s, i, rem, 0n);
+}
+
+function parseDigitsAcc($p0, $p1, $p2, $p3) {
+  while (true) {
+    let s = $p0;
+    let i = $p1;
+    let rem = $p2;
+    let acc = $p3;
+    if (rem <= 0n) {
+      return Some(acc);
+    } else {
+      if (s.charAt(Number(i)) === "0" || digitVal(s.charAt(Number(i))) > 0n) {
+        $p0 = s;
+        $p1 = i + 1n;
+        $p2 = rem - 1n;
+        $p3 = acc * 10n + digitVal(s.charAt(Number(i)));
+        continue;
+      } else {
+        return None;
+      }
+    }
+  }
+}
+
+function min(a, b) {
+  return b < a ? b : a;
+}
+
+function max(a, b) {
+  return a < b ? b : a;
+}
+
+function emod(a, d) {
+  return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) + abs(d) : ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d);
+}
+
+function ediv(a, d) {
+  return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? d < 0n ? ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) + 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) - 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d);
+}
+
+function parseUnsigned(s) {
+  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
+}
+
+function isqrt(n) {
+  return n < 2n ? n : newton(n, n, ((($a, $b) => $b === 0n ? 0n : $a / $b))(n + 1n, 2n));
+}
+
+function newton($p0, $p1, $p2) {
+  while (true) {
+    let n = $p0;
+    let x = $p1;
+    let y = $p2;
+    if (y >= x) {
+      return x;
+    } else {
+      $p0 = n;
+      $p1 = y;
+      $p2 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(y + ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, y), 2n);
+      continue;
+    }
+  }
+}
+
+function isqrtF(n, fuel) {
+  return n < 2n ? n : newtonF(n, n, ((($a, $b) => $b === 0n ? 0n : $a / $b))(n + 1n, 2n), fuel);
+}
+
+function newtonF($p0, $p1, $p2, $p3) {
+  while (true) {
+    let n = $p0;
+    let x = $p1;
+    let y = $p2;
+    let f = $p3;
+    let $v = f;
+    switch ($v.tag) {
+      case "Z": { return x; }
+      default: { let g = $v.pred; if (y >= x) {
+  return x;
+} else {
+  $p0 = n;
+  $p1 = y;
+  $p2 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(y + ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, y), 2n);
+  $p3 = g;
+  continue;
+} }
+    }
+  }
+}
+
 function Settles(o, c) {
   {
     const $sw = o;
     switch ($sw.tag) {
       case "None": { return Done; }
       default: { let x = $sw.value; return Id(x, c); }
+    }
+  }
+}
+
+function orElse(x, y) {
+  {
+    const $sw = x;
+    switch ($sw.tag) {
+      case "None": { return y; }
+      default: return x;
     }
   }
 }
@@ -2721,7 +2831,7 @@ function move(x, d) {
   }
 }
 
-function shift(q, dx, dy) {
+function part1$m$shift(q, dx, dy) {
   {
     const $sw = move(q.x, dx);
     switch ($sw.tag) {
@@ -2811,7 +2921,7 @@ function settlesFrom(on, om, dx, dy) {
     const $sw = om;
     switch ($sw.tag) {
       case "None": { return true; }
-      default: { let q = $sw.value; return settlesBy(on, shift(q, dx, dy)); }
+      default: { let q = $sw.value; return settlesBy(on, part1$m$shift(q, dx, dy)); }
     }
   }
 }
@@ -2942,26 +3052,12 @@ function capitals($p0) {
   }
 }
 
-function digits(s) {
-  return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
-}
-
 function signed(s) {
   {
     const $sw = stringSplit(s, "");
     switch ($sw.tag) {
       case "Nil": { return None; }
-      default: { let c = $sw.head; let rest = $sw.tail; return String$whas$wEq.eq(c, "+") ? digits(joinRest(rest)) : String$whas$wEq.eq(c, "-") ? negOpt(digits(joinRest(rest))) : None; }
-    }
-  }
-}
-
-function joinRest(cs) {
-  {
-    const $sw = cs;
-    switch ($sw.tag) {
-      case "Nil": { return ""; }
-      default: { let c = $sw.head; let rest = $sw.tail; return c + joinRest(rest); }
+      default: { let c = $sw.head; let rest = $sw.tail; return String$whas$wEq.eq(c, "+") ? parseUnsigned(joinWith("", rest)) : String$whas$wEq.eq(c, "-") ? negOpt(parseUnsigned(joinWith("", rest))) : None; }
     }
   }
 }
@@ -3048,7 +3144,7 @@ function rawOf(ws) {
     case "None": { return None; }
     default: { let v = $sw.value; return Some(RAt(w0, v.x, v.y)); }
   }
-}))(pairOf(w3, digits)) : None; }
+}))(pairOf(w3, parseUnsigned)) : None; }
     default: { let w4 = $sw.head; let r4 = $sw.tail; {
   const $sw = r4;
   switch ($sw.tag) {
@@ -3436,10 +3532,10 @@ function expect(want, s) {
 
 function viaFrom(n, dx, dy, m, start) {
   {
-    const $sw = shift(start.p, dx, dy);
+    const $sw = part1$m$shift(start.p, dx, dy);
     switch ($sw.tag) {
       case "None": { return None; }
-      default: { let p = $sw.value; return whenTrue(holds(shift(start.p, dx, dy), p), (ok) => Some(MkDerived(n, p)), None); }
+      default: { let p = $sw.value; return whenTrue(holds(part1$m$shift(start.p, dx, dy), p), (ok) => Some(MkDerived(n, p)), None); }
     }
   }
 }
@@ -3950,6 +4046,18 @@ function natToIntAcc($p0, $p1) {
   }
 }
 
+function $d$d$d$d$dlib$dnat$m$shift($p0, $p1) {
+  while (true) {
+    let k = $p0;
+    let a = $p1;
+    let $v = k;
+    switch ($v.tag) {
+      case "Z": { return a; }
+      default: { let j = $v.pred; $p0 = j; $p1 = S(a); continue; }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -4051,7 +4159,7 @@ function fits(w, i) {
     const $sw = i;
     switch ($sw.tag) {
       case "At": { let n = $sw.n; let p = $sw.p; return posEq(w(n), p); }
-      case "From": { let n = $sw.n; let dx = $sw.dx; let dy = $sw.dy; let m = $sw.m; return holds(shift(w(m), dx, dy), w(n)); }
+      case "From": { let n = $sw.n; let dx = $sw.dx; let dy = $sw.dy; let m = $sw.m; return holds(part1$m$shift(w(m), dx, dy), w(n)); }
       default: { let n = $sw.n; let a = $sw.a; let b = $sw.b; return holds(halfway(w(a), w(b)), w(n)); }
     }
   }

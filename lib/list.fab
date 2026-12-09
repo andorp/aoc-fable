@@ -17,9 +17,11 @@ import { List, Cons, Nil, appendList, reverse, reverseOnto, lengthNat } from "fa
 import { Option, None, Some } from "fable:option"
 import { Nat, Z, S, natAdd, natSub } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { minN } from "./nat.fab"
+import { IsTrue } from "fable:prop"
+import { minN, shift } from "./nat.fab"
 import { predEq, plusZero, plusSucc } from "./natprops.fab"
 import { Settles } from "./option.fab"
+import { andL, andR } from "./prop.fab"
 
 // ---------------------------------------------------------------------------
 // L1. Positions and counts in `Nat`
@@ -214,11 +216,88 @@ function mergeBy<A>(c : (A, A) -> Int, xs : List<A>, ys : List<A>) -> List<A> = 
   };
 }
 
+// ---------------------------------------------------------------------------
+// L7. Tests over a list, and what they give at every position, past the end included (Day 9)
+// ---------------------------------------------------------------------------
+
+// a test for every element, every element and the next, and elements at the same place in two
+// lists. `None` is "past the end". The
+// recursive calls are in ternary arms, so these are loops.
+function allOk<A>(g : (Option<A>) -> Bool, xs : List<A>) -> Bool = switch xs {
+  Nil => true;
+  Cons(x, rest) => g(Some(x)) ? allOk(g, rest) : false;
+}
+
+function pairsOk<A>(g : (Option<A>, Option<A>) -> Bool, xs : List<A>) -> Bool = switch xs {
+  Nil => true;
+  Cons(x, rest) => g(Some(x), nth<A>(rest, Z)) ? pairsOk(g, rest) : false;
+}
+
+function zipOk<A>(g : (Option<A>, Option<A>) -> Bool, xs : List<A>, ys : List<A>) -> Bool = switch xs {
+  Nil => switch ys { Nil => true; Cons(y, rest) => g(None, Some(y)) ? zipOk(g, xs, rest) : false; };
+  Cons(x, more) => switch ys {
+    Nil => g(Some(x), None) ? zipOk(g, more, ys) : false;
+    Cons(y, rest) => g(Some(x), Some(y)) ? zipOk(g, more, rest) : false;
+  };
+}
+
+// what `allOk`, `pairsOk` and `zipOk` test holds at every
+// position, past the end included (where `g` is given `None`).
+erased function allAt<A>(g : (Option<A>) -> Bool, none : IsTrue(g(None)), xs : List<A>, k : Nat) -> (h : IsTrue(allOk<A>(g, xs))) -> IsTrue(g(nth<A>(xs, k))) = switch xs {
+  Nil => (h) => none;
+  Cons(x, rest) => switch k {
+    Z => (h) => andL(g(Some(x)), allOk<A>(g, rest), h);
+    S(j) => (h) => allAt(g, none, rest, j)(andR(g(Some(x)), allOk<A>(g, rest), h));
+  };
+}
+
+erased function pairsAt<A>(g : (Option<A>, Option<A>) -> Bool, none : IsTrue(g(None, None)), xs : List<A>, k : Nat)
+    -> (h : IsTrue(pairsOk<A>(g, xs))) -> IsTrue(g(nth<A>(xs, k), nth<A>(xs, S(k)))) = switch xs {
+  Nil => (h) => none;
+  Cons(x, rest) => switch k {
+    Z => (h) => andL(g(Some(x), nth<A>(rest, Z)), pairsOk<A>(g, rest), h);
+    S(j) => (h) => pairsAt(g, none, rest, j)(andR(g(Some(x), nth<A>(rest, Z)), pairsOk<A>(g, rest), h));
+  };
+}
+
+erased function zipAt<A>(g : (Option<A>, Option<A>) -> Bool, none : IsTrue(g(None, None)), xs : List<A>, ys : List<A>, k : Nat)
+    -> (h : IsTrue(zipOk<A>(g, xs, ys))) -> IsTrue(g(nth<A>(xs, k), nth<A>(ys, k))) = switch xs {
+  Nil => switch ys {
+    Nil => (h) => none;
+    Cons(y, rest) => switch k {
+      Z => (h) => andL(g(None, Some(y)), zipOk<A>(g, xs, rest), h);
+      S(j) => (h) => zipAt(g, none, xs, rest, j)(andR(g(None, Some(y)), zipOk<A>(g, xs, rest), h));
+    };
+  };
+  Cons(x, more) => switch ys {
+    Nil => switch k {
+      Z => (h) => andL(g(Some(x), None), zipOk<A>(g, more, ys), h);
+      S(j) => (h) => zipAt(g, none, more, ys, j)(andR(g(Some(x), None), zipOk<A>(g, more, ys), h));
+    };
+    Cons(y, rest) => switch k {
+      Z => (h) => andL(g(Some(x), Some(y)), zipOk<A>(g, more, rest), h);
+      S(j) => (h) => zipAt(g, none, more, rest, j)(andR(g(Some(x), Some(y)), zipOk<A>(g, more, rest), h));
+    };
+  };
+}
+
+// nothing at c means nothing at c + 1, nor at any c + j (Day 9: no tile further right)
+erased function nthNext<A>(xs : List<A>, c : Nat) -> (e : Id<Option<A>>[nth<A>(xs, c), None]) -> Id<Option<A>>[nth<A>(xs, S(c)), None] = switch xs {
+  Nil => (e) => Refl;
+  Cons(x, rest) => switch c { Z => (e) => switch e { }; S(k) => (e) => nthNext(rest, k)(e); };
+}
+
+erased function nthBeyond<A>(xs : List<A>, c : Nat, j : Nat) -> (e : Id<Option<A>>[nth<A>(xs, c), None]) -> Id<Option<A>>[nth<A>(xs, shift(j, c)), None] = switch j {
+  Z => (e) => e;
+  S(k) => (e) => nthBeyond(xs, S(c), k)(nthNext<A>(xs, c)(e));
+}
+
 export {
   nth, headOf, tailOf, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
   lenAppend, lenRevOnto, lenTake, lenDrop, filled,
   dropNth, dropStep,
+  allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, nthNext, nthBeyond,
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy
 }

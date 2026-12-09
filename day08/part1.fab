@@ -52,7 +52,6 @@
 import { readText } from "fable:fs"
 import { args } from "fable:env"
 import { stringSplit, trim, isEmptyStr, stringCodeAt } from "fable:string"
-import { showInt, parseIntStr } from "fable:int"
 import { List, Cons, Nil, appendList, reverse, reverseOnto, lengthNat, length, joinWith } from "fable:list"
 import { Option, None, Some } from "fable:option"
 import { Nat, Z, S, natAdd, natSub, intToNat } from "fable:nat"
@@ -61,6 +60,7 @@ import { Id, Refl, cong, trans, sym } from "fable:id"
 import { both, andL, andR, idIsTrue } from "../lib/prop.fab"
 import { transportT } from "../lib/id.fab"
 import { natEq, minN, predN } from "../lib/nat.fab"
+import { parseUnsigned, isqrt } from "../lib/int.fab"
 import { natSound, plusZero, plusSucc } from "../lib/natprops.fab"
 import { nth, takeNat, dropNat, nthAppL, nthAppR, nthRevOnto, nthTake, nthDrop, lenAppend, lenRevOnto, lenTake, lenDrop, filled } from "../lib/list.fab"
 import { Done, Settles } from "../lib/option.fab"
@@ -422,11 +422,9 @@ const exampleAnswered : Id<String>[answerFor(MkParams(exampleSeed, 60, 8), examp
 // 7. Parsing
 // ---------------------------------------------------------------------------
 
-// Helper (parsing): plain decimal digits. `parseIntStr` reads a non-digit as
-// 0 and reads a leading `-`, so the number must print back as the text and
-// not be negative.
-function digits(s : String) -> Option<Int> =
-  (parseIntStr(s) >= 0 && eq(showInt(parseIntStr(s)), s)) ? Some(parseIntStr(s)) : None
+// Helper (parsing): plain decimal digits, `parseUnsigned` (lib/int.fab).
+// `parseIntStr` reads a non-digit as 0 and reads a leading `-`, so the
+// number must print back as the text and not be negative.
 
 // Helper (parsing): every character is a letter, a to z or A to Z.
 function letters(cs : List<String>) -> Bool = switch cs {
@@ -465,9 +463,9 @@ function paramsFrom(seed : Option<String>, start : Option<String>, len : Option<
     None => None;
     Some(st) => switch len {
       None => None;
-      Some(ln) => switch digits(st) {
+      Some(ln) => switch parseUnsigned(st) {
         None => None;
-        Some(a) => switch digits(ln) {
+        Some(a) => switch parseUnsigned(ln) {
           None => None;
           Some(b) => (a >= 1 && !isEmptyStr(s) && letters(stringSplit(s, ""))) ? Some(MkParams(stringSplit(s, ""), a, b)) : None;
         };
@@ -493,10 +491,8 @@ function nonBlank(lines : List<String>, acc : List<String>) -> List<String> = sw
 // m + (m - k) of the string before the step. Positions shrink from P to
 // about 2·sqrt(2P) per hop, so a chain has O(log log P) hops.
 
-// Helper: the integer square root, by Newton's method from above.
-function isqrt(n : Int) -> Int = n < 2 ? n : newton(n, n, (n + 1) / 2)
-
-function newton(n : Int, x : Int, y : Int) -> Int = y >= x ? x : newton(n, y, (y + n / y) / 2)
+// Helper: the integer square root, by Newton's method from above: `isqrt`
+// (lib/int.fab).
 
 // Helper: the hops from position p (from 0) into a seed of l0 letters. A
 // hop that doesn't move down (a one-letter seed: step 2 has only one letter
@@ -531,4 +527,4 @@ effect function main() -{IO}-> Unit {
   print(solve(txt));
 }
 
-export { extend, grow, Pinned, Spot, MkSpot, stepLen, addCut, addMin, addCutIs, lenAfter, lenGrow, pinnedOf, link, Params, MkParams, paramsOf, exampleSeed, isqrt, newton }
+export { extend, grow, Pinned, Spot, MkSpot, stepLen, addCut, addMin, addCutIs, lenAfter, lenGrow, pinnedOf, link, Params, MkParams, paramsOf, exampleSeed }

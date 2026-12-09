@@ -11,7 +11,7 @@
 // argument at an equation between two distinct constructors, which nothing inhabits. N4 states the
 // prelude's derived `eq` and `cmp` at `Nat`.
 //
-// Sections N5 and N6, the arithmetic, were written for Days 7 and 8. `natAdd` and `natMul` recurse on their
+// Sections N5 to N7, the arithmetic, were written for Days 7 to 9. `natAdd` and `natMul` recurse on their
 // left argument, so `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation;
 // the lemmas give the other side and the reshuffles. No commutativity was needed so far.
 //
@@ -22,7 +22,7 @@ import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt } from "fable:nat"
 import { IsTrue, IsFalse } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
-import { natEq, predN, minN, dbl, tri } from "./nat.fab"
+import { natEq, predN, minN, dbl, tri, shift } from "./nat.fab"
 
 // ---------------------------------------------------------------------------
 // N1. `natLt`: irreflexive, transitive, asymmetric
@@ -317,10 +317,22 @@ erased function triDbl(m : Nat) -> Id<Nat>[dbl(tri(m)), natMul(m, S(m))] = switc
                    cong((z : Nat) => S(S(natAdd(q, z))), sym(mulSucc(q, S(q))))))));
 }
 
+// ---------------------------------------------------------------------------
+// N7. `shift` (Day 9)
+// ---------------------------------------------------------------------------
+
+// shift(k, a + 1) = shift(k, a) + 1, and shift(k, 0) = k
+erased function shiftS(k : Nat, a : Nat) -> Id<Nat>[shift(k, S(a)), S(shift(k, a))] = switch k { Z => Refl; S(j) => shiftS(j, S(a)); }
+
+erased function shiftZ(k : Nat) -> Id<Nat>[shift(k, Z), k] = switch k {
+  Z => Refl;
+  S(j) => trans(shiftS(j, Z), cong((m : Nat) => S(m), shiftZ(j)));
+}
+
 export {
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
   natLeqRefl, natSound, natLeqTrans, natLtAsym, natLtIrr, natLtLeq, natLtTrans, natTrichotomy,
   predEq, plusZero, plusSucc, plusSwap, plusAssoc, plusCancel, mulSucc, subAdd,
-  plusTwo, dblAdd, dblPlus, dblInj, mulDbl, minAdd, triDbl
+  plusTwo, dblAdd, dblPlus, dblInj, mulDbl, minAdd, triDbl, shiftS, shiftZ
 }

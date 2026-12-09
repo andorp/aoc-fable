@@ -51,8 +51,8 @@
 import { readText } from "fable:fs"
 import { args } from "fable:env"
 import { stringSplit, trim, isEmptyStr, stringCodeAt, stringFromCode } from "fable:string"
-import { showInt, parseIntStr } from "fable:int"
-import { List, Cons, Nil, reverse } from "fable:list"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, joinWith } from "fable:list"
 import { Option, None, Some } from "fable:option"
 import { Nat, intToNat } from "fable:nat"
 import { hashMapNew, hashMapGet, hashMapSet } from "fable:hashmap"
@@ -61,6 +61,7 @@ import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { both, implies, andL, andR, mp } from "../lib/prop.fab"
 import { transport } from "../lib/id.fab"
+import { parseUnsigned } from "../lib/int.fab"
 import { Done } from "../lib/option.fab"
 import { Elem, Here, There, Whole, Listed, MkListed, listedAll } from "../lib/elem.fab"
 import { Bits, toInt, bitsEq, bitsSound, add, sub, half, SubOk, HalfOk, Means, addExact, subExact, halfExact, bitsOfFuel, fuel64, bitsOf, bitsCmp } from "../lib/bits.fab"
@@ -402,20 +403,16 @@ function capitals(cs : List<String>) -> Bool = switch cs {
   Cons(c, rest) => (switch stringCodeAt(c, 0) { None => false; Some(k) => k >= 65 && k <= 90; }) && capitals(rest);
 }
 
-// Helper (parsing): plain decimal digits. `parseIntStr` reads a non-digit as
-// 0, so the number must print back as the text (Day 1's `parseId`), and it
-// reads a leading `-`, so the number must not be negative (`+-5` is no offset).
-function digits(s : String) -> Option<Int> =
-  (parseIntStr(s) >= 0 && eq(showInt(parseIntStr(s)), s)) ? Some(parseIntStr(s)) : None
+// Helper (parsing): plain decimal digits, `parseUnsigned` (lib/int.fab).
+// `parseIntStr` reads a non-digit as 0, so the number must print back as the
+// text (Day 1's `parseId`), and it reads a leading `-`, so the number must
+// not be negative (`+-5` is no offset).
 
 // Helper (parsing): "+17" or "-0": a sign, then digits.
 function signed(s : String) -> Option<Int> = switch stringSplit(s, "") {
   Nil => None;
-  Cons(c, rest) => eq(c, "+") ? digits(joinRest(rest)) : (eq(c, "-") ? negOpt(digits(joinRest(rest))) : None);
+  Cons(c, rest) => eq(c, "+") ? parseUnsigned(joinWith("", rest)) : (eq(c, "-") ? negOpt(parseUnsigned(joinWith("", rest))) : None);
 }
-
-// Helper (parsing): the characters back into a string.
-function joinRest(cs : List<String>) -> String = switch cs { Nil => ""; Cons(c, rest) => strcat(c, joinRest(rest)); }
 
 function negOpt(o : Option<Int>) -> Option<Int> = switch o { None => None; Some(v) => Some(0 - v); }
 
@@ -458,7 +455,7 @@ function rawOf(ws : List<String>) -> Option<Raw> = switch ws {
       Cons(w2, r2) => switch r2 {
         Nil => None;
         Cons(w3, r3) => switch r3 {
-          Nil => eq(w2, "at") ? (switch pairOf(w3, digits) { None => None; Some(v) => Some(RAt(w0, v.x, v.y)); }) : None;
+          Nil => eq(w2, "at") ? (switch pairOf(w3, parseUnsigned) { None => None; Some(v) => Some(RAt(w0, v.x, v.y)); }) : None;
           Cons(w4, r4) => switch r4 {
             Nil => eq(w3, "from") ? (switch pairOf(w2, signed) { None => None; Some(v) => Some(RFrom(w0, v.x, v.y, w4)); }) : None;
             Cons(w5, r5) => switch r5 {
