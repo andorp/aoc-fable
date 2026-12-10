@@ -351,7 +351,7 @@ recursive call out of the case split keeps the recursion structural: `tight` cal
 and nothing calls back.
 
 A run-time test would also do (`allAllowed(m, robots(m), plan)` as a fourth `whenTrue`), and we
-had one first. It walked the plan twice more, and on the tiled 196 × 388 region the time went
+had one first. With it, on the tiled 196 × 388 region the time went
 from 0.65 s to 1.4 s. The proof costs nothing at run time. The emitted constructor is
 `const MkAnswer = (plan) => ({ tag: "MkAnswer", plan });`: the three proofs and the data
 parameter are gone.
@@ -496,7 +496,8 @@ Variants in the scratchpad, each a small change to `part1.fab`:
 | 8 | `search` doesn't raise the height (`lu` for `S(lu)`) | certificate | the same refusal (all heights 0: the bound is 0) |
 | 9 | `search` raises it by two | certificate | the same refusal (the height test fails) |
 | 10 | `dirOf` swaps up and down | certificate | the same refusal (the plan goes the wrong way) |
-| 11 | `moveIf` forgets the collision rule (`free ? setNth(…) : st`) | checker, by the example | `ontoRobot`: `… Cons<Pos>(MkPos(Z, S(S(Z))), Cons<Pos>(MkPos(Z, S(S(Z))), …` (both robots on one tile) |
+| 11 | `moveIf` forgets the collision rule (`free ? setNth(…) : st`) | checker | `ontoRobot`: `… Cons<Pos>(MkPos(Z, S(S(Z))), Cons<Pos>(MkPos(Z, S(S(Z))), …` (both robots on one tile); without the examples, in `stuckIf`: `cannot unify Id<List<Pos>>[moveIf(true, true, st, i, q), moveIf(true, true, st, i, q)] with Id<List<Pos>>[moveIf(true, true, st, i, q), st]` |
+| 11a | 11, and `allowed` forgets it too (both readings changed together) | checker, by the examples only | `ontoRobot` as in 11, and `refusedNotAllowed`: `cannot unify Truth with IsTrue(not(allAllowed(queue, …)))` |
 
 Variants 1–5 and 6b–6d attack the proof, and each is a type error. In 4 and 5 it is the lemma that used
 the weakened test. Variant 3 is the one that matters most: the certificate can't claim a
@@ -504,11 +505,13 @@ bound that the test didn't establish. Variants 7–10 are bugs in the untrusted 
 plan, and the certificate refuses. Variant 7 is a plan that works but isn't the fewest, and
 the length test catches it: the witness must *meet* the bound.
 
-Variant 11 changes the specification, not the program. Without the `ontoRobot` example it
-checks, once `moveLeq` loses its `if (taken)`, and it still prints 45408190464. The lower
+Variants 11 and 11a change the specification, not the program. In 11 the proof notices: `step`
+now moves a robot that `allowed` refuses, and `stuckIf` ("a refused instruction moves
+nothing") no longer holds. In 11a the two readings change together, and without the examples
+it checks (once `moveLeq` loses its `if (taken)`) and still prints 45408190464. The lower
 bound never used the collision rule: it is a bound for robots that walk through each other.
 That is why it holds under the stricter rule, and also why it isn't tight in crowded corridors.
-Only the example tells the two rules apart.
+Only the examples tell the rules apart.
 
 ## What is *not* proven
 

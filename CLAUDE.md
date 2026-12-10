@@ -768,15 +768,16 @@ effect function main() -{IO}-> Unit {
   reads the same, and the proof needs no `Id<Bool>[expr, s]` bookkeeping for the `Bool`s.
 - **A tight certificate proves more than the bound.** When the witness meets the lower bound
   exactly, every step must be extremal: Day 10 proves "no instruction of the plan is refused"
-  (`tight`) instead of testing it, which cost 2× on a large region. Prove such facts by
+  (`tight`) instead of testing it (the test took a large region from 0.65 s to 1.4 s). Prove such facts by
   induction with the **recursive call outside the case split**: compute the IH
   unconditionally (`tight(…, step(…), rest)(hz)(hl')`), pass it to a non-recursive helper that
   splits on the computed `Bool` (`tightBy(…, ih, …, s, e)`), and nothing calls back.
 - **A pin can agree by accident.** Day 10's first read-out pin, 3 · 2 = 6, let a `product` that
   adds through (3 + 2 + 1 = 6). Pin numbers where the plausible bugs differ (3 · 3 · 2 = 18 vs 9).
 - **A rule the proof doesn't use is pinned only by an example.** Day 10's bound never used the
-  collision rule (`taken`); dropping it from the specification still checked and gave the same
-  answer. Only `ontoRobot`, a compile-time `Refl` on a two-robot map, caught it.
+  collision rule (`taken`); dropping it from `step` and `allowed` together still checked and gave
+  the same answer. Only `ontoRobot` and `refusedNotAllowed`, compile-time examples on a two-robot
+  map, caught it. (Dropping it from `step` alone, the proof `stuckIf` catches.)
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
