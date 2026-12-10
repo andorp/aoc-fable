@@ -976,9 +976,10 @@ worst case:
 | generated, 242 × 242 (×3) | about 57,000 | 0.66 s | 0.73 s |
 | generated, 442 × 442 (×10) | about 191,000 | 2.06 s | 2.06 s |
 
-Linear in the board, at about 10 µs per tile. A CPU profile at ×10 puts the solver's array
-code and the garbage collector first; the certificate's own functions (`leads`, `meets`,
-`fixRow`, `rowFor`) take about a fifth.
+Linear in the board, at about 10 µs per tile. A CPU profile at ×10 (1.9 s of samples) puts the
+garbage collector first (0.47 s) and the solver's array code next (`arrayGetOr`, `propagate`,
+`solveLoop`, `put`, `join`, `marksOf`: about 0.85 s). The certificate's and the read-out's own
+functions (`leads`, `meets`, `fixRow`, `fixesOf`, `rowFor`) take about 0.24 s, an eighth.
 
 The edge cases in `cases/`, under `fable run` and both builds, are in
 [`results.md`](results.md). New for part 2: four separate 2 × 2 rings (`four-rings`: every
@@ -1030,8 +1031,10 @@ connectivity marks catch it. A specification with `Closed` alone would have acce
   `Closed` or `Connected`, a statement over all repairs. Each propagation step is a small
   lemma of that kind, but the "no early loop" rule needs the path-end table as an invariant
   about all paths, and that is a much larger proof. Evidence instead: the solver uses only
-  sound rules and finishes without guessing (so on paper the repair is forced), and
-  `reference/part2.py` searches for a second repair on the input and finds none.
+  rules that every single-loop repair obeys, and it finishes without guessing, so on paper the
+  repair is forced (`reference/part2.py` makes the same argument: it needs no branch on the
+  input). The independent check of those rules is `reference/sweep2.py`: on 2,000 small
+  boards the reference counts the same repairs as a brute-force search.
 - **That `Closed` and `Connected` mean "a single closed loop".** Every trace has exactly two
   connections (`twoWays`, proven) and every connection is answered (`Closed`), so every trace
   has degree 2; with `Connected`, the traces form one cycle. That last step is the graph fact

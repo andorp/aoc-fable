@@ -8,9 +8,9 @@ single loop through every tile. Obstructions: a few tree cells are left out
 of the tree (then their four half-cells are '#'). Then traces are damaged at
 random (probability p), but only where no neighbour above or to the left is
 damaged already, and the board is kept only if part2.py repairs it with no
-guessing, as the puzzle's boards are. (Damage at random everywhere, and
-patches with two repairs appear: none at 140 x 140 with 20%, some at
-240 x 240.)
+guessing, as the puzzle's boards are. (With damage at random everywhere,
+propagation already got stuck on every board tried at 140 x 140 with 30%
+damage, and at 240 x 240 with 20%.)
 
     python3 day09/reference/bigboard.py 221 0.6 > /tmp/big    # a 442 x 442 board, 10x the input
     python3 day09/reference/part2.py /tmp/big --stats
@@ -71,7 +71,7 @@ def board(m, p, rnd):
                 link(bl, (2 * r + 2, 2 * c), 2)
                 link(br, (2 * r + 2, 2 * c + 1), 2)
     # damage a tile only if no neighbour is damaged already: then the neighbours alone give its shape,
-    # and a large board stays free of ambiguous patches (random damage of 20% makes some at 240 x 240)
+    # and propagation doesn't get stuck on a large board (with random damage of 20% it did at 240 x 240)
     damaged = set()
     for r in range(n):
         for c in range(n):
