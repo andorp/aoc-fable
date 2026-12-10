@@ -3,8 +3,9 @@
 //
 //     import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb, orNil, nth2, nbAt } from "../lib/grid.fab"
 //     import { gridOk, cellOf, facingOf, allIx, allIxAt, gridIx, gridIxAt } from "../lib/grid.fab"
+//     import { posEq, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../lib/grid.fab"
 //
-// Written here (Day 9). A grid is a `List<List<A>>` (rows, top first), and `nth2(g, r, c)` is the
+// Written here (Day 9; G5 for Day 10). A grid is a `List<List<A>>` (rows, top first), and `nth2(g, r, c)` is the
 // element at row r, column c, or `None` off the grid (ragged rows are fine). `nb(r, c, d)` is the
 // position next to (r, c) in direction d, `None` above the top row and left of the left column.
 //
@@ -24,15 +25,20 @@
 //
 // The tests at `None` must hold (`cn`, `hn`, `vn` below): a test usually says nothing about a
 // missing element, and they are `trivial` by computation.
+//
+// G5 runs such a test over a hint without trusting it: `labelGrid(g, h)` lays a second grid over g
+// as labels (g's shape; a missing label is `None`), and `labelAt` proves that dropping the labels
+// gives g back at every position. A test over the labelled grid then speaks about g itself (Day
+// 10: heights laid over the map). `where(f, g)` lists the positions that pass f, in reading order.
 
-import { List, Cons, Nil } from "fable:list"
+import { List, Cons, Nil, appendList } from "fable:list"
 import { Option, None, Some } from "fable:option"
 import { Nat, Z, S } from "fable:nat"
 import { Id, Refl } from "fable:id"
 import { IsTrue, trivial } from "fable:prop"
 import { both, andL, andR } from "./prop.fab"
 import { transport } from "./id.fab"
-import { shift } from "./nat.fab"
+import { natEq, shift } from "./nat.fab"
 import { shiftZ } from "./natprops.fab"
 import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt } from "./list.fab"
 
@@ -202,9 +208,84 @@ erased function gridIxAt<A>(g : (Nat, Nat, A) -> Bool, rows : List<List<A>>, r :
     -> (e : Id<Option<A>>[nth2<A>(rows, r, c), Some(x)]) -> (h : IsTrue(gridIx<A>(g, rows))) -> IsTrue(g(r, c, x)) =
   (e) => (h) => transport((z : Nat) => IsTrue(g(z, c, x)), shiftZ(r))(gridIxFrom<A>(g, Z, rows, r, c, x)(e)(h))
 
+// ---------------------------------------------------------------------------
+// G5. A label on every element, and the positions that pass a test (Day 10)
+// ---------------------------------------------------------------------------
+
+// two positions are the same
+function posEq(p : Pos, q : Pos) -> Bool = switch p {
+  MkPos(pr, pc) => switch q { MkPos(qr, qc) => both(natEq(pr, qr), natEq(pc, qc)); };
+}
+
+// the element at a position, or `None` off the grid
+function atPos<A>(g : List<List<A>>, p : Pos) -> Option<A> = switch p { MkPos(r, c) => nth2<A>(g, r, c); }
+
+// an element with a label that may be missing
+data Labelled<A, B> { MkLabelled(item : A, label : Option<B>) }
+
+// a grid's elements labelled from a second grid at the same place (a missing label is `None`). The
+// shape is the first grid's: the labels are a hint, and nothing about them changes what is labelled.
+function labelRow<A, B>(xs : List<A>, ys : List<B>) -> List<Labelled<A, B>> = switch xs {
+  Nil => Nil;
+  Cons(x, rest) => switch ys {
+    Nil => Cons(MkLabelled(x, None<B>), labelRow(rest, ys));
+    Cons(y, more) => Cons(MkLabelled(x, Some(y)), labelRow(rest, more));
+  };
+}
+
+function labelGrid<A, B>(g : List<List<A>>, h : List<List<B>>) -> List<List<Labelled<A, B>>> = switch g {
+  Nil => Nil;
+  Cons(row, rest) => switch h {
+    Nil => Cons(labelRow<A, B>(row, Nil<B>), labelGrid(rest, h));
+    Cons(hr, more) => Cons(labelRow<A, B>(row, hr), labelGrid(rest, more));
+  };
+}
+
+// the element and the label of an element that may be missing
+function itemOf<A, B>(o : Option<Labelled<A, B>>) -> Option<A> = switch o {
+  None => None;
+  Some(x) => switch x { MkLabelled(a, l) => Some(a); };
+}
+
+function labelOf<A, B>(o : Option<Labelled<A, B>>) -> Option<B> = switch o {
+  None => None;
+  Some(x) => switch x { MkLabelled(a, l) => l; };
+}
+
+// THE LEMMA: without its labels, the labelled grid is the grid, at every position
+erased function labelRowAt<A, B>(xs : List<A>, ys : List<B>, c : Nat) -> Id<Option<A>>[itemOf<A, B>(nth<Labelled<A, B>>(labelRow<A, B>(xs, ys), c)), nth<A>(xs, c)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => switch ys {
+    Nil => switch c { Z => Refl; S(k) => labelRowAt(rest, ys, k); };
+    Cons(y, more) => switch c { Z => Refl; S(k) => labelRowAt(rest, more, k); };
+  };
+}
+
+erased function labelAt<A, B>(g : List<List<A>>, h : List<List<B>>, r : Nat, c : Nat) -> Id<Option<A>>[itemOf<A, B>(nth2<Labelled<A, B>>(labelGrid<A, B>(g, h), r, c)), nth2<A>(g, r, c)] = switch g {
+  Nil => Refl;
+  Cons(row, rest) => switch h {
+    Nil => switch r { Z => labelRowAt<A, B>(row, Nil<B>, c); S(k) => labelAt(rest, h, k, c); };
+    Cons(hr, more) => switch r { Z => labelRowAt<A, B>(row, hr, c); S(k) => labelAt(rest, more, k, c); };
+  };
+}
+
+// the positions of the elements that pass f, in reading order (row by row, left to right)
+function rowWhere<A>(f : (A) -> Bool, r : Nat, c : Nat, row : List<A>) -> List<Pos> = switch row {
+  Nil => Nil;
+  Cons(x, rest) => f(x) ? Cons(MkPos(r, c), rowWhere(f, r, S(c), rest)) : rowWhere(f, r, S(c), rest);
+}
+
+function whereFrom<A>(f : (A) -> Bool, r : Nat, g : List<List<A>>) -> List<Pos> = switch g {
+  Nil => Nil;
+  Cons(row, rest) => appendList(rowWhere<A>(f, r, Z, row), whereFrom(f, S(r), rest));
+}
+
+function where<A>(f : (A) -> Bool, g : List<List<A>>) -> List<Pos> = whereFrom<A>(f, Z, g)
+
 export {
   Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb,
   orNil, nth2, nbAt,
   hPair, vPair, hTest, vTest, lineOk, lineTest, rowsTest, gridOk, lineAt, cellOf, rightOf, leftEdgeOf, belowOf, topEdgeOf, facingOf,
-  allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt
+  allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt,
+  posEq, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, rowWhere, whereFrom, where
 }

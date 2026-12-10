@@ -76,6 +76,9 @@ const Left = { tag: "Left" };
 const Pos = "Pos";
 const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
+const Labelled = () => "Labelled";
+const MkLabelled = (item, label) => ({ tag: "MkLabelled", item, label });
+
 const Shape = "Shape";
 const Bar = { tag: "Bar" };
 const Dash = { tag: "Dash" };
@@ -3017,6 +3020,70 @@ function zipOk($p0, $p1, $p2) {
   }
 }
 
+function setNth($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let xs = $p0;
+    let i = $p1;
+    let x = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let y = $v.head; let rest = $v.tail; let $v1 = i; switch ($v1.tag) {
+  case "Z": { let $b = Cons(x, rest); if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+  default: { let j = $v1.pred; let $n = Cons(y, undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = rest; $p1 = j; $p2 = x; continue; }
+} }
+    }
+  }
+}
+
+function sumNat($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let f = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $ap = f(x); while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = f; $p1 = rest; continue; }
+    }
+  }
+}
+
 function toNat(b) {
   {
     const $sw = b;
@@ -3417,6 +3484,193 @@ function rowTest(g) {
 
 function gridIx(g, rows) {
   return allIx(rowTest(g), Z, rows);
+}
+
+function posEq(p, q) {
+  {
+    const $sw = p;
+    let pr = $sw.r;
+    let pc = $sw.c;
+    {
+      const $sw = q;
+      let qr = $sw.r;
+      let qc = $sw.c;
+      return both(natEq(pr, qr), natEq(pc, qc));
+    }
+  }
+}
+
+function atPos(g, p) {
+  {
+    const $sw = p;
+    let r = $sw.r;
+    let c = $sw.c;
+    return nth2(g, r, c);
+  }
+}
+
+function labelRow($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let xs = $p0;
+    let ys = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $v1 = ys; switch ($v1.tag) {
+  case "Nil": { let $n = Cons(MkLabelled(x, None), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = rest; $p1 = ys; continue; }
+  default: { let y = $v1.head; let more = $v1.tail; let $n = Cons(MkLabelled(x, Some(y)), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = rest; $p1 = more; continue; }
+} }
+    }
+  }
+}
+
+function labelGrid($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let g = $p0;
+    let h = $p1;
+    let $v = g;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let row = $v.head; let rest = $v.tail; let $v1 = h; switch ($v1.tag) {
+  case "Nil": { let $n = Cons(labelRow(row, Nil), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = rest; $p1 = h; continue; }
+  default: { let hr = $v1.head; let more = $v1.tail; let $n = Cons(labelRow(row, hr), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = rest; $p1 = more; continue; }
+} }
+    }
+  }
+}
+
+function itemOf(o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let x = $sw.value; {
+  const $sw = x;
+  let a = $sw.item;
+  return Some(a);
+} }
+    }
+  }
+}
+
+function labelOf(o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let x = $sw.value; {
+  const $sw = x;
+  return $sw.label;
+} }
+    }
+  }
+}
+
+function rowWhere($p0, $p1, $p2, $p3) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let f = $p0;
+    let r = $p1;
+    let c = $p2;
+    let row = $p3;
+    let $v = row;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; if (f(x)) {
+  let $n = Cons(MkPos(r, c), undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.tail = $n;
+  }
+  $t = $n;
+  $p0 = f;
+  $p1 = r;
+  $p2 = S(c);
+  $p3 = rest;
+  continue;
+} else {
+  $p0 = f;
+  $p1 = r;
+  $p2 = S(c);
+  $p3 = rest;
+  continue;
+} }
+    }
+  }
+}
+
+function whereFrom($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let f = $p0;
+    let r = $p1;
+    let g = $p2;
+    let $v = g;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let row = $v.head; let rest = $v.tail; let $ap = rowWhere(f, r, Z, row); while (true) {
+  if ($ap.tag !== "Cons") {
+    break;
+  } else {
+}
+  let $an = Cons($ap.head, undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.tail = $an;
+  }
+  $t = $an;
+  $ap = $ap.tail;
+} $p0 = f; $p1 = S(r); $p2 = rest; continue; }
+    }
+  }
+}
+
+function where(f, g) {
+  return whereFrom(f, Z, g);
 }
 
 function stringCodeAt(s, i) {

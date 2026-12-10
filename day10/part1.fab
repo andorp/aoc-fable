@@ -1,0 +1,687 @@
+// Day 10, part 1: the fewest instructions that put every robot of a region in
+// its own shelter, multiplied over the regions.
+//
+//   fable run day10/part1.fab day10/example   # 48384
+//   fable run day10/part1.fab day10/input
+//
+// The tutorial is day10/README.md. Each definition below has a "Challenge:"
+// note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (day10/part1.md)
+// ===========================================================================
+//
+//   (a) "each region consists of paths (.), crystals (#), robots (@), and
+//        shelters (S). (Robots are shown in their starting position; each
+//        robot starts on a path tile.)"
+//                              -> a `Tile` is a crystal, a path, a path a
+//                                 robot starts on, or a shelter. A region is
+//                                 the grid of its tiles, and the robots are
+//                                 read from it (`robots`): robot i is the
+//                                 i-th `@` in reading order          (section 1)
+//   (b) "you can send any single robot an instruction to move up, down,
+//        left, or right", "Robots may only occupy paths or shelters",
+//        "Two robots may not simultaneously occupy the same path or
+//        shelter"             -> `step`: one instruction, one robot, one
+//                                 tile; onto a crystal, off the map or onto
+//                                 another robot it doesn't move (and the
+//                                 instruction still counts). The puzzle
+//                                 doesn't say; under the stricter reading
+//                                 such an instruction is not `allowed`, and
+//                                 the answer's plan provably has none
+//                                 (`tight`, section 3)                (section 2)
+//   (c) "the fewest instructions required to move all robots onto a
+//        shelter", "into its own shelter"
+//                              -> the SPECIFICATION: `reaches(m, plan)` (the
+//                                 plan leaves every robot on a shelter, no
+//                                 two on one), and `Fewest(m, n)`, "every
+//                                 plan that reaches has at least n
+//                                 instructions", a statement about ALL
+//                                 plans. An `Answer(m)` is a plan that
+//                                 reaches, with a proof that it is a fewest
+//                                 one                                (section 2)
+//   (d) the lower bound       -> a height on every tile: shelters at 0, and
+//                                 one step onto an open tile never goes
+//                                 down by more than one. One instruction
+//                                 then lowers the robots' total height by
+//                                 at most one, so every plan needs at least
+//                                 the total height at the start. Proven
+//                                 (section 3) from a run-time test of the
+//                                 heights (section 4)
+//   (e) "multiply these values together"
+//                              -> `product`, the read-out over the regions'
+//                                 answers                            (section 7)
+//
+// The heights are the distances to the nearest shelter, from a breadth-first
+// search, and the plan walks each robot down them (section 5). Neither is
+// trusted: the heights must pass the test, and the plan must reach the goal
+// in no more instructions than the robots' total height. When robots share a
+// corridor that bound may not be reachable; the program then refuses rather
+// than answer (our input keeps every robot in a maze of its own).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit, isEmptyStr } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, length, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, natIsZero } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFill, arrayGetOr, arraySet } from "fable:array"
+import { both, either, implies, not, andL, andR, mp, isTrueId, idIsTrue } from "../lib/prop.fab"
+import { transport } from "../lib/id.fab"
+import { nth, setNth, sumNat, sumSet } from "../lib/list.fab"
+import { natToIntAcc } from "../lib/nat.fab"
+import { natLtIrr, natLeqRefl, natLeqTrans, natLeqAntisym, plusZero, leqSucc } from "../lib/natprops.fab"
+import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb, nth2, nbAt, hPair, gridOk, cellOf, facingOf,
+         posEq, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../lib/grid.fab"
+
+// ---------------------------------------------------------------------------
+// 1. Tiles and regions
+// ---------------------------------------------------------------------------
+
+// Challenge: "paths (.), crystals (#), robots (@), and shelters (S)", "each
+// robot starts on a path tile". A robot is not a tile; the tile under it at
+// the start is a path, which we remember as `Start` so that the robots can
+// be read from the region.
+data Tile { Crystal | Path | Start | Shelter }
+
+// Challenge: "Robots may only occupy paths or shelters". Off the map (`None`)
+// is not open either.
+function open(o : Option<Tile>) -> Bool = switch o {
+  None => false;
+  Some(t) => switch t { Crystal => false; Path => true; Start => true; Shelter => true; };
+}
+
+// Challenge: "move all robots onto a shelter".
+function sheltered(o : Option<Tile>) -> Bool = switch o {
+  None => false;
+  Some(t) => switch t { Crystal => false; Path => false; Start => false; Shelter => true; };
+}
+
+function isStart(t : Tile) -> Bool = switch t { Crystal => false; Path => false; Start => true; Shelter => false; }
+
+// Challenge: "Robots are shown in their starting position". A region is its
+// grid of tiles (rows, top first); robot i starts at the i-th `@` in reading
+// order. The robots' positions are a list, robot i's at position i.
+function robots(m : List<List<Tile>>) -> List<Pos> = where<Tile>(isStart, m)
+
+// ---------------------------------------------------------------------------
+// 2. The specification: instructions, plans, and the fewest
+// ---------------------------------------------------------------------------
+
+// Challenge: "send any single robot an instruction to move up, down, left, or
+// right". Robots are numbered from 0; a number with no robot is an
+// instruction that moves nothing.
+data Ins { MkIns(robot : Nat, dir : Dir) }
+
+// Challenge: "Two robots may not simultaneously occupy the same path or
+// shelter". Is some robot at q?
+function occupied(st : List<Pos>, q : Pos) -> Bool = switch st {
+  Nil => false;
+  Cons(p, rest) => either(posEq(p, q), occupied(rest, q));
+}
+
+// Challenge: "Robots may only occupy paths or shelters; they will never move
+// onto crystals". One instruction: robot i moves to the next tile in its
+// direction if that tile is open and free, and otherwise stays where it is.
+// (The puzzle doesn't say what a refused instruction does; staying put is the
+// generous reading, and the lower bound covers it: an instruction that moves
+// nothing still counts.) Each choice is a variable of a helper, so that a
+// proof can split on it.
+function step(m : List<List<Tile>>, st : List<Pos>, ins : Ins) -> List<Pos> = switch ins {
+  MkIns(i, d) => stepFrom(m, st, i, d, nth<Pos>(st, i));
+}
+
+function stepFrom(m : List<List<Tile>>, st : List<Pos>, i : Nat, d : Dir, o : Option<Pos>) -> List<Pos> = switch o {
+  None => st;
+  Some(p) => switch p { MkPos(r, c) => stepTo(m, st, i, nb(r, c, d)); };
+}
+
+function stepTo(m : List<List<Tile>>, st : List<Pos>, i : Nat, o : Option<Pos>) -> List<Pos> = switch o {
+  None => st;
+  Some(q) => moveIf(open(atPos<Tile>(m, q)), occupied(st, q), st, i, q);
+}
+
+function moveIf(free : Bool, taken : Bool, st : List<Pos>, i : Nat, q : Pos) -> List<Pos> =
+  free ? (taken ? st : setNth<Pos>(st, i, q)) : st
+
+// Helper: the robots' positions after every instruction of a plan, in order.
+function run(m : List<List<Tile>>, st : List<Pos>, plan : List<Ins>) -> List<Pos> = switch plan {
+  Nil => st;
+  Cons(ins, rest) => run(m, step(m, st, ins), rest);
+}
+
+// The other reading of a refused instruction: it isn't allowed at all. An
+// instruction is allowed when its robot exists and the tile it moves onto is
+// open and free (the conditions of `step`, in the same order). A plan under
+// that reading is one whose every instruction is allowed when it comes.
+function allowed(m : List<List<Tile>>, st : List<Pos>, ins : Ins) -> Bool = switch ins {
+  MkIns(i, d) => allowedFrom(m, st, d, nth<Pos>(st, i));
+}
+
+function allowedFrom(m : List<List<Tile>>, st : List<Pos>, d : Dir, o : Option<Pos>) -> Bool = switch o {
+  None => false;
+  Some(p) => switch p { MkPos(r, c) => allowedTo(m, st, nb(r, c, d)); };
+}
+
+function allowedTo(m : List<List<Tile>>, st : List<Pos>, o : Option<Pos>) -> Bool = switch o {
+  None => false;
+  Some(q) => both(open(atPos<Tile>(m, q)), not(occupied(st, q)));
+}
+
+function allAllowed(m : List<List<Tile>>, st : List<Pos>, plan : List<Ins>) -> Bool = switch plan {
+  Nil => true;
+  Cons(ins, rest) => allowed(m, st, ins) ? allAllowed(m, step(m, st, ins), rest) : false;
+}
+
+// Challenge: "move every robot in that region into its own shelter". Every
+// robot on a shelter, and no two robots on the same tile.
+function allSheltered(m : List<List<Tile>>, st : List<Pos>) -> Bool = switch st {
+  Nil => true;
+  Cons(p, rest) => both(sheltered(atPos<Tile>(m, p)), allSheltered(m, rest));
+}
+
+function distinct(st : List<Pos>) -> Bool = switch st {
+  Nil => true;
+  Cons(p, rest) => both(not(occupied(rest, p)), distinct(rest));
+}
+
+function solved(m : List<List<Tile>>, st : List<Pos>) -> Bool = both(allSheltered(m, st), distinct(st))
+
+// THE SPECIFICATION. A plan reaches the goal when, run from the robots'
+// starting positions, it leaves them solved.
+function reaches(m : List<List<Tile>>, plan : List<Ins>) -> Bool = solved(m, run(m, robots(m), plan))
+
+// Challenge: "determine the fewest instructions required". Every plan that
+// reaches the goal has at least n instructions: a "for all" over every list
+// of instructions, so a type, not a test.
+function Fewest(m : List<List<Tile>>, n : Nat) -> Prop =
+  (plan : List<Ins>) -> (h : IsTrue(reaches(m, plan))) -> IsTrue(natLeq(n, lengthNat<Ins>(plan)))
+
+// The answer for one region: a plan that reaches the goal, the proof that no
+// plan is shorter, and the fact that none of its instructions is refused. So it
+// is the answer under both readings of a refused instruction: `Fewest` ranges
+// over every list of instructions, those with a refused one included, and the
+// plan is valid under the strict reading too. The proofs are erased; the plan
+// is what runs.
+data Answer(m : List<List<Tile>>) {
+  MkAnswer(plan : List<Ins>, erased reached : IsTrue(reaches(m, plan)), erased fewest : Fewest(m, lengthNat<Ins>(plan)),
+           erased strict : IsTrue(allAllowed(m, robots(m), plan)))
+}
+
+// ---------------------------------------------------------------------------
+// 3. The lower bound: heights, proven
+// ---------------------------------------------------------------------------
+
+// Helper (the challenge doesn't ask for it): a height on every tile, from a
+// second grid laid over the region (`labelGrid`, lib/grid.fab). The region's
+// tiles stay the input's: `labelAt` proves that the labelled grid, without
+// its labels, is the region at every position. A missing height is 0.
+function height(o : Option<Labelled<Tile, Nat>>) -> Nat = switch labelOf<Tile, Nat>(o) { None => Z; Some(n) => n; }
+
+function heightIn(lm : List<List<Labelled<Tile, Nat>>>) -> (Pos) -> Nat = (p : Pos) => height(atPos<Labelled<Tile, Nat>>(lm, p))
+
+// the robots' total height
+function total(lm : List<List<Labelled<Tile, Nat>>>, st : List<Pos>) -> Nat = sumNat<Pos>(heightIn(lm), st)
+
+// THE TEST, for every tile: a shelter has height 0, and from every tile, a
+// step onto an open neighbour goes down by at most one (height x <= height y
+// + 1). "Every tile" includes crystals (height 0 passes), so the proof needs
+// no invariant that the robots stand on open tiles.
+function lowShelter(x : Option<Labelled<Tile, Nat>>) -> Bool = implies(sheltered(itemOf<Tile, Nat>(x)), natIsZero(height(x)))
+
+function gentle(x : Option<Labelled<Tile, Nat>>, dx : Dir, y : Option<Labelled<Tile, Nat>>, dy : Dir) -> Bool =
+  implies(open(itemOf<Tile, Nat>(y)), natLeq(height(x), S(height(y))))
+
+function heightsOk(m : List<List<Tile>>, h : List<List<Nat>>) -> Bool = gridOk<Labelled<Tile, Nat>>(lowShelter, gentle, labelGrid<Tile, Nat>(m, h))
+
+// helper: a step that may not move: if it moves, the moving robot's height
+// goes down by at most one, so the total does; if not, the total stays
+// (`leqSucc`: n <= n + 1). `sumSet` is lib/list.fab's.
+erased function moveLeq(f : (Pos) -> Nat, free : Bool, taken : Bool, st : List<Pos>, i : Nat, p : Pos, q : Pos,
+    e : Id<Option<Pos>>[nth<Pos>(st, i), Some(p)], hk : IsTrue(implies(free, natLeq(f(p), S(f(q))))))
+    -> Id<Bool>[natLeq(sumNat<Pos>(f, st), S(sumNat<Pos>(f, moveIf(free, taken, st, i, q)))), true] {
+  if (free) {
+    if (taken) { return leqSucc(sumNat<Pos>(f, st)); }
+    return sumSet<Pos>(f, st, i, p, q, e, isTrueId(natLeq(f(p), S(f(q))), hk));
+  }
+  return leqSucc(sumNat<Pos>(f, st));
+}
+
+// helper: the step toward the tile in direction d of (r, c), whatever is
+// there. The test across that side (`facingOf`, lib/grid.fab) gives the
+// height condition when the tile there is open; `labelAt` turns "open in the
+// labelled grid" into "open in the region", which is what `step` asked.
+erased function towardLeq(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), st : List<Pos>, i : Nat,
+    r : Nat, c : Nat, d : Dir, e : Id<Option<Pos>>[nth<Pos>(st, i), Some(MkPos(r, c))], o : Option<Pos>, eo : Id<Option<Pos>>[nb(r, c, d), o])
+    -> Id<Bool>[natLeq(total(labelGrid<Tile, Nat>(m, h), st), S(total(labelGrid<Tile, Nat>(m, h), stepTo(m, st, i, o)))), true] = switch o {
+  None => leqSucc(total(labelGrid<Tile, Nat>(m, h), st));
+  Some(q) => switch q {
+    MkPos(qr, qc) => moveLeq(heightIn(labelGrid<Tile, Nat>(m, h)), open(nth2<Tile>(m, qr, qc)), occupied(st, MkPos(qr, qc)), st, i, MkPos(r, c), MkPos(qr, qc), e,
+      transport((t : Option<Tile>) => IsTrue(implies(open(t), natLeq(height(nth2<Labelled<Tile, Nat>>(labelGrid<Tile, Nat>(m, h), r, c)), S(height(nth2<Labelled<Tile, Nat>>(labelGrid<Tile, Nat>(m, h), qr, qc)))))),
+          labelAt<Tile, Nat>(m, h, qr, qc))(
+        transport((t : Option<Pos>) => IsTrue(gentle(nth2<Labelled<Tile, Nat>>(labelGrid<Tile, Nat>(m, h), r, c), d, nbAt<Labelled<Tile, Nat>>(labelGrid<Tile, Nat>(m, h), t), opp(d))), eo)(
+          facingOf<Labelled<Tile, Nat>>(lowShelter, gentle, trivial, trivial, labelGrid<Tile, Nat>(m, h), ok, r, c, d))));
+  };
+}
+
+// helper: the step of robot i, which may not exist
+erased function fromLeq(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), st : List<Pos>, i : Nat, d : Dir,
+    o : Option<Pos>, e : Id<Option<Pos>>[nth<Pos>(st, i), o])
+    -> Id<Bool>[natLeq(total(labelGrid<Tile, Nat>(m, h), st), S(total(labelGrid<Tile, Nat>(m, h), stepFrom(m, st, i, d, o)))), true] = switch o {
+  None => leqSucc(total(labelGrid<Tile, Nat>(m, h), st));
+  Some(p) => switch p { MkPos(r, c) => towardLeq(m, h, ok, st, i, r, c, d, e, nb(r, c, d), Refl); };
+}
+
+// ONE INSTRUCTION lowers the total height by at most one: total(before) <=
+// total(after) + 1.
+erased function oneStep(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), st : List<Pos>, ins : Ins)
+    -> Id<Bool>[natLeq(total(labelGrid<Tile, Nat>(m, h), st), S(total(labelGrid<Tile, Nat>(m, h), step(m, st, ins)))), true] = switch ins {
+  MkIns(i, d) => fromLeq(m, h, ok, st, i, d, nth<Pos>(st, i), Refl);
+}
+
+// A PLAN of k instructions lowers it by at most k: total(before) <= k +
+// total(after). By induction on the plan, one `natLeqTrans` per instruction.
+erased function bound(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), st : List<Pos>, plan : List<Ins>)
+    -> Id<Bool>[natLeq(total(labelGrid<Tile, Nat>(m, h), st), natAdd(lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), run(m, st, plan)))), true] = switch plan {
+  Nil => natLeqRefl(total(labelGrid<Tile, Nat>(m, h), st));
+  Cons(ins, rest) => natLeqTrans(total(labelGrid<Tile, Nat>(m, h), st), S(total(labelGrid<Tile, Nat>(m, h), step(m, st, ins))),
+    S(natAdd(lengthNat<Ins>(rest), total(labelGrid<Tile, Nat>(m, h), run(m, step(m, st, ins), rest)))),
+    oneStep(m, h, ok, st, ins), bound(m, h, ok, step(m, st, ins), rest));
+}
+
+// helper: a height that passes `natIsZero` is 0
+erased function zeroOf(n : Nat, z : IsTrue(natIsZero(n))) -> Id<Nat>[n, Z] = switch n {
+  Z => Refl;
+  S(k) => switch z { };
+}
+
+// a robot on a shelter has height 0 (the cell test, `cellOf`)
+erased function lowAt(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), r : Nat, c : Nat, hs : IsTrue(sheltered(nth2<Tile>(m, r, c))))
+    -> Id<Nat>[height(nth2<Labelled<Tile, Nat>>(labelGrid<Tile, Nat>(m, h), r, c)), Z] =
+  zeroOf(height(nth2<Labelled<Tile, Nat>>(labelGrid<Tile, Nat>(m, h), r, c)),
+    mp(sheltered(nth2<Tile>(m, r, c)), natIsZero(height(nth2<Labelled<Tile, Nat>>(labelGrid<Tile, Nat>(m, h), r, c))),
+      transport((t : Option<Tile>) => IsTrue(implies(sheltered(t), natIsZero(height(nth2<Labelled<Tile, Nat>>(labelGrid<Tile, Nat>(m, h), r, c))))), labelAt<Tile, Nat>(m, h, r, c))(
+        cellOf<Labelled<Tile, Nat>>(lowShelter, gentle, trivial, trivial, labelGrid<Tile, Nat>(m, h), ok, r, c)),
+      hs))
+
+// AT THE GOAL the total height is 0: every robot is on a shelter.
+erased function goalZero(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), st : List<Pos>)
+    -> (hs : IsTrue(allSheltered(m, st))) -> Id<Nat>[total(labelGrid<Tile, Nat>(m, h), st), Z] = switch st {
+  Nil => (hs) => Refl;
+  Cons(p, rest) => switch p {
+    MkPos(r, c) => (hs) => trans(cong((z : Nat) => natAdd(z, total(labelGrid<Tile, Nat>(m, h), rest)),
+        lowAt(m, h, ok, r, c, andL(sheltered(nth2<Tile>(m, r, c)), allSheltered(m, rest), hs))),
+      goalZero(m, h, ok, rest)(andR(sheltered(nth2<Tile>(m, r, c)), allSheltered(m, rest), hs)));
+  };
+}
+
+// THE THEOREM: if the heights pass the test, every plan that reaches the goal
+// has at least as many instructions as the robots' total height at the start,
+// and so at least n, for any n up to that height.
+erased function fewestOf(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), n : Nat,
+    le : IsTrue(natLeq(n, total(labelGrid<Tile, Nat>(m, h), robots(m))))) -> Fewest(m, n) =
+  (plan : List<Ins>) => (hr : IsTrue(reaches(m, plan))) =>
+    idIsTrue(natLeq(n, lengthNat<Ins>(plan)),
+      natLeqTrans(n, total(labelGrid<Tile, Nat>(m, h), robots(m)), lengthNat<Ins>(plan), isTrueId(natLeq(n, total(labelGrid<Tile, Nat>(m, h), robots(m))), le),
+        trans(cong((z : Nat) => natLeq(total(labelGrid<Tile, Nat>(m, h), robots(m)), z), sym(plusZero(lengthNat<Ins>(plan)))),
+          trans(cong((z : Nat) => natLeq(total(labelGrid<Tile, Nat>(m, h), robots(m)), natAdd(lengthNat<Ins>(plan), z)),
+                     sym(goalZero(m, h, ok, run(m, robots(m), plan))(andL(allSheltered(m, run(m, robots(m), plan)), distinct(run(m, robots(m), plan)), hr)))),
+                bound(m, h, ok, robots(m), plan)))))
+
+// helper: a refused instruction moves nothing (the same splits as `step`)
+erased function stuckIf(free : Bool, taken : Bool, st : List<Pos>, i : Nat, q : Pos)
+    -> (h : Id<Bool>[both(free, not(taken)), false]) -> Id<List<Pos>>[moveIf(free, taken, st, i, q), st] {
+  if (free) {
+    if (taken) { return (h) => Refl; }
+    return (h) => switch h { };
+  }
+  return (h) => Refl;
+}
+
+erased function stuckTo(m : List<List<Tile>>, st : List<Pos>, i : Nat, o : Option<Pos>)
+    -> (h : Id<Bool>[allowedTo(m, st, o), false]) -> Id<List<Pos>>[stepTo(m, st, i, o), st] = switch o {
+  None => (h) => Refl;
+  Some(q) => (h) => stuckIf(open(atPos<Tile>(m, q)), occupied(st, q), st, i, q)(h);
+}
+
+erased function stuckFrom(m : List<List<Tile>>, st : List<Pos>, i : Nat, d : Dir, o : Option<Pos>)
+    -> (h : Id<Bool>[allowedFrom(m, st, d, o), false]) -> Id<List<Pos>>[stepFrom(m, st, i, d, o), st] = switch o {
+  None => (h) => Refl;
+  Some(p) => switch p { MkPos(r, c) => (h) => stuckTo(m, st, i, nb(r, c, d))(h); };
+}
+
+erased function stuck(m : List<List<Tile>>, st : List<Pos>, ins : Ins) -> (h : Id<Bool>[allowed(m, st, ins), false]) -> Id<List<Pos>>[step(m, st, ins), st] = switch ins {
+  MkIns(i, d) => (h) => stuckFrom(m, st, i, d, nth<Pos>(st, i))(h);
+}
+
+// helper: anything from true = false
+erased function trueFalse(P : Prop, e : Id<Bool>[true, false]) -> P = switch transport((b : Bool) => IsTrue(b), e)(trivial) { }
+
+// helper: one instruction of a tight plan. If it were refused, the robots
+// would stay where they are, and the rest of the plan, one instruction
+// shorter, would have to cover the same total height: `bound` says it can't
+// (n + 1 <= n is false, `natLtIrr`). `ih` is the rest of the plan's result.
+erased function tightBy(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), st : List<Pos>, ins : Ins, rest : List<Ins>,
+    ih : IsTrue(allAllowed(m, step(m, st, ins), rest)),
+    hz : Id<Nat>[total(labelGrid<Tile, Nat>(m, h), run(m, step(m, st, ins), rest)), Z],
+    hl : IsTrue(natLeq(S(lengthNat<Ins>(rest)), total(labelGrid<Tile, Nat>(m, h), st))),
+    s : Bool, e : Id<Bool>[allowed(m, st, ins), s]) -> IsTrue(s ? allAllowed(m, step(m, st, ins), rest) : false) {
+  if (s) { return ih; }
+  return trueFalse(IsTrue(false), trans(sym(
+      natLeqTrans(S(lengthNat<Ins>(rest)), total(labelGrid<Tile, Nat>(m, h), st), lengthNat<Ins>(rest), isTrueId(natLeq(S(lengthNat<Ins>(rest)), total(labelGrid<Tile, Nat>(m, h), st)), hl),
+        trans(cong((z : Nat) => natLeq(total(labelGrid<Tile, Nat>(m, h), st), z), sym(plusZero(lengthNat<Ins>(rest)))),
+          trans(cong((z : Nat) => natLeq(total(labelGrid<Tile, Nat>(m, h), st), natAdd(lengthNat<Ins>(rest), z)),
+                     sym(trans(sym(cong((x : List<Pos>) => total(labelGrid<Tile, Nat>(m, h), run(m, x, rest)), stuck(m, st, ins)(e))), hz))),
+                bound(m, h, ok, st, rest))))),
+    natLtIrr(lengthNat<Ins>(rest))));
+}
+
+// A TIGHT PLAN REFUSES NOTHING: a plan that ends at total height 0 and is no
+// longer than the total height it starts from has no refused instruction.
+// Each instruction must lower the total by one, and a refused one lowers it
+// by nothing. By induction on the plan; the "no longer" bound passes to the
+// rest of the plan by `oneStep`, whatever the instruction did.
+erased function tight(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), st : List<Pos>, plan : List<Ins>)
+    -> (hz : Id<Nat>[total(labelGrid<Tile, Nat>(m, h), run(m, st, plan)), Z])
+    -> (hl : IsTrue(natLeq(lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), st)))) -> IsTrue(allAllowed(m, st, plan)) = switch plan {
+  Nil => (hz) => (hl) => trivial;
+  Cons(ins, rest) => (hz) => (hl) =>
+      tightBy(m, h, ok, st, ins, rest,
+        tight(m, h, ok, step(m, st, ins), rest)(hz)(
+          idIsTrue(natLeq(lengthNat<Ins>(rest), total(labelGrid<Tile, Nat>(m, h), step(m, st, ins))),
+            natLeqTrans(S(lengthNat<Ins>(rest)), total(labelGrid<Tile, Nat>(m, h), st), S(total(labelGrid<Tile, Nat>(m, h), step(m, st, ins))),
+              isTrueId(natLeq(S(lengthNat<Ins>(rest)), total(labelGrid<Tile, Nat>(m, h), st)), hl), oneStep(m, h, ok, st, ins)))),
+        hz, hl, allowed(m, st, ins), Refl);
+}
+
+// THE PLAN IS VALID UNDER THE STRICT READING TOO, for a plan that passed the
+// three tests.
+erased function strictOf(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), plan : List<Ins>, rd : IsTrue(reaches(m, plan)),
+    le : IsTrue(natLeq(lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), robots(m))))) -> IsTrue(allAllowed(m, robots(m), plan)) =
+  tight(m, h, ok, robots(m), plan)(
+    goalZero(m, h, ok, run(m, robots(m), plan))(andL(allSheltered(m, run(m, robots(m), plan)), distinct(run(m, robots(m), plan)), rd)))(le)
+
+// ---------------------------------------------------------------------------
+// 4. The certificate: three tests at run time
+// ---------------------------------------------------------------------------
+
+// Challenge: "determine the fewest instructions required to move all robots
+// onto a shelter". The heights pass the test, the plan reaches the goal, and
+// it is no longer than the robots' total height at the start. Then `fewestOf`
+// proves that no plan is shorter, and `strictOf` that none of its
+// instructions is refused. A bad height, a plan that
+// collides or misses a shelter, or a plan that wastes an instruction gives
+// `None`: a refusal, never a wrong count.
+function certify(m : List<List<Tile>>, h : List<List<Nat>>, plan : List<Ins>) -> Option<Answer(m)> =
+  whenTrue(heightsOk(m, h), (ok) =>
+    whenTrue(reaches(m, plan), (rd) =>
+      whenTrue(natLeq(lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), robots(m))), (le) =>
+        Some(MkAnswer(m, plan, rd, fewestOf(m, h, ok, lengthNat<Ins>(plan), le), strictOf(m, h, ok, plan, rd, le))), None), None), None)
+
+// Helper: what the three tests give together. The plan's length is exactly the
+// robots' total height: at most, by the test, and at least, by the theorem
+// applied to the plan itself.
+erased function meets(m : List<List<Tile>>, h : List<List<Nat>>, ok : IsTrue(heightsOk(m, h)), plan : List<Ins>, rd : IsTrue(reaches(m, plan)),
+    le : IsTrue(natLeq(lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), robots(m))))) -> Id<Nat>[lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), robots(m))] =
+  natLeqAntisym(lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), robots(m)), isTrueId(natLeq(lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), robots(m))), le),
+    isTrueId(natLeq(total(labelGrid<Tile, Nat>(m, h), robots(m)), lengthNat<Ins>(plan)),
+      fewestOf(m, h, ok, total(labelGrid<Tile, Nat>(m, h), robots(m)),
+        idIsTrue(natLeq(total(labelGrid<Tile, Nat>(m, h), robots(m)), total(labelGrid<Tile, Nat>(m, h), robots(m))), natLeqRefl(total(labelGrid<Tile, Nat>(m, h), robots(m)))))(plan)(rd)))
+
+// ---------------------------------------------------------------------------
+// 5. The algorithm: breadth-first search from the shelters, and walking down
+// ---------------------------------------------------------------------------
+
+// Helper (the challenge doesn't ask for it): the region in flat arrays,
+// position r * w + c. The parser has checked that every row has w tiles.
+function isShelter(t : Tile) -> Bool = switch t { Crystal => false; Path => false; Start => false; Shelter => true; }
+function isOpen(t : Tile) -> Bool = switch t { Crystal => false; Path => true; Start => true; Shelter => true; }
+
+// the neighbour of cell u in direction k (0 up, 1 right, 2 down, 3 left), or
+// -1 off the map
+function neighbour(u : Int, w : Int, n : Int, k : Int) -> Int {
+  const c = u % w;
+  if (k === 0) { return u - w; }
+  if (k === 1) { return c + 1 < w ? u + 1 : -1; }
+  if (k === 2) { return u + w < n ? u + w : -1; }
+  return c > 0 ? u - 1 : -1;
+}
+
+function dirOf(k : Int) -> Dir = k === 0 ? Up : (k === 1 ? Right : (k === 2 ? Down : Left))
+
+effect function flatten(m : List<List<Tile>>, n : Int) -{IO}-> Array<Tile> {
+  const tiles = arrayFill(n, Crystal)!;
+  let i = 0;
+  for (row of m) {
+    for (t of row) { arraySet(tiles, i, t)!; i = i + 1; }
+  }
+  return tiles;
+}
+
+// Multi-source breadth-first search from every shelter over the open tiles:
+// `dist` is the distance to the nearest shelter (-1 if none is reachable),
+// and `level` the same number as a `Nat`, built as S(parent's), so the
+// heights share their tails and cost one cell each. O(cells).
+data Search { MkSearch(dist : Array<Int>, level : Array<Nat>) }
+
+effect function search(tiles : Array<Tile>, w : Int, n : Int) -{IO}-> Search {
+  const dist = arrayFill(n, -1)!;
+  const level = arrayFill(n, Z)!;
+  const queue = arrayFill(n, 0)!;
+  let tail = 0;
+  for (let i = 0; i < n; i = i + 1) {
+    if (isShelter(arrayGetOr(tiles, i, Crystal)!)) {
+      arraySet(dist, i, 0)!;
+      arraySet(queue, tail, i)!;
+      tail = tail + 1;
+    }
+  }
+  let head = 0;
+  while (head < tail) {
+    const u = arrayGetOr(queue, head, 0)!;
+    head = head + 1;
+    const du = arrayGetOr(dist, u, 0)!;
+    const lu = arrayGetOr(level, u, Z)!;
+    for (let k = 0; k < 4; k = k + 1) {
+      const v = neighbour(u, w, n, k);
+      if (v >= 0 && isOpen(arrayGetOr(tiles, v, Crystal)!) && arrayGetOr(dist, v, 0)! < 0) {
+        arraySet(dist, v, du + 1)!;
+        arraySet(level, v, S(lu))!;
+        arraySet(queue, tail, v)!;
+        tail = tail + 1;
+      }
+    }
+  }
+  return MkSearch(dist, level);
+}
+
+// the heights as a grid of rows, built back to front (crystals and unreached
+// tiles 0)
+effect function heightRows(level : Array<Nat>, w : Int, hgt : Int) -{IO}-> List<List<Nat>> {
+  let rows : List<List<Nat>> = Nil;
+  for (let r = hgt - 1; r >= 0; r = r - 1) {
+    let row : List<Nat> = Nil;
+    for (let c = w - 1; c >= 0; c = c - 1) { row = Cons(arrayGetOr(level, r * w + c, Z)!, row); }
+    rows = Cons(row, rows);
+  }
+  return rows;
+}
+
+// The plan: robot 0 walks down the distances to a shelter, then robot 1, and
+// so on, one instruction per step (built in reverse, then reversed). A robot
+// with no reachable shelter gets no instructions, and the certificate refuses.
+// It ignores the other robots: a robot in its way makes the plan fail the
+// check, and the program refuses. O(total distance).
+effect function walkDown(dist : Array<Int>, w : Int, n : Int, starts : List<Pos>) -{IO}-> List<Ins> {
+  let acc : List<Ins> = Nil;
+  let i = Z;
+  for (p of starts) {
+    let u = switch p { MkPos(r, c) => natToIntAcc(r, 0) * w + natToIntAcc(c, 0); };
+    let du = arrayGetOr(dist, u, -1)!;
+    while (du > 0) {
+      let next = -1;
+      let kn = 0;
+      for (let k = 0; k < 4; k = k + 1) {
+        const v = neighbour(u, w, n, k);
+        if (next < 0 && v >= 0 && arrayGetOr(dist, v, -1)! === du - 1) { next = v; kn = k; }
+      }
+      if (next < 0) { break; }
+      acc = Cons(MkIns(i, dirOf(kn)), acc);
+      u = next;
+      du = du - 1;
+    }
+    i = S(i);
+  }
+  return reverse(acc);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Parsing
+// ---------------------------------------------------------------------------
+
+// Challenge: "paths (.), crystals (#), robots (@), and shelters (S)".
+function tileOf(ch : String) -> Option<Tile> =
+  eq(ch, "#") ? Some(Crystal) : (eq(ch, ".") ? Some(Path) : (eq(ch, "@") ? Some(Start) : (eq(ch, "S") ? Some(Shelter) : None)))
+
+function tilesOf(chars : List<String>, acc : List<Tile>) -> Option<List<Tile>> = switch chars {
+  Nil => Some(reverse(acc));
+  Cons(ch, rest) => switch tileOf(ch) { None => None; Some(t) => tilesOf(rest, Cons(t, acc)); };
+}
+
+// a row of tiles, if every character is one of the four and there are w of them
+function rowOf(line : String, w : Int) -> Option<List<Tile>> = strlen(line) === w ? tilesOf(stringSplit(line, ""), Nil) : None
+
+// Challenge: "Regions are separated by blank lines". A region's rows all have
+// the width of its first row (the arrays of section 5 rely on it).
+function regionsOf(lines : List<String>, w : Int, cur : List<List<Tile>>, acc : List<List<List<Tile>>>) -> Option<List<List<List<Tile>>>> = switch lines {
+  Nil => Some(reverse(closeRegion(cur, acc)));
+  Cons(line, rest) => isEmptyStr(line)
+    ? regionsOf(rest, 0, Nil, closeRegion(cur, acc))
+    : switch rowOf(line, isEmptyList(cur) ? strlen(line) : w) {
+        None => None;
+        Some(row) => regionsOf(rest, isEmptyList(cur) ? strlen(line) : w, Cons(row, cur), acc);
+      };
+}
+
+function isEmptyList(xs : List<List<Tile>>) -> Bool = switch xs { Nil => true; Cons(x, rest) => false; }
+
+function closeRegion(cur : List<List<Tile>>, acc : List<List<List<Tile>>>) -> List<List<List<Tile>>> = switch cur {
+  Nil => acc;
+  Cons(row, rest) => Cons(reverse(cur), acc);
+}
+
+function parseRegions(txt : String) -> Option<List<List<List<Tile>>>> = regionsOf(stringSplit(txt, "\n"), 0, Nil, Nil)
+
+// ---------------------------------------------------------------------------
+// 7. All regions, and the read-out
+// ---------------------------------------------------------------------------
+
+// one certified answer per region, in the order of the input
+data Answers[regions : List<List<List<Tile>>>] {
+  NoMore -> Answers[Nil]
+  | Then<m : List<List<Tile>>, more : List<List<List<Tile>>>>(a : Answer(m), rest : Answers[more]) -> Answers[Cons(m, more)]
+}
+
+// Helper: one region, searched, walked and certified.
+effect function solveOne(m : List<List<Tile>>) -{IO}-> Option<Answer(m)> {
+  const w = switch m { Nil => 0; Cons(row, rest) => length(row); };
+  const hgt = length(m);
+  const tiles = flatten(m, w * hgt)!;
+  const found = search(tiles, w, w * hgt)!;
+  const h = heightRows(found.level, w, hgt)!;
+  const plan = walkDown(found.dist, w, w * hgt, robots(m))!;
+  return certify(m, h, plan);
+}
+
+effect function solveAll(ms : List<List<List<Tile>>>) -{IO}-> Option<Answers[ms]> {
+  switch ms {
+    Nil => { return Some(NoMore); }
+    Cons(m, rest) => {
+      const one = solveOne(m)!;
+      const others = solveAll(rest)!;
+      return switch one {
+        None => None;
+        Some(a) => switch others { None => None; Some(more) => Some(Then(a, more)); };
+      };
+    }
+  }
+}
+
+// Challenge: "the minimum instructions required for each region". The
+// number of instructions of the certified plan.
+function count<m : List<List<Tile>>>(a : Answer(m)) -> Int = natToIntAcc(lengthNat<Ins>(a.plan), 0)
+
+// Challenge: "multiply together the minimum instructions required for each
+// region".
+function product<regions : List<List<List<Tile>>>>(as : Answers[regions]) -> Int = switch as {
+  NoMore => 1;
+  Then(a, rest) => count(a) * product(rest);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+// Helper: the proofs show that the certified plan meets `reaches` and
+// `Fewest` as written. These examples pin what is written: what a step does,
+// and the read-out. The checker runs them (the search can't run in a type:
+// it has `while` loops).
+
+// "#@..S#": one robot, three steps from its shelter
+const corridor : List<List<Tile>> = Cons(Cons(Crystal, Cons(Start, Cons(Path, Cons(Path, Cons(Shelter, Cons(Crystal, Nil)))))), Nil);
+
+// "#S@.@S#": two robots, one step each, in opposite directions
+const pair : List<List<Tile>> = Cons(Cons(Crystal, Cons(Shelter, Cons(Start, Cons(Path, Cons(Start, Cons(Shelter, Cons(Crystal, Nil))))))), Nil);
+
+// "#@#" above "#S#": one step down
+const column : List<List<Tile>> = Cons(Cons(Crystal, Cons(Start, Cons(Crystal, Nil))), Cons(Cons(Crystal, Cons(Shelter, Cons(Crystal, Nil))), Nil));
+
+// "#@@S#": the right robot is in the left one's way
+const queue : List<List<Tile>> = Cons(Cons(Crystal, Cons(Start, Cons(Start, Cons(Shelter, Cons(Crystal, Nil))))), Nil);
+
+// the robots are read in reading order; a step onto a crystal, onto another
+// robot or by a robot that doesn't exist moves nothing; a step onto a free
+// path does
+const readRobots : Id<List<Pos>>[robots(pair), Cons(MkPos(Z, S(S(Z))), Cons(MkPos(Z, S(S(S(S(Z))))), Nil))] = Refl;
+const ontoCrystal : Id<List<Pos>>[run(corridor, robots(corridor), Cons(MkIns(Z, Left), Nil)), robots(corridor)] = Refl;
+const ontoRobot : Id<List<Pos>>[run(queue, robots(queue), Cons(MkIns(Z, Right), Nil)), robots(queue)] = Refl;
+const noSuchRobot : Id<List<Pos>>[run(queue, robots(queue), Cons(MkIns(S(S(Z)), Left), Nil)), robots(queue)] = Refl;
+const ontoPath : Id<List<Pos>>[run(corridor, robots(corridor), Cons(MkIns(Z, Right), Nil)), Cons(MkPos(Z, S(S(Z))), Nil)] = Refl;
+const down : Id<List<Pos>>[run(column, robots(column), Cons(MkIns(Z, Down), Nil)), Cons(MkPos(S(Z), S(Z)), Nil)] = Refl;
+const offTheTop : Id<List<Pos>>[run(column, robots(column), Cons(MkIns(Z, Up), Nil)), robots(column)] = Refl;
+const refusedNotAllowed : IsTrue(not(allAllowed(queue, robots(queue), Cons(MkIns(Z, Right), Nil)))) = trivial;
+
+// two robots on one shelter are not "each in its own shelter"
+const sharedShelter : IsTrue(not(solved(queue, Cons(MkPos(Z, S(S(S(Z)))), Cons(MkPos(Z, S(S(S(Z)))), Nil))))) = trivial;
+
+// whole certified answers, every proof computed by the checker, and the
+// read-out on them: 3 * 3 * 2 = 18 (adding would give 3 + 3 + 2 + 1 = 9)
+const corridorAnswer : Answer(corridor) =
+  MkAnswer(corridor, Cons(MkIns(Z, Right), Cons(MkIns(Z, Right), Cons(MkIns(Z, Right), Nil))), trivial,
+    fewestOf(corridor, Cons(Cons(Z, Cons(S(S(S(Z))), Cons(S(S(Z)), Cons(S(Z), Cons(Z, Cons(Z, Nil)))))), Nil), trivial, S(S(S(Z))), trivial), trivial);
+
+const pairAnswer : Answer(pair) =
+  MkAnswer(pair, Cons(MkIns(Z, Left), Cons(MkIns(S(Z), Right), Nil)), trivial,
+    fewestOf(pair, Cons(Cons(Z, Cons(Z, Cons(S(Z), Cons(S(S(Z)), Cons(S(Z), Cons(Z, Cons(Z, Nil))))))), Nil), trivial, S(S(Z)), trivial), trivial);
+
+const pinnedProduct : Id<Int>[product(Then(corridorAnswer, Then(corridorAnswer, Then(pairAnswer, NoMore)))), 18] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "day10/input"; };
+  const read = readText(path)!;
+  const txt = switch read { Some(t) => t; None => ""; };
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  switch parseRegions(txt) {
+    None => { print("refused: a region is not a rectangle of the four tile characters"); return {}; }
+    Some(ms) => {
+      print(switch solveAll(ms)! {
+        None => "refused: no certificate (a robot can't reach a shelter, or robots get in each other's way)";
+        Some(as) => showInt(product(as));
+      });
+      return {};
+    }
+  }
+}

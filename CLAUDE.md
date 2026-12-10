@@ -66,7 +66,10 @@ proven sound, `binEq`), `decimal.fab` (`Digit`, `numeral`, `binNum` proven equal
 walks `allOk`/`pairsOk`/`zipOk` with `allAt`/`pairsAt`/`zipAt` and `nthNext`/`nthBeyond`
 (`list.fab`), `shift` (`nat.fab`), and `grid.fab` (`Dir`, `Pos`, `nb`, `nth2` over a `List<List<A>>`,
 the grid test `gridOk` with `cellOf`/`facingOf`, the position-aware `gridIx` with `gridIxAt`).
-And `parseUnsigned`, `isqrt`, `isqrtF` (`int.fab`). Days 7–9
+And `parseUnsigned`, `isqrt`, `isqrtF` (`int.fab`). From Day 10: `setNth`, `sumNat`, `sumSet`
+(`list.fab`), the order with addition `leqSucc`/`leqPlusSelf`/`leqPlusL`/`leqPlusR` (`natprops.fab`,
+N8), and in `grid.fab` `posEq`, `atPos`, `where` and `labelGrid`/`labelAt` (a hint grid laid over
+the input, proven to give the input back). Days 7–10
 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -209,7 +212,9 @@ recursion and `decreasing` for totality (§24, §25), `Dec(b)` for decisions wit
 instances (§16), erasure (§23), an inductive relation as the specification (a `prop` with one
 constructor per rule, its values derivations) and induction over derivations against a closed
 model (Day 7), a specification over all models proven from a linear-combination certificate,
-with an unprovable law as a hypothesis in the answer's type (Day 7 part 2).
+with an unprovable law as a hypothesis in the answer's type (Day 7 part 2), "fewest" over every
+plan from a potential (heights passing a local test bound every plan from below, a witness plan
+meets the bound: Day 10).
 
 ### Solution file format (`dayXX/partN.fab`)
 
@@ -740,6 +745,38 @@ effect function main() -{IO}-> Unit {
   closedOf(…, trivial), connectedOf(…, trivial))` runs the run-time test in the checker and
   applies the theorems to it. On a 2 × 2 board it cost 3 s of `fable check`; the JavaScript keeps
   only the non-erased fields (`MkAnswer(ringFix)`).
+
+### The release, 0.48.0 (Day 10)
+
+- **`for (x of xs)`, not `for (const x of xs)`**: the JavaScript spelling (and `let x of`) is
+  ``parse error: expected `=` or `:` after the binder's name``.
+- **`both(a, f(rest))` is not a loop.** The recursive call is an argument, evaluated before
+  `both` (the `--opt` build inlines `both` but still computes both operands). `a ? f(rest) : false`
+  is a loop. Fine for a short list (Day 10's robots); use the ternary for a long one.
+- **A lower bound over every plan, from a potential** (Day 10): a height per tile with a local
+  test (targets at 0, no step down by more than one) proves "every plan has at least Σ heights
+  instructions" by induction on the plan, one `natLeqTrans` per step. State the induction with
+  the length on the left, `natLeq(Φ(st), natAdd(lengthNat(plan), Φ(run(st, plan))))`: one more
+  instruction is `S(natAdd(…))` by computation. Make the test hold from *every* tile (walls
+  included), and the proof needs no invariant about where the robots stand.
+- **A hint laid over the input**: to test a hint grid tile by tile, build `labelGrid(input, hint)`
+  (`lib/grid.fab`) and use `labelAt` to read the input back out of it. A bad hint fails the test;
+  it can't change what the test is about.
+- **Split a specification into helpers with a parameter per choice** (`stepFrom(…, o : Option<Pos>)`,
+  `moveIf(free : Bool, taken : Bool, …)`), called with `nth(st, i)`, `open(…)`: a lemma then splits
+  with `switch o` / `if (free)` and the caller passes the expression and `Refl`. The specification
+  reads the same, and the proof needs no `Id<Bool>[expr, s]` bookkeeping for the `Bool`s.
+- **A tight certificate proves more than the bound.** When the witness meets the lower bound
+  exactly, every step must be extremal: Day 10 proves "no instruction of the plan is refused"
+  (`tight`) instead of testing it, which cost 2× on a large region. Prove such facts by
+  induction with the **recursive call outside the case split**: compute the IH
+  unconditionally (`tight(…, step(…), rest)(hz)(hl')`), pass it to a non-recursive helper that
+  splits on the computed `Bool` (`tightBy(…, ih, …, s, e)`), and nothing calls back.
+- **A pin can agree by accident.** Day 10's first read-out pin, 3 · 2 = 6, let a `product` that
+  adds through (3 + 2 + 1 = 6). Pin numbers where the plausible bugs differ (3 · 3 · 2 = 18 vs 9).
+- **A rule the proof doesn't use is pinned only by an example.** Day 10's bound never used the
+  collision rule (`taken`); dropping it from the specification still checked and gave the same
+  answer. Only `ontoRobot`, a compile-time `Refl` on a two-robot map, caught it.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

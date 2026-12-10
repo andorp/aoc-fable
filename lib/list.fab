@@ -9,7 +9,9 @@
 //   - `takeNat`, `dropNat`, `reverseOntoTwice`, `appendNil`, `reverseReverse` and the bottom-up merge
 //     sort (`sort`, `sortBy`): the FableScript development library's `fable:list`, as they are there;
 //   - `filled` (Day 8), and the tests over a list `allOk`/`pairsOk`/`zipOk` with what they give at
-//     every position, past the end included (`allAt`, `pairsAt`, `zipAt`, `nthBeyond`): Day 9.
+//     every position, past the end included (`allAt`, `pairsAt`, `zipAt`, `nthBeyond`): Day 9;
+//   - `setNth` (replace one element), `sumNat`, and `sumSet` (lowering one term by at most one lowers
+//     the sum by at most one): Day 10.
 //
 // `natAdd` recurses on its left argument, so each lemma is stated in the shape its induction peels:
 // a length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and only `plusZero` and
@@ -17,11 +19,11 @@
 
 import { List, Cons, Nil, appendList, reverse, reverseOnto, lengthNat } from "fable:list"
 import { Option, None, Some } from "fable:option"
-import { Nat, Z, S, natAdd, natSub } from "fable:nat"
+import { Nat, Z, S, natAdd, natSub, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue } from "fable:prop"
 import { minN, shift } from "./nat.fab"
-import { predEq, plusZero, plusSucc } from "./natprops.fab"
+import { predEq, plusZero, plusSucc, leqPlusL, leqPlusR } from "./natprops.fab"
 import { Settles } from "./option.fab"
 import { andL, andR } from "./prop.fab"
 
@@ -294,6 +296,33 @@ erased function nthBeyond<A>(xs : List<A>, c : Nat, j : Nat) -> (e : Id<Option<A
   S(k) => (e) => nthBeyond(xs, S(c), k)(nthNext<A>(xs, c)(e));
 }
 
+// ---------------------------------------------------------------------------
+// L8. Replacing an element, and a sum that changes by one (Day 10)
+// ---------------------------------------------------------------------------
+
+// the list with the element at position i replaced by x (past the end: unchanged)
+function setNth<A>(xs : List<A>, i : Nat, x : A) -> List<A> = switch xs {
+  Nil => Nil;
+  Cons(y, rest) => switch i { Z => Cons(x, rest); S(j) => Cons(y, setNth(rest, j, x)); };
+}
+
+// the sum of f over the list
+function sumNat<A>(f : (A) -> Nat, xs : List<A>) -> Nat = switch xs {
+  Nil => Z;
+  Cons(x, rest) => natAdd(f(x), sumNat(f, rest));
+}
+
+// replacing p (at position i) by q, where f(p) <= f(q) + 1, lowers the sum by at most one
+erased function sumSet<A>(f : (A) -> Nat, xs : List<A>, i : Nat, p : A, q : A, e : Id<Option<A>>[nth<A>(xs, i), Some(p)],
+    h : Id<Bool>[natLeq(f(p), S(f(q))), true]) -> Id<Bool>[natLeq(sumNat<A>(f, xs), S(sumNat<A>(f, setNth<A>(xs, i, q)))), true] = switch xs {
+  Nil => impossible "nth(Nil, i) is None, not Some(p)";
+  Cons(y, rest) => switch i {
+    Z => switch e { Refl => leqPlusR(f(p), S(f(q)), sumNat<A>(f, rest), h); };
+    S(j) => trans(cong((z : Nat) => natLeq(natAdd(f(y), sumNat<A>(f, rest)), z), sym(plusSucc(f(y), sumNat<A>(f, setNth<A>(rest, j, q))))),
+                  leqPlusL(f(y), sumNat<A>(f, rest), S(sumNat<A>(f, setNth<A>(rest, j, q))), sumSet(f, rest, j, p, q, e, h)));
+  };
+}
+
 export {
   nth, headOf, tailOf, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
@@ -301,5 +330,6 @@ export {
   dropNth, dropStep,
   allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, nthNext, nthBeyond,
   reverseOntoTwice, appendNil, reverseReverse,
-  Run, MkRun, sort, sortBy, mergeBy
+  Run, MkRun, sort, sortBy, mergeBy,
+  setNth, sumNat, sumSet
 }

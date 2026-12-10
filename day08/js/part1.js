@@ -2468,6 +2468,70 @@ function zipOk($p0, $p1, $p2) {
   }
 }
 
+function setNth($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let xs = $p0;
+    let i = $p1;
+    let x = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let y = $v.head; let rest = $v.tail; let $v1 = i; switch ($v1.tag) {
+  case "Z": { let $b = Cons(x, rest); if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+  default: { let j = $v1.pred; let $n = Cons(y, undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = rest; $p1 = j; $p2 = x; continue; }
+} }
+    }
+  }
+}
+
+function sumNat($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let f = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $ap = f(x); while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = f; $p1 = rest; continue; }
+    }
+  }
+}
+
 function extend(s, m) {
   return appendList(s, reverse(takeNat(S(m), dropNat(m, s))));
 }

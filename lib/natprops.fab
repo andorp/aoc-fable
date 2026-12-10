@@ -11,9 +11,10 @@
 // argument at an equation between two distinct constructors, which nothing inhabits. N4 states the
 // prelude's derived `eq` and `cmp` at `Nat`.
 //
-// Sections N5 to N7, the arithmetic, were written for Days 7 to 9. `natAdd` and `natMul` recurse on their
-// left argument, so `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation;
-// the lemmas give the other side and the reshuffles. No commutativity was needed so far.
+// Sections N5 to N7, the arithmetic, were written for Days 7 to 9, and N8, the order with
+// addition, for Day 10. `natAdd` and `natMul` recurse on their left argument, so `natAdd(Z, b)` is
+// `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the other side and
+// the reshuffles. No commutativity was needed so far.
 //
 // Every law is an `erased function` (absent from the emitted program); the two decisions, `natEqId`
 // and `natTrichotomy`, run, and carry their evidence erased.
@@ -329,10 +330,39 @@ erased function shiftZ(k : Nat) -> Id<Nat>[shift(k, Z), k] = switch k {
   S(j) => trans(shiftS(j, Z), cong((m : Nat) => S(m), shiftZ(j)));
 }
 
+// ---------------------------------------------------------------------------
+// N8. `natLeq` with `natAdd` (Day 10)
+// ---------------------------------------------------------------------------
+
+// n <= n + 1
+erased function leqSucc(n : Nat) -> Id<Bool>[natLeq(n, S(n)), true] = switch n { Z => Refl; S(p) => leqSucc(p); }
+
+// b <= a + b
+erased function leqPlusSelf(a : Nat, b : Nat) -> Id<Bool>[natLeq(b, natAdd(a, b)), true] = switch a {
+  Z => natLeqRefl(b);
+  S(t) => natLeqTrans(b, natAdd(t, b), S(natAdd(t, b)), leqPlusSelf(t, b), leqSucc(natAdd(t, b)));
+}
+
+// adding on the left keeps the order: b <= c gives a + b <= a + c (by computation, one `S` per step)
+erased function leqPlusL(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLeq(b, c), true]) -> Id<Bool>[natLeq(natAdd(a, b), natAdd(a, c)), true] = switch a {
+  Z => p;
+  S(t) => leqPlusL(t, b, c, p);
+}
+
+// adding on the right keeps the order: a <= b gives a + c <= b + c
+erased function leqPlusR(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLeq(a, b), true]) -> Id<Bool>[natLeq(natAdd(a, c), natAdd(b, c)), true] = switch a {
+  Z => leqPlusSelf(b, c);
+  S(t) => switch b {
+    Z => impossible "S(t) <= Z is false: p is Id<Bool>[false, true]";
+    S(s) => leqPlusR(t, s, c, p);
+  };
+}
+
 export {
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
   natLeqRefl, natSound, natLeqTrans, natLtAsym, natLtIrr, natLtLeq, natLtTrans, natTrichotomy,
   predEq, plusZero, plusSucc, plusSwap, plusAssoc, plusCancel, mulSucc, subAdd,
-  plusTwo, dblAdd, dblPlus, dblInj, mulDbl, minAdd, triDbl, shiftS, shiftZ
+  plusTwo, dblAdd, dblPlus, dblInj, mulDbl, minAdd, triDbl, shiftS, shiftZ,
+  leqSucc, leqPlusSelf, leqPlusL, leqPlusR
 }
