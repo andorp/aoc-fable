@@ -1,0 +1,210 @@
+// lib/grid.fab: a grid as a list of rows, read by `Nat` position, and local tests over it with
+// what they give at every position.
+//
+//     import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb, orNil, nth2, nbAt } from "../lib/grid.fab"
+//     import { gridOk, cellOf, facingOf, allIx, allIxAt, gridIx, gridIxAt } from "../lib/grid.fab"
+//
+// Written here (Day 9). A grid is a `List<List<A>>` (rows, top first), and `nth2(g, r, c)` is the
+// element at row r, column c, or `None` off the grid (ragged rows are fine). `nb(r, c, d)` is the
+// position next to (r, c) in direction d, `None` above the top row and left of the left column.
+//
+// Two kinds of test, both linear walks (loops), each with the lemma that reads it back at any
+// position:
+//
+//   - `gridOk(cell, t, g)`: a test of every element (`cell`), and a one-sided test of every element
+//     against each neighbour, `t(x, dx, y, dy)` ("x, across its side dx, faces y's side dy"), in
+//     both directions of every edge, the edges of the grid included (there y is `None`). It walks
+//     each row with the next one, so it is O(size). `cellOf` gives `cell` at every position and
+//     `facingOf` gives `t` across every side of every position, whichever direction: Day 9 part 1's
+//     closure test and part 2's loop test both use it.
+//   - `gridIx(g, rows)`: a test that sees the position, `g(r, c, x)`, for every element; `gridIxAt`
+//     gives it at the position of any element. `allIx`/`allIxAt` are the one-row version. The
+//     position is a `Nat` counter carried along, so a test that compares it (`natEq`) costs O(n)
+//     where it does: write it as a ternary, so that only the elements that need it pay.
+//
+// The tests at `None` must hold (`cn`, `hn`, `vn` below): a test usually says nothing about a
+// missing element, and they are `trivial` by computation.
+
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { Id, Refl } from "fable:id"
+import { IsTrue, trivial } from "fable:prop"
+import { both, andL, andR } from "./prop.fab"
+import { transport } from "./id.fab"
+import { shift } from "./nat.fab"
+import { shiftZ } from "./natprops.fab"
+import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt } from "./list.fab"
+
+// ---------------------------------------------------------------------------
+// G1. Directions and positions
+// ---------------------------------------------------------------------------
+
+// the four directions, clockwise from up
+data Dir { Up | Right | Down | Left } has <Eq>
+
+// the direction back: a tile's right side faces its right neighbour's left side
+function opp(d : Dir) -> Dir = switch d { Up => Down; Right => Left; Down => Up; Left => Right; }
+
+// a position: row r, column c, both from 0 at the top left
+data Pos { MkPos(r : Nat, c : Nat) }
+
+// the position next to (r, c) in direction d; `None` above the top row and left of the left column.
+// Below and to the right it is always a position, which may be off the grid.
+function nb(r : Nat, c : Nat, d : Dir) -> Option<Pos> = switch d {
+  Up => switch r { Z => None; S(k) => Some(MkPos(k, c)); };
+  Right => Some(MkPos(r, S(c)));
+  Down => Some(MkPos(S(r), c));
+  Left => switch c { Z => None; S(k) => Some(MkPos(r, k)); };
+}
+
+// ---------------------------------------------------------------------------
+// G2. Reading a grid by position
+// ---------------------------------------------------------------------------
+
+function orNil<A>(o : Option<List<A>>) -> List<A> = switch o { None => Nil; Some(xs) => xs; }
+
+// the element at row r, column c, or `None` off the grid
+function nth2<A>(g : List<List<A>>, r : Nat, c : Nat) -> Option<A> = nth<A>(orNil<A>(nth<List<A>>(g, r)), c)
+
+// the element at a position that may not exist (`nb` above the top row)
+function nbAt<A>(g : List<List<A>>, o : Option<Pos>) -> Option<A> = switch o {
+  None => None;
+  Some(q) => switch q { MkPos(qr, qc) => nth2<A>(g, qr, qc); };
+}
+
+// ---------------------------------------------------------------------------
+// G3. Local tests: every element, every edge in both directions
+// ---------------------------------------------------------------------------
+
+// an edge between x (left) and y (right), and between x (above) and y (below), tested from both sides
+function hPair<A>(t : (Option<A>, Dir, Option<A>, Dir) -> Bool, x : Option<A>, y : Option<A>) -> Bool = both(t(x, Right, y, Left), t(y, Left, x, Right))
+function vPair<A>(t : (Option<A>, Dir, Option<A>, Dir) -> Bool, x : Option<A>, y : Option<A>) -> Bool = both(t(x, Down, y, Up), t(y, Up, x, Down))
+
+function hTest<A>(t : (Option<A>, Dir, Option<A>, Dir) -> Bool) -> (Option<A>, Option<A>) -> Bool = (x : Option<A>, y : Option<A>) => hPair<A>(t, x, y)
+function vTest<A>(t : (Option<A>, Dir, Option<A>, Dir) -> Bool) -> (Option<A>, Option<A>) -> Bool = (x : Option<A>, y : Option<A>) => vPair<A>(t, x, y)
+
+// one row: every element, every element with the next (the last with `None`), the first with the left edge
+function lineOk<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool, row : List<A>) -> Bool =
+  both(allOk<A>(cell, row), both(pairsOk<A>(hTest<A>(t), row), hPair<A>(t, None, nth<A>(row, Z))))
+
+function lineTest<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool) -> (Option<List<A>>) -> Bool =
+  (o : Option<List<A>>) => lineOk<A>(cell, t, orNil<A>(o))
+
+// two rows, one above the other, column by column (a shorter row is `None` past its end)
+function rowsTest<A>(t : (Option<A>, Dir, Option<A>, Dir) -> Bool) -> (Option<List<A>>, Option<List<A>>) -> Bool =
+  (a : Option<List<A>>, b : Option<List<A>>) => zipOk<A>(vTest<A>(t), orNil<A>(a), orNil<A>(b))
+
+// THE GRID TEST: every row, every row with the next (the last with `None`), the top row with the top edge
+function gridOk<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool, g : List<List<A>>) -> Bool =
+  both(allOk<List<A>>(lineTest<A>(cell, t), g), both(pairsOk<List<A>>(rowsTest<A>(t), g), rowsTest<A>(t)(None, nth<List<A>>(g, Z))))
+
+// what it gives: the row at r, the element at (r, c), the edges right of and below (r, c), the left
+// and the top edge
+erased function lineAt<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool, hn : IsTrue(hPair<A>(t, None, None)),
+    g : List<List<A>>, ok : IsTrue(gridOk<A>(cell, t, g)), r : Nat) -> IsTrue(lineOk<A>(cell, t, orNil<A>(nth<List<A>>(g, r)))) =
+  allAt<List<A>>(lineTest<A>(cell, t), hn, g, r)(
+    andL(allOk<List<A>>(lineTest<A>(cell, t), g), both(pairsOk<List<A>>(rowsTest<A>(t), g), rowsTest<A>(t)(None, nth<List<A>>(g, Z))), ok))
+
+erased function cellOf<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool, cn : IsTrue(cell(None)), hn : IsTrue(hPair<A>(t, None, None)),
+    g : List<List<A>>, ok : IsTrue(gridOk<A>(cell, t, g)), r : Nat, c : Nat) -> IsTrue(cell(nth2<A>(g, r, c))) =
+  allAt<A>(cell, cn, orNil<A>(nth<List<A>>(g, r)), c)(
+    andL(allOk<A>(cell, orNil<A>(nth<List<A>>(g, r))), both(pairsOk<A>(hTest<A>(t), orNil<A>(nth<List<A>>(g, r))), hPair<A>(t, None, nth2<A>(g, r, Z))),
+      lineAt<A>(cell, t, hn, g, ok, r)))
+
+erased function rightOf<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool, hn : IsTrue(hPair<A>(t, None, None)),
+    g : List<List<A>>, ok : IsTrue(gridOk<A>(cell, t, g)), r : Nat, c : Nat) -> IsTrue(hPair<A>(t, nth2<A>(g, r, c), nth2<A>(g, r, S(c)))) =
+  pairsAt<A>(hTest<A>(t), hn, orNil<A>(nth<List<A>>(g, r)), c)(
+    andL(pairsOk<A>(hTest<A>(t), orNil<A>(nth<List<A>>(g, r))), hPair<A>(t, None, nth2<A>(g, r, Z)),
+      andR(allOk<A>(cell, orNil<A>(nth<List<A>>(g, r))), both(pairsOk<A>(hTest<A>(t), orNil<A>(nth<List<A>>(g, r))), hPair<A>(t, None, nth2<A>(g, r, Z))),
+        lineAt<A>(cell, t, hn, g, ok, r))))
+
+erased function leftEdgeOf<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool, hn : IsTrue(hPair<A>(t, None, None)),
+    g : List<List<A>>, ok : IsTrue(gridOk<A>(cell, t, g)), r : Nat) -> IsTrue(hPair<A>(t, None, nth2<A>(g, r, Z))) =
+  andR(pairsOk<A>(hTest<A>(t), orNil<A>(nth<List<A>>(g, r))), hPair<A>(t, None, nth2<A>(g, r, Z)),
+    andR(allOk<A>(cell, orNil<A>(nth<List<A>>(g, r))), both(pairsOk<A>(hTest<A>(t), orNil<A>(nth<List<A>>(g, r))), hPair<A>(t, None, nth2<A>(g, r, Z))),
+      lineAt<A>(cell, t, hn, g, ok, r)))
+
+erased function belowOf<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool, vn : IsTrue(vPair<A>(t, None, None)),
+    g : List<List<A>>, ok : IsTrue(gridOk<A>(cell, t, g)), r : Nat, c : Nat) -> IsTrue(vPair<A>(t, nth2<A>(g, r, c), nth2<A>(g, S(r), c))) =
+  zipAt<A>(vTest<A>(t), vn, orNil<A>(nth<List<A>>(g, r)), orNil<A>(nth<List<A>>(g, S(r))), c)(
+    pairsAt<List<A>>(rowsTest<A>(t), trivialRows<A>(t), g, r)(
+      andL(pairsOk<List<A>>(rowsTest<A>(t), g), rowsTest<A>(t)(None, nth<List<A>>(g, Z)),
+        andR(allOk<List<A>>(lineTest<A>(cell, t), g), both(pairsOk<List<A>>(rowsTest<A>(t), g), rowsTest<A>(t)(None, nth<List<A>>(g, Z))), ok))))
+
+erased function topEdgeOf<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool, vn : IsTrue(vPair<A>(t, None, None)),
+    g : List<List<A>>, ok : IsTrue(gridOk<A>(cell, t, g)), c : Nat) -> IsTrue(vPair<A>(t, None, nth2<A>(g, Z, c))) =
+  zipAt<A>(vTest<A>(t), vn, Nil, orNil<A>(nth<List<A>>(g, Z)), c)(
+    andR(pairsOk<List<A>>(rowsTest<A>(t), g), rowsTest<A>(t)(None, nth<List<A>>(g, Z)),
+      andR(allOk<List<A>>(lineTest<A>(cell, t), g), both(pairsOk<List<A>>(rowsTest<A>(t), g), rowsTest<A>(t)(None, nth<List<A>>(g, Z))), ok)))
+
+// helper: two missing rows pass (nothing to compare)
+erased function trivialRows<A>(t : (Option<A>, Dir, Option<A>, Dir) -> Bool) -> IsTrue(rowsTest<A>(t)(None, None)) = trivial
+
+// THE LEMMA: the one-sided test across side d of any position (r, c), whichever direction; at the
+// edge of the grid the neighbour is `None`
+erased function facingOf<A>(cell : (Option<A>) -> Bool, t : (Option<A>, Dir, Option<A>, Dir) -> Bool, hn : IsTrue(hPair<A>(t, None, None)), vn : IsTrue(vPair<A>(t, None, None)),
+    g : List<List<A>>, ok : IsTrue(gridOk<A>(cell, t, g)), r : Nat, c : Nat, d : Dir)
+    -> IsTrue(t(nth2<A>(g, r, c), d, nbAt<A>(g, nb(r, c, d)), opp(d))) = switch d {
+  Right => andL(t(nth2<A>(g, r, c), Right, nth2<A>(g, r, S(c)), Left), t(nth2<A>(g, r, S(c)), Left, nth2<A>(g, r, c), Right), rightOf<A>(cell, t, hn, g, ok, r, c));
+  Left => switch c {
+    Z => andR(t(None, Right, nth2<A>(g, r, Z), Left), t(nth2<A>(g, r, Z), Left, None, Right), leftEdgeOf<A>(cell, t, hn, g, ok, r));
+    S(k) => andR(t(nth2<A>(g, r, k), Right, nth2<A>(g, r, S(k)), Left), t(nth2<A>(g, r, S(k)), Left, nth2<A>(g, r, k), Right), rightOf<A>(cell, t, hn, g, ok, r, k));
+  };
+  Down => andL(t(nth2<A>(g, r, c), Down, nth2<A>(g, S(r), c), Up), t(nth2<A>(g, S(r), c), Up, nth2<A>(g, r, c), Down), belowOf<A>(cell, t, vn, g, ok, r, c));
+  Up => switch r {
+    Z => andR(t(None, Down, nth2<A>(g, Z, c), Up), t(nth2<A>(g, Z, c), Up, None, Down), topEdgeOf<A>(cell, t, vn, g, ok, c));
+    S(k) => andR(t(nth2<A>(g, k, c), Down, nth2<A>(g, S(k), c), Up), t(nth2<A>(g, S(k), c), Up, nth2<A>(g, k, c), Down), belowOf<A>(cell, t, vn, g, ok, k, c));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// G4. Tests that see the position
+// ---------------------------------------------------------------------------
+
+// every element x at position i, i + 1, … passes g(i, x)
+function allIx<A>(g : (Nat, A) -> Bool, i : Nat, xs : List<A>) -> Bool = switch xs {
+  Nil => true;
+  Cons(x, rest) => g(i, x) ? allIx(g, S(i), rest) : false;
+}
+
+// what it gives: the test at the position of any element (k steps on from i)
+erased function allIxAt<A>(g : (Nat, A) -> Bool, i : Nat, xs : List<A>, k : Nat, x : A)
+    -> (e : Id<Option<A>>[nth<A>(xs, k), Some(x)]) -> (h : IsTrue(allIx<A>(g, i, xs))) -> IsTrue(g(shift(k, i), x)) = switch xs {
+  Nil => (e) => (h) => switch e { };
+  Cons(y, rest) => switch k {
+    Z => (e) => (h) => transport((o : Option<A>) => IsTrue(atSome<A>(g, i, o)), e)(andL(g(i, y), allIx<A>(g, S(i), rest), h));
+    S(j) => (e) => (h) => allIxAt(g, S(i), rest, j, x)(e)(andR(g(i, y), allIx<A>(g, S(i), rest), h));
+  };
+}
+
+// helper: the test at an element that may be missing (missing passes)
+function atSome<A>(g : (Nat, A) -> Bool, i : Nat, o : Option<A>) -> Bool = switch o { None => true; Some(x) => g(i, x); }
+
+// a grid: g(r, c, x) for the element x at every (r, c)
+function colTest<A>(g : (Nat, Nat, A) -> Bool, r : Nat) -> (Nat, A) -> Bool = (c : Nat, x : A) => g(r, c, x)
+function rowTest<A>(g : (Nat, Nat, A) -> Bool) -> (Nat, List<A>) -> Bool = (r : Nat, row : List<A>) => allIx<A>(colTest<A>(g, r), Z, row)
+
+function gridIx<A>(g : (Nat, Nat, A) -> Bool, rows : List<List<A>>) -> Bool = allIx<List<A>>(rowTest<A>(g), Z, rows)
+
+erased function gridIxFrom<A>(g : (Nat, Nat, A) -> Bool, i : Nat, rows : List<List<A>>, r : Nat, c : Nat, x : A)
+    -> (e : Id<Option<A>>[nth2<A>(rows, r, c), Some(x)]) -> (h : IsTrue(allIx<List<A>>(rowTest<A>(g), i, rows))) -> IsTrue(g(shift(r, i), c, x)) = switch rows {
+  Nil => (e) => (h) => switch e { };
+  Cons(row, rest) => switch r {
+    Z => (e) => (h) => transport((z : Nat) => IsTrue(g(i, z, x)), shiftZ(c))(
+      allIxAt<A>(colTest<A>(g, i), Z, row, c, x)(e)(andL(allIx<A>(colTest<A>(g, i), Z, row), allIx<List<A>>(rowTest<A>(g), S(i), rest), h)));
+    S(k) => (e) => (h) => gridIxFrom(g, S(i), rest, k, c, x)(e)(andR(allIx<A>(colTest<A>(g, i), Z, row), allIx<List<A>>(rowTest<A>(g), S(i), rest), h));
+  };
+}
+
+// THE LEMMA: the test at the position of any element
+erased function gridIxAt<A>(g : (Nat, Nat, A) -> Bool, rows : List<List<A>>, r : Nat, c : Nat, x : A)
+    -> (e : Id<Option<A>>[nth2<A>(rows, r, c), Some(x)]) -> (h : IsTrue(gridIx<A>(g, rows))) -> IsTrue(g(r, c, x)) =
+  (e) => (h) => transport((z : Nat) => IsTrue(g(z, c, x)), shiftZ(r))(gridIxFrom<A>(g, Z, rows, r, c, x)(e)(h))
+
+export {
+  Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb,
+  orNil, nth2, nbAt,
+  hPair, vPair, hTest, vTest, lineOk, lineTest, rowsTest, gridOk, lineAt, cellOf, rightOf, leftEdgeOf, belowOf, topEdgeOf, facingOf,
+  allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt
+}

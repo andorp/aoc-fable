@@ -38,6 +38,7 @@ kept apart by the module's path.
 | [`decimal.fab`](decimal.fab) | `Digit` (`D0`…`D9`, `has <Finite>`), `numeral` (Horner's rule in `Nat`, the specification of a numeral), `binNum` + `binFromSound` (the binary reading is the numeral), `numeralOf` (parse digits), `digitsInt` | written here (Day 8 part 2) |
 | [`elem.fab`](elem.fab) | `Elem<A>[x, xs]` (`Here`, `There`), `Suffix<A>(xs)[t]` (`Whole`, `Drop`), `widen`, `Listed<A>(xs)` (`MkListed`), `listedAll` (every element with its proof, in one loop) | written here (Day 7, for one type; generic here) |
 | [`linear.fab`](linear.fab) | `toZero`, `fromZero`, `plus`, `minus` (proof by linear combination); `Step`, `Zero` (laws of a multiplication `mul : (Nat, Int) -> Int`), `times` (+ `timesStep`, `timesZero`), `mAdd`, `mMul`, `mSub`, `mSum`, `mZero`, `one`, `two`; `Cancel` (the law the release can't prove, to state as a hypothesis) | written here (Day 7 part 2) |
+| [`grid.fab`](grid.fab) | G1: `Dir` (`Up`, `Right`, `Down`, `Left`, derived `Eq`), `opp`, `Pos` (`MkPos`), `nb` (the position across a side, `None` off the top and left). G2: `orNil`, `nth2` (the element at row r, column c of a `List<List<A>>`, `None` off the grid), `nbAt`. G3: `gridOk(cell, t, g)`, a cell test and a one-sided edge test run both ways across every edge, the grid's edges included (two walks, loops), with `cellOf` and `facingOf` (what it gives at any position, any side) and the row and edge lemmas under them (`lineAt`, `rightOf`, `leftEdgeOf`, `belowOf`, `topEdgeOf`). G4: `allIx`/`gridIx` (a test that sees the position, carried as a `Nat` counter) with `allIxAt`/`gridIxAt` | written here (Day 9: part 1's closure test made generic for part 2's loop test; both use it) |
 | [`int.fab`](int.fab) | `parseInt` (`Option`, refuses `"5x7"`, `""`, `"+5"`), `min`, `max`, `emod`, `ediv`; `parseUnsigned` (strict: also refuses `"007"`), `isqrt`, `isqrtF` (with fuel, callable from a type) | development `fable:int`'s additions, **as is**; `parseUnsigned`, `isqrt`, `isqrtF` written here (Days 7–8) |
 
 Every lemma is an `erased function`, so none of them reaches the JavaScript.
@@ -76,6 +77,14 @@ FableScript distribution later. What that will take, as far as we can see:
   (`boolprops.fab`, stated with `Id`): one of the two should go. `shift(k, a)` is `natAdd`
   with an accumulator, and its name is also a standard-library function's. The walks
   (`allOk`, `allAt`, …) are general and close to `all`/`any` over a list.
+- **`grid.fab`** reads a grid as a list of rows by `Nat` position: simple to reason about, O(r + c)
+  per lookup, so it is for specifications and linear walks, not for the fast code (the days use
+  an `Array` there). Its edge test is one-sided by design (`t(x, dx, y, dy)`, run both ways by
+  the walk), which suits tests stated per tile. A distribution version would want: rectangles
+  and squares as types (`Vec`-based, Day 3's `Forest`), positions as `Fin`, and `gridIx`'s
+  position comparisons without the O(n) `natEq` (an indexed walk that hands out
+  `Id<Option<A>>[nth2(g, r, c), Some(x)]` instead of the counter). `Dir`, `opp` and `nb` would
+  belong with the type; a diagonal neighbourhood would be a second `Dir`.
 - **`int.fab`'s `parseUnsigned`** is the strict sibling of `parseInt` (no leading zeros, no sign);
   a library would want one parser with the choice made explicit.
 - **Two modules with the same constructor names** (`bits.fab`, `bin.fab`) need module-qualified
@@ -108,8 +117,9 @@ Days 4–6 were written against the development build and still need it (they im
   everything in the days, then with all general helpers in `lib/`: Day 9 3.3 s → 4.2 s, Day 8
   part 2 8.1 s → 9.7 s, Day 7 part 2 7.8 s → 7.7 s (measured on a busy machine; ±0.3 s).
 - **The plain bundle.** `fable build` (without `--opt`) emits every function of an imported
-  module, used or not: Day 9's `js/part1.js` grew from 3,760 to 4,215 lines. `--opt` drops what is
-  unused (Day 9: 1,237 → 1,238 lines), and run times are unchanged.
+  module, used or not: Day 9's `js/part1.js` grew from 3,760 to 4,215 lines (4,269 once its
+  grid walk moved to `grid.fab`). `--opt` drops what is unused (Day 9: 1,237 → 1,238 lines, then
+  1,252), and run times are unchanged.
 
 ## Using it
 

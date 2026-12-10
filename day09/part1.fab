@@ -72,19 +72,22 @@ import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { both, implies, not, andL, andR, mp, eqB, boolSame, eqTrans, eqSymm } from "../lib/prop.fab"
 import { transport } from "../lib/id.fab"
-import { nth, headOf, tailOf, dropNat, dropNth, dropStep, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, nthNext, nthBeyond } from "../lib/list.fab"
+import { nth, headOf, tailOf, dropNat, dropNth, dropStep, nthNext, nthBeyond } from "../lib/list.fab"
 import { shift } from "../lib/nat.fab"
 import { shiftZ } from "../lib/natprops.fab"
 import { orElse } from "../lib/option.fab"
 import { fromListExact } from "../lib/vec.fab"
+import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb, nth2, nbAt, gridOk, cellOf, facingOf } from "../lib/grid.fab"
 
 // ---------------------------------------------------------------------------
 // 1. Tiles and the board
 // ---------------------------------------------------------------------------
 
 // Challenge: "It connects to the tiles above and below it", "to its left and
-// right". The four directions a trace can connect in.
-data Dir { Up | Right | Down | Left } has <Eq>
+// right". The four directions a trace can connect in: `Dir` (`Up`, `Right`,
+// `Down`, `Left`, with a derived `Eq`), from lib/grid.fab, with `opp`, the
+// direction back (a trace that connects right connects to the tile on its
+// right, which connects left).
 
 // Challenge: "| is a vertical trace", "- is a horizontal trace", and the four
 // corners F, 7, L, J.
@@ -105,10 +108,6 @@ function points(s : Shape, d : Dir) -> Bool = switch s {
   L => switch d { Up => true; Right => true; Down => false; Left => false; };
   J => switch d { Up => true; Right => false; Down => false; Left => true; };
 }
-
-// Helper: the direction back. A trace that connects right connects to the
-// tile on its right, which connects left.
-function opp(d : Dir) -> Dir = switch d { Up => Down; Right => Left; Down => Up; Left => Right; }
 
 // Challenge: "a quick sketch of the damaged side (your puzzle input)". The
 // board is square, like Day 3's map: n rows of n tiles, the same n. The
@@ -137,19 +136,11 @@ function at(b : Board, r : Nat, c : Nat) -> Option<Tile> = tileIn(nth<List<Tile>
 // 2. The specification: what can be deduced
 // ---------------------------------------------------------------------------
 
-// Helper: a position.
-data Pos { MkPos(r : Nat, c : Nat) }
-
-// Challenge: "the tile above it", "the tile to the right", ... The position
-// next to (r, c) in direction d, or `None` above the top row or left of the
-// left column. Below and to the right it is always a position; `at` says
-// whether it is on the board.
-function nb(r : Nat, c : Nat, d : Dir) -> Option<Pos> = switch d {
-  Up => switch r { Z => None; S(k) => Some(MkPos(k, c)); };
-  Right => Some(MkPos(r, S(c)));
-  Down => Some(MkPos(S(r), c));
-  Left => switch c { Z => None; S(k) => Some(MkPos(r, k)); };
-}
+// Challenge: "the tile above it", "the tile to the right", ... A position
+// `MkPos(r, c)`, and `nb(r, c, d)`, the position next to (r, c) in direction
+// d, or `None` above the top row or left of the left column (lib/grid.fab).
+// Below and to the right it is always a position; `at` says whether it is on
+// the board.
 
 // Challenge: "Every tile on this side of the mainboard is supposed to be
 // either an obstruction or a trace". A tile that is a trace, known or
@@ -546,10 +537,6 @@ function viewsG(erased b : Board, erased r : Nat, g : Grid(b)[r]) -> List<List<V
   GRow(line, rest) => Cons(viewsL(b, r, Z, line), viewsG(b, S(r), rest));
 }
 
-// Helper: reading views by position (proofs and the test).
-function orNil(o : Option<List<View>>) -> List<View> = switch o { None => Nil; Some(xs) => xs; }
-function nth2(vs : List<List<View>>, r : Nat, c : Nat) -> Option<View> = nth<View>(orNil(nth<List<View>>(vs, r)), c)
-
 function side(w : View, d : Dir) -> Option<Bool> = switch w { MkView(t, u, ri, dn, le) => switch d { Up => u; Right => ri; Down => dn; Left => le; }; }
 function tileV(o : Option<View>) -> Option<Tile> = switch o { None => None; Some(w) => switch w { MkView(t, u, ri, dn, le) => Some(t); }; }
 function liveV(o : Option<View>) -> Bool = live(tileV(o))
@@ -576,10 +563,6 @@ function expect(l : Bool, s : Option<Bool>) -> Option<Bool> = l ? s : Some(false
 function faces(x : Option<View>, dx : Dir, y : Option<View>, dy : Dir) -> Bool =
   implies(liveV(x), optEq(sideV(x, dx), expect(liveV(y), sideV(y, dy))))
 
-// Across a vertical edge (a left of b), and a horizontal one (a above b).
-function hOk(a : Option<View>, b : Option<View>) -> Bool = both(faces(a, Right, b, Left), faces(b, Left, a, Right))
-function vOk(a : Option<View>, b : Option<View>) -> Bool = both(faces(a, Down, b, Up), faces(b, Up, a, Down))
-
 // Helper: a test for each direction.
 function allDirs(f : (Dir) -> Bool) -> Bool = both(f(Up), both(f(Right), both(f(Down), f(Left))))
 
@@ -604,23 +587,10 @@ function givenOk(w : View) -> Bool = switch w {
 
 function cellOk(o : Option<View>) -> Bool = switch o { None => true; Some(w) => both(givenOk(w), twoOk(w)); }
 
-// The walks (lib/list.fab): `allOk` tests every element, `pairsOk` every
-// element and the next, `zipOk` elements at the same place in two lists;
-// `None` is "past the end". Their recursive calls are in ternary arms, so
-// they are loops.
-
-// One row: every cell, every cell with the one to its right, and the
-// first cell with the left edge.
-function rowOk(row : List<View>) -> Bool = both(allOk<View>(cellOk, row), both(pairsOk<View>(hOk, row), hOk(None, nth<View>(row, Z))))
-function rowFine(o : Option<List<View>>) -> Bool = rowOk(orNil(o))
-
-// Two rows, one above the other, column by column.
-function vRows(a : Option<List<View>>, b : Option<List<View>>) -> Bool = zipOk<View>(vOk, orNil(a), orNil(b))
-
-// THE CLOSURE TEST: every row, every row with the one below, and the top row
-// with the top edge. O(n^2) for an n x n board.
-function closed(vs : List<List<View>>) -> Bool =
-  both(allOk<List<View>>(rowFine, vs), both(pairsOk<List<View>>(vRows, vs), vRows(None, nth<List<View>>(vs, Z))))
+// THE CLOSURE TEST: every cell (`cellOk`), and both sides of every edge
+// (`faces`, both ways), the edges of the board included: lib/grid.fab's
+// `gridOk`, two walks over the rows (loops). O(n^2) for an n x n board.
+function closed(vs : List<List<View>>) -> Bool = gridOk<View>(cellOk, faces, vs)
 
 // ---------------------------------------------------------------------------
 // 6. The proofs: the views hold exactly what can be deduced
@@ -713,72 +683,32 @@ erased function twoLocal(o : Option<View>, a : Dir, e : Dir, d : Dir, v : Bool)
 
 // --- From the walk to every position ---
 //
-// What the walks test holds at every position, past the end included
-// (`allAt`, `pairsAt`, `zipAt`, lib/list.fab).
+// What the test gives at every position (lib/grid.fab): `cellOf`, the cell
+// test, and `facingOf`, the test across side d of (r, c), whichever
+// direction, with the neighbour `None` at the edge of the board. Both need
+// the tests to pass where there is no cell, which they do by computation
+// (`trivial`: `cellOk(None)` and `faces(None, …)` are true).
 
-// The test at each position: the cell, the edge to its right (and the left
-// edge of the board), the edge below (and the top edge).
-erased function rowAt(vs : List<List<View>>, ok : IsTrue(closed(vs)), r : Nat) -> IsTrue(rowOk(orNil(nth<List<View>>(vs, r)))) =
-  allAt<List<View>>(rowFine, trivial, vs, r)(andL(allOk<List<View>>(rowFine, vs), both(pairsOk<List<View>>(vRows, vs), vRows(None, nth<List<View>>(vs, Z))), ok))
+erased function cellAt(vs : List<List<View>>, ok : IsTrue(closed(vs)), r : Nat, c : Nat) -> IsTrue(cellOk(nth2<View>(vs, r, c))) =
+  cellOf<View>(cellOk, faces, trivial, trivial, vs, ok, r, c)
 
-erased function cellAt(vs : List<List<View>>, ok : IsTrue(closed(vs)), r : Nat, c : Nat) -> IsTrue(cellOk(nth2(vs, r, c))) =
-  allAt<View>(cellOk, trivial, orNil(nth<List<View>>(vs, r)), c)(
-    andL(allOk<View>(cellOk, orNil(nth<List<View>>(vs, r))), both(pairsOk<View>(hOk, orNil(nth<List<View>>(vs, r))), hOk(None, nth2(vs, r, Z))), rowAt(vs, ok, r)))
-
-erased function rightAt(vs : List<List<View>>, ok : IsTrue(closed(vs)), r : Nat, c : Nat) -> IsTrue(hOk(nth2(vs, r, c), nth2(vs, r, S(c)))) =
-  pairsAt<View>(hOk, trivial, orNil(nth<List<View>>(vs, r)), c)(
-    andL(pairsOk<View>(hOk, orNil(nth<List<View>>(vs, r))), hOk(None, nth2(vs, r, Z)), 
-      andR(allOk<View>(cellOk, orNil(nth<List<View>>(vs, r))), both(pairsOk<View>(hOk, orNil(nth<List<View>>(vs, r))), hOk(None, nth2(vs, r, Z))), rowAt(vs, ok, r))))
-
-erased function leftEdgeAt(vs : List<List<View>>, ok : IsTrue(closed(vs)), r : Nat) -> IsTrue(hOk(None, nth2(vs, r, Z))) =
-  andR(pairsOk<View>(hOk, orNil(nth<List<View>>(vs, r))), hOk(None, nth2(vs, r, Z)), 
-    andR(allOk<View>(cellOk, orNil(nth<List<View>>(vs, r))), both(pairsOk<View>(hOk, orNil(nth<List<View>>(vs, r))), hOk(None, nth2(vs, r, Z))), rowAt(vs, ok, r)))
-
-erased function belowAt(vs : List<List<View>>, ok : IsTrue(closed(vs)), r : Nat, c : Nat) -> IsTrue(vOk(nth2(vs, r, c), nth2(vs, S(r), c))) =
-  zipAt<View>(vOk, trivial, orNil(nth<List<View>>(vs, r)), orNil(nth<List<View>>(vs, S(r))), c)(
-    pairsAt<List<View>>(vRows, trivial, vs, r)(
-      andL(pairsOk<List<View>>(vRows, vs), vRows(None, nth<List<View>>(vs, Z)), 
-        andR(allOk<List<View>>(rowFine, vs), both(pairsOk<List<View>>(vRows, vs), vRows(None, nth<List<View>>(vs, Z))), ok))))
-
-erased function topEdgeAt(vs : List<List<View>>, ok : IsTrue(closed(vs)), c : Nat) -> IsTrue(vOk(None, nth2(vs, Z, c))) =
-  zipAt<View>(vOk, trivial, Nil, orNil(nth<List<View>>(vs, Z)), c)(
-    andR(pairsOk<List<View>>(vRows, vs), vRows(None, nth<List<View>>(vs, Z)), 
-      andR(allOk<List<View>>(rowFine, vs), both(pairsOk<List<View>>(vRows, vs), vRows(None, nth<List<View>>(vs, Z))), ok)))
-
-// Helper: the view across side d of (r, c).
-function nbView(vs : List<List<View>>, o : Option<Pos>) -> Option<View> = switch o {
-  None => None;
-  Some(q) => switch q { MkPos(qr, qc) => nth2(vs, qr, qc); };
-}
-
-// The test across each side of each position, whichever direction.
 erased function facing(vs : List<List<View>>, ok : IsTrue(closed(vs)), r : Nat, c : Nat, d : Dir)
-    -> IsTrue(faces(nth2(vs, r, c), d, nbView(vs, nb(r, c, d)), opp(d))) = switch d {
-  Right => andL(faces(nth2(vs, r, c), Right, nth2(vs, r, S(c)), Left), faces(nth2(vs, r, S(c)), Left, nth2(vs, r, c), Right), rightAt(vs, ok, r, c));
-  Left => switch c {
-    Z => andR(faces(None, Right, nth2(vs, r, Z), Left), faces(nth2(vs, r, Z), Left, None, Right), leftEdgeAt(vs, ok, r));
-    S(k) => andR(faces(nth2(vs, r, k), Right, nth2(vs, r, S(k)), Left), faces(nth2(vs, r, S(k)), Left, nth2(vs, r, k), Right), rightAt(vs, ok, r, k));
-  };
-  Down => andL(faces(nth2(vs, r, c), Down, nth2(vs, S(r), c), Up), faces(nth2(vs, S(r), c), Up, nth2(vs, r, c), Down), belowAt(vs, ok, r, c));
-  Up => switch r {
-    Z => andR(faces(None, Down, nth2(vs, Z, c), Up), faces(nth2(vs, Z, c), Up, None, Down), topEdgeAt(vs, ok, c));
-    S(k) => andR(faces(nth2(vs, k, c), Down, nth2(vs, S(k), c), Up), faces(nth2(vs, S(k), c), Up, nth2(vs, k, c), Down), belowAt(vs, ok, k, c));
-  };
-}
+    -> IsTrue(faces(nth2<View>(vs, r, c), d, nbAt<View>(vs, nb(r, c, d)), opp(d))) =
+  facingOf<View>(cellOk, faces, trivial, trivial, vs, ok, r, c, d)
 
 // --- Completeness ---
 
 // What a view list must say about the board's tiles for the theorem: the
 // tile of the view at (r, c) is the board's.
-function Tiles(b : Board, vs : List<List<View>>) -> Type = (r : Nat, c : Nat) -> Id<Option<Tile>>[at(b, r, c), tileV(nth2(vs, r, c))]
+function Tiles(b : Board, vs : List<List<View>>) -> Type = (r : Nat, c : Nat) -> Id<Option<Tile>>[at(b, r, c), tileV(nth2<View>(vs, r, c))]
 
 // Helper: the views of a grid.
 function views(erased b : Board, g : Grid(b)[Z]) -> List<List<View>> = viewsG(b, Z, g)
 
-erased function liveOf(b : Board, g : Grid(b)[Z], r : Nat, c : Nat, h : IsTrue(live(at(b, r, c)))) -> IsTrue(liveV(nth2(views(b, g), r, c))) =
+erased function liveOf(b : Board, g : Grid(b)[Z], r : Nat, c : Nat, h : IsTrue(live(at(b, r, c)))) -> IsTrue(liveV(nth2<View>(views(b, g), r, c))) =
   transport((t : Option<Tile>) => IsTrue(live(t)), tileEq(b, g, r, c))(h)
 
-erased function offOf(b : Board, g : Grid(b)[Z], o : Option<Pos>) -> (h : IsTrue(not(liveAt(b, o)))) -> IsTrue(not(liveV(nbView(views(b, g), o)))) = switch o {
+erased function offOf(b : Board, g : Grid(b)[Z], o : Option<Pos>) -> (h : IsTrue(not(liveAt(b, o)))) -> IsTrue(not(liveV(nbAt<View>(views(b, g), o)))) = switch o {
   None => (h) => h;
   Some(q) => switch q {
     MkPos(qr, qc) => (h) => transport((t : Option<Tile>) => IsTrue(not(live(t))), tileEq(b, g, qr, qc))(h);
@@ -789,19 +719,19 @@ erased function offOf(b : Board, g : Grid(b)[Z], o : Option<Pos>) -> (h : IsTrue
 // pass the closure test, every deduction is in them. Induction over the
 // deduction, one case per rule; each case is one of the local facts above.
 erased function complete(b : Board, g : Grid(b)[Z], ok : IsTrue(closed(views(b, g))),
-    r : Nat, c : Nat, d : Dir, v : Bool, w : Side(b)[r, c, d, v]) -> IsTrue(knows(nth2(views(b, g), r, c), d, v)) = switch w {
+    r : Nat, c : Nat, d : Dir, v : Bool, w : Side(b)[r, c, d, v]) -> IsTrue(knows(nth2<View>(views(b, g), r, c), d, v)) = switch w {
   ByTile<r1, c1, d1, s>(given) =>
-    tileLocal(nth2(views(b, g), r1, c1), s, d1)(trans(sym(tileEq(b, g, r1, c1)), given))(cellAt(views(b, g), ok, r1, c1));
+    tileLocal(nth2<View>(views(b, g), r1, c1), s, d1)(trans(sym(tileEq(b, g, r1, c1)), given))(cellAt(views(b, g), ok, r1, c1));
   ByBlocked<r1, c1, d1>(here, off) =>
-    blockedLocal(nth2(views(b, g), r1, c1), d1, nbView(views(b, g), nb(r1, c1, d1)), opp(d1))(liveOf(b, g, r1, c1, here))(
+    blockedLocal(nth2<View>(views(b, g), r1, c1), d1, nbAt<View>(views(b, g), nb(r1, c1, d1)), opp(d1))(liveOf(b, g, r1, c1, here))(
       offOf(b, g, nb(r1, c1, d1))(off))(facing(views(b, g), ok, r1, c1, d1));
   ByMirror<r1, c1, d1, qr, qc, v1>(here, near, there) =>
-    mirrorLocal(nth2(views(b, g), r1, c1), d1, nth2(views(b, g), qr, qc), opp(d1), v1)(liveOf(b, g, r1, c1, here))(
+    mirrorLocal(nth2<View>(views(b, g), r1, c1), d1, nth2<View>(views(b, g), qr, qc), opp(d1), v1)(liveOf(b, g, r1, c1, here))(
       liveOf(b, g, qr, qc, sideLive(b, qr, qc, opp(d1), v1, there)))(
-      transport((o : Option<Pos>) => IsTrue(faces(nth2(views(b, g), r1, c1), d1, nbView(views(b, g), o), opp(d1))), near)(facing(views(b, g), ok, r1, c1, d1)))(
+      transport((o : Option<Pos>) => IsTrue(faces(nth2<View>(views(b, g), r1, c1), d1, nbAt<View>(views(b, g), o), opp(d1))), near)(facing(views(b, g), ok, r1, c1, d1)))(
       complete(b, g, ok, qr, qc, opp(d1), v1, there));
   ByTwo<r1, c1, d1, a, e, v1>(here, first, second, split) =>
-    twoLocal(nth2(views(b, g), r1, c1), a, e, d1, v1)(cellAt(views(b, g), ok, r1, c1))(complete(b, g, ok, r1, c1, a, v1, first))(
+    twoLocal(nth2<View>(views(b, g), r1, c1), a, e, d1, v1)(cellAt(views(b, g), ok, r1, c1))(complete(b, g, ok, r1, c1, a, v1, first))(
       complete(b, g, ok, r1, c1, e, v1, second))(split);
 }
 
@@ -827,7 +757,7 @@ erased function tilesL(b : Board, r : Nat, c : Nat, line : Line(b, r)[c], j : Na
   };
 }
 
-erased function tilesG(b : Board, r : Nat, g : Grid(b)[r], k : Nat, j : Nat) -> Id<Option<Tile>>[at(b, shift(k, r), shift(j, Z)), tileV(nth2(viewsG(b, r, g), k, j))] = switch g {
+erased function tilesG(b : Board, r : Nat, g : Grid(b)[r], k : Nat, j : Nat) -> Id<Option<Tile>>[at(b, shift(k, r), shift(j, Z)), tileV(nth2<View>(viewsG(b, r, g), k, j))] = switch g {
   GEnd(off) => cong((o : Option<List<Tile>>) => tileIn(o, shift(j, Z)), nthBeyond<List<Tile>>(grid(b), r, k)(off));
   GRow(line, rest) => switch k {
     Z => tilesL(b, r, Z, line, j);
@@ -835,7 +765,7 @@ erased function tilesG(b : Board, r : Nat, g : Grid(b)[r], k : Nat, j : Nat) -> 
   };
 }
 
-erased function tileEq(b : Board, g : Grid(b)[Z], r : Nat, c : Nat) -> Id<Option<Tile>>[at(b, r, c), tileV(nth2(views(b, g), r, c))] =
+erased function tileEq(b : Board, g : Grid(b)[Z], r : Nat, c : Nat) -> Id<Option<Tile>>[at(b, r, c), tileV(nth2<View>(views(b, g), r, c))] =
   trans(cong((x : Nat) => at(b, x, c), sym(shiftZ(r))), trans(cong((y : Nat) => at(b, shift(r, Z), y), sym(shiftZ(c))), tilesG(b, Z, g, r, c)))
 
 erased function tilesOf(b : Board, g : Grid(b)[Z]) -> Tiles(b, views(b, g)) = (r : Nat, c : Nat) => tileEq(b, g, r, c)
@@ -867,7 +797,7 @@ erased function soundL(b : Board, r : Nat, c : Nat, line : Line(b, r)[c], j : Na
 }
 
 erased function soundG(b : Board, r : Nat, g : Grid(b)[r], k : Nat, j : Nat, d : Dir, v : Bool)
-    -> (h : IsTrue(knows(nth2(viewsG(b, r, g), k, j), d, v))) -> Side(b)[shift(k, r), shift(j, Z), d, v] = switch g {
+    -> (h : IsTrue(knows(nth2<View>(viewsG(b, r, g), k, j), d, v))) -> Side(b)[shift(k, r), shift(j, Z), d, v] = switch g {
   GEnd(off) => (h) => switch h { };
   GRow(line, rest) => switch k {
     Z => soundL(b, r, Z, line, j, d, v);
@@ -875,10 +805,10 @@ erased function soundG(b : Board, r : Nat, g : Grid(b)[r], k : Nat, j : Nat, d :
   };
 }
 
-function Sound(b : Board, vs : List<List<View>>) -> Prop = (r : Nat, c : Nat, d : Dir, v : Bool, h : IsTrue(knows(nth2(vs, r, c), d, v))) -> Side(b)[r, c, d, v]
-function Complete(b : Board, vs : List<List<View>>) -> Prop = (r : Nat, c : Nat, d : Dir, v : Bool, w : Side(b)[r, c, d, v]) -> IsTrue(knows(nth2(vs, r, c), d, v))
+function Sound(b : Board, vs : List<List<View>>) -> Prop = (r : Nat, c : Nat, d : Dir, v : Bool, h : IsTrue(knows(nth2<View>(vs, r, c), d, v))) -> Side(b)[r, c, d, v]
+function Complete(b : Board, vs : List<List<View>>) -> Prop = (r : Nat, c : Nat, d : Dir, v : Bool, w : Side(b)[r, c, d, v]) -> IsTrue(knows(nth2<View>(vs, r, c), d, v))
 
-erased function soundOf(b : Board, g : Grid(b)[Z]) -> Sound(b, viewsG(b, Z, g)) = (r : Nat, c : Nat, d : Dir, v : Bool, h : IsTrue(knows(nth2(viewsG(b, Z, g), r, c), d, v))) =>
+erased function soundOf(b : Board, g : Grid(b)[Z]) -> Sound(b, viewsG(b, Z, g)) = (r : Nat, c : Nat, d : Dir, v : Bool, h : IsTrue(knows(nth2<View>(viewsG(b, Z, g), r, c), d, v))) =>
   transport((y : Nat) => Side(b)[r, y, d, v], shiftZ(c))(transport((x : Nat) => Side(b)[x, shift(c, Z), d, v], shiftZ(r))(soundG(b, Z, g, r, c, d, v)(h)))
 
 // ---------------------------------------------------------------------------
@@ -957,10 +887,10 @@ erased function shapedCell(o : Option<View>) -> (h : IsTrue(cellOk(o))) -> IsTru
   };
 }
 
-function Shaped(vs : List<List<View>>) -> Prop = (r : Nat, c : Nat) -> IsTrue(hasShape(nth2(vs, r, c)))
+function Shaped(vs : List<List<View>>) -> Prop = (r : Nat, c : Nat) -> IsTrue(hasShape(nth2<View>(vs, r, c)))
 
 erased function shapedOf(vs : List<List<View>>, ok : IsTrue(closed(vs))) -> Shaped(vs) = (r : Nat, c : Nat) =>
-  shapedCell(nth2(vs, r, c))(cellAt(vs, ok, r, c))
+  shapedCell(nth2<View>(vs, r, c))(cellAt(vs, ok, r, c))
 
 // Challenge: "Deduce the shapes of as many damaged traces as you can". The
 // views of the whole board, with the proofs that they show the board's tiles
@@ -1101,6 +1031,6 @@ effect function main() -{IO}-> Unit {
   });
 }
 
-export { Dir, Up, Right, Down, Left, Shape, Bar, Dash, F, Seven, L, J, Tile, Wall, Trace, Damaged, points, opp, Board, MkBoard, grid, nth, at,
-  Pos, MkPos, nb, live, liveAt, apart, Side, ByTile, ByBlocked, ByMirror, ByTwo, View, MkView, Answer, MkAnswer, Tiles, Sound, Complete,
-  certify, deduce, parseBoard, printTime, base, shapeOf, timeOf, both, implies, not, side, knows, nth2 }
+export { Shape, Bar, Dash, F, Seven, L, J, Tile, Wall, Trace, Damaged, points, Board, MkBoard, grid, at,
+  live, liveAt, apart, Side, ByTile, ByBlocked, ByMirror, ByTwo, View, MkView, Answer, MkAnswer, Tiles, Sound, Complete,
+  certify, deduce, parseBoard, printTime, base, shapeOf, timeOf, viewFor, rowFor, side, knows }

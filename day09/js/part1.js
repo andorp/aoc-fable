@@ -62,11 +62,14 @@ const Done = { tag: "Done" };
 const Run = () => "Run";
 const MkRun = (height, run) => ({ tag: "MkRun", height, run });
 
-const part1$m$Dir = "part1.Dir";
+const $d$d$d$d$dlib$dgrid$m$Dir = ".....lib.grid.Dir";
 const Up = { tag: "Up" };
 const Right = { tag: "Right" };
 const Down = { tag: "Down" };
 const Left = { tag: "Left" };
+
+const Pos = "Pos";
+const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
 const Shape = "Shape";
 const Bar = { tag: "Bar" };
@@ -83,9 +86,6 @@ const Damaged = { tag: "Damaged" };
 
 const Board = "Board";
 const MkBoard = (n, rows) => ({ tag: "MkBoard", n, rows });
-
-const Pos = "Pos";
-const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
 const Side = (b, r, c, d, v) => "Side";
 
@@ -3081,7 +3081,7 @@ function $d$d$d$d$dlib$dvec$m$drop($p0, $p1) {
   }
 }
 
-function part1$dDir$whas$wEq$m$eq($a, $b) {
+function $d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
   {
     const $sw = $a;
     switch ($sw.tag) {
@@ -3125,7 +3125,146 @@ function part1$dDir$whas$wEq$m$eq($a, $b) {
   }
 }
 
-const part1$m$Dir$whas$wEq = { eq: part1$dDir$whas$wEq$m$eq };
+const $d$d$d$d$dlib$dgrid$m$Dir$whas$wEq = { eq: $d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq };
+
+function opp(d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "Up": { return Down; }
+      case "Right": { return Left; }
+      case "Down": { return Up; }
+      default: return Right;
+    }
+  }
+}
+
+function nb(r, c, d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "Up": { {
+  const $sw = r;
+  switch ($sw.tag) {
+    case "Z": { return None; }
+    default: { let k = $sw.pred; return Some(MkPos(k, c)); }
+  }
+} }
+      case "Right": { return Some(MkPos(r, S(c))); }
+      case "Down": { return Some(MkPos(S(r), c)); }
+      default: {
+  const $sw = c;
+  switch ($sw.tag) {
+    case "Z": { return None; }
+    default: { let k = $sw.pred; return Some(MkPos(r, k)); }
+  }
+}
+    }
+  }
+}
+
+function orNil(o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return Nil; }
+      default: return $sw.value;
+    }
+  }
+}
+
+function nth2(g, r, c) {
+  return $d$d$d$d$dlib$dlist$m$nth(orNil($d$d$d$d$dlib$dlist$m$nth(g, r)), c);
+}
+
+function nbAt(g, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let q = $sw.value; {
+  const $sw = q;
+  let qr = $sw.r;
+  let qc = $sw.c;
+  return nth2(g, qr, qc);
+} }
+    }
+  }
+}
+
+function hPair(t, x, y) {
+  return both(t(x, Right, y, Left), t(y, Left, x, Right));
+}
+
+function vPair(t, x, y) {
+  return both(t(x, Down, y, Up), t(y, Up, x, Down));
+}
+
+function hTest(t) {
+  return (x, y) => hPair(t, x, y);
+}
+
+function vTest(t) {
+  return (x, y) => vPair(t, x, y);
+}
+
+function lineOk(cell, t, row) {
+  return both(allOk(cell, row), both(pairsOk(hTest(t), row), hPair(t, None, $d$d$d$d$dlib$dlist$m$nth(row, Z))));
+}
+
+function lineTest(cell, t) {
+  return (o) => lineOk(cell, t, orNil(o));
+}
+
+function rowsTest(t) {
+  return (a, b) => zipOk(vTest(t), orNil(a), orNil(b));
+}
+
+function gridOk(cell, t, g) {
+  return both(allOk(lineTest(cell, t), g), both(pairsOk(rowsTest(t), g), rowsTest(t)(None, $d$d$d$d$dlib$dlist$m$nth(g, Z))));
+}
+
+function allIx($p0, $p1, $p2) {
+  while (true) {
+    let g = $p0;
+    let i = $p1;
+    let xs = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (g(i, x)) {
+  $p0 = g;
+  $p1 = S(i);
+  $p2 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function atSome(g, i, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return true; }
+      default: { let x = $sw.value; return g(i, x); }
+    }
+  }
+}
+
+function colTest(g, r) {
+  return (c, x) => g(r, c, x);
+}
+
+function rowTest(g) {
+  return (r, row) => allIx(colTest(g, r), Z, row);
+}
+
+function gridIx(g, rows) {
+  return allIx(rowTest(g), Z, rows);
+}
 
 function points(s, d) {
   {
@@ -3189,18 +3328,6 @@ function points(s, d) {
   }
 }
 
-function opp(d) {
-  {
-    const $sw = d;
-    switch ($sw.tag) {
-      case "Up": { return Down; }
-      case "Right": { return Left; }
-      case "Down": { return Up; }
-      default: return Right;
-    }
-  }
-}
-
 function linesOf($p0) {
   let $h = undefined;
   let $t = undefined;
@@ -3241,30 +3368,6 @@ function at(b, r, c) {
   return tileIn($d$d$d$d$dlib$dlist$m$nth(grid(b), r), c);
 }
 
-function nb(r, c, d) {
-  {
-    const $sw = d;
-    switch ($sw.tag) {
-      case "Up": { {
-  const $sw = r;
-  switch ($sw.tag) {
-    case "Z": { return None; }
-    default: { let k = $sw.pred; return Some(MkPos(k, c)); }
-  }
-} }
-      case "Right": { return Some(MkPos(r, S(c))); }
-      case "Down": { return Some(MkPos(S(r), c)); }
-      default: {
-  const $sw = c;
-  switch ($sw.tag) {
-    case "Z": { return None; }
-    default: { let k = $sw.pred; return Some(MkPos(r, k)); }
-  }
-}
-    }
-  }
-}
-
 function live(t) {
   {
     const $sw = t;
@@ -3298,7 +3401,7 @@ function liveAt(b, o) {
 }
 
 function apart(a, e, d) {
-  return both(not(part1$m$Dir$whas$wEq.eq(a, e)), both(not(part1$m$Dir$whas$wEq.eq(a, d)), not(part1$m$Dir$whas$wEq.eq(e, d))));
+  return both(not($d$d$d$d$dlib$dgrid$m$Dir$whas$wEq.eq(a, e)), both(not($d$d$d$d$dlib$dgrid$m$Dir$whas$wEq.eq(a, d)), not($d$d$d$d$dlib$dgrid$m$Dir$whas$wEq.eq(e, d))));
 }
 
 function given(s, d) {
@@ -3614,7 +3717,7 @@ function consCell(y, g, s) {
   }
 }
 
-function belowOf(rest) {
+function part1$m$belowOf(rest) {
   {
     const $sw = rest;
     switch ($sw.tag) {
@@ -3629,7 +3732,7 @@ function sweepGrid(g, above) {
     const $sw = g;
     switch ($sw.tag) {
       case "GEnd": { return MkSweptG(GEnd, false); }
-      default: { let line = $sw.line; let rest = $sw.rest; return sweepRest(sweepLine(line, NOff, above, belowOf(rest)), rest); }
+      default: { let line = $sw.line; let rest = $sw.rest; return sweepRest(sweepLine(line, NOff, above, part1$m$belowOf(rest)), rest); }
     }
   }
 }
@@ -3720,20 +3823,6 @@ function viewsG($p0) {
 } $t = $n; $p0 = rest; continue; }
     }
   }
-}
-
-function orNil(o) {
-  {
-    const $sw = o;
-    switch ($sw.tag) {
-      case "None": { return Nil; }
-      default: return $sw.value;
-    }
-  }
-}
-
-function nth2(vs, r, c) {
-  return $d$d$d$d$dlib$dlist$m$nth(orNil($d$d$d$d$dlib$dlist$m$nth(vs, r)), c);
 }
 
 function side(w, d) {
@@ -3827,14 +3916,6 @@ function faces(x, dx, y, dy) {
   return implies(liveV(x), optEq(sideV(x, dx), expect(liveV(y), sideV(y, dy))));
 }
 
-function hOk(a, b) {
-  return both(faces(a, Right, b, Left), faces(b, Left, a, Right));
-}
-
-function vOk(a, b) {
-  return both(faces(a, Down, b, Up), faces(b, Up, a, Down));
-}
-
 function allDirs(f) {
   return both(f(Up), both(f(Right), both(f(Down), f(Left))));
 }
@@ -3884,39 +3965,12 @@ function cellOk(o) {
   }
 }
 
-function rowOk(row) {
-  return both(allOk(cellOk, row), both(pairsOk(hOk, row), hOk(None, $d$d$d$d$dlib$dlist$m$nth(row, Z))));
-}
-
-function rowFine(o) {
-  return rowOk(orNil(o));
-}
-
-function vRows(a, b) {
-  return zipOk(vOk, orNil(a), orNil(b));
-}
-
 function closed(vs) {
-  return both(allOk(rowFine, vs), both(pairsOk(vRows, vs), vRows(None, $d$d$d$d$dlib$dlist$m$nth(vs, Z))));
-}
-
-function nbView(vs, o) {
-  {
-    const $sw = o;
-    switch ($sw.tag) {
-      case "None": { return None; }
-      default: { let q = $sw.value; {
-  const $sw = q;
-  let qr = $sw.r;
-  let qc = $sw.c;
-  return nth2(vs, qr, qc);
-} }
-    }
-  }
+  return gridOk(cellOk, faces, vs);
 }
 
 function Tiles(b, vs) {
-  return "(r : Nat, c : Nat) -> Id<Option<Tile>>(at(b, r, c), tileV(nth2(vs, r, c)))";
+  return "(r : Nat, c : Nat) -> Id<Option<Tile>>(at(b, r, c), tileV(nth2<View>(vs, r, c)))";
 }
 
 function views(g) {
@@ -3924,11 +3978,11 @@ function views(g) {
 }
 
 function Sound(b, vs) {
-  return "(r : Nat, c : Nat, d : part1.Dir, v : Bool, IsTrue(knows(nth2(vs, r, c), d, v))) -> Side(b, r, c, d, v)";
+  return "(r : Nat, c : Nat, d : .....lib.grid.Dir, v : Bool, IsTrue(knows(nth2<View>(vs, r, c), d, v))) -> Side(b, r, c, d, v)";
 }
 
 function Complete(b, vs) {
-  return "(r : Nat, c : Nat, d : part1.Dir, v : Bool, Side(b, r, c, d, v)) -> IsTrue(knows(nth2(vs, r, c), d, v))";
+  return "(r : Nat, c : Nat, d : .....lib.grid.Dir, v : Bool, Side(b, r, c, d, v)) -> IsTrue(knows(nth2<View>(vs, r, c), d, v))";
 }
 
 function shapeOf(u, ri, dn, le) {
@@ -3977,7 +4031,7 @@ function hasShape(o) {
 }
 
 function Shaped(vs) {
-  return "(r : Nat, c : Nat) -> IsTrue(hasShape(nth2(vs, r, c)))";
+  return "(r : Nat, c : Nat) -> IsTrue(hasShape(nth2<View>(vs, r, c)))";
 }
 
 function part1$m$certify(g) {

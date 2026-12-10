@@ -64,7 +64,9 @@ proven sound, `binEq`), `decimal.fab` (`Digit`, `numeral`, `binNum` proven equal
 (`Done`, `Settles`), and in `nat.fab`/`natprops.fab` `dbl`, `tri`, `natToIntAcc`, `dblAdd`, `dblInj`,
 `mulDbl`, `triDbl`, …. From Day 9: `eqB` and its lemmas (`prop.fab`), `orElse` (`option.fab`), the
 walks `allOk`/`pairsOk`/`zipOk` with `allAt`/`pairsAt`/`zipAt` and `nthNext`/`nthBeyond`
-(`list.fab`), `shift` (`nat.fab`). And `parseUnsigned`, `isqrt`, `isqrtF` (`int.fab`). Days 7–9
+(`list.fab`), `shift` (`nat.fab`), and `grid.fab` (`Dir`, `Pos`, `nb`, `nth2` over a `List<List<A>>`,
+the grid test `gridOk` with `cellOf`/`facingOf`, the position-aware `gridIx` with `gridIxAt`).
+And `parseUnsigned`, `isqrt`, `isqrtF` (`int.fab`). Days 7–9
 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -725,6 +727,19 @@ effect function main() -{IO}-> Unit {
   it cannot appear in a type: it reaches `deduce`, whose `while` loop … has no proven ranking
   function``): a fixpoint computed by "repeat until nothing changes" can't be a compile-time
   example. Pin the parts after it instead (Day 9's read-out on hand-written views).
+
+- `fail` is a reserved builtin name, like `lower` and `lift`: a function `fail(st)` is
+  ``type error: `fail` is a reserved builtin name and cannot be redefined`` (Day 9 part 2's `stop`).
+- **A type computed from a value** (large elimination) types a choice per element:
+  `function Choice(t : Tile) -> Type = switch t { Wall => Done; Trace(s) => Done; Damaged => Shape; }`,
+  and an indexed list `Fixes[ts]` with `FTile<t, ts>(ch : Choice(t), rest : Fixes[ts])`. A
+  function returning `Choice(t)` splits on `t`, and a shape for an obstruction is
+  ``cannot unify Shape with Choice(Wall) (that is, Done, …)``: a repair can't touch what it
+  mustn't (Day 9 part 2).
+- **A whole certified value at compile time**: `const ringAnswer : Answer(ringBoard) = MkAnswer(…,
+  closedOf(…, trivial), connectedOf(…, trivial))` runs the run-time test in the checker and
+  applies the theorems to it. On a 2 × 2 board it cost 3 s of `fable check`; the JavaScript keeps
+  only the non-erased fields (`MkAnswer(ringFix)`).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

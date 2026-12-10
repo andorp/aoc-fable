@@ -7,23 +7,54 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4215 lines, `js/part1.opt.js`: 1238 lines.
+`js/part1.js`: 4269 lines, `js/part1.opt.js`: 1252 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `290521` | same | same |
 | `input` | `7949369805` | same | same |
+| `cases/all-damaged` | `60108` | same | same |
 | `cases/all-walls` | `0` | same | same |
 | `cases/bar-at-top` | `refused: the closure test fails (the board contradicts itself, or the sweeps missed a deduction)` | same | same |
 | `cases/dash-bar` | `refused: the closure test fails (the board contradicts itself, or the sweeps missed a deduction)` | same | same |
 | `cases/dash-wall` | `refused: the closure test fails (the board contradicts itself, or the sweeps missed a deduction)` | same | same |
 | `cases/empty` | `0` | same | same |
+| `cases/four-rings` | `224384` | same | same |
 | `cases/larger` | `1853455` | same | same |
 | `cases/lone-damaged` | `refused: the closure test fails (the board contradicts itself, or the sweeps missed a deduction)` | same | same |
+| `cases/needs-a-guess` | `109213` | same | same |
 | `cases/not-square` | `refused: the board is not a square of the eight tile characters` | same | same |
 | `cases/ragged` | `refused: the board is not a square of the eight tile characters` | same | same |
 | `cases/ring` | `20060` | same | same |
+| `cases/ring-damaged` | `20060` | same | same |
 | `cases/tiny` | `50104` | same | same |
 | `cases/unknown-char` | `refused: the board is not a square of the eight tile characters` | same | same |
+| `cases/walled-off` | `296456` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5753 lines, `js/part2.opt.js`: 1967 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `662985` | same | same |
+| `input` | `8699156735` | same | same |
+| `cases/all-damaged` | `refused: no single loop found (the board contradicts itself, or the propagation got stuck)` | same | same |
+| `cases/all-walls` | `refused: the loop test fails` | same | same |
+| `cases/bar-at-top` | `refused: no single loop found (the board contradicts itself, or the propagation got stuck)` | same | same |
+| `cases/dash-bar` | `refused: no single loop found (the board contradicts itself, or the propagation got stuck)` | same | same |
+| `cases/dash-wall` | `refused: no single loop found (the board contradicts itself, or the propagation got stuck)` | same | same |
+| `cases/empty` | `refused: the loop test fails` | same | same |
+| `cases/four-rings` | `refused: no single loop found (the board contradicts itself, or the propagation got stuck)` | same | same |
+| `cases/larger` | `2663193` | same | same |
+| `cases/lone-damaged` | `refused: no single loop found (the board contradicts itself, or the propagation got stuck)` | same | same |
+| `cases/needs-a-guess` | `refused: no single loop found (the board contradicts itself, or the propagation got stuck)` | same | same |
+| `cases/not-square` | `refused: the board is not a square of the eight tile characters` | same | same |
+| `cases/ragged` | `refused: the board is not a square of the eight tile characters` | same | same |
+| `cases/ring` | `20060` | same | same |
+| `cases/ring-damaged` | `20060` | same | same |
+| `cases/tiny` | `50104` | same | same |
+| `cases/unknown-char` | `refused: the board is not a square of the eight tile characters` | same | same |
+| `cases/walled-off` | `refused: no single loop found (the board contradicts itself, or the propagation got stuck)` | same | same |
 
 **All builds agree with `fable run`.**

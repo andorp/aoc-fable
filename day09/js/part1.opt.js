@@ -25,7 +25,6 @@ const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 const VNil = { tag: "VNil" };
 const VCons = (head, tail) => ({ tag: "VCons", head, tail });
 
-const part1$m$Dir = "part1.Dir";
 const Up = { tag: "Up" };
 const Right = { tag: "Right" };
 const Down = { tag: "Down" };
@@ -46,9 +45,6 @@ const Damaged = { tag: "Damaged" };
 
 const Board = "Board";
 const MkBoard = (n, rows) => ({ tag: "MkBoard", n, rows });
-
-const Pos = "Pos";
-const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
 const Side = (b, r, c, d, v) => "Side";
 
@@ -388,7 +384,7 @@ function consSome(x, o) {
   }
 }
 
-function part1$dDir$whas$wEq$m$eq($a, $b) {
+function $d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
   const $s = $a;
   switch ($s.tag) {
     case "Up": { const $s$1 = $b; switch ($s$1.tag) {
@@ -416,6 +412,71 @@ function part1$dDir$whas$wEq$m$eq($a, $b) {
   default: return true;
 } }
   }
+}
+
+function opp(d) {
+  const $s = d;
+  switch ($s.tag) {
+    case "Up": { return Down; }
+    case "Right": { return Left; }
+    case "Down": { return Up; }
+    default: return Right;
+  }
+}
+
+function hPair(t, x, y) {
+  const a = t(x, Right, y, Left);
+  const b = t(y, Left, x, Right);
+  return a ? b : false;
+}
+
+function vPair(t, x, y) {
+  const a = t(x, Down, y, Up);
+  const b = t(y, Up, x, Down);
+  return a ? b : false;
+}
+
+function hTest(t) {
+  return (x, y) => hPair(t, x, y);
+}
+
+function vTest(t) {
+  return (x, y) => vPair(t, x, y);
+}
+
+function lineOk(cell, t, row) {
+  const a = allOk(cell, row);
+  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $d$d$d$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
+  return a ? b : false;
+}
+
+function lineTest(cell, t) {
+  return (o) => lineOk(cell, t, ((($sw) => {
+  switch ($sw.tag) {
+    case "None": { return Nil; }
+    default: return $sw.value;
+  }
+}))(o));
+}
+
+function rowsTest(t) {
+  return (a, b) => zipOk(vTest(t), ((($sw) => {
+  switch ($sw.tag) {
+    case "None": { return Nil; }
+    default: return $sw.value;
+  }
+}))(a), ((($sw) => {
+  switch ($sw.tag) {
+    case "None": { return Nil; }
+    default: return $sw.value;
+  }
+}))(b));
+}
+
+function gridOk(cell, t, g) {
+  const a = allOk(lineTest(cell, t), g);
+  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $d$d$d$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
+  return a ? b : false;
 }
 
 function points(s, d) {
@@ -460,16 +521,6 @@ function points(s, d) {
   }
 }
 
-function opp(d) {
-  const $s = d;
-  switch ($s.tag) {
-    case "Up": { return Down; }
-    case "Right": { return Left; }
-    case "Down": { return Up; }
-    default: return Right;
-  }
-}
-
 function linesOf($p0) {
   let $h = undefined;
   let $t = undefined;
@@ -508,22 +559,6 @@ function at(b, r, c) {
   return tileIn($d$d$d$d$dlib$dlist$m$nth(linesOf(b.rows), r), c);
 }
 
-function nb(r, c, d) {
-  const $s = d;
-  switch ($s.tag) {
-    case "Up": { const $s$1 = r; switch ($s$1.tag) {
-  case "Z": { return None; }
-  default: return Some(MkPos($s$1.pred, c));
-} }
-    case "Right": { return Some(MkPos(r, S(c))); }
-    case "Down": { return Some(MkPos(S(r), c)); }
-    default: { const $s$1 = c; switch ($s$1.tag) {
-  case "Z": { return None; }
-  default: return Some(MkPos(r, $s$1.pred));
-} }
-  }
-}
-
 function live(t) {
   const $s = t;
   switch ($s.tag) {
@@ -545,7 +580,7 @@ function liveAt(b, o) {
 }
 
 function apart(a, e, d) {
-  return both(part1$dDir$whas$wEq$m$eq(a, e) ? false : true, (((a) => (((b) => a ? b : false))(part1$dDir$whas$wEq$m$eq(e, d) ? false : true)))(part1$dDir$whas$wEq$m$eq(a, d) ? false : true));
+  return both($d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(a, e) ? false : true, (((a) => (((b) => a ? b : false))($d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(e, d) ? false : true)))($d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(a, d) ? false : true));
 }
 
 function initCell(t) {
@@ -806,7 +841,7 @@ function consCell(y, g, s) {
   return MkSwept(LCell(y, s.line), g ? true : s.changed);
 }
 
-function belowOf(rest) {
+function part1$m$belowOf(rest) {
   const $s = rest;
   switch ($s.tag) {
     case "GEnd": { return BNone; }
@@ -818,7 +853,7 @@ function sweepGrid(g, above) {
   const $s = g;
   switch ($s.tag) {
     case "GEnd": { return MkSweptG(GEnd, false); }
-    default: { let line = $s.line; let rest = $s.rest; return sweepRest(sweepLine(line, NOff, above, belowOf(rest)), rest); }
+    default: { let line = $s.line; let rest = $s.rest; return sweepRest(sweepLine(line, NOff, above, part1$m$belowOf(rest)), rest); }
   }
 }
 
@@ -887,15 +922,6 @@ function viewsG($p0) {
   }
 }
 
-function nth2(vs, r, c) {
-  return $d$d$d$d$dlib$dlist$m$nth((((o) => ((($sw) => {
-  switch ($sw.tag) {
-    case "None": { return Nil; }
-    default: return $sw.value;
-  }
-}))(o)))($d$d$d$d$dlib$dlist$m$nth(vs, r)), c);
-}
-
 function side(w, d) {
   const $s = d;
   switch ($s.tag) {
@@ -958,14 +984,6 @@ function faces(x, dx, y, dy) {
   return a ? b : true;
 }
 
-function hOk(a, b) {
-  return both(faces(a, Right, b, Left), faces(b, Left, a, Right));
-}
-
-function vOk(a, b) {
-  return both(faces(a, Down, b, Up), faces(b, Up, a, Down));
-}
-
 function allDirs(f) {
   const a = f(Up);
   const b = (((a) => (((b) => a ? b : false))((((a) => (((b) => a ? b : false))(f(Left))))(f(Down)))))(f(Right));
@@ -1004,51 +1022,16 @@ function cellOk(o) {
   }
 }
 
-function rowOk(row) {
-  const a = allOk(cellOk, row);
-  const b = (((a) => (((b) => a ? b : false))(hOk(None, $d$d$d$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hOk, row));
-  return a ? b : false;
-}
-
-function rowFine(o) {
-  return rowOk(((($sw) => {
-  switch ($sw.tag) {
-    case "None": { return Nil; }
-    default: return $sw.value;
-  }
-}))(o));
-}
-
-function vRows(a, b) {
-  return zipOk(vOk, ((($sw) => {
-  switch ($sw.tag) {
-    case "None": { return Nil; }
-    default: return $sw.value;
-  }
-}))(a), ((($sw) => {
-  switch ($sw.tag) {
-    case "None": { return Nil; }
-    default: return $sw.value;
-  }
-}))(b));
-}
-
-function closed(vs) {
-  const a = allOk(rowFine, vs);
-  const b = (((a) => (((b) => a ? b : false))(vRows(None, $d$d$d$d$dlib$dlist$m$nth(vs, Z)))))(pairsOk(vRows, vs));
-  return a ? b : false;
-}
-
 function Tiles(b, vs) {
-  return "(r : Nat, c : Nat) -> Id<Option<Tile>>(at(b, r, c), tileV(nth2(vs, r, c)))";
+  return "(r : Nat, c : Nat) -> Id<Option<Tile>>(at(b, r, c), tileV(nth2<View>(vs, r, c)))";
 }
 
 function Sound(b, vs) {
-  return "(r : Nat, c : Nat, d : part1.Dir, v : Bool, IsTrue(knows(nth2(vs, r, c), d, v))) -> Side(b, r, c, d, v)";
+  return "(r : Nat, c : Nat, d : .....lib.grid.Dir, v : Bool, IsTrue(knows(nth2<View>(vs, r, c), d, v))) -> Side(b, r, c, d, v)";
 }
 
 function Complete(b, vs) {
-  return "(r : Nat, c : Nat, d : part1.Dir, v : Bool, Side(b, r, c, d, v)) -> IsTrue(knows(nth2(vs, r, c), d, v))";
+  return "(r : Nat, c : Nat, d : .....lib.grid.Dir, v : Bool, Side(b, r, c, d, v)) -> IsTrue(knows(nth2<View>(vs, r, c), d, v))";
 }
 
 function shapeOf(u, ri, dn, le) {
@@ -1056,7 +1039,7 @@ function shapeOf(u, ri, dn, le) {
 }
 
 function part1$m$certify(g) {
-  return whenTrue(closed(viewsG(g)), (ok) => Some(MkAnswer(viewsG(g))), None);
+  return whenTrue(gridOk(cellOk, faces, viewsG(g)), (ok) => Some(MkAnswer(viewsG(g))), None);
 }
 
 function base(s) {
@@ -1133,6 +1116,37 @@ function gridTime($p0, $p1, $p2) {
 
 function printTime(vs) {
   return gridTime(vs, 0n, 0n);
+}
+
+function viewFor(t) {
+  const $s = t;
+  switch ($s.tag) {
+    case "Wall":
+    case "Damaged": { return MkView(t, None, None, None, None); }
+    default: { let s = $s.s; return MkView(t, Some(points(s, Up)), Some(points(s, Right)), Some(points(s, Down)), Some(points(s, Left))); }
+  }
+}
+
+function rowFor($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let ts = $p0;
+    let $v = ts;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let t = $v.head; let rest = $v.tail; let $n = Cons(viewFor(t), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = rest; continue; }
+    }
+  }
 }
 
 function tileOfChar(ch) {
