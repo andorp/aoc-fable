@@ -69,7 +69,7 @@ import { Nat, Z, S, natAdd, natLeq, natIsZero } from "fable:nat"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { arrayFill, arrayGetOr, arraySet } from "fable:array"
-import { both, either, implies, not, andL, andR, mp, isTrueId, idIsTrue } from "../lib/prop.fab"
+import { both, implies, not, andL, andR, mp, isTrueId, idIsTrue } from "../lib/prop.fab"
 import { transport } from "../lib/id.fab"
 import { nth, setNth, sumNat, sumSet } from "../lib/list.fab"
 import { natToIntAcc } from "../lib/nat.fab"
@@ -117,10 +117,11 @@ function robots(m : List<List<Tile>>) -> List<Pos> = where<Tile>(isStart, m)
 data Ins { MkIns(robot : Nat, dir : Dir) }
 
 // Challenge: "Two robots may not simultaneously occupy the same path or
-// shelter". Is some robot at q?
+// shelter". Is some robot at q? (A ternary: it stops at the first robot found,
+// and the recursive call is a tail call, a loop.)
 function occupied(st : List<Pos>, q : Pos) -> Bool = switch st {
   Nil => false;
-  Cons(p, rest) => either(posEq(p, q), occupied(rest, q));
+  Cons(p, rest) => posEq(p, q) ? true : occupied(rest, q);
 }
 
 // Challenge: "Robots may only occupy paths or shelters; they will never move
@@ -685,3 +686,9 @@ effect function main() -{IO}-> Unit {
     }
   }
 }
+
+// shared with part 2: the tiles, the parser, the goal, the heights and their test, the
+// breadth-first search, and the small maps of the pins
+export { Tile, Crystal, Path, Start, Shelter, open, sheltered, isStart, robots, occupied, allSheltered, distinct, solved,
+         height, lowShelter, gentle, heightsOk, zeroOf, lowAt, isShelter, isOpen, neighbour, dirOf, flatten,
+         Search, MkSearch, search, heightRows, parseRegions, corridor, pair, column, queue }

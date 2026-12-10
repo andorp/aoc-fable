@@ -1,6 +1,6 @@
 // lib/bin.fab: natural numbers in binary, with their meaning as `Nat` proven.
 //
-//     import { Bin, BZ, B0, B1, toNat, inc, add, mul, binEq, incSound, addSound, mulSound, binSound } from "../lib/bin.fab"
+//     import { Bin, BZ, B0, B1, toNat, inc, add, mul, binEq, binLeq, incSound, addSound, mulSound, binSound, binLeqSound } from "../lib/bin.fab"
 //
 // Written here (Day 8 part 2). Compute in binary, reason in `Nat`: `toNat` is the meaning, and every
 // operation is proven to compute its `Nat` counterpart by induction on the bits (`incSound`,
@@ -13,6 +13,10 @@
 // as `B0(BZ)`, so `binEq` is equality of values (a zero matches any run of `B0`s), proven by
 // `binSound`.
 //
+// `binLeq` (Day 10 part 2) compares two numbers in O(bits), against O(value) for `natLeq` on their
+// `Nat`s, and `binLeqSound` gives the `natLeq` fact. It is sound, not complete: a non-canonical zero
+// against `BZ` is refused (a certificate refuses rather than certify wrongly).
+//
 // Compare lib/bits.fab (Day 7): canonical binary naturals whose meaning is an `Int`, with subtraction
 // and halving.
 
@@ -20,8 +24,9 @@ import { Nat, Z, S, natAdd, natMul } from "fable:nat"
 import { List, Cons, Nil, lengthNat } from "fable:list"
 import { IsTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { dbl } from "./nat.fab"
-import { plusZero, plusSucc, dblAdd, mulDbl } from "./natprops.fab"
+import { natLeq } from "fable:nat"
+import { dbl, succIf } from "./nat.fab"
+import { plusZero, plusSucc, dblAdd, mulDbl, natLeqTrans, leqSucc, dblMono } from "./natprops.fab"
 
 // a natural number in binary.
 data Bin { BZ | B0(h : Bin) | B1(h : Bin) }
@@ -108,6 +113,69 @@ erased function binSound(a : Bin, b : Bin, h : IsTrue(binEq(a, b))) -> Id<Nat>[t
   };
 }
 
+// a + 1 <= b if g, a <= b if not, read from the low bits: g says whether the low bits of the
+// original a, already read, exceed those of b. (With a = 2^k x + la and b = 2^k y + lb, la and lb
+// below 2^k, a <= b is exactly x + [la > lb] <= y.)
+function binLeBy(a : Bin, b : Bin, g : Bool) -> Bool = switch a {
+  BZ => g ? (isZero(b) ? false : true) : true;
+  B0(x) => switch b { BZ => false; B0(y) => binLeBy(x, y, g); B1(y) => binLeBy(x, y, false); };
+  B1(x) => switch b { BZ => false; B0(y) => binLeBy(x, y, true); B1(y) => binLeBy(x, y, g); };
+}
+
+// a <= b
+function binLeq(a : Bin, b : Bin) -> Bool = binLeBy(a, b, false)
+
+// a number that isn't zero is at least 1
+erased function posSound(b : Bin, h : IsTrue(isZero(b) ? false : true)) -> Id<Bool>[natLeq(S(Z), toNat(b)), true] = switch b {
+  BZ => switch h { };
+  B0(y) => natLeqTrans(S(Z), S(S(Z)), dbl(toNat(y)), Refl, dblMono(S(Z), toNat(y), posSound(y, h)));
+  B1(y) => Refl;
+}
+
+// helpers: one bit of each, from the higher bits' fact
+erased function zeroLe(b : Bin, g : Bool, h : IsTrue(g ? (isZero(b) ? false : true) : true)) -> Id<Bool>[natLeq(succIf(g, Z), toNat(b)), true] {
+  if (g) { return posSound(b, h); }
+  return Refl;
+}
+
+erased function evenEven(x : Nat, y : Nat, g : Bool, p : Id<Bool>[natLeq(succIf(g, x), y), true]) -> Id<Bool>[natLeq(succIf(g, dbl(x)), dbl(y)), true] {
+  if (g) { return natLeqTrans(S(dbl(x)), S(S(dbl(x))), dbl(y), leqSucc(S(dbl(x))), dblMono(S(x), y, p)); }
+  return dblMono(x, y, p);
+}
+
+erased function evenOdd(x : Nat, y : Nat, g : Bool, p : Id<Bool>[natLeq(x, y), true]) -> Id<Bool>[natLeq(succIf(g, dbl(x)), S(dbl(y))), true] {
+  if (g) { return dblMono(x, y, p); }
+  return natLeqTrans(dbl(x), dbl(y), S(dbl(y)), dblMono(x, y, p), leqSucc(dbl(y)));
+}
+
+erased function oddEven(x : Nat, y : Nat, g : Bool, p : Id<Bool>[natLeq(S(x), y), true]) -> Id<Bool>[natLeq(succIf(g, S(dbl(x))), dbl(y)), true] {
+  if (g) { return dblMono(S(x), y, p); }
+  return natLeqTrans(S(dbl(x)), S(S(dbl(x))), dbl(y), leqSucc(S(dbl(x))), dblMono(S(x), y, p));
+}
+
+erased function oddOdd(x : Nat, y : Nat, g : Bool, p : Id<Bool>[natLeq(succIf(g, x), y), true]) -> Id<Bool>[natLeq(succIf(g, S(dbl(x))), S(dbl(y))), true] {
+  if (g) { return evenEven(x, y, true, p); }
+  return dblMono(x, y, p);
+}
+
+// what `binLeBy` says, in `Nat`
+erased function binLeBySound(a : Bin, b : Bin, g : Bool, h : IsTrue(binLeBy(a, b, g))) -> Id<Bool>[natLeq(succIf(g, toNat(a)), toNat(b)), true] = switch a {
+  BZ => zeroLe(b, g, h);
+  B0(x) => switch b {
+    BZ => switch h { };
+    B0(y) => evenEven(toNat(x), toNat(y), g, binLeBySound(x, y, g, h));
+    B1(y) => evenOdd(toNat(x), toNat(y), g, binLeBySound(x, y, false, h));
+  };
+  B1(x) => switch b {
+    BZ => switch h { };
+    B0(y) => oddEven(toNat(x), toNat(y), g, binLeBySound(x, y, true, h));
+    B1(y) => oddOdd(toNat(x), toNat(y), g, binLeBySound(x, y, g, h));
+  };
+}
+
+// a <= b in binary is a <= b in `Nat`
+erased function binLeqSound(a : Bin, b : Bin, h : IsTrue(binLeq(a, b))) -> Id<Bool>[natLeq(toNat(a), toNat(b)), true] = binLeBySound(a, b, false, h)
+
 // the length of a list, in binary (proven by `lenBinSound`).
 function lenBin<A>(xs : List<A>) -> Bin = switch xs { Nil => BZ; Cons(x, t) => inc(lenBin(t)); }
 
@@ -123,4 +191,5 @@ function binOfFuel(n : Int, fuel : Nat) -> Bin = switch fuel {
   S(f) => n <= 0 ? BZ : (n % 2 === 0 ? B0(binOfFuel(n / 2, f)) : B1(binOfFuel(n / 2, f)));
 }
 
-export { Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel }
+export { Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel,
+         binLeBy, binLeq, posSound, binLeBySound, binLeqSound }

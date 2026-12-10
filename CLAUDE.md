@@ -69,7 +69,10 @@ the grid test `gridOk` with `cellOf`/`facingOf`, the position-aware `gridIx` wit
 And `parseUnsigned`, `isqrt`, `isqrtF` (`int.fab`). From Day 10: `setNth`, `sumNat`, `sumSet`
 (`list.fab`), the order with addition `leqSucc`/`leqPlusSelf`/`leqPlusL`/`leqPlusR` (`natprops.fab`,
 N8), and in `grid.fab` `posEq`, `atPos`, `where` and `labelGrid`/`labelAt` (a hint grid laid over
-the input, proven to give the input back). Days 7–10
+the input, proven to give the input back). From Day 10 part 2: `tab.fab` (`Tab<K, V>`, a search
+tree a type can read, routed by an untrusted `Int` code, with `tabFound`: a hit is sound),
+`binLeq` + `binLeqSound` (`bin.fab`), `maxN`, `succIf` (`nat.fab`) and their order laws
+(`natprops.fab` N9, `plusMono`, `leqOfEq`), `posSound`, `posListEq` + `posListSound` (`grid.fab`). Days 7–10
 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -214,7 +217,8 @@ constructor per rule, its values derivations) and induction over derivations aga
 model (Day 7), a specification over all models proven from a linear-combination certificate,
 with an unprovable law as a hypothesis in the answer's type (Day 7 part 2), "fewest" over every
 plan from a potential (heights passing a local test bound every plan from below, a witness plan
-meets the bound: Day 10).
+meets the bound: Day 10), a potential that is partly a stored table, each entry tested by
+running the specification's own step (Day 10 part 2).
 
 ### Solution file format (`dayXX/partN.fab`)
 
@@ -778,6 +782,36 @@ effect function main() -{IO}-> Unit {
   collision rule (`taken`); dropping it from `step` and `allowed` together still checked and gave
   the same answer. Only `ontoRobot` and `refusedNotAllowed`, compile-time examples on a two-robot
   map, caught it. (Dropping it from `step` alone, the proof `stuckIf` catches.)
+
+### The release, 0.48.0 (Day 10 part 2)
+
+- **An applied function parameter in an explicit argument of an erased field is refused, but
+  the same term as an implicit argument is accepted.** `MkAt(test, x, idIsTrue(test(x), e))` is
+  ``totality error: `test` is applied in an `erased` argument but is not a named definition (it is
+  a parameter or a projected local), so the checker cannot prove it total: …``; with
+  `idIsTrueI<b : Bool>(e : Id<Bool>[b, true]) -> IsTrue(b)`, `MkAt(test, x, idIsTrueI<test(x)>(e))`
+  checks. `lib/tab.fab` has `andLI`, `andRI`, `idIsTrueI` for generic code.
+- **An implicit is not inferred through an unfolding**: `andLI(andRI(h))` on
+  `h : IsTrue(tabAll<K, V>(test, Node(l, k, key, v, r)))` is
+  `cannot unify IsTrue(tabAll<K, V>(test, Node<K, V>(l, k, key, v, r))) with IsTrue(both(?a, both(tabAll<K, V>(test, l), ?b)))`,
+  and one unknown is enough (`andRI(h)` with its result type known). The call would unfold to
+  `both(…)`; with no unknowns it does. Write the implicits out (`andRI<test(key, v), both(…, …)>(h)`).
+- **`both(a, b)` and `either(a, b)` compute both operands**, in the specification too, which
+  also runs. `posEq` with `both` compared the columns of positions whose rows already
+  differed, and `occupied` with `either` walked the whole list after a hit. Write the ternary
+  (`natEq(pr, qr) ? natEq(pc, qc) : false`, `posEq(p, q) ? true : occupied(rest, q)`): the
+  `IsTrue` kit splits it with `if` just as well. Keep `both` where a proof needs `andL`/`andR`.
+- **Unary values cost their size at run time.** A table of values up to 533 compared with
+  `natLeq` 500,000 times was the largest cost of the check (0.76 s); `lib/bin.fab`'s `binLeq`
+  (proven sound against `natLeq`) made it 0.42 s. Keep the meaning in `Nat` (`toNat(v)`) for
+  the proofs.
+- **A search tree for a specification** (`lib/tab.fab`): route by an untrusted code and decide
+  with a key test proven sound. The only lemma needed is "a hit is an entry"; a wrong code or
+  an unsorted build makes lookups miss, and the certificate refuses.
+- **The size of a table certificate is the search's.** For A* with a consistent heuristic h,
+  the table must hold every settled state with depth + h below the answer, at answer − depth.
+  A stronger h (Day 10 part 2's letters) shrinks the table as much as the search: region 1's
+  table went from 25,504 entries to 2,297.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

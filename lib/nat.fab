@@ -1,11 +1,11 @@
 // lib/nat.fab: `Nat` functions the release's `fable:nat` lacks.
 //
-//     import { natEq, minN, predN, dbl, tri, natToIntAcc } from "../lib/nat.fab"
+//     import { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc } from "../lib/nat.fab"
 //
 // The development library has `natEq` in `fable:nat`, as the derived `eq`. Here it is the structural
 // test (same name, same meaning): a `switch` on both numbers, which a proof by induction unfolds one
-// `S` at a time. `minN`, `predN`, `dbl`, `tri` and `natToIntAcc` were written for Day 8. All recurse on
-// their first argument.
+// `S` at a time. `minN`, `predN`, `dbl`, `tri` and `natToIntAcc` were written for Day 8, `maxN` and
+// `succIf` for Day 10 part 2. All recurse on their first argument.
 
 import { Nat, Z, S, natAdd } from "fable:nat"
 
@@ -20,6 +20,17 @@ function minN(a : Nat, b : Nat) -> Nat = switch a {
   Z => Z;
   S(p) => switch b { Z => Z; S(q) => S(minN(p, q)); };
 }
+
+// the larger of a and b, in one pass: max(S(a), S(b)) is S(max(a, b)) by computation (Day 10: the
+// highest robot of a group)
+function maxN(a : Nat, b : Nat) -> Nat = switch a {
+  Z => b;
+  S(p) => switch b { Z => S(p); S(q) => S(maxN(p, q)); };
+}
+
+// n + 1 if b, else n: a step that counts only when a condition holds (Day 10 part 2: a letter that
+// is spent only by its own instruction). A proof splits on b with `if (b)`.
+function succIf(b : Bool, n : Nat) -> Nat = b ? S(n) : n
 
 // n - 1, and 0 at 0
 function predN(n : Nat) -> Nat = switch n { Z => Z; S(p) => p; }
@@ -38,4 +49,4 @@ function natToIntAcc(n : Nat, acc : Int) -> Int = switch n { Z => acc; S(q) => n
 // column a" are the same term by computation (Day 9: a walk along a row needs no arithmetic lemma)
 function shift(k : Nat, a : Nat) -> Nat = switch k { Z => a; S(j) => shift(j, S(a)); }
 
-export { natEq, minN, predN, dbl, tri, natToIntAcc, shift }
+export { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift }

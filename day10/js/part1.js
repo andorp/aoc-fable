@@ -2188,6 +2188,41 @@ function minN($p0, $p1) {
   }
 }
 
+function maxN($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { let $b = S(p); if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let q = $v1.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function succIf(b, n) {
+  return b ? S(n) : n;
+}
+
 function predN(n) {
   {
     const $sw = n;
@@ -2864,7 +2899,29 @@ function posEq(p, q) {
       const $sw = q;
       let qr = $sw.r;
       let qc = $sw.c;
-      return both(natEq(pr, qr), natEq(pc, qc));
+      return natEq(pr, qr) ? natEq(pc, qc) : false;
+    }
+  }
+}
+
+function posListEq(a, b) {
+  {
+    const $sw = a;
+    switch ($sw.tag) {
+      case "Nil": { {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Nil": { return true; }
+    default: return false;
+  }
+} }
+      default: { let p = $sw.head; let ra = $sw.tail; {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Nil": { return false; }
+    default: { let q = $sw.head; let rb = $sw.tail; return both(posEq(p, q), posListEq(ra, rb)); }
+  }
+} }
     }
   }
 }
@@ -3094,12 +3151,20 @@ function robots(m) {
   return where(isStart, m);
 }
 
-function occupied(st, q) {
-  {
-    const $sw = st;
-    switch ($sw.tag) {
+function occupied($p0, $p1) {
+  while (true) {
+    let st = $p0;
+    let q = $p1;
+    let $v = st;
+    switch ($v.tag) {
       case "Nil": { return false; }
-      default: { let p = $sw.head; let rest = $sw.tail; return either(posEq(p, q), occupied(rest, q)); }
+      default: { let p = $v.head; let rest = $v.tail; if (posEq(p, q)) {
+  return true;
+} else {
+  $p0 = rest;
+  $p1 = q;
+  continue;
+} }
     }
   }
 }

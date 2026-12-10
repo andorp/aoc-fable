@@ -3,7 +3,7 @@
 //
 //     import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb, orNil, nth2, nbAt } from "../lib/grid.fab"
 //     import { gridOk, cellOf, facingOf, allIx, allIxAt, gridIx, gridIxAt } from "../lib/grid.fab"
-//     import { posEq, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../lib/grid.fab"
+//     import { posEq, posSound, posListEq, posListSound, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../lib/grid.fab"
 //
 // Written here (Day 9; G5 for Day 10). A grid is a `List<List<A>>` (rows, top first), and `nth2(g, r, c)` is the
 // element at row r, column c, or `None` off the grid (ragged rows are fine). `nb(r, c, d)` is the
@@ -34,12 +34,12 @@
 import { List, Cons, Nil, appendList } from "fable:list"
 import { Option, None, Some } from "fable:option"
 import { Nat, Z, S } from "fable:nat"
-import { Id, Refl } from "fable:id"
+import { Id, Refl, cong, trans } from "fable:id"
 import { IsTrue, trivial } from "fable:prop"
 import { both, andL, andR } from "./prop.fab"
 import { transport } from "./id.fab"
 import { natEq, shift } from "./nat.fab"
-import { shiftZ } from "./natprops.fab"
+import { shiftZ, natSound } from "./natprops.fab"
 import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt } from "./list.fab"
 
 // ---------------------------------------------------------------------------
@@ -212,9 +212,34 @@ erased function gridIxAt<A>(g : (Nat, Nat, A) -> Bool, rows : List<List<A>>, r :
 // G5. A label on every element, and the positions that pass a test (Day 10)
 // ---------------------------------------------------------------------------
 
-// two positions are the same
+// two positions are the same (a ternary, not `both`: the columns are compared only when the rows
+// agree; `both(a, b)` is the same `Bool`, but its operands are computed before the call)
 function posEq(p : Pos, q : Pos) -> Bool = switch p {
-  MkPos(pr, pc) => switch q { MkPos(qr, qc) => both(natEq(pr, qr), natEq(pc, qc)); };
+  MkPos(pr, pc) => switch q { MkPos(qr, qc) => natEq(pr, qr) ? natEq(pc, qc) : false; };
+}
+
+// posEq is sound: equal by the test, equal as positions
+erased function posSound(p : Pos, q : Pos) -> (h : IsTrue(posEq(p, q))) -> Id<Pos>[p, q] = switch p {
+  MkPos(pr, pc) => switch q {
+    MkPos(qr, qc) => (h) => trans(cong((z : Nat) => MkPos(z, pc), natSound(pr, qr, andL(natEq(pr, qr), natEq(pc, qc), h))),
+                                  cong((z : Nat) => MkPos(qr, z), natSound(pc, qc, andR(natEq(pr, qr), natEq(pc, qc), h))));
+  };
+}
+
+// two lists of positions are the same, position by position (Day 10 part 2: a group of robots)
+function posListEq(a : List<Pos>, b : List<Pos>) -> Bool = switch a {
+  Nil => switch b { Nil => true; Cons(q, rb) => false; };
+  Cons(p, ra) => switch b { Nil => false; Cons(q, rb) => both(posEq(p, q), posListEq(ra, rb)); };
+}
+
+// posListEq is sound
+erased function posListSound(a : List<Pos>, b : List<Pos>) -> (h : IsTrue(posListEq(a, b))) -> Id<List<Pos>>[a, b] = switch a {
+  Nil => switch b { Nil => (h) => Refl; Cons(q, rb) => (h) => switch h { }; };
+  Cons(p, ra) => switch b {
+    Nil => (h) => switch h { };
+    Cons(q, rb) => (h) => trans(cong((z : Pos) => Cons(z, ra), posSound(p, q)(andL(posEq(p, q), posListEq(ra, rb), h))),
+                                cong((z : List<Pos>) => Cons(q, z), posListSound(ra, rb)(andR(posEq(p, q), posListEq(ra, rb), h))));
+  };
 }
 
 // the element at a position, or `None` off the grid
@@ -287,5 +312,5 @@ export {
   orNil, nth2, nbAt,
   hPair, vPair, hTest, vTest, lineOk, lineTest, rowsTest, gridOk, lineAt, cellOf, rightOf, leftEdgeOf, belowOf, topEdgeOf, facingOf,
   allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt,
-  posEq, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, rowWhere, whereFrom, where
+  posEq, posSound, posListEq, posListSound, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, rowWhere, whereFrom, where
 }

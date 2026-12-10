@@ -31,6 +31,7 @@ const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
 const MkLabelled = (item, label) => ({ tag: "MkLabelled", item, label });
 
+const Tile = "Tile";
 const Crystal = { tag: "Crystal" };
 const Path = { tag: "Path" };
 const Start = { tag: "Start" };
@@ -40,6 +41,7 @@ const MkIns = (robot, dir) => ({ tag: "MkIns", robot, dir });
 
 const MkAnswer = (plan) => ({ tag: "MkAnswer", plan });
 
+const Search = "Search";
 const MkSearch = (dist, level) => ({ tag: "MkSearch", dist, level });
 
 const NoMore = { tag: "NoMore" };
@@ -488,9 +490,7 @@ function gridOk(cell, t, g) {
 }
 
 function posEq(p, q) {
-  const a = natEq(p.r, q.r);
-  const b = natEq(p.c, q.c);
-  return a ? b : false;
+  return natEq(p.r, q.r) ? natEq(p.c, q.c) : false;
 }
 
 function atPos(g, p) {
@@ -682,11 +682,25 @@ function isStart(t) {
   }
 }
 
-function occupied(st, q) {
-  const $s = st;
-  switch ($s.tag) {
-    case "Nil": { return false; }
-    default: { let p = $s.head; const a = posEq(p, q); const b = occupied($s.tail, q); return a ? true : b; }
+function robots(m) {
+  return whereFrom(isStart, Z, m);
+}
+
+function occupied($p0, $p1) {
+  while (true) {
+    let st = $p0;
+    let q = $p1;
+    let $v = st;
+    switch ($v.tag) {
+      case "Nil": { return false; }
+      default: { let p = $v.head; let rest = $v.tail; if (posEq(p, q)) {
+  return true;
+} else {
+  $p0 = rest;
+  $p1 = q;
+  continue;
+} }
+    }
   }
 }
 

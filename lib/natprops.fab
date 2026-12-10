@@ -11,8 +11,8 @@
 // argument at an equation between two distinct constructors, which nothing inhabits. N4 states the
 // prelude's derived `eq` and `cmp` at `Nat`.
 //
-// Sections N5 to N7, the arithmetic, were written for Days 7 to 9, and N8, the order with
-// addition, for Day 10. `natAdd` and `natMul` recurse on their left argument, so `natAdd(Z, b)` is
+// Sections N5 to N7, the arithmetic, were written for Days 7 to 9, N8, the order with
+// addition, for Day 10, and N9, `maxN` with the order, for Day 10 part 2. `natAdd` and `natMul` recurse on their left argument, so `natAdd(Z, b)` is
 // `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the other side and
 // the reshuffles. No commutativity was needed so far.
 //
@@ -23,7 +23,7 @@ import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt } from "fable:nat"
 import { IsTrue, IsFalse } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
-import { natEq, predN, minN, dbl, tri, shift } from "./nat.fab"
+import { natEq, predN, minN, maxN, succIf, dbl, tri, shift } from "./nat.fab"
 
 // ---------------------------------------------------------------------------
 // N1. `natLt`: irreflexive, transitive, asymmetric
@@ -358,11 +358,77 @@ erased function leqPlusR(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLeq(a, b), t
   };
 }
 
+// both sides: a <= b and c <= d give a + c <= b + d
+erased function plusMono(a : Nat, b : Nat, c : Nat, d : Nat, p : Id<Bool>[natLeq(a, b), true], q : Id<Bool>[natLeq(c, d), true])
+    -> Id<Bool>[natLeq(natAdd(a, c), natAdd(b, d)), true] =
+  natLeqTrans(natAdd(a, c), natAdd(b, c), natAdd(b, d), leqPlusR(a, b, c, p), leqPlusL(b, c, d, q))
+
+// an equation is an inequality: a = b gives a <= b
+erased function leqOfEq(a : Nat, b : Nat, e : Id<Nat>[a, b]) -> Id<Bool>[natLeq(a, b), true] =
+  trans(sym(cong((z : Nat) => natLeq(a, z), e)), natLeqRefl(a))
+
+// ---------------------------------------------------------------------------
+// N9. `maxN`, `succIf` and the order (Day 10 part 2)
+// ---------------------------------------------------------------------------
+
+// a <= max(a, b)
+erased function maxL(a : Nat, b : Nat) -> Id<Bool>[natLeq(a, maxN(a, b)), true] = switch a {
+  Z => Refl;
+  S(p) => switch b { Z => natLeqRefl(p); S(q) => maxL(p, q); };
+}
+
+// b <= max(a, b)
+erased function maxR(a : Nat, b : Nat) -> Id<Bool>[natLeq(b, maxN(a, b)), true] = switch a {
+  Z => natLeqRefl(b);
+  S(p) => switch b { Z => Refl; S(q) => maxR(p, q); };
+}
+
+// the least upper bound: a <= c and b <= c give max(a, b) <= c
+erased function maxLub(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLeq(a, c), true], q : Id<Bool>[natLeq(b, c), true])
+    -> Id<Bool>[natLeq(maxN(a, b), c), true] = switch a {
+  Z => q;
+  S(x) => switch b {
+    Z => p;
+    S(y) => switch c {
+      Z => impossible "S(x) <= Z is false: p is Id<Bool>[false, true]";
+      S(z) => maxLub(x, y, z, p, q);
+    };
+  };
+}
+
+// monotone in both arguments: a <= c and b <= d give max(a, b) <= max(c, d). With c = S(c'), d = S(d')
+// the right side is S(max(c', d')) by computation: one step lowers the maximum by at most one.
+erased function maxMono(a : Nat, b : Nat, c : Nat, d : Nat, p : Id<Bool>[natLeq(a, c), true], q : Id<Bool>[natLeq(b, d), true])
+    -> Id<Bool>[natLeq(maxN(a, b), maxN(c, d)), true] =
+  maxLub(a, b, maxN(c, d), natLeqTrans(a, c, maxN(c, d), p, maxL(c, d)), natLeqTrans(b, d, maxN(c, d), q, maxR(c, d)))
+
+// doubling keeps the order: a <= b gives 2a <= 2b (lib/bin.fab's `binLeSound`)
+erased function dblMono(a : Nat, b : Nat, p : Id<Bool>[natLeq(a, b), true]) -> Id<Bool>[natLeq(dbl(a), dbl(b)), true] = switch a {
+  Z => Refl;
+  S(x) => switch b {
+    Z => impossible "S(x) <= Z is false: p is Id<Bool>[false, true]";
+    S(y) => dblMono(x, y, p);
+  };
+}
+
+// n <= succIf(b, n)
+erased function succIfLeq(b : Bool, n : Nat) -> Id<Bool>[natLeq(n, succIf(b, n)), true] {
+  if (b) { return leqSucc(n); }
+  return natLeqRefl(n);
+}
+
+// max(succIf(b, x), succIf(b, y)) <= succIf(b, max(x, y)) (equal, in fact: with b known, by computation)
+erased function maxSuccIf(b : Bool, x : Nat, y : Nat) -> Id<Bool>[natLeq(maxN(succIf(b, x), succIf(b, y)), succIf(b, maxN(x, y))), true] {
+  if (b) { return natLeqRefl(maxN(x, y)); }
+  return natLeqRefl(maxN(x, y));
+}
+
 export {
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
   natLeqRefl, natSound, natLeqTrans, natLtAsym, natLtIrr, natLtLeq, natLtTrans, natTrichotomy,
   predEq, plusZero, plusSucc, plusSwap, plusAssoc, plusCancel, mulSucc, subAdd,
   plusTwo, dblAdd, dblPlus, dblInj, mulDbl, minAdd, triDbl, shiftS, shiftZ,
-  leqSucc, leqPlusSelf, leqPlusL, leqPlusR
+  leqSucc, leqPlusSelf, leqPlusL, leqPlusR,
+  maxL, maxR, maxLub, maxMono, plusMono, leqOfEq, succIfLeq, maxSuccIf, dblMono
 }
