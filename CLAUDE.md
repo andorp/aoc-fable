@@ -72,8 +72,10 @@ N8), and in `grid.fab` `posEq`, `atPos`, `where` and `labelGrid`/`labelAt` (a hi
 the input, proven to give the input back). From Day 10 part 2: `tab.fab` (`Tab<K, V>`, a search
 tree a type can read, routed by an untrusted `Int` code, with `tabFound`: a hit is sound),
 `binLeq` + `binLeqSound` (`bin.fab`), `maxN`, `succIf` (`nat.fab`) and their order laws
-(`natprops.fab` N9, `plusMono`, `leqOfEq`), `posSound`, `posListEq` + `posListSound` (`grid.fab`). Days 7–10
-import every general helper from there; what stays in a day is about its puzzle. Import from it
+(`natprops.fab` N9, `plusMono`, `leqOfEq`), `posSound`, `posListEq` + `posListSound` (`grid.fab`).
+From Day 11: `reading.fab` (`Read<A>(render, text)`: items with the proof that they print back as
+the input's lines, built by `readBack` from an untrusted `guess`; `printsAt`, `textLines`, `word`).
+Days 7–11 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
 
@@ -218,7 +220,8 @@ model (Day 7), a specification over all models proven from a linear-combination 
 with an unprovable law as a hypothesis in the answer's type (Day 7 part 2), "fewest" over every
 plan from a potential (heights passing a local test bound every plan from below, a witness plan
 meets the bound: Day 10), a potential that is partly a stored table, each entry tested by
-running the specification's own step (Day 10 part 2).
+running the specification's own step (Day 10 part 2), parsing certified by printing back, with the
+printer as the grammar (Day 11).
 
 ### Solution file format (`dayXX/partN.fab`)
 
@@ -812,6 +815,26 @@ effect function main() -{IO}-> Unit {
   the table must hold every settled state with depth + h below the answer, at answer − depth.
   A stronger h (Day 10 part 2's letters) shrinks the table as much as the search: region 1's
   table went from 25,504 entries to 2,297.
+
+### The release, 0.48.0 (Day 11)
+
+- **Don't trust the parser: print back** (`lib/reading.fab`). Write the printer `render : (A) -> String`,
+  a total `guess : (String) -> A` that checks nothing, and take the items from
+  `readBack<A>(render, guess, lines)`. `5x7`, `007`, `-0`, double spaces and trailing words need no
+  code. Not covered: an ambiguous printer (two items, one text), and a mistake made in both
+  `guess` and `render`, so pin `render` on real lines.
+- **`strcat`, `showInt` and `eq` on strings compute in types**, so a printer is pinned with a whole
+  `Read` value whose proof is `trivial` (Day 11's `exampleRead`, 12 lines).
+- **Check that the input exercises the rule.** With `<=` for `<` Day 11 still gives both right
+  answers. Let the reference's trace count the comparisons of equal numbers, pin the bound at
+  compile time, and make the sweep draw thresholds at and next to the running value.
+- **A pin must vary every argument.** With only item 2026 pinned, a `location` that ignored its
+  item number and used 2026 passed everything. A second pin with another item catches it.
+- **A failing compile-time example hides an error in an imported module too**: the importing file's
+  `fable check` reports only the example. Check the `lib/` module by itself.
+- `switch h { }` on a hypothesis that became `IsTrue(true)` is
+  ``coverage error: switch is not exhaustive: missing case trivial``: the test is weaker than the
+  lemma says.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

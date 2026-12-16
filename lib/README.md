@@ -41,6 +41,7 @@ kept apart by the module's path.
 | [`grid.fab`](grid.fab) | G1: `Dir` (`Up`, `Right`, `Down`, `Left`, derived `Eq`), `opp`, `Pos` (`MkPos`), `nb` (the position across a side, `None` off the top and left). G2: `orNil`, `nth2` (the element at row r, column c of a `List<List<A>>`, `None` off the grid), `nbAt`. G3: `gridOk(cell, t, g)`, a cell test and a one-sided edge test run both ways across every edge, the grid's edges included (two walks, loops), with `cellOf` and `facingOf` (what it gives at any position, any side) and the row and edge lemmas under them (`lineAt`, `rightOf`, `leftEdgeOf`, `belowOf`, `topEdgeOf`). G4: `allIx`/`gridIx` (a test that sees the position, carried as a `Nat` counter) with `allIxAt`/`gridIxAt`. G5: `posEq` + `posSound`, `posListEq` + `posListSound`, `atPos`; `Labelled`, `labelGrid` (a second grid laid over the first as labels, the shape the first's) with `labelAt` (without its labels it is the first grid, at every position); `where` (the positions that pass a test, in reading order) | written here (Day 9: part 1's closure test made generic for part 2's loop test; both use it; G5 Day 10) |
 | [`int.fab`](int.fab) | `parseInt` (`Option`, refuses `"5x7"`, `""`, `"+5"`), `min`, `max`, `emod`, `ediv`; `parseUnsigned` (strict: also refuses `"007"`), `isqrt`, `isqrtF` (with fuel, callable from a type) | development `fable:int`'s additions, **as is**; `parseUnsigned`, `isqrt`, `isqrtF` written here (Days 7–8) |
 | [`tab.fab`](tab.fab) | `Tab<K, V>` (`Leaf`, `Node`): a search tree a type can read, routed by an `Int` code of the key that is trusted for nothing; `tabFind`/`tabFindBy` (the caller's key test decides), `tabAll` (a test of every entry), `Hit` + `tabFound` (a found value belongs to an entry whose key passed the key test, and every test `tabAll` ran holds of it); `TabItem`, `tabFromSorted`, `tabFromItems` (balanced, plain code); `andLI`, `andRI`, `idIsTrueI` (the `prop.fab` lemmas with the proposition implicit) | written here (Day 10 part 2) |
+| [`reading.fab`](reading.fab) | certified parsing by printing back: `printsAs` (the items print as these lines, none missing, none extra), `Read<A>(render, text)` (`MkRead`: the items with that proof, erased), `keepRead`, `readBack` (read every line with an untrusted `guess : (String) -> A`, keep the result only if it prints back), `samePrint` + `printsAt` (at every position the item prints as the line); for guesses, `textLines` (trimmed, no blank ones) and `word` (the word at a position, or `""`) | written here (Day 11) |
 
 Every lemma is an `erased function`, so none of them reaches the JavaScript.
 
@@ -107,6 +108,11 @@ FableScript distribution later. What that will take, as far as we can see:
   are the pieces a "monotone in each argument" kit would generalize. `posListEq` is the
   derived equality of `List<Pos>`; a derived `Eq` with a soundness lemma for every `data`
   would replace it and `posEq`.
+- **Day 11's `reading.fab`** turns any printer into a certified line parser. The parser is free to
+  be wrong, so a distribution version could derive both the printer and the guess from one
+  description of a line. It would also want a proof that the printer is injective (then the items
+  are *the* reading, not only *a* reading), which needs laws of `strcat` and `showInt` that the
+  release doesn't have, and a reading of a text that isn't split into lines.
 - **`int.fab`'s `parseUnsigned`** is the strict sibling of `parseInt` (no leading zeros, no sign);
   a library would want one parser with the choice made explicit.
 - **Two modules with the same constructor names** (`bits.fab`, `bin.fab`) need module-qualified

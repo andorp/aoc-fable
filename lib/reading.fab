@@ -1,0 +1,89 @@
+// lib/reading.fab: certified parsing, by printing back.
+//
+//     import { Read, MkRead, readBack, printsAs, printsAt, textLines, word } from "../lib/reading.fab"
+//
+// Written here (Day 11). A parser is usually the part of a certified program that everything else
+// trusts. Here it is not trusted: the caller gives a PRINTER `render : (A) -> String`, which is the
+// grammar, and a `guess : (String) -> A`, which may be wrong. `readBack` keeps the guesses only if
+// each one prints back as the very line it was read from. `Read<A>(render, text)` is the result: the
+// items, and the erased proof that they print as `text`, line by line, none missing and none extra.
+//
+// What this gives: a bug in `guess` is a refusal, never a misread line, and malformed input needs no
+// check of its own (`"5x7"` read as 507 prints as `507`). What it does not give: that `render` is
+// the right grammar (pin it on real lines at compile time: `strcat`, `showInt` and `eq` compute in
+// types), and that `render` is injective, so that no other items print as the same text.
+//
+// O(total length) for a linear printer. `fable:int`'s `showInt` is quadratic in the number's digits.
+
+import { List, Cons, Nil, map, filter } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { stringSplit, trim, isEmptyStr } from "fable:string"
+import { andL, andR } from "./prop.fab"
+import { nth } from "./list.fab"
+
+// ---------------------------------------------------------------------------
+// R1. The test, and the value that carries it
+// ---------------------------------------------------------------------------
+
+// the items print as these lines: each as the line at its place, and as many of one as of the other
+function printsAs<A>(render : (A) -> String, xs : List<A>, text : List<String>) -> Bool = switch xs {
+  Nil => switch text { Nil => true; Cons(l, rest) => false; };
+  Cons(x, more) => switch text {
+    Nil => false;
+    Cons(l, rest) => eq(render(x), l) ? printsAs(render, more, rest) : false;
+  };
+}
+
+// items read from `text`, with the proof that they print back as it
+data Read<A>(render : (A) -> String, text : List<String>) {
+  MkRead(items : List<A>, erased ok : IsTrue(printsAs<A>(render, items, text)))
+}
+
+// keep a reading only if it prints back as the text
+function keepRead<A>(render : (A) -> String, text : List<String>, xs : List<A>) -> Option<Read<A>(render, text)> =
+  whenTrue(printsAs<A>(render, xs, text), (ok) => Some(MkRead(render, text, xs, ok)), None)
+
+// read each line with a guess that may be wrong, and keep the result only if it prints back
+function readBack<A>(render : (A) -> String, guess : (String) -> A, text : List<String>) -> Option<Read<A>(render, text)> =
+  keepRead<A>(render, text, map(guess, text))
+
+// ---------------------------------------------------------------------------
+// R2. What the test gives at each position
+// ---------------------------------------------------------------------------
+
+// an item and a line at the same place: the item prints as the line, or both lists have ended
+function samePrint<A>(render : (A) -> String, x : Option<A>, l : Option<String>) -> Bool = switch x {
+  None => switch l { None => true; Some(s) => false; };
+  Some(a) => switch l { None => false; Some(s) => eq(render(a), s); };
+}
+
+// at every position k, past the end included: the k-th item prints as the k-th line
+erased function printsAt<A>(render : (A) -> String, xs : List<A>, text : List<String>, k : Nat)
+    -> (h : IsTrue(printsAs<A>(render, xs, text))) -> IsTrue(samePrint<A>(render, nth<A>(xs, k), nth<String>(text, k))) = switch xs {
+  Nil => switch text { Nil => (h) => trivial; Cons(l, rest) => (h) => switch h { }; };
+  Cons(x, more) => switch text {
+    Nil => (h) => switch h { };
+    Cons(l, rest) => switch k {
+      Z => (h) => andL(eq(render(x), l), printsAs<A>(render, more, rest), h);
+      S(j) => (h) => printsAt<A>(render, more, rest, j)(andR(eq(render(x), l), printsAs<A>(render, more, rest), h));
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// R3. Plain helpers for the guess
+// ---------------------------------------------------------------------------
+
+// the lines of a text that aren't blank, without the spaces (and `\r`) around them
+function textLines(txt : String) -> List<String> =
+  filter((l : String) => !isEmptyStr(l), map(trim, stringSplit(txt, "\n")))
+
+// the word at position i (0 first), or "" past the end: for a guess, which need not be right
+function word(ws : List<String>, i : Int) -> String = switch ws {
+  Nil => "";
+  Cons(w, rest) => i <= 0 ? w : word(rest, i - 1);
+}
+
+export { Read, MkRead, printsAs, keepRead, readBack, samePrint, printsAt, textLines, word }

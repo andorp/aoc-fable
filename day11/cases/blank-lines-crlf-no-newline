@@ -1,0 +1,4 @@
+
+acc = acc + 10
+
+  acc = 1 - acc  
