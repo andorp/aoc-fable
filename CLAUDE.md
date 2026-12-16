@@ -75,6 +75,10 @@ tree a type can read, routed by an untrusted `Int` code, with `tabFound`: a hit 
 (`natprops.fab` N9, `plusMono`, `leqOfEq`), `posSound`, `posListEq` + `posListSound` (`grid.fab`).
 From Day 11: `reading.fab` (`Read<A>(render, text)`: items with the proof that they print back as
 the input's lines, built by `readBack` from an untrusted `guess`; `printsAt`, `textLines`, `word`).
+From Day 11 part 2: `steps.fab` (`Steps`, step functions from `Int` to `Int` as a sparse difference
+array: `slideBy`, `mirror`, `before`, `since`, `add`, each with its value at every integer),
+`intorder.fab` (`IntOrder`: the order laws of `Int` as a hypothesis, tested on a grid), and
+`Distinct`, `Counted`, `elemCase` (`elem.fab`).
 Days 7–11 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -221,7 +225,9 @@ with an unprovable law as a hypothesis in the answer's type (Day 7 part 2), "few
 plan from a potential (heights passing a local test bound every plan from below, a witness plan
 meets the bound: Day 10), a potential that is partly a stored table, each entry tested by
 running the specification's own step (Day 10 part 2), parsing certified by printing back, with the
-printer as the grammar (Day 11).
+printer as the grammar (Day 11), a specification that is never run (a list too long to build) with a
+theorem that the fast program computes its length, and order laws as a tested hypothesis (Day 11
+part 2).
 
 ### Solution file format (`dayXX/partN.fab`)
 
@@ -837,6 +843,40 @@ effect function main() -{IO}-> Unit {
 - `switch h { }` on a hypothesis that became `IsTrue(true)` is
   ``coverage error: switch is not exhaustive: missing case trivial``: the test is weaker than the
   lemma says.
+
+### The release, 0.48.0 (Day 11 part 2)
+
+- **Comparing calls of two different recursive functions on one unknown argument never ends.**
+  `erased function t(ys : List<Int>) -> Id<Int>[f(ys), g(ys)] = switch ys { … }` is
+  `budget error: conversion nested too deeply (kernel depth budget 103) …` even when `g` is a copy
+  of `f` under another name, on `Nat` as on `List`, and with a hole in the arm. It seems to
+  unfold both instead of answering "not equal". Naming the type is fine (`e : Id<Int>[f(ys), g(ys)]`
+  returned as itself), and so is one function on both sides. Keep one of the two out of the type:
+  state one of them as an inductive relation (`Counted<A>[xs, n]`, `lib/elem.fab`).
+- **`fable:list`'s `length` can't be used in a lemma**: it runs in a helper (`lengthAcc`) that the
+  module doesn't export. Use `lengthNat`, or `Counted`.
+- **An induction hypothesis can't be passed as a function** and applied inside a proof term
+  (`` totality error: `ih` is applied in an `erased` argument but is not a named definition ``).
+  Make the helper and the theorem mutually recursive and call the theorem by name on the smaller
+  argument (Day 11 part 2's `originsOnly`, `ranOnly`, `stayedOnly`).
+- **A specification may be impossible to run.** Write the witness as a total function (a list of
+  2 · 10¹⁴ elements), prove what it is, and prove that the fast program computes its length. Both
+  sides must recurse on the same thing from the same end; state the theorem for every start value of
+  the accumulator.
+- **Assume the function you test.** When a law must be a hypothesis, state it as a `Bool` function,
+  let the hypothesis assume `IsTrue(law(x, y))` for all x and y, and evaluate the same function on a
+  grid at compile time. A law written twice can be tested right and assumed wrong. Put the
+  hypothesis on the one field that needs it, not on the whole answer.
+- **Compile-time examples grow exponentially with the length of a run** when each step reads the
+  accumulator more than once (the checker doesn't share it): 12 instructions of `run` take 2.5 s,
+  12 of the undoing `starts` more than 60 s. Pin short runs, and leave the long one to `cases/`.
+- **A repeated input is not a stress test** when the size that matters is built by the algorithm:
+  Day 11's input × 100 kept 171 jumps, while 4,000 instructions whose cuts don't cancel kept 8,000 and
+  overflowed node's stack in a read-out that wasn't a loop. Generate the input that reaches the bound.
+  A lemma can keep the plain recursion (`rise`) and the program the accumulator (`riseOnto`), with one
+  induction between them.
+- **How many, not which.** When a set has too many pieces (73,792 intervals backwards), push the
+  counting function forwards (123 jumps).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

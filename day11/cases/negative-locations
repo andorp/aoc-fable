@@ -1,0 +1,3 @@
+acc = acc + 5 if acc < 0
+acc = 3 - acc if acc > 1
+acc = acc + -2 if acc < 2

@@ -1,0 +1,242 @@
+// lib/steps.fab: step functions from `Int` to `Int`, with exact operations.
+//
+//     import { Steps, MkSteps, Jump, MkJump, valueAt, readAt, constant, slideBy, mirror, before, since, add } from "../lib/steps.fab"
+//
+// Written here (Day 11 part 2). A function on all the integers that changes at finitely many places:
+// a value far to the left (`base`) and a list of jumps, each a place and the amount the function
+// rises there. `valueAt(f, v)` is the base plus every jump at or before v. It is the difference array
+// of competitive programming, sparse, over an unbounded axis.
+//
+// Each operation builds new jumps in one pass, and has a lemma saying what the result's value is at
+// EVERY integer:
+//   slideBy(w, f)   f moved right by w           v |-> f(v - w)            slideOk
+//   mirror(k, f)    f read backwards             v |-> f(k - v)            mirrorOk
+//   before(y, f)    f below y, 0 from y on                                 beforeOk
+//   since(y, f)     0 below y, f from y on                                 sinceOk
+//   add(f, g)       pointwise sum                v |-> f(v) + g(v)         addOk
+// The lemmas take the order laws of `Int` as a hypothesis (`IntOrder`, lib/intorder.fab). None needs
+// the jumps to be sorted: order only lets `add` find jumps at the same place and join them, which
+// keeps the list short. An unsorted list is slower, never wrong.
+
+import { List, Cons, Nil } from "fable:list"
+import { Id, Refl, cong, sym, trans } from "fable:id"
+import { not } from "./prop.fab"
+import { transportT } from "./id.fab"
+import { IntOrder, slide, chain, tie, gap, leqLess } from "./intorder.fab"
+
+// ---------------------------------------------------------------------------
+// S1. Step functions and their values
+// ---------------------------------------------------------------------------
+
+data Jump { MkJump(at : Int, by : Int) }
+data Steps { MkSteps(base : Int, jumps : List<Jump>) }
+
+// what one jump adds to a value: nothing to the left of it
+function past(left : Bool, by : Int) -> Int = left ? 0 : by
+
+// what the jumps add at v
+function rise(js : List<Jump>, v : Int) -> Int = switch js { Nil => 0; Cons(j, rest) => past(v < j.at, j.by) + rise(rest, v); }
+
+// the function's value at v
+function valueAt(f : Steps, v : Int) -> Int = f.base + rise(f.jumps, v)
+
+// The same value, as a loop. `rise` recurses as deep as the list is long, which overflows node's
+// stack at a few thousand jumps: it is for the lemmas, `readAt` is for running.
+function riseOnto(js : List<Jump>, v : Int, acc : Int) -> Int = switch js { Nil => acc; Cons(j, rest) => riseOnto(rest, v, acc + past(v < j.at, j.by)); }
+function readAt(f : Steps, v : Int) -> Int = riseOnto(f.jumps, v, f.base)
+
+erased function riseOntoOk(js : List<Jump>, v : Int, acc : Int) -> Id<Int>[riseOnto(js, v, acc), acc + rise(js, v)] = switch js {
+  Nil => Refl;
+  Cons(j, rest) => riseOntoOk(rest, v, acc + past(v < j.at, j.by));
+}
+erased function readAtOk(f : Steps, v : Int) -> Id<Int>[readAt(f, v), valueAt(f, v)] = riseOntoOk(f.jumps, v, f.base)
+
+// the same value everywhere
+function constant(n : Int) -> Steps = MkSteps(n, Nil)
+
+// Helper (proofs): equal terms have equal sums.
+erased function sumEq<a : Int, b : Int, c : Int, d : Int>(p : Id<Int>[a, b], q : Id<Int>[c, d]) -> Id<Int>[a + c, b + d] =
+  switch p { Refl => switch q { Refl => Refl; }; }
+
+// ---------------------------------------------------------------------------
+// S2. Moving and mirroring
+// ---------------------------------------------------------------------------
+
+function slideJumps(w : Int, js : List<Jump>) -> List<Jump> = switch js { Nil => Nil; Cons(j, rest) => Cons(MkJump(j.at + w, j.by), slideJumps(w, rest)); }
+function slideBy(w : Int, f : Steps) -> Steps = MkSteps(f.base, slideJumps(w, f.jumps))
+
+erased function slideRise(o : IntOrder, w : Int, js : List<Jump>, v : Int) -> Id<Int>[rise(slideJumps(w, js), v), rise(js, v - w)] = switch js {
+  Nil => Refl;
+  Cons(j, rest) => sumEq(cong((s : Bool) => past(s, j.by), slide(o, v - w, j.at, w)), slideRise(o, w, rest, v));
+}
+
+erased function slideOk(o : IntOrder, w : Int, f : Steps, v : Int) -> Id<Int>[valueAt(slideBy(w, f), v), valueAt(f, v - w)] =
+  cong((z : Int) => f.base + z, slideRise(o, w, f.jumps, v))
+
+// Read backwards, a rise is a fall: the jump at c by d becomes one at k - c + 1 by -d, and the value
+// far to the left is the sum of everything. One loop, which reverses the jumps (so sorted stays sorted).
+function mirrorOnto(k : Int, js : List<Jump>, sum : Int, acc : List<Jump>) -> Steps = switch js {
+  Nil => MkSteps(sum, acc);
+  Cons(j, rest) => mirrorOnto(k, rest, sum + j.by, Cons(MkJump(k - j.at + 1, 0 - j.by), acc));
+}
+function mirror(k : Int, f : Steps) -> Steps = mirrorOnto(k, f.jumps, f.base, Nil)
+
+erased function fallRise(s : Bool, d : Int) -> Id<Int>[d + past(s, 0 - d), past(not(s), d)] {
+  if (s) { return Refl; } else { return Refl; }
+}
+
+// k - v is left of c exactly when v is not left of k - c + 1
+erased function mirrorSide(o : IntOrder, k : Int, c : Int, v : Int) -> Id<Bool>[not(v < k - c + 1), k - v < c] =
+  trans(cong((s : Bool) => not(s), sym(slide(o, v, k - c + 1, c - v))), sym(gap(o, k - v, c)))
+
+erased function mirrorOne(o : IntOrder, k : Int, c : Int, d : Int, v : Int) -> Id<Int>[d + past(v < k - c + 1, 0 - d), past(k - v < c, d)] =
+  trans(fallRise(v < k - c + 1, d), cong((s : Bool) => past(s, d), mirrorSide(o, k, c, v)))
+
+erased function mirrorGo(o : IntOrder, k : Int, js : List<Jump>, sum : Int, acc : List<Jump>, v : Int)
+    -> Id<Int>[valueAt(mirrorOnto(k, js, sum, acc), v), sum + rise(acc, v) + rise(js, k - v)] = switch js {
+  Nil => Refl;
+  Cons(j, rest) => trans(mirrorGo(o, k, rest, sum + j.by, Cons(MkJump(k - j.at + 1, 0 - j.by), acc), v),
+                         cong((z : Int) => sum + rise(acc, v) + z + rise(rest, k - v), mirrorOne(o, k, j.at, j.by, v)));
+}
+
+erased function mirrorOk(o : IntOrder, k : Int, f : Steps, v : Int) -> Id<Int>[valueAt(mirror(k, f), v), valueAt(f, k - v)] =
+  mirrorGo(o, k, f.jumps, f.base, Nil, v)
+
+// ---------------------------------------------------------------------------
+// S3. Cutting at a place
+// ---------------------------------------------------------------------------
+
+// the jumps left of y, then one at y that takes everything back (`sum`: the value so far)
+function cutBefore(js : List<Jump>, y : Int, sum : Int) -> List<Jump> = switch js {
+  Nil => Cons(MkJump(y, 0 - sum), Nil);
+  Cons(j, rest) => j.at < y ? Cons(j, cutBefore(rest, y, sum + j.by)) : cutBefore(rest, y, sum);
+}
+function before(y : Int, f : Steps) -> Steps = MkSteps(f.base, cutBefore(f.jumps, y, f.base))
+
+// the value just left of y, and the jumps from y on
+function valueBefore(js : List<Jump>, y : Int, sum : Int) -> Int = switch js { Nil => sum; Cons(j, rest) => valueBefore(rest, y, j.at < y ? sum + j.by : sum); }
+function keepSince(js : List<Jump>, y : Int) -> List<Jump> = switch js {
+  Nil => Nil;
+  Cons(j, rest) => j.at < y ? keepSince(rest, y) : Cons(j, keepSince(rest, y));
+}
+function since(y : Int, f : Steps) -> Steps = MkSteps(0, Cons(MkJump(y, valueBefore(f.jumps, y, f.base)), keepSince(f.jumps, y)))
+
+// Helper (proofs): a jump at c, left of y, is behind every v from y on.
+erased function behind(o : IntOrder, v : Int, c : Int, y : Int, q : Id<Bool>[c < y, true], p : Id<Bool>[v < y, false], s : Bool, e : Id<Bool>[v < c, s]) -> Id<Bool>[s, false] {
+  if (s) { return trans(sym(chain(o, v, c, y, e, q)), p); } else { return Refl; }
+}
+
+// Helper (proofs): one jump of `cutBefore`. left : v < y, kept : c < y; `ih` is the statement for the rest, either way.
+erased function cutOne(o : IntOrder, v : Int, y : Int, j : Jump, rest : List<Jump>, sum : Int, left : Bool, el : Id<Bool>[v < y, left], kept : Bool, ek : Id<Bool>[j.at < y, kept],
+    ihk : Id<Int>[rise(cutBefore(rest, y, sum + j.by), v), left ? rise(rest, v) : 0 - (sum + j.by)],
+    ihd : Id<Int>[rise(cutBefore(rest, y, sum), v), left ? rise(rest, v) : 0 - sum])
+    -> Id<Int>[rise(kept ? Cons(j, cutBefore(rest, y, sum + j.by)) : cutBefore(rest, y, sum), v), left ? past(v < j.at, j.by) + rise(rest, v) : 0 - sum] {
+  if (kept) {
+    if (left) { return cong((z : Int) => past(v < j.at, j.by) + z, ihk); }
+    else { return sumEq(cong((s : Bool) => past(s, j.by), behind(o, v, j.at, y, ek, el, v < j.at, Refl)), ihk); }
+  } else {
+    if (left) { return sumEq(cong((s : Bool) => past(s, j.by), sym(leqLess(o, v, y, j.at, el, ek))), ihd); }
+    else { return ihd; }
+  }
+}
+
+erased function cutRise(o : IntOrder, js : List<Jump>, y : Int, sum : Int, v : Int, left : Bool, el : Id<Bool>[v < y, left])
+    -> Id<Int>[rise(cutBefore(js, y, sum), v), left ? rise(js, v) : 0 - sum] = switch js {
+  Nil => cutEnd(v, y, sum, left, el);
+  Cons(j, rest) => cutOne(o, v, y, j, rest, sum, left, el, j.at < y, Refl, cutRise(o, rest, y, sum + j.by, v, left, el), cutRise(o, rest, y, sum, v, left, el));
+}
+
+erased function cutEnd(v : Int, y : Int, sum : Int, left : Bool, el : Id<Bool>[v < y, left]) -> Id<Int>[past(v < y, 0 - sum) + 0, left ? 0 : 0 - sum] =
+  trans(cong((s : Bool) => past(s, 0 - sum), el), pastEnd(left, 0 - sum))
+
+erased function pastEnd(left : Bool, d : Int) -> Id<Int>[past(left, d), left ? 0 : d] { if (left) { return Refl; } else { return Refl; } }
+
+erased function beforeOk(o : IntOrder, y : Int, f : Steps, v : Int) -> Id<Int>[valueAt(before(y, f), v), v < y ? valueAt(f, v) : 0] =
+  trans(cong((z : Int) => f.base + z, cutRise(o, f.jumps, y, f.base, v, v < y, Refl)), baseIn(v < y, f.base, rise(f.jumps, v)))
+
+erased function baseIn(left : Bool, b : Int, r : Int) -> Id<Int>[b + (left ? r : 0 - b), left ? b + r : 0] { if (left) { return Refl; } else { return Refl; } }
+
+// Helper (proofs): one jump of `since`.
+erased function keepOne(o : IntOrder, v : Int, y : Int, j : Jump, rest : List<Jump>, sum : Int, left : Bool, el : Id<Bool>[v < y, left], gone : Bool, eg : Id<Bool>[j.at < y, gone],
+    ihg : Id<Int>[past(left, valueBefore(rest, y, sum + j.by)) + rise(keepSince(rest, y), v), left ? 0 : sum + j.by + rise(rest, v)],
+    ihk : Id<Int>[past(left, valueBefore(rest, y, sum)) + rise(keepSince(rest, y), v), left ? 0 : sum + rise(rest, v)])
+    -> Id<Int>[past(left, valueBefore(rest, y, gone ? sum + j.by : sum)) + rise(gone ? keepSince(rest, y) : Cons(j, keepSince(rest, y)), v),
+               left ? 0 : sum + (past(v < j.at, j.by) + rise(rest, v))] {
+  if (gone) {
+    if (left) { return ihg; }
+    else { return trans(ihg, cong((s : Bool) => sum + (past(s, j.by) + rise(rest, v)), sym(behind(o, v, j.at, y, eg, el, v < j.at, Refl)))); }
+  } else {
+    if (left) { return sumEq(cong((s : Bool) => past(s, j.by), leqLess(o, v, y, j.at, el, eg)), ihk); }
+    else { return cong((z : Int) => past(v < j.at, j.by) + z, ihk); }
+  }
+}
+
+erased function keepRise(o : IntOrder, js : List<Jump>, y : Int, sum : Int, v : Int, left : Bool, el : Id<Bool>[v < y, left])
+    -> Id<Int>[past(left, valueBefore(js, y, sum)) + rise(keepSince(js, y), v), left ? 0 : sum + rise(js, v)] = switch js {
+  Nil => pastEnd(left, sum);
+  Cons(j, rest) => keepOne(o, v, y, j, rest, sum, left, el, j.at < y, Refl, keepRise(o, rest, y, sum + j.by, v, left, el), keepRise(o, rest, y, sum, v, left, el));
+}
+
+erased function sinceOk(o : IntOrder, y : Int, f : Steps, v : Int) -> Id<Int>[valueAt(since(y, f), v), v < y ? 0 : valueAt(f, v)] =
+  keepRise(o, f.jumps, y, f.base, v, v < y, Refl)
+
+// ---------------------------------------------------------------------------
+// S4. Adding two step functions
+// ---------------------------------------------------------------------------
+
+function isZero(d : Int) -> Bool = d < 0 ? false : not(0 < d)
+
+// A merge, as in merge sort. Jumps at the same place become one, or none if they cancel.
+function addJumps(xs : List<Jump>, ys : List<Jump>) -> List<Jump> = switch xs {
+  Nil => ys;
+  Cons(a, as) => switch ys {
+    Nil => xs;
+    Cons(b, bs) => a.at < b.at ? Cons(a, addJumps(as, ys)) : (b.at < a.at ? Cons(b, addJumps(xs, bs))
+      : (isZero(a.by + b.by) ? addJumps(as, bs) : Cons(MkJump(a.at, a.by + b.by), addJumps(as, bs))));
+  };
+}
+function add(f : Steps, g : Steps) -> Steps = MkSteps(f.base + g.base, addJumps(f.jumps, g.jumps))
+
+erased function isZeroOk(o : IntOrder, d : Int, s : Bool, t : Bool, es : Id<Bool>[d < 0, s], et : Id<Bool>[0 < d, t]) -> (h : Id<Bool>[s ? false : not(t), true]) -> Id<Int>[d, 0] {
+  if (s) { return (h) => switch h { }; }
+  if (t) { return (h) => switch h { }; } else { return (h) => tie(o, d, 0, es, et); }
+}
+
+erased function pastSum(s : Bool, c : Int, d : Int) -> Id<Int>[past(s, c + d), past(s, c) + past(s, d)] { if (s) { return Refl; } else { return Refl; } }
+
+// Helper (proofs): two jumps at the same place.
+erased function joined(v : Int, a : Jump, b : Jump, e : Id<Int>[a.at, b.at]) -> Id<Int>[past(v < a.at, a.by + b.by), past(v < a.at, a.by) + past(v < b.at, b.by)] =
+  trans(pastSum(v < a.at, a.by, b.by), cong((z : Int) => past(v < a.at, a.by) + past(v < z, b.by), e))
+
+// Helper (proofs): one step of the merge; R1, R2, R3 are the three recursive results.
+erased function addOne(o : IntOrder, v : Int, a : Jump, as : List<Jump>, b : Jump, bs : List<Jump>, R1 : List<Jump>, R2 : List<Jump>, R3 : List<Jump>,
+    s : Bool, es : Id<Bool>[a.at < b.at, s], t : Bool, et : Id<Bool>[b.at < a.at, t], u : Bool, eu : Id<Bool>[isZero(a.by + b.by), u],
+    ih1 : Id<Int>[rise(R1, v), rise(as, v) + (past(v < b.at, b.by) + rise(bs, v))],
+    ih2 : Id<Int>[rise(R2, v), past(v < a.at, a.by) + rise(as, v) + rise(bs, v)],
+    ih3 : Id<Int>[rise(R3, v), rise(as, v) + rise(bs, v)])
+    -> Id<Int>[rise(s ? Cons(a, R1) : (t ? Cons(b, R2) : (u ? R3 : Cons(MkJump(a.at, a.by + b.by), R3))), v),
+               past(v < a.at, a.by) + rise(as, v) + (past(v < b.at, b.by) + rise(bs, v))] {
+  if (s) { return cong((z : Int) => past(v < a.at, a.by) + z, ih1); }
+  if (t) { return cong((z : Int) => past(v < b.at, b.by) + z, ih2); }
+  if (u) {
+    return trans(ih3, cong((z : Int) => z + rise(as, v) + rise(bs, v),
+      trans(sym(pastZero(v < a.at)), trans(cong((z : Int) => past(v < a.at, z), sym(isZeroOk(o, a.by + b.by, a.by + b.by < 0, 0 < a.by + b.by, Refl, Refl)(eu))),
+            joined(v, a, b, tie(o, a.at, b.at, es, et))))));
+  } else { return sumEq(joined(v, a, b, tie(o, a.at, b.at, es, et)), ih3); }
+}
+
+erased function pastZero(s : Bool) -> Id<Int>[past(s, 0), 0] { if (s) { return Refl; } else { return Refl; } }
+
+erased function addRise(o : IntOrder, xs : List<Jump>, ys : List<Jump>, v : Int) -> Id<Int>[rise(addJumps(xs, ys), v), rise(xs, v) + rise(ys, v)] = switch xs {
+  Nil => Refl;
+  Cons(a, as) => switch ys {
+    Nil => Refl;
+    Cons(b, bs) => addOne(o, v, a, as, b, bs, addJumps(as, ys), addJumps(xs, bs), addJumps(as, bs), a.at < b.at, Refl, b.at < a.at, Refl, isZero(a.by + b.by), Refl,
+                          addRise(o, as, ys, v), addRise(o, xs, bs, v), addRise(o, as, bs, v));
+  };
+}
+
+erased function addOk(o : IntOrder, f : Steps, g : Steps, v : Int) -> Id<Int>[valueAt(add(f, g), v), valueAt(f, v) + valueAt(g, v)] =
+  cong((z : Int) => f.base + g.base + z, addRise(o, f.jumps, g.jumps, v))
+
+export { Jump, MkJump, Steps, MkSteps, past, rise, valueAt, readAt, readAtOk, constant, sumEq, slideBy, slideOk, mirror, mirrorOk, before, beforeOk, since, sinceOk, isZero, addJumps, add, addOk }

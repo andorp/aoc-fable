@@ -1,6 +1,6 @@
 // lib/elem.fab: membership in a list as a proof, and every element with its proof.
 //
-//     import { Elem, Here, There, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll } from "../lib/elem.fab"
+//     import { Elem, Here, There, elemCase, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll } from "../lib/elem.fab"
 //
 // Written here (Day 7, where it was stated for one element type; generic here, checked with the
 // release). `Elem<A>[x, xs]` says where x is in xs (0, 1, … steps down), with no equality test: `Here`
@@ -15,12 +15,39 @@
 // A `switch` on an `Elem` refines the goal, not a hypothesis that mentions its indices (release
 // 0.48.0): take the hypothesis in the goal, `-> (c : IsTrue(…)) -> …`, as `widen` does.
 
+//
+// `Distinct<A>[xs]` (Day 11 part 2): no element occurs twice, each with the refutation that it is in
+// the rest. No equality test either. `Counted<A>[xs, n]` (Day 11 part 2): xs has n elements, as a
+// relation. Prefer it to an equation `Id<Int>[length(xs), n]`: `length` runs in a helper that
+// `fable:list` doesn't export, and the release's checker doesn't come back from an equation between
+// two different recursive functions of one list. `elemCase` takes a membership in Cons(y, t) apart.
+
 import { List, Cons, Nil } from "fable:list"
+import { Absurd } from "fable:prop"
+import { Id, Refl } from "fable:id"
 
 // x is in xs, at the position the proof spells out
 prop Elem<A>[x : A, xs : List<A>] {
     Here<x : A, t : List<A>>() -> Elem<A>[x, Cons(x, t)]
   | There<x : A, y : A, t : List<A>>(later : Elem<A>[x, t]) -> Elem<A>[x, Cons(y, t)]
+}
+
+// x is in Cons(y, t): it is y, or it is in t
+erased function elemCase<A, P : Prop>(x : A, y : A, t : List<A>, m : Elem<A>[x, Cons(y, t)]) -> (a : (e : Id<A>[x, y]) -> P) -> (b : (later : Elem<A>[x, t]) -> P) -> P = switch m {
+  Here<z, u> => (a) => (b) => a(Refl);
+  There<z, w, u>(later) => (a) => (b) => b(later);
+}
+
+// no element occurs twice
+prop Distinct<A>[xs : List<A>] {
+    DNil -> Distinct<A>[Nil]
+  | DCons<x : A, t : List<A>>(fresh : (e : Elem<A>[x, t]) -> Absurd, rest : Distinct<A>[t]) -> Distinct<A>[Cons(x, t)]
+}
+
+// n is the number of elements
+prop Counted<A>[xs : List<A>, n : Int] {
+    CNil -> Counted<A>[Nil, 0]
+  | CCons<x : A, t : List<A>, m : Int>(rest : Counted<A>[t, m]) -> Counted<A>[Cons(x, t), 1 + m]
 }
 
 // t is what is left of xs after dropping some head elements
@@ -45,4 +72,4 @@ function listedAll<A>(erased xs : List<A>, t : List<A>, erased s : Suffix<A>(xs)
   Cons(i, rest) => listedAll(xs, rest, Drop(xs, s), Cons(MkListed(xs, i, widen(xs, i, t, s)(Here)), acc));
 }
 
-export { Elem, Here, There, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll }
+export { Elem, Here, There, elemCase, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll }

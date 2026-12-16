@@ -210,4 +210,4 @@ effect function main() -{IO}-> Unit {
 }
 
 // for part 2: the machine, and the certified reading of the software
-export { Op, Add, SubFrom, Cond, Always, Less, Greater, Instr, MkInstr, apply, holds, step, run, render, guess, software, location, itemOf, exampleLines, exampleRead }
+export { Op, Add, SubFrom, Cond, Always, Less, Greater, Instr, MkInstr, apply, holds, step, run, render, guess, software, location, pi, itemOf, exampleLines, exampleRead }

@@ -1,0 +1,95 @@
+// lib/intorder.fab: the order of `Int`, as laws a proof can take as a hypothesis.
+//
+//     import { IntOrder, MkIntOrder, slide, chain, tie, gap, turn, leqLess } from "../lib/intorder.fab"
+//
+// Written here (Day 11 part 2). `<` on `Int` is the host's BigInt comparison. The release's checker
+// evaluates it on literals and normalizes the linear terms on its two sides, but knows no law about
+// it: not even `x < x` is false for an unknown x. The development library proves such laws in
+// `fable:intprops` from facts its compiler supplies; the release has no such facts and no way to
+// declare an axiom. So the laws below are a `data` whose value nobody can build here, and a theorem
+// that needs them says so in its type: `(o : IntOrder) -> ...`.
+//
+// A false law would make such a theorem worthless. So the five laws of the order are `Bool`
+// functions, the fields of `IntOrder` assume exactly those functions, and `gridChecks` evaluates
+// them at compile time for every x, y, z from -3 to 3. That is a test, not a proof. The sixth field
+// says that `===` means equality; its conclusion is an `Id`, which no `Bool` can test.
+
+import { Id, Refl } from "fable:id"
+import { IsTrue, trivial } from "fable:prop"
+import { List, Cons, Nil } from "fable:list"
+import { both, implies, not, eqB, boolSame, andI, mp, isTrueId, idIsTrue } from "./prop.fab"
+import { transport, transportT } from "./id.fab"
+
+// ---------------------------------------------------------------------------
+// O1. The laws
+// ---------------------------------------------------------------------------
+
+// adding the same number to both sides changes nothing
+function slideLaw(x : Int, y : Int, w : Int) -> Bool = eqB(x + w < y + w, x < y)
+// transitivity
+function chainLaw(x : Int, y : Int, z : Int) -> Bool = implies(both(x < y, y < z), x < z)
+// of two different numbers, one is below the other
+function tieLaw(x : Int, y : Int) -> Bool = implies(both(not(x < y), not(y < x)), x === y)
+// no integer lies between y and y + 1: x is below y unless y is below x + 1
+function gapLaw(x : Int, y : Int) -> Bool = eqB(x < y, not(y < x + 1))
+// `>` is `<` read from the other side
+function turnLaw(x : Int, y : Int) -> Bool = eqB(x > y, y < x)
+
+data IntOrder {
+  MkIntOrder(
+    slides : (x : Int, y : Int, w : Int) -> IsTrue(slideLaw(x, y, w)),
+    chains : (x : Int, y : Int, z : Int) -> IsTrue(chainLaw(x, y, z)),
+    ties : (x : Int, y : Int) -> IsTrue(tieLaw(x, y)),
+    gaps : (x : Int, y : Int) -> IsTrue(gapLaw(x, y)),
+    turns : (x : Int, y : Int) -> IsTrue(turnLaw(x, y)),
+    same : (x : Int, y : Int, h : IsTrue(x === y)) -> Id<Int>[x, y])
+}
+
+// ---------------------------------------------------------------------------
+// O2. The laws in the form proofs use
+// ---------------------------------------------------------------------------
+
+erased function notTrue(a : Bool, e : Id<Bool>[a, false]) -> IsTrue(not(a)) { if (a) { return switch e { }; } else { return trivial; } }
+
+erased function slide(o : IntOrder, x : Int, y : Int, w : Int) -> Id<Bool>[x + w < y + w, x < y] = boolSame(x + w < y + w, x < y)(o.slides(x, y, w))
+erased function chain(o : IntOrder, x : Int, y : Int, z : Int, p : Id<Bool>[x < y, true], q : Id<Bool>[y < z, true]) -> Id<Bool>[x < z, true] =
+  isTrueId(x < z, mp(both(x < y, y < z), x < z, o.chains(x, y, z), andI(x < y, y < z, idIsTrue(x < y, p), idIsTrue(y < z, q))))
+erased function tie(o : IntOrder, x : Int, y : Int, p : Id<Bool>[x < y, false], q : Id<Bool>[y < x, false]) -> Id<Int>[x, y] =
+  o.same(x, y, mp(both(not(x < y), not(y < x)), x === y, o.ties(x, y), andI(not(x < y), not(y < x), notTrue(x < y, p), notTrue(y < x, q))))
+erased function gap(o : IntOrder, x : Int, y : Int) -> Id<Bool>[x < y, not(y < x + 1)] = boolSame(x < y, not(y < x + 1))(o.gaps(x, y))
+erased function turn(o : IntOrder, x : Int, y : Int) -> Id<Bool>[x > y, y < x] = boolSame(x > y, y < x)(o.turns(x, y))
+
+// v < y and y <= c give v < c
+erased function leqLess(o : IntOrder, v : Int, y : Int, c : Int, p : Id<Bool>[v < y, true], q : Id<Bool>[c < y, false]) -> Id<Bool>[v < c, true] =
+  leqLessBy(o, v, y, c, p, q, y < c, Refl)
+
+erased function leqLessBy(o : IntOrder, v : Int, y : Int, c : Int, p : Id<Bool>[v < y, true], q : Id<Bool>[c < y, false], s : Bool, e : Id<Bool>[y < c, s])
+    -> Id<Bool>[v < c, true] {
+  if (s) { return chain(o, v, y, c, p, e); }
+  else { return transportT((z : Int) => Id<Bool>[v < z, true], tie(o, y, c, e, q))(p); }
+}
+
+// ---------------------------------------------------------------------------
+// O3. The laws, tested on numbers
+// ---------------------------------------------------------------------------
+
+// the five laws at three numbers
+function lawsAt(x : Int, y : Int, z : Int) -> Bool =
+  both(slideLaw(x, y, z), both(chainLaw(x, y, z), both(tieLaw(x, y), both(gapLaw(x, y), turnLaw(x, y)))))
+
+// every law for every three numbers of a list
+function lawsOnGrid(xs : List<Int>, ys : List<Int>, zs : List<Int>, all : List<Int>) -> Bool = switch xs {
+  Nil => true;
+  Cons(x, xr) => switch ys {
+    Nil => lawsOnGrid(xr, all, all, all);
+    Cons(y, yr) => switch zs {
+      Nil => lawsOnGrid(xs, yr, all, all);
+      Cons(z, zr) => lawsAt(x, y, z) ? lawsOnGrid(xs, ys, zr, all) : false;
+    };
+  };
+}
+
+const around : List<Int> = Cons(0 - 3, Cons(0 - 2, Cons(0 - 1, Cons(0, Cons(1, Cons(2, Cons(3, Nil)))))));
+const gridChecks : IsTrue(lawsOnGrid(around, around, around, around)) = trivial;
+
+export { IntOrder, MkIntOrder, slideLaw, chainLaw, tieLaw, gapLaw, turnLaw, slide, chain, tie, gap, turn, leqLess, lawsAt, lawsOnGrid }

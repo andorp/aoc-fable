@@ -28,6 +28,8 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/minus-constant` | `refused: a line is not an instruction` | same | same |
 | `cases/minus-zero` | `refused: a line is not an instruction` | same | same |
 | `cases/negative-item -7` | `12` | same | same |
+| `cases/negative-locations -2` | `-2` | same | same |
+| `cases/no-location` | `2036` | same | same |
 | `cases/no-number` | `refused: a line is not an instruction` | same | same |
 | `cases/not-a-digit` | `refused: a line is not an instruction` | same | same |
 | `cases/other-register` | `refused: a line is not an instruction` | same | same |
@@ -38,5 +40,41 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/two-on-a-line` | `refused: a line is not an instruction` | same | same |
 | `cases/worked-sentence 11` | `85` | same | same |
 | `cases/zero` | `-2026` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 3240 lines, `js/part2.opt.js`: 676 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `40` | same | same |
+| `input` | `196886279602930` | same | same |
+| `cases/at-greater-bound` | `1` | same | same |
+| `cases/at-less-bound` | `2` | same | same |
+| `cases/blank-lines-crlf-no-newline` | `1` | same | same |
+| `cases/condition-only` | `refused: a line is not an instruction` | same | same |
+| `cases/double-space` | `refused: a line is not an instruction` | same | same |
+| `cases/empty` | `refused: no instructions` | same | same |
+| `cases/huge -9007199254740993` | `1` | same | same |
+| `cases/item-leading-zero 02026` | `refused: the item number is not a whole number` | same | same |
+| `cases/item-not-a-number 2026x` | `refused: the item number is not a whole number` | same | same |
+| `cases/just-inside` | `1` | same | same |
+| `cases/leading-zero` | `refused: a line is not an instruction` | same | same |
+| `cases/less-or-equal` | `refused: a line is not an instruction` | same | same |
+| `cases/minus-constant` | `refused: a line is not an instruction` | same | same |
+| `cases/minus-zero` | `refused: a line is not an instruction` | same | same |
+| `cases/negative-item -7` | `0` | same | same |
+| `cases/negative-locations -2` | `4` | same | same |
+| `cases/no-location` | `0` | same | same |
+| `cases/no-number` | `refused: a line is not an instruction` | same | same |
+| `cases/not-a-digit` | `refused: a line is not an instruction` | same | same |
+| `cases/other-register` | `refused: a line is not an instruction` | same | same |
+| `cases/plus-sign` | `refused: a line is not an instruction` | same | same |
+| `cases/trailing-word` | `refused: a line is not an instruction` | same | same |
+| `cases/twice 90` | `1` | same | same |
+| `cases/two-conditions` | `refused: a line is not an instruction` | same | same |
+| `cases/two-on-a-line` | `refused: a line is not an instruction` | same | same |
+| `cases/worked-sentence 11` | `1` | same | same |
+| `cases/zero` | `0` | same | same |
 
 **All builds agree with `fable run`.**
