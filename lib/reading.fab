@@ -13,7 +13,9 @@
 // the right grammar (pin it on real lines at compile time: `strcat`, `showInt` and `eq` compute in
 // types), and that `render` is injective, so that no other items print as the same text.
 //
-// O(total length) for a linear printer. `fable:int`'s `showInt` is quadratic in the number's digits.
+// O(total length) for a linear printer. `fable:int`'s `showInt` is not one: it is quadratic in the
+// number's digits (3,462 digits take 25 ms, 6,924 take 100 ms) and recurses once per digit, so a number
+// of about 8,000 digits overflows node's stack: a crash, not a refusal.
 
 import { List, Cons, Nil, map, filter } from "fable:list"
 import { Option, None, Some } from "fable:option"

@@ -823,6 +823,8 @@ effect function main() -{IO}-> Unit {
   `readBack<A>(render, guess, lines)`. `5x7`, `007`, `-0`, double spaces and trailing words need no
   code. Not covered: an ambiguous printer (two items, one text), and a mistake made in both
   `guess` and `render`, so pin `render` on real lines.
+- **`showInt` recurses once per digit**: it overflows node's stack at about 8,000 digits (the plain
+  build between 7,000 and 8,000, `--opt` between 8,000 and 9,000), and is quadratic in the digits.
 - **`strcat`, `showInt` and `eq` on strings compute in types**, so a printer is pinned with a whole
   `Read` value whose proof is `trivial` (Day 11's `exampleRead`, 12 lines).
 - **Check that the input exercises the rule.** With `<=` for `<` Day 11 still gives both right

@@ -116,8 +116,10 @@ What this buys:
 - **No error handling in the parser.** `5x7` is read as 507 and prints as `507`. `007`, `-0`, `+5`,
   a double space, a trailing word, a second condition, `<=`: each is read as *something* that
   prints differently, and the line is refused. `cases/` has a file for each.
-- **It costs one pass**, linear in the text (`showInt` is quadratic in the digits of a number,
-  which is nothing at 15 digits).
+- **It costs one pass** over the text. `showInt` is quadratic in the digits of a number, which is
+  nothing at 15 digits: 3,462 digits take 25 ms and 6,924 take 100 ms. It also recurses once per
+  digit, so a number of about 8,000 digits overflows node's stack. That is a crash, not a refusal, and
+  still not a wrong answer.
 - **The list is right as a whole**, not only line by line: a missing or an extra line fails too.
 
 The module also proves what the test means at each position, so that a later proof can use a reading:
