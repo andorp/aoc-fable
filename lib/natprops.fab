@@ -11,19 +11,22 @@
 // argument at an equation between two distinct constructors, which nothing inhabits. N4 states the
 // prelude's derived `eq` and `cmp` at `Nat`.
 //
-// Sections N5 to N7, the arithmetic, were written for Days 7 to 9, N8, the order with
-// addition, for Day 10, and N9, `maxN` with the order, for Day 10 part 2. `natAdd` and `natMul` recurse on their left argument, so `natAdd(Z, b)` is
-// `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the other side and
-// the reshuffles. No commutativity was needed so far.
+// Sections N5 to N7, the arithmetic, were written for Days 7 to 9, N8, the order with addition, for
+// Day 10, N9, `maxN` with the order, for Day 10 part 2, and N10, the two tests `natEq` and `natLt`
+// against sums and products, for Day 12. `natAdd` and `natMul` recurse on their left argument, so
+// `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
+// other side and the reshuffles. No commutativity was needed so far.
 //
 // Every law is an `erased function` (absent from the emitted program); the two decisions, `natEqId`
 // and `natTrichotomy`, run, and carry their evidence erased.
 
 import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt } from "fable:nat"
-import { IsTrue, IsFalse } from "fable:prop"
+import { IsTrue, IsFalse, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
-import { natEq, predN, minN, maxN, succIf, dbl, tri, shift } from "./nat.fab"
+import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below } from "./nat.fab"
+import { andLI, andRI } from "./prop.fab"
+import { transport } from "./id.fab"
 
 // ---------------------------------------------------------------------------
 // N1. `natLt`: irreflexive, transitive, asymmetric
@@ -423,6 +426,89 @@ erased function maxSuccIf(b : Bool, x : Nat, y : Nat) -> Id<Bool>[natLeq(maxN(su
   return natLeqRefl(maxN(x, y));
 }
 
+// ---------------------------------------------------------------------------
+// N10. `natEq` and `natLt` as tests, `natLt` with `natAdd`, `natMul` (Day 12)
+// ---------------------------------------------------------------------------
+
+// `natEq` holds of equal numbers (`natSound` is the other direction)
+erased function natEqRefl(n : Nat) -> IsTrue(natEq(n, n)) = switch n { Z => trivial; S(p) => natEqRefl(p); }
+erased function natEqOf(a : Nat, b : Nat, e : Id<Nat>[a, b]) -> IsTrue(natEq(a, b)) =
+  transport((z : Nat) => IsTrue(natEq(a, z)), e)(natEqRefl(a))
+
+// the same number in front changes nothing
+erased function natEqAdd(s : Nat, a : Nat, b : Nat) -> Id<Bool>[natEq(natAdd(s, a), natAdd(s, b)), natEq(a, b)] =
+  switch s { Z => Refl; S(p) => natEqAdd(p, a, b); }
+
+// a number below s is not s + x
+erased function natEqPast(s : Nat, i : Nat, x : Nat) -> (li : IsTrue(natLt(i, s)))
+    -> Id<Bool>[natEq(i, natAdd(s, x)), false] = switch s {
+  Z => (li) => switch li { };
+  S(p) => switch i { Z => (li) => Refl; S(j) => (li) => natEqPast(p, j, x)(li); };
+}
+erased function natEqPastR(s : Nat, i : Nat, x : Nat) -> (li : IsTrue(natLt(i, s)))
+    -> Id<Bool>[natEq(natAdd(s, x), i), false] = switch s {
+  Z => (li) => switch li { };
+  S(p) => switch i { Z => (li) => Refl; S(j) => (li) => natEqPastR(p, j, x)(li); };
+}
+
+// m < m + 1; a < m gives a < m + 1; a < b gives s + a < s + b; i < s gives i < s + x
+erased function ltSucc(m : Nat) -> IsTrue(natLt(m, S(m))) = switch m { Z => trivial; S(p) => ltSucc(p); }
+erased function ltStep(a : Nat, m : Nat) -> (h : IsTrue(natLt(a, m))) -> IsTrue(natLt(a, S(m))) = switch a {
+  Z => (h) => trivial;
+  S(b) => switch m { Z => (h) => switch h { }; S(q) => (h) => ltStep(b, q)(h); };
+}
+erased function ltPlusL(s : Nat, a : Nat, b : Nat) -> (h : IsTrue(natLt(a, b)))
+    -> IsTrue(natLt(natAdd(s, a), natAdd(s, b))) = switch s {
+  Z => (h) => h;
+  S(p) => (h) => ltPlusL(p, a, b)(h);
+}
+erased function ltWiden(i : Nat, s : Nat, x : Nat) -> (h : IsTrue(natLt(i, s))) -> IsTrue(natLt(i, natAdd(s, x))) =
+  switch s {
+  Z => (h) => switch h { };
+  S(p) => switch i { Z => (h) => trivial; S(j) => (h) => ltWiden(j, p, x)(h); };
+}
+
+// j < m + 1 taken apart: j < m, or j is m. As an indexed family: a `switch` on it refines m or j
+data LtOr[j : Nat, m : Nat] {
+    Below<j : Nat, m : Nat>(h : IsTrue(natLt(j, m))) -> LtOr[j, m]
+  | AtEnd<m : Nat>() -> LtOr[m, m]
+}
+erased function ltUp<j : Nat, m : Nat>(x : LtOr[j, m]) -> LtOr[S(j), S(m)] =
+  switch x { Below(h) => Below(h); AtEnd => AtEnd; }
+erased function ltOr(j : Nat, m : Nat) -> (h : IsTrue(natLt(j, S(m)))) -> LtOr[j, m] = switch j {
+  Z => switch m { Z => (h) => AtEnd; S(p) => (h) => Below(trivial); };
+  S(i) => switch m { Z => (h) => switch h { }; S(p) => (h) => ltUp(ltOr(i, p)(h)); };
+}
+// The same two cases with the equation as a field. `belowAt` recurses on k, and a `switch` on
+// `LtOr[i, k]` would replace k by another variable: the totality checker then sees no descent.
+data LtCase(j : Nat, m : Nat) { IsBelow(h : IsTrue(natLt(j, m))) | IsEnd(e : Id<Nat>[m, j]) }
+erased function ltCase(j : Nat, m : Nat, o : LtOr[j, m]) -> LtCase(j, m) =
+  switch o { Below<a, b>(h) => IsBelow(a, b, h); AtEnd<b> => IsEnd(b, b, Refl); }
+
+// what `below` gives at every i below n
+erased function belowAt(g : (Nat) -> Bool, n : Nat, i : Nat) -> (li : IsTrue(natLt(i, n)))
+    -> (h : IsTrue(below(g, n))) -> IsTrue(g(i)) = switch n {
+  Z => (li) => switch li { };
+  S(k) => (li) => belowBy(g, k, i, ltCase(i, k, ltOr(i, k)(li)));
+}
+erased function belowBy(g : (Nat) -> Bool, k : Nat, i : Nat, o : LtCase(i, k)) -> (h : IsTrue(below(g, S(k))))
+    -> IsTrue(g(i)) = switch o {
+  IsBelow(lt) => (h) => belowAt(g, k, i)(lt)(andRI<g(k), below(g, k)>(h));
+  IsEnd(e) => (h) => transport((z : Nat) => IsTrue(g(z)), e)(andLI<g(k), below(g, k)>(h));
+}
+
+// (a + b)c = ac + bc, (ab)c = a(bc)
+erased function plusMul(a : Nat, b : Nat, c : Nat)
+    -> Id<Nat>[natMul(natAdd(a, b), c), natAdd(natMul(a, c), natMul(b, c))] = switch a {
+  Z => Refl;
+  S(p) => trans(cong((z : Nat) => natAdd(c, z), plusMul(p, b, c)), sym(plusAssoc(c, natMul(p, c), natMul(b, c))));
+}
+erased function mulAssoc(a : Nat, b : Nat, c : Nat) -> Id<Nat>[natMul(natMul(a, b), c), natMul(a, natMul(b, c))] =
+  switch a {
+  Z => Refl;
+  S(p) => trans(plusMul(b, natMul(p, b), c), cong((z : Nat) => natAdd(natMul(b, c), z), mulAssoc(p, b, c)));
+}
+
 export {
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
@@ -430,5 +516,7 @@ export {
   predEq, plusZero, plusSucc, plusSwap, plusAssoc, plusCancel, mulSucc, subAdd,
   plusTwo, dblAdd, dblPlus, dblInj, mulDbl, minAdd, triDbl, shiftS, shiftZ,
   leqSucc, leqPlusSelf, leqPlusL, leqPlusR,
-  maxL, maxR, maxLub, maxMono, plusMono, leqOfEq, succIfLeq, maxSuccIf, dblMono
+  maxL, maxR, maxLub, maxMono, plusMono, leqOfEq, succIfLeq, maxSuccIf, dblMono,
+  natEqRefl, natEqOf, natEqAdd, natEqPast, natEqPastR, ltSucc, ltStep, ltPlusL, ltWiden,
+  LtOr, Below, AtEnd, ltUp, ltOr, LtCase, IsBelow, IsEnd, ltCase, belowAt, belowBy, plusMul, mulAssoc
 }

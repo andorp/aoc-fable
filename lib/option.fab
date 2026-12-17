@@ -1,13 +1,17 @@
 // lib/option.fab: statements about a result that may be missing.
 //
-//     import { Done, Settles, orElse } from "../lib/option.fab"
+//     import { Done, Settles, orElse, someInj, noneSome } from "../lib/option.fab"
 //
 // Written here (Days 7 and 8). A function that may give `None` promises something only about the
 // `Some` case; its promise is a type computed from the result, `Done` (nothing to prove) when it is
 // `None`. Day 7's `SubOk`/`HalfOk`/`Means` (lib/bits.fab) and Day 8's `Settles` are of this shape.
+// `someInj` and `noneSome` (Days 10 and 12) are the two facts about `Some` and `None` that a proof about
+// a lookup needs.
 
-import { Option, None, Some } from "fable:option"
-import { Id } from "fable:id"
+import { Option, None, Some, withDefault, isNone } from "fable:option"
+import { Id, cong } from "fable:id"
+import { IsTrue, trivial } from "fable:prop"
+import { transport } from "./id.fab"
 
 // the unit type, the promise of a missing result: "nothing to say"
 data Done { Done }
@@ -18,4 +22,10 @@ function Settles<A>(o : Option<A>, c : A) -> Type = switch o { None => Done; Som
 // x if it has a value, else y (Day 9)
 function orElse<A>(x : Option<A>, y : Option<A>) -> Option<A> = switch x { None => y; Some(k) => x; }
 
-export { Done, Settles, orElse }
+// Some(x) = Some(y) gives x = y, and `None` is not `Some(y)`: `switch noneSome(y, e) { }` proves anything
+erased function someInj<A>(x : A, y : A, e : Id<Option<A>>[Some(x), Some(y)]) -> Id<A>[x, y] =
+  cong((o : Option<A>) => withDefault<A>(x, o), e)
+erased function noneSome<A>(y : A, e : Id<Option<A>>[None, Some(y)]) -> IsTrue(false) =
+  transport((o : Option<A>) => IsTrue(isNone<A>(o)), e)(trivial)
+
+export { Done, Settles, orElse, someInj, noneSome }

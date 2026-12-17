@@ -11,7 +11,7 @@
 //   - `filled` (Day 8), and the tests over a list `allOk`/`pairsOk`/`zipOk` with what they give at
 //     every position, past the end included (`allAt`, `pairsAt`, `zipAt`, `nthBeyond`): Day 9;
 //   - `setNth` (replace one element), `sumNat`, and `sumSet` (lowering one term by at most one lowers
-//     the sum by at most one): Day 10.
+//     the sum by at most one): Day 10; `allSome` (a list of options, if none is missing): Day 12.
 //
 // `natAdd` recurses on its left argument, so each lemma is stated in the shape its induction peels:
 // a length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and only `plusZero` and
@@ -39,6 +39,15 @@ function nth<A>(xs : List<A>, i : Nat) -> Option<A> = switch xs {
 
 function headOf<A>(xs : List<A>) -> Option<A> = switch xs { Nil => None; Cons(x, rest) => Some(x); }
 function tailOf<A>(xs : List<A>) -> List<A> = switch xs { Nil => Nil; Cons(x, rest) => rest; }
+
+// the values, if none is missing (Day 12: a row of tiles, each read or refused)
+function allSome<A>(xs : List<Option<A>>) -> Option<List<A>> = switch xs {
+  Nil => Some(Nil);
+  Cons(o, t) => switch o {
+    None => None;
+    Some(x) => switch allSome(t) { None => None; Some(r) => Some(Cons(x, r)); };
+  };
+}
 
 // The same two as `take`/`drop` by a `Nat` count: no negative count to make sense of, and the descent
 // is structural, so neither needs a measure clause. (Development library.)
@@ -324,7 +333,7 @@ erased function sumSet<A>(f : (A) -> Nat, xs : List<A>, i : Nat, p : A, q : A, e
 }
 
 export {
-  nth, headOf, tailOf, takeNat, dropNat,
+  nth, headOf, tailOf, allSome, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
   lenAppend, lenRevOnto, lenTake, lenDrop, filled,
   dropNth, dropStep,

@@ -784,7 +784,7 @@ Two checker behaviours shaped `tabFound` (0.48.0):
   the same term as an implicit argument is accepted.** `MkHit(same, test, q, w, key, idIsTrue(same(key, q), se), …)` is
   ``totality error: `same` is applied in an `erased` argument but is not a named definition (it is a parameter or a projected local), so the checker cannot prove it total: …``.
   With a copy of `idIsTrue` that takes the proposition as an implicit, `idIsTrueI<same(key, q)>(se)`,
-  it checks. `lib/tab.fab` has `andLI`, `andRI` and `idIsTrueI` for that.
+  it checks. `lib/prop.fab` has `andLI`, `andRI` and `idIsTrueI` for that.
 - **An implicit is not inferred through an unfolding** (one unknown is enough). `andLI(andRI(h))` on
   `h : IsTrue(tabAll<K, V>(test, Node(l, k, key, v, r)))` is
   `cannot unify IsTrue(tabAll<K, V>(test, Node<K, V>(l, k, key, v, r))) with IsTrue(both(?a, both(tabAll<K, V>(test, l), ?b)))`.

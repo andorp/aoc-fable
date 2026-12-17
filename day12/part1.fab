@@ -1,0 +1,2506 @@
+// Day 12, part 1: the fewest steps through Santa's workshop, whose map is expanded eight times: on the real
+// input 19^10 = 6,131,066,257,801 tiles a side, too many to build, let alone search.
+//
+//   fable run day12/part1.fab day12/example        # 19472200
+//   fable run day12/part1.fab day12/input
+//   fable run day12/part1.fab day12/example 0      # 40: no recursive expansion
+//
+// The tutorial is day12/README.md. Each definition below has a note: "Challenge:" quotes the sentence of the
+// puzzle that makes it necessary; the others say which step of the argument they are.
+//
+// ===========================================================================
+// READING THE CHALLENGE (day12/part1.md)
+// ===========================================================================
+//
+//   (a) "each room type has a single-character name and can be deployed [...] in either recursive mode (shown
+//        first after each room name) or mundane mode (shown second after each room name)"
+//                              -> `Room`: two square grids, `big` and `small`                    (section 1)
+//   (b) "a square grid of either walls (#) or empty space (.)"
+//                              -> `Tile`                                                         (section 1)
+//   (c) "replace each room name in your current map with an entire copy of that room deployed in recursive mode"
+//                              -> `expand`: `paste` (lib/paste.fab) of every room's first grid     (section 1)
+//   (d) "perform the final step of deploying all rooms shown in your map in mundane mode"
+//                              -> `deploy`: `paste` of every room's second grid                   (section 1)
+//   (e) "start with a recursive deployment of room T, perform a total of eight recursive expansions, and then
+//        deploy every room"    -> `workshop(w, k, t)`; k can be given as a second argument        (section 1)
+//   (f) "you can only step up, down, left, or right"
+//                              -> `Walk`: one step to a neighbouring empty tile at a time         (section 1)
+//   (g) "from any empty space in the leftmost column to any empty space in the rightmost column"
+//                              -> `Crossing`                                                     (section 1)
+//   (h) "what is the fewest steps required"
+//                              -> `Answer`: a number, a crossing that long, and a proof that no crossing is
+//                                 shorter                                                        (section 1)
+//   (i) "another Elf hands you a schematic of the workshop (your puzzle input)"
+//                              -> `Schematic(text)`: rooms that print back as the input           (section 2)
+//   (j) "Every room deployed in mundane mode has a single opening along each of its four outer walls"
+//                              -> not assumed. The method needs the openings in the middle of the walls, at
+//                                 every level; `groundRoom` and `stepRoom` test what it needs, and a schematic with a way
+//                                 through anywhere else is refused                             (sections 5-7)
+//
+// The map is never built. `workshop` is a specification that only types mention: the program solves every room
+// after 0, 1, ..., k expansions, as distances between the middles of its four sides, and each level is found
+// from the one below. What `Answer` says is about the whole map.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { Nat, Z, S, natAdd, natMul, natLt, natLeq, intToNat, natToInt } from "fable:nat"
+import { List, Cons, Nil, joinWith, lengthNat, appendList, map } from "fable:list"
+import { Vec, VNil, VCons, index, toList } from "fable:vec"
+import { Fin, FZ, FS, finToInt } from "fable:fin"
+import { Option, None, Some, isSome } from "fable:option"
+import { arrayNew, arrayFill, arrayGet, arrayGetOr, arraySet, arrayPush, arrayLength, arrayFromList } from "fable:array"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { both, either, not, andL, andR, andI, orL, orR, isTrueId, idIsTrue, andLI, andRI } from "../lib/prop.fab"
+import { transport, transportT } from "../lib/id.fab"
+import { someInj, noneSome } from "../lib/option.fab"
+import { natEq, predN, shift, below, half } from "../lib/nat.fab"
+import { natSound, natEqRefl, natEqPast, natLtIrr, natLeqTrans, plusMono, leqOfEq, leqPlusSelf, leqPlusR, plusSwap, plusAssoc, shiftZ, belowAt, mulAssoc } from "../lib/natprops.fab"
+import { Bin, BZ, B0, B1, toNat, inc, add, binLeq, binEq, sumIs, binSound, incSound, addSound, binLeqSound, sumIsSound, binInt } from "../lib/bin.fab"
+import { takeNat, dropNat, allSome } from "../lib/list.fab"
+import { fromListExact } from "../lib/vec.fab"
+import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nbP, sidePos, dirSound, dirRefl, posEq, posSound, posRefl, Four, MkFour, pick, allDirs, dirIn } from "../lib/grid.fab"
+import { nth2, nbAt, gridOk, cellOf, facingOf, Labelled, MkLabelled, labelGrid, itemOf, labelOf, labelAt } from "../lib/grid.fab"
+import { look, lookP, paste, spot, lookInP, place, inside, rowsOf, rowsAt, rowBound, Split, MkSplit, split, natEqSpot, pasteAssoc, pasteLookP } from "../lib/paste.fab"
+import { sidePlace, sideInside, Same2, MkSame, placeInj, rowOf, colOf, Moved, Within, Across, moved, stepIn, stepOver } from "../lib/paste.fab"
+import { textLines } from "../lib/reading.fab"
+import { parseUnsigned } from "../lib/int.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification: the workshop, a way through it, and the fewest steps
+// ---------------------------------------------------------------------------
+
+// Challenge: "The diagram consists of a square grid of either walls (#) or empty space (.)."
+data Tile { Wall | Floor }
+
+// Challenge: "recursive mode (shown first after each room name) or mundane mode (shown second)". The squares of
+// the first grid are room numbers below c, so a name that isn't in the schematic can't be written; both grids
+// have e + 1 rows and columns, so no side is empty.
+data Room(e : Nat, c : Nat) { MkRoom(big : Vec<Vec<Fin[c]>[S(e)]>[S(e)], small : Vec<Vec<Tile>[S(e)]>[S(e)]) }
+
+// Challenge: "The schematic describes different types of rooms". cn rooms, all of one size.
+data Plan { MkPlan(e : Nat, cn : Nat, rooms : Vec<Room(e, cn)>[cn]) }
+function bigOf(w : Plan, t : Fin[w.cn]) -> Vec<Vec<Fin[w.cn]>[S(w.e)]>[S(w.e)] = index(t, w.rooms).big
+function smallOf(w : Plan, t : Fin[w.cn]) -> Vec<Vec<Tile>[S(w.e)]>[S(w.e)] = index(t, w.rooms).small
+
+// Challenge: "empty space". `None` is a position off the map.
+function floor(o : Option<Tile>) -> Bool =
+  switch o { None => false; Some(t) => switch t { Wall => false; Floor => true; }; }
+
+// Challenge: "replace each room name in your current map with an entire copy of that room deployed in recursive
+// mode". The type computes the size of the new map.
+function expand<h : Nat, v : Nat>(w : Plan, g : Vec<Vec<Fin[w.cn]>[v]>[h])
+    -> Vec<Vec<Fin[w.cn]>[natMul(v, S(w.e))]>[natMul(h, S(w.e))] = paste(S(w.e), (x : Fin[w.cn]) => bigOf(w, x), g)
+
+// Challenge: "deploying all rooms shown in your map in mundane mode"
+function deploy<h : Nat, v : Nat>(w : Plan, g : Vec<Vec<Fin[w.cn]>[v]>[h])
+    -> Vec<Vec<Tile>[natMul(v, S(w.e))]>[natMul(h, S(w.e))] = paste(S(w.e), (x : Fin[w.cn]) => smallOf(w, x), g)
+
+// Challenge: "perform a total of eight recursive expansions, and then deploy every room": k times `expand`, then
+// `deploy`
+function sizeAfter(e : Nat, k : Nat, n : Nat) -> Nat =
+  switch k { Z => natMul(n, S(e)); S(j) => sizeAfter(e, j, natMul(n, S(e))); }
+function build<h : Nat, v : Nat>(w : Plan, k : Nat, g : Vec<Vec<Fin[w.cn]>[v]>[h])
+    -> Vec<Vec<Tile>[sizeAfter(w.e, k, v)]>[sizeAfter(w.e, k, h)] = switch k {
+  Z => deploy(w, g);
+  S(j) => build(w, j, expand(w, g));
+}
+
+// Challenge: "the entire workshop consists of a single instance of room T [...] deployed in recursive mode"
+function workshop(w : Plan, k : Nat, t : Fin[w.cn])
+    -> Vec<Vec<Tile>[sizeAfter(w.e, k, S(w.e))]>[sizeAfter(w.e, k, S(w.e))] = build(w, k, bigOf(w, t))
+
+// Challenge: "you can only step up, down, left, or right". A walk over empty tiles, `to` and the number of steps
+// in its type: no tile yet walked (`Stay`), or one step more (`Step`).
+prop Walk<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], from : Pos)[to : Pos, n : Nat] {
+    Stay(o : IsTrue(floor(lookP(g, from)))) -> Walk<h, w>(g, from)[from, Z]
+  | Step<p : Pos, q : Pos, n : Nat>(w1 : Walk<h, w>(g, from)[p, n], d : Dir, e : Id<Option<Pos>>[nbP(p, d), Some(q)],
+    o : IsTrue(floor(lookP(g, q)))) -> Walk<h, w>(g, from)[q, S(n)]
+}
+
+// Challenge: "from any empty space in the leftmost column to any empty space in the rightmost column". The row
+// is free at both ends; `c + 1 = v` says that c is the last column.
+prop Crossing<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], n : Nat) {
+  MkCrossing(r1 : Nat, r2 : Nat, c : Nat, ec : Id<Nat>[S(c), v], wk : Walk<h, v>(g, MkPos(r1, Z))[MkPos(r2, c), n])
+}
+
+// Challenge: "the fewest steps required". A statement about every crossing, of any length: nothing could test it.
+function Fewest(w : Plan, k : Nat, t : Fin[w.cn], n : Nat) -> Prop =
+  (m : Nat) -> (x : Crossing(workshop(w, k, t), m)) -> IsTrue(natLeq(n, m))
+
+// The answer: a number in binary, a crossing of exactly that length, and no crossing shorter. Both proofs are
+// erased: at run time an `Answer` is its number.
+data Answer(w : Plan, k : Nat, t : Fin[w.cn]) {
+  MkAnswer(steps : Bin, erased there : Crossing(workshop(w, k, t), toNat(steps)),
+    erased least : Fewest(w, k, t, toNat(steps)))
+}
+
+// ---------------------------------------------------------------------------
+// 2. Reading the schematic by printing it back
+// ---------------------------------------------------------------------------
+//
+// Day 11's idea for a whole file: the parser is trusted for nothing. Its rooms are kept only if they print as the
+// input, line by line.
+
+// Challenge: the format of "Room \"T\":", its recursive diagram, then its mundane diagram. `rest` is what
+// follows, so no line lists are appended.
+function tileText(t : Tile) -> String = switch t { Wall => "#"; Floor => "."; }
+function nameRows<cn : Nat, h : Nat, v : Nat>(names : Vec<String>[cn], g : Vec<Vec<Fin[cn]>[v]>[h],
+    rest : List<String>) -> List<String> = switch g {
+  VNil => rest;
+  VCons(row, t) => Cons(joinWith("", map((x : Fin[cn]) => index(x, names), toList(row))), nameRows(names, t, rest));
+}
+function tileRows<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], rest : List<String>) -> List<String> = switch g {
+  VNil => rest;
+  VCons(row, t) => Cons(joinWith("", map(tileText, toList(row))), tileRows(t, rest));
+}
+function printRooms<cn : Nat, n : Nat>(e : Nat, names : Vec<String>[cn], own : Vec<String>[n],
+    rooms : Vec<Room(e, cn)>[n]) -> List<String> = switch rooms {
+  VNil => Nil;
+  VCons(r, rs) => switch own { VCons(x, xs) =>
+    Cons(strcat("Room \"", strcat(x, "\":")),
+    nameRows(names, r.big, tileRows(r.small, printRooms(e, names, xs, rs)))); };
+}
+
+// Helper: the printed lines are the lines of the input.
+function sameLines(a : List<String>, b : List<String>) -> Bool = switch a {
+  Nil => switch b { Nil => true; Cons(y, t) => false; };
+  Cons(x, s) => switch b { Nil => false; Cons(y, t) => eq(x, y) ? sameLines(s, t) : false; };
+}
+
+// Challenge: "each room type has a single-character name". Names must also differ, or the printout would not say
+// which of two rooms a square asks for.
+function listed(x : String, xs : List<String>) -> Bool =
+  switch xs { Nil => false; Cons(y, t) => eq(x, y) ? true : listed(x, t); }
+function plainNames(xs : List<String>) -> Bool =
+  switch xs { Nil => true; Cons(x, t) => strlen(x) === 1 ? (listed(x, t) ? false : plainNames(t)) : false; }
+
+// Challenge: "(room names are case-sensitive)", "room T": the schematic prints back, and the start room is "T".
+function reads(w : Plan, names : Vec<String>[w.cn], start : Fin[w.cn], text : List<String>) -> Bool =
+  sameLines(printRooms(w.e, names, names, w.rooms), text)
+    ? (plainNames(toList(names)) ? eq(index(start, names), "T") : false) : false
+
+// Rooms that this text describes.
+data Schematic(text : List<String>) {
+  MkSchematic(w : Plan, names : Vec<String>[w.cn], start : Fin[w.cn], erased ok : IsTrue(reads(w, names, start, text)))
+}
+
+// The parser, unchecked: the names in the title lines, and the size, half the lines up to the second title
+function isTitle(l : String) -> Bool = eq(substr(l, 0, 4), "Room")
+function namesIn(ls : List<String>) -> List<String> =
+  switch ls { Nil => Nil; Cons(l, t) => isTitle(l) ? Cons(substr(l, 6, 7), namesIn(t)) : namesIn(t); }
+function untilTitle(ls : List<String>, n : Nat) -> Nat =
+  switch ls { Nil => n; Cons(l, t) => isTitle(l) ? n : untilTitle(t, S(n)); }
+function roomRows(ls : List<String>) -> Nat = switch ls { Nil => Z; Cons(l, t) => half(untilTitle(t, Z)); }
+
+// the number of a name
+function finOf(x : String, names : List<String>, n : Nat) -> Option<Fin[n]> = switch n {
+  Z => None;
+  S(k) => switch names { Nil => None; Cons(y, t) => eq(x, y) ? Some(FZ) : nextFin(k, finOf(x, t, k)); };
+}
+function nextFin(k : Nat, o : Option<Fin[k]>) -> Option<Fin[S(k)]> =
+  switch o { None => None; Some(i) => Some(FS(i)); }
+
+// a square grid of n rows of n characters, each read by `read`
+function vecOf<A>(n : Nat, o : Option<List<A>>) -> Option<Vec<A>[n]> =
+  switch o { None => None; Some(xs) => fromListExact(n, xs); }
+function readTile(c : String) -> Option<Tile> =
+  eq(c, "#") ? Some<Tile>(Wall) : (eq(c, ".") ? Some<Tile>(Floor) : None<Tile>)
+function grid<A>(n : Nat, read : (String) -> Option<A>, ls : List<String>) -> Option<Vec<Vec<A>[n]>[n]> =
+  vecOf(n, allSome(map((l : String) => vecOf(n, allSome(map(read, stringSplit(l, "")))), takeNat(n, ls))))
+
+function readRooms(e : Nat, cn : Nat, names : List<String>, ls : List<String>, m : Nat)
+    -> Option<Vec<Room(e, cn)>[m]> = switch m {
+  Z => Some(VNil);
+  S(k) => switch grid(S(e), (x : String) => finOf(x, names, cn), dropNat(S(Z), ls)) {
+    None => None;
+    Some(b) => switch grid(S(e), readTile, dropNat(S(S(e)), ls)) {
+      None => None;
+      Some(s) => switch readRooms(e, cn, names, dropNat(S(natAdd(S(e), S(e))), ls), k) { None => None; Some(rs) =>
+        Some(VCons(MkRoom(e, cn, b, s), rs)); };
+    };
+  };
+}
+
+// keep what was read only if it prints back
+function keepSchematic(text : List<String>, w : Plan, names : Vec<String>[w.cn], start : Fin[w.cn])
+    -> Option<Schematic(text)> =
+  whenTrue(reads(w, names, start, text), (ok) => Some(MkSchematic(text, w, names, start, ok)), None)
+function readNamed(text : List<String>, e : Nat, cn : Nat, names : List<String>) -> Option<Schematic(text)> =
+  switch readRooms(e, cn, names, text, cn) {
+  None => None;
+  Some(rooms) => switch fromListExact(cn, names) { None => None; Some(nv) =>
+    switch finOf("T", names, cn) { None => None; Some(start) =>
+    keepSchematic(text, MkPlan(e, cn, rooms), nv, start); }; };
+}
+function readSchematic(text : List<String>) -> Option<Schematic(text)> = switch roomRows(text) {
+  Z => None;
+  S(e) => readNamed(text, e, lengthNat(namesIn(text)), namesIn(text));
+}
+
+// ---------------------------------------------------------------------------
+// 3. The same map, seen from outside
+// ---------------------------------------------------------------------------
+//
+// `workshop` grows from the inside of every square at once. To reason about it, look at it from outside: room t
+// after k + 1 expansions is t's template with every square replaced by that room after k expansions (`blk`). That
+// the two are one map is `pasteAssoc` (lib/paste.fab), used once per level (`sameLook`).
+
+// the last row and column of a room after k expansions, and its size
+function last(e : Nat, k : Nat) -> Nat = switch k { Z => e; S(j) => natAdd(last(e, j), natMul(e, S(last(e, j)))); }
+function size(w : Plan, k : Nat) -> Nat = S(last(w.e, k))
+
+// room t after k expansions, deployed
+function blk(w : Plan, k : Nat, t : Fin[w.cn]) -> Vec<Vec<Tile>[size(w, k)]>[size(w, k)] = switch k {
+  Z => smallOf(w, t);
+  S(j) => paste(size(w, j), (x : Fin[w.cn]) => blk(w, j, x), bigOf(w, t));
+}
+
+// the middle of a side after k expansions (`half`, lib/nat.fab)
+function middle(w : Plan, k : Nat) -> Nat =
+  switch k { Z => half(w.e); S(j) => spot(half(w.e), size(w, j), middle(w, j)); }
+
+// place i along side d of a room after k expansions, and the middle one
+function doorPos(w : Plan, k : Nat, d : Dir, i : Nat) -> Pos = sidePos(d, last(w.e, k), i)
+function midPos(w : Plan, k : Nat, d : Dir) -> Pos = doorPos(w, k, d, middle(w, k))
+
+// `blk` as the function that `paste` takes
+function asRooms(w : Plan, k : Nat) -> (Fin[w.cn]) -> Vec<Vec<Tile>[size(w, k)]>[size(w, k)] =
+  (x : Fin[w.cn]) => blk(w, k, x)
+
+// One map: every position has the same tile in both.
+erased function sameLook<h : Nat, v : Nat>(w : Plan, k : Nat, g : Vec<Vec<Fin[w.cn]>[v]>[h], r : Nat, c : Nat)
+    -> Id<Option<Tile>>[look(build(w, k, g), r, c), look(paste(size(w, k), asRooms(w, k), g), r, c)] = switch k {
+  Z => Refl;
+  S(j) => trans(sameLook(w, j, expand(w, g), r, c),
+    pasteAssoc(last(w.e, j), w.e, asRooms(w, j), (x : Fin[w.cn]) => bigOf(w, x), g, r, c));
+}
+erased function sameLookP(w : Plan, k : Nat, t : Fin[w.cn], p : Pos)
+    -> Id<Option<Tile>>[lookP(workshop(w, k, t), p), lookP(blk(w, S(k), t), p)] =
+  switch p { MkPos(r, c) => sameLook(w, k, bigOf(w, t), r, c); }
+
+// So a walk on one is a walk on the other.
+erased function toBlocks(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, to : Pos, n : Nat,
+    wk : Walk(workshop(w, k, t), from)[to, n]) -> Walk(blk(w, S(k), t), from)[to, n] = switch wk {
+  Stay(o) => Stay(blk(w, S(k), t), from, transport((z : Option<Tile>) => IsTrue(floor(z)), sameLookP(w, k, t, from))(
+    o));
+  Step<p, q, n1>(w1, d, e, o) =>
+    Step(blk(w, S(k), t), from, toBlocks(w, k, t, from, p, n1, w1), d, e,
+    transport((z : Option<Tile>) => IsTrue(floor(z)), sameLookP(w, k, t, q))(o));
+}
+erased function fromBlocks(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, to : Pos, n : Nat,
+    wk : Walk(blk(w, S(k), t), from)[to, n]) -> Walk(workshop(w, k, t), from)[to, n] = switch wk {
+  Stay(o) => Stay(workshop(w, k, t), from,
+    transport((z : Option<Tile>) => IsTrue(floor(z)), sym(sameLookP(w, k, t, from)))(o));
+  Step<p, q, n1>(w1, d, e, o) =>
+    Step(workshop(w, k, t), from, fromBlocks(w, k, t, from, p, n1, w1), d, e,
+    transport((z : Option<Tile>) => IsTrue(floor(z)), sym(sameLookP(w, k, t, q)))(o));
+}
+
+// Their sizes are equal numbers, though not the same term.
+erased function sizeIs(e : Nat, k : Nat, n : Nat) -> Id<Nat>[sizeAfter(e, k, n), natMul(n, S(last(e, k)))] =
+  switch k {
+  Z => Refl;
+  S(j) => trans(sizeIs(e, j, natMul(n, S(e))), mulAssoc(n, S(e), S(last(e, j))));
+}
+erased function lastIs(e : Nat, k : Nat, c : Nat, h : Id<Nat>[S(c), sizeAfter(e, k, S(e))])
+    -> Id<Nat>[c, last(e, S(k))] = cong((z : Nat) => predN(z), trans(h, sizeIs(e, k, S(e))))
+
+// ---------------------------------------------------------------------------
+// 4. Walks: ends, rewriting, and the way back
+// ---------------------------------------------------------------------------
+
+// the first and the last tile of a walk are empty
+erased function startFloor<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], from : Pos, to : Pos, n : Nat,
+    wk : Walk<h, w>(g, from)[to, n]) -> IsTrue(floor(lookP(g, from))) = switch wk {
+  Stay(o) => o;
+  Step<p, q, k>(w1, d, e, o) => startFloor(g, from, p, k, w1);
+}
+erased function endFloor<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], from : Pos, to : Pos, n : Nat,
+    wk : Walk<h, w>(g, from)[to, n]) -> IsTrue(floor(lookP(g, to))) = switch wk {
+  Stay(o) => o;
+  Step<p, q, k>(w1, d, e, o) => o;
+}
+
+// an empty tile is on the map, so its position is within the bounds
+erased function floorSome(o : Option<Tile>) -> (h : IsTrue(floor(o))) -> IsTrue(isSome(o)) =
+  switch o { None => (h) => h; Some(t) => (h) => trivial; }
+erased function squareBound<A, s : Nat>(g : Vec<Vec<A>[s]>[s], p : Pos) -> (h : IsTrue(isSome(lookP(g, p))))
+    -> IsTrue(inside(s, p)) = switch p { MkPos(r, c) => (h) => rowBound(g, r, c)(h); }
+erased function sideIdx(d : Dir, m : Nat, i : Nat) -> (h : IsTrue(inside(S(m), sidePos(d, m, i))))
+    -> IsTrue(natLt(i, S(m))) = switch d {
+  Up => (h) => h;
+  Down => (h) => andR(natLt(m, S(m)), natLt(i, S(m)), h);
+  Left => (h) => andL(natLt(i, S(m)), true, h);
+  Right => (h) => andL(natLt(i, S(m)), natLt(m, S(m)), h);
+}
+erased function sideOk<A>(d : Dir, m : Nat, i : Nat, g : Vec<Vec<A>[S(m)]>[S(m)],
+    h : IsTrue(isSome(lookP(g, sidePos(d, m, i))))) -> IsTrue(natLt(i, S(m))) =
+  sideIdx(d, m, i)(squareBound(g, sidePos(d, m, i))(h))
+
+// a walk whose ends or length are equal to others
+erased function startAt<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], y : Pos, z : Pos, to : Pos, n : Nat,
+    e : Id<Pos>[y, z]) -> (wk : Walk<h, v>(g, y)[to, n]) -> Walk<h, v>(g, z)[to, n] = switch e { Refl => (wk) => wk; }
+erased function endAt<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], from : Pos, y : Pos, z : Pos, n : Nat,
+    e : Id<Pos>[y, z]) -> (wk : Walk<h, v>(g, from)[y, n]) -> Walk<h, v>(g, from)[z, n] =
+  switch e { Refl => (wk) => wk; }
+erased function lengthIs<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], from : Pos, to : Pos, n : Nat, m : Nat,
+    e : Id<Nat>[n, m]) -> (wk : Walk<h, v>(g, from)[to, n]) -> Walk<h, v>(g, from)[to, m] =
+  switch e { Refl => (wk) => wk; }
+
+// A walk can be walked back, in as many steps.
+erased function nbBack(p : Pos, d : Dir, q : Pos) -> (e : Id<Option<Pos>>[nbP(p, d), Some(q)])
+    -> Id<Option<Pos>>[nbP(q, opp(d)), Some(p)] = switch p { MkPos(r, c) => switch d {
+  Right => (e) => cong((z : Pos) => nbP(z, Left), sym(someInj(MkPos(r, S(c)), q, e)));
+  Down => (e) => cong((z : Pos) => nbP(z, Up), sym(someInj(MkPos(S(r), c), q, e)));
+  Up => switch r { Z => (e) => switch noneSome(q, e) { }; S(a) => (e) =>
+    cong((z : Pos) => nbP(z, Down), sym(someInj(MkPos(a, c), q, e))); };
+  Left => switch c { Z => (e) => switch noneSome(q, e) { }; S(a) => (e) =>
+    cong((z : Pos) => nbP(z, Right), sym(someInj(MkPos(r, a), q, e))); };
+}; }
+erased function stepFirst<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], p : Pos, d : Dir, q : Pos,
+    e : Id<Option<Pos>>[nbP(p, d), Some(q)], op : IsTrue(floor(lookP(g, p))), to : Pos, n : Nat,
+    wk : Walk<h, w>(g, q)[to, n]) -> Walk<h, w>(g, p)[to, S(n)] = switch wk {
+  Stay(o) => Step(g, p, Stay(g, p, op), d, e, o);
+  Step<a, b, k>(w1, d2, e2, o2) => Step(g, p, stepFirst(g, p, d, q, e, op, a, k, w1), d2, e2, o2);
+}
+erased function walkBack<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], from : Pos, to : Pos, n : Nat,
+    wk : Walk<h, w>(g, from)[to, n]) -> Walk<h, w>(g, to)[from, n] = switch wk {
+  Stay(o) => Stay(g, from, o);
+  Step<p, q, k>(w1, d, e, o) =>
+    stepFirst(g, q, opp(d), p, nbBack(p, d, q)(e), o, from, k, walkBack(g, from, p, k, w1));
+}
+
+// ---------------------------------------------------------------------------
+// 5. Doors, links and the claim
+// ---------------------------------------------------------------------------
+//
+// What a level says about a room is small: how far the middle doors of its four sides are from each other. The
+// claim that makes it enough: a walk between any two places on the border of the room either ends where it began,
+// or joins two middle doors and is at least as long as their link.
+
+// a place on the border: the middle of side d, or place i of side d
+data Door { Mid(d : Dir) | Off(d : Dir, i : Nat) }
+function doorIf(b : Bool, d : Dir, i : Nat) -> Door = b ? Mid(d) : Off(d, i)
+function doorAt(h : Nat, d : Dir, i : Nat) -> Door = doorIf(natEq(i, h), d, i)
+function door(w : Plan, k : Nat, d : Dir, i : Nat) -> Door = doorAt(middle(w, k), d, i)
+
+// equality of doors
+function doorEq(a : Door, b : Door) -> Bool = switch a {
+  Mid(d) => switch b { Mid(q) => eq(d, q); Off(q, j) => false; };
+  Off(d, i) => switch b { Mid(q) => false; Off(q, j) => eq(d, q) ? natEq(i, j) : false; };
+}
+erased function doorSound(a : Door, b : Door) -> (h : IsTrue(doorEq(a, b))) -> Id<Door>[a, b] = switch a {
+  Mid(d) => switch b { Mid(q) => (h) => cong((z : Dir) => Mid(z), dirSound(d, q)(h)); Off(q, j) => (h) =>
+    switch h { }; };
+  Off(d, i) => switch b {
+    Mid(q) => (h) => switch h { };
+    Off(q, j) => (h) => trans(cong((z : Dir) => Off(z, i), dirSound(d, q)(andL(eq(d, q), natEq(i, j), h))),
+      cong((z : Nat) => Off(q, z), natSound(i, j, andR(eq(d, q), natEq(i, j), h))));
+  };
+}
+erased function doorRefl(a : Door) -> IsTrue(doorEq(a, a)) =
+  switch a { Mid(d) => dirRefl(d); Off(d, i) => andI(eq(d, d), natEq(i, i), dirRefl(d), natEqRefl(i)); }
+
+// Going round by a third door is no shorter: the triangle inequality, with no link counted as infinitely long.
+function roundBy(same : Bool, a : Option<Bin>, b : Option<Bin>, c : Option<Bin>) -> Bool = same ? true : (switch a {
+  None => true;
+  Some(x) => switch b { None => true; Some(y) => switch c { None => false; Some(z) => binLeq(z, add(x, y)); }; };
+})
+function entry(rows : Four<Four<Option<Bin>>>, p : Dir, q : Dir) -> Option<Bin> = pick(q, pick(p, rows))
+function triangle(rows : Four<Four<Option<Bin>>>) -> Bool =
+  allDirs((r : Dir) => allDirs((p : Dir) =>
+    allDirs((q : Dir) => roundBy(eq(r, q), entry(rows, r, p), entry(rows, p, q), entry(rows, r, q)))))
+
+// The way back is as long as the way there.
+function sameLength(a : Option<Bin>, b : Option<Bin>) -> Bool = switch a {
+  None => switch b { None => true; Some(y) => false; };
+  Some(x) => switch b { None => false; Some(y) => binEq(x, y); };
+}
+function bothWays(rows : Four<Four<Option<Bin>>>) -> Bool =
+  allDirs((p : Dir) => allDirs((q : Dir) => sameLength(entry(rows, p, q), entry(rows, q, p))))
+
+// The distances of one room. Both laws are part of the type, so they are tested once per room, not at every square
+// where the room is used.
+data Links { MkLinks(rows : Four<Four<Option<Bin>>>, erased tri : IsTrue(triangle(rows)),
+    erased back : IsTrue(bothWays(rows))) }
+function link(l : Links, p : Dir, q : Dir) -> Option<Bin> = entry(l.rows, p, q)
+
+// THE CLAIM about a walk from door a to door b in n steps
+function under(o : Option<Bin>, n : Nat) -> Bool = switch o { None => false; Some(d) => natLeq(toNat(d), n); }
+function through(l : Links, a : Door, b : Door) -> Option<Bin> = switch a {
+  Off(p, i) => None;
+  Mid(p) => switch b { Off(q, j) => None; Mid(q) => link(l, p, q); };
+}
+function claim(l : Links, a : Door, b : Door, n : Nat) -> Bool = either(doorEq(a, b), under(through(l, a, b), n))
+
+// the claim of a walk gives the claim of the way back, and holds of a door and itself
+erased function underBack(a : Option<Bin>, b : Option<Bin>, n : Nat) -> (s : IsTrue(sameLength(a, b)))
+    -> (h : IsTrue(under(a, n))) -> IsTrue(under(b, n)) = switch a {
+  None => (s) => (h) => switch h { };
+  Some(x) => switch b { None => (s) => (h) => switch s { }; Some(y) => (s) => (h) =>
+    transport((z : Nat) => IsTrue(natLeq(z, n)), binSound(x, y, s))(h); };
+}
+erased function linkBack(l : Links, p : Dir, q : Dir) -> IsTrue(sameLength(link(l, p, q), link(l, q, p))) =
+  dirIn((x : Dir) => sameLength(entry(l.rows, p, x), entry(l.rows, x, p)), q)(
+    dirIn((y : Dir) => allDirs((x : Dir) => sameLength(entry(l.rows, y, x), entry(l.rows, x, y))), p)(l.back))
+erased function throughBack(l : Links, a : Door, b : Door, n : Nat) -> (h : IsTrue(under(through(l, a, b), n)))
+    -> IsTrue(under(through(l, b, a), n)) = switch a {
+  Off(p, i) => (h) => switch h { };
+  Mid(p) => switch b { Off(q, j) => (h) => switch h { }; Mid(q) => (h) => underBack(link(l, p, q), link(l, q, p), n)(
+    linkBack(l, p, q))(h); };
+}
+erased function claimSame(l : Links, a : Door, n : Nat) -> IsTrue(claim(l, a, a, n)) =
+  orL(doorEq(a, a), under(through(l, a, a), n), doorRefl(a))
+erased function claimBack(l : Links, a : Door, b : Door, n : Nat) -> (h : IsTrue(claim(l, a, b, n)))
+    -> IsTrue(claim(l, b, a, n)) = claimBackBy(l, a, b, n, doorEq(a, b), Refl)
+erased function claimBackBy(l : Links, a : Door, b : Door, n : Nat, s : Bool, e : Id<Bool>[doorEq(a, b), s])
+    -> (h : IsTrue(either(s, under(through(l, a, b), n)))) -> IsTrue(claim(l, b, a, n)) {
+  if (s) { return (h) => transport((z : Door) => IsTrue(claim(l, b, z, n)),
+    sym(doorSound(a, b)(idIsTrue(doorEq(a, b), e))))(claimSame(l, b, n)); }
+  return (h) => orR(doorEq(b, a), under(through(l, b, a), n), throughBack(l, a, b, n)(h));
+}
+
+// So one door needs no search of its own: the middle of the left side. Its walks are read backwards.
+function skipped(h : Nat, d : Dir, i : Nat) -> Bool = eq(d, Left) ? natEq(i, h) : false
+erased function skippedDoor(h : Nat, d : Dir, i : Nat) -> (s : IsTrue(skipped(h, d, i)))
+    -> Id<Door>[doorAt(h, d, i), Mid(Left)] = (s) =>
+  trans(cong((z : Bool) => doorIf(z, d, i), isTrueId(natEq(i, h), andR(eq(d, Left), natEq(i, h), s))),
+    cong((z : Dir) => Mid(z), dirSound(d, Left)(andL(eq(d, Left), natEq(i, h), s))))
+erased function bothSkipped(l : Links, h : Nat, p : Dir, i : Nat, q : Dir, j : Nat, n : Nat,
+    sp : IsTrue(skipped(h, p, i)), sq : IsTrue(skipped(h, q, j)))
+    -> IsTrue(claim(l, doorAt(h, p, i), doorAt(h, q, j), n)) =
+  transport((z : Door) => IsTrue(claim(l, doorAt(h, p, i), z, n)),
+    trans(skippedDoor(h, p, i)(sp), sym(skippedDoor(h, q, j)(sq))))(claimSame(l, doorAt(h, p, i), n))
+erased function notSkipped(s : Bool, e : Id<Bool>[s, false], t : Bool) -> (h : IsTrue(s ? true : t)) -> IsTrue(t) =
+  (h) => transport((z : Bool) => IsTrue(z ? true : t), e)(h)
+
+// What the search leaves at a place: the border door it came from, the distance, and the side it came in by.
+data Mark { MkMark(from : Door, dist : Bin, via : Dir) }
+
+// a mark from door a at most v (or n) steps away: `near` runs, `within` is its meaning
+function near(a : Door, v : Bin, y : Option<Mark>) -> Bool =
+  switch y { None => false; Some(m) => switch m { MkMark(b, u, r) => doorEq(a, b) ? binLeq(u, v) : false; }; }
+function within(y : Option<Mark>, a : Door, n : Nat) -> Bool =
+  switch y { None => false; Some(m) => switch m { MkMark(b, u, r) => doorEq(a, b) ? natLeq(toNat(u), n) : false; }; }
+erased function nearSound(a : Door, v : Bin, y : Option<Mark>) -> (h : IsTrue(near(a, v, y)))
+    -> IsTrue(within(y, a, toNat(v))) = switch y {
+  None => (h) => h;
+  Some(m) => switch m { MkMark(b, u, r) => (h) =>
+    andI(doorEq(a, b), natLeq(toNat(u), toNat(v)), andL(doorEq(a, b), binLeq(u, v), h),
+    idIsTrue(natLeq(toNat(u), toNat(v)), binLeqSound(u, v, andR(doorEq(a, b), binLeq(u, v), h)))); };
+}
+erased function withinUp(y : Option<Mark>, a : Door, n : Nat, k : Nat, le : Id<Bool>[natLeq(n, k), true])
+    -> (h : IsTrue(within(y, a, n))) -> IsTrue(within(y, a, k)) = switch y {
+  None => (h) => h;
+  Some(m) => switch m { MkMark(b, u, r) => (h) =>
+    andI(doorEq(a, b), natLeq(toNat(u), k), andL(doorEq(a, b), natLeq(toNat(u), n), h),
+    idIsTrue(natLeq(toNat(u), k),
+      natLeqTrans(toNat(u), n, k, isTrueId(natLeq(toNat(u), n), andR(doorEq(a, b), natLeq(toNat(u), n), h)), le))); };
+}
+
+// The test of a mark at border door b: it is from b itself, or a link covers it. Then a walk that the mark bounds
+// has the claim.
+function coveredBy(o : Option<Bin>, v : Bin) -> Bool = switch o { None => false; Some(d) => binLeq(d, v); }
+function reach(l : Links, b : Door, y : Option<Mark>) -> Bool = switch y {
+  None => true;
+  Some(m) => switch m { MkMark(a, v, r) => doorEq(a, b) ? true : coveredBy(through(l, a, b), v); };
+}
+erased function coveredUnder(o : Option<Bin>, v : Bin, n : Nat, le : Id<Bool>[natLeq(toNat(v), n), true])
+    -> (h : IsTrue(coveredBy(o, v))) -> IsTrue(under(o, n)) = switch o {
+  None => (h) => h;
+  Some(d) => (h) => idIsTrue(natLeq(toNat(d), n), natLeqTrans(toNat(d), toNat(v), n, binLeqSound(d, v, h), le));
+}
+erased function settleBy(l : Links, a : Door, b : Door, v : Bin, n : Nat, s : Bool,
+    le : Id<Bool>[natLeq(toNat(v), n), true])
+    -> (h : IsTrue(s ? true : coveredBy(through(l, a, b), v))) -> IsTrue(either(s, under(through(l, a, b), n))) {
+  if (s) { return (h) => trivial; }
+  return (h) => coveredUnder(through(l, a, b), v, n, le)(h);
+}
+erased function settle(l : Links, a : Door, b : Door, y : Option<Mark>, n : Nat) -> (w : IsTrue(within(y, a, n)))
+    -> (h : IsTrue(reach(l, b, y))) -> IsTrue(claim(l, a, b, n)) = switch y {
+  None => (w) => (h) => switch w { };
+  Some(m) => switch m { MkMark(a2, v, r) => (w) =>
+    transport((z : Door) => (h : IsTrue(reach(l, b, Some(MkMark(z, v, r)))))
+    -> IsTrue(claim(l, a, b, n)), doorSound(a, a2)(andL(doorEq(a, a2), natLeq(toNat(v), n), w)))(
+      settleBy(l, a, b, v, n, doorEq(a, b),
+        isTrueId(natLeq(toNat(v), n), andR(doorEq(a, a2), natLeq(toNat(v), n), w)))); };
+}
+
+// a test of every border door, and what it gives at each
+function everyDoor(g : (Dir, Nat) -> Bool, n : Nat) -> Bool =
+  below((i : Nat) => g(Up, i) ? (g(Right, i) ? (g(Down, i) ? g(Left, i) : false) : false) : false, n)
+erased function doorOf(g : (Dir, Nat)
+    -> Bool, n : Nat, d : Dir, i : Nat, li : IsTrue(natLt(i, n)), h : IsTrue(everyDoor(g, n))) -> IsTrue(g(d, i)) =
+  fourOf(g, d, i)(belowAt((i : Nat) => g(Up, i) ? (g(Right, i) ? (g(Down, i) ? g(Left, i) : false) : false) : false,
+    n, i)(li)(h))
+erased function fourOf(g : (Dir, Nat) -> Bool, d : Dir, i : Nat)
+    -> (h : IsTrue(g(Up, i) ? (g(Right, i) ? (g(Down, i) ? g(Left, i) : false) : false) : false)) -> IsTrue(g(d, i)) =
+  switch d {
+  Up => (h) => andLI<g(Up, i), both(g(Right, i), both(g(Down, i), g(Left, i)))>(h);
+  Right => (h) => andLI<g(Right, i),
+    both(g(Down, i), g(Left, i))>(andRI<g(Up, i), both(g(Right, i), both(g(Down, i), g(Left, i)))>(h));
+  Down => (h) => andLI<g(Down, i),
+    g(Left, i)>(andRI<g(Right, i),
+    both(g(Down, i), g(Left, i))>(andRI<g(Up, i), both(g(Right, i), both(g(Down, i), g(Left, i)))>(h)));
+  Left => (h) => andRI<g(Down, i),
+    g(Left, i)>(andRI<g(Right, i),
+    both(g(Down, i), g(Left, i))>(andRI<g(Up, i), both(g(Right, i), both(g(Down, i), g(Left, i)))>(h)));
+}
+
+// ---------------------------------------------------------------------------
+// 6. A mundane room: marks on its tiles
+// ---------------------------------------------------------------------------
+//
+// The certificate of one room: fields of marks (a distance for every tile some border door reaches) and the four
+// doors' links. The test is local, one comparison per edge: a neighbour's distance is at most one more. That
+// bounds every walk, by induction on the walk (`gfollow`).
+
+// a mark per tile, and a tile with its mark
+const TileField : Type = List<List<Option<Mark>>>;
+const Spot : Type = Labelled<Tile, Option<Mark>>;
+
+// the edge test: an empty neighbour is at most one step further
+function gmark(o : Option<Spot>) -> Option<Mark> =
+  switch labelOf<Tile, Option<Mark>>(o) { None => None; Some(m) => m; }
+function gcell(o : Option<Spot>) -> Bool = true
+function gsideBy(m : Option<Mark>, f : Bool, y : Option<Mark>) -> Bool =
+  switch m { None => true; Some(k) => switch k { MkMark(a, v, r) => f ? near(a, inc(v), y) : true; }; }
+function gside(x : Option<Spot>, dx : Dir, y : Option<Spot>, dy : Dir) -> Bool =
+  gsideBy(gmark(x), floor(itemOf<Tile, Option<Mark>>(y)), gmark(y))
+
+// the marks laid over the room (lib/grid.fab's `labelGrid`), which doesn't change the room
+function gridMark(g : List<List<Spot>>, p : Pos) -> Option<Mark> =
+  switch p { MkPos(r, c) => gmark(nth2<Spot>(g, r, c)); }
+function tileIs(g : List<List<Spot>>, p : Pos) -> Option<Tile> =
+  switch p { MkPos(r, c) => itemOf<Tile, Option<Mark>>(nth2<Spot>(g, r, c)); }
+function lay<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], f : TileField) -> List<List<Spot>> =
+  labelGrid<Tile, Option<Mark>>(rowsOf(g), f)
+erased function layItem<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], f : TileField, p : Pos)
+    -> Id<Option<Tile>>[tileIs(lay(g, f), p), lookP(g, p)] = switch p {
+  MkPos(r, c) => trans(labelAt<Tile, Option<Mark>>(rowsOf(g), f, r, c), rowsAt(g, r, c));
+}
+
+// what the test gives: along a walk of n steps the mark is at most n
+erased function gsideUse(m : Option<Mark>, f : Bool, y : Option<Mark>, a : Door, n : Nat) -> (hf : IsTrue(f))
+    -> (w : IsTrue(within(m, a, n))) -> (h : IsTrue(gsideBy(m, f, y))) -> IsTrue(within(y, a, S(n))) = switch m {
+  None => (hf) => (w) => switch w { };
+  Some(k) => switch k { MkMark(b, v, r) => (hf) => (w) => (h) =>
+    withinUp(y, a, toNat(inc(v)), S(n), transportT((z : Nat) => Id<Bool>[natLeq(z, S(n)), true], sym(incSound(v)))(
+      isTrueId(natLeq(toNat(v), n), andR(doorEq(a, b), natLeq(toNat(v), n), w))))(
+      transport((z : Door) => IsTrue(within(y, z, toNat(inc(v)))),
+        sym(doorSound(a, b)(andL(doorEq(a, b), natLeq(toNat(v), n), w))))(
+        nearSound(b, inc(v), y)(ifTrue(f, near(b, inc(v), y))(hf)(h)))); };
+}
+erased function ifTrue(f : Bool, x : Bool) -> (hf : IsTrue(f)) -> (h : IsTrue(f ? x : true)) -> IsTrue(x) {
+  if (f) { return (hf) => (h) => h; }
+  return (hf) => switch hf { };
+}
+erased function gstep(g : List<List<Spot>>, ok : IsTrue(gridOk<Spot>(gcell, gside, g)), p : Pos, d : Dir, q : Pos,
+    a : Door, n : Nat,
+    e : Id<Option<Pos>>[nbP(p, d), Some(q)], hf : IsTrue(floor(tileIs(g, q))))
+      -> (w : IsTrue(within(gridMark(g, p), a, n))) -> IsTrue(within(gridMark(g, q), a, S(n))) = switch p {
+  MkPos(r, c) => switch q { MkPos(qr, qc) => (w) =>
+    gsideUse(gmark(nth2<Spot>(g, r, c)), floor(itemOf<Tile, Option<Mark>>(nth2<Spot>(g, qr, qc))),
+      gmark(nth2<Spot>(g, qr, qc)), a, n)(hf)(w)(
+      transport((o : Option<Pos>) => IsTrue(gside(nth2<Spot>(g, r, c), d, nbAt<Spot>(g, o), opp(d))), e)(
+        facingOf<Spot>(gcell, gside, trivial, trivial, g, ok, r, c, d)));
+  };
+}
+erased function gfollow<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], f : TileField,
+    ok : IsTrue(gridOk<Spot>(gcell, gside, lay(g, f))),
+    from : Pos, a : Door, s : IsTrue(within(gridMark(lay(g, f), from), a, Z)), to : Pos, n : Nat,
+      wk : Walk<h, w>(g, from)[to, n]) -> IsTrue(within(gridMark(lay(g, f), to), a, n)) = switch wk {
+  Stay(o) => s;
+  Step<p, q, k>(w1, d, e, o) =>
+    gstep(lay(g, f), ok, p, d, q, a, k, e, transport((z : Option<Tile>) => IsTrue(floor(z)), sym(layItem(g, f, q)))(
+    o))(gfollow(g, f, ok, from, a, s, p, k, w1));
+}
+
+// the fields of one room; every mark on the border is covered
+function layAll<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], fs : List<TileField>) -> List<List<List<Spot>>> =
+  switch fs {
+  Nil => Nil;
+  Cons(f, r) => Cons(lay(g, f), layAll(g, r));
+}
+function greach(e : Nat, h : Nat, l : Links, g : List<List<Spot>>) -> (Dir, Nat) -> Bool =
+  (d : Dir, i : Nat) => reach(l, doorAt(h, d, i), gridMark(g, sidePos(d, e, i)))
+function gfieldOk(e : Nat, h : Nat, l : Links, g : List<List<Spot>>) -> Bool =
+  gridOk<Spot>(gcell, gside, g) ? everyDoor(greach(e, h, l, g), S(e)) : false
+function gfieldsOk(e : Nat, h : Nat, l : Links, gs : List<List<List<Spot>>>) -> Bool =
+  switch gs { Nil => true; Cons(g, r) => gfieldOk(e, h, l, g) ? gfieldsOk(e, h, l, r) : false; }
+
+// every empty border tile starts some field, with distance 0 (the skipped one excepted)
+function gstarted(e : Nat, h : Nat, gs : List<List<List<Spot>>>, d : Dir, i : Nat) -> Bool = switch gs {
+  Nil => false;
+  Cons(g, r) => near(doorAt(h, d, i), BZ, gridMark(g, sidePos(d, e, i))) ? true : gstarted(e, h, r, d, i);
+}
+function gstarts(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], gs : List<List<List<Spot>>>) -> (Dir, Nat)
+    -> Bool =
+  (d : Dir, i : Nat) => skipped(h, d, i) ? true
+    : (floor(lookP(g, sidePos(d, e, i))) ? gstarted(e, h, gs, d, i) : true)
+
+// THE TEST of a mundane room
+function groundBy(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], l : Links, gs : List<List<List<Spot>>>)
+    -> Bool =
+  gfieldsOk(e, h, l, gs) ? everyDoor(gstarts(e, h, g, gs), S(e)) : false
+function groundRoom(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], l : Links, fs : List<TileField>) -> Bool =
+  groundBy(e, h, g, l, layAll(g, fs))
+
+// Its meaning: every walk between two border doors has the claim.
+erased function nearStart(a : Door, y : Option<Mark>) -> (h : IsTrue(near(a, BZ, y))) -> IsTrue(within(y, a, Z)) =
+  (h) => nearSound(a, BZ, y)(h)
+erased function gfieldLb(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], l : Links, f : TileField, p : Dir,
+    i : Nat, q : Dir, j : Nat, lj : IsTrue(natLt(j, S(e))), n : Nat,
+    wk : Walk<S(e), S(e)>(g, sidePos(p, e, i))[sidePos(q, e, j), n], ok : IsTrue(gfieldOk(e, h, l, lay(g, f))),
+      s : IsTrue(near(doorAt(h, p, i), BZ, gridMark(lay(g, f), sidePos(p, e, i)))))
+    -> IsTrue(claim(l, doorAt(h, p, i), doorAt(h, q, j), n)) =
+  settle(l, doorAt(h, p, i), doorAt(h, q, j), gridMark(lay(g, f), sidePos(q, e, j)), n)(
+    gfollow(g, f, andL(gridOk<Spot>(gcell, gside, lay(g, f)), everyDoor(greach(e, h, l, lay(g, f)), S(e)), ok),
+      sidePos(p, e, i), doorAt(h, p, i), nearStart(doorAt(h, p, i), gridMark(lay(g, f), sidePos(p, e, i)))(s),
+        sidePos(q, e, j), n, wk))(
+    doorOf(greach(e, h, l, lay(g, f)), S(e), q, j, lj,
+      andR(gridOk<Spot>(gcell, gside, lay(g, f)), everyDoor(greach(e, h, l, lay(g, f)), S(e)), ok)))
+erased function gfieldsLb(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], l : Links, fs : List<TileField>,
+    p : Dir, i : Nat, q : Dir, j : Nat, lj : IsTrue(natLt(j, S(e))), n : Nat,
+    wk : Walk<S(e), S(e)>(g, sidePos(p, e, i))[sidePos(q, e, j), n])
+    -> (ok : IsTrue(gfieldsOk(e, h, l, layAll(g, fs)))) -> (s : IsTrue(gstarted(e, h, layAll(g, fs), p, i)))
+      -> IsTrue(claim(l, doorAt(h, p, i), doorAt(h, q, j), n)) = switch fs {
+  Nil => (ok) => (s) => switch s { };
+  Cons(f, r) => (ok) => gfieldsBy(e, h, g, l, f, r, p, i, q, j, lj, n, wk, ok,
+    near(doorAt(h, p, i), BZ, gridMark(lay(g, f), sidePos(p, e, i))), Refl);
+}
+erased function gfieldsBy(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], l : Links, f : TileField,
+    r : List<TileField>, p : Dir, i : Nat, q : Dir, j : Nat, lj : IsTrue(natLt(j, S(e))), n : Nat,
+    wk : Walk<S(e), S(e)>(g, sidePos(p, e, i))[sidePos(q, e, j), n],
+      ok : IsTrue(gfieldsOk(e, h, l, layAll(g, Cons(f, r)))), b : Bool,
+      eb : Id<Bool>[near(doorAt(h, p, i), BZ, gridMark(lay(g, f), sidePos(p, e, i))), b])
+    -> (s : IsTrue(b ? true : gstarted(e, h, layAll(g, r), p, i)))
+      -> IsTrue(claim(l, doorAt(h, p, i), doorAt(h, q, j), n)) {
+  if (b) { return (s) => gfieldLb(e, h, g, l, f, p, i, q, j, lj, n, wk,
+    andL(gfieldOk(e, h, l, lay(g, f)), gfieldsOk(e, h, l, layAll(g, r)), ok),
+    idIsTrue(near(doorAt(h, p, i), BZ, gridMark(lay(g, f), sidePos(p, e, i))), eb)); }
+  return (s) => gfieldsLb(e, h, g, l, r, p, i, q, j, lj, n, wk)(
+    andR(gfieldOk(e, h, l, lay(g, f)), gfieldsOk(e, h, l, layAll(g, r)), ok))(s);
+}
+erased function groundOne(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], l : Links, fs : List<TileField>,
+    ok : IsTrue(groundRoom(e, h, g, l, fs)), p : Dir, i : Nat, q : Dir, j : Nat, n : Nat,
+    ns : Id<Bool>[skipped(h, p, i), false],
+    wk : Walk<S(e), S(e)>(g, sidePos(p, e, i))[sidePos(q, e, j), n])
+      -> IsTrue(claim(l, doorAt(h, p, i), doorAt(h, q, j), n)) =
+  gfieldsLb(e, h, g, l, fs, p, i, q, j,
+    sideOk(q, e, j, g, floorSome(lookP(g, sidePos(q, e, j)))(endFloor(g, sidePos(p, e, i), sidePos(q, e, j), n, wk))),
+    n, wk)(
+    andL(gfieldsOk(e, h, l, layAll(g, fs)), everyDoor(gstarts(e, h, g, layAll(g, fs)), S(e)), ok))(
+    ifTrue(floor(lookP(g, sidePos(p, e, i))), gstarted(e, h, layAll(g, fs), p, i))(
+      startFloor(g, sidePos(p, e, i), sidePos(q, e, j), n, wk))(
+      notSkipped(skipped(h, p, i), ns, floor(lookP(g, sidePos(p, e, i)))
+        ? gstarted(e, h, layAll(g, fs), p, i) : true)(
+        doorOf(gstarts(e, h, g, layAll(g, fs)), S(e), p, i,
+          sideOk(p, e, i, g, floorSome(lookP(g, sidePos(p, e, i)))(
+          startFloor(g, sidePos(p, e, i), sidePos(q, e, j), n, wk))),
+          andR(gfieldsOk(e, h, l, layAll(g, fs)), everyDoor(gstarts(e, h, g, layAll(g, fs)), S(e)), ok)))))
+erased function groundTwo(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], l : Links, fs : List<TileField>,
+    ok : IsTrue(groundRoom(e, h, g, l, fs)), p : Dir, i : Nat, q : Dir, j : Nat, n : Nat,
+    wk : Walk<S(e), S(e)>(g, sidePos(p, e, i))[sidePos(q, e, j), n], s : Bool, es : Id<Bool>[skipped(h, p, i), s],
+      s2 : Bool, es2 : Id<Bool>[skipped(h, q, j), s2]) -> IsTrue(claim(l, doorAt(h, p, i), doorAt(h, q, j), n)) {
+  if (s) {
+    if (s2) { return bothSkipped(l, h, p, i, q, j, n, idIsTrue(skipped(h, p, i), es),
+      idIsTrue(skipped(h, q, j), es2)); }
+    return claimBack(l, doorAt(h, q, j), doorAt(h, p, i), n)(
+      groundOne(e, h, g, l, fs, ok, q, j, p, i, n, es2, walkBack(g, sidePos(p, e, i), sidePos(q, e, j), n, wk)));
+  }
+  return groundOne(e, h, g, l, fs, ok, p, i, q, j, n, es, wk);
+}
+erased function groundLb(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], l : Links, fs : List<TileField>,
+    ok : IsTrue(groundRoom(e, h, g, l, fs)), p : Dir, i : Nat, q : Dir, j : Nat, n : Nat,
+    wk : Walk<S(e), S(e)>(g, sidePos(p, e, i))[sidePos(q, e, j), n])
+      -> IsTrue(claim(l, doorAt(h, p, i), doorAt(h, q, j), n)) =
+      groundTwo(e, h, g, l, fs, ok, p, i, q, j, n, wk, skipped(h, p, i), Refl, skipped(h, q, j), Refl)
+
+// ---------------------------------------------------------------------------
+// 7. A room of rooms: marks on the doors of its squares
+// ---------------------------------------------------------------------------
+//
+// One level up, a template's squares are rooms whose links are known, and a place is a door of a square: four marks
+// per square. Two tests: across the border between two squares (one step), and through a square (a link).
+
+// four marks per square, and a square with its room and marks
+const Field : Type = List<List<Four<Option<Mark>>>>;
+function Square(c : Nat) -> Type = Labelled<Fin[c], Four<Option<Mark>>>
+
+// the mark at side d of a square
+function smark<c : Nat>(o : Option<Square(c)>, d : Dir) -> Option<Mark> =
+  switch labelOf<Fin[c], Four<Option<Mark>>>(o) { None => None; Some(f) => pick(d, f); }
+
+// Every mark is the side the search entered the square by, or that side's mark plus a link.
+function fromVia(o : Option<Bin>, r : Option<Mark>, v : Bin) -> Bool =
+  switch o { None => false; Some(d) => switch r { None => false; Some(k) => sumIs(v, d, k.dist); }; }
+function rooted(l : Links, f : Four<Option<Mark>>, q : Dir, r : Dir, v : Bin) -> Bool =
+  eq(r, q) ? true : fromVia(link(l, r, q), pick(r, f), v)
+
+// A door linked to a marked one is marked, and no further than by the link. If both marks come from one entry, the
+// triangle inequality gives that (`nextMark`) and nothing is compared. A loop can enter a square by two sides;
+// then compare.
+function sameEntry(s : Bool, u : Bin, d : Bin, v : Bin) -> Bool = s ? true : binLeq(u, add(d, v))
+function follows(o : Option<Bin>, a : Door, v : Bin, r : Dir, y : Option<Mark>) -> Bool = switch o {
+  None => true;
+  Some(d) => switch y { None => false; Some(k) =>
+    switch k { MkMark(b, u, s) => doorEq(a, b) ? sameEntry(eq(r, s), u, d, v) : false; }; };
+}
+
+// the square test; `allDirs` is written out, so that no closure is built per square
+function followRow(row : Four<Option<Bin>>, f : Four<Option<Mark>>, a : Door, v : Bin, r : Dir) -> Bool =
+  follows(pick(Up, row), a, v, r, pick(Up, f))
+    ? (follows(pick(Right, row), a, v, r, pick(Right, f))
+    ? (follows(pick(Down, row), a, v, r, pick(Down, f))
+    ? follows(pick(Left, row), a, v, r, pick(Left, f)) : false) : false) : false
+function markBy(l : Links, f : Four<Option<Mark>>, q : Dir, y : Option<Mark>) -> Bool = switch y {
+  None => true;
+  Some(k) => switch k { MkMark(a, v, r) => rooted(l, f, q, r, v) ? followRow(pick(q, l.rows), f, a, v, r) : false; };
+}
+function passAll(l : Links, f : Four<Option<Mark>>) -> Bool =
+  markBy(l, f, Up, pick(Up, f))
+    ? (markBy(l, f, Right, pick(Right, f))
+    ? (markBy(l, f, Down, pick(Down, f)) ? markBy(l, f, Left, pick(Left, f)) : false) : false) : false
+
+// the two tests as lib/grid.fab's `gridOk` wants them
+function scellBy<c : Nat>(links : Vec<Links>[c], o : Option<Square(c)>) -> Bool = switch o {
+  None => true;
+  Some(x) => switch x { MkLabelled(t, l) => switch l { None => true; Some(f) => passAll(index(t, links), f); }; };
+}
+function scell<c : Nat>(links : Vec<Links>[c]) -> (Option<Square(c)>) -> Bool =
+  (o : Option<Square(c)>) => scellBy(links, o)
+function sside<c : Nat>(x : Option<Square(c)>, dx : Dir, y : Option<Square(c)>, dy : Dir) -> Bool =
+  gsideBy(smark(x, dx), isSome(y), smark(y, dy))
+
+// the marks laid over the template
+function smarkAt<c : Nat>(g : List<List<Square(c)>>, p : Pos, d : Dir) -> Option<Mark> =
+  switch p { MkPos(r, k) => smark(nth2<Square(c)>(g, r, k), d); }
+function slay<c : Nat, h : Nat, w : Nat>(g : Vec<Vec<Fin[c]>[w]>[h], f : Field) -> List<List<Square(c)>> =
+  labelGrid<Fin[c], Four<Option<Mark>>>(rowsOf(g), f)
+function roomIs<c : Nat>(g : List<List<Square(c)>>, p : Pos) -> Option<Fin[c]> =
+  switch p { MkPos(r, k) => itemOf<Fin[c], Four<Option<Mark>>>(nth2<Square(c)>(g, r, k)); }
+erased function slayItem<c : Nat, h : Nat, w : Nat>(g : Vec<Vec<Fin[c]>[w]>[h], f : Field, p : Pos)
+    -> Id<Option<Fin[c]>>[roomIs(slay(g, f), p), lookP(g, p)] = switch p {
+  MkPos(r, k) => trans(labelAt<Fin[c], Four<Option<Mark>>>(rowsOf(g), f, r, k), rowsAt(g, r, k));
+}
+
+// a mark that is an entry's mark plus a link, as equations
+function distOf(o : Option<Mark>) -> Option<Bin> = switch o { None => None; Some(k) => Some(k.dist); }
+function binOr(o : Option<Bin>) -> Bin = switch o { None => BZ; Some(v) => v; }
+prop Via(l : Links, f : Four<Option<Mark>>, r : Dir, q : Dir, v : Bin) {
+  MkVia(d : Bin, u : Bin, el : Id<Option<Bin>>[link(l, r, q), Some(d)],
+    er : Id<Option<Bin>>[distOf(pick(r, f)), Some(u)], es : Id<Nat>[toNat(v), natAdd(toNat(d), toNat(u))])
+}
+erased function viaOf(l : Links, f : Four<Option<Mark>>, r : Dir, q : Dir, v : Bin, o : Option<Bin>,
+    eo : Id<Option<Bin>>[link(l, r, q), o], y : Option<Mark>, ey : Id<Option<Mark>>[pick(r, f), y])
+    -> (h : IsTrue(fromVia(o, y, v))) -> Via(l, f, r, q, v) = switch o {
+  None => (h) => switch h { };
+  Some(d) => switch y {
+    None => (h) => switch h { };
+    Some(k) => (h) => MkVia(l, f, r, q, v, d, k.dist, eo, cong((z : Option<Mark>) => distOf(z), ey),
+      sumIsSound(v, d, k.dist, h));
+  };
+}
+erased function sameBin(o : Option<Bin>, a : Bin, b : Bin, ea : Id<Option<Bin>>[o, Some(a)],
+    eb : Id<Option<Bin>>[o, Some(b)]) -> Id<Nat>[toNat(a), toNat(b)] =
+  cong((z : Option<Bin>) => toNat(binOr(z)), trans(sym(ea), eb))
+
+// the link from r to q is no longer than the way round by p
+erased function wayRound(l : Links, r : Dir, p : Dir, q : Dir, ne : Id<Bool>[eq(r, q), false], a : Bin, b : Bin,
+    c : Bin, ea : Id<Option<Bin>>[link(l, r, p), Some(a)], eb : Id<Option<Bin>>[link(l, p, q), Some(b)],
+    ec : Id<Option<Bin>>[link(l, r, q), Some(c)])
+    -> Id<Bool>[natLeq(toNat(c), natAdd(toNat(a), toNat(b))), true] =
+  transportT((z : Nat) => Id<Bool>[natLeq(toNat(c), z), true], addSound(a, b))(binLeqSound(c, add(a, b),
+    transport((z : Option<Bin>) => IsTrue(roundBy(false, Some(a), Some(b), z)), ec)(
+      transport((z : Option<Bin>) => IsTrue(roundBy(false, Some(a), z, link(l, r, q))), eb)(
+        transport((z : Option<Bin>) => IsTrue(roundBy(false, z, link(l, p, q), link(l, r, q))), ea)(
+          transport((z : Bool) => IsTrue(roundBy(z, link(l, r, p), link(l, p, q), link(l, r, q))), ne)(
+            dirIn((x : Dir) => roundBy(eq(r, x), link(l, r, p), link(l, p, x), link(l, r, x)), q)(
+              dirIn((y : Dir) => allDirs((x : Dir) => roundBy(eq(r, x), link(l, r, y), link(l, y, x), link(l, r, x))),
+                p)(
+                dirIn((s : Dir) => allDirs((y : Dir) =>
+                  allDirs((x : Dir) => roundBy(eq(s, x), link(l, s, y), link(l, y, x), link(l, s, x)))), r)(
+                  l.tri)))))))))
+
+// four ways for doors p and q to have their marks; each time q's is at most p's plus the link
+erased function viaVia(l : Links, f : Four<Option<Mark>>, p : Dir, q : Dir, r : Dir, d : Bin, vp : Bin, vq : Bin,
+    ed : Id<Option<Bin>>[link(l, p, q), Some(d)], ne : Id<Bool>[eq(r, q), false], a : Via(l, f, r, p, vp),
+    b : Via(l, f, r, q, vq))
+    -> IsTrue(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp)))) = switch a {
+  MkVia(dp, u, el, er, es) => switch b { MkVia(dq, u2, el2, er2, es2) =>
+    idIsTrue(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp))),
+      natLeqTrans(toNat(vq), natAdd(natAdd(toNat(dp), toNat(d)), toNat(u)), natAdd(toNat(d), toNat(vp)),
+      natLeqTrans(toNat(vq), natAdd(toNat(dq), toNat(u)), natAdd(natAdd(toNat(dp), toNat(d)), toNat(u)),
+        leqOfEq(toNat(vq), natAdd(toNat(dq), toNat(u)),
+          trans(es2, cong((z : Nat) => natAdd(toNat(dq), z), sameBin(distOf(pick(r, f)), u2, u, er2, er)))),
+        leqPlusR(toNat(dq), natAdd(toNat(dp), toNat(d)), toNat(u), wayRound(l, r, p, q, ne, dp, d, dq, el, ed, el2))),
+      leqOfEq(natAdd(natAdd(toNat(dp), toNat(d)), toNat(u)), natAdd(toNat(d), toNat(vp)),
+        trans(plusAssoc(toNat(dp), toNat(d), toNat(u)),
+          trans(plusSwap(toNat(d), toNat(dp), toNat(u)), cong((z : Nat) => natAdd(toNat(d), z), sym(es))))))); };
+}
+erased function viaEntry(l : Links, f : Four<Option<Mark>>, p : Dir, r : Dir, d : Bin, vp : Bin, vq : Bin,
+    eq1 : Id<Option<Bin>>[distOf(pick(r, f)), Some(vq)], a : Via(l, f, r, p, vp))
+    -> IsTrue(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp)))) = switch a {
+  MkVia(dp, u, el, er, es) => idIsTrue(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp))),
+    natLeqTrans(toNat(vq), toNat(vp), natAdd(toNat(d), toNat(vp)),
+    transportT((z : Nat) => Id<Bool>[natLeq(toNat(vq), z), true],
+      trans(cong((z : Nat) => natAdd(toNat(dp), z), sameBin(distOf(pick(r, f)), vq, u, eq1, er)), sym(es)))(
+      leqPlusSelf(toNat(dp), toNat(vq))),
+    leqPlusSelf(toNat(d), toNat(vp))));
+}
+erased function entryVia(l : Links, f : Four<Option<Mark>>, p : Dir, q : Dir, d : Bin, vp : Bin, vq : Bin,
+    ed : Id<Option<Bin>>[link(l, p, q), Some(d)], ep : Id<Option<Bin>>[distOf(pick(p, f)), Some(vp)],
+    b : Via(l, f, p, q, vq)) -> IsTrue(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp)))) = switch b {
+  MkVia(dq, u, el, er, es) => idIsTrue(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp))),
+    leqOfEq(toNat(vq), natAdd(toNat(d), toNat(vp)),
+    trans(es, trans(cong((z : Nat) => natAdd(z, toNat(u)), sameBin(link(l, p, q), dq, d, el, ed)),
+      cong((z : Nat) => natAdd(toNat(d), z), sameBin(distOf(pick(p, f)), u, vp, er, ep))))));
+}
+erased function nextMark(l : Links, f : Four<Option<Mark>>, p : Dir, q : Dir, r : Dir, d : Bin, vp : Bin, vq : Bin,
+    ed : Id<Option<Bin>>[link(l, p, q), Some(d)], ep : Id<Option<Bin>>[distOf(pick(p, f)), Some(vp)],
+    eq1 : Id<Option<Bin>>[distOf(pick(q, f)), Some(vq)],
+    s : Bool, es : Id<Bool>[eq(r, p), s], s2 : Bool, es2 : Id<Bool>[eq(r, q), s2])
+      -> (hp : IsTrue(s ? true : fromVia(link(l, r, p), pick(r, f), vp)))
+      -> (hq : IsTrue(s2 ? true : fromVia(link(l, r, q), pick(r, f), vq)))
+      -> IsTrue(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp)))) {
+  if (s) {
+    if (s2) { return (hp) => (hq) =>
+      idIsTrue(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp))),
+      transportT((z : Nat) => Id<Bool>[natLeq(z, natAdd(toNat(d), toNat(vp))), true],
+      sameBin(distOf(pick(r, f)), vp, vq,
+        transportT((z : Dir) => Id<Option<Bin>>[distOf(pick(z, f)), Some(vp)],
+        sym(dirSound(r, p)(idIsTrue(eq(r, p), es))))(ep),
+        transportT((z : Dir) => Id<Option<Bin>>[distOf(pick(z, f)), Some(vq)],
+        sym(dirSound(r, q)(idIsTrue(eq(r, q), es2))))(eq1)))(leqPlusSelf(toNat(d), toNat(vp)))); }
+    return (hp) => (hq) => entryVia(l, f, p, q, d, vp, vq, ed, ep,
+      transport((z : Dir) => Via(l, f, z, q, vq), dirSound(r, p)(idIsTrue(eq(r, p), es)))(
+      viaOf(l, f, r, q, vq, link(l, r, q), Refl, pick(r, f), Refl)(hq)));
+  }
+  if (s2) { return (hp) => (hq) =>
+    viaEntry(l, f, p, r, d, vp, vq,
+    transportT((z : Dir) => Id<Option<Bin>>[distOf(pick(z, f)), Some(vq)],
+    sym(dirSound(r, q)(idIsTrue(eq(r, q), es2))))(eq1), viaOf(l, f, r, p, vp, link(l, r, p), Refl, pick(r, f), Refl)(
+    hp)); }
+  return (hp) => (hq) => viaVia(l, f, p, q, r, d, vp, vq, ed, es2,
+    viaOf(l, f, r, p, vp, link(l, r, p), Refl, pick(r, f), Refl)(hp),
+    viaOf(l, f, r, q, vq, link(l, r, q), Refl, pick(r, f), Refl)(hq));
+}
+erased function eitherEntry(l : Links, f : Four<Option<Mark>>, p : Dir, q : Dir, r : Dir, r2 : Dir, d : Bin, vp : Bin,
+    vq : Bin, ed : Id<Option<Bin>>[link(l, p, q), Some(d)], ep : Id<Option<Bin>>[distOf(pick(p, f)), Some(vp)],
+    eq1 : Id<Option<Bin>>[distOf(pick(q, f)), Some(vq)],
+    s : Bool, es : Id<Bool>[eq(r, r2), s]) -> (h : IsTrue(sameEntry(s, vq, d, vp)))
+      -> (hp : IsTrue(rooted(l, f, p, r, vp))) -> (hq : IsTrue(rooted(l, f, q, r2, vq)))
+      -> IsTrue(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp)))) {
+  if (s) { return (h) => (hp) => (hq) =>
+    nextMark(l, f, p, q, r, d, vp, vq, ed, ep, eq1, eq(r, p), Refl, eq(r, q), Refl)(hp)(
+    transport((z : Dir) => IsTrue(rooted(l, f, q, z, vq)), sym(dirSound(r, r2)(idIsTrue(eq(r, r2), es))))(hq)); }
+  return (h) => (hp) => (hq) => transport((z : Nat) => IsTrue(natLeq(toNat(vq), z)), addSound(d, vp))(
+    idIsTrue(natLeq(toNat(vq), toNat(add(d, vp))), binLeqSound(vq, add(d, vp), h)));
+}
+
+// THE SQUARE TEST, read: from a mark at side p, over a link to side q
+erased function passLast(l : Links, f : Four<Option<Mark>>, p : Dir, q : Dir, a : Door, n : Nat, n2 : Nat, d : Bin,
+    ed : Id<Option<Bin>>[link(l, p, q), Some(d)], b : Door, vp : Bin, r : Dir,
+    ep : Id<Option<Mark>>[pick(p, f), Some(MkMark(b, vp, r))],
+    y : Option<Mark>, ey : Id<Option<Mark>>[pick(q, f), y], w : IsTrue(doorEq(a, b) ? natLeq(toNat(vp), n) : false),
+      u : IsTrue(natLeq(toNat(d), n2)), hp : IsTrue(rooted(l, f, p, r, vp)))
+    -> (fo : IsTrue(follows(Some(d), b, vp, r, y))) -> (hq : IsTrue(markBy(l, f, q, y)))
+      -> IsTrue(within(y, a, natAdd(n2, n))) = switch y {
+  None => (fo) => (hq) => switch fo { };
+  Some(k) => switch k { MkMark(b2, vq, r2) => (fo) => (hq) => andI(doorEq(a, b2), natLeq(toNat(vq), natAdd(n2, n)),
+    transport((z : Door) => IsTrue(doorEq(a, z)), doorSound(b, b2)(
+      andL(doorEq(b, b2), sameEntry(eq(r, r2), vq, d, vp), fo)))(andL(doorEq(a, b), natLeq(toNat(vp), n), w)),
+    idIsTrue(natLeq(toNat(vq), natAdd(n2, n)), natLeqTrans(toNat(vq), natAdd(toNat(d), toNat(vp)), natAdd(n2, n),
+      isTrueId(natLeq(toNat(vq), natAdd(toNat(d), toNat(vp))),
+        eitherEntry(l, f, p, q, r, r2, d, vp, vq, ed, cong((z : Option<Mark>) => distOf(z), ep),
+        cong((z : Option<Mark>) => distOf(z), ey), eq(r, r2), Refl)(
+        andR(doorEq(b, b2), sameEntry(eq(r, r2), vq, d, vp), fo))(hp)(
+          andL(rooted(l, f, q, r2, vq), allDirs((x : Dir) => follows(link(l, q, x), b2, vq, r2, pick(x, f))), hq))),
+      plusMono(toNat(d), n2, toNat(vp), n, isTrueId(natLeq(toNat(d), n2), u),
+        isTrueId(natLeq(toNat(vp), n), andR(doorEq(a, b), natLeq(toNat(vp), n), w)))))); };
+}
+erased function passNext(l : Links, f : Four<Option<Mark>>, p : Dir, q : Dir, a : Door, n : Nat, n2 : Nat,
+    y : Option<Mark>, ey : Id<Option<Mark>>[pick(p, f), y], o : Option<Bin>, eo : Id<Option<Bin>>[link(l, p, q), o],
+    h : IsTrue(passAll(l, f)))
+    -> (w : IsTrue(within(y, a, n))) -> (u : IsTrue(under(o, n2))) -> (hp : IsTrue(markBy(l, f, p, y)))
+      -> IsTrue(within(pick(q, f), a, natAdd(n2, n))) = switch y {
+  None => (w) => switch w { };
+  Some(k) => switch k { MkMark(b, vp, r) => switch o {
+    None => (w) => (u) => switch u { };
+    Some(d) => (w) => (u) => (hp) =>
+      passLast(l, f, p, q, a, n, n2, d, eo, b, vp, r, ey, pick(q, f), Refl, w, u,
+      andL(rooted(l, f, p, r, vp), allDirs((x : Dir) => follows(link(l, p, x), b, vp, r, pick(x, f))), hp))(
+      transport((z : Option<Bin>) => IsTrue(follows(z, b, vp, r, pick(q, f))), eo)(
+        dirIn((x : Dir) => follows(link(l, p, x), b, vp, r, pick(x, f)), q)(
+        andR(rooted(l, f, p, r, vp), allDirs((x : Dir) => follows(link(l, p, x), b, vp, r, pick(x, f))), hp))))(
+      dirIn((x : Dir) => markBy(l, f, x, pick(x, f)), q)(h));
+  }; };
+}
+erased function passUse(l : Links, f : Four<Option<Mark>>, p : Dir, q : Dir, a : Door, n : Nat, n2 : Nat,
+    h : IsTrue(passAll(l, f))) -> (w : IsTrue(within(pick(p, f), a, n))) -> (u : IsTrue(under(link(l, p, q), n2)))
+    -> IsTrue(within(pick(q, f), a, natAdd(n2, n))) =
+  (w) => (u) => passNext(l, f, p, q, a, n, n2, pick(p, f), Refl, link(l, p, q), Refl, h)(w)(u)(
+    dirIn((x : Dir) => markBy(l, f, x, pick(x, f)), p)(h))
+
+// a claim from a middle door ends at a middle door
+function orF<c : Nat>(o : Option<Fin[c]>, d : Fin[c]) -> Fin[c] = switch o { None => d; Some(x) => x; }
+erased function someF<c : Nat>(t : Fin[c], u : Fin[c], e : Id<Option<Fin[c]>>[Some(t), Some(u)]) -> Id<Fin[c]>[t, u] =
+  cong((o : Option<Fin[c]>) => orF(o, t), e)
+erased function claimMid(l : Links, p : Dir, b : Bool, q : Dir, j : Nat, n : Nat)
+    -> (h : IsTrue(claim(l, Mid(p), doorIf(b, q, j), n)))
+    -> IsTrue(b) { if (b) { return (h) => trivial; } return (h) => h; }
+erased function crossSq<c : Nat>(links : Vec<Links>[c], o : Option<Square(c)>, t : Fin[c], p : Dir, q : Dir, a : Door,
+    n : Nat, n2 : Nat)
+    -> (ei : Id<Option<Fin[c]>>[itemOf<Fin[c], Four<Option<Mark>>>(o), Some(t)])
+      -> (w : IsTrue(within(smark(o, p), a, n))) -> (u : IsTrue(under(link(index(t, links), p, q), n2)))
+      -> (h : IsTrue(scellBy(links, o)))
+    -> IsTrue(within(smark(o, q), a, natAdd(n2, n))) = switch o {
+  None => (ei) => (w) => switch w { };
+  Some(x) => switch x { MkLabelled(t2, l) => switch l {
+    None => (ei) => (w) => switch w { };
+    Some(f) => (ei) => (w) => (u) => (h) => passUse(index(t2, links), f, p, q, a, n, n2, h)(w)(
+      transport((z : Fin[c]) => IsTrue(under(link(index(z, links), p, q), n2)), sym(someF(t2, t, ei)))(u));
+  }; };
+}
+
+// through a square by a walk that has the claim of its room
+erased function exitBy<c : Nat>(links : Vec<Links>[c], o : Option<Square(c)>, t : Fin[c], p : Dir, q : Dir, a : Door,
+    n : Nat, n2 : Nat, s : Bool, es : Id<Bool>[eq(p, q), s],
+    ei : Id<Option<Fin[c]>>[itemOf<Fin[c], Four<Option<Mark>>>(o), Some(t)], w : IsTrue(within(smark(o, p), a, n)),
+      h : IsTrue(scellBy(links, o)))
+    -> (k : IsTrue(either(s, under(link(index(t, links), p, q), n2))))
+      -> IsTrue(within(smark(o, q), a, natAdd(n2, n))) {
+  if (s) { return (k) => withinUp(smark(o, q), a, n, natAdd(n2, n), leqPlusSelf(n2, n))(
+    transport((z : Dir) => IsTrue(within(smark(o, z), a, n)), dirSound(p, q)(idIsTrue(eq(p, q), es)))(w)); }
+  return (k) => crossSq(links, o, t, p, q, a, n, n2)(ei)(w)(k)(h);
+}
+erased function exitAt<c : Nat>(links : Vec<Links>[c], g : List<List<Square(c)>>,
+    ok : IsTrue(gridOk<Square(c)>(scell(links), sside<c>, g)),
+    at0 : Pos, t : Fin[c], p : Dir, q : Dir, a : Door, n : Nat, n2 : Nat,
+      ei : Id<Option<Fin[c]>>[roomIs(g, at0), Some(t)])
+    -> (w : IsTrue(within(smarkAt(g, at0, p), a, n))) -> (k : IsTrue(claim(index(t, links), Mid(p), Mid(q), n2)))
+      -> IsTrue(within(smarkAt(g, at0, q), a, natAdd(n2, n))) = switch at0 {
+  MkPos(r, k0) => (w) => (k) => exitBy(links, nth2<Square(c)>(g, r, k0), t, p, q, a, n, n2, eq(p, q), Refl, ei, w,
+    cellOf<Square(c)>(scell(links), sside<c>, trivial, trivial, g, ok, r, k0))(k);
+}
+
+// across a border into the next square
+erased function overAt<c : Nat>(links : Vec<Links>[c], g : List<List<Square(c)>>,
+    ok : IsTrue(gridOk<Square(c)>(scell(links), sside<c>, g)),
+    p : Pos, d : Dir, q : Pos, a : Door, n : Nat, e : Id<Option<Pos>>[nbP(p, d), Some(q)],
+      hf : IsTrue(isSome(roomIs(g, q)))) -> (w : IsTrue(within(smarkAt(g, p, d), a, n)))
+      -> IsTrue(within(smarkAt(g, q, opp(d)), a, S(n))) = switch p {
+  MkPos(r, k) => switch q { MkPos(qr, qc) => (w) =>
+    gsideUse(smark(nth2<Square(c)>(g, r, k), d), isSome(nth2<Square(c)>(g, qr, qc)),
+      smark(nth2<Square(c)>(g, qr, qc), opp(d)), a, n)(
+      itemSome(nth2<Square(c)>(g, qr, qc))(hf))(w)(
+      transport((o : Option<Pos>) => IsTrue(sside(nth2<Square(c)>(g, r, k), d, nbAt<Square(c)>(g, o), opp(d))), e)(
+        facingOf<Square(c)>(scell(links), sside<c>, trivial, trivial, g, ok, r, k, d)));
+  };
+}
+erased function itemSome<c : Nat>(o : Option<Square(c)>)
+    -> (h : IsTrue(isSome(itemOf<Fin[c], Four<Option<Mark>>>(o)))) -> IsTrue(isSome(o)) =
+  switch o { None => (h) => h; Some(x) => (h) => trivial; }
+
+// THE TEST of a room of rooms
+function slayAll<c : Nat, h : Nat, w : Nat>(g : Vec<Vec<Fin[c]>[w]>[h], fs : List<Field>)
+    -> List<List<List<Square(c)>>> = switch fs { Nil => Nil; Cons(f, r) => Cons(slay(g, f), slayAll(g, r)); }
+function sreach<c : Nat>(e : Nat, h : Nat, l : Links, g : List<List<Square(c)>>) -> (Dir, Nat) -> Bool =
+  (d : Dir, i : Nat) => reach(l, doorAt(h, d, i), smarkAt(g, sidePos(d, e, i), d))
+function sfieldOk<c : Nat>(e : Nat, h : Nat, links : Vec<Links>[c], l : Links, g : List<List<Square(c)>>) -> Bool =
+  gridOk<Square(c)>(scell(links), sside<c>, g) ? everyDoor(sreach(e, h, l, g), S(e)) : false
+function sfieldsOk<c : Nat>(e : Nat, h : Nat, links : Vec<Links>[c], l : Links, gs : List<List<List<Square(c)>>>)
+    -> Bool = switch gs { Nil => true; Cons(g, r) => sfieldOk(e, h, links, l, g)
+    ? sfieldsOk(e, h, links, l, r) : false; }
+function sstarted<c : Nat>(e : Nat, h : Nat, gs : List<List<List<Square(c)>>>, d : Dir, i : Nat) -> Bool = switch gs {
+  Nil => false;
+  Cons(g, r) => near(doorAt(h, d, i), BZ, smarkAt(g, sidePos(d, e, i), d)) ? true : sstarted(e, h, r, d, i);
+}
+function sstarts<c : Nat>(e : Nat, h : Nat, gs : List<List<List<Square(c)>>>) -> (Dir, Nat) -> Bool =
+  (d : Dir, i : Nat) => skipped(h, d, i) ? true : sstarted(e, h, gs, d, i)
+function stepBy<c : Nat>(e : Nat, h : Nat, links : Vec<Links>[c], l : Links, gs : List<List<List<Square(c)>>>)
+    -> Bool =
+  sfieldsOk(e, h, links, l, gs) ? everyDoor(sstarts(e, h, gs), S(e)) : false
+function stepRoom<c : Nat>(e : Nat, h : Nat, links : Vec<Links>[c], g : Vec<Vec<Fin[c]>[S(e)]>[S(e)], l : Links,
+    fs : List<Field>) -> Bool = stepBy(e, h, links, l, slayAll(g, fs))
+
+// ---------------------------------------------------------------------------
+// 8. Every room, every level
+// ---------------------------------------------------------------------------
+//
+// `Levels(w)[k, links]`: a tower of tested levels, with the links of every room after k expansions on top. Each
+// level also has routes, which show that its links are lengths of real walks (section 10).
+
+// the test of every mundane room, and what it gives for room t
+function groundAll<cn : Nat, n : Nat>(e : Nat, h : Nat, rooms : Vec<Room(e, cn)>[n], links : Vec<Links>[n],
+    fs : Vec<List<TileField>>[n]) -> Bool = switch rooms {
+  VNil => true;
+  VCons(r, rs) => switch links { VCons(l, ls) =>
+    switch fs { VCons(f, more) => groundRoom(e, h, r.small, l, f) ? groundAll(e, h, rs, ls, more) : false; }; };
+}
+erased function groundAt<cn : Nat, n : Nat>(e : Nat, h : Nat, rooms : Vec<Room(e, cn)>[n], links : Vec<Links>[n],
+    fs : Vec<List<TileField>>[n], t : Fin[n])
+    -> (ok : IsTrue(groundAll(e, h, rooms, links, fs)))
+      -> IsTrue(groundRoom(e, h, index(t, rooms).small, index(t, links), index(t, fs))) = switch t {
+  FZ => switch rooms { VCons(r, rs) =>
+    switch links { VCons(l, ls) =>
+    switch fs { VCons(f, more) => (ok) =>
+    andL(groundRoom(e, h, r.small, l, f), groundAll(e, h, rs, ls, more), ok); }; }; };
+  FS(u) => switch rooms { VCons(r, rs) =>
+    switch links { VCons(l, ls) =>
+    switch fs { VCons(f, more) => (ok) => groundAt(e, h, rs, ls, more, u)(
+    andR(groundRoom(e, h, r.small, l, f), groundAll(e, h, rs, ls, more), ok)); }; }; };
+}
+
+// the same one level up
+function stepAll<cn : Nat, n : Nat>(e : Nat, h : Nat, b : Vec<Links>[cn], rooms : Vec<Room(e, cn)>[n],
+    links : Vec<Links>[n], fs : Vec<List<Field>>[n]) -> Bool = switch rooms {
+  VNil => true;
+  VCons(r, rs) => switch links { VCons(l, ls) =>
+    switch fs { VCons(f, more) => stepRoom(e, h, b, r.big, l, f) ? stepAll(e, h, b, rs, ls, more) : false; }; };
+}
+erased function stepAt<cn : Nat, n : Nat>(e : Nat, h : Nat, b : Vec<Links>[cn], rooms : Vec<Room(e, cn)>[n],
+    links : Vec<Links>[n], fs : Vec<List<Field>>[n], t : Fin[n])
+    -> (ok : IsTrue(stepAll(e, h, b, rooms, links, fs)))
+      -> IsTrue(stepRoom(e, h, b, index(t, rooms).big, index(t, links), index(t, fs))) = switch t {
+  FZ => switch rooms { VCons(r, rs) =>
+    switch links { VCons(l, ls) =>
+    switch fs { VCons(f, more) => (ok) =>
+    andL(stepRoom(e, h, b, r.big, l, f), stepAll(e, h, b, rs, ls, more), ok); }; }; };
+  FS(u) => switch rooms { VCons(r, rs) =>
+    switch links { VCons(l, ls) =>
+    switch fs { VCons(f, more) => (ok) => stepAt(e, h, b, rs, ls, more, u)(
+    andR(stepRoom(e, h, b, r.big, l, f), stepAll(e, h, b, rs, ls, more), ok)); }; }; };
+}
+
+// a route for every link: the directions to take
+data Ways { MkWays(rows : Four<Four<List<Dir>>>) }
+function wayOf(ws : Ways, p : Dir, q : Dir) -> List<Dir> = pick(q, pick(p, ws.rows))
+
+// A route on tiles: every step is on an empty tile, and the count is the link.
+function trail<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], goal : Pos, total : Bin, ds : List<Dir>, p : Pos,
+    acc : Bin) -> Bool = switch ds {
+  Nil => posEq(p, goal) ? binEq(acc, total) : false;
+  Cons(d, r) => trailTo(g, goal, total, r, nbP(p, d), acc);
+}
+function trailTo<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], goal : Pos, total : Bin, r : List<Dir>, o : Option<Pos>,
+    acc : Bin) -> Bool = switch o {
+  None => false;
+  Some(q) => floor(lookP(g, q)) ? trail(g, goal, total, r, q, inc(acc)) : false;
+}
+function gwayBy<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], from : Pos, goal : Pos, o : Option<Bin>, ds : List<Dir>)
+    -> Bool = switch o {
+  None => true;
+  Some(total) => floor(lookP(g, from)) ? trail(g, goal, total, ds, from, BZ) : false;
+}
+function gways(e : Nat, h : Nat, g : Vec<Vec<Tile>[S(e)]>[S(e)], l : Links, ws : Ways) -> Bool =
+  allDirs((p : Dir) => allDirs((q : Dir) =>
+    gwayBy(g, sidePos(p, e, h), sidePos(q, e, h), link(l, p, q), wayOf(ws, p, q))))
+function gwaysAll<cn : Nat, n : Nat>(e : Nat, h : Nat, rooms : Vec<Room(e, cn)>[n], links : Vec<Links>[n],
+    ws : Vec<Ways>[n]) -> Bool = switch rooms {
+  VNil => true;
+  VCons(r, rs) => switch links { VCons(l, ls) =>
+    switch ws { VCons(y, ys) => gways(e, h, r.small, l, y) ? gwaysAll(e, h, rs, ls, ys) : false; }; };
+}
+erased function gwaysAt<cn : Nat, n : Nat>(e : Nat, h : Nat, rooms : Vec<Room(e, cn)>[n], links : Vec<Links>[n],
+    ws : Vec<Ways>[n], t : Fin[n])
+    -> (ok : IsTrue(gwaysAll(e, h, rooms, links, ws)))
+      -> IsTrue(gways(e, h, index(t, rooms).small, index(t, links), index(t, ws))) = switch t {
+  FZ => switch rooms { VCons(r, rs) =>
+    switch links { VCons(l, ls) =>
+    switch ws { VCons(y, ys) => (ok) => andL(gways(e, h, r.small, l, y), gwaysAll(e, h, rs, ls, ys), ok); }; }; };
+  FS(u) => switch rooms { VCons(r, rs) =>
+    switch links { VCons(l, ls) =>
+    switch ws { VCons(y, ys) => (ok) => gwaysAt(e, h, rs, ls, ys, u)(
+    andR(gways(e, h, r.small, l, y), gwaysAll(e, h, rs, ls, ys), ok)); }; }; };
+}
+
+// A route on squares: the side each square is left by. Its length is the sum of the links, plus one per border.
+function squareAt<c : Nat>(g : List<List<Fin[c]>>, p : Pos) -> Option<Fin[c]> =
+  switch p { MkPos(r, k) => nth2<Fin[c]>(g, r, k); }
+function inRoom<c : Nat>(b : Vec<Links>[c], g : List<List<Fin[c]>>, goal : Pos, q : Dir, total : Bin, ds : List<Dir>,
+    p : Pos, d : Dir, acc : Bin) -> Bool = switch ds {
+  Nil => false;
+  Cons(x, r) => inTo(b, g, goal, q, total, r, squareAt(g, p), p, d, x, acc);
+}
+function inTo<c : Nat>(b : Vec<Links>[c], g : List<List<Fin[c]>>, goal : Pos, q : Dir, total : Bin, r : List<Dir>,
+    o : Option<Fin[c]>, p : Pos, d : Dir, x : Dir, acc : Bin) -> Bool = switch o {
+  None => false;
+  Some(t) => linkTo(b, g, goal, q, total, r, link(index(t, b), d, x), p, x, acc);
+}
+function linkTo<c : Nat>(b : Vec<Links>[c], g : List<List<Fin[c]>>, goal : Pos, q : Dir, total : Bin, r : List<Dir>,
+    o : Option<Bin>, p : Pos, x : Dir, acc : Bin) -> Bool = switch o {
+  None => false;
+  Some(v) => outRoom(b, g, goal, q, total, r, p, x, add(v, acc));
+}
+function outRoom<c : Nat>(b : Vec<Links>[c], g : List<List<Fin[c]>>, goal : Pos, q : Dir, total : Bin, r : List<Dir>,
+    p : Pos, x : Dir, acc : Bin) -> Bool = switch r {
+  Nil => posEq(p, goal) ? (eq(x, q) ? binEq(acc, total) : false) : false;
+  Cons(y, more) => crossTo(b, g, goal, q, total, r, nbP(p, x), x, acc);
+}
+function crossTo<c : Nat>(b : Vec<Links>[c], g : List<List<Fin[c]>>, goal : Pos, q : Dir, total : Bin, r : List<Dir>,
+    o : Option<Pos>, x : Dir, acc : Bin) -> Bool = switch o {
+  None => false;
+  Some(p2) => inRoom(b, g, goal, q, total, r, p2, opp(x), inc(acc));
+}
+function swayBy<c : Nat>(b : Vec<Links>[c], g : List<List<Fin[c]>>, from : Pos, p : Dir, goal : Pos, q : Dir,
+    o : Option<Bin>, ds : List<Dir>) -> Bool = switch o {
+  None => true;
+  Some(total) => inRoom(b, g, goal, q, total, ds, from, p, BZ);
+}
+function swaysIn<c : Nat>(e : Nat, h : Nat, b : Vec<Links>[c], g : List<List<Fin[c]>>, l : Links, ws : Ways) -> Bool =
+  allDirs((p : Dir) => allDirs((q : Dir) =>
+    swayBy(b, g, sidePos(p, e, h), p, sidePos(q, e, h), q, link(l, p, q), wayOf(ws, p, q))))
+function sways<c : Nat>(e : Nat, h : Nat, b : Vec<Links>[c], g : Vec<Vec<Fin[c]>[S(e)]>[S(e)], l : Links, ws : Ways)
+    -> Bool = swaysIn(e, h, b, rowsOf(g), l, ws)
+function swaysAll<cn : Nat, n : Nat>(e : Nat, h : Nat, b : Vec<Links>[cn], rooms : Vec<Room(e, cn)>[n],
+    links : Vec<Links>[n], ws : Vec<Ways>[n]) -> Bool = switch rooms {
+  VNil => true;
+  VCons(r, rs) => switch links { VCons(l, ls) =>
+    switch ws { VCons(y, ys) => sways(e, h, b, r.big, l, y) ? swaysAll(e, h, b, rs, ls, ys) : false; }; };
+}
+erased function swaysAt<cn : Nat, n : Nat>(e : Nat, h : Nat, b : Vec<Links>[cn], rooms : Vec<Room(e, cn)>[n],
+    links : Vec<Links>[n], ws : Vec<Ways>[n], t : Fin[n])
+    -> (ok : IsTrue(swaysAll(e, h, b, rooms, links, ws)))
+      -> IsTrue(sways(e, h, b, index(t, rooms).big, index(t, links), index(t, ws))) = switch t {
+  FZ => switch rooms { VCons(r, rs) =>
+    switch links { VCons(l, ls) =>
+    switch ws { VCons(y, ys) => (ok) => andL(sways(e, h, b, r.big, l, y), swaysAll(e, h, b, rs, ls, ys), ok); }; }; };
+  FS(u) => switch rooms { VCons(r, rs) =>
+    switch links { VCons(l, ls) =>
+    switch ws { VCons(y, ys) => (ok) => swaysAt(e, h, b, rs, ls, ys, u)(
+    andR(sways(e, h, b, r.big, l, y), swaysAll(e, h, b, rs, ls, ys), ok)); }; }; };
+}
+
+// Everything but the links is erased: a level is tested, then forgotten.
+data Levels(w : Plan)[k : Nat, links : Vec<Links>[w.cn]] {
+    Ground(links : Vec<Links>[w.cn], erased fs : Vec<List<TileField>>[w.cn],
+      erased ok : IsTrue(groundAll(w.e, half(w.e), w.rooms, links, fs)),
+      erased ws : Vec<Ways>[w.cn], erased okw : IsTrue(gwaysAll(w.e, half(w.e), w.rooms, links, ws)))
+        -> Levels(w)[Z, links]
+  | Next(k : Nat, b : Vec<Links>[w.cn], low : Levels(w)[k, b], links : Vec<Links>[w.cn],
+    erased fs : Vec<List<Field>>[w.cn], erased ok : IsTrue(stepAll(w.e, half(w.e), b, w.rooms, links, fs)),
+      erased ws : Vec<Ways>[w.cn], erased okw : IsTrue(swaysAll(w.e, half(w.e), b, w.rooms, links, ws)))
+        -> Levels(w)[S(k), links]
+}
+
+// ---------------------------------------------------------------------------
+// 9. The lower bound: no walk is shorter than the links say
+// ---------------------------------------------------------------------------
+//
+// `lb`, by induction on the levels. A walk through a room of rooms is cut where it crosses from one square into the
+// next (`Trip`): every piece is a walk inside a smaller room, so it has the claim by induction. Then the trip is
+// followed over the marks. From a place that isn't a middle door, the claim of the first room already says that the
+// walk never leaves its square.
+
+// What the two induction hypotheses say of the rooms after k expansions: every walk has the claim; every link is
+// the length of a walk.
+function Claims(w : Plan, k : Nat, b : Vec<Links>[w.cn]) -> Prop =
+  (t : Fin[w.cn], p : Dir, i : Nat, q : Dir, j : Nat, n : Nat)
+  -> (wk : Walk(blk(w, k, t), doorPos(w, k, p, i))[doorPos(w, k, q, j), n])
+    -> IsTrue(claim(index(t, b), door(w, k, p, i), door(w, k, q, j), n))
+function Walks(w : Plan, k : Nat, b : Vec<Links>[w.cn]) -> Prop = (t : Fin[w.cn], p : Dir, q : Dir, n : Bin)
+  -> (e : Id<Option<Bin>>[link(index(t, b), p, q), Some(n)])
+    -> Walk(blk(w, k, t), midPos(w, k, p))[midPos(w, k, q), toNat(n)]
+
+// A door of a square on the border is a door of the whole: middle to middle, others to others.
+function liftDoor(s : Nat, x : Nat, a : Door) -> Door =
+  switch a { Mid(d) => Mid(d); Off(d, i) => Off(d, spot(i, s, x)); }
+erased function liftIf(s : Nat, x : Nat, b : Bool, d : Dir, i : Nat)
+    -> Id<Door>[doorIf(b, d, spot(i, s, x)), liftDoor(s, x, doorIf(b, d, i))] { if (b) { return Refl; } return Refl; }
+erased function liftAt(s : Nat, h : Nat, d : Dir, i : Nat, x : Nat, lx : IsTrue(natLt(x, s)))
+    -> Id<Door>[doorAt(spot(h, s, x), d, spot(i, s, x)), liftDoor(s, x, doorAt(h, d, i))] =
+  trans(cong((z : Bool) => doorIf(z, d, spot(i, s, x)), natEqSpot(s, i, h, x, lx)), liftIf(s, x, natEq(i, h), d, i))
+erased function orNone(a : Bool) -> (h : IsTrue(either(a, false)))
+    -> IsTrue(a) { if (a) { return (h) => h; } return (h) => h; }
+erased function claimLift(l : Links, s : Nat, x : Nat, a : Door, b : Door, n : Nat) -> (h : IsTrue(claim(l, a, b, n)))
+    -> IsTrue(claim(l, liftDoor(s, x, a), liftDoor(s, x, b), n)) = switch a {
+  Mid(p) => switch b { Mid(q) => (h) => h; Off(q, j) => (h) => h; };
+  Off(p, i) => switch b {
+    Mid(q) => (h) => h;
+    Off(q, j) => (h) => orL(doorEq(Off(p, spot(i, s, x)), Off(q, spot(j, s, x))), false,
+      transport((z : Door) => IsTrue(doorEq(Off(p, spot(i, s, x)), liftDoor(s, x, z))),
+        doorSound(Off(p, i), Off(q, j))(orNone(doorEq(Off(p, i), Off(q, j)))(h)))(doorRefl(Off(p, spot(i, s, x)))));
+  };
+}
+
+// An empty tile of the whole is an empty tile of the room in one square.
+data Sub(w : Plan, k : Nat, o : Option<Fin[w.cn]>,
+    y : Pos) { MkSub(t2 : Fin[w.cn], et : Id<Option<Fin[w.cn]>>[o, Some(t2)],
+    fl : IsTrue(floor(lookP(blk(w, k, t2), y)))) }
+erased function subIn(w : Plan, k : Nat, o : Option<Fin[w.cn]>, y : Pos)
+    -> (h : IsTrue(floor(lookInP(size(w, k), asRooms(w, k), o, y)))) -> Sub(w, k, o, y) = switch o {
+  None => switch y { MkPos(r, c) => (h) => switch h { }; };
+  Some(t2) => switch y { MkPos(r, c) => (h) => MkSub(w, k, Some(t2), MkPos(r, c), t2, Refl, h); };
+}
+erased function subOf(w : Plan, k : Nat, t : Fin[w.cn], p : Pos, y : Pos, hy : IsTrue(inside(size(w, k), y)))
+    -> (h : IsTrue(floor(lookP(blk(w, S(k), t), place(size(w, k), p, y))))) -> Sub(w, k, lookP(bigOf(w, t), p), y) =
+  (h) => subIn(w, k, lookP(bigOf(w, t), p), y)(
+    transport((z : Option<Tile>) => IsTrue(floor(z)), pasteLookP(size(w, k), asRooms(w, k), bigOf(w, t), p, y)(hy))(
+    h))
+erased function subKnown(w : Plan, k : Nat, t2 : Fin[w.cn], y : Pos)
+    -> (h : IsTrue(floor(lookInP(size(w, k), asRooms(w, k), Some(t2), y))))
+    -> IsTrue(floor(lookP(blk(w, k, t2), y))) = switch y { MkPos(r, c) => (h) => h; }
+erased function floorIn(w : Plan, k : Nat, t : Fin[w.cn], p : Pos, y : Pos, t2 : Fin[w.cn],
+    et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)], hy : IsTrue(inside(size(w, k), y)))
+    -> (h : IsTrue(floor(lookP(blk(w, S(k), t), place(size(w, k), p, y)))))
+      -> IsTrue(floor(lookP(blk(w, k, t2), y))) =
+  (h) => subKnown(w, k, t2, y)(transport((z : Option<Fin[w.cn]>) =>
+    IsTrue(floor(lookInP(size(w, k), asRooms(w, k), z, y))), et)(
+    transport((z : Option<Tile>) => IsTrue(floor(z)), pasteLookP(size(w, k), asRooms(w, k), bigOf(w, t), p, y)(hy))(
+      h)))
+erased function samePlace(p : Pos, q : Pos, x : Pos, y : Pos, s : Same2[p, q, x, y]) -> Id<Pos>[p, q] =
+  switch s { MkSame => Refl; }
+erased function sameIn(p : Pos, q : Pos, x : Pos, y : Pos, s : Same2[p, q, x, y]) -> Id<Pos>[x, y] =
+  switch s { MkSame => Refl; }
+erased function subSome(w : Plan, k : Nat, o : Option<Fin[w.cn]>, y : Pos, u : Sub(w, k, o, y)) -> IsTrue(isSome(o)) =
+  switch u { MkSub(t2, et, fl) => transport((z : Option<Fin[w.cn]>) => IsTrue(isSome(z)), sym(et))(trivial); }
+
+// A walk cut at the borders of the squares: each crossing with the claim of the room it leaves.
+prop Trip(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p0 : Pos, d0 : Dir, i0 : Nat)[p : Pos, d : Dir,
+    i : Nat, n : Nat] {
+    Begin -> Trip(w, k, b, t, p0, d0, i0)[p0, d0, i0, Z]
+  | Cross(p : Pos, d : Dir, i : Nat, n : Nat, before : Trip(w, k, b, t, p0, d0, i0)[p, d, i, n], t2 : Fin[w.cn],
+    et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)],
+      d2 : Dir, i2 : Nat, n1 : Nat, c : IsTrue(claim(index(t2, b), door(w, k, d, i), door(w, k, d2, i2), n1)),
+        p2 : Pos, en : Id<Option<Pos>>[nbP(p, d2), Some(p2)], hf : IsTrue(isSome(lookP(bigOf(w, t), p2))))
+      -> Trip(w, k, b, t, p0, d0, i0)[p2, opp(d2), i2, S(natAdd(n1, n))]
+}
+
+// Where the walk is now: the trip so far, and the steps taken in the square it is in.
+prop Now(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p0 : Pos, d0 : Dir, i0 : Nat)[q : Pos, n : Nat] {
+  MkNow(p : Pos, d : Dir, i : Nat, n0 : Nat, trip : Trip(w, k, b, t, p0, d0, i0)[p, d, i, n0], t2 : Fin[w.cn],
+    et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)], y : Pos, hy : IsTrue(inside(size(w, k), y)),
+    n1 : Nat,
+    wk : Walk(blk(w, k, t2), doorPos(w, k, d, i))[y, n1])
+      -> Now(w, k, b, t, p0, d0, i0)[place(size(w, k), p, y), natAdd(n1, n0)]
+}
+
+// The whole walk: a trip to the square of door (q, y), and the claim of the last room.
+prop Report(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p0 : Pos, d0 : Dir, i0 : Nat, big : Pos, q : Dir,
+    y : Nat)[n : Nat] {
+  MkReport(d : Dir, i : Nat, n0 : Nat, trip : Trip(w, k, b, t, p0, d0, i0)[big, d, i, n0], t2 : Fin[w.cn],
+    et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), big), Some(t2)], n1 : Nat,
+    c : IsTrue(claim(index(t2, b), door(w, k, d, i), door(w, k, q, y), n1)))
+      -> Report(w, k, b, t, p0, d0, i0, big, q, y)[natAdd(n1, n0)]
+}
+
+// into the next square
+erased function arrive(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p0 : Pos, d0 : Dir, i0 : Nat, p2 : Pos,
+    d : Dir, i : Nat, li : IsTrue(natLt(i, size(w, k))), n : Nat, trip : Trip(w, k, b, t, p0, d0, i0)[p2, d, i, n],
+    u : Sub(w, k, lookP(bigOf(w, t), p2), doorPos(w, k, d, i)))
+      -> Now(w, k, b, t, p0, d0, i0)[place(size(w, k), p2, doorPos(w, k, d, i)), n] = switch u {
+  MkSub(t3, et, fl) => MkNow(w, k, b, t, p0, d0, i0, p2, d, i, n, trip, t3, et, doorPos(w, k, d, i),
+    sideInside(d, last(w.e, k), i)(li), Z, Stay(blk(w, k, t3), doorPos(w, k, d, i), fl));
+}
+
+// `Cross` as a lemma: a hypothesis can't be applied in a constructor's erased field, but it can in an argument here.
+erased function crossed(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p0 : Pos, d0 : Dir, i0 : Nat, p : Pos,
+    d : Dir, i : Nat, n : Nat, before : Trip(w, k, b, t, p0, d0, i0)[p, d, i, n], t2 : Fin[w.cn],
+    et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)],
+    d2 : Dir, i2 : Nat, n1 : Nat, c : IsTrue(claim(index(t2, b), door(w, k, d, i), door(w, k, d2, i2), n1)), p2 : Pos,
+      en : Id<Option<Pos>>[nbP(p, d2), Some(p2)], hf : IsTrue(isSome(lookP(bigOf(w, t), p2))))
+    -> Trip(w, k, b, t, p0, d0, i0)[p2, opp(d2), i2, S(natAdd(n1, n))] =
+      Cross(w, k, b, t, p0, d0, i0, p, d, i, n, before, t2, et, d2, i2, n1, c, p2, en, hf)
+
+// One step more: inside the square, or across its side (`moved`, lib/paste.fab).
+erased function moveOn(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], p0 : Pos,
+    d0 : Dir, i0 : Nat,
+    p : Pos, d : Dir, i : Nat, n0 : Nat, trip : Trip(w, k, b, t, p0, d0, i0)[p, d, i, n0], t2 : Fin[w.cn],
+      et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)], y : Pos, hy : IsTrue(inside(size(w, k), y)),
+      n1 : Nat,
+    wk : Walk(blk(w, k, t2), doorPos(w, k, d, i))[y, n1], go : Dir, q : Pos, mv : Moved(last(w.e, k), p, y, go)[q])
+      -> (o : IsTrue(floor(lookP(blk(w, S(k), t), q)))) -> Now(w, k, b, t, p0, d0, i0)[q, S(natAdd(n1, n0))] =
+      switch mv {
+  Within(y2, e2, hy2) => (o) =>
+    MkNow(w, k, b, t, p0, d0, i0, p, d, i, n0, trip, t2, et, y2, hy2, S(n1),
+    Step(blk(w, k, t2), doorPos(w, k, d, i), wk, go, e2, floorIn(w, k, t, p, y2, t2, et, hy2)(o)));
+  Across(p2, i2, ex, en, li) => (o) => arrive(w, k, b, t, p0, d0, i0, p2, opp(go), i2, li, S(natAdd(n1, n0)),
+    crossed(w, k, b, t, p0, d0, i0, p, d, i, n0, trip, t2, et, go, i2, n1, ih(t2, d, i, go, i2, n1)(
+      endAt(blk(w, k, t2), doorPos(w, k, d, i), y, doorPos(w, k, go, i2), n1, ex)(wk)), p2, en,
+      subSome(w, k, lookP(bigOf(w, t), p2), doorPos(w, k, opp(go), i2),
+        subOf(w, k, t, p2, doorPos(w, k, opp(go), i2), sideInside(opp(go), last(w.e, k), i2)(li))(o))),
+    subOf(w, k, t, p2, doorPos(w, k, opp(go), i2), sideInside(opp(go), last(w.e, k), i2)(li))(o));
+}
+erased function moveStep(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], p0 : Pos,
+    d0 : Dir, i0 : Nat, q0 : Pos, n : Nat, go : Dir, q : Pos, v : Now(w, k, b, t, p0, d0, i0)[q0, n])
+    -> (e : Id<Option<Pos>>[nbP(q0, go), Some(q)]) -> (o : IsTrue(floor(lookP(blk(w, S(k), t), q))))
+      -> Now(w, k, b, t, p0, d0, i0)[q, S(n)] = switch v {
+  MkNow(p, d, i, n0, trip, t2, et, y, hy, n1, wk) => (e) => (o) =>
+    moveOn(w, k, b, ih, t, p0, d0, i0, p, d, i, n0, trip, t2, et, y, hy, n1, wk, go, q,
+    moved(last(w.e, k), p, y, go, q, hy, e))(o);
+}
+erased function tripOf(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], p0 : Pos,
+    d0 : Dir, i0 : Nat, from : Pos, s : Now(w, k, b, t, p0, d0, i0)[from, Z], to : Pos, n : Nat,
+    wk : Walk(blk(w, S(k), t), from)[to, n])
+    -> Now(w, k, b, t, p0, d0, i0)[to, n] = switch wk {
+  Stay(o) => s;
+  Step<q0, q, n1>(w1, d, e, o) =>
+    moveStep(w, k, b, ih, t, p0, d0, i0, q0, n1, d, q, tripOf(w, k, b, ih, t, p0, d0, i0, from, s, q0, n1, w1))(e)(o);
+}
+
+// the report of a walk from door (d0, i0) of square p0 to door (q, y) of square big
+erased function reportAt(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], p0 : Pos,
+    d0 : Dir, i0 : Nat, big : Pos, q : Dir, y : Nat, ly : IsTrue(natLt(y, size(w, k))), r : Pos, n : Nat,
+    v : Now(w, k, b, t, p0, d0, i0)[r, n])
+    -> (e : Id<Pos>[r, place(size(w, k), big, doorPos(w, k, q, y))]) -> Report(w, k, b, t, p0, d0, i0, big, q, y)[n] =
+      switch v {
+  MkNow(p, d, i, n0, trip, t2, et, x, hx, n1, wk) => (e) =>
+    reportEq(w, k, b, t, p0, d0, i0, big, q, y, p, d, i, n0, t2, n1,
+    ih(t2, d, i, q, y, n1)(endAt(blk(w, k, t2), doorPos(w, k, d, i), x, doorPos(w, k, q, y), n1,
+      sameIn(p, big, x, doorPos(w, k, q, y), placeInj(size(w, k), p, x, big, doorPos(w, k, q, y))(hx)(
+      sideInside(q, last(w.e, k), y)(ly))(e)))(wk)),
+    samePlace(p, big, x, doorPos(w, k, q, y), placeInj(size(w, k), p, x, big, doorPos(w, k, q, y))(hx)(
+      sideInside(q, last(w.e, k), y)(ly))(e)))(trip)(et);
+}
+erased function reportEq(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p0 : Pos, d0 : Dir, i0 : Nat,
+    big : Pos, q : Dir, y : Nat, p : Pos, d : Dir, i : Nat, n0 : Nat, t2 : Fin[w.cn], n1 : Nat,
+    c : IsTrue(claim(index(t2, b), door(w, k, d, i), door(w, k, q, y), n1)), e : Id<Pos>[p, big])
+    -> (trip : Trip(w, k, b, t, p0, d0, i0)[p, d, i, n0])
+      -> (et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)])
+      -> Report(w, k, b, t, p0, d0, i0, big, q, y)[natAdd(n1, n0)] = switch e {
+  Refl => (trip) => (et) => MkReport(w, k, b, t, p0, d0, i0, p, q, y, d, i, n0, trip, t2, et, n1, c);
+}
+erased function report(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], p0 : Pos,
+    d0 : Dir, i0 : Nat, li : IsTrue(natLt(i0, size(w, k))), big : Pos, q : Dir, y : Nat,
+    ly : IsTrue(natLt(y, size(w, k))), n : Nat)
+    -> (wk : Walk(blk(w, S(k), t),
+      place(size(w, k), p0, doorPos(w, k, d0, i0)))[place(size(w, k), big, doorPos(w, k, q, y)), n])
+      -> Report(w, k, b, t, p0, d0, i0, big, q, y)[n] = (wk) =>
+  reportAt(w, k, b, ih, t, p0, d0, i0, big, q, y, ly, place(size(w, k), big, doorPos(w, k, q, y)), n,
+    tripOf(w, k, b, ih, t, p0, d0, i0, place(size(w, k), p0, doorPos(w, k, d0, i0)),
+      arrive(w, k, b, t, p0, d0, i0, p0, d0, i0, li, Z, Begin(w, k, b, t, p0, d0, i0),
+        subOf(w, k, t, p0, doorPos(w, k, d0, i0), sideInside(d0, last(w.e, k), i0)(li))(
+        startFloor(blk(w, S(k), t), place(size(w, k), p0, doorPos(w, k, d0, i0)),
+        place(size(w, k), big, doorPos(w, k, q, y)), n, wk))),
+      place(size(w, k), big, doorPos(w, k, q, y)), n, wk))(Refl)
+
+// From a middle door: along the trip, the marks of one field are at most the steps taken.
+erased function midClaim(l : Links, h : Nat, d : Dir, i : Nat, q : Dir, j : Nat, n : Nat, hi : IsTrue(natEq(i, h)),
+    c : IsTrue(claim(l, doorAt(h, d, i), doorAt(h, q, j), n))) -> IsTrue(natEq(j, h)) =
+  claimMid(l, d, natEq(j, h), q, j, n)(
+    transport((z : Bool) => IsTrue(claim(l, doorIf(z, d, i), doorAt(h, q, j), n)), isTrueId(natEq(i, h), hi))(c))
+erased function midMid(l : Links, h : Nat, d : Dir, i : Nat, q : Dir, j : Nat, n : Nat, hi : IsTrue(natEq(i, h)),
+    c : IsTrue(claim(l, doorAt(h, d, i), doorAt(h, q, j), n))) -> IsTrue(claim(l, Mid(d), Mid(q), n)) =
+  transport((z : Bool) => IsTrue(claim(l, Mid(d), doorIf(z, q, j), n)),
+    isTrueId(natEq(j, h), midClaim(l, h, d, i, q, j, n, hi, c)))(
+    transport((z : Bool) => IsTrue(claim(l, doorIf(z, d, i), doorAt(h, q, j), n)), isTrueId(natEq(i, h), hi))(c))
+erased function onMarks(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], f : Field,
+    ok : IsTrue(gridOk<Square(w.cn)>(scell(b), sside<w.cn>, slay(bigOf(w, t), f))), a : Door, p0 : Pos, d0 : Dir,
+    i0 : Nat, s : IsTrue(both(natEq(i0, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p0, d0), a, Z))),
+    p : Pos, d : Dir, i : Nat, n : Nat, trip : Trip(w, k, b, t, p0, d0, i0)[p, d, i, n])
+      -> IsTrue(both(natEq(i, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d), a, n))) = switch trip {
+  Begin => s;
+  Cross(p1, d1, i1, m, before, t2, et, d2, i2, n1, c, p2, en, hf) =>
+    crossMarks(w, k, b, t, f, ok, a, p1, d1, i1, m, t2, et, d2, i2, n1, c, p2, en, hf,
+    onMarks(w, k, b, t, f, ok, a, p0, d0, i0, s, p1, d1, i1, m, before));
+}
+erased function exitMarks(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], f : Field,
+    ok : IsTrue(gridOk<Square(w.cn)>(scell(b), sside<w.cn>, slay(bigOf(w, t), f))), a : Door, p : Pos, d : Dir,
+    i : Nat, n : Nat, t2 : Fin[w.cn], et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)],
+    d2 : Dir, i2 : Nat, n1 : Nat, c : IsTrue(claim(index(t2, b), door(w, k, d, i), door(w, k, d2, i2), n1)),
+      h : IsTrue(both(natEq(i, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d), a, n))))
+      -> IsTrue(both(natEq(i2, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d2), a, natAdd(n1, n)))) =
+  andI(natEq(i2, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d2), a, natAdd(n1, n)),
+    midClaim(index(t2, b), middle(w, k), d, i, d2, i2, n1,
+    andL(natEq(i, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d), a, n), h), c),
+    exitAt(b, slay(bigOf(w, t), f), ok, p, t2, d, d2, a, n, n1, trans(slayItem(bigOf(w, t), f, p), et))(
+      andR(natEq(i, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d), a, n), h))(
+      midMid(index(t2, b), middle(w, k), d, i, d2, i2, n1,
+        andL(natEq(i, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d), a, n), h), c)))
+erased function crossMarks(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], f : Field,
+    ok : IsTrue(gridOk<Square(w.cn)>(scell(b), sside<w.cn>, slay(bigOf(w, t), f))), a : Door, p : Pos, d : Dir,
+    i : Nat, n : Nat, t2 : Fin[w.cn], et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)],
+    d2 : Dir, i2 : Nat, n1 : Nat, c : IsTrue(claim(index(t2, b), door(w, k, d, i), door(w, k, d2, i2), n1)), p2 : Pos,
+      en : Id<Option<Pos>>[nbP(p, d2), Some(p2)], hf : IsTrue(isSome(lookP(bigOf(w, t), p2))),
+    h : IsTrue(both(natEq(i, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d), a, n))))
+      -> IsTrue(both(natEq(i2, middle(w, k)),
+      within(smarkAt(slay(bigOf(w, t), f), p2, opp(d2)), a, S(natAdd(n1, n))))) =
+  andI(natEq(i2, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p2, opp(d2)), a, S(natAdd(n1, n))),
+    andL(natEq(i2, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d2), a, natAdd(n1, n)),
+    exitMarks(w, k, b, t, f, ok, a, p, d, i, n, t2, et, d2, i2, n1, c, h)),
+    overAt(b, slay(bigOf(w, t), f), ok, p, d2, p2, a, natAdd(n1, n), en,
+      transport((z : Option<Fin[w.cn]>) => IsTrue(isSome(z)), sym(slayItem(bigOf(w, t), f, p2)))(hf))(
+      andR(natEq(i2, middle(w, k)), within(smarkAt(slay(bigOf(w, t), f), p, d2), a, natAdd(n1, n)),
+        exitMarks(w, k, b, t, f, ok, a, p, d, i, n, t2, et, d2, i2, n1, c, h))))
+
+// at the end of the trip, the border test gives the claim
+erased function sfinish(w : Plan, l : Links, a : Door, q : Dir, j : Nat, n : Nat, g : List<List<Square(w.cn)>>,
+    m : Bool, lj : IsTrue(natLt(j, S(w.e))),
+    h : IsTrue(both(m, within(smarkAt(g, sidePos(q, w.e, j), q), a, n))),
+      ok : IsTrue(everyDoor(sreach(w.e, half(w.e), l, g), S(w.e))))
+      -> IsTrue(both(m, claim(l, a, doorAt(half(w.e), q, j), n))) =
+  andI(m, claim(l, a, doorAt(half(w.e), q, j), n), andL(m, within(smarkAt(g, sidePos(q, w.e, j), q), a, n), h),
+    settle(l, a, doorAt(half(w.e), q, j), smarkAt(g, sidePos(q, w.e, j), q), n)(
+      andR(m, within(smarkAt(g, sidePos(q, w.e, j), q), a, n), h))(
+      doorOf(sreach(w.e, half(w.e), l, g), S(w.e), q, j, lj, ok)))
+erased function sfieldLb(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], l : Links, f : Field, p : Dir,
+    i : Nat, x : Nat, q : Dir, j : Nat, y : Nat, n : Nat, lj : IsTrue(natLt(j, S(w.e))),
+    em : IsTrue(natEq(x, middle(w, k))),
+    ok : IsTrue(sfieldOk(w.e, half(w.e), b, l, slay(bigOf(w, t), f))),
+      s : IsTrue(near(doorAt(half(w.e), p, i), BZ, smarkAt(slay(bigOf(w, t), f), sidePos(p, w.e, i), p))),
+      rep : Report(w, k, b, t, sidePos(p, w.e, i), p, x, sidePos(q, w.e, j), q, y)[n])
+    -> IsTrue(both(natEq(y, middle(w, k)), claim(l, doorAt(half(w.e), p, i), doorAt(half(w.e), q, j), n))) =
+      switch rep {
+  MkReport(d, i2, n0, trip, t2, et, n1, c) =>
+    sfinish(w, l, doorAt(half(w.e), p, i), q, j, natAdd(n1, n0), slay(bigOf(w, t), f), natEq(y, middle(w, k)), lj,
+    exitMarks(w, k, b, t, f, andL(gridOk<Square(w.cn)>(scell(b), sside<w.cn>, slay(bigOf(w, t), f)),
+      everyDoor(sreach(w.e, half(w.e), l, slay(bigOf(w, t), f)), S(w.e)), ok), doorAt(half(w.e), p, i),
+      sidePos(q, w.e, j), d, i2, n0, t2, et, q, y, n1, c,
+      onMarks(w, k, b, t, f, andL(gridOk<Square(w.cn)>(scell(b), sside<w.cn>, slay(bigOf(w, t), f)),
+        everyDoor(sreach(w.e, half(w.e), l, slay(bigOf(w, t), f)), S(w.e)), ok), doorAt(half(w.e), p, i),
+        sidePos(p, w.e, i), p, x, andI(natEq(x, middle(w, k)),
+        within(smarkAt(slay(bigOf(w, t), f), sidePos(p, w.e, i), p), doorAt(half(w.e), p, i), Z), em,
+        nearStart(doorAt(half(w.e), p, i), smarkAt(slay(bigOf(w, t), f), sidePos(p, w.e, i), p))(s)),
+        sidePos(q, w.e, j), d, i2, n0, trip)),
+    andR(gridOk<Square(w.cn)>(scell(b), sside<w.cn>, slay(bigOf(w, t), f)),
+      everyDoor(sreach(w.e, half(w.e), l, slay(bigOf(w, t), f)), S(w.e)), ok));
+}
+erased function sfieldsLb(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], l : Links, fs : List<Field>,
+    p : Dir, i : Nat, x : Nat, q : Dir, j : Nat, y : Nat, n : Nat, lj : IsTrue(natLt(j, S(w.e))),
+    em : IsTrue(natEq(x, middle(w, k))),
+    rep : Report(w, k, b, t, sidePos(p, w.e, i), p, x, sidePos(q, w.e, j), q, y)[n])
+    -> (ok : IsTrue(sfieldsOk(w.e, half(w.e), b, l, slayAll(bigOf(w, t), fs))))
+      -> (s : IsTrue(sstarted(w.e, half(w.e), slayAll(bigOf(w, t), fs), p, i)))
+      -> IsTrue(both(natEq(y, middle(w, k)), claim(l, doorAt(half(w.e), p, i), doorAt(half(w.e), q, j), n))) =
+      switch fs {
+  Nil => (ok) => (s) => switch s { };
+  Cons(f, r) => (ok) => sfieldsBy(w, k, b, t, l, f, r, p, i, x, q, j, y, n, lj, em, rep, ok,
+    near(doorAt(half(w.e), p, i), BZ, smarkAt(slay(bigOf(w, t), f), sidePos(p, w.e, i), p)), Refl);
+}
+erased function sfieldsBy(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], l : Links, f : Field,
+    r : List<Field>, p : Dir, i : Nat, x : Nat, q : Dir, j : Nat, y : Nat, n : Nat, lj : IsTrue(natLt(j, S(w.e))),
+    em : IsTrue(natEq(x, middle(w, k))),
+    rep : Report(w, k, b, t, sidePos(p, w.e, i), p, x, sidePos(q, w.e, j), q, y)[n],
+      ok : IsTrue(sfieldsOk(w.e, half(w.e), b, l, slayAll(bigOf(w, t), Cons(f, r)))), c : Bool,
+      ec : Id<Bool>[near(doorAt(half(w.e), p, i), BZ, smarkAt(slay(bigOf(w, t), f), sidePos(p, w.e, i), p)), c])
+    -> (s : IsTrue(c ? true : sstarted(w.e, half(w.e), slayAll(bigOf(w, t), r), p, i)))
+      -> IsTrue(both(natEq(y, middle(w, k)), claim(l, doorAt(half(w.e), p, i), doorAt(half(w.e), q, j), n))) {
+  if (c) { return (s) => sfieldLb(w, k, b, t, l, f, p, i, x, q, j, y, n, lj, em,
+    andL(sfieldOk(w.e, half(w.e), b, l, slay(bigOf(w, t), f)),
+    sfieldsOk(w.e, half(w.e), b, l, slayAll(bigOf(w, t), r)), ok),
+    idIsTrue(near(doorAt(half(w.e), p, i), BZ, smarkAt(slay(bigOf(w, t), f), sidePos(p, w.e, i), p)), ec), rep); }
+  return (s) => sfieldsLb(w, k, b, t, l, r, p, i, x, q, j, y, n, lj, em, rep)(
+    andR(sfieldOk(w.e, half(w.e), b, l, slay(bigOf(w, t), f)),
+    sfieldsOk(w.e, half(w.e), b, l, slayAll(bigOf(w, t), r)), ok))(s);
+}
+
+// From any other door: the claim of a walk from there is that it returns there. And leaving the square by that
+// door would leave the map.
+erased function offOnly(l : Links, p : Dir, x : Nat, b : Bool, d : Dir, i : Nat, n : Nat)
+    -> (h : IsTrue(claim(l, Off(p, x), doorIf(b, d, i), n))) -> IsTrue(eq(p, d) ? natEq(x, i) : false) {
+  if (b) { return (h) => switch h { }; }
+  return (h) => orNone(eq(p, d) ? natEq(x, i) : false)(h);
+}
+erased function outside(d : Dir, e : Nat, i : Nat, q : Pos)
+    -> (en : Id<Option<Pos>>[nbP(sidePos(d, e, i), d), Some(q)]) -> (h : IsTrue(inside(S(e), q))) -> IsTrue(false) =
+  switch d {
+  Up => (en) => (h) => switch noneSome(q, en) { };
+  Left => (en) => (h) => switch noneSome(q, en) { };
+  Right => (en) => (h) => transport((z : Bool) => IsTrue(z), natLtIrr(S(e)))(
+    andR(natLt(i, S(e)), natLt(S(e), S(e)),
+    transport((z : Pos) => IsTrue(inside(S(e), z)), sym(someInj(MkPos(i, S(e)), q, en)))(h)));
+  Down => (en) => (h) => transport((z : Bool) => IsTrue(z), natLtIrr(S(e)))(
+    andL(natLt(S(e), S(e)), natLt(i, S(e)),
+    transport((z : Pos) => IsTrue(inside(S(e), z)), sym(someInj(MkPos(S(e), i), q, en)))(h)));
+}
+erased function sideInj(d : Dir, e : Nat, i : Nat, j : Nat) -> (h : Id<Pos>[sidePos(d, e, i), sidePos(d, e, j)])
+    -> Id<Nat>[i, j] = switch d {
+  Up => (h) => cong((z : Pos) => colOf(z), h);
+  Down => (h) => cong((z : Pos) => colOf(z), h);
+  Left => (h) => cong((z : Pos) => rowOf(z), h);
+  Right => (h) => cong((z : Pos) => rowOf(z), h);
+}
+erased function offClaim(l : Links, h : Nat, p : Dir, x : Nat, ne : Id<Bool>[natEq(x, h), false], d : Dir, i : Nat,
+    n : Nat, c : IsTrue(claim(l, doorAt(h, p, x), doorAt(h, d, i), n))) -> IsTrue(eq(p, d) ? natEq(x, i) : false) =
+  offOnly(l, p, x, natEq(i, h), d, i, n)(
+    transport((z : Bool) => IsTrue(claim(l, doorIf(z, p, x), doorAt(h, d, i), n)), ne)(c))
+
+// so the trip is still where it began
+prop Still(p0 : Pos, d0 : Dir, i0 : Nat)[p : Pos, d : Dir, i : Nat] { MkStill -> Still(p0, d0, i0)[p0, d0, i0] }
+erased function stillClaim(l : Links, h : Nat, p0 : Pos, d0 : Dir, i0 : Nat, p : Pos, d : Dir, i : Nat,
+    s : Still(p0, d0, i0)[p, d, i], q : Dir, j : Nat, n : Nat)
+    -> (c : IsTrue(claim(l, doorAt(h, d, i), doorAt(h, q, j), n)))
+    -> IsTrue(claim(l, doorAt(h, d0, i0), doorAt(h, q, j), n)) = switch s { MkStill => (c) => c; }
+erased function stillEq(p0 : Pos, d0 : Dir, i0 : Nat, p : Pos, d : Dir, i : Nat, s : Still(p0, d0, i0)[p, d, i])
+    -> IsTrue(posEq(p, p0)) = switch s { MkStill => posRefl(p0); }
+erased function stillPos(p0 : Pos, d0 : Dir, i0 : Nat, p : Pos, d : Dir, i : Nat, s : Still(p0, d0, i0)[p, d, i])
+    -> Id<Pos>[p, p0] = posSound(p, p0)(stillEq(p0, d0, i0, p, d, i, s))
+erased function stays(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p0 : Dir, j0 : Nat, i0 : Nat,
+    ne : Id<Bool>[natEq(i0, middle(w, k)), false], p : Pos, d : Dir, i : Nat, n : Nat,
+    trip : Trip(w, k, b, t, sidePos(p0, w.e, j0), p0, i0)[p, d, i, n])
+    -> Still(sidePos(p0, w.e, j0), p0, i0)[p, d, i] = switch trip {
+  Begin => MkStill(sidePos(p0, w.e, j0), p0, i0);
+  Cross(p1, d1, i1, m, before, t2, et, d2, i2, n1, c, p2, en, hf) =>
+    switch noCross(w, k, b, t, p0, j0, i0, ne, p1, d1, i1, t2, d2, i2, n1, c, p2, en, hf,
+    stays(w, k, b, t, p0, j0, i0, ne, p1, d1, i1, m, before)) { };
+}
+erased function noCross(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p0 : Dir, j0 : Nat, i0 : Nat,
+    ne : Id<Bool>[natEq(i0, middle(w, k)), false], p : Pos, d : Dir, i : Nat, t2 : Fin[w.cn], d2 : Dir, i2 : Nat,
+    n1 : Nat,
+    c : IsTrue(claim(index(t2, b), door(w, k, d, i), door(w, k, d2, i2), n1)), p2 : Pos,
+      en : Id<Option<Pos>>[nbP(p, d2), Some(p2)], hf : IsTrue(isSome(lookP(bigOf(w, t), p2))),
+      s : Still(sidePos(p0, w.e, j0), p0, i0)[p, d, i]) -> IsTrue(false) =
+  outside(p0, w.e, j0, p2)(
+    transportT((z : Dir) => Id<Option<Pos>>[nbP(sidePos(p0, w.e, j0), z), Some(p2)],
+      sym(dirSound(p0, d2)(andL(eq(p0, d2), natEq(i0, i2),
+      offClaim(index(t2, b), middle(w, k), p0, i0, ne, d2, i2, n1,
+      stillClaim(index(t2, b), middle(w, k), sidePos(p0, w.e, j0), p0, i0, p, d, i, s, d2, i2, n1)(c))))))(
+      transportT((z : Pos) => Id<Option<Pos>>[nbP(z, d2), Some(p2)],
+        stillPos(sidePos(p0, w.e, j0), p0, i0, p, d, i, s))(en)))(squareBound(bigOf(w, t), p2)(hf))
+
+// and the walk ends at the door it started from
+erased function sameDoor(l : Links, e : Nat, s : Nat, h : Nat, p : Dir, i0 : Nat, x : Nat, q : Dir, j0 : Nat, y : Nat,
+    n : Nat, ep : Id<Dir>[p, q], ex : Id<Nat>[x, y])
+    -> (ei : Id<Pos>[sidePos(p, e, i0), sidePos(q, e, j0)])
+      -> IsTrue(claim(l, doorAt(h, p, spot(i0, s, x)), doorAt(h, q, spot(j0, s, y)), n)) = switch ep {
+  Refl => switch ex { Refl => (ei) =>
+    transport((z : Nat) => IsTrue(claim(l, doorAt(h, p, spot(i0, s, x)), doorAt(h, p, spot(z, s, x)), n)),
+    sideInj(p, e, i0, j0)(ei))(
+    orL(doorEq(doorAt(h, p, spot(i0, s, x)), doorAt(h, p, spot(i0, s, x))),
+      under(through(l, doorAt(h, p, spot(i0, s, x)), doorAt(h, p, spot(i0, s, x))), n),
+      doorRefl(doorAt(h, p, spot(i0, s, x))))); };
+}
+erased function fromOff(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], l : Links, h : Nat, p : Dir, i : Nat,
+    x : Nat, q : Dir, j : Nat, y : Nat, n : Nat, ne : Id<Bool>[natEq(x, middle(w, k)), false],
+    rep : Report(w, k, b, t, sidePos(p, w.e, i), p, x, sidePos(q, w.e, j), q, y)[n])
+      -> IsTrue(claim(l, doorAt(h, p, spot(i, size(w, k), x)), doorAt(h, q, spot(j, size(w, k), y)), n)) =
+      switch rep {
+  MkReport(d, i2, n0, trip, t2, et, n1, c) =>
+    offSame(w, k, b, l, h, p, i, x, q, j, y, n1, natAdd(n1, n0), ne, t2, d, i2, c,
+    stays(w, k, b, t, p, i, x, ne, sidePos(q, w.e, j), d, i2, n0, trip));
+}
+erased function offSame(w : Plan, k : Nat, b : Vec<Links>[w.cn], l : Links, h : Nat, p : Dir, i : Nat, x : Nat,
+    q : Dir, j : Nat, y : Nat, n1 : Nat, n : Nat, ne : Id<Bool>[natEq(x, middle(w, k)), false], t2 : Fin[w.cn],
+    d : Dir, i2 : Nat,
+    c : IsTrue(claim(index(t2, b), door(w, k, d, i2), door(w, k, q, y), n1)),
+      s : Still(sidePos(p, w.e, i), p, x)[sidePos(q, w.e, j), d, i2])
+      -> IsTrue(claim(l, doorAt(h, p, spot(i, size(w, k), x)), doorAt(h, q, spot(j, size(w, k), y)), n)) =
+  sameDoor(l, w.e, size(w, k), h, p, i, x, q, j, y, n,
+    dirSound(p, q)(andL(eq(p, q), natEq(x, y),
+      offClaim(index(t2, b), middle(w, k), p, x, ne, q, y, n1,
+      stillClaim(index(t2, b), middle(w, k), sidePos(p, w.e, i), p, x, sidePos(q, w.e, j), d, i2, s, q, y, n1)(c)))),
+    natSound(x, y, andR(eq(p, q), natEq(x, y),
+      offClaim(index(t2, b), middle(w, k), p, x, ne, q, y, n1,
+      stillClaim(index(t2, b), middle(w, k), sidePos(p, w.e, i), p, x, sidePos(q, w.e, j), d, i2, s, q, y, n1)(c)))))(
+    sym(stillPos(sidePos(p, w.e, i), p, x, sidePos(q, w.e, j), d, i2, s)))
+
+// the claim, from the doors of the squares to the doors of the whole
+erased function liftClaim(w : Plan, k : Nat, l : Links, p : Dir, i : Nat, q : Dir, j : Nat, y : Nat, n : Nat,
+    lm : IsTrue(natLt(middle(w, k), size(w, k))))
+    -> (h : IsTrue(both(natEq(y, middle(w, k)), claim(l, doorAt(half(w.e), p, i), doorAt(half(w.e), q, j), n))))
+    -> IsTrue(claim(l, door(w, S(k), p, spot(i, size(w, k), middle(w, k))), door(w, S(k), q, spot(j, size(w, k), y)),
+      n)) = (h) =>
+  transport((z : Nat) => IsTrue(claim(l, door(w, S(k), p, spot(i, size(w, k), middle(w, k))),
+    door(w, S(k), q, spot(j, size(w, k), z)), n)),
+    sym(natSound(y, middle(w, k),
+    andL(natEq(y, middle(w, k)), claim(l, doorAt(half(w.e), p, i), doorAt(half(w.e), q, j), n), h))))(
+    transport((z : Door) => IsTrue(claim(l, z, door(w, S(k), q, spot(j, size(w, k), middle(w, k))), n)),
+      sym(liftAt(size(w, k), half(w.e), p, i, middle(w, k), lm)))(
+      transport((z : Door) => IsTrue(claim(l, liftDoor(size(w, k), middle(w, k), doorAt(half(w.e), p, i)), z, n)),
+        sym(liftAt(size(w, k), half(w.e), q, j, middle(w, k), lm)))(
+        claimLift(l, size(w, k), middle(w, k), doorAt(half(w.e), p, i), doorAt(half(w.e), q, j), n)(
+          andR(natEq(y, middle(w, k)), claim(l, doorAt(half(w.e), p, i), doorAt(half(w.e), q, j), n), h)))))
+erased function skipSpot(d : Dir, i : Nat, h : Nat, s : Nat, x : Nat, m : Nat, lx : IsTrue(natLt(x, s)),
+    em : Id<Nat>[x, m]) -> Id<Bool>[skipped(spot(h, s, m), d, spot(i, s, x)), skipped(h, d, i)] = switch em {
+  Refl => cong((z : Bool) => both(eq(d, Left), z), natEqSpot(s, i, h, x, lx));
+}
+erased function fromMid(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], l : Links, fs : List<Field>,
+    ok : IsTrue(stepRoom(w.e, half(w.e), b, bigOf(w, t), l, fs)),
+    p : Dir, i : Nat, x : Nat, q : Dir, j : Nat, y : Nat, n : Nat, lx : IsTrue(natLt(x, size(w, k))),
+      li : IsTrue(natLt(i, S(w.e))), lj : IsTrue(natLt(j, S(w.e))), em : IsTrue(natEq(x, middle(w, k))),
+      ns : Id<Bool>[skipped(middle(w, S(k)), p, spot(i, size(w, k), x)), false],
+      rep : Report(w, k, b, t, sidePos(p, w.e, i), p, x, sidePos(q, w.e, j), q, y)[n])
+    -> IsTrue(claim(l, door(w, S(k), p, spot(i, size(w, k), x)), door(w, S(k), q, spot(j, size(w, k), y)), n)) =
+  transport((z : Nat) => IsTrue(claim(l, door(w, S(k), p, spot(i, size(w, k), z)),
+    door(w, S(k), q, spot(j, size(w, k), y)), n)), sym(natSound(x, middle(w, k), em)))(
+    liftClaim(w, k, l, p, i, q, j, y, n,
+      transport((z : Nat) => IsTrue(natLt(z, size(w, k))), natSound(x, middle(w, k), em))(lx))(
+      sfieldsLb(w, k, b, t, l, fs, p, i, x, q, j, y, n, lj, em, rep)(
+        andL(sfieldsOk(w.e, half(w.e), b, l, slayAll(bigOf(w, t), fs)),
+          everyDoor(sstarts(w.e, half(w.e), slayAll(bigOf(w, t), fs)), S(w.e)), ok))(
+        notSkipped(skipped(half(w.e), p, i),
+          trans(sym(skipSpot(p, i, half(w.e), size(w, k), x, middle(w, k), lx, natSound(x, middle(w, k), em))), ns),
+          sstarted(w.e, half(w.e), slayAll(bigOf(w, t), fs), p, i))(
+          doorOf(sstarts(w.e, half(w.e), slayAll(bigOf(w, t), fs)), S(w.e), p, i, li,
+            andR(sfieldsOk(w.e, half(w.e), b, l, slayAll(bigOf(w, t), fs)),
+            everyDoor(sstarts(w.e, half(w.e), slayAll(bigOf(w, t), fs)), S(w.e)), ok))))))
+erased function fromDoor(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], l : Links, fs : List<Field>,
+    ok : IsTrue(stepRoom(w.e, half(w.e), b, bigOf(w, t), l, fs)),
+    p : Dir, i : Nat, x : Nat, q : Dir, j : Nat, y : Nat, n : Nat, lx : IsTrue(natLt(x, size(w, k))),
+      li : IsTrue(natLt(i, S(w.e))), lj : IsTrue(natLt(j, S(w.e))), c : Bool,
+      ec : Id<Bool>[natEq(x, middle(w, k)), c],
+      ns : Id<Bool>[skipped(middle(w, S(k)), p, spot(i, size(w, k), x)), false],
+      rep : Report(w, k, b, t, sidePos(p, w.e, i), p, x, sidePos(q, w.e, j), q, y)[n])
+    -> IsTrue(claim(l, door(w, S(k), p, spot(i, size(w, k), x)), door(w, S(k), q, spot(j, size(w, k), y)), n)) {
+  if (c) { return fromMid(w, k, b, t, l, fs, ok, p, i, x, q, j, y, n, lx, li, lj,
+    idIsTrue(natEq(x, middle(w, k)), ec), ns, rep); }
+  return fromOff(w, k, b, t, l, middle(w, S(k)), p, i, x, q, j, y, n, ec, rep);
+}
+
+// a place on the border of the whole is in a square on the border of the template
+erased function doorIn(w : Plan, k : Nat, t : Fin[w.cn], d : Dir, i : Nat, x : Nat, lx : IsTrue(natLt(x, size(w, k))))
+    -> (o : IsTrue(floor(lookP(blk(w, S(k), t), place(size(w, k), sidePos(d, w.e, i), doorPos(w, k, d, x))))))
+    -> IsTrue(natLt(i, S(w.e))) = (o) =>
+  sideOk(d, w.e, i, bigOf(w, t),
+    subSome(w, k, lookP(bigOf(w, t), sidePos(d, w.e, i)), doorPos(w, k, d, x),
+    subOf(w, k, t, sidePos(d, w.e, i), doorPos(w, k, d, x), sideInside(d, last(w.e, k), x)(lx))(o)))
+
+// one level more: from a middle door, from any other, and from the skipped one by walking back
+erased function stepOne(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], l : Links,
+    fs : List<Field>, ok : IsTrue(stepRoom(w.e, half(w.e), b, bigOf(w, t), l, fs)),
+    p : Dir, i : Nat, si : Split(size(w, k))[i], q : Dir, j : Nat, sj : Split(size(w, k))[j], n : Nat)
+    -> (ns : Id<Bool>[skipped(middle(w, S(k)), p, i), false])
+      -> (wk : Walk(blk(w, S(k), t), doorPos(w, S(k), p, i))[doorPos(w, S(k), q, j), n])
+      -> IsTrue(claim(l, door(w, S(k), p, i), door(w, S(k), q, j), n)) = switch si {
+  MkSplit(i0, x, lx) => switch sj { MkSplit(j0, y, ly) => (ns) => (wk) =>
+    fromDoor(w, k, b, t, l, fs, ok, p, i0, x, q, j0, y, n, lx,
+      doorIn(w, k, t, p, i0, x, lx)(
+        transport((z : Pos) => IsTrue(floor(lookP(blk(w, S(k), t), z))), sidePlace(p, w.e, last(w.e, k), i0, x))(
+        startFloor(blk(w, S(k), t), doorPos(w, S(k), p, spot(i0, size(w, k), x)),
+        doorPos(w, S(k), q, spot(j0, size(w, k), y)), n, wk))),
+      doorIn(w, k, t, q, j0, y, ly)(
+        transport((z : Pos) => IsTrue(floor(lookP(blk(w, S(k), t), z))), sidePlace(q, w.e, last(w.e, k), j0, y))(
+        endFloor(blk(w, S(k), t), doorPos(w, S(k), p, spot(i0, size(w, k), x)),
+        doorPos(w, S(k), q, spot(j0, size(w, k), y)), n, wk))),
+      natEq(x, middle(w, k)), Refl, ns,
+      report(w, k, b, ih, t, sidePos(p, w.e, i0), p, x, lx, sidePos(q, w.e, j0), q, y, ly, n)(
+        startAt(blk(w, S(k), t), doorPos(w, S(k), p, spot(i0, size(w, k), x)),
+          place(size(w, k), sidePos(p, w.e, i0), doorPos(w, k, p, x)),
+          place(size(w, k), sidePos(q, w.e, j0), doorPos(w, k, q, y)), n, sidePlace(p, w.e, last(w.e, k), i0, x))(
+          endAt(blk(w, S(k), t), doorPos(w, S(k), p, spot(i0, size(w, k), x)),
+            doorPos(w, S(k), q, spot(j0, size(w, k), y)), place(size(w, k), sidePos(q, w.e, j0), doorPos(w, k, q, y)),
+            n, sidePlace(q, w.e, last(w.e, k), j0, y))(wk)))); };
+}
+erased function stepTwo(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], l : Links,
+    fs : List<Field>, ok : IsTrue(stepRoom(w.e, half(w.e), b, bigOf(w, t), l, fs)),
+    p : Dir, i : Nat, q : Dir, j : Nat, n : Nat,
+    s : Bool, es : Id<Bool>[skipped(middle(w, S(k)), p, i), s], s2 : Bool,
+      es2 : Id<Bool>[skipped(middle(w, S(k)), q, j), s2])
+      -> (wk : Walk(blk(w, S(k), t), doorPos(w, S(k), p, i))[doorPos(w, S(k), q, j), n])
+      -> IsTrue(claim(l, door(w, S(k), p, i), door(w, S(k), q, j), n)) {
+  if (s) {
+    if (s2) { return (wk) => bothSkipped(l, middle(w, S(k)), p, i, q, j, n,
+      idIsTrue(skipped(middle(w, S(k)), p, i), es), idIsTrue(skipped(middle(w, S(k)), q, j), es2)); }
+    return (wk) => claimBack(l, door(w, S(k), q, j), door(w, S(k), p, i), n)(
+      stepOne(w, k, b, ih, t, l, fs, ok, q, j, split(last(w.e, k), j), p, i, split(last(w.e, k), i), n)(es2)(
+      walkBack(blk(w, S(k), t), doorPos(w, S(k), p, i), doorPos(w, S(k), q, j), n, wk)));
+  }
+  return (wk) => stepOne(w, k, b, ih, t, l, fs, ok, p, i, split(last(w.e, k), i), q, j, split(last(w.e, k), j), n)(es)(
+    wk);
+}
+erased function stepLb(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], l : Links,
+    fs : List<Field>, ok : IsTrue(stepRoom(w.e, half(w.e), b, bigOf(w, t), l, fs)),
+    p : Dir, i : Nat, q : Dir, j : Nat, n : Nat)
+      -> (wk : Walk(blk(w, S(k), t), doorPos(w, S(k), p, i))[doorPos(w, S(k), q, j), n])
+      -> IsTrue(claim(l, door(w, S(k), p, i), door(w, S(k), q, j), n)) =
+  stepTwo(w, k, b, ih, t, l, fs, ok, p, i, q, j, n, skipped(middle(w, S(k)), p, i), Refl,
+    skipped(middle(w, S(k)), q, j), Refl)
+
+// THE LOWER BOUND, for every room after every number of expansions.
+erased function lb(w : Plan, k : Nat, b : Vec<Links>[w.cn], lv : Levels(w)[k, b], t : Fin[w.cn], p : Dir, i : Nat,
+    q : Dir, j : Nat, n : Nat)
+    -> (wk : Walk(blk(w, k, t), doorPos(w, k, p, i))[doorPos(w, k, q, j), n])
+      -> IsTrue(claim(index(t, b), door(w, k, p, i), door(w, k, q, j), n)) = switch lv {
+  Ground(links, fs, ok, ws, okw) => (wk) =>
+    groundLb(w.e, half(w.e), smallOf(w, t), index(t, links), index(t, fs),
+    groundAt(w.e, half(w.e), w.rooms, links, fs, t)(ok), p, i, q, j, n, wk);
+  Next(k2, b2, low, links, fs, ok, ws, okw) =>
+    stepLb(w, k2, b2, (t2 : Fin[w.cn], p2 : Dir, i2 : Nat, q2 : Dir, j2 : Nat, n2 : Nat) =>
+    (wk : Walk(blk(w, k2, t2), doorPos(w, k2, p2, i2))[doorPos(w, k2, q2, j2), n2]) =>
+    lb(w, k2, b2, low, t2, p2, i2, q2, j2, n2)(wk), t, index(t, links), index(t, fs),
+    stepAt(w.e, half(w.e), b2, w.rooms, links, fs, t)(ok), p, i, q, j, n);
+}
+
+// ---------------------------------------------------------------------------
+// 10. The upper bound: every link is the length of a walk
+// ---------------------------------------------------------------------------
+//
+// `up`, by induction on the levels: a tested route is a walk, whose crossings of squares are walks by induction.
+
+// a route on tiles is a walk
+erased function noBin(n : Bin, e : Id<Option<Bin>>[None, Some(n)]) -> IsTrue(false) =
+  transport((o : Option<Bin>) => IsTrue(isSome(o) ? false : true), e)(trivial)
+erased function trailWalk<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], from : Pos, goal : Pos, total : Bin,
+    ds : List<Dir>, p : Pos, acc : Bin)
+    -> (wk : Walk<h, v>(g, from)[p, toNat(acc)]) -> (ok : IsTrue(trail(g, goal, total, ds, p, acc)))
+      -> Walk<h, v>(g, from)[goal, toNat(total)] = switch ds {
+  Nil => (wk) => (ok) => lengthIs(g, from, goal, toNat(acc), toNat(total),
+    binSound(acc, total, andR(posEq(p, goal), binEq(acc, total), ok)))(
+    endAt(g, from, p, goal, toNat(acc), posSound(p, goal)(andL(posEq(p, goal), binEq(acc, total), ok)))(wk));
+  Cons(d, r) => (wk) => (ok) => trailToWalk(g, from, goal, total, p, d, r, nbP(p, d), Refl, acc)(wk)(ok);
+}
+erased function trailToWalk<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], from : Pos, goal : Pos, total : Bin, p : Pos,
+    d : Dir, r : List<Dir>, o : Option<Pos>, e : Id<Option<Pos>>[nbP(p, d), o], acc : Bin)
+    -> (wk : Walk<h, v>(g, from)[p, toNat(acc)]) -> (ok : IsTrue(trailTo(g, goal, total, r, o, acc)))
+      -> Walk<h, v>(g, from)[goal, toNat(total)] = switch o {
+  None => (wk) => (ok) => switch ok { };
+  Some(q) => (wk) => (ok) => trailWalk(g, from, goal, total, r, q, inc(acc))(
+    lengthIs(g, from, q, S(toNat(acc)), toNat(inc(acc)), sym(incSound(acc)))(
+      Step(g, from, wk, d, e, andL(floor(lookP(g, q)), trail(g, goal, total, r, q, inc(acc)), ok))))(
+    andR(floor(lookP(g, q)), trail(g, goal, total, r, q, inc(acc)), ok));
+}
+erased function gwayWalk<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], from : Pos, goal : Pos, o : Option<Bin>,
+    ds : List<Dir>, n : Bin)
+    -> (e : Id<Option<Bin>>[o, Some(n)]) -> (ok : IsTrue(gwayBy(g, from, goal, o, ds)))
+      -> Walk<h, v>(g, from)[goal, toNat(n)] = switch o {
+  None => (e) => (ok) => switch noBin(n, e) { };
+  Some(total) => (e) => (ok) =>
+    lengthIs(g, from, goal, toNat(total), toNat(n), cong((z : Option<Bin>) => toNat(binOr(z)), e))(
+    trailWalk(g, from, goal, total, ds, from, BZ)(
+      Stay(g, from, andL(floor(lookP(g, from)), trail(g, goal, total, ds, from, BZ), ok)))(
+      andR(floor(lookP(g, from)), trail(g, goal, total, ds, from, BZ), ok)));
+}
+erased function groundUp(w : Plan, t : Fin[w.cn], l : Links, ws : Ways,
+    okw : IsTrue(gways(w.e, half(w.e), smallOf(w, t), l, ws)), p : Dir, q : Dir, n : Bin)
+    -> (e : Id<Option<Bin>>[link(l, p, q), Some(n)])
+      -> Walk(smallOf(w, t), sidePos(p, w.e, half(w.e)))[sidePos(q, w.e, half(w.e)), toNat(n)] = (e) =>
+  gwayWalk(smallOf(w, t), sidePos(p, w.e, half(w.e)), sidePos(q, w.e, half(w.e)), link(l, p, q), wayOf(ws, p, q), n)(
+    e)(
+    dirIn((q2 : Dir) => gwayBy(smallOf(w, t), sidePos(p, w.e, half(w.e)), sidePos(q2, w.e, half(w.e)), link(l, p, q2),
+      wayOf(ws, p, q2)), q)(
+      dirIn((p2 : Dir) => allDirs((q2 : Dir) =>
+        gwayBy(smallOf(w, t), sidePos(p2, w.e, half(w.e)), sidePos(q2, w.e, half(w.e)), link(l, p2, q2),
+        wayOf(ws, p2, q2))), p)(okw)))
+
+// a walk inside a square is a walk of the whole
+erased function knownSub(w : Plan, k : Nat, t2 : Fin[w.cn], y : Pos) -> (h : IsTrue(floor(lookP(blk(w, k, t2), y))))
+    -> IsTrue(floor(lookInP(size(w, k), asRooms(w, k), Some(t2), y))) = switch y { MkPos(r, c) => (h) => h; }
+erased function floorOut(w : Plan, k : Nat, t : Fin[w.cn], p : Pos, y : Pos, t2 : Fin[w.cn],
+    et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)])
+    -> (h : IsTrue(floor(lookP(blk(w, k, t2), y))))
+      -> IsTrue(floor(lookP(blk(w, S(k), t), place(size(w, k), p, y)))) = (h) =>
+  transport((z : Option<Tile>) => IsTrue(floor(z)),
+    sym(pasteLookP(size(w, k), asRooms(w, k), bigOf(w, t), p, y)(
+    squareBound(blk(w, k, t2), y)(floorSome(lookP(blk(w, k, t2), y))(h)))))(
+    transport((z : Option<Fin[w.cn]>) => IsTrue(floor(lookInP(size(w, k), asRooms(w, k), z, y))), sym(et))(
+      knownSub(w, k, t2, y)(h)))
+erased function outWalk(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, p : Pos, t2 : Fin[w.cn],
+    et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)], x : Pos, n0 : Nat,
+    so : Walk(blk(w, S(k), t), from)[place(size(w, k), p, x), n0],
+    y : Pos, n1 : Nat, wk : Walk(blk(w, k, t2), x)[y, n1])
+      -> Walk(blk(w, S(k), t), from)[place(size(w, k), p, y), natAdd(n1, n0)] = switch wk {
+  Stay(o) => so;
+  Step<y1, y2, n2>(w1, d, e, o) =>
+    Step(blk(w, S(k), t), from, outWalk(w, k, t, from, p, t2, et, x, n0, so, y1, n2, w1), d,
+    stepIn(size(w, k), p, y1, d, y2)(e), floorOut(w, k, t, p, y2, t2, et)(o));
+}
+
+// about to enter square p by its middle door d after n steps
+prop At(w : Plan, k : Nat, t : Fin[w.cn], from : Pos)[p : Pos, d : Dir, n : Nat] {
+    AtStart(p : Pos, d : Dir, e : Id<Pos>[from, place(size(w, k), p, midPos(w, k, d))]) -> At(w, k, t, from)[p, d, Z]
+  | AtNext(p1 : Pos, x : Dir, p2 : Pos, n : Nat, en : Id<Option<Pos>>[nbP(p1, x), Some(p2)],
+    wk : Walk(blk(w, S(k), t), from)[place(size(w, k), p1, midPos(w, k, x)), n])
+    -> At(w, k, t, from)[p2, opp(x), S(n)]
+}
+erased function entered(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, p : Pos, d : Dir, n : Nat,
+    a : At(w, k, t, from)[p, d, n])
+    -> (o : IsTrue(floor(lookP(blk(w, S(k), t), place(size(w, k), p, midPos(w, k, d))))))
+    -> Walk(blk(w, S(k), t), from)[place(size(w, k), p, midPos(w, k, d)), n] = switch a {
+  AtStart(p0, d0, e) => (o) => endAt(blk(w, S(k), t), from, from, place(size(w, k), p0, midPos(w, k, d0)), Z, e)(
+    Stay(blk(w, S(k), t), from, transport((z : Pos) => IsTrue(floor(lookP(blk(w, S(k), t), z))), sym(e))(o)));
+  AtNext(p1, x, p2, n1, en, wk) => (o) =>
+    Step(blk(w, S(k), t), from, wk, x, stepOver(last(w.e, k), p1, x, middle(w, k), p2)(en), o);
+}
+
+// a route on squares is a walk
+erased function inWalk(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, k, b), t : Fin[w.cn], from : Pos,
+    goal : Pos, q : Dir, total : Bin, ds : List<Dir>, p : Pos, d : Dir, acc : Bin)
+    -> (a : At(w, k, t, from)[p, d, toNat(acc)])
+    -> (ok : IsTrue(inRoom(b, rowsOf(bigOf(w, t)), goal, q, total, ds, p, d, acc)))
+    -> Walk(blk(w, S(k), t), from)[place(size(w, k), goal, midPos(w, k, q)), toNat(total)] = switch ds {
+  Nil => (a) => (ok) => switch ok { };
+  Cons(x, r) => (a) => (ok) => inToWalk(w, k, b, ih, t, from, goal, q, total, r, squareAt(rowsOf(bigOf(w, t)), p), p,
+    Refl, d, x, acc)(a)(ok);
+}
+erased function squareIs(w : Plan, t : Fin[w.cn], p : Pos)
+    -> Id<Option<Fin[w.cn]>>[squareAt(rowsOf(bigOf(w, t)), p), lookP(bigOf(w, t), p)] =
+  switch p { MkPos(r, c) => rowsAt(bigOf(w, t), r, c); }
+erased function inToWalk(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, k, b), t : Fin[w.cn], from : Pos,
+    goal : Pos, q : Dir, total : Bin, r : List<Dir>, o : Option<Fin[w.cn]>, p : Pos,
+    eo : Id<Option<Fin[w.cn]>>[squareAt(rowsOf(bigOf(w, t)), p), o], d : Dir, x : Dir, acc : Bin)
+    -> (a : At(w, k, t, from)[p, d, toNat(acc)])
+    -> (ok : IsTrue(inTo(b, rowsOf(bigOf(w, t)), goal, q, total, r, o, p, d, x, acc)))
+      -> Walk(blk(w, S(k), t), from)[place(size(w, k), goal, midPos(w, k, q)), toNat(total)] = switch o {
+  None => (a) => (ok) => switch ok { };
+  Some(t2) => (a) => (ok) => linkToWalk(w, k, b, ih, t, from, goal, q, total, r, t2, p,
+    trans(sym(squareIs(w, t, p)), eo), d, x, link(index(t2, b), d, x), Refl, acc)(a)(ok);
+}
+erased function linkToWalk(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, k, b), t : Fin[w.cn], from : Pos,
+    goal : Pos, q : Dir, total : Bin, r : List<Dir>, t2 : Fin[w.cn], p : Pos,
+    et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)], d : Dir, x : Dir, o : Option<Bin>,
+    eo : Id<Option<Bin>>[link(index(t2, b), d, x), o], acc : Bin)
+    -> (a : At(w, k, t, from)[p, d, toNat(acc)])
+      -> (ok : IsTrue(linkTo(b, rowsOf(bigOf(w, t)), goal, q, total, r, o, p, x, acc)))
+      -> Walk(blk(w, S(k), t), from)[place(size(w, k), goal, midPos(w, k, q)), toNat(total)] = switch o {
+  None => (a) => (ok) => switch ok { };
+  Some(v) => (a) => (ok) => outRoomWalk(w, k, b, ih, t, from, goal, q, total, r, p, x, add(v, acc))(
+    roomWalk(w, k, t, from, p, t2, et, d, x, v, acc, ih(t2, d, x, v)(eo), a))(ok);
+}
+erased function roomWalk(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, p : Pos, t2 : Fin[w.cn],
+    et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)], d : Dir, x : Dir, v : Bin, acc : Bin,
+    inner : Walk(blk(w, k, t2), midPos(w, k, d))[midPos(w, k, x), toNat(v)], a : At(w, k, t, from)[p, d, toNat(acc)])
+      -> Walk(blk(w, S(k), t), from)[place(size(w, k), p, midPos(w, k, x)), toNat(add(v, acc))] =
+  lengthIs(blk(w, S(k), t), from, place(size(w, k), p, midPos(w, k, x)), natAdd(toNat(v), toNat(acc)),
+    toNat(add(v, acc)), sym(addSound(v, acc)))(
+    outWalk(w, k, t, from, p, t2, et, midPos(w, k, d), toNat(acc),
+      entered(w, k, t, from, p, d, toNat(acc), a)(
+        floorOut(w, k, t, p, midPos(w, k, d), t2, et)(
+        startFloor(blk(w, k, t2), midPos(w, k, d), midPos(w, k, x), toNat(v), inner))),
+      midPos(w, k, x), toNat(v), inner))
+erased function outRoomWalk(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, k, b), t : Fin[w.cn], from : Pos,
+    goal : Pos, q : Dir, total : Bin, r : List<Dir>, p : Pos, x : Dir, acc : Bin)
+    -> (wk : Walk(blk(w, S(k), t), from)[place(size(w, k), p, midPos(w, k, x)), toNat(acc)])
+    -> (ok : IsTrue(outRoom(b, rowsOf(bigOf(w, t)), goal, q, total, r, p, x, acc)))
+    -> Walk(blk(w, S(k), t), from)[place(size(w, k), goal, midPos(w, k, q)), toNat(total)] = switch r {
+  Nil => (wk) => (ok) => arrived(w, k, t, from, goal, q, total, p, x, acc, posSound(p, goal)(
+    andL(posEq(p, goal), both(eq(x, q), binEq(acc, total)), ok)),
+    dirSound(x, q)(andL(eq(x, q), binEq(acc, total), andR(posEq(p, goal), both(eq(x, q), binEq(acc, total)), ok))),
+      binSound(acc, total, andR(eq(x, q), binEq(acc, total),
+      andR(posEq(p, goal), both(eq(x, q), binEq(acc, total)), ok))))(wk);
+  Cons(y, more) => (wk) => (ok) => crossWalk(w, k, b, ih, t, from, goal, q, total, r, p, x, nbP(p, x), Refl, acc)(wk)(
+    ok);
+}
+erased function arrived(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, goal : Pos, q : Dir, total : Bin, p : Pos,
+    x : Dir, acc : Bin, ep : Id<Pos>[p, goal], ex : Id<Dir>[x, q], en : Id<Nat>[toNat(acc), toNat(total)])
+    -> (wk : Walk(blk(w, S(k), t), from)[place(size(w, k), p, midPos(w, k, x)), toNat(acc)])
+      -> Walk(blk(w, S(k), t), from)[place(size(w, k), goal, midPos(w, k, q)), toNat(total)] = (wk) =>
+  lengthIs(blk(w, S(k), t), from, place(size(w, k), goal, midPos(w, k, q)), toNat(acc), toNat(total), en)(
+    endAt(blk(w, S(k), t), from, place(size(w, k), p, midPos(w, k, x)), place(size(w, k), goal, midPos(w, k, q)),
+      toNat(acc),
+      trans(cong((z : Pos) => place(size(w, k), z, midPos(w, k, x)), ep),
+        cong((z : Dir) => place(size(w, k), goal, midPos(w, k, z)), ex)))(wk))
+erased function crossWalk(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, k, b), t : Fin[w.cn], from : Pos,
+    goal : Pos, q : Dir, total : Bin, r : List<Dir>, p : Pos, x : Dir, o : Option<Pos>,
+    eo : Id<Option<Pos>>[nbP(p, x), o], acc : Bin)
+    -> (wk : Walk(blk(w, S(k), t), from)[place(size(w, k), p, midPos(w, k, x)), toNat(acc)])
+    -> (ok : IsTrue(crossTo(b, rowsOf(bigOf(w, t)), goal, q, total, r, o, x, acc)))
+      -> Walk(blk(w, S(k), t), from)[place(size(w, k), goal, midPos(w, k, q)), toNat(total)] = switch o {
+  None => (wk) => (ok) => switch ok { };
+  Some(p2) => (wk) => (ok) => inWalk(w, k, b, ih, t, from, goal, q, total, r, p2, opp(x), inc(acc))(
+    transport((z : Nat) => At(w, k, t, from)[p2, opp(x), z], sym(incSound(acc)))(
+      AtNext(w, k, t, from, p, x, p2, toNat(acc), eo, wk)))(ok);
+}
+erased function swayWalk(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, k, b), t : Fin[w.cn], p : Dir,
+    q : Dir, o : Option<Bin>, ds : List<Dir>, n : Bin)
+    -> (e : Id<Option<Bin>>[o, Some(n)])
+      -> (ok : IsTrue(swayBy(b, rowsOf(bigOf(w, t)), sidePos(p, w.e, half(w.e)), p, sidePos(q, w.e, half(w.e)), q, o,
+      ds)))
+    -> Walk(blk(w, S(k), t), place(size(w, k), sidePos(p, w.e, half(w.e)), midPos(w, k, p)))[place(size(w, k),
+      sidePos(q, w.e, half(w.e)), midPos(w, k, q)), toNat(n)] = switch o {
+  None => (e) => (ok) => switch noBin(n, e) { };
+  Some(total) => (e) => (ok) =>
+    lengthIs(blk(w, S(k), t), place(size(w, k), sidePos(p, w.e, half(w.e)), midPos(w, k, p)),
+    place(size(w, k), sidePos(q, w.e, half(w.e)), midPos(w, k, q)), toNat(total), toNat(n),
+    cong((z : Option<Bin>) => toNat(binOr(z)), e))(
+    inWalk(w, k, b, ih, t, place(size(w, k), sidePos(p, w.e, half(w.e)), midPos(w, k, p)), sidePos(q, w.e, half(w.e)),
+      q, total, ds, sidePos(p, w.e, half(w.e)), p, BZ)(
+      AtStart(w, k, t, place(size(w, k), sidePos(p, w.e, half(w.e)), midPos(w, k, p)), sidePos(p, w.e, half(w.e)), p,
+        Refl))(ok));
+}
+erased function stepUp(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, k, b), t : Fin[w.cn], l : Links,
+    ws : Ways, okw : IsTrue(sways(w.e, half(w.e), b, bigOf(w, t), l, ws)), p : Dir, q : Dir, n : Bin)
+    -> (e : Id<Option<Bin>>[link(l, p, q), Some(n)])
+      -> Walk(blk(w, S(k), t), midPos(w, S(k), p))[midPos(w, S(k), q), toNat(n)] = (e) =>
+  startAt(blk(w, S(k), t), place(size(w, k), sidePos(p, w.e, half(w.e)), midPos(w, k, p)), midPos(w, S(k), p),
+    midPos(w, S(k), q), toNat(n), sym(sidePlace(p, w.e, last(w.e, k), half(w.e), middle(w, k))))(
+    endAt(blk(w, S(k), t), place(size(w, k), sidePos(p, w.e, half(w.e)), midPos(w, k, p)),
+      place(size(w, k), sidePos(q, w.e, half(w.e)), midPos(w, k, q)), midPos(w, S(k), q), toNat(n),
+      sym(sidePlace(q, w.e, last(w.e, k), half(w.e), middle(w, k))))(
+      swayWalk(w, k, b, ih, t, p, q, link(l, p, q), wayOf(ws, p, q), n)(e)(
+        dirIn((q2 : Dir) => swayBy(b, rowsOf(bigOf(w, t)), sidePos(p, w.e, half(w.e)), p, sidePos(q2, w.e, half(w.e)),
+          q2, link(l, p, q2), wayOf(ws, p, q2)), q)(
+          dirIn((p2 : Dir) => allDirs((q2 : Dir) =>
+            swayBy(b, rowsOf(bigOf(w, t)), sidePos(p2, w.e, half(w.e)), p2, sidePos(q2, w.e, half(w.e)), q2,
+            link(l, p2, q2), wayOf(ws, p2, q2))), p)(okw)))))
+
+// THE UPPER BOUND, for every room after every number of expansions.
+erased function up(w : Plan, k : Nat, b : Vec<Links>[w.cn], lv : Levels(w)[k, b], t : Fin[w.cn], p : Dir, q : Dir,
+    n : Bin)
+    -> (e : Id<Option<Bin>>[link(index(t, b), p, q), Some(n)])
+      -> Walk(blk(w, k, t), midPos(w, k, p))[midPos(w, k, q), toNat(n)] = switch lv {
+  Ground(links, fs, ok, ws, okw) =>
+    groundUp(w, t, index(t, links), index(t, ws), gwaysAt(w.e, half(w.e), w.rooms, links, ws, t)(okw), p, q, n);
+  Next(k2, b2, low, links, fs, ok, ws, okw) =>
+    stepUp(w, k2, b2, (t2 : Fin[w.cn], p2 : Dir, q2 : Dir, n2 : Bin) =>
+    (e2 : Id<Option<Bin>>[link(index(t2, b2), p2, q2), Some(n2)]) => up(w, k2, b2, low, t2, p2, q2, n2)(e2), t,
+    index(t, links), index(t, ws), swaysAt(w.e, half(w.e), b2, w.rooms, links, ws, t)(okw), p, q, n);
+}
+
+// ---------------------------------------------------------------------------
+// 11. The two theorems about the workshop
+// ---------------------------------------------------------------------------
+
+// There is a crossing as long as the link from left to right.
+erased function thereIs(w : Plan, k : Nat, b : Vec<Links>[w.cn], lv : Levels(w)[k, b], t : Fin[w.cn], l : Links,
+    ws : Ways, okw : IsTrue(sways(w.e, half(w.e), b, bigOf(w, t), l, ws)), n : Bin,
+    e : Id<Option<Bin>>[link(l, Left, Right), Some(n)])
+    -> Crossing(workshop(w, k, t), toNat(n)) =
+  MkCrossing(workshop(w, k, t), toNat(n), middle(w, S(k)), middle(w, S(k)), last(w.e, S(k)),
+    sym(sizeIs(w.e, k, S(w.e))),
+    fromBlocks(w, k, t, midPos(w, S(k), Left), midPos(w, S(k), Right), toNat(n),
+      stepUp(w, k, b, (t2 : Fin[w.cn], p2 : Dir, q2 : Dir, n2 : Bin) =>
+      (e2 : Id<Option<Bin>>[link(index(t2, b), p2, q2), Some(n2)]) => up(w, k, b, lv, t2, p2, q2, n2)(e2), t, l, ws,
+      okw, Left, Right, n)(e)))
+
+// No crossing is shorter: it runs from the left side to the right side, two different doors, so its claim is the
+// link.
+erased function bothMid(l : Links, n : Bin, m : Nat, x : Bool, i : Nat, y : Bool, j : Nat,
+    e : Id<Option<Bin>>[link(l, Left, Right), Some(n)])
+    -> (h : IsTrue(claim(l, doorIf(x, Left, i), doorIf(y, Right, j), m))) -> IsTrue(natLeq(toNat(n), m)) {
+  if (x) { if (y) { return (h) => transport((o : Option<Bin>) => IsTrue(under(o, m)), e)(h); } return (h) =>
+    switch h { }; }
+  if (y) { return (h) => switch h { }; }
+  return (h) => switch h { };
+}
+erased function leastIs(w : Plan, k : Nat, b : Vec<Links>[w.cn], lv : Levels(w)[k, b], t : Fin[w.cn], l : Links,
+    fs : List<Field>, ok : IsTrue(stepRoom(w.e, half(w.e), b, bigOf(w, t), l, fs)), n : Bin,
+    e : Id<Option<Bin>>[link(l, Left, Right), Some(n)])
+    -> Fewest(w, k, t, toNat(n)) = (m) => (x) => leastBy(w, k, b, lv, t, l, fs, ok, n, e, m, x)
+erased function leastBy(w : Plan, k : Nat, b : Vec<Links>[w.cn], lv : Levels(w)[k, b], t : Fin[w.cn], l : Links,
+    fs : List<Field>, ok : IsTrue(stepRoom(w.e, half(w.e), b, bigOf(w, t), l, fs)), n : Bin,
+    e : Id<Option<Bin>>[link(l, Left, Right), Some(n)],
+    m : Nat, x : Crossing(workshop(w, k, t), m)) -> IsTrue(natLeq(toNat(n), m)) = switch x {
+  MkCrossing(r1, r2, c, ec, wk) =>
+    bothMid(l, n, m, natEq(r1, middle(w, S(k))), r1, natEq(r2, middle(w, S(k))), r2, e)(
+    stepLb(w, k, b, (t2 : Fin[w.cn], p2 : Dir, i2 : Nat, q2 : Dir, j2 : Nat, n2 : Nat) =>
+      (wk2 : Walk(blk(w, k, t2), doorPos(w, k, p2, i2))[doorPos(w, k, q2, j2), n2]) =>
+      lb(w, k, b, lv, t2, p2, i2, q2, j2, n2)(wk2), t, l, fs, ok, Left, r1, Right, r2, m)(
+      endAt(blk(w, S(k), t), MkPos(r1, Z), MkPos(r2, c), MkPos(r2, last(w.e, S(k))), m,
+        cong((z : Nat) => MkPos(r2, z), lastIs(w.e, k, c, ec)))(
+        toBlocks(w, k, t, MkPos(r1, Z), MkPos(r2, c), m, wk))));
+}
+
+// ---------------------------------------------------------------------------
+// 12. The solver: plain code whose results are hints
+// ---------------------------------------------------------------------------
+//
+// Shortest paths on arrays. Nothing here is trusted: what it returns goes through the tests above.
+
+// directions as numbers: node 4s + d is side d of square s
+function dirNo(d : Dir) -> Int = switch d { Up => 0; Right => 1; Down => 2; Left => 3; }
+function dirOfNo(i : Int) -> Dir = i === 0 ? Up : (i === 1 ? Right : (i === 2 ? Down : Left))
+const dirs : List<Dir> = Cons(Up, Cons(Right, Cons(Down, Cons(Left, Nil))));
+
+// squares as numbers, row by row: along a side, and beyond a side
+function sideSquare(d : Dir, n : Int, i : Int) -> Int =
+  switch d { Up => i; Right => i * n + n - 1; Down => (n - 1) * n + i; Left => i * n; }
+function beyond(u : Int, d : Dir, n : Int) -> Int =
+  switch d {
+    Up => u - n;
+    Right => u % n === n - 1 ? -1 : u + 1;
+    Down => u + n < n * n ? u + n : -1;
+    Left => u % n === 0 ? -1 : u - 1;
+  }
+function label(d : Dir, i : Int, h : Int) -> Door = i === h ? Mid(d) : Off(d, intToNat(i))
+function better(v : Bin, o : Option<Mark>) -> Bool =
+  switch o { None => true; Some(m) => binLeq(m.dist, v) ? false : true; }
+const noMark : Option<Mark> = None;
+const noBinYet : Option<Bin> = None;
+
+// what one room's search returns
+data Solved<F> { MkSolved(links : Links, fields : List<F>, ways : Ways) }
+function four<A>(f : (Dir) -> A) -> Four<A> = MkFour(f(Up), f(Right), f(Down), f(Left))
+const noLink : Four<Option<Bin>> = MkFour(None, None, None, None);
+const noLinks : Links = MkLinks(MkFour(noLink, noLink, noLink, noLink), trivial, trivial);
+
+// Links that break one of their two laws are dropped: then no crossing is found.
+function keepLinks(rows : Four<Four<Option<Bin>>>) -> Links =
+  whenTrue(triangle(rows), (ok) => whenTrue(bothWays(rows), (ok2) => MkLinks(rows, ok, ok2), noLinks), noLinks)
+effect function linksOf(tab : Array<Option<Bin>>, at0 : Int) -{IO}-> Links {
+  const a = arrayFill<Four<Option<Bin>>>(4, MkFour(None, None, None, None))!;
+  for (p of dirs) {
+    const k = at0 + 4 * dirNo(p);
+    arraySet(a, dirNo(p), MkFour(arrayGetOr(tab, k, noBinYet)!, arrayGetOr(tab, k + 1, noBinYet)!,
+      arrayGetOr(tab, k + 2, noBinYet)!, arrayGetOr(tab, k + 3, noBinYet)!))!;
+  }
+  const z : Four<Option<Bin>> = MkFour(None, None, None, None);
+  return keepLinks(MkFour(arrayGetOr(a, 0, z)!, arrayGetOr(a, 1, z)!, arrayGetOr(a, 2, z)!, arrayGetOr(a, 3, z)!));
+}
+effect function waysOf(a : Array<List<Dir>>) -{IO}-> Ways {
+  const z : Four<List<Dir>> = MkFour(Nil, Nil, Nil, Nil);
+  const rows = arrayFill<Four<List<Dir>>>(4, z)!;
+  for (let p = 0; p < 4; p = p + 1) {
+    arraySet(rows, p, MkFour(arrayGetOr(a, 4 * p, Nil)!, arrayGetOr(a, 4 * p + 1, Nil)!,
+      arrayGetOr(a, 4 * p + 2, Nil)!, arrayGetOr(a, 4 * p + 3, Nil)!))!;
+  }
+  return MkWays(MkFour(arrayGetOr(rows, 0, z)!, arrayGetOr(rows, 1, z)!, arrayGetOr(rows, 2, z)!,
+    arrayGetOr(rows, 3, z)!));
+}
+
+// The first field with no mark on node u yet, or a new one: doors that don't reach each other share a field, so a
+// room has one field per door of its largest component, not one per border place.
+effect function freeField(fields : Array<Array<Option<Mark>>>, u : Int, size : Int) -{IO}-> Array<Option<Mark>> {
+  const m = arrayLength(fields)!;
+  for (let i = 0; i < m; i = i + 1) {
+    switch arrayGet(fields, i)! { None => { } Some(f) =>
+      { switch arrayGetOr(f, u, noMark)! { None => { return f; } Some(x) => { } } } }
+  }
+  const f = arrayFill<Option<Mark>>(size, None)!;
+  arrayPush(fields, f)!;
+  return f;
+}
+
+// The route back. On tiles every step is turned round; on squares the exits become entrances, and the last exit is
+// where the way back begins.
+function turned(ds : List<Dir>, acc : List<Dir>) -> List<Dir> =
+  switch ds { Nil => acc; Cons(d, t) => turned(t, Cons(opp(d), acc)); }
+function exitsBack(ds : List<Dir>, acc : List<Dir>) -> List<Dir> =
+  switch ds { Nil => acc; Cons(d, t) => switch t { Nil => acc; Cons(e, u) => exitsBack(t, Cons(opp(d), acc)); }; }
+
+// One mundane room: breadth-first search over tiles, from every empty tile of its border.
+effect function groundSolve(n : Int, h : Int, open : Array<Bool>, tab : Array<Option<Bin>>,
+    at0 : Int) -{IO}-> Solved<TileField> {
+  const fields = arrayNew<Array<Option<Mark>>>()!;
+  const ways = arrayFill<List<Dir>>(16, Nil)!;
+  const from = arrayFill<Dir>(n * n, Up)!;
+  for (d of dirs) {
+    for (let i = 0; i < n; i = i + 1) {
+      const s = sideSquare(d, n, i);
+      if (arrayGetOr(open, s, false)! && !(i === h && eq(d, Left))) {
+        const a = label(d, i, h);
+        const f = freeField(fields, s, n * n)!;
+        const queue = arrayNew<Int>()!;
+        arraySet(f, s, Some(MkMark(a, BZ, d)))!;
+        arrayPush(queue, s)!;
+        let next = 0;
+        while (next < arrayLength(queue)!) {
+          const u = arrayGetOr(queue, next, 0)!;
+          next = next + 1;
+          const v = inc(switch arrayGetOr(f, u, noMark)! { None => BZ; Some(m) => m.dist; });
+          for (x of dirs) {
+            const y = beyond(u, x, n);
+            if (y >= 0 && arrayGetOr(open, y, false)!) {
+              switch arrayGetOr(f, y, noMark)! { Some(m) => { } None =>
+                { arraySet(f, y, Some(MkMark(a, v, x)))!; arraySet(from, y, x)!; arrayPush(queue, y)!; } }
+            }
+          }
+        }
+        if (i === h) {
+          for (q of dirs) {
+            const goal = sideSquare(q, n, h);
+            switch arrayGetOr(f, goal, noMark)! {
+              None => { }
+              Some(m) => {
+                if (doorEq(m.from, a) && !eq(d, q)) {
+                  arraySet(tab, at0 + 4 * dirNo(d) + dirNo(q), Some(m.dist))!;
+                  let ds : List<Dir> = Nil;
+                  let u = goal;
+                  while (!(u === s)) {
+                    const x = arrayGetOr(from, u, Up)!;
+                    ds = Cons(x, ds);
+                    u = beyond(u, opp(x), n);
+                  }
+                  arraySet(ways, 4 * dirNo(d) + dirNo(q), ds)!;
+                  if (eq(q, Left)) {
+                    arraySet(tab, at0 + 12 + dirNo(d), Some(m.dist))!;
+                    arraySet(ways, 12 + dirNo(d), turned(ds, Nil))!;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  const m = arrayLength(fields)!;
+  let out : List<TileField> = Nil;
+  for (let i = m - 1; i >= 0; i = i - 1) {
+    switch arrayGet(fields, i)! {
+      None => { }
+      Some(f) => {
+        let rows : TileField = Nil;
+        for (let r = n - 1; r >= 0; r = r - 1) {
+          let row : List<Option<Mark>> = Nil;
+          for (let c = n - 1; c >= 0; c = c - 1) { row = Cons(arrayGetOr(f, r * n + c, noMark)!, row); }
+          rows = Cons(row, rows);
+        }
+        out = Cons(rows, out);
+      }
+    }
+  }
+  return MkSolved(linksOf(tab, at0)!, out, waysOf(ways)!);
+}
+
+// One room after a further expansion: shortest paths over the four doors of every square, with a queue. A node is
+// queued again when its distance improves (none is on the input; Dijkstra's heap would bound the worst case).
+effect function stepSolve(n : Int, h : Int, square : Array<Int>, old : Array<Option<Bin>>, tab : Array<Option<Bin>>,
+    at0 : Int) -{IO}-> Solved<Field> {
+  const size = 4 * n * n;
+  const fields = arrayNew<Array<Option<Mark>>>()!;
+  const ways = arrayFill<List<Dir>>(16, Nil)!;
+  const from = arrayFill<Int>(size, -1)!;
+  const linked = arrayFill<Bool>(size, false)!;
+  for (d of dirs) {
+    for (let i = 0; i < n; i = i + 1) {
+      if (!(i === h && eq(d, Left))) {
+        const s = 4 * sideSquare(d, n, i) + dirNo(d);
+        const a = label(d, i, h);
+        const f = freeField(fields, s, size)!;
+        const queue = arrayNew<Int>()!;
+        arraySet(f, s, Some(MkMark(a, BZ, d)))!;
+        arraySet(linked, s, false)!;
+        arrayPush(queue, s)!;
+        let next = 0;
+        while (next < arrayLength(queue)!) {
+          const u = arrayGetOr(queue, next, 0)!;
+          next = next + 1;
+          const v = switch arrayGetOr(f, u, noMark)! { None => BZ; Some(m) => m.dist; };
+          const x = u % 4;
+          const sq = u / 4;
+          if (arrayGetOr(linked, u, false)!) {
+            const y = beyond(sq, dirOfNo(x), n);
+            if (y >= 0) {
+              const to = 4 * y + (x + 2) % 4;
+              const v2 = inc(v);
+              if (better(v2, arrayGetOr(f, to, noMark)!)) {
+                arraySet(f, to, Some(MkMark(a, v2, dirOfNo((x + 2) % 4))))!;
+                arraySet(from, to, u)!;
+                arraySet(linked, to, false)!;
+                arrayPush(queue, to)!;
+              }
+            }
+          } else {
+            const base = 16 * arrayGetOr(square, sq, 0)! + 4 * x;
+            for (let z = 0; z < 4; z = z + 1) {
+              switch arrayGetOr(old, base + z, noBinYet)! {
+                None => { }
+                Some(len) => {
+                  const to = 4 * sq + z;
+                  const v2 = add(len, v);
+                  if (better(v2, arrayGetOr(f, to, noMark)!)) {
+                    arraySet(f, to, Some(MkMark(a, v2, dirOfNo(x))))!;
+                    arraySet(from, to, u)!;
+                    arraySet(linked, to, true)!;
+                    arrayPush(queue, to)!;
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (i === h) {
+          for (q of dirs) {
+            const goal = 4 * sideSquare(q, n, h) + dirNo(q);
+            switch arrayGetOr(f, goal, noMark)! {
+              None => { }
+              Some(m) => {
+                if (doorEq(m.from, a) && !eq(d, q)) {
+                  arraySet(tab, at0 + 4 * dirNo(d) + dirNo(q), Some(m.dist))!;
+                  let ds : List<Dir> = Nil;
+                  let u = goal;
+                  while (!(u === s)) {
+                    if (arrayGetOr(linked, u, false)!) { ds = Cons(dirOfNo(u % 4), ds); }
+                    u = arrayGetOr(from, u, s)!;
+                  }
+                  arraySet(ways, 4 * dirNo(d) + dirNo(q), ds)!;
+                  if (eq(q, Left)) {
+                    arraySet(tab, at0 + 12 + dirNo(d), Some(m.dist))!;
+                    arraySet(ways, 12 + dirNo(d), exitsBack(ds, Cons(d, Nil)))!;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  const m = arrayLength(fields)!;
+  let out : List<Field> = Nil;
+  for (let i = m - 1; i >= 0; i = i - 1) {
+    switch arrayGet(fields, i)! {
+      None => { }
+      Some(f) => {
+        let rows : Field = Nil;
+        for (let r = n - 1; r >= 0; r = r - 1) {
+          let row : List<Four<Option<Mark>>> = Nil;
+          for (let c = n - 1; c >= 0; c = c - 1) {
+            const u = 4 * (r * n + c);
+            row = Cons(MkFour(arrayGetOr(f, u, noMark)!, arrayGetOr(f, u + 1, noMark)!, arrayGetOr(f, u + 2, noMark)!,
+              arrayGetOr(f, u + 3, noMark)!), row);
+          }
+          rows = Cons(row, rows);
+        }
+        out = Cons(rows, out);
+      }
+    }
+  }
+  return MkSolved(linksOf(tab, at0)!, out, waysOf(ways)!);
+}
+
+// ---------------------------------------------------------------------------
+// 13. Level by level, room by room
+// ---------------------------------------------------------------------------
+//
+// A room is tested as soon as it is solved, and only its links are kept: the marks of one room at a time are in
+// memory.
+
+// the links of every room after k expansions, with the tested levels under them, erased
+data Tower(w : Plan, k : Nat) { MkTower(links : Vec<Links>[w.cn], erased lv : Levels(w)[k, links]) }
+
+// the rooms of one level tested so far
+data Grounded(w : Plan, n : Nat, rooms : Vec<Room(w.e, w.cn)>[n]) {
+  MkGrounded(links : Vec<Links>[n], erased fs : Vec<List<TileField>>[n],
+    erased ok : IsTrue(groundAll(w.e, half(w.e), rooms, links, fs)), erased ws : Vec<Ways>[n],
+    erased okw : IsTrue(gwaysAll(w.e, half(w.e), rooms, links, ws)))
+}
+data Stepped(w : Plan, b : Vec<Links>[w.cn], n : Nat, rooms : Vec<Room(w.e, w.cn)>[n]) {
+  MkStepped(links : Vec<Links>[n], erased fs : Vec<List<Field>>[n],
+    erased ok : IsTrue(stepAll(w.e, half(w.e), b, rooms, links, fs)), erased ws : Vec<Ways>[n],
+    erased okw : IsTrue(swaysAll(w.e, half(w.e), b, rooms, links, ws)))
+}
+
+// one room more, if it passes its tests: the only place where they run
+function addGround(w : Plan, erased n : Nat, r : Room(w.e, w.cn), erased rs : Vec<Room(w.e, w.cn)>[n],
+    done : Grounded(w, n, rs), l : Links, f : List<TileField>, y : Ways)
+    -> Option<Grounded(w, S(n), VCons(r, rs))> =
+  whenTrue(groundRoom(w.e, half(w.e), r.small, l, f), (ok) => whenTrue(gways(w.e, half(w.e), r.small, l, y), (okw) =>
+    Some(MkGrounded(w, S(n), VCons(r, rs), VCons(l, done.links), VCons(f, done.fs),
+      andI(groundRoom(w.e, half(w.e), r.small, l, f), groundAll(w.e, half(w.e), rs, done.links, done.fs), ok,
+      done.ok),
+      VCons(y, done.ws), andI(gways(w.e, half(w.e), r.small, l, y), gwaysAll(w.e, half(w.e), rs, done.links, done.ws),
+        okw, done.okw))), None), None)
+function addStep(w : Plan, b : Vec<Links>[w.cn], erased n : Nat, r : Room(w.e, w.cn),
+    erased rs : Vec<Room(w.e, w.cn)>[n], done : Stepped(w, b, n, rs), l : Links, f : List<Field>, y : Ways)
+    -> Option<Stepped(w, b, S(n), VCons(r, rs))> =
+  whenTrue(stepRoom(w.e, half(w.e), b, r.big, l, f), (ok) => whenTrue(sways(w.e, half(w.e), b, r.big, l, y), (okw) =>
+    Some(MkStepped(w, b, S(n), VCons(r, rs), VCons(l, done.links), VCons(f, done.fs),
+      andI(stepRoom(w.e, half(w.e), b, r.big, l, f), stepAll(w.e, half(w.e), b, rs, done.links, done.fs), ok,
+      done.ok),
+      VCons(y, done.ws), andI(sways(w.e, half(w.e), b, r.big, l, y),
+        swaysAll(w.e, half(w.e), b, rs, done.links, done.ws), okw, done.okw))), None), None)
+
+// the two grids as arrays
+function floorList(g : List<List<Tile>>) -> List<Bool> =
+  switch g { Nil => Nil; Cons(row, t) => appendList(map((x : Tile) => floor(Some(x)), row), floorList(t)); }
+function squareList<c : Nat>(g : List<List<Fin[c]>>) -> List<Int> =
+  switch g { Nil => Nil; Cons(row, t) => appendList(map((x : Fin[c]) => finToInt(x), row), squareList(t)); }
+
+// level 0
+effect function groundRooms(w : Plan, erased n : Nat, rooms : Vec<Room(w.e, w.cn)>[n], side : Int, h : Int,
+    tab : Array<Option<Bin>>, at0 : Int) -{IO}-> Option<Grounded(w, n, rooms)> {
+  return switch rooms {
+    VNil => Some(MkGrounded(w, Z, VNil, VNil, VNil, trivial, VNil, trivial));
+    VCons(r, rs) => groundNext(w, r, rs, groundRooms(w, predN(n), rs, side, h, tab, at0 + 16)!, side, h, tab, at0)!;
+  };
+}
+effect function groundNext<n : Nat>(w : Plan, r : Room(w.e, w.cn), rs : Vec<Room(w.e, w.cn)>[n],
+    done : Option<Grounded(w, n, rs)>, side : Int, h : Int, tab : Array<Option<Bin>>,
+    at0 : Int) -{IO}-> Option<Grounded(w, S(n), VCons(r, rs))> {
+  return switch done { None => None; Some(g) =>
+    groundWith(w, r, rs, g, groundSolve(side, h, arrayFromList(floorList(rowsOf(r.small)))!, tab, at0)!); };
+}
+function groundWith<n : Nat>(w : Plan, r : Room(w.e, w.cn), erased rs : Vec<Room(w.e, w.cn)>[n],
+    g : Grounded(w, n, rs), s : Solved<TileField>) -> Option<Grounded(w, S(n), VCons(r, rs))> =
+  addGround(w, n, r, rs, g, s.links, s.fields, s.ways)
+
+// one level more
+effect function stepRooms(w : Plan, b : Vec<Links>[w.cn], erased n : Nat, rooms : Vec<Room(w.e, w.cn)>[n], side : Int,
+    h : Int, squares : Array<Array<Int>>, old : Array<Option<Bin>>, tab : Array<Option<Bin>>,
+    i : Int) -{IO}-> Option<Stepped(w, b, n, rooms)> {
+  return switch rooms {
+    VNil => Some(MkStepped(w, b, Z, VNil, VNil, VNil, trivial, VNil, trivial));
+    VCons(r, rs) => stepNext(w, b, r, rs, stepRooms(w, b, predN(n), rs, side, h, squares, old, tab, i + 1)!, side, h,
+      squares, old, tab, i)!;
+  };
+}
+effect function stepNext<n : Nat>(w : Plan, b : Vec<Links>[w.cn], r : Room(w.e, w.cn), rs : Vec<Room(w.e, w.cn)>[n],
+    done : Option<Stepped(w, b, n, rs)>, side : Int, h : Int, squares : Array<Array<Int>>, old : Array<Option<Bin>>,
+    tab : Array<Option<Bin>>, i : Int) -{IO}-> Option<Stepped(w, b, S(n), VCons(r, rs))> {
+  const none = arrayNew<Int>()!;
+  return switch done { None => None; Some(g) =>
+    stepWith(w, b, r, rs, g, stepSolve(side, h, arrayGetOr(squares, i, none)!, old, tab, 16 * i)!); };
+}
+function stepWith<n : Nat>(w : Plan, b : Vec<Links>[w.cn], r : Room(w.e, w.cn), erased rs : Vec<Room(w.e, w.cn)>[n],
+    g : Stepped(w, b, n, rs), s : Solved<Field>) -> Option<Stepped(w, b, S(n), VCons(r, rs))> =
+  addStep(w, b, n, r, rs, g, s.links, s.fields, s.ways)
+
+function firstTower(w : Plan, o : Option<Grounded(w, w.cn, w.rooms)>) -> Option<Tower(w, Z)> =
+  switch o { None => None; Some(g) => Some(MkTower(w, Z, g.links, Ground(w, g.links, g.fs, g.ok, g.ws, g.okw))); }
+function nextTower(w : Plan, k : Nat, tw : Tower(w, k), o : Option<Stepped(w, tw.links, w.cn, w.rooms)>)
+    -> Option<Tower(w, S(k))> = switch o { None => None; Some(g) =>
+    Some(MkTower(w, S(k), g.links, Next(w, k, tw.links, tw.lv, g.links, g.fs, g.ok, g.ws, g.okw))); }
+
+// The whole workshop: room T once more, with the theorems of section 11.
+function keepAnswer(w : Plan, k : Nat, t : Fin[w.cn], b : Vec<Links>[w.cn], erased low : Levels(w)[k, b], l : Links,
+    fs : List<Field>, ws : Ways) -> Option<Answer(w, k, t)> =
+  whenTrue(stepRoom(w.e, half(w.e), b, bigOf(w, t), l, fs), (ok) =>
+    whenTrue(sways(w.e, half(w.e), b, bigOf(w, t), l, ws), (okw) =>
+    answerBy(w, k, t, b, low, l, fs, ok, ws, okw, link(l, Left, Right), Refl), None), None)
+function answerBy(w : Plan, k : Nat, t : Fin[w.cn], b : Vec<Links>[w.cn], erased low : Levels(w)[k, b], l : Links,
+    erased fs : List<Field>, erased ok : IsTrue(stepRoom(w.e, half(w.e), b, bigOf(w, t), l, fs)),
+    erased ws : Ways, erased okw : IsTrue(sways(w.e, half(w.e), b, bigOf(w, t), l, ws)), o : Option<Bin>,
+      erased e : Id<Option<Bin>>[link(l, Left, Right), o]) -> Option<Answer(w, k, t)> = switch o {
+  None => None;
+  Some(n) => Some(MkAnswer(w, k, t, n, thereIs(w, k, b, low, t, l, ws, okw, n, e),
+    leastIs(w, k, b, low, t, l, fs, ok, n, e)));
+}
+
+// k levels, counted with `shift` (lib/nat.fab) so that the loop needs no cast; `exactly` gives k back, erased.
+effect function towerOf(w : Plan, k : Nat, t : Fin[w.cn], tower : Option<Tower(w, k)>, side : Int, h : Int,
+    squares : Array<Array<Int>>, tab : Array<Option<Bin>>, j : Nat) -{IO}-> Option<Answer(w, shift(j, k), t)> {
+  return switch tower {
+    None => None;
+    Some(tw) => switch j { Z => topOf(w, k, t, tw, side, h, squares, tab)!; S(i) =>
+      nextOf(w, k, t, tw, side, h, squares, tab, i)!; };
+  };
+}
+effect function topOf(w : Plan, k : Nat, t : Fin[w.cn], tw : Tower(w, k), side : Int, h : Int,
+    squares : Array<Array<Int>>, tab : Array<Option<Bin>>) -{IO}-> Option<Answer(w, k, t)> {
+  const none = arrayNew<Int>()!;
+  const top = arrayFill<Option<Bin>>(16, None)!;
+  const s = stepSolve(side, h, arrayGetOr(squares, finToInt(t), none)!, tab, top, 0)!;
+  return keepAnswer(w, k, t, tw.links, tw.lv, s.links, s.fields, s.ways);
+}
+effect function nextOf(w : Plan, k : Nat, t : Fin[w.cn], tw : Tower(w, k), side : Int, h : Int,
+    squares : Array<Array<Int>>, tab : Array<Option<Bin>>, i : Nat) -{IO}-> Option<Answer(w, shift(i, S(k)), t)> {
+  const fresh = arrayFill<Option<Bin>>(arrayLength(tab)!, None)!;
+  return towerOf(w, S(k), t, nextTower(w, k, tw,
+    stepRooms(w, tw.links, w.cn, w.rooms, side, h, squares, tab, fresh, 0)!), side, h, squares, fresh, i)!;
+}
+function exactly(w : Plan, k : Nat, t : Fin[w.cn], a : Option<Answer(w, shift(k, Z), t)>) -> Option<Answer(w, k, t)> =
+  switch a {
+  None => None;
+  Some(x) => switch x { MkAnswer(n, there, least) =>
+    Some(MkAnswer(w, k, t, n, transport((z : Nat) => Crossing(workshop(w, z, t), toNat(n)), shiftZ(k))(there),
+    transport((z : Nat) => Fewest(w, z, t, toNat(n)), shiftZ(k))(least))); };
+}
+
+effect function solve(w : Plan, t : Fin[w.cn], k : Nat) -{IO}-> Option<Answer(w, k, t)> {
+  const side = natToInt(S(w.e));
+  const h = natToInt(half(w.e));
+  const tab = arrayFill<Option<Bin>>(16 * natToInt(w.cn), None)!;
+  const squares = arrayNew<Array<Int>>()!;
+  for (r of toList(w.rooms)) { arrayPush(squares, arrayFromList(squareList(rowsOf(r.big)))!)!; }
+  return exactly(w, k, t, towerOf(w, Z, t, firstTower(w, groundRooms(w, w.cn, w.rooms, side, h, tab, 0)!), side, h,
+    squares, tab, k)!);
+}
+
+// ---------------------------------------------------------------------------
+// 14. Running it
+// ---------------------------------------------------------------------------
+
+// The number of expansions is the second argument, 8 by default.
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(p, rest) => p; Nil => "day12/input"; };
+  const times : Option<Int> = switch argv { Nil => Some(8); Cons(p, rest) =>
+    switch rest { Nil => Some(8); Cons(k, more) => parseUnsigned(k); }; };
+  const text = textLines(switch readText(path)! { Some(x) => x; None => ""; });
+  print(switch times {
+    None => "the number of expansions must be digits only";
+    Some(k) => switch readSchematic(text) {
+      None => "not a schematic: every room needs a one-character name of its own and two square grids of one size, and one room must be \"T\"";
+      Some(s) => switch solve(s.w, s.start, intToNat(k))! {
+        None => "no answer: no crossing found, or a check failed";
+        Some(a) => strcat("fewest steps: ", showInt(binInt(a.steps)));
+      };
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 15. Checked at compile time: the specification on the puzzle's own maps
+// ---------------------------------------------------------------------------
+//
+// The proofs show that the answer meets the specification; only an example can show that the specification is
+// the puzzle's. These are the maps printed in the puzzle text.
+
+// Challenge: the example's schematic, by hand: four rooms of 5 x 5
+function five<A>(a : A, b : A, c : A, d : A, e : A) -> Vec<A>[S(S(S(S(S(Z)))))] =
+  VCons(a, VCons(b, VCons(c, VCons(d, VCons(e, VNil)))))
+const exE : Nat = S(S(S(S(Z))));
+const rT : Fin[S(S(S(S(Z))))] = FZ;
+const rt : Fin[S(S(S(S(Z))))] = FS(FZ);
+const r9 : Fin[S(S(S(S(Z))))] = FS(FS(FZ));
+const r2 : Fin[S(S(S(S(Z))))] = FS(FS(FS(FZ)));
+const roomT : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
+  five(five(r9, r2, rt, rt, r9),
+    five(r2, r9, r2, r9, rt),
+    five(rT, rT, rt, r2, rT),
+    five(rt, rt, rt, r2, r9),
+    five(r9, r9, rt, r9, rt)),
+  five(five(Wall, Wall, Floor, Wall, Wall),
+    five(Wall, Wall, Floor, Floor, Wall),
+    five(Floor, Floor, Wall, Floor, Floor),
+    five(Wall, Floor, Floor, Floor, Wall),
+    five(Wall, Wall, Floor, Wall, Wall)));
+const roomLowT : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
+  five(five(rt, r9, rt, rt, r9),
+    five(r9, rt, r2, rt, rt),
+    five(rt, r9, rt, r9, rt),
+    five(rt, rt, r2, r2, rt),
+    five(r9, rt, rt, r2, r9)),
+  five(five(Wall, Wall, Floor, Wall, Wall),
+    five(Wall, Wall, Floor, Floor, Wall),
+    five(Floor, Floor, Wall, Floor, Floor),
+    five(Wall, Floor, Floor, Wall, Wall),
+    five(Wall, Wall, Floor, Wall, Wall)));
+const room9 : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
+  five(five(r9, r2, r2, r2, r9),
+    five(rt, rt, rt, r9, rt),
+    five(rt, r2, rt, rt, rt),
+    five(rt, r9, rt, r2, r9),
+    five(r9, rt, rt, r9, rt)),
+  five(five(Wall, Wall, Floor, Wall, Wall),
+    five(Wall, Wall, Wall, Floor, Wall),
+    five(Floor, Floor, Wall, Floor, Floor),
+    five(Wall, Floor, Wall, Wall, Wall),
+    five(Wall, Wall, Floor, Wall, Wall)));
+const room2 : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
+  five(five(r9, r2, r2, r9, r9),
+    five(r2, r2, r2, rt, r2),
+    five(r2, r2, r2, rt, r2),
+    five(r9, rt, r2, r2, r2),
+    five(r2, r9, r2, r2, r9)),
+  five(five(Wall, Wall, Floor, Wall, Wall),
+    five(Wall, Floor, Floor, Wall, Wall),
+    five(Floor, Floor, Wall, Floor, Floor),
+    five(Wall, Wall, Floor, Floor, Wall),
+    five(Wall, Wall, Floor, Wall, Wall)));
+const exPlan : Plan = MkPlan(exE, S(S(S(S(Z)))), VCons(roomT, VCons(roomLowT, VCons(room9, VCons(room2, VNil)))));
+const exNames : Vec<String>[S(S(S(S(Z))))] = VCons("T", VCons("t", VCons("9", VCons("2", VNil))));
+
+// it prints as the example, line by line: the printer is the puzzle's format, templates before diagrams
+const exampleReads : IsTrue(reads(exPlan, exNames, rT,
+  Cons("Room \"T\":", Cons("92tt9", Cons("2929t", Cons("TTt2T", Cons("ttt29", Cons("99t9t", Cons("##.##",
+  Cons("##..#", Cons("..#..", Cons("#...#", Cons("##.##", Cons("Room \"t\":", Cons("t9tt9", Cons("9t2tt",
+  Cons("t9t9t", Cons("tt22t", Cons("9tt29", Cons("##.##", Cons("##..#", Cons("..#..", Cons("#..##",
+  Cons("##.##", Cons("Room \"9\":", Cons("92229", Cons("ttt9t", Cons("t2ttt", Cons("t9t29", Cons("9tt9t",
+  Cons("##.##", Cons("###.#", Cons("..#..", Cons("#.###", Cons("##.##", Cons("Room \"2\":", Cons("92299",
+  Cons("222t2", Cons("222t2", Cons("9t222", Cons("29229", Cons("##.##", Cons("#..##", Cons("..#..",
+  Cons("##..#", Cons("##.##", Nil)))))))))))))))))))))))))))))))))))))))))))))) = trivial;
+
+// and these don't: two rooms with one name (the printout agrees, but which room is a "T"?), a name of two
+// characters, and a start that is not room T. Two rooms of one tile are enough to show it.
+function dotRoom(t : Fin[S(S(Z))]) -> Room(Z, S(S(Z))) =
+  MkRoom(Z, S(S(Z)), VCons(VCons(t, VNil), VNil), VCons(VCons(Floor, VNil), VNil))
+const dotPlan : Plan = MkPlan(Z, S(S(Z)), VCons(dotRoom(FZ), VCons(dotRoom(FS(FZ)), VNil)));
+function printsFrom(x : String, y : String, start : Fin[dotPlan.cn]) -> Bool =
+  reads(dotPlan, VCons(x, VCons(y, VNil)), start,
+    printRooms(dotPlan.e, VCons(x, VCons(y, VNil)), VCons(x, VCons(y, VNil)), dotPlan.rooms))
+const namesDiffer : IsTrue(both(printsFrom("T", "t", FZ), both(not(printsFrom("T", "T", FZ)),
+  both(not(printsFrom("T", "tt", FZ)), not(printsFrom("T", "t", FS(FZ))))))) = trivial;
+
+// Challenge: "After a single recursive expansion, you would have this much larger map": its first six rows
+const onceExpanded : Id<String>[joinWith("/",
+  takeNat(S(S(S(S(S(S(Z)))))), nameRows(exNames, expand(exPlan, roomT.big), Nil))),
+  strcat("9222992299t9tt9t9tt992229/ttt9t222t29t2tt9t2ttttt9t/t2ttt222t2t9t9tt9t9tt2ttt/",
+    "t9t299t222tt22ttt22tt9t29/9tt9t292299tt299tt299tt9t/92299922299229992229t9tt9")] = Refl;
+
+// Challenge: "room T's 5x5 map of room names would expand into a 25x25 map of walls and floors": all of it, as the
+// specification builds it with no expansion
+const deployed : Id<String>[joinWith("/", tileRows(workshop(exPlan, Z, rT), Nil)),
+  strcat("##.####.####.####.####.##/###.##..####..###..####.#/..#....#....#....#....#../#.#####..##..###..###.###/",
+    strcat("##.####.####.####.####.##/##.####.####.####.####.##/#..#####.##..#####.###..#/..#....#....#....#....#../",
+    strcat("##..##.#####..##.####..##/##.####.####.####.####.##/##.####.####.####.####.##/##..###..###..##..####..#/",
+    strcat("..#....#....#....#....#../#...##...##..####..##...#/##.####.####.####.####.##/##.####.####.####.####.##/",
+    strcat("##..###..###..##..#####.#/..#....#....#....#....#../#..###..###..####..##.###/##.####.####.####.####.##/",
+    strcat("##.####.####.####.####.##/###.####.###..####.###..#/..#....#....#....#....#../#.####.####..###.####..##/",
+    "##.####.####.####.####.##"))))))] = Refl;

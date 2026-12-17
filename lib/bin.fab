@@ -17,14 +17,19 @@
 // `Nat`s, and `binLeqSound` gives the `natLeq` fact. It is sound, not complete: a non-canonical zero
 // against `BZ` is refused (a certificate refuses rather than certify wrongly).
 //
+// `sumIs(c, a, b)` (Day 12) tests c = a + b in one pass over the bits and builds no number, where
+// `binEq(add(a, b), c)` builds the sum first; `sumIsSound` gives the equation in `Nat`. `binInt` reads a
+// `Bin` out as an `Int`, to print it; `binIntOk` says that it is the `Int` of the `Nat` it stands for.
+//
 // Compare lib/bits.fab (Day 7): canonical binary naturals whose meaning is an `Int`, with subtraction
 // and halving.
 
 import { Nat, Z, S, natAdd, natMul } from "fable:nat"
 import { List, Cons, Nil, lengthNat } from "fable:list"
 import { IsTrue } from "fable:prop"
+import { both, andL, andR } from "./prop.fab"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { natLeq } from "fable:nat"
+import { natLeq, natToInt } from "fable:nat"
 import { dbl, succIf } from "./nat.fab"
 import { plusZero, plusSucc, dblAdd, mulDbl, natLeqTrans, leqSucc, dblMono } from "./natprops.fab"
 
@@ -113,6 +118,117 @@ erased function binSound(a : Bin, b : Bin, h : IsTrue(binEq(a, b))) -> Id<Nat>[t
   };
 }
 
+// the low bit of b, and the rest above it.
+function lowBit(b : Bin) -> Bool = switch b { BZ => false; B0(h) => false; B1(h) => true; }
+function highBits(b : Bin) -> Bin = switch b { BZ => b; B0(h) => h; B1(h) => h; }
+
+// c = a + b (+ 1 if g), tested bit by bit from the low end, with no number built: `binEq(add(a, b), c)`
+// allocates the whole sum first (Day 12: two thirds of a certificate's cost)
+function sumIsBy(c : Bin, a : Bin, b : Bin, g : Bool) -> Bool = switch c {
+  BZ => g ? false : (isZero(a) ? isZero(b) : false);
+  B0(z) => lowBit(a)
+    ? (lowBit(b) ? (g ? false : sumIsBy(z, highBits(a), highBits(b), true))
+      : (g ? sumIsBy(z, highBits(a), highBits(b), true) : false))
+    : (lowBit(b) ? (g ? sumIsBy(z, highBits(a), highBits(b), true) : false)
+      : (g ? false : sumIsBy(z, highBits(a), highBits(b), false)));
+  B1(z) => lowBit(a)
+    ? (lowBit(b) ? (g ? sumIsBy(z, highBits(a), highBits(b), true) : false)
+      : (g ? false : sumIsBy(z, highBits(a), highBits(b), false)))
+    : (lowBit(b) ? (g ? false : sumIsBy(z, highBits(a), highBits(b), false))
+      : (g ? sumIsBy(z, highBits(a), highBits(b), false) : false));
+}
+function sumIs(c : Bin, a : Bin, b : Bin) -> Bool = sumIsBy(c, a, b, false)
+
+erased function bitsJoin(b : Bin) -> Id<Nat>[toNat(b), succIf(lowBit(b), dbl(toNat(highBits(b))))] =
+  switch b { BZ => Refl; B0(h) => Refl; B1(h) => Refl; }
+
+// one bit of the sum: the carry out of the low bits is the carry into the high ones
+erased function carry00(x : Nat, y : Nat, z : Nat, e : Id<Nat>[z, natAdd(x, y)])
+    -> Id<Nat>[dbl(z), natAdd(dbl(x), dbl(y))] = trans(cong((n : Nat) => dbl(n), e), dblAdd(x, y))
+erased function carry11(x : Nat, y : Nat, z : Nat, e : Id<Nat>[z, S(natAdd(x, y))])
+    -> Id<Nat>[dbl(z), S(S(natAdd(dbl(x), dbl(y))))] =
+  trans(cong((n : Nat) => dbl(n), e), cong((n : Nat) => S(S(n)), dblAdd(x, y)))
+erased function bitOf(la : Bool, lb : Bool, g : Bool, x : Nat, y : Nat)
+    -> Id<Nat>[succIf(g, natAdd(succIf(la, dbl(x)), succIf(lb, dbl(y)))),
+    succIf(g, succIf(la, succIf(lb, natAdd(dbl(x), dbl(y)))))] {
+  if (lb) {
+    if (la) { return cong((n : Nat) => succIf(g, S(n)), plusSucc(dbl(x), dbl(y))); }
+    return cong((n : Nat) => succIf(g, n), plusSucc(dbl(x), dbl(y)));
+  }
+  if (la) { return Refl; }
+  return Refl;
+}
+erased function bit0(la : Bool, lb : Bool, g : Bool, z : Nat, x : Nat, y : Nat, p : Bool, q : Bool)
+    -> (ep : (h : IsTrue(p)) -> Id<Nat>[z, S(natAdd(x, y))]) -> (eq0 : (h : IsTrue(q)) -> Id<Nat>[z, natAdd(x, y)])
+    -> (h : IsTrue(la ? (lb ? (g ? false : p) : (g ? p : false)) : (lb ? (g ? p : false) : (g ? false : q))))
+      -> Id<Nat>[dbl(z), succIf(g, succIf(la, succIf(lb, natAdd(dbl(x), dbl(y)))))] {
+  if (la) {
+    if (lb) {
+      if (g) { return (ep) => (eq0) => (h) => switch h { }; }
+      return (ep) => (eq0) => (h) => carry11(x, y, z, ep(h));
+    }
+    if (g) { return (ep) => (eq0) => (h) => carry11(x, y, z, ep(h)); }
+    return (ep) => (eq0) => (h) => switch h { };
+  }
+  if (lb) {
+    if (g) { return (ep) => (eq0) => (h) => carry11(x, y, z, ep(h)); }
+    return (ep) => (eq0) => (h) => switch h { };
+  }
+  if (g) { return (ep) => (eq0) => (h) => switch h { }; }
+  return (ep) => (eq0) => (h) => carry00(x, y, z, eq0(h));
+}
+erased function bit1(la : Bool, lb : Bool, g : Bool, z : Nat, x : Nat, y : Nat, p : Bool, q : Bool)
+    -> (ep : (h : IsTrue(p)) -> Id<Nat>[z, S(natAdd(x, y))]) -> (eq0 : (h : IsTrue(q)) -> Id<Nat>[z, natAdd(x, y)])
+    -> (h : IsTrue(la ? (lb ? (g ? p : false) : (g ? false : q)) : (lb ? (g ? false : q) : (g ? q : false))))
+      -> Id<Nat>[S(dbl(z)), succIf(g, succIf(la, succIf(lb, natAdd(dbl(x), dbl(y)))))] {
+  if (la) {
+    if (lb) {
+      if (g) { return (ep) => (eq0) => (h) => cong((n : Nat) => S(n), carry11(x, y, z, ep(h))); }
+      return (ep) => (eq0) => (h) => switch h { };
+    }
+    if (g) { return (ep) => (eq0) => (h) => switch h { }; }
+    return (ep) => (eq0) => (h) => cong((n : Nat) => S(n), carry00(x, y, z, eq0(h)));
+  }
+  if (lb) {
+    if (g) { return (ep) => (eq0) => (h) => switch h { }; }
+    return (ep) => (eq0) => (h) => cong((n : Nat) => S(n), carry00(x, y, z, eq0(h)));
+  }
+  if (g) { return (ep) => (eq0) => (h) => cong((n : Nat) => S(n), carry00(x, y, z, eq0(h))); }
+  return (ep) => (eq0) => (h) => switch h { };
+}
+erased function joinBits(a : Bin, b : Bin, g : Bool)
+    -> Id<Nat>[succIf(g, succIf(lowBit(a),
+    succIf(lowBit(b), natAdd(dbl(toNat(highBits(a))), dbl(toNat(highBits(b))))))),
+    succIf(g, natAdd(toNat(a), toNat(b)))] =
+  trans(sym(bitOf(lowBit(a), lowBit(b), g, toNat(highBits(a)), toNat(highBits(b)))),
+    cong((n : Nat) => succIf(g, n),
+      trans(cong((n : Nat) => natAdd(n, succIf(lowBit(b), dbl(toNat(highBits(b))))), sym(bitsJoin(a))),
+      cong((n : Nat) => natAdd(toNat(a), n), sym(bitsJoin(b))))))
+erased function zeroSum(a : Bin, b : Bin, h : IsTrue(both(isZero(a), isZero(b))))
+    -> Id<Nat>[Z, natAdd(toNat(a), toNat(b))] =
+  trans(sym(zeroSound(b, andR(isZero(a), isZero(b), h))),
+    cong((n : Nat) => natAdd(n, toNat(b)), sym(zeroSound(a, andL(isZero(a), isZero(b), h)))))
+erased function zeroSumBy(a : Bin, b : Bin, g : Bool) -> (h : IsTrue(g ? false : both(isZero(a), isZero(b))))
+    -> Id<Nat>[Z, succIf(g, natAdd(toNat(a), toNat(b)))] {
+  if (g) { return (h) => switch h { }; }
+  return (h) => zeroSum(a, b, h);
+}
+erased function sumIsBySound(c : Bin, a : Bin, b : Bin, g : Bool) -> (h : IsTrue(sumIsBy(c, a, b, g)))
+    -> Id<Nat>[toNat(c), succIf(g, natAdd(toNat(a), toNat(b)))] = switch c {
+  BZ => zeroSumBy(a, b, g);
+  B0(z) => (h) => trans(bit0(lowBit(a), lowBit(b), g, toNat(z), toNat(highBits(a)), toNat(highBits(b)),
+    sumIsBy(z, highBits(a), highBits(b), true), sumIsBy(z, highBits(a), highBits(b), false))(
+    sumIsBySound(z, highBits(a), highBits(b), true))(sumIsBySound(z, highBits(a), highBits(b), false))(h),
+      joinBits(a, b, g));
+  B1(z) => (h) => trans(bit1(lowBit(a), lowBit(b), g, toNat(z), toNat(highBits(a)), toNat(highBits(b)),
+    sumIsBy(z, highBits(a), highBits(b), true), sumIsBy(z, highBits(a), highBits(b), false))(
+    sumIsBySound(z, highBits(a), highBits(b), true))(sumIsBySound(z, highBits(a), highBits(b), false))(h),
+      joinBits(a, b, g));
+}
+// the test is sound: c is the sum
+erased function sumIsSound(c : Bin, a : Bin, b : Bin, h : IsTrue(sumIs(c, a, b)))
+    -> Id<Nat>[toNat(c), natAdd(toNat(a), toNat(b))] = sumIsBySound(c, a, b, false)(h)
+
 // a + 1 <= b if g, a <= b if not, read from the low bits: g says whether the low bits of the
 // original a, already read, exceed those of b. (With a = 2^k x + la and b = 2^k y + lb, la and lb
 // below 2^k, a <= b is exactly x + [la > lb] <= y.)
@@ -184,6 +300,18 @@ erased function lenBinSound<A>(xs : List<A>) -> Id<Nat>[toNat(lenBin(xs)), lengt
   Cons(x, t) => trans(incSound(lenBin(t)), cong((z : Nat) => S(z), lenBinSound(t)));
 }
 
+// the number as an `Int`, to print it. What it says: it is `fable:nat`'s `natToInt` of the meaning, which
+// itself would count to the number one by one.
+function binInt(b : Bin) -> Int = switch b { BZ => 0; B0(h) => 2 * binInt(h); B1(h) => 2 * binInt(h) + 1; }
+
+erased function dblInt(n : Nat) -> Id<Int>[natToInt(dbl(n)), 2 * natToInt(n)] =
+  switch n { Z => Refl; S(p) => cong((z : Int) => 2 + z, dblInt(p)); }
+erased function binIntOk(b : Bin) -> Id<Int>[binInt(b), natToInt(toNat(b))] = switch b {
+  BZ => Refl;
+  B0(h) => trans(cong((z : Int) => 2 * z, binIntOk(h)), sym(dblInt(toNat(h))));
+  B1(h) => trans(cong((z : Int) => 2 * z + 1, binIntOk(h)), cong((z : Int) => 1 + z, sym(dblInt(toNat(h)))));
+}
+
 // n in binary, at most `fuel` bits (0 when n <= 0). Not checked: a hint for a certificate, which
 // refuses a wrong one (Day 8 part 2)
 function binOfFuel(n : Int, fuel : Nat) -> Bin = switch fuel {
@@ -192,4 +320,5 @@ function binOfFuel(n : Int, fuel : Nat) -> Bin = switch fuel {
 }
 
 export { Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel,
-         binLeBy, binLeq, posSound, binLeBySound, binLeqSound }
+         binLeBy, binLeq, posSound, binLeBySound, binLeqSound,
+         lowBit, highBits, sumIsBy, sumIs, sumIsBySound, sumIsSound, binInt, dblInt, binIntOk }

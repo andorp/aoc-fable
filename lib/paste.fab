@@ -1,0 +1,539 @@
+// lib/paste.fab: square blocks pasted into a grid, and steps on the result seen from the blocks.
+//
+//     import { look, lookP, paste, spot, place, pasteLookP, pasteAssoc, placeInj, Moved, moved, stepIn, stepOver } from "../lib/paste.fab"
+//
+// Written here (Day 12: a map whose every square is replaced by a block, again and again). A grid is
+// a `Vec<Vec<A>[w]>[h]`, so its size is in its type. `paste(s, f, g)` puts the s × s block f(x) in the place
+// of every element x of g: (hs) × (ws) places, by construction.
+//
+// What a proof needs to know about it:
+//
+//   - P2 `pasteLook`: place (r, c) of block (k, l) of the result is place (r, c) of f(x), where x is the
+//     element of g at (k, l). `spot(k, s, i)` is ks + i.
+//   - P3 `split`: every number is place j < s of some block k, and (`spotInj`) of one only.
+//   - P4 `pasteAssoc`: pasting blocks into a pasted grid is pasting pasted blocks, at every position.
+//     So a map expanded from the outside in is the map of rooms expanded from the inside out.
+//   - P5 the same for positions (`Pos`, lib/grid.fab): `place(s, p, x)` is place x of block p.
+//   - P6 `moved`: a step from a place of a block ends inside that block, or crosses the side of the block
+//     into the next one, at the same place along the side. `stepIn` and `stepOver` are the way back: a step
+//     inside a block, or across its side, is a step of the whole.
+//   - P7 a grid as a list of rows (`rowsOf`), for the tests of lib/grid.fab.
+//
+// Every lemma is an `erased function`. `at` and `look` cost O(r + c): they are for specifications and checks,
+// not for fast code. `pasteAssoc` speaks about every position, not about the two grids: their types differ
+// (`natMul(natMul(h, n), s)` against `natMul(h, natMul(n, s))`), so an `Id` between them would need a cast.
+
+import { Nat, Z, S, natAdd, natMul, natLt } from "fable:nat"
+import { Vec, VNil, VCons, vappend, replicate, toList } from "fable:vec"
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { IsTrue, trivial } from "fable:prop"
+import { both, andL, andR, andI, isTrueId, refute } from "./prop.fab"
+import { someInj, noneSome } from "./option.fab"
+import { transport, transportT } from "./id.fab"
+import { natEq } from "./nat.fab"
+import { natSound, plusZero, plusSucc, plusSwap, plusAssoc, natEqOf, natEqRefl, natEqAdd, natEqPast, natEqPastR, ltSucc, ltStep, ltPlusL, ltWiden, LtOr, Below, AtEnd, ltOr } from "./natprops.fab"
+import { nth } from "./list.fab"
+import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb, nbP, sidePos, nth2 } from "./grid.fab"
+
+// ---------------------------------------------------------------------------
+// P1. Looking up, and pasting
+// ---------------------------------------------------------------------------
+
+// the element at i, or `None` past the end; the element at row r, column c
+function at<A, n : Nat>(v : Vec<A>[n], i : Nat) -> Option<A> = switch v {
+  VNil => None;
+  VCons(x, t) => switch i { Z => Some(x); S(j) => at(t, j); };
+}
+
+function inRow<A, w : Nat>(o : Option<Vec<A>[w]>, c : Nat) -> Option<A> =
+  switch o { None => None; Some(row) => at(row, c); }
+
+function look<A, h : Nat, w : Nat>(g : Vec<Vec<A>[w]>[h], r : Nat, c : Nat) -> Option<A> = inRow(at(g, r), c)
+
+// two blocks of one height side by side; a row of blocks; a grid of blocks
+function beside<B, h : Nat, u : Nat, v : Nat>(a : Vec<Vec<B>[u]>[h], b : Vec<Vec<B>[v]>[h])
+    -> Vec<Vec<B>[natAdd(u, v)]>[h] = switch a {
+  VNil => VNil;
+  VCons(x, s) => switch b { VCons(y, t) => VCons(vappend(x, y), beside(s, t)); };
+}
+
+function pasteRow<A, B, w : Nat>(s : Nat, f : (A) -> Vec<Vec<B>[s]>[s], row : Vec<A>[w])
+    -> Vec<Vec<B>[natMul(w, s)]>[s] = switch row {
+  VNil => replicate(s, VNil<B>);
+  VCons(x, t) => beside(f(x), pasteRow(s, f, t));
+}
+
+function paste<A, B, h : Nat, w : Nat>(s : Nat, f : (A) -> Vec<Vec<B>[s]>[s], g : Vec<Vec<A>[w]>[h])
+    -> Vec<Vec<B>[natMul(w, s)]>[natMul(h, s)] = switch g {
+  VNil => VNil;
+  VCons(row, t) => vappend(pasteRow(s, f, row), paste(s, f, t));
+}
+
+// ---------------------------------------------------------------------------
+// P2. What is at a place of the pasted grid
+// ---------------------------------------------------------------------------
+
+// place i of block k, with blocks of s places: ks + i
+function spot(k : Nat, s : Nat, i : Nat) -> Nat = switch k { Z => i; S(j) => natAdd(s, spot(j, s, i)); }
+
+// place (r, c) of the block that stands for o (`None`: off the grid, no block)
+function lookIn<A, B>(s : Nat, f : (A) -> Vec<Vec<B>[s]>[s], o : Option<A>, r : Nat, c : Nat) -> Option<B> =
+  switch o {
+  None => None;
+  Some(x) => look(f(x), r, c);
+}
+
+// a place in the first vector, and a place past it in the second
+erased function atAppL<A, n : Nat, m : Nat>(u : Vec<A>[n], v : Vec<A>[m], i : Nat) -> (h : IsTrue(natLt(i, n)))
+    -> Id<Option<A>>[at(vappend(u, v), i), at(u, i)] = switch u {
+  VNil => (h) => switch h { };
+  VCons(x, t) => switch i { Z => (h) => Refl; S(j) => (h) => atAppL(t, v, j)(h); };
+}
+
+erased function atAppR<A, n : Nat, m : Nat>(u : Vec<A>[n], v : Vec<A>[m], i : Nat)
+    -> Id<Option<A>>[at(vappend(u, v), natAdd(n, i)), at(v, i)] = switch u {
+  VNil => Refl;
+  VCons(x, t) => atAppR(t, v, i);
+}
+
+// the same for two blocks side by side
+erased function besideL<B, h : Nat, u : Nat, v : Nat>(a : Vec<Vec<B>[u]>[h], b : Vec<Vec<B>[v]>[h], r : Nat, c : Nat,
+    lc : IsTrue(natLt(c, u)))
+    -> Id<Option<B>>[look(beside(a, b), r, c), look(a, r, c)] = switch a {
+  VNil => Refl;
+  VCons(x, s) => switch b { VCons(y, t) => switch r { Z => atAppL(x, y, c)(lc); S(q) => besideL(s, t, q, c, lc); }; };
+}
+
+erased function besideR<B, h : Nat, u : Nat, v : Nat>(a : Vec<Vec<B>[u]>[h], b : Vec<Vec<B>[v]>[h], r : Nat, c : Nat)
+    -> Id<Option<B>>[look(beside(a, b), r, natAdd(u, c)), look(b, r, c)] = switch a {
+  VNil => switch b { VNil => Refl; };
+  VCons(x, s) => switch b { VCons(y, t) => switch r { Z => atAppR(x, y, c); S(q) => besideR(s, t, q, c); }; };
+}
+
+// a row of no blocks has no places
+erased function blankNone<B>(s : Nat, r : Nat, c : Nat) -> Id<Option<B>>[look(replicate(s, VNil<B>), r, c), None] =
+  switch s {
+  Z => Refl;
+  S(k) => switch r { Z => Refl; S(q) => blankNone<B>(k, q, c); };
+}
+
+// place (r, c) of block k in a row of blocks, then of block (k, l) in a grid of blocks: it is place (r, c) of f(x),
+// where x is the element there
+erased function rowLook<A, B, w : Nat>(s : Nat, f : (A)
+    -> Vec<Vec<B>[s]>[s], row : Vec<A>[w], k : Nat, r : Nat, c : Nat, lc : IsTrue(natLt(c, s)))
+    -> Id<Option<B>>[look(pasteRow(s, f, row), r, spot(k, s, c)), lookIn(s, f, at(row, k), r, c)] = switch row {
+  VNil => blankNone<B>(s, r, spot(k, s, c));
+  VCons(x, t) => switch k {
+    Z => besideL(f(x), pasteRow(s, f, t), r, c, lc);
+    S(j) => trans(besideR(f(x), pasteRow(s, f, t), r, spot(j, s, c)), rowLook(s, f, t, j, r, c, lc));
+  };
+}
+
+erased function pasteLook<A, B, h : Nat, w : Nat>(s : Nat, f : (A)
+    -> Vec<Vec<B>[s]>[s], g : Vec<Vec<A>[w]>[h], k : Nat, l : Nat, r : Nat, c : Nat,
+    lr : IsTrue(natLt(r, s)), lc : IsTrue(natLt(c, s)))
+    -> Id<Option<B>>[look(paste(s, f, g), spot(k, s, r), spot(l, s, c)), lookIn(s, f, look(g, k, l), r, c)] =
+      switch g {
+  VNil => Refl;
+  VCons(row, t) => switch k {
+    Z => trans(cong((o : Option<Vec<B>[natMul(w, s)]>) => inRow(o, spot(l, s, c)),
+      atAppL(pasteRow(s, f, row), paste(s, f, t), r)(lr)),
+               rowLook(s, f, row, l, r, c, lc));
+    S(j) => trans(cong((o : Option<Vec<B>[natMul(w, s)]>) => inRow(o, spot(l, s, c)),
+      atAppR(pasteRow(s, f, row), paste(s, f, t), spot(j, s, r))),
+                  pasteLook(s, f, t, j, l, r, c, lr, lc));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// P3. Places and blocks
+// ---------------------------------------------------------------------------
+
+// the next place of the block; the first place of the next block; the last place of all
+erased function spotS(k : Nat, s : Nat, i : Nat) -> Id<Nat>[spot(k, s, S(i)), S(spot(k, s, i))] = switch k {
+  Z => Refl;
+  S(j) => trans(cong((z : Nat) => natAdd(s, z), spotS(j, s, i)), plusSucc(s, spot(j, s, i)));
+}
+
+erased function spotEnd(k : Nat, m : Nat) -> Id<Nat>[spot(S(k), S(m), Z), S(spot(k, S(m), m))] = switch k {
+  Z => cong((z : Nat) => S(z), plusZero(m));
+  S(j) => trans(cong((z : Nat) => natAdd(S(m), z), spotEnd(j, m)), plusSucc(S(m), spot(j, S(m), m)));
+}
+
+erased function spotLast(e : Nat, m : Nat) -> Id<Nat>[natAdd(m, natMul(e, S(m))), spot(e, S(m), m)] = switch e {
+  Z => plusZero(m);
+  S(q) => trans(plusSwap(S(m), m, natMul(q, S(m))), cong((z : Nat) => natAdd(S(m), z), spotLast(q, m)));
+}
+
+// blocks of blocks: place i of small block j of big block k
+erased function spotMul(a : Nat, n : Nat, s : Nat, i : Nat)
+    -> Id<Nat>[spot(natAdd(n, a), s, i), natAdd(natMul(n, s), spot(a, s, i))] = switch n {
+  Z => Refl;
+  S(p) => trans(cong((z : Nat) => natAdd(s, z), spotMul(a, p, s, i)), sym(plusAssoc(s, natMul(p, s), spot(a, s, i))));
+}
+
+erased function spotSpot(k : Nat, n : Nat, j : Nat, s : Nat, i : Nat)
+    -> Id<Nat>[spot(spot(k, n, j), s, i), spot(k, natMul(n, s), spot(j, s, i))] = switch k {
+  Z => Refl;
+  S(q) => trans(spotMul(spot(q, n, j), n, s, i), cong((z : Nat) => natAdd(natMul(n, s), z), spotSpot(q, n, j, s, i)));
+}
+
+// a place in one of the first n blocks is below ns
+erased function spotLt(k : Nat, n : Nat, s : Nat, i : Nat, li : IsTrue(natLt(i, s))) -> (h : IsTrue(natLt(k, n)))
+    -> IsTrue(natLt(spot(k, s, i), natMul(n, s))) = switch n {
+  Z => (h) => switch h { };
+  S(p) => switch k {
+    Z => (h) => ltWiden(i, s, natMul(p, s))(li);
+    S(j) => (h) => ltPlusL(s, spot(j, s, i), natMul(p, s))(spotLt(j, p, s, i, li)(h));
+  };
+}
+
+// every i is place j of some block k
+data Split(s : Nat)[i : Nat] { MkSplit(k : Nat, j : Nat, lt : IsTrue(natLt(j, s))) -> Split(s)[spot(k, s, j)] }
+
+erased function splitS(m : Nat, k : Nat, j : Nat, x : LtOr[j, m]) -> Split(S(m))[S(spot(k, S(m), j))] = switch x {
+  Below<a, b>(h) => transportT((z : Nat) => Split(S(b))[z], spotS(k, S(b), a))(MkSplit(S(b), k, S(a), h));
+  AtEnd<b> => transportT((z : Nat) => Split(S(b))[z], spotEnd(k, b))(MkSplit(S(b), S(k), Z, trivial));
+}
+
+erased function splitNext(m : Nat, i : Nat, x : Split(S(m))[i]) -> Split(S(m))[S(i)] = switch x {
+  MkSplit(k, j, lt) => splitS(m, k, j, ltOr(j, m)(lt));
+}
+
+erased function split(m : Nat, i : Nat) -> Split(S(m))[i] = switch i {
+  Z => MkSplit(S(m), Z, Z, trivial);
+  S(p) => splitNext(m, p, split(m, p));
+}
+
+// a place is in one block only, at one place of it
+erased function spotInj(s : Nat, k : Nat, i : Nat, l : Nat, j : Nat, li : IsTrue(natLt(i, s)),
+    lj : IsTrue(natLt(j, s)))
+    -> (h : IsTrue(natEq(spot(k, s, i), spot(l, s, j)))) -> IsTrue(both(natEq(k, l), natEq(i, j))) = switch k {
+  Z => switch l { Z => (h) => h; S(q) => (h) =>
+    refute(natEq(i, natAdd(s, spot(q, s, j))), natEqPast(s, i, spot(q, s, j))(li), h); };
+  S(p) => switch l { Z => (h) =>
+    refute(natEq(natAdd(s, spot(p, s, i)), j), natEqPastR(s, j, spot(p, s, i))(lj), h); S(q) => (h) =>
+    spotInj(s, p, i, q, j, li, lj)(
+    transport((z : Bool) => IsTrue(z), natEqAdd(s, spot(p, s, i), spot(q, s, j)))(h)); };
+}
+
+// a place x of two blocks: the places are the same exactly when the blocks are
+erased function natEqSpot(s : Nat, k : Nat, l : Nat, x : Nat, lx : IsTrue(natLt(x, s)))
+    -> Id<Bool>[natEq(spot(k, s, x), spot(l, s, x)), natEq(k, l)] = switch k {
+  Z => switch l { Z => isTrueId(natEq(x, x), natEqRefl(x)); S(q) => natEqPast(s, x, spot(q, s, x))(lx); };
+  S(p) => switch l { Z => natEqPastR(s, x, spot(p, s, x))(lx); S(q) =>
+    trans(natEqAdd(s, spot(p, s, x), spot(q, s, x)), natEqSpot(s, p, q, x, lx)); };
+}
+
+// ---------------------------------------------------------------------------
+// P4. Pasting is associative
+// ---------------------------------------------------------------------------
+
+// paste is associative, position by position
+erased function assocIn<A, B, C>(s : Nat, n : Nat, f : (B) -> Vec<Vec<C>[s]>[s], g : (A)
+    -> Vec<Vec<B>[n]>[n], o : Option<A>, k : Nat, l : Nat, r : Nat, c : Nat,
+    lr : IsTrue(natLt(r, s)), lc : IsTrue(natLt(c, s)))
+    -> Id<Option<C>>[lookIn(s, f, lookIn(n, g, o, k, l), r, c),
+      lookIn(natMul(n, s), (x : A) => paste(s, f, g(x)), o, spot(k, s, r), spot(l, s, c))] = switch o {
+  None => Refl;
+  Some(x) => sym(pasteLook(s, f, g(x), k, l, r, c, lr, lc));
+}
+
+erased function assocAt<A, B, C, h : Nat, w : Nat>(s : Nat, n : Nat, f : (B) -> Vec<Vec<C>[s]>[s], g : (A)
+    -> Vec<Vec<B>[n]>[n], m : Vec<Vec<A>[w]>[h],
+    kk : Nat, k : Nat, r : Nat, ll : Nat, l : Nat, c : Nat,
+    lk : IsTrue(natLt(k, n)), ll2 : IsTrue(natLt(l, n)), lr : IsTrue(natLt(r, s)), lc : IsTrue(natLt(c, s)))
+    -> Id<Option<C>>[look(paste(s, f, paste(n, g, m)), spot(spot(kk, n, k), s, r), spot(spot(ll, n, l), s, c)),
+                     look(paste(natMul(n, s), (x : A) => paste(s, f, g(x)), m), spot(spot(kk, n, k), s, r),
+                       spot(spot(ll, n, l), s, c))] =
+  trans(pasteLook(s, f, paste(n, g, m), spot(kk, n, k), spot(ll, n, l), r, c, lr, lc),
+  trans(cong((o : Option<B>) => lookIn(s, f, o, r, c), pasteLook(n, g, m, kk, ll, k, l, lk, ll2)),
+  trans(assocIn(s, n, f, g, look(m, kk, ll), k, l, r, c, lr, lc),
+  trans(sym(pasteLook(natMul(n, s), (x : A) => paste(s, f, g(x)), m, kk, ll, spot(k, s, r), spot(l, s, c),
+    spotLt(k, n, s, r, lr)(lk), spotLt(l, n, s, c, lc)(ll2))),
+  trans(cong((z : Nat) => look(paste(natMul(n, s), (x : A) => paste(s, f, g(x)), m), z,
+    spot(ll, natMul(n, s), spot(l, s, c))), sym(spotSpot(kk, n, k, s, r))),
+        cong((z : Nat) => look(paste(natMul(n, s), (x : A) => paste(s, f, g(x)), m), spot(spot(kk, n, k), s, r), z),
+          sym(spotSpot(ll, n, l, s, c))))))))
+
+erased function assoc2<A, B, C, h : Nat, w : Nat>(s : Nat, n : Nat, f : (B) -> Vec<Vec<C>[s]>[s], g : (A)
+    -> Vec<Vec<B>[n]>[n], m : Vec<Vec<A>[w]>[h],
+    k : Nat, r : Nat, l : Nat, c : Nat, lr : IsTrue(natLt(r, s)), lc : IsTrue(natLt(c, s)), sk : Split(n)[k],
+      sl : Split(n)[l])
+    -> Id<Option<C>>[look(paste(s, f, paste(n, g, m)), spot(k, s, r), spot(l, s, c)),
+      look(paste(natMul(n, s), (x : A) => paste(s, f, g(x)), m), spot(k, s, r), spot(l, s, c))] =
+  switch sk { MkSplit(kk, k2, lk) =>
+    switch sl { MkSplit(ll, l2, ll2) => assocAt(s, n, f, g, m, kk, k2, r, ll, l2, c, lk, ll2, lr, lc); }; }
+
+erased function assoc1<A, B, C, h : Nat, w : Nat>(s : Nat, e : Nat, f : (B) -> Vec<Vec<C>[s]>[s], g : (A)
+    -> Vec<Vec<B>[S(e)]>[S(e)], m : Vec<Vec<A>[w]>[h],
+    r : Nat, c : Nat, sr : Split(s)[r], sc : Split(s)[c])
+    -> Id<Option<C>>[look(paste(s, f, paste(S(e), g, m)), r, c),
+      look(paste(natMul(S(e), s), (x : A) => paste(s, f, g(x)), m), r, c)] =
+  switch sr { MkSplit(k, r2, lr) =>
+    switch sc { MkSplit(l, c2, lc) => assoc2(s, S(e), f, g, m, k, r2, l, c2, lr, lc, split(e, k), split(e, l)); }; }
+
+erased function pasteAssoc<A, B, C, h : Nat, w : Nat>(p : Nat, e : Nat, f : (B) -> Vec<Vec<C>[S(p)]>[S(p)], g : (A)
+    -> Vec<Vec<B>[S(e)]>[S(e)], m : Vec<Vec<A>[w]>[h], r : Nat, c : Nat)
+    -> Id<Option<C>>[look(paste(S(p), f, paste(S(e), g, m)), r, c),
+      look(paste(natMul(S(e), S(p)), (x : A) => paste(S(p), f, g(x)), m), r, c)] =
+  assoc1(S(p), e, f, g, m, r, c, split(p, r), split(p, c))
+
+// ---------------------------------------------------------------------------
+// P5. Positions
+// ---------------------------------------------------------------------------
+
+function lookP<A, h : Nat, w : Nat>(g : Vec<Vec<A>[w]>[h], p : Pos) -> Option<A> =
+  switch p { MkPos(r, c) => look(g, r, c); }
+function place(s : Nat, p : Pos, x : Pos) -> Pos =
+  switch p { MkPos(k, l) => switch x { MkPos(r, c) => MkPos(spot(k, s, r), spot(l, s, c)); }; }
+function inside(s : Nat, x : Pos) -> Bool = switch x { MkPos(r, c) => both(natLt(r, s), natLt(c, s)); }
+function lookInP<A, B>(s : Nat, f : (A) -> Vec<Vec<B>[s]>[s], o : Option<A>, x : Pos) -> Option<B> =
+  switch x { MkPos(r, c) => lookIn(s, f, o, r, c); }
+
+erased function pasteLookP<A, B, h : Nat, w : Nat>(s : Nat, f : (A)
+    -> Vec<Vec<B>[s]>[s], g : Vec<Vec<A>[w]>[h], p : Pos, x : Pos)
+    -> (hx : IsTrue(inside(s, x)))
+      -> Id<Option<B>>[lookP(paste(s, f, g), place(s, p, x)), lookInP(s, f, lookP(g, p), x)] = switch p {
+  MkPos(k, l) => switch x { MkPos(r, c) => (hx) =>
+    pasteLook(s, f, g, k, l, r, c, andL(natLt(r, s), natLt(c, s), hx), andR(natLt(r, s), natLt(c, s), hx)); };
+}
+
+// the place along side d of a block of blocks
+erased function sidePlace(d : Dir, e : Nat, m : Nat, k : Nat, i : Nat)
+    -> Id<Pos>[sidePos(d, natAdd(m, natMul(e, S(m))), spot(k, S(m), i)),
+      place(S(m), sidePos(d, e, k), sidePos(d, m, i))] = switch d {
+  Up => Refl;
+  Left => Refl;
+  Right => cong((z : Nat) => MkPos(spot(k, S(m), i), z), spotLast(e, m));
+  Down => cong((z : Nat) => MkPos(z, spot(k, S(m), i)), spotLast(e, m));
+}
+
+erased function sideInside(d : Dir, m : Nat, i : Nat) -> (li : IsTrue(natLt(i, S(m))))
+    -> IsTrue(inside(S(m), sidePos(d, m, i))) = switch d {
+  Up => (li) => li;
+  Left => (li) => andI(natLt(i, S(m)), true, li, trivial);
+  Right => (li) => andI(natLt(i, S(m)), natLt(m, S(m)), li, ltSucc(m));
+  Down => (li) => andI(natLt(m, S(m)), natLt(i, S(m)), ltSucc(m), li);
+}
+
+// a place is in one block only
+data Same2[p : Pos, q : Pos, x : Pos, y : Pos] { MkSame<p : Pos, x : Pos>() -> Same2[p, p, x, x] }
+
+erased function same4(k : Nat, k2 : Nat, l : Nat, l2 : Nat, r : Nat, r2 : Nat, c : Nat, c2 : Nat,
+    a : Id<Nat>[k, k2], b : Id<Nat>[l, l2], x : Id<Nat>[r, r2], y : Id<Nat>[c, c2])
+      -> Same2[MkPos(k, l), MkPos(k2, l2), MkPos(r, c), MkPos(r2, c2)] =
+  switch a { Refl => switch b { Refl => switch x { Refl => switch y { Refl => MkSame; }; }; }; }
+
+function rowOf(p : Pos) -> Nat = switch p { MkPos(r, c) => r; }
+function colOf(p : Pos) -> Nat = switch p { MkPos(r, c) => c; }
+
+erased function placeInj(s : Nat, p : Pos, x : Pos, q : Pos, y : Pos)
+    -> (hx : IsTrue(inside(s, x))) -> (hy : IsTrue(inside(s, y))) -> (e : Id<Pos>[place(s, p, x), place(s, q, y)])
+      -> Same2[p, q, x, y] = switch p {
+  MkPos(k, l) => switch x { MkPos(r, c) =>
+    switch q { MkPos(k2, l2) => switch y { MkPos(r2, c2) => (hx) => (hy) => (e) =>
+    inj4(s, k, k2, l, l2, r, r2, c, c2,
+      spotInj(s, k, r, k2, r2, andL(natLt(r, s), natLt(c, s), hx), andL(natLt(r2, s), natLt(c2, s), hy))(
+        natEqOf(spot(k, s, r), spot(k2, s, r2), cong((z : Pos) => rowOf(z), e))),
+      spotInj(s, l, c, l2, c2, andR(natLt(r, s), natLt(c, s), hx), andR(natLt(r2, s), natLt(c2, s), hy))(
+        natEqOf(spot(l, s, c), spot(l2, s, c2), cong((z : Pos) => colOf(z), e))));
+  }; }; };
+}
+
+erased function inj4(s : Nat, k : Nat, k2 : Nat, l : Nat, l2 : Nat, r : Nat, r2 : Nat, c : Nat, c2 : Nat,
+    a : IsTrue(both(natEq(k, k2), natEq(r, r2))), b : IsTrue(both(natEq(l, l2), natEq(c, c2))))
+      -> Same2[MkPos(k, l), MkPos(k2, l2), MkPos(r, c), MkPos(r2, c2)] =
+  same4(k, k2, l, l2, r, r2, c, c2, natSound(k, k2, andL(natEq(k, k2), natEq(r, r2), a)),
+    natSound(l, l2, andL(natEq(l, l2), natEq(c, c2), b)),
+    natSound(r, r2, andR(natEq(k, k2), natEq(r, r2), a)), natSound(c, c2, andR(natEq(l, l2), natEq(c, c2), b)))
+
+// ---------------------------------------------------------------------------
+// P6. One step, seen from the blocks
+// ---------------------------------------------------------------------------
+
+// one step, seen from the blocks: inside the block, or across a side into the next block
+data Moved(m : Nat, p : Pos, x : Pos, d : Dir)[q : Pos] {
+    Within(y : Pos, e : Id<Option<Pos>>[nbP(x, d), Some(y)], hy : IsTrue(inside(S(m), y)))
+      -> Moved(m, p, x, d)[place(S(m), p, y)]
+  | Across(n : Pos, i : Nat, ex : Id<Pos>[x, sidePos(d, m, i)], en : Id<Option<Pos>>[nbP(p, d), Some(n)],
+    li : IsTrue(natLt(i, S(m))))
+      -> Moved(m, p, x, d)[place(S(m), n, sidePos(opp(d), m, i))]
+}
+
+erased function movedRight(k : Nat, l : Nat, r : Nat, c : Nat, m : Nat, lr : IsTrue(natLt(r, S(m))), o : LtOr[c, m])
+    -> Moved(m, MkPos(k, l), MkPos(r, c), Right)[MkPos(spot(k, S(m), r), S(spot(l, S(m), c)))] = switch o {
+  Below<a, b>(h) => transportT((z : Nat) => Moved(b, MkPos(k, l), MkPos(r, a), Right)[MkPos(spot(k, S(b), r), z)],
+    spotS(l, S(b), a))(
+    Within(b, MkPos(k, l), MkPos(r, a), Right, MkPos(r, S(a)), Refl, andI(natLt(r, S(b)), natLt(S(a), S(b)), lr, h)));
+  AtEnd<b> => transportT((z : Nat) => Moved(b, MkPos(k, l), MkPos(r, b), Right)[MkPos(spot(k, S(b), r), z)],
+    spotEnd(l, b))(
+    Across(b, MkPos(k, l), MkPos(r, b), Right, MkPos(k, S(l)), r, Refl, Refl, lr));
+}
+
+erased function movedDown(k : Nat, l : Nat, r : Nat, c : Nat, m : Nat, lc : IsTrue(natLt(c, S(m))), o : LtOr[r, m])
+    -> Moved(m, MkPos(k, l), MkPos(r, c), Down)[MkPos(S(spot(k, S(m), r)), spot(l, S(m), c))] = switch o {
+  Below<a, b>(h) => transportT((z : Nat) => Moved(b, MkPos(k, l), MkPos(a, c), Down)[MkPos(z, spot(l, S(b), c))],
+    spotS(k, S(b), a))(
+    Within(b, MkPos(k, l), MkPos(a, c), Down, MkPos(S(a), c), Refl, andI(natLt(S(a), S(b)), natLt(c, S(b)), h, lc)));
+  AtEnd<b> => transportT((z : Nat) => Moved(b, MkPos(k, l), MkPos(b, c), Down)[MkPos(z, spot(l, S(b), c))],
+    spotEnd(k, b))(
+    Across(b, MkPos(k, l), MkPos(b, c), Down, MkPos(S(k), l), c, Refl, Refl, lc));
+}
+
+// rewriting the option `nbP(place, d)` first, then matching it with Some(q)
+data MovedO(m : Nat, p : Pos, x : Pos, d : Dir)[o : Option<Pos>] {
+    Nowhere -> MovedO(m, p, x, d)[None]
+  | Onto(q : Pos, v : Moved(m, p, x, d)[q]) -> MovedO(m, p, x, d)[Some(q)]
+}
+
+erased function movedLeft(k : Nat, l : Nat, r : Nat, c : Nat, m : Nat, lr : IsTrue(natLt(r, S(m))))
+    -> (lc : IsTrue(natLt(c, S(m))))
+    -> MovedO(m, MkPos(k, l), MkPos(r, c), Left)[nb(spot(k, S(m), r), spot(l, S(m), c), Left)] = switch c {
+  S(a) => (lc) => transportT((z : Nat) => MovedO(m, MkPos(k, l), MkPos(r, S(a)), Left)[nb(spot(k, S(m), r), z, Left)],
+    sym(spotS(l, S(m), a)))(
+    Onto(m, MkPos(k, l), MkPos(r, S(a)), Left, MkPos(spot(k, S(m), r), spot(l, S(m), a)),
+      Within(m, MkPos(k, l), MkPos(r, S(a)), Left, MkPos(r, a), Refl,
+        andI(natLt(r, S(m)), natLt(a, S(m)), lr, ltStep(a, m)(lc)))));
+  Z => switch l {
+    Z => (lc) => Nowhere(m, MkPos(k, Z), MkPos(r, Z), Left);
+    S(q) => (lc) => transportT((z : Nat) =>
+      MovedO(m, MkPos(k, S(q)), MkPos(r, Z), Left)[nb(spot(k, S(m), r), z, Left)], sym(spotEnd(q, m)))(
+      Onto(m, MkPos(k, S(q)), MkPos(r, Z), Left, MkPos(spot(k, S(m), r), spot(q, S(m), m)),
+        Across(m, MkPos(k, S(q)), MkPos(r, Z), Left, MkPos(k, q), r, Refl, Refl, lr)));
+  };
+}
+
+erased function movedUp(k : Nat, l : Nat, r : Nat, c : Nat, m : Nat, lc : IsTrue(natLt(c, S(m))))
+    -> (lr : IsTrue(natLt(r, S(m))))
+    -> MovedO(m, MkPos(k, l), MkPos(r, c), Up)[nb(spot(k, S(m), r), spot(l, S(m), c), Up)] = switch r {
+  S(a) => (lr) => transportT((z : Nat) => MovedO(m, MkPos(k, l), MkPos(S(a), c), Up)[nb(z, spot(l, S(m), c), Up)],
+    sym(spotS(k, S(m), a)))(
+    Onto(m, MkPos(k, l), MkPos(S(a), c), Up, MkPos(spot(k, S(m), a), spot(l, S(m), c)),
+      Within(m, MkPos(k, l), MkPos(S(a), c), Up, MkPos(a, c), Refl,
+        andI(natLt(a, S(m)), natLt(c, S(m)), ltStep(a, m)(lr), lc))));
+  Z => switch k {
+    Z => (lr) => Nowhere(m, MkPos(Z, l), MkPos(Z, c), Up);
+    S(q) => (lr) => transportT((z : Nat) => MovedO(m, MkPos(S(q), l), MkPos(Z, c), Up)[nb(z, spot(l, S(m), c), Up)],
+      sym(spotEnd(q, m)))(
+      Onto(m, MkPos(S(q), l), MkPos(Z, c), Up, MkPos(spot(q, S(m), m), spot(l, S(m), c)),
+        Across(m, MkPos(S(q), l), MkPos(Z, c), Up, MkPos(q, l), c, Refl, Refl, lc)));
+  };
+}
+
+erased function movedO(m : Nat, p : Pos, x : Pos, d : Dir) -> (hx : IsTrue(inside(S(m), x)))
+    -> MovedO(m, p, x, d)[nbP(place(S(m), p, x), d)] = switch p {
+  MkPos(k, l) => switch x { MkPos(r, c) => switch d {
+    Right => (hx) => Onto(m, MkPos(k, l), MkPos(r, c), Right, MkPos(spot(k, S(m), r), S(spot(l, S(m), c))),
+      movedRight(k, l, r, c, m, andL(natLt(r, S(m)), natLt(c, S(m)), hx), ltOr(c, m)(
+        andR(natLt(r, S(m)), natLt(c, S(m)), hx))));
+    Down => (hx) => Onto(m, MkPos(k, l), MkPos(r, c), Down, MkPos(S(spot(k, S(m), r)), spot(l, S(m), c)),
+      movedDown(k, l, r, c, m, andR(natLt(r, S(m)), natLt(c, S(m)), hx), ltOr(r, m)(
+        andL(natLt(r, S(m)), natLt(c, S(m)), hx))));
+    Left => (hx) => movedLeft(k, l, r, c, m, andL(natLt(r, S(m)), natLt(c, S(m)), hx))(
+      andR(natLt(r, S(m)), natLt(c, S(m)), hx));
+    Up => (hx) => movedUp(k, l, r, c, m, andR(natLt(r, S(m)), natLt(c, S(m)), hx))(
+      andL(natLt(r, S(m)), natLt(c, S(m)), hx));
+  }; };
+}
+
+erased function movedQ(m : Nat, p : Pos, x : Pos, d : Dir, q : Pos, o : Option<Pos>, v : MovedO(m, p, x, d)[o])
+    -> (e : Id<Option<Pos>>[o, Some(q)]) -> Moved(m, p, x, d)[q] = switch v {
+  Nowhere => (e) => switch noneSome(q, e) { };
+  Onto(q2, w) => (e) => transportT((z : Pos) => Moved(m, p, x, d)[z], someInj(q2, q, e))(w);
+}
+
+// THE STEP LEMMA
+erased function moved(m : Nat, p : Pos, x : Pos, d : Dir, q : Pos, hx : IsTrue(inside(S(m), x)),
+    e : Id<Option<Pos>>[nbP(place(S(m), p, x), d), Some(q)]) -> Moved(m, p, x, d)[q] =
+  movedQ(m, p, x, d, q, nbP(place(S(m), p, x), d), movedO(m, p, x, d)(hx))(e)
+
+// and back: a step inside a block, and a step across a side, are steps of the whole
+function placeO(s : Nat, p : Pos, o : Option<Pos>) -> Option<Pos> =
+  switch o { None => None; Some(y) => Some(place(s, p, y)); }
+
+erased function stepIn(s : Nat, p : Pos, x : Pos, d : Dir, y : Pos) -> (e : Id<Option<Pos>>[nbP(x, d), Some(y)])
+    -> Id<Option<Pos>>[nbP(place(s, p, x), d), Some(place(s, p, y))] =
+  (e) => stepInO(s, p, x, d, y)(e)
+
+erased function stepInO(s : Nat, p : Pos, x : Pos, d : Dir, y : Pos) -> (e : Id<Option<Pos>>[nbP(x, d), Some(y)])
+    -> Id<Option<Pos>>[nbP(place(s, p, x), d), Some(place(s, p, y))] = switch p {
+  MkPos(k, l) => switch x { MkPos(r, c) => switch d {
+    Right => (e) => trans(cong((z : Nat) => Some(MkPos(spot(k, s, r), z)), sym(spotS(l, s, c))),
+      cong((o : Option<Pos>) => placeO(s, MkPos(k, l), o), e));
+    Down => (e) => trans(cong((z : Nat) => Some(MkPos(z, spot(l, s, c))), sym(spotS(k, s, r))),
+      cong((o : Option<Pos>) => placeO(s, MkPos(k, l), o), e));
+    Left => switch c {
+      Z => (e) => switch noneSome(y, e) { };
+      S(a) => (e) => trans(cong((z : Nat) => nb(spot(k, s, r), z, Left), spotS(l, s, a)),
+        cong((o : Option<Pos>) => placeO(s, MkPos(k, l), o), e));
+    };
+    Up => switch r {
+      Z => (e) => switch noneSome(y, e) { };
+      S(a) => (e) => trans(cong((z : Nat) => nb(z, spot(l, s, c), Up), spotS(k, s, a)),
+        cong((o : Option<Pos>) => placeO(s, MkPos(k, l), o), e));
+    };
+  }; };
+}
+
+erased function stepOver(m : Nat, p : Pos, d : Dir, i : Nat, n : Pos)
+    -> (e : Id<Option<Pos>>[nbP(p, d), Some(n)])
+      -> Id<Option<Pos>>[nbP(place(S(m), p, sidePos(d, m, i)), d), Some(place(S(m), n, sidePos(opp(d), m, i)))] =
+      switch p {
+  MkPos(k, l) => switch d {
+    Right => (e) => trans(cong((z : Nat) => Some(MkPos(spot(k, S(m), i), z)), sym(spotEnd(l, m))),
+      cong((o : Option<Pos>) => placeL(S(m), o, MkPos(i, Z)), e));
+    Down => (e) => trans(cong((z : Nat) => Some(MkPos(z, spot(l, S(m), i))), sym(spotEnd(k, m))),
+      cong((o : Option<Pos>) => placeL(S(m), o, MkPos(Z, i)), e));
+    Left => switch l {
+      Z => (e) => switch noneSome(n, e) { };
+      S(q) => (e) => trans(cong((z : Nat) => nb(spot(k, S(m), i), z, Left), spotEnd(q, m)),
+        cong((o : Option<Pos>) => placeL(S(m), o, MkPos(i, m)), e));
+    };
+    Up => switch k {
+      Z => (e) => switch noneSome(n, e) { };
+      S(q) => (e) => trans(cong((z : Nat) => nb(z, spot(l, S(m), i), Up), spotEnd(q, m)),
+        cong((o : Option<Pos>) => placeL(S(m), o, MkPos(m, i)), e));
+    };
+  };
+}
+function placeL(s : Nat, o : Option<Pos>, x : Pos) -> Option<Pos> =
+  switch o { None => None; Some(p) => Some(place(s, p, x)); }
+
+// ---------------------------------------------------------------------------
+// P7. A grid as a list of rows; what a found element says about its position
+// ---------------------------------------------------------------------------
+
+erased function atBound<A, n : Nat>(v : Vec<A>[n], i : Nat) -> (h : IsTrue(isSome(at(v, i)))) -> IsTrue(natLt(i, n)) =
+  switch v {
+  VNil => (h) => switch h { };
+  VCons(x, t) => switch i { Z => (h) => trivial; S(j) => (h) => atBound(t, j)(h); };
+}
+erased function rowBound<A, h : Nat, w : Nat>(g : Vec<Vec<A>[w]>[h], r : Nat, c : Nat)
+    -> (s : IsTrue(isSome(look(g, r, c)))) -> IsTrue(both(natLt(r, h), natLt(c, w))) = switch g {
+  VNil => (s) => switch s { };
+  VCons(row, t) => switch r { Z => (s) => atBound(row, c)(s); S(q) => (s) => rowBound(t, q, c)(s); };
+}
+function rowsOf<A, h : Nat, w : Nat>(g : Vec<Vec<A>[w]>[h]) -> List<List<A>> =
+  switch g { VNil => Nil; VCons(row, t) => Cons(toList(row), rowsOf(t)); }
+erased function listAt<A, n : Nat>(v : Vec<A>[n], i : Nat) -> Id<Option<A>>[nth<A>(toList(v), i), at(v, i)] =
+  switch v {
+  VNil => Refl;
+  VCons(x, t) => switch i { Z => Refl; S(j) => listAt(t, j); };
+}
+erased function rowsAt<A, h : Nat, w : Nat>(g : Vec<Vec<A>[w]>[h], r : Nat, c : Nat)
+    -> Id<Option<A>>[nth2<A>(rowsOf(g), r, c), look(g, r, c)] = switch g {
+  VNil => Refl;
+  VCons(row, t) => switch r { Z => listAt(row, c); S(q) => rowsAt(t, q, c); };
+}
+
+export {
+  at, inRow, look, beside, pasteRow, paste, spot, lookIn, atAppL, atAppR, besideL, besideR, blankNone, rowLook,
+  pasteLook, spotS, spotEnd, spotLast, spotMul, spotSpot, spotLt, Split, MkSplit, splitS, splitNext, split,
+  spotInj, natEqSpot, assocIn, assocAt, assoc2, assoc1, pasteAssoc, lookP, place, inside, lookInP, pasteLookP,
+  sidePlace, sideInside, Same2, MkSame, same4, rowOf, colOf, placeInj, inj4, Moved, Within, Across, movedRight,
+  movedDown, MovedO, Nowhere, Onto, movedLeft, movedUp, movedO, movedQ, moved, placeO, stepIn, stepInO, stepOver,
+  placeL, atBound, rowBound, rowsOf, listAt, rowsAt
+}

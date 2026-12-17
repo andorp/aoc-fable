@@ -14,6 +14,8 @@
 // `IsTrue(false)`, which has no constructor, and `switch p { }` discharges it. Every lemma is
 // `erased`: none of it is in the JavaScript.
 //
+// `andLI`, `andRI` and `idIsTrueI` (Day 10 part 2) take their propositions as implicits, for generic code.
+//
 // At the end: `eqB`, Boolean equality, with its soundness and the laws of an equivalence (Day 9).
 
 import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
@@ -98,6 +100,15 @@ erased function idIsTrue(b : Bool, e : Id<Bool>[b, true]) -> IsTrue(b) {
   if (b) { return trivial; } else { return switch e { }; }
 }
 
+// helpers with the propositions implicit. An application of the parameter `same` or `test` in an
+// explicit argument of an erased field is refused (`totality error: `same` is applied in an
+// `erased` argument but is not a named definition …`); the same term as an implicit is accepted
+// (0.48.0). The implicits are written out where they are used: they are not inferred through the
+// unfolding of `tabAll`.
+erased function andLI<a : Bool, b : Bool>(h : IsTrue(both(a, b))) -> IsTrue(a) = andL(a, b, h)
+erased function andRI<a : Bool, b : Bool>(h : IsTrue(both(a, b))) -> IsTrue(b) = andR(a, b, h)
+erased function idIsTrueI<b : Bool>(e : Id<Bool>[b, true]) -> IsTrue(b) = idIsTrue(b, e)
+
 // A VALUE THAT CARRIES ITS PROOF. `value` and the proof about that value are one constructor's two
 // fields, so a value other than the checked one can't be packed with the proof. The predicate is a
 // data parameter, so the type says what was checked; it is deleted from the JavaScript, as the
@@ -136,9 +147,13 @@ erased function eqRefl(p : Bool) -> IsTrue(eqB(p, p)) {
   if (p) { return trivial; } else { return trivial; }
 }
 
+// a test that is `false` doesn't hold (Day 12)
+erased function refute(b : Bool, e : Id<Bool>[b, false], h : IsTrue(b)) -> IsTrue(false) =
+  transport((z : Bool) => IsTrue(z), e)(h)
+
 export {
   Certified, MkCertified, certify,
   both, either, implies, not,
-  andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue,
+  andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,
   eqB, boolSame, eqTrans, eqSymm, eqRefl
 }

@@ -1,11 +1,11 @@
 // lib/nat.fab: `Nat` functions the release's `fable:nat` lacks.
 //
-//     import { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc } from "../lib/nat.fab"
+//     import { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half } from "../lib/nat.fab"
 //
 // The development library has `natEq` in `fable:nat`, as the derived `eq`. Here it is the structural
 // test (same name, same meaning): a `switch` on both numbers, which a proof by induction unfolds one
 // `S` at a time. `minN`, `predN`, `dbl`, `tri` and `natToIntAcc` were written for Day 8, `maxN` and
-// `succIf` for Day 10 part 2. All recurse on their first argument.
+// `succIf` for Day 10 part 2, `below` and `half` for Day 12. All but `below` recurse on their first argument.
 
 import { Nat, Z, S, natAdd } from "fable:nat"
 
@@ -49,4 +49,10 @@ function natToIntAcc(n : Nat, acc : Int) -> Int = switch n { Z => acc; S(q) => n
 // column a" are the same term by computation (Day 9: a walk along a row needs no arithmetic lemma)
 function shift(k : Nat, a : Nat) -> Nat = switch k { Z => a; S(j) => shift(j, S(a)); }
 
-export { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift }
+// g(i) for every i below n, from the top down (a loop); lib/natprops.fab's `belowAt` reads it back
+function below(g : (Nat) -> Bool, n : Nat) -> Bool = switch n { Z => true; S(k) => g(k) ? below(g, k) : false; }
+
+// n / 2, rounded down: the middle of 0 .. n
+function half(n : Nat) -> Nat = switch n { Z => Z; S(m) => switch m { Z => Z; S(j) => S(half(j)); }; }
+
+export { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half }

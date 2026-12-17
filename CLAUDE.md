@@ -79,7 +79,13 @@ From Day 11 part 2: `steps.fab` (`Steps`, step functions from `Int` to `Int` as 
 array: `slideBy`, `mirror`, `before`, `since`, `add`, each with its value at every integer),
 `intorder.fab` (`IntOrder`: the order laws of `Int` as a hypothesis, tested on a grid), and
 `Distinct`, `Counted`, `elemCase` (`elem.fab`).
-Days 7–11 import every general helper from there; what stays in a day is about its puzzle. Import from it
+From Day 12: `paste.fab` (blocks pasted into a `Vec` grid: `paste`, what is at each place, `split` into
+block and place, `pasteAssoc`, `moved`/`stepIn`/`stepOver` for a step seen from the blocks), `grid.fab` G6
+(`nbP`, `sidePos`, `Four`/`pick`, `allDirs`/`dirIn`), `below` (`nat.fab`), `natprops.fab` N10 (`natEq` and
+`natLt` against sums, `LtOr`, `LtCase`, `belowAt`, `mulAssoc`), `sumIs` + `sumIsSound` and `binInt` (`bin.fab`),
+`half` (`nat.fab`), `allSome` (`list.fab`), `someInj` and `noneSome` (`option.fab`), `refute` (`prop.fab`), and
+`andLI`, `andRI`, `idIsTrueI` (moved to `prop.fab`).
+Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
 
@@ -227,7 +233,8 @@ meets the bound: Day 10), a potential that is partly a stored table, each entry 
 running the specification's own step (Day 10 part 2), parsing certified by printing back, with the
 printer as the grammar (Day 11), a specification that is never run (a list too long to build) with a
 theorem that the fast program computes its length, and order laws as a tested hypothesis (Day 11
-part 2).
+part 2), induction over a self-similar map with a claim about every pair of border places, a walk cut
+into pieces by an inductive family, and the induction hypothesis passed as a function (Day 12).
 
 ### Solution file format (`dayXX/partN.fab`)
 
@@ -799,7 +806,7 @@ effect function main() -{IO}-> Unit {
   ``totality error: `test` is applied in an `erased` argument but is not a named definition (it is
   a parameter or a projected local), so the checker cannot prove it total: …``; with
   `idIsTrueI<b : Bool>(e : Id<Bool>[b, true]) -> IsTrue(b)`, `MkAt(test, x, idIsTrueI<test(x)>(e))`
-  checks. `lib/tab.fab` has `andLI`, `andRI`, `idIsTrueI` for generic code.
+  checks. `lib/prop.fab` has `andLI`, `andRI`, `idIsTrueI` for generic code.
 - **An implicit is not inferred through an unfolding**: `andLI(andRI(h))` on
   `h : IsTrue(tabAll<K, V>(test, Node(l, k, key, v, r)))` is
   `cannot unify IsTrue(tabAll<K, V>(test, Node<K, V>(l, k, key, v, r))) with IsTrue(both(?a, both(tabAll<K, V>(test, l), ?b)))`,
@@ -858,7 +865,8 @@ effect function main() -{IO}-> Unit {
 - **An induction hypothesis can't be passed as a function** and applied inside a proof term
   (`` totality error: `ih` is applied in an `erased` argument but is not a named definition ``).
   Make the helper and the theorem mutually recursive and call the theorem by name on the smaller
-  argument (Day 11 part 2's `originsOnly`, `ranOnly`, `stayedOnly`).
+  argument (Day 11 part 2's `originsOnly`, `ranOnly`, `stayedOnly`). Or wrap the constructor whose erased
+  slot refuses it in a lemma, and pass the hypothesis as a parameter: see Day 12.
 - **A specification may be impossible to run.** Write the witness as a total function (a list of
   2 · 10¹⁴ elements), prove what it is, and prove that the fast program computes its length. Both
   sides must recurse on the same thing from the same end; state the theorem for every start value of
@@ -877,6 +885,50 @@ effect function main() -{IO}-> Unit {
   induction between them.
 - **How many, not which.** When a set has too many pieces (73,792 intervals backwards), push the
   counting function forwards (123 jumps).
+
+### The release, 0.48.0 (Day 12)
+
+- **A large group of mutually recursive lemmas is slow to check because of termination, not typing.** A
+  theorem and its ~20 helpers, up to 24 parameters each, took 55 s, 37 of them in the size-change
+  analysis (`composeRows` under `node --cpu-prof`); another grouping didn't finish in two minutes and
+  printed nothing. State what the theorem says of the smaller case as a type
+  (`function Claims(w, k, b) -> Prop = (t : …, …) -> IsTrue(claim(…))`), give the helpers a parameter
+  `ih : Claims(w, k, b)`, and only the theorem is recursive: 14 s. The theorem passes itself as a lambda.
+  The cost explodes with the number of parameters that the calls permute. One lemma of `Nat`s with two
+  self-calls, `f0(x1, y, x2, …)` and `f0(x1, x2, …, y)`, takes 1.4 s with five and 67 s with six. The same
+  function into `Nat` takes as long once a signature names it. So keep each argument in its place.
+- **Test the control too.** Naming a call in the *body* of `function named() -> Type = …` doesn't check that it
+  is total: `f0(x) = f0(S(x))` passes there, until a signature uses `named()`. We had "measured" that functions
+  into `Nat` are cheap that way. Name the function in a signature, and check that a bad one is refused.
+- **Where a hypothesis `ih : (n : Nat) -> …` may be applied** (tested with results in `IsTrue`, `Id` and an
+  indexed `prop`): not in a field of a `prop`'s constructor, whatever its type, marked `erased` or not
+  (``totality error: `ih` is applied in an `erased` argument but is not a named definition …``), nor in an
+  `erased` parameter of type `IsTrue(…)` (at `Id<Nat>[n, n]` or the indexed `prop` it is accepted). An *unmarked*
+  parameter of an `erased function` accepts all three, and so does the result position. So write the
+  constructor once more as a lemma (`both2(n, ok) = MkBoth(n, ok)`) and call `both2(n, ih(n))`. Day 9's
+  refusals are of the marked kind.
+- **A type alias is a `const`**: `const Field : Type = List<…>;`, usable in signatures, fields and as a type
+  argument (`gridOk<Field>(…)`). `type N = Nat` is ``parse error: expected a declaration — …``. With a
+  parameter it is a function: `function Square(c : Nat) -> Type = …`.
+- **Pin refusals too.** A rule that only rejects (distinct names) leaves every proof and every good example
+  alone when it is deleted. Evaluate `not(reads(…))` on a bad value at compile time (Day 12's `namesDiffer`).
+- **A `switch` on an indexed `LtOr[j, m]` hides a descent.** It replaces the variable the recursion is on, and
+  the checker no longer sees that it gets smaller (``totality error: `doorOf` may not terminate, but its
+  result is a PROPOSITION…``). Use a family with no index that carries the equation as a field
+  (`LtCase`, `lib/natprops.fab`).
+- `substr`, like `strlen` and `strcat`, needs no import. Importing it is
+  `` `substr` is a reserved builtin name and cannot be bound by an import alias ``.
+- Constructors share one namespace with functions and with each other: reusing a constructor's name in a
+  second `data` of the file is `duplicate top-level name`.
+- **A proven certificate is sound, not complete.** Nothing proves that the solver's honest output passes
+  the test. Day 12's first test refused valid schematics with a loop; the example and the input have none.
+  Let the sweep report refusals separately, and make its generator produce solvable inputs: our first
+  one almost never did, so it tested nothing.
+- **Replace run-time comparisons by a law tested once.** If marks come from one entry by links that satisfy
+  the triangle inequality, the pairwise comparisons are a lemma (Day 12's `nextMark`).
+- **Test a sum without building it** (`sumIs(c, a, b)`, `lib/bin.fab`): `binEq(add(a, b), c)` allocates the sum.
+- Truncated output looks like an answer: a 122-digit number cut by `cut -c1-70` had 56 plausible digits.
+  Check the size (here: at least the map's width).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -25,8 +25,8 @@ import { Option, None, Some } from "fable:option"
 import { Id, Refl, cong } from "fable:id"
 import { IsTrue, trivial } from "fable:prop"
 import { arrayLength, arrayGet, arraySortBy } from "fable:array"
-import { both, andL, andR, idIsTrue } from "./prop.fab"
-import { transport } from "./id.fab"
+import { both, andL, andR, andLI, andRI, idIsTrueI } from "./prop.fab"
+import { someInj, noneSome } from "./option.fab"
 
 // a binary search tree, ordered by `code` (smaller codes to the left)
 data Tab<K, V> { Leaf | Node(left : Tab<K, V>, code : Int, key : K, value : V, right : Tab<K, V>) }
@@ -53,28 +53,6 @@ data Hit<K, V>(same : (K, K) -> Bool, test : (K, V) -> Bool, q : K, w : V) {
   MkHit(key : K, erased eq : IsTrue(same(key, q)), erased ok : IsTrue(test(key, w)))
 }
 
-// helpers: `None` is not `Some(w)`, and `Some(v)` = `Some(w)` gives v = w
-function orElseV<V>(o : Option<V>, d : V) -> V = switch o { None => d; Some(x) => x; }
-
-function isNoneB<V>(o : Option<V>) -> Bool = switch o { None => true; Some(x) => false; }
-
-erased function noneSome<K, V>(same : (K, K) -> Bool, test : (K, V) -> Bool, q : K, w : V, e : Id<Option<V>>[None, Some(w)])
-    -> Hit<K, V>(same, test, q, w) =
-  switch transport((o : Option<V>) => IsTrue(isNoneB<V>(o)), e)(trivial) { }
-
-// helpers with the propositions implicit. An application of the parameter `same` or `test` in an
-// explicit argument of an erased field is refused (`totality error: `same` is applied in an
-// `erased` argument but is not a named definition …`); the same term as an implicit is accepted
-// (0.48.0). The implicits are written out where they are used: they are not inferred through the
-// unfolding of `tabAll`.
-erased function andLI<a : Bool, b : Bool>(h : IsTrue(both(a, b))) -> IsTrue(a) = andL(a, b, h)
-erased function andRI<a : Bool, b : Bool>(h : IsTrue(both(a, b))) -> IsTrue(b) = andR(a, b, h)
-erased function idIsTrueI<b : Bool>(e : Id<Bool>[b, true]) -> IsTrue(b) = idIsTrue(b, e)
-
-// Some(v) = Some(w) gives v = w
-erased function someInj<V>(v : V, w : V, e : Id<Option<V>>[Some(v), Some(w)]) -> Id<V>[v, w] =
-  cong((o : Option<V>) => orElseV<V>(o, v), e)
-
 // a hit at v is a hit at w when v = w
 erased function hitAt<K, V>(same : (K, K) -> Bool, test : (K, V) -> Bool, q : K, key : K, v : V, w : V,
     hs : IsTrue(same(key, q)), hk : IsTrue(test(key, v)), e : Id<V>[v, w]) -> Hit<K, V>(same, test, q, w) = switch e {
@@ -88,14 +66,14 @@ erased function hitOf<K, V, s : Bool>(same : (K, K) -> Bool, test : (K, V) -> Bo
   if (s) {
     return (e) => hitAt<K, V>(same, test, q, key, v, w, idIsTrueI(se), hk, someInj<V>(v, w, e));
   }
-  return (e) => noneSome<K, V>(same, test, q, w, e);
+  return (e) => switch noneSome<V>(w, e) { };
 }
 
 // THE LEMMA: a value found was stored under a key that passed `same`, and that entry passed every
 // test `tabAll` ran. By induction on the tree, split on the two comparisons of `tabFindBy`.
 erased function tabFound<K, V>(same : (K, K) -> Bool, test : (K, V) -> Bool, t : Tab<K, V>, c : Int, q : K, w : V)
     -> (h : IsTrue(tabAll<K, V>(test, t))) -> (e : Id<Option<V>>[tabFind<K, V>(same, t, c, q), Some(w)]) -> Hit<K, V>(same, test, q, w) = switch t {
-  Leaf => (h) => (e) => noneSome<K, V>(same, test, q, w, e);
+  Leaf => (h) => (e) => switch noneSome<V>(w, e) { };
   Node(l, k, key, v, r) => (h) => (e) => tabFoundBy<K, V>(same, test, c < k, k < c, l, key, v, r, c, q, w,
       andLI(h), andLI<tabAll<K, V>(test, l), tabAll<K, V>(test, r)>(andRI<test(key, v), both(tabAll<K, V>(test, l), tabAll<K, V>(test, r))>(h)), andRI<tabAll<K, V>(test, l), tabAll<K, V>(test, r)>(andRI<test(key, v), both(tabAll<K, V>(test, l), tabAll<K, V>(test, r))>(h)))(e);
 }
@@ -138,5 +116,5 @@ effect function tabFromItems<K, V>(items : Array<TabItem<K, V>>) -{IO}-> Tab<K, 
   return buildRange<K, V>(items, 0, arrayLength(items)!)!;
 }
 
-export { Tab, Leaf, Node, tabFind, tabFindBy, tabAll, Hit, MkHit, tabFound, tabFoundBy, hitOf, hitAt, someInj, noneSome, orElseV, isNoneB, andLI, andRI, idIsTrueI,
+export { Tab, Leaf, Node, tabFind, tabFindBy, tabAll, Hit, MkHit, tabFound, tabFoundBy, hitOf, hitAt,
          TabItem, MkTabItem, byCode, buildRange, tabFromSorted, tabFromItems }
