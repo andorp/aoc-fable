@@ -12,23 +12,28 @@
 // How large a numeral is, and the numeral after it (2025 Day 2): `tens` is 10 to the number of digits, a
 // numeral is below it (`numBelow`), and at least a tenth of it without a leading zero (`leadBig`), so the
 // smaller of two numbers has no more digits (`tensOfLeq`). `nextNumeral` adds one with a carry, proven
-// (`nextNumeralIs`).
+// (`nextNumeralIs`), and still without a leading zero (`nextLeads`).
+//
+// A sequence of digits written k times, `concat(replicate(k, ds))` (2025 Day 2 part 2): a larger number with at
+// least as many digits stays larger (`repeatMono`), and more copies make a number at least as large
+// (`repeatMore`).
 //
 // The checker evaluates Horner's rule at about x3 per digit (the accumulator is read more than once):
 // a 9-digit numeral in a compile-time example took 16 s. Keep examples to short numerals.
 
 import { stringSplit } from "fable:string"
 import { showInt } from "fable:int"
-import { List, Cons, Nil, reverse, isEmpty, appendList, lengthNat } from "fable:list"
+import { List, Cons, Nil, reverse, isEmpty, appendList, lengthNat, concat, replicate } from "fable:list"
 import { Option, None, Some } from "fable:option"
 import { Nat, Z, S, natAdd, natMul, natLeq, intToNat, natToInt } from "fable:nat"
-import { IsTrue } from "fable:prop"
+import { IsTrue, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Finite } from "fable:finite"
 import { Bin, BZ, B0, B1, toNat, add, mul, addSound, mulSound } from "./bin.fab"
-import { plusInt, plusZero, plusSucc, plusSwap, plusAssoc, plusMul, plusComm, mulAssoc, mulOne, plusMono, leqPlusL, leqPlusFst, leqOfEq,
-  mulMonoL, mulMonoR, natLeqTrans, leqLtAbsurd, leqFalse } from "./natprops.fab"
+import { plusInt, plusZero, plusSucc, plusAssoc, plusMul, plusComm, mulAssoc, mulOne, plusMono, leqPlusL, leqPlusFst, leqOfEq,
+  mulMonoL, mulMonoR, mulMono, leqPlusSelf, natLeqRefl, natLeqTrans, leqLtAbsurd, leqFalse } from "./natprops.fab"
 import { transportT } from "./id.fab"
+import { shift } from "./nat.fab"
 
 // a decimal digit
 data Digit { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 } has <Finite>
@@ -258,7 +263,65 @@ erased function carriedBy(t : Nat, n : Nat, carry : Bool, r : List<Digit>, same 
   return up;
 }
 
+// the next number starts with a digit other than 0, if this one does
+erased function leads(ds : List<Digit>) -> Bool = switch ds { Nil => false; Cons(d, rest) => notZero(d); }
+erased function nextLeads(d : Digit, rest : List<Digit>, h : IsTrue(notZero(d))) -> IsTrue(leads(nextNumeral(Cons(d, rest)))) = leadsAt(d, bump(rest), h)
+erased function leadsAt(d : Digit, b : Bumped, h : IsTrue(notZero(d))) -> IsTrue(leads(carried(bumpAt(d, b)))) = switch b { MkBumped(carry, r) => leadsBy(d, carry, r)(h); }
+erased function leadsBy(d : Digit, carry : Bool, r : List<Digit>) -> (h : IsTrue(notZero(d))) -> IsTrue(leads(carried(bumpBy(d, carry, r)))) {
+  if (carry) { return (h) => switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => trivial; }; }
+  return (h) => h;
+}
+
+// ---------------------------------------------------------------------------
+// A sequence of digits written k times (2025 Day 2 part 2)
+// ---------------------------------------------------------------------------
+//
+// `concat(replicate(k, ds))`, with the standard library's functions.
+
+// one sequence after the other: the powers of ten multiply, the numbers as in `numSplit`
+erased function tensAppend(xs : List<Digit>, ys : List<Digit>) -> Id<Nat>[tens(appendList(xs, ys)), natMul(tens(xs), tens(ys))] = switch xs {
+  Nil => sym(plusZero(tens(ys)));
+  Cons(d, rest) => trans(cong((z : Nat) => natMul(intToNat(10), z), tensAppend(rest, ys)), sym(mulAssoc(intToNat(10), tens(rest), tens(ys))));
+}
+erased function appendIs(xs : List<Digit>, ys : List<Digit>) -> Id<Nat>[numeral(appendList(xs, ys)), natAdd(natMul(numeral(xs), tens(ys)), numeral(ys))] =
+  trans(numAppend(Z, xs, ys), numSplit(numeral(xs), ys))
+
+// an inequality between two numbers that are equal to others
+erased function leqAlong(u : Nat, a : Nat, v : Nat, b : Nat, eu : Id<Nat>[u, a], ev : Id<Nat>[v, b], p : Id<Bool>[natLeq(a, b), true]) -> Id<Bool>[natLeq(u, v), true] =
+  natLeqTrans(u, a, v, leqOfEq(u, a, eu), natLeqTrans(a, b, v, p, leqOfEq(b, v, sym(ev))))
+
+// a larger number with at least as many digits stays larger, written k times
+erased function repeatTens(xs : List<Digit>, ys : List<Digit>, t : Id<Bool>[natLeq(tens(xs), tens(ys)), true], k : Nat)
+    -> Id<Bool>[natLeq(tens(concat(replicate(k, xs))), tens(concat(replicate(k, ys)))), true] = switch k {
+  Z => Refl;
+  S(j) => leqAlong(tens(appendList(xs, concat(replicate(j, xs)))), natMul(tens(xs), tens(concat(replicate(j, xs)))),
+    tens(appendList(ys, concat(replicate(j, ys)))), natMul(tens(ys), tens(concat(replicate(j, ys)))),
+    tensAppend(xs, concat(replicate(j, xs))), tensAppend(ys, concat(replicate(j, ys))),
+    mulMono(tens(xs), tens(ys), tens(concat(replicate(j, xs))), tens(concat(replicate(j, ys))), t, repeatTens(xs, ys, t, j)));
+}
+erased function repeatMono(xs : List<Digit>, ys : List<Digit>, n : Id<Bool>[natLeq(numeral(xs), numeral(ys)), true], t : Id<Bool>[natLeq(tens(xs), tens(ys)), true], k : Nat)
+    -> Id<Bool>[natLeq(numeral(concat(replicate(k, xs))), numeral(concat(replicate(k, ys)))), true] = switch k {
+  Z => Refl;
+  S(j) => leqAlong(numeral(appendList(xs, concat(replicate(j, xs)))), natAdd(natMul(numeral(xs), tens(concat(replicate(j, xs)))), numeral(concat(replicate(j, xs)))),
+    numeral(appendList(ys, concat(replicate(j, ys)))), natAdd(natMul(numeral(ys), tens(concat(replicate(j, ys)))), numeral(concat(replicate(j, ys)))),
+    appendIs(xs, concat(replicate(j, xs))), appendIs(ys, concat(replicate(j, ys))),
+    plusMono(natMul(numeral(xs), tens(concat(replicate(j, xs)))), natMul(numeral(ys), tens(concat(replicate(j, ys)))), numeral(concat(replicate(j, xs))), numeral(concat(replicate(j, ys))),
+      mulMono(numeral(xs), numeral(ys), tens(concat(replicate(j, xs))), tens(concat(replicate(j, ys))), n, repeatTens(xs, ys, t, j)),
+      repeatMono(xs, ys, n, t, j)));
+}
+
+// more copies, a number at least as large: j copies more than k (`shift(j, k)` is j + k, lib/nat.fab)
+erased function repeatMore(ds : List<Digit>, j : Nat, k : Nat) -> Id<Bool>[natLeq(numeral(concat(replicate(k, ds))), numeral(concat(replicate(shift(j, k), ds)))), true] = switch j {
+  Z => natLeqRefl(numeral(concat(replicate(k, ds))));
+  S(i) => natLeqTrans(numeral(concat(replicate(k, ds))), numeral(concat(replicate(S(k), ds))), numeral(concat(replicate(shift(i, S(k)), ds))),
+    natLeqTrans(numeral(concat(replicate(k, ds))), natAdd(natMul(numeral(ds), tens(concat(replicate(k, ds)))), numeral(concat(replicate(k, ds)))), numeral(concat(replicate(S(k), ds))),
+      leqPlusSelf(natMul(numeral(ds), tens(concat(replicate(k, ds)))), numeral(concat(replicate(k, ds)))),
+      leqOfEq(natAdd(natMul(numeral(ds), tens(concat(replicate(k, ds)))), numeral(concat(replicate(k, ds)))), numeral(concat(replicate(S(k), ds))), sym(appendIs(ds, concat(replicate(k, ds)))))),
+    repeatMore(ds, i, S(k)));
+}
+
 export { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
   binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit,
   write, digitIntIs, timesTenInt, writeInt, digitsIntIs,
-  tens, numAppend, numSplit, numBelow, notZero, digitPos, leadBig, tensMono, tensPos, tensOfLeq, nextNumeral, nextNumeralIs }
+  tens, numAppend, numSplit, numBelow, notZero, digitPos, leadBig, tensMono, tensPos, tensOfLeq, nextNumeral, nextNumeralIs,
+  leads, nextLeads, tensAppend, appendIs, repeatTens, repeatMono, repeatMore }

@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 3759 lines, `js/part1.opt.js`: 1209 lines.
+`js/part1.js`: 3768 lines, `js/part1.opt.js`: 1312 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -22,27 +22,83 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/empty-piece` | `refused: not a list of ranges` | same | same |
 | `cases/ends-count` | `2187` | same | same |
 | `cases/ends-one-off` | `0` | same | same |
+| `cases/every-step-a-tie` | `44669999` | same | same |
 | `cases/everything-to-a-million` | `495540450` | same | same |
 | `cases/forty-digits` | `2469135780246913578124691357802469135781` | same | same |
 | `cases/from-one` | `0` | same | same |
 | `cases/leading-zero` | `refused: not a list of ranges` | same | same |
 | `cases/low-half-above` | `1212` | same | same |
 | `cases/low-half-below` | `1313` | same | same |
+| `cases/nines-and-ones` | `1010097` | same | same |
 | `cases/no-newline-at-end` | `132` | same | same |
 | `cases/not-a-digit` | `refused: not a list of ranges` | same | same |
 | `cases/odd-lengths` | `0` | same | same |
 | `cases/one-digit` | `0` | same | same |
 | `cases/one-line` | `1227775554` | same | same |
 | `cases/one-number` | `refused: not a list of ranges` | same | same |
+| `cases/one-off-a-triple` | `0` | same | same |
+| `cases/only-three-copies` | `0` | same | same |
 | `cases/overlap` | `refused: two ranges overlap` | same | same |
 | `cases/overlap-later` | `refused: two ranges overlap` | same | same |
 | `cases/plus-sign` | `refused: not a list of ranges` | same | same |
+| `cases/prime-lengths` | `0` | same | same |
 | `cases/range-in-a-range` | `refused: two ranges overlap` | same | same |
 | `cases/same-range-twice` | `refused: two ranges overlap` | same | same |
+| `cases/seventeen-ones` | `0` | same | same |
+| `cases/six-readings-at-once` | `111111111111` | same | same |
 | `cases/space-inside` | `refused: not a list of ranges` | same | same |
 | `cases/three-numbers` | `refused: not a list of ranges` | same | same |
 | `cases/touching` | `66` | same | same |
+| `cases/two-and-three-take-turns` | `11046143` | same | same |
 | `cases/wrapped-inside-a-range` | `132` | same | same |
+| `cases/zero` | `refused: not a list of ranges` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 4047 lines, `js/part2.opt.js`: 1280 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `4174379265` | same | same |
+| `input` | `36862281418` | same | same |
+| `cases/across-lengths` | `616198` | same | same |
+| `cases/backwards` | `refused: a range ends before it starts` | same | same |
+| `cases/between-lengths` | `504990` | same | same |
+| `cases/comma-at-end` | `refused: not a list of ranges` | same | same |
+| `cases/crlf` | `243` | same | same |
+| `cases/empty` | `refused: not a list of ranges` | same | same |
+| `cases/empty-piece` | `refused: not a list of ranges` | same | same |
+| `cases/ends-count` | `2187` | same | same |
+| `cases/ends-one-off` | `0` | same | same |
+| `cases/every-step-a-tie` | `44669999` | same | same |
+| `cases/everything-to-a-million` | `540590850` | same | same |
+| `cases/forty-digits` | `2469135780246913578124691357802469135781` | same | same |
+| `cases/from-one` | `0` | same | same |
+| `cases/leading-zero` | `refused: not a list of ranges` | same | same |
+| `cases/low-half-above` | `1212` | same | same |
+| `cases/low-half-below` | `1313` | same | same |
+| `cases/nines-and-ones` | `1111095` | same | same |
+| `cases/no-newline-at-end` | `243` | same | same |
+| `cases/not-a-digit` | `refused: not a list of ranges` | same | same |
+| `cases/odd-lengths` | `504990` | same | same |
+| `cases/one-digit` | `0` | same | same |
+| `cases/one-line` | `4174379265` | same | same |
+| `cases/one-number` | `refused: not a list of ranges` | same | same |
+| `cases/one-off-a-triple` | `0` | same | same |
+| `cases/only-three-copies` | `111` | same | same |
+| `cases/overlap` | `refused: two ranges overlap` | same | same |
+| `cases/overlap-later` | `refused: two ranges overlap` | same | same |
+| `cases/plus-sign` | `refused: not a list of ranges` | same | same |
+| `cases/prime-lengths` | `22230011110` | same | same |
+| `cases/range-in-a-range` | `refused: two ranges overlap` | same | same |
+| `cases/same-range-twice` | `refused: two ranges overlap` | same | same |
+| `cases/seventeen-ones` | `11111111111111111` | same | same |
+| `cases/six-readings-at-once` | `111111111111` | same | same |
+| `cases/space-inside` | `refused: not a list of ranges` | same | same |
+| `cases/three-numbers` | `refused: not a list of ranges` | same | same |
+| `cases/touching` | `66` | same | same |
+| `cases/two-and-three-take-turns` | `12238160` | same | same |
+| `cases/wrapped-inside-a-range` | `243` | same | same |
 | `cases/zero` | `refused: not a list of ranges` | same | same |
 
 **All builds agree with `fable run`.**

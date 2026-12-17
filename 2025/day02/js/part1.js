@@ -73,6 +73,11 @@ const Suffix = (xs, t) => "Suffix";
 const Listed = (xs) => "Listed";
 const MkListed = (i) => ({ tag: "MkListed", i });
 
+const Adds = (bad, from, n, s) => "Adds";
+const Start = { tag: "Start" };
+const Ignore = (before, fine) => ({ tag: "Ignore", before, fine });
+const Add = (before, found) => ({ tag: "Add", before, found });
+
 const Bin = "Bin";
 const BZ = { tag: "BZ" };
 const B0 = (h) => ({ tag: "B0", h });
@@ -107,22 +112,17 @@ const Invalid = (n) => "Invalid";
 const Range = "Range";
 const MkRange = (from, to) => ({ tag: "MkRange", from, to });
 
-const Adds = (from, n, s) => "Adds";
-const Start = { tag: "Start" };
-const Ignore = (before, valid) => ({ tag: "Ignore", before, valid });
-const Add = (before, bad) => ({ tag: "Add", before, bad });
-
-const Total = (rs, s) => "Total";
+const Total = (bad, rs, s) => "Total";
 const NoRange = { tag: "NoRange" };
 const OneMore = (one, more) => ({ tag: "OneMore", one, more });
 
 const Search = (r) => "Search";
 const MkSearch = (done, at, sum) => ({ tag: "MkSearch", done, at, sum });
 
-const RangeSum = (r) => "RangeSum";
+const RangeSum = (bad, r) => "RangeSum";
 const MkRangeSum = (n) => ({ tag: "MkRangeSum", n });
 
-const Sum = (rs) => "Sum";
+const Sum = (bad, rs) => "Sum";
 const MkSum = (n) => ({ tag: "MkSum", n });
 
 const Disjoint = (rs) => "Disjoint";
@@ -130,7 +130,7 @@ const Disjoint = (rs) => "Disjoint";
 const Span = "Span";
 const MkSpan = (lo, hi) => ({ tag: "MkSpan", lo, hi });
 
-const Answer = (text) => "Answer";
+const Answer = (bad, text) => "Answer";
 const MkAnswer = (doc, n) => ({ tag: "MkAnswer", doc, n });
 
 const Eq = (A) => "{ eq : (A, A) -> Bool }";
@@ -2615,6 +2615,10 @@ function listedAll($p0, $p1) {
   }
 }
 
+function NoneIn(bad, n, m) {
+  return "(i : Nat, Id<Bool>(natLeq(n, i), true), Id<Bool>(natLeq(S(i), m), true), bad(i)) -> Absurd";
+}
+
 function toNat(b) {
   {
     const $sw = b;
@@ -3381,8 +3385,12 @@ function double(ds) {
   return numeral(appendList(ds, ds));
 }
 
-function SumOf(r, s) {
-  return Adds(number(r.from), S(number(r.to)), s);
+function IsTwice(n) {
+  return Invalid(n);
+}
+
+function SumOf(bad, r, s) {
+  return Adds(bad, number(r.from), S(number(r.to)), s);
 }
 
 function inRange(d, at, g, hi) {
@@ -3509,25 +3517,26 @@ function sumFrom(r, first, last, lo, hi) {
   }
 }
 
-function sumBack($p0, $p1, $p2) {
+function sumBack($p0, $p1, $p2, $p3) {
   while (true) {
-    let back = $p0;
-    let done = $p1;
-    let so = $p2;
+    let solve = $p0;
+    let back = $p1;
+    let done = $p2;
+    let so = $p3;
     let $v = back;
     switch ($v.tag) {
       case "Nil": { return Some(so); }
-      default: { let r = $v.head; let rest = $v.tail; let $v1 = sumRange(r); switch ($v1.tag) {
+      default: { let r = $v.head; let rest = $v.tail; let $v1 = solve(r); switch ($v1.tag) {
   case "None": { return None; }
-  default: { let one = $v1.value; $p0 = rest; $p1 = Cons(r, done); $p2 = MkSum(one.n + so.n); continue; }
+  default: { let one = $v1.value; $p0 = solve; $p1 = rest; $p2 = Cons(r, done); $p3 = MkSum(one.n + so.n); continue; }
 } }
     }
   }
 }
 
-function sumAll(rs) {
+function sumAll(solve, rs) {
   {
-    const $sw = sumBack(reverse(rs), Nil, MkSum(0n));
+    const $sw = sumBack(solve, reverse(rs), Nil, MkSum(0n));
     switch ($sw.tag) {
       case "None": { return None; }
       default: { let all = $sw.value; return Some(MkSum(all.n)); }
@@ -3633,9 +3642,9 @@ function guess(piece) {
   return MkRange(idOf(word(stringSplit(piece, "-"), 0n)), idOf(word(stringSplit(piece, "-"), 1n)));
 }
 
-function answerOf(text, doc) {
+function answerOf(solve, text, doc) {
   {
-    const $sw = sumAll(doc.items);
+    const $sw = sumAll(solve, doc.items);
     switch ($sw.tag) {
       case "None": { return None; }
       default: { let all = $sw.value; return whenTrue(allClear(spans(doc.items)), (t) => Some(MkAnswer(doc, all.n)), None); }
@@ -3667,13 +3676,13 @@ function why(rs) {
   return backwards(rs) ? "refused: a range ends before it starts" : allClear(rs) ? "refused: no proof for a range" : "refused: two ranges overlap";
 }
 
-function report(text) {
+function report(solve, text) {
   {
     const $sw = readBack(render, guess, text);
     switch ($sw.tag) {
       case "None": { return "refused: not a list of ranges"; }
       default: { let doc = $sw.value; {
-  const $sw = answerOf(text, doc);
+  const $sw = answerOf(solve, text, doc);
   switch ($sw.tag) {
     case "None": { return why(spans(doc.items)); }
     default: { let answer = $sw.value; return shown(answer); }
@@ -3748,7 +3757,7 @@ function main() {
     return {};
   } else {
 }
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(pieces(((($sw) => {
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(sumRange, pieces(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";

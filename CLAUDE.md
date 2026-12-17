@@ -99,6 +99,9 @@ From its part 2: `iterRounds` (`iter.fab`; p steps that are one big step, `iterP
 From 2025 Day 2: the size of a numeral in `decimal.fab` (`tens`, `numAppend`, `numSplit`, `numBelow`, `leadBig`, `tensOfLeq`:
 a number without a leading zero has no more digits than a larger one; `nextNumeral` + `nextNumeralIs`, one more, with a
 carry), and `natprops.fab` N12 (`plusComm`, `mulMonoL`, `mulMonoR`, `subBack`, `leqLtAbsurd`, `leqFalse`).
+From its part 2: `rangesum.fab` (`Adds(bad, from)[n, s]`: the sum of the numbers in a range with any property `bad : (Nat) -> Prop`, as
+a relation that is never run; `oneSum`: it allows one sum; `skipTo`: over a gap without such numbers the sum carries over), a sequence of
+digits written k times (`repeatMono`, `repeatMore`, `tensAppend`) and `nextLeads` (`decimal.fab`), `mulMono` (`natprops.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -252,7 +255,8 @@ into pieces by an inductive family, and the induction hypothesis passed as a fun
 "a step done n times" with periodicity among them, a worked example as an indexed table (2025 Day 1), a count
 that travels with the state, and examples evaluated through the proven fast program (2025 Day 1 part 2), a sum over
 a range as an inductive relation with a proof that it allows one number, and "nothing is missed" from a gap lemma
-about two neighbours (2025 Day 2).
+about two neighbours (2025 Day 2), a specification with the puzzle's rule as a parameter `(Nat) -> Prop`, and a "for all k" from a list
+with one entry per k whose end speaks for all larger k (2025 Day 2 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1018,6 +1022,23 @@ effect function main() -{IO}-> Unit {
 - **`--opt` keeps an unused `const` that a constructor builds** (`const r : P = MkP(3, 3);`, also one that only a type mentions), and drops an unused
   `Int` one (HANDBOOK §1: a `const` whose initializer isn't a value form is kept). So the data of compile-time examples ends up in the
   optimized bundle: harmless, a few lines.
+
+### The release, 0.48.0 (2025 Day 2 part 2)
+
+- **A data type may have a predicate as a parameter**: `data Adds(bad : (Nat) -> Prop, from : Nat)[n : Nat, s : Int]`, with fields of type `bad(n)` and
+  `(h : bad(n)) -> Absurd`. Theorems about it hold for every rule, and part 2 only passes another one. Give the rule a name
+  (`function IsRepeated(n : Nat) -> Prop = Repeats[n]`). In functions that run, mark it `erased`.
+- **A hypothesis may be applied inside a lambda that is a `data` constructor's argument**: `Ignore(bad, from, …, (h) => none(natAdd(j, n), …, h))` checks.
+  We had wrapped `Ignore` in a lemma because of Day 12's refusals, which are about a `prop`'s constructor. Try the direct form first.
+- **"For every k" from a finite list**: an indexed family `Tracks(at)[k]` with one entry per k. Its end holds one number that is at most everything
+  from k on, and `more copies, larger number` (`repeatMore`) makes one comparison settle the rest. Nothing has to be proven about where to stop.
+- **`shift(j, k)` as the index that goes along a list**: the entry for `shift(S(i), k)` in a list from k is the one for `shift(i, S(k))` in its tail, by computation.
+- **A minimum can be a hint** when the step has to test "every candidate is at or after g" anyway.
+- **Take a loop's state apart once per step** (`switch st { MkSearch(at, sum, ts, …) => … }`) instead of reading `st.at` and `st.tracks` in several places: a pin went
+  from 24.7 s to 12.3 s (8.3 s without pins). The same change to a small helper (`binLeq(a.value, b.value) ? a : b`) made no difference: time each change alone,
+  and one check at a time.
+- `(p, q) -> R` and `(p) -> (q) -> R` are different types: an alias used as the motive of `transport` must have the arrows of the lemma it rewrites.
+- **`Later` is a reserved builtin name** (HANDBOOK §26), so it can't be a constructor. `idiv` needs `import { idiv } from "fable:int"`; `/` on `Int` truncates and needs none.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

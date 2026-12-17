@@ -1,0 +1,345 @@
+// 2025 Day 2, part 2: the sum of the invalid product IDs, where an ID is invalid if
+// it is some sequence of digits repeated at least twice.
+//
+//   fable run 2025/day02/part2.fab 2025/day02/example   # 4174379265
+//   fable run 2025/day02/part2.fab 2025/day02/input
+//
+// The tutorial is 2025/day02/README.md, "Part 2". Reading the ranges, adding them
+// up, the overlaps and the printed answer are part 1's, imported.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day02/part2.md)
+// ===========================================================================
+//
+//   (a) "an ID is invalid if it is made only of some sequence of digits
+//        repeated at least twice"
+//                              -> `Repeats`: the sequence, and how many more
+//                                 than two copies                         (section 1)
+//   (b) "95-115 now has two invalid IDs, 99 and 111", "998-1012 now has two
+//        invalid IDs, 999 and 1010"
+//                              -> different numbers of copies take turns:
+//                                 `Tracks`, one for each                  (section 2)
+//   (c) "222220-222224 still has one invalid ID, 222222"
+//                              -> 222222 is 222 twice, 22 three times and 2
+//                                 six times, but one ID. `Adds` passes each
+//                                 ID once, so it is added once (part 1, section 2)
+//   (d) "Adding up all the invalid IDs"
+//                              -> `SumOf`, `Total`, `Answer` from part 1,
+//                                 with the new rule as their parameter
+//
+// For one number of copies it is part 1 again: the next sequence gives the next
+// invalid ID, and there is none in between. So there is one such track for 2
+// copies, one for 3, and so on, and the program always takes the smallest of the
+// next IDs (a k-way merge). `noneBefore` tests that no track has an earlier one, and
+// `noRepeat` proves from this test that no invalid ID is passed over, with any number
+// of copies, also those that have no track.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, appendList, replicate, concat, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLeq, intToNat, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { shift } from "../../lib/nat.fab"
+import { natLeqTrans, leqOfEq, leqSucc, leqLtAbsurd, leqFalse, shiftS, shiftZ } from "../../lib/natprops.fab"
+import { takeNat, appendNil } from "../../lib/list.fab"
+import { Bin, toNat, inc, incSound, binLeBy, binLeBySound, binLeq, binLeqSound, binInt, binIntOk } from "../../lib/bin.fab"
+import { Digit, D0, D1, D2, D3, D5, D8, D9, numeral, binNum, digitsText, digitsInt, notZero, tens, tensPos, tensOfLeq, leadBig, nextNumeral, nextNumeralIs,
+  leads, nextLeads, repeatMono, repeatMore } from "../../lib/decimal.fab"
+import { Adds, Start, Add, skipTo } from "../../lib/rangesum.fab"
+import { ProductId, MkId, digits, number, IsTwice, Twice, double, Range, MkRange, RangeSum, MkRangeSum, binIs, after, within, oneLess,
+  pieces, report, id2, id3 } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The new rule
+// ---------------------------------------------------------------------------
+
+// Helper: a sequence of digits, written k times.
+function copies(k : Nat, ds : List<Digit>) -> List<Digit> = concat(replicate(k, ds))
+
+// Challenge: "an ID is invalid if it is made only of some sequence of digits
+// repeated at least twice. So, 12341234 (1234 two times), 123123123 (123 three
+// times), 1212121212 (12 five times), and 1111111 (1 seven times) are all invalid
+// IDs." The SPECIFICATION. There are two copies and `more`: once can't be written.
+prop Repeats[n : Nat] { Times<part : ProductId, more : Nat>() -> Repeats[numeral(copies(S(S(more)), digits(part)))] }
+function IsRepeated(n : Nat) -> Prop = Repeats[n]
+
+// Challenge: "there are still invalid IDs in the ranges in your list": the old ones
+// stay invalid. Twice is zero more than two.
+erased function stillInvalid(n : Nat, h : IsTwice(n)) -> IsRepeated(n) = switch h { Twice<part> => twoCopies(part); }
+erased function twoCopies(part : ProductId) -> IsRepeated(double(digits(part))) =
+  transport((z : List<Digit>) => Repeats[numeral(appendList(digits(part), z))], appendNil(digits(part)))(Times<part, Z>())
+
+// ---------------------------------------------------------------------------
+// 2. One track for each number of copies, and no invalid ID before the next ones
+// ---------------------------------------------------------------------------
+
+// Helper: the ID after this one.
+data NextId(x : ProductId) { MkNextId(id : ProductId, erased is : Id<Nat>[number(id), S(number(x))]) }
+function nextId(x : ProductId) -> NextId(x) = nextOf(x, nextNumeral(digits(x)), nextNumeralIs(digits(x)), nextLeads(x.first, x.more, x.lead))
+function nextOf(x : ProductId, q : List<Digit>, erased is : Id<Nat>[numeral(q), S(number(x))], erased lead : IsTrue(leads(q))) -> NextId(x) = switch q {
+  Nil => impossible "the next number is not 0";
+  Cons(d, rest) => MkNextId(x, MkId(d, rest, lead), is);
+}
+
+// Challenge: "95-115 now has two invalid IDs, 99 and 111." Where the search stands,
+// when every ID before `at` has been looked at: for k copies, for k + 1, and so on,
+// the next sequence to repeat (`part`) and the ID it makes (`value`). `done` is the
+// sequence before, and its ID is before `at`. After the last track: 1 repeated as
+// often as that. With more copies than tracks, no ID is smaller.
+data Tracks(at : Nat)[k : Nat] {
+  Beyond<k : Nat>(value : Bin, erased is : Id<Nat>[toNat(value), numeral(copies(k, Cons(D1, Nil)))]) -> Tracks(at)[k]
+  | Track<k : Nat>(part : ProductId, value : Bin, erased done : List<Digit>,
+      erased next : Id<Nat>[number(part), S(numeral(done))],
+      erased past : Id<Bool>[natLeq(S(numeral(copies(k, done))), at), true],
+      erased is : Id<Nat>[toNat(value), numeral(copies(k, digits(part)))],
+      rest : Tracks(at)[S(k)]) -> Tracks(at)[k]
+}
+
+// Helper: none of the next IDs is before m. The test that the proof below is about.
+function noneBefore(erased at : Nat, m : Bin, erased k : Nat, ts : Tracks(at)[k]) -> Bool = switch ts {
+  Beyond<c>(v, is) => binLeq(m, v);
+  Track<c>(part, v, done, next, past, is, rest) => binLeq(m, v) ? noneBefore(at, m, S(c), rest) : false;
+}
+
+// a larger sequence, repeated as often, makes a larger ID
+erased function copiesMono(k : Nat, x : ProductId, ys : List<Digit>, p : Id<Bool>[natLeq(number(x), numeral(ys)), true]) -> Id<Bool>[natLeq(numeral(copies(k, digits(x))), numeral(copies(k, ys))), true] =
+  repeatMono(digits(x), ys, p, tensOfLeq(x.first, x.more, x.lead, ys, p), k)
+
+// part 1's `quiet`, for k copies: i is before the next one and not before `at`, so it isn't x repeated k times
+erased function quiet(k : Nat, done : List<Digit>, part : ProductId, next : Id<Nat>[number(part), S(numeral(done))], x : ProductId,
+    above : Id<Bool>[natLeq(S(numeral(copies(k, done))), numeral(copies(k, digits(x)))), true],
+    below : Id<Bool>[natLeq(S(numeral(copies(k, digits(x)))), numeral(copies(k, digits(part)))), true]) -> Absurd =
+  quietBy(k, done, part, next, x, above, below, natLeq(number(x), numeral(done)), Refl)
+erased function quietBy(k : Nat, done : List<Digit>, part : ProductId, next : Id<Nat>[number(part), S(numeral(done))], x : ProductId,
+    above : Id<Bool>[natLeq(S(numeral(copies(k, done))), numeral(copies(k, digits(x)))), true],
+    below : Id<Bool>[natLeq(S(numeral(copies(k, digits(x)))), numeral(copies(k, digits(part)))), true],
+    s : Bool, le : Id<Bool>[natLeq(number(x), numeral(done)), s]) -> Absurd {
+  if (s) { return leqLtAbsurd(numeral(copies(k, digits(x))), numeral(copies(k, done)), copiesMono(k, x, done, le), above); }
+  return leqLtAbsurd(numeral(copies(k, digits(part))), numeral(copies(k, digits(x))),
+    copiesMono(k, part, digits(x), natLeqTrans(number(part), S(numeral(done)), number(x), leqOfEq(number(part), S(numeral(done)), next), leqFalse(number(x), numeral(done), le))),
+    below);
+}
+
+// beyond the tracks: x repeated j more than k times is at least 1 repeated k times
+erased function onesLeast(j : Nat, k : Nat, x : ProductId) -> Id<Bool>[natLeq(numeral(copies(k, Cons(D1, Nil))), numeral(copies(shift(j, k), digits(x)))), true] =
+  natLeqTrans(numeral(copies(k, Cons(D1, Nil))), numeral(copies(k, digits(x))), numeral(copies(shift(j, k), digits(x))),
+    copiesMono(k, MkId(D1, Nil, trivial), digits(x), oneLeast(x)), repeatMore(digits(x), j, k))
+erased function oneLeast(x : ProductId) -> Id<Bool>[natLeq(S(Z), number(x)), true] =
+  natLeqTrans(S(Z), tens(x.more), number(x), tensPos(x.more), leadBig(x.first, x.more, x.lead))
+
+// THE KEY LEMMA of part 2. If no next ID is before m, then no i from `at` up to m is
+// any x repeated k times or more. One track settles one number of copies, and the end
+// settles all the others.
+erased function noRepeat(at : Nat, m : Bin, k : Nat, ts : Tracks(at)[k], j : Nat, x : ProductId)
+    -> (t : IsTrue(noneBefore(at, m, k, ts))) -> (above : Id<Bool>[natLeq(at, numeral(copies(shift(j, k), digits(x)))), true])
+    -> (below : Id<Bool>[natLeq(S(numeral(copies(shift(j, k), digits(x)))), toNat(m)), true]) -> Absurd = switch ts {
+  Beyond<c>(v, is) => (t) => (above) => (below) => leqLtAbsurd(toNat(m), numeral(copies(shift(j, c), digits(x))),
+    natLeqTrans(toNat(m), toNat(v), numeral(copies(shift(j, c), digits(x))), binLeqSound(m, v, t),
+      natLeqTrans(toNat(v), numeral(copies(c, Cons(D1, Nil))), numeral(copies(shift(j, c), digits(x))), leqOfEq(toNat(v), numeral(copies(c, Cons(D1, Nil))), is), onesLeast(j, c, x))),
+    below);
+  Track<c>(part, v, done, next, past, is, rest) => switch j {
+    Z => (t) => (above) => (below) => quiet(c, done, part, next, x,
+      natLeqTrans(S(numeral(copies(c, done))), at, numeral(copies(c, digits(x))), past, above),
+      natLeqTrans(S(numeral(copies(c, digits(x)))), toNat(m), numeral(copies(c, digits(part))), below,
+        natLeqTrans(toNat(m), toNat(v), numeral(copies(c, digits(part))), binLeqSound(m, v, andL(binLeq(m, v), noneBefore(at, m, S(c), rest), t)), leqOfEq(toNat(v), numeral(copies(c, digits(part))), is))));
+    S(i) => (t) => noRepeat(at, m, S(c), rest, i, x)(andR(binLeq(m, v), noneBefore(at, m, S(c), rest), t));
+  };
+}
+
+// so none from `at` up to m is invalid, if the tracks start with two copies
+erased function noneInvalid(at : Nat, m : Bin, ts : Tracks(at)[S(S(Z))], t : IsTrue(noneBefore(at, m, S(S(Z)), ts)), i : Nat, h : IsRepeated(i))
+    -> (above : Id<Bool>[natLeq(at, i), true]) -> (below : Id<Bool>[natLeq(S(i), toNat(m)), true]) -> Absurd = switch h {
+  Times<x, more> => transport((c : Nat) => NotHere(at, m, c, x), shiftTwo(more))(noRepeat(at, m, S(S(Z)), ts, more, x)(t));
+}
+function NotHere(at : Nat, m : Bin, c : Nat, x : ProductId) -> Prop =
+  (above : Id<Bool>[natLeq(at, numeral(copies(c, digits(x)))), true]) -> (below : Id<Bool>[natLeq(S(numeral(copies(c, digits(x)))), toNat(m)), true]) -> Absurd
+erased function shiftTwo(n : Nat) -> Id<Nat>[shift(n, S(S(Z))), S(S(n))] =
+  trans(shiftS(n, S(Z)), cong((z : Nat) => S(z), trans(shiftS(n, Z), cong((z : Nat) => S(z), shiftZ(n)))))
+
+erased function passTo(from : Nat, at : Nat, s : Int, sum : Adds(IsRepeated, from)[at, s], ts : Tracks(at)[S(S(Z))], m : Bin, up : Id<Bool>[natLeq(at, toNat(m)), true],
+    t : IsTrue(noneBefore(at, m, S(S(Z)), ts))) -> Adds(IsRepeated, from)[toNat(m), s] =
+  skipTo(IsRepeated, from, at, toNat(m), s, sum, up, (i, above, below, h) => noneInvalid(at, m, ts, t, i, h)(above)(below))
+
+// ---------------------------------------------------------------------------
+// 3. One step: the smallest of the next IDs
+// ---------------------------------------------------------------------------
+
+// Helper: a number with the proof that it is an invalid ID.
+data Found { MkFound(value : Bin, erased bad : IsRepeated(toNat(value))) }
+function lesser(a : Found, b : Found) -> Found = binLeq(a.value, b.value) ? a : b
+erased function isBad(c : Nat, v : Bin, part : ProductId, is : Id<Nat>[toNat(v), numeral(copies(S(S(c)), digits(part)))]) -> IsRepeated(toNat(v)) =
+  transport((z : Nat) => Repeats[z], sym(is))(Times<part, c>())
+
+// Challenge: "998-1012 now has two invalid IDs, 999 and 1010." The smallest of the next
+// IDs (a hint: that it is the smallest is tested by `noneBefore`).
+function smallest(erased at : Nat, erased c : Nat, ts : Tracks(at)[S(S(c))]) -> Found = switch ts {
+  Beyond<k>(v, is) => MkFound(v, isBad(c, v, MkId(D1, Nil, trivial), is));
+  Track<k>(part, v, done, next, past, is, rest) => lesser(MkFound(v, isBad(c, v, part, is)), smallest(at, S(c), rest));
+}
+
+// Challenge: "222220-222224 still has one invalid ID, 222222." Every track that stands
+// at g moves on to its next sequence, so 222222 is behind all of them at once.
+function advance(erased at : Nat, g : Bin, erased up : Id<Bool>[natLeq(at, toNat(g)), true], k : Nat, ts : Tracks(at)[k]) -> Tracks(toNat(inc(g)))[k] = switch ts {
+  Beyond<c>(v, is) => Beyond(toNat(inc(g)), v, is);
+  Track<c>(part, v, done, next, past, is, rest) => moveOn(at, g, up, k, part, v, done, next, past, is, advance(at, g, up, S(k), rest));
+}
+function moveOn(erased at : Nat, g : Bin, erased up : Id<Bool>[natLeq(at, toNat(g)), true], k : Nat, part : ProductId, v : Bin, erased done : List<Digit>,
+    erased next : Id<Nat>[number(part), S(numeral(done))], erased past : Id<Bool>[natLeq(S(numeral(copies(k, done))), at), true],
+    erased is : Id<Nat>[toNat(v), numeral(copies(k, digits(part)))], rest : Tracks(toNat(inc(g)))[S(k)]) -> Tracks(toNat(inc(g)))[k] =
+  whenTrue(binLeq(v, g), (t) => trackFrom(toNat(inc(g)), k, digits(part), nextId(part).id, nextId(part).is, behind(g, v, numeral(copies(k, digits(part))), is, binLeqSound(v, g, t)), rest),
+    Track(toNat(inc(g)), part, v, done, next, natLeqTrans(S(numeral(copies(k, done))), at, toNat(inc(g)), past, natLeqTrans(at, toNat(g), toNat(inc(g)), up, justAfter(g))), is, rest))
+erased function justAfter(g : Bin) -> Id<Bool>[natLeq(toNat(g), toNat(inc(g))), true] =
+  natLeqTrans(toNat(g), S(toNat(g)), toNat(inc(g)), leqSucc(toNat(g)), after(g, toNat(g), Refl))
+erased function behind(g : Bin, v : Bin, n : Nat, is : Id<Nat>[toNat(v), n], le : Id<Bool>[natLeq(toNat(v), toNat(g)), true]) -> Id<Bool>[natLeq(S(n), toNat(inc(g))), true] =
+  natLeqTrans(S(n), S(toNat(g)), toNat(inc(g)), transportT((z : Nat) => Id<Bool>[natLeq(z, toNat(g)), true], is)(le), after(g, toNat(g), Refl))
+
+// Helper: a track with its ID computed.
+function trackFrom(erased at : Nat, k : Nat, erased done : List<Digit>, part : ProductId, erased next : Id<Nat>[number(part), S(numeral(done))],
+    erased past : Id<Bool>[natLeq(S(numeral(copies(k, done))), at), true], rest : Tracks(at)[S(k)]) -> Tracks(at)[k] =
+  Track(at, part, binNum(copies(k, digits(part))), done, next, past, binIs(copies(k, digits(part))), rest)
+
+// ---------------------------------------------------------------------------
+// 4. One range
+// ---------------------------------------------------------------------------
+
+// Where the search stands: every ID before `at` has been looked at, and the invalid ones
+// add up to `sum`.
+data Search(r : Range) { MkSearch(at : Bin, sum : Int, tracks : Tracks(toNat(at))[S(S(Z))],
+  erased adds : Adds(IsRepeated, number(r.from))[toNat(at), sum],
+  erased inside : Id<Bool>[natLeq(toNat(at), S(number(r.to))), true]) }
+
+// Helper: what a step gives. `Stuck` if a test fails, which only a wrong hint can cause.
+data Turn(r : Range) { Finished(total : RangeSum(IsRepeated, r)) | Further(st : Search(r)) | Stuck }
+
+// Challenge: "find all of the invalid IDs". If the smallest next ID, g, is in the range, add
+// it. If it is past the last ID (hi), nothing is left.
+function turn(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], st : Search(r), next : Found) -> Turn(r) = switch st {
+  MkSearch(at, sum, ts, adds, inside) => switch next {
+    MkFound(g, bad) => binLeq(g, hi) ? addNext(r, hi, hiIs, at, sum, ts, adds, g, bad) : finish(r, hi, hiIs, at, sum, ts, adds, inside);
+  };
+}
+
+function finish(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], at : Bin, sum : Int, ts : Tracks(toNat(at))[S(S(Z))],
+    erased adds : Adds(IsRepeated, number(r.from))[toNat(at), sum], erased inside : Id<Bool>[natLeq(toNat(at), S(number(r.to))), true]) -> Turn(r) =
+  whenTrue(noneBefore(toNat(at), inc(hi), S(S(Z)), ts), (t) => Finished(r, MkRangeSum(IsRepeated, r, sum,
+    transportT((z : Nat) => Adds(IsRepeated, number(r.from))[z, sum], pastEnd(hi, number(r.to), hiIs))(
+      passTo(number(r.from), toNat(at), sum, adds, ts, inc(hi),
+        natLeqTrans(toNat(at), S(number(r.to)), toNat(inc(hi)), inside, leqOfEq(S(number(r.to)), toNat(inc(hi)), sym(pastEnd(hi, number(r.to), hiIs)))), t)))), Stuck(r))
+erased function pastEnd(hi : Bin, v : Nat, hiIs : Id<Nat>[toNat(hi), v]) -> Id<Nat>[toNat(inc(hi)), S(v)] = trans(incSound(hi), cong((z : Nat) => S(z), hiIs))
+
+function inRange(at : Bin, g : Bin, hi : Bin, ts : Tracks(toNat(at))[S(S(Z))]) -> Bool = both(binLeq(g, hi), both(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts)))
+
+function addNext(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], at : Bin, sum : Int, ts : Tracks(toNat(at))[S(S(Z))],
+    erased adds : Adds(IsRepeated, number(r.from))[toNat(at), sum], g : Bin, erased bad : IsRepeated(toNat(g))) -> Turn(r) =
+  whenTrue(inRange(at, g, hi, ts), (t) => added(r, hi, hiIs, at, sum, ts, adds, g, bad,
+    binLeqSound(g, hi, andL(binLeq(g, hi), both(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts)), t)),
+    binLeqSound(at, g, andL(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts), andR(binLeq(g, hi), both(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts)), t))),
+    andR(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts), andR(binLeq(g, hi), both(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts)), t))), Stuck(r))
+
+function added(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], at : Bin, sum : Int, ts : Tracks(toNat(at))[S(S(Z))],
+    erased adds : Adds(IsRepeated, number(r.from))[toNat(at), sum], g : Bin, erased bad : IsRepeated(toNat(g)),
+    erased le : Id<Bool>[natLeq(toNat(g), toNat(hi)), true], erased up : Id<Bool>[natLeq(toNat(at), toNat(g)), true],
+    erased none : IsTrue(noneBefore(toNat(at), g, S(S(Z)), ts))) -> Turn(r) =
+  Further(r, MkSearch(r, inc(g), sum + binInt(g), advance(toNat(at), g, up, S(S(Z)), ts),
+    addedIs(number(r.from), g, sum, passTo(number(r.from), toNat(at), sum, adds, ts, g, up, none), bad),
+    within(g, hi, number(r.to), hiIs, le)))
+erased function addedIs(from : Nat, g : Bin, s : Int, sum : Adds(IsRepeated, from)[toNat(g), s], bad : IsRepeated(toNat(g))) -> Adds(IsRepeated, from)[toNat(inc(g)), s + binInt(g)] =
+  transportT((z : Nat) => Adds(IsRepeated, from)[z, s + binInt(g)], sym(incSound(g)))(
+    transportT((z : Int) => Adds(IsRepeated, from)[S(toNat(g)), s + z], sym(binIntOk(g)))(Add(IsRepeated, from, sum, bad)))
+
+// Helper: at most `fuel` steps. A loop.
+function search(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], fuel : Nat, st : Search(r)) -> Option<RangeSum(IsRepeated, r)> = switch fuel {
+  Z => None;
+  S(j) => switch turn(r, hi, hiIs, st, smallest(toNat(st.at), Z, st.tracks)) { Finished(total) => Some(total); Further(next) => search(r, hi, hiIs, j, next); Stuck => None; };
+}
+
+// Helper (a hint, not trusted): the last sequence that makes an ID before n when it is
+// repeated k times, or n itself if `equal` allows that. If k divides the number of digits,
+// it is the first digits of n, or one less if those make too much. If not, it is 99...9.
+function lastPart(k : Nat, ds : List<Digit>, n : Bin, equal : Bool) -> List<Digit> = lastOf(k, ds, n, equal, natToInt(k), natToInt(lengthNat(ds)))
+function lastOf(k : Nat, ds : List<Digit>, n : Bin, equal : Bool, c : Int, len : Int) -> List<Digit> =
+  len % c === 0 ? orLess(k, takeNat(intToNat(len / c), ds), n, equal) : replicate(intToNat(len / c), D9)
+function orLess(k : Nat, high : List<Digit>, n : Bin, equal : Bool) -> List<Digit> = binLeBy(binNum(copies(k, high)), n, equal ? false : true) ? high : oneLess(high)
+
+// Helper: the tracks at the start of a range, for k copies and `more` numbers after it.
+function tracksFrom(ds : List<Digit>, lo : Bin, k : Nat, more : Nat) -> Option<Tracks(toNat(lo))[k]> = switch more {
+  Z => Some(Beyond(toNat(lo), binNum(copies(k, Cons(D1, Nil))), binIs(copies(k, Cons(D1, Nil)))));
+  S(j) => switch tracksFrom(ds, lo, S(k), j) { None => None; Some(rest) => firstTrack(lo, k, lastPart(k, ds, lo, false), rest); };
+}
+function firstTrack(lo : Bin, k : Nat, p : List<Digit>, rest : Tracks(toNat(lo))[S(k)]) -> Option<Tracks(toNat(lo))[k]> = firstBy(lo, k, p, nextNumeral(p), nextNumeralIs(p), rest)
+function firstBy(lo : Bin, k : Nat, p : List<Digit>, q : List<Digit>, erased is : Id<Nat>[numeral(q), S(numeral(p))], rest : Tracks(toNat(lo))[S(k)]) -> Option<Tracks(toNat(lo))[k]> = switch q {
+  Nil => impossible "the next number is not 0";
+  Cons(d, more) => whenTrue(both(notZero(d), binLeBy(binNum(copies(k, p)), lo, true)), (t) => Some(trackFrom(toNat(lo), k, p,
+    MkId(d, more, andL(notZero(d), binLeBy(binNum(copies(k, p)), lo, true), t)), is,
+    transportT((z : Nat) => Id<Bool>[natLeq(S(z), toNat(lo)), true], binIs(copies(k, p)))(
+      binLeBySound(binNum(copies(k, p)), lo, true, andR(notZero(d), binLeBy(binNum(copies(k, p)), lo, true), t))), rest)), None);
+}
+
+// Helper (a hint, not trusted): as many steps as the tracks have IDs in the range, all
+// together, and one for the end. An ID on two tracks is counted twice, which does no harm.
+function enough(from : List<Digit>, lo : Bin, to : List<Digit>, hi : Bin, k : Nat, more : Nat, acc : Int) -> Int = switch more {
+  Z => acc + 1;
+  S(j) => enough(from, lo, to, hi, S(k), j, acc + digitsInt(lastPart(k, to, hi, true), 0) - digitsInt(lastPart(k, from, lo, false), 0));
+}
+
+// Challenge: "95-115 now has two invalid IDs, 99 and 111." One range, with a track for
+// every number of copies from 2 to the digits of its last ID.
+function sumRange(r : Range) -> Option<RangeSum(IsRepeated, r)> =
+  sumFrom(r, r.to.more, binNum(digits(r.from)), binIs(digits(r.from)), binNum(digits(r.to)), binIs(digits(r.to)))
+function sumFrom(r : Range, many : List<Digit>, lo : Bin, erased loIs : Id<Nat>[toNat(lo), number(r.from)], hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)])
+    -> Option<RangeSum(IsRepeated, r)> = switch tracksFrom(digits(r.from), lo, S(S(Z)), lengthNat(many)) {
+  None => None;
+  Some(ts) => switch begin(r, lo, loIs, hi, hiIs, ts) {
+    None => None;
+    Some(st) => search(r, hi, hiIs, intToNat(enough(digits(r.from), lo, digits(r.to), hi, S(S(Z)), lengthNat(many), 0)), st);
+  };
+}
+function begin(r : Range, lo : Bin, erased loIs : Id<Nat>[toNat(lo), number(r.from)], hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], ts : Tracks(toNat(lo))[S(S(Z))]) -> Option<Search(r)> =
+  whenTrue(binLeq(lo, hi), (t) => Some(MkSearch(r, lo, 0, ts,
+    transportT((z : Nat) => Adds(IsRepeated, number(r.from))[z, 0], sym(loIs))(Start(IsRepeated, number(r.from))),
+    natLeqTrans(toNat(lo), toNat(hi), S(number(r.to)), binLeqSound(lo, hi, t),
+      natLeqTrans(toNat(hi), number(r.to), S(number(r.to)), leqOfEq(toNat(hi), number(r.to), hiIs), leqSucc(number(r.to)))))), None)
+
+// ---------------------------------------------------------------------------
+// 5. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+// Challenge: "So, 12341234 (1234 two times), 123123123 (123 three times), 1212121212
+// (12 five times), and 1111111 (1 seven times) are all invalid IDs." As they are
+// written, with the number of copies as the specification counts them.
+function times(more : Nat, part : ProductId) -> String = digitsText(copies(S(S(more)), digits(part)))
+const twoTimes : Id<String>[times(Z, MkId(D1, Cons(D2, Cons(D3, Cons(D4, Nil))), trivial)), "12341234"] = Refl;
+const threeTimes : Id<String>[times(intToNat(1), id3(D1, D2, D3, trivial)), "123123123"] = Refl;
+const fiveTimes : Id<String>[times(intToNat(3), id2(D1, D2, trivial)), "1212121212"] = Refl;
+const sevenTimes : Id<String>[times(intToNat(5), MkId(D1, Nil, trivial)), "1111111"] = Refl;
+
+// Helper: what the rule leaves out. A sequence written once is no reason: 7 is a valid ID.
+// (No track is needed below 11, 1 repeated twice.)
+const eleven : Bin = binNum(Cons(D1, Cons(D1, Nil)));
+erased function sevenIsValid(h : IsRepeated(intToNat(7))) -> Absurd = noneInvalid(Z, eleven, Beyond(Z, eleven, Refl), trivial, intToNat(7), h)(Refl)(Refl)
+
+// Challenge: "95-115 now has two invalid IDs, 99 and 111." "998-1012 now has two invalid
+// IDs, 999 and 1010." "11-22 still has two invalid IDs, 11 and 22."
+function sumText(r : Range) -> String = switch sumRange(r) { None => "refused"; Some(x) => showInt(x.n); }
+const bothEnds : Id<String>[sumText(MkRange(id2(D1, D1, trivial), id2(D2, D2, trivial))), "33"] = Refl;
+const takeTurns : Id<String>[sumText(MkRange(id2(D9, D5, trivial), id3(D1, D1, D5, trivial))), "210"] = Refl;
+const threeThenTwo : Id<String>[sumText(MkRange(id3(D9, D9, D8, trivial), MkId(D1, Cons(D0, Cons(D1, Cons(D2, Nil))), trivial))), "2009"] = Refl;
+
+// Challenge: "222220-222224 still has one invalid ID, 222222." The same with a number the
+// checker can count to: 1111 is 11 twice and 1 four times, and it is added once.
+const addedOnce : Id<String>[sumText(MkRange(MkId(D1, Cons(D1, Cons(D1, Cons(D0, Nil))), trivial), MkId(D1, Cons(D1, Cons(D1, Cons(D2, Nil))), trivial))), "1111"] = Refl;
+
+// Challenge: "What do you get if you add up all of the invalid IDs using these new
+// rules?" Part 1's program, with the new rule and the new way to add up a range.
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day02/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(IsRepeated, sumRange, pieces(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

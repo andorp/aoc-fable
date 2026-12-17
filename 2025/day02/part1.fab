@@ -20,15 +20,20 @@
 //                              -> `Range`, both ends included             (section 1)
 //   (d) "find all of the invalid IDs that appear in the given ranges",
 //       "Adding up all the invalid IDs"
-//                              -> `Adds`: every ID of a range, one after
-//                                 the other, added or passed over; `Total`
-//                                 for all the ranges                      (section 2)
+//                              -> `SumOf`: every ID of a range, one after
+//                                 the other, added or passed over (`Adds`,
+//                                 lib/rangesum.fab); `Total` for all the
+//                                 ranges                                  (section 2)
 //   (e) "The ranges are separated by commas (,)", "separated by a dash (-)",
 //       "wrapped here for legibility"
 //                              -> `render`, `pieces`                      (section 7)
 //
 // The specification is a relation between ranges and numbers, not a function.
-// `oneSum` and `oneTotal` prove that it allows one number only (section 6).
+// `oneSum` (lib/rangesum.fab) and `oneTotal` prove that it allows one number
+// only (section 6).
+//
+// What makes an ID invalid is a parameter (`bad`) of everything from section 2 on
+// that isn't about halves: part 2 changes the rule, and imports the rest.
 //
 // The program doesn't look at every ID. It goes from one half to the next (1, 2,
 // 3, ...) and adds its double (11, 22, 33, ...). `quiet` proves that no invalid ID
@@ -44,17 +49,18 @@ import { stringSplit } from "fable:string"
 import { showInt } from "fable:int"
 import { List, Cons, Nil, appendList, reverse, reverseOnto, replicate, joinWith, lengthNat } from "fable:list"
 import { Option, None, Some, isNone } from "fable:option"
-import { Nat, Z, S, natAdd, natMul, natSub, natLeq, intToNat, natToInt } from "fable:nat"
+import { Nat, Z, S, natAdd, natMul, natLeq, intToNat } from "fable:nat"
 import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { both, not, andL, andR, isTrueId, idIsTrue } from "../../lib/prop.fab"
 import { transport, transportT } from "../../lib/id.fab"
 import { natEq, half } from "../../lib/nat.fab"
-import { predEq, natLeqRefl, natLeqTrans, leqOfEq, leqSucc, leqPlusSelf, plusMono, mulMonoL, mulMonoR, subBack, leqLtAbsurd, leqFalse } from "../../lib/natprops.fab"
+import { natLeqTrans, leqOfEq, leqSucc, plusMono, mulMonoL, mulMonoR, leqLtAbsurd, leqFalse } from "../../lib/natprops.fab"
 import { takeNat, dropNat, reverseReverse } from "../../lib/list.fab"
-import { Elem, Here, There, elemCase } from "../../lib/elem.fab"
+import { Elem, Here, There } from "../../lib/elem.fab"
+import { Adds, Start, Add, oneSum, skipTo } from "../../lib/rangesum.fab"
 import { Bin, toNat, inc, incSound, binLeBy, binLeBySound, binLeq, binLeqSound, binInt, binIntOk } from "../../lib/bin.fab"
-import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, numeral, binNum, binFromSound, numeralOf, digitsText, digitsInt, prevDigit,
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D8, D9, numeral, binNum, binFromSound, numeralOf, digitsText, digitsInt, prevDigit,
   notZero, tens, numAppend, numSplit, tensOfLeq, nextNumeral, nextNumeralIs } from "../../lib/decimal.fab"
 import { Read, MkRead, readBack, textLines, word } from "../../lib/reading.fab"
 
@@ -88,26 +94,25 @@ data Range { MkRange(from : ProductId, to : ProductId) }
 // 2. The specification: every ID of every range
 // ---------------------------------------------------------------------------
 
-// Challenge: "find all of the invalid IDs that appear in the given ranges",
-// "Adding up all the invalid IDs". Look at the IDs one after the other, from
-// the first. n is the next one to look at, and s the sum so far: a valid ID is
-// passed over ("101 is a valid ID that you would ignore"), an invalid one is
-// added. There is no third way past an ID.
-data Adds(from : Nat)[n : Nat, s : Int] {
-  Start -> Adds(from)[from, 0]
-  | Ignore<n : Nat, s : Int>(before : Adds(from)[n, s], valid : (h : Invalid[n]) -> Absurd) -> Adds(from)[S(n), s]
-  | Add<n : Nat, s : Int>(before : Adds(from)[n, s], bad : Invalid[n]) -> Adds(from)[S(n), s + natToInt(n)]
-}
+// Challenge: "any ID which is made only of some sequence of digits repeated
+// twice". The rule as a property of numbers, to hand it to what follows.
+function IsTwice(n : Nat) -> Prop = Invalid[n]
 
-// s is the sum of the invalid IDs of the range r: everything up to its last
-// ID has been looked at.
-function SumOf(r : Range, s : Int) -> Type = Adds(number(r.from))[S(number(r.to)), s]
+// Challenge: "find all of the invalid IDs that appear in the given ranges",
+// "Adding up all the invalid IDs". The relation `Adds` (lib/rangesum.fab) looks at
+// the IDs one after the other, from the first: a valid ID is passed over ("101 is
+// a valid ID that you would ignore"), an invalid one is added, each with its proof.
+// There is no third way past an ID.
+//
+// s is the sum of the invalid IDs of the range r, if `bad` says which ones are:
+// everything up to its last ID has been looked at.
+function SumOf(bad : (Nat) -> Prop, r : Range, s : Int) -> Type = Adds(bad, number(r.from))[S(number(r.to)), s]
 
 // Challenge: "What do you get if you add up all of the invalid IDs?", of all
 // the ranges.
-data Total[rs : List<Range>, s : Int] {
-  NoRange -> Total[Nil, 0]
-  | OneMore<r : Range, rest : List<Range>, a : Int, b : Int>(one : SumOf(r, a), more : Total[rest, b]) -> Total[Cons(r, rest), a + b]
+data Total(bad : (Nat) -> Prop)[rs : List<Range>, s : Int] {
+  NoRange -> Total(bad)[Nil, 0]
+  | OneMore<r : Range, rest : List<Range>, a : Int, b : Int>(one : SumOf(bad, r, a), more : Total(bad)[rest, b]) -> Total(bad)[Cons(r, rest), a + b]
 }
 
 // ---------------------------------------------------------------------------
@@ -159,21 +164,11 @@ erased function quietBy(p : List<Digit>, d : Digit, rest : List<Digit>, lead : I
 }
 
 // so the sum stays the same all the way from n up to m, as long as m is at most the
-// second double: k steps first, then from n to m
-erased function pass(from : Nat, p : List<Digit>, d : Digit, rest : List<Digit>, lead : IsTrue(notZero(d)), next : Id<Nat>[numeral(Cons(d, rest)), S(numeral(p))],
-    n : Nat, s : Int, sum : Adds(from)[n, s], past : Id<Bool>[natLeq(S(double(p)), n), true], k : Nat, room : Id<Bool>[natLeq(natAdd(k, n), double(Cons(d, rest))), true])
-    -> Adds(from)[natAdd(k, n), s] = switch k {
-  Z => sum;
-  S(j) => Ignore(from, pass(from, p, d, rest, lead, next, n, s, sum, past, j,
-      natLeqTrans(natAdd(j, n), S(natAdd(j, n)), double(Cons(d, rest)), leqSucc(natAdd(j, n)), room)),
-    quiet(p, d, rest, lead, next, natAdd(j, n))(natLeqTrans(S(double(p)), n, natAdd(j, n), past, leqPlusSelf(j, n)))(room));
-}
+// second double (`skipTo`, lib/rangesum.fab)
 erased function passTo(from : Nat, p : List<Digit>, d : Digit, rest : List<Digit>, lead : IsTrue(notZero(d)), next : Id<Nat>[numeral(Cons(d, rest)), S(numeral(p))],
-    n : Nat, s : Int, sum : Adds(from)[n, s], past : Id<Bool>[natLeq(S(double(p)), n), true],
-    m : Nat, up : Id<Bool>[natLeq(n, m), true], room : Id<Bool>[natLeq(m, double(Cons(d, rest))), true]) -> Adds(from)[m, s] =
-  transportT((z : Nat) => Adds(from)[z, s], subBack(n, m, up))(
-    pass(from, p, d, rest, lead, next, n, s, sum, past, natSub(m, n),
-      transportT((z : Nat) => Id<Bool>[natLeq(z, double(Cons(d, rest))), true], sym(subBack(n, m, up)))(room)))
+    n : Nat, s : Int, sum : Adds(IsTwice, from)[n, s], past : Id<Bool>[natLeq(S(double(p)), n), true],
+    m : Nat, up : Id<Bool>[natLeq(n, m), true], room : Id<Bool>[natLeq(m, double(Cons(d, rest))), true]) -> Adds(IsTwice, from)[m, s] =
+  skipTo(IsTwice, from, n, m, s, sum, up, (i, above, below, h) => quiet(p, d, rest, lead, next, i)(natLeqTrans(S(double(p)), n, i, past, above))(natLeqTrans(S(i), m, double(Cons(d, rest)), below, room))(h))
 
 // ---------------------------------------------------------------------------
 // 4. One range: from one half to the next
@@ -186,7 +181,7 @@ erased function binIs(ds : List<Digit>) -> Id<Nat>[toNat(binNum(ds)), numeral(ds
 // invalid ones add up to `sum`. `done` is the last half used: its double is
 // before `at`.
 data Search(r : Range) { MkSearch(done : List<Digit>, at : Bin, sum : Int,
-  erased adds : Adds(number(r.from))[toNat(at), sum],
+  erased adds : Adds(IsTwice, number(r.from))[toNat(at), sum],
   erased past : Id<Bool>[natLeq(S(double(done)), toNat(at)), true],
   erased inside : Id<Bool>[natLeq(toNat(at), S(number(r.to))), true]) }
 
@@ -215,11 +210,11 @@ function addDouble(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(
 
 // the proofs about the new place: the sum up to it, ...
 erased function added(from : Nat, p : List<Digit>, d : Digit, rest : List<Digit>, next : Id<Nat>[numeral(Cons(d, rest)), S(numeral(p))],
-    n : Nat, s : Int, sum : Adds(from)[n, s], past : Id<Bool>[natLeq(S(double(p)), n), true], g : Bin, gIs : Id<Nat>[toNat(g), double(Cons(d, rest))],
-    lead : IsTrue(notZero(d)), up : Id<Bool>[natLeq(n, toNat(g)), true]) -> Adds(from)[toNat(inc(g)), s + binInt(g)] =
-  transportT((z : Nat) => Adds(from)[z, s + binInt(g)], sym(incSound(g)))(
-    transportT((z : Int) => Adds(from)[S(toNat(g)), s + z], sym(binIntOk(g)))(
-      Add(from, passTo(from, p, d, rest, lead, next, n, s, sum, past, toNat(g), up, leqOfEq(toNat(g), double(Cons(d, rest)), gIs)),
+    n : Nat, s : Int, sum : Adds(IsTwice, from)[n, s], past : Id<Bool>[natLeq(S(double(p)), n), true], g : Bin, gIs : Id<Nat>[toNat(g), double(Cons(d, rest))],
+    lead : IsTrue(notZero(d)), up : Id<Bool>[natLeq(n, toNat(g)), true]) -> Adds(IsTwice, from)[toNat(inc(g)), s + binInt(g)] =
+  transportT((z : Nat) => Adds(IsTwice, from)[z, s + binInt(g)], sym(incSound(g)))(
+    transportT((z : Int) => Adds(IsTwice, from)[S(toNat(g)), s + z], sym(binIntOk(g)))(
+      Add(IsTwice, from, passTo(from, p, d, rest, lead, next, n, s, sum, past, toNat(g), up, leqOfEq(toNat(g), double(Cons(d, rest)), gIs)),
         transport((z : Nat) => Invalid[z], sym(gIs))(Twice<MkId(d, rest, lead)>()))))
 
 // ... that it is past the new half's double, and not past the end
@@ -231,17 +226,17 @@ erased function within(g : Bin, hi : Bin, v : Nat, hiIs : Id<Nat>[toNat(hi), v],
 
 // Challenge: "find all of the invalid IDs". The sum of a range, with the
 // proof that it is the specification's.
-data RangeSum(r : Range) { MkRangeSum(n : Int, erased ok : SumOf(r, n)) }
+data RangeSum(bad : (Nat) -> Prop, r : Range) { MkRangeSum(n : Int, erased ok : SumOf(bad, r, n)) }
 
 // The end of the search: the next half's double is past the last ID, so nothing
 // is left in the range.
-function finish(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], st : Search(r)) -> Option<RangeSum(r)> =
+function finish(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], st : Search(r)) -> Option<RangeSum(IsTwice, r)> =
   finishHalf(r, hi, hiIs, st, nextNumeral(st.done), nextNumeralIs(st.done))
 
 function finishHalf(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], st : Search(r),
-    q : List<Digit>, erased next : Id<Nat>[numeral(q), S(numeral(st.done))]) -> Option<RangeSum(r)> = switch q {
+    q : List<Digit>, erased next : Id<Nat>[numeral(q), S(numeral(st.done))]) -> Option<RangeSum(IsTwice, r)> = switch q {
   Nil => impossible "the next number is not 0";
-  Cons(d, rest) => whenTrue(both(notZero(d), binLeBy(hi, binNum(appendList(q, q)), true)), (ok) => Some(MkRangeSum(r, st.sum,
+  Cons(d, rest) => whenTrue(both(notZero(d), binLeBy(hi, binNum(appendList(q, q)), true)), (ok) => Some(MkRangeSum(IsTwice, r, st.sum,
     passTo(number(r.from), st.done, d, rest, andL(notZero(d), binLeBy(hi, binNum(appendList(q, q)), true), ok), next,
       toNat(st.at), st.sum, st.adds, st.past, S(number(r.to)), st.inside,
       ends(hi, number(r.to), hiIs, appendList(q, q),
@@ -252,7 +247,7 @@ erased function ends(hi : Bin, v : Nat, hiIs : Id<Nat>[toNat(hi), v], ds : List<
     leqOfEq(toNat(binNum(ds)), numeral(ds), binIs(ds)))
 
 // Helper: add k halves, then nothing may be left. A loop.
-function search(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], k : Nat, st : Search(r)) -> Option<RangeSum(r)> = switch k {
+function search(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], k : Nat, st : Search(r)) -> Option<RangeSum(IsTwice, r)> = switch k {
   Z => finish(r, hi, hiIs, st);
   S(j) => switch addNext(r, hi, hiIs, st) { None => None; Some(later) => search(r, hi, hiIs, j, later); };
 }
@@ -264,7 +259,7 @@ function begins(first : List<Digit>, lo : Bin, hi : Bin) -> Bool = both(binLeBy(
 function begin(r : Range, first : List<Digit>, lo : Bin, erased loIs : Id<Nat>[toNat(lo), number(r.from)],
     hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)]) -> Option<Search(r)> =
   whenTrue(begins(first, lo, hi), (ok) => Some(MkSearch(r, first, lo, 0,
-    transportT((z : Nat) => Adds(number(r.from))[z, 0], sym(loIs))(Start(number(r.from))),
+    transportT((z : Nat) => Adds(IsTwice, number(r.from))[z, 0], sym(loIs))(Start(IsTwice, number(r.from))),
     transportT((z : Nat) => Id<Bool>[natLeq(S(z), toNat(lo)), true], binIs(appendList(first, first)))(
       binLeBySound(binNum(appendList(first, first)), lo, true, andL(binLeBy(binNum(appendList(first, first)), lo, true), binLeq(lo, hi), ok))),
     natLeqTrans(toNat(lo), toNat(hi), S(number(r.to)), binLeqSound(lo, hi, andR(binLeBy(binNum(appendList(first, first)), lo, true), binLeq(lo, hi), ok)),
@@ -290,10 +285,10 @@ function fits(a : Int, b : Int, equal : Bool) -> Bool = a < b ? true : (equal ? 
 
 // Challenge: "95-115 has one invalid ID, 99". One range: begin before its
 // first ID, and add as many halves as the hints say.
-function sumRange(r : Range) -> Option<RangeSum(r)> =
+function sumRange(r : Range) -> Option<RangeSum(IsTwice, r)> =
   sumFrom(r, lastHalf(digits(r.from), false), lastHalf(digits(r.to), true), binNum(digits(r.from)), binIs(digits(r.from)), binNum(digits(r.to)), binIs(digits(r.to)))
 function sumFrom(r : Range, first : List<Digit>, last : List<Digit>, lo : Bin, erased loIs : Id<Nat>[toNat(lo), number(r.from)],
-    hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)]) -> Option<RangeSum(r)> = switch begin(r, first, lo, loIs, hi, hiIs) {
+    hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)]) -> Option<RangeSum(IsTwice, r)> = switch begin(r, first, lo, loIs, hi, hiIs) {
   None => None;
   Some(st) => search(r, hi, hiIs, intToNat(digitsInt(last, 0) - digitsInt(first, 0)), st);
 }
@@ -302,23 +297,25 @@ function sumFrom(r : Range, first : List<Digit>, last : List<Digit>, lo : Bin, e
 // 5. All the ranges, and no ID in two of them
 // ---------------------------------------------------------------------------
 
-data Sum(rs : List<Range>) { MkSum(n : Int, erased ok : Total[rs, n]) }
+data Sum(bad : (Nat) -> Prop, rs : List<Range>) { MkSum(n : Int, erased ok : Total(bad)[rs, n]) }
 
 // Helper: the ranges still to do come last first (`back`), so each result goes in
-// front of the ones done, and the walk is a loop.
-function sumBack(back : List<Range>, done : List<Range>, so : Sum(done)) -> Option<Sum(reverseOnto(back, done))> = switch back {
+// front of the ones done, and the walk is a loop. `solve` adds up one range.
+function sumBack(erased bad : (Nat) -> Prop, solve : (r : Range) -> Option<RangeSum(bad, r)>, back : List<Range>, done : List<Range>, so : Sum(bad, done))
+    -> Option<Sum(bad, reverseOnto(back, done))> = switch back {
   Nil => Some(so);
-  Cons(r, rest) => switch sumRange(r) {
+  Cons(r, rest) => switch solve(r) {
     None => None;
-    Some(one) => sumBack(rest, Cons(r, done), MkSum(Cons(r, done), one.n + so.n, OneMore(one.ok, so.ok)));
+    Some(one) => sumBack(bad, solve, rest, Cons(r, done), MkSum(bad, Cons(r, done), one.n + so.n, OneMore(bad, one.ok, so.ok)));
   };
 }
 
 // Challenge: "Adding up all the invalid IDs".
-function sumAll(rs : List<Range>) -> Option<Sum(rs)> = switch sumBack(reverse(rs), Nil, MkSum(Nil, 0, NoRange)) {
-  None => None;
-  Some(all) => Some(MkSum(rs, all.n, transportT((z : List<Range>) => Total[z, all.n], reverseReverse(rs))(all.ok)));
-}
+function sumAll(erased bad : (Nat) -> Prop, solve : (r : Range) -> Option<RangeSum(bad, r)>, rs : List<Range>) -> Option<Sum(bad, rs)> =
+  switch sumBack(bad, solve, reverse(rs), Nil, MkSum(bad, Nil, 0, NoRange(bad))) {
+    None => None;
+    Some(all) => Some(MkSum(bad, rs, all.n, transportT((z : List<Range>) => Total(bad)[z, all.n], reverseReverse(rs))(all.ok)));
+  }
 
 // Helper: n is one of the IDs of the range r.
 function InRange(r : Range, n : Nat) -> Prop = IsTrue(both(natLeq(number(r.from), n), natLeq(n, number(r.to))))
@@ -371,44 +368,14 @@ erased function disjoint(rs : List<Range>) -> (t : IsTrue(allClear(spans(rs)))) 
 // 6. The specification allows one number
 // ---------------------------------------------------------------------------
 
-// the first ID is at most the next one to look at
-erased function addsUp<from : Nat, n : Nat, s : Int>(a : Adds(from)[n, s]) -> Id<Bool>[natLeq(from, n), true] = switch a {
-  Start => natLeqRefl(from);
-  Ignore<m, t>(before, valid) => natLeqTrans(from, m, S(m), addsUp(before), leqSucc(m));
-  Add<m, t>(before, bad) => natLeqTrans(from, m, S(m), addsUp(before), leqSucc(m));
-}
-
-// two sums of the same IDs are the same number: no ID can be both added and ignored
-erased function oneSum(from : Nat, n : Nat, s : Int, t : Int, a : Adds(from)[n, s]) -> (b : Adds(from)[n, t]) -> Id<Int>[s, t] = switch a {
-  Start => (b) => atStart(from, from, t, b)(Refl);
-  Ignore<m, u>(before, valid) => (b) => afterIgnore(from, m, u, t, before, valid, S(m), b)(Refl);
-  Add<m, u>(before, bad) => (b) => afterAdd(from, m, u, t, before, bad, S(m), b)(Refl);
-}
-erased function atStart(from : Nat, n : Nat, t : Int, b : Adds(from)[n, t]) -> (e : Id<Nat>[n, from]) -> Id<Int>[0, t] = switch b {
-  Start => (e) => Refl;
-  Ignore<m, u>(before, valid) => (e) => switch leqLtAbsurd(from, m, addsUp(before), leqOfEq(S(m), from, e)) { };
-  Add<m, u>(before, bad) => (e) => switch leqLtAbsurd(from, m, addsUp(before), leqOfEq(S(m), from, e)) { };
-}
-erased function afterIgnore(from : Nat, m : Nat, s : Int, t : Int, a : Adds(from)[m, s], valid : (h : Invalid[m]) -> Absurd, n : Nat, b : Adds(from)[n, t]) -> (e : Id<Nat>[n, S(m)]) -> Id<Int>[s, t] = switch b {
-  Start => (e) => switch leqLtAbsurd(from, m, addsUp(a), leqOfEq(S(m), from, sym(e))) { };
-  Ignore<k, u>(before, v2) => (e) => oneSum(from, m, s, u, a)(transportT((z : Nat) => Adds(from)[z, u], predEq(k, m, e))(before));
-  Add<k, u>(before, bad) => (e) => switch valid(transport((z : Nat) => Invalid[z], predEq(k, m, e))(bad)) { };
-}
-erased function afterAdd(from : Nat, m : Nat, s : Int, t : Int, a : Adds(from)[m, s], bad : Invalid[m], n : Nat, b : Adds(from)[n, t]) -> (e : Id<Nat>[n, S(m)]) -> Id<Int>[s + natToInt(m), t] = switch b {
-  Start => (e) => switch leqLtAbsurd(from, m, addsUp(a), leqOfEq(S(m), from, sym(e))) { };
-  Ignore<k, u>(before, valid) => (e) => switch valid(transport((z : Nat) => Invalid[z], sym(predEq(k, m, e)))(bad)) { };
-  Add<k, u>(before, b2) => (e) => sameAdd(m, k, s, u, predEq(k, m, e), oneSum(from, m, s, u, a)(transportT((z : Nat) => Adds(from)[z, u], predEq(k, m, e))(before)));
-}
-erased function sameAdd(m : Nat, k : Nat, s : Int, u : Int, e : Id<Nat>[k, m], f : Id<Int>[s, u]) -> Id<Int>[s + natToInt(m), u + natToInt(k)] =
-  trans(cong((z : Int) => z + natToInt(m), f), cong((z : Nat) => u + natToInt(z), sym(e)))
-
-// the same for all the ranges together
-erased function oneTotal(rs : List<Range>, s : Int, t : Int, a : Total[rs, s]) -> (b : Total[rs, t]) -> Id<Int>[s, t] = switch a {
+// two sums of the same ranges are the same number. For one range that is `oneSum`
+// (lib/rangesum.fab): no ID can be both added and ignored
+erased function oneTotal(bad : (Nat) -> Prop, rs : List<Range>, s : Int, t : Int, a : Total(bad)[rs, s]) -> (b : Total(bad)[rs, t]) -> Id<Int>[s, t] = switch a {
   NoRange => (b) => switch b { NoRange => Refl; };
-  OneMore<r, rest, x, y>(one, more) => (b) => oneMore(r, rest, x, y, t, one, more, b);
+  OneMore<r, rest, x, y>(one, more) => (b) => oneMore(bad, r, rest, x, y, t, one, more, b);
 }
-erased function oneMore(r : Range, rest : List<Range>, x : Int, y : Int, t : Int, one : SumOf(r, x), more : Total[rest, y], b : Total[Cons(r, rest), t]) -> Id<Int>[x + y, t] = switch b {
-  OneMore<r2, rest2, x2, y2>(one2, more2) => trans(cong((z : Int) => z + y, oneSum(number(r.from), S(number(r.to)), x, x2, one)(one2)), cong((z : Int) => x2 + z, oneTotal(rest, y, y2, more)(more2)));
+erased function oneMore(bad : (Nat) -> Prop, r : Range, rest : List<Range>, x : Int, y : Int, t : Int, one : SumOf(bad, r, x), more : Total(bad)[rest, y], b : Total(bad)[Cons(r, rest), t]) -> Id<Int>[x + y, t] = switch b {
+  OneMore<r2, rest2, x2, y2>(one2, more2) => trans(cong((z : Int) => z + y, oneSum(bad, number(r.from), S(number(r.to)), x, x2, one)(one2)), cong((z : Int) => x2 + z, oneTotal(bad, rest, y, y2, more)(more2)));
 }
 
 // ---------------------------------------------------------------------------
@@ -437,29 +404,29 @@ function guess(piece : String) -> Range = MkRange(idOf(word(stringSplit(piece, "
 // ranges with the proof that they print back as the pieces of the input, the
 // number with the proof that it is the specification's, and the proof that no
 // ID was counted twice.
-data Answer(text : List<String>) {
-  MkAnswer(doc : Read<Range>(render, text), n : Int, erased ok : Total[doc.items, n], erased once : Disjoint[doc.items])
+data Answer(bad : (Nat) -> Prop, text : List<String>) {
+  MkAnswer(doc : Read<Range>(render, text), n : Int, erased ok : Total(bad)[doc.items, n], erased once : Disjoint[doc.items])
 }
 
-function answerOf(text : List<String>, doc : Read<Range>(render, text)) -> Option<Answer(text)> = switch sumAll(doc.items) {
+function answerOf(erased bad : (Nat) -> Prop, solve : (r : Range) -> Option<RangeSum(bad, r)>, text : List<String>, doc : Read<Range>(render, text)) -> Option<Answer(bad, text)> = switch sumAll(bad, solve, doc.items) {
   None => None;
-  Some(all) => whenTrue(allClear(spans(doc.items)), (t) => Some(MkAnswer(text, doc, all.n, all.ok, disjoint(doc.items)(t))), None);
+  Some(all) => whenTrue(allClear(spans(doc.items)), (t) => Some(MkAnswer(bad, text, doc, all.n, all.ok, disjoint(doc.items)(t))), None);
 }
 
 // Helper: the number, as text. Whatever the specification's sum is, that is
 // what gets printed.
-function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
-erased function printed(text : List<String>, answer : Answer(text), s : Int, spec : Total[answer.doc.items, s]) -> Id<String>[shown(text, answer), showInt(s)] =
-  cong((z : Int) => showInt(z), oneTotal(answer.doc.items, answer.n, s, answer.ok)(spec))
+function shown(erased bad : (Nat) -> Prop, erased text : List<String>, answer : Answer(bad, text)) -> String = showInt(answer.n)
+erased function printed(bad : (Nat) -> Prop, text : List<String>, answer : Answer(bad, text), s : Int, spec : Total(bad)[answer.doc.items, s]) -> Id<String>[shown(bad, text, answer), showInt(s)] =
+  cong((z : Int) => showInt(z), oneTotal(bad, answer.doc.items, answer.n, s, answer.ok)(spec))
 
 // Helper: why there is no answer. Only for the message.
 function backwards(rs : List<Span>) -> Bool = switch rs { Nil => false; Cons(a, rest) => binLeBy(a.hi, a.lo, true) ? true : backwards(rest); }
 function why(rs : List<Span>) -> String =
   backwards(rs) ? "refused: a range ends before it starts" : (allClear(rs) ? "refused: no proof for a range" : "refused: two ranges overlap")
 
-function report(text : List<String>) -> String = switch readBack<Range>(render, guess, text) {
+function report(erased bad : (Nat) -> Prop, solve : (r : Range) -> Option<RangeSum(bad, r)>, text : List<String>) -> String = switch readBack<Range>(render, guess, text) {
   None => "refused: not a list of ranges";
-  Some(doc) => switch answerOf(text, doc) { None => why(spans(doc.items)); Some(answer) => shown(text, answer); };
+  Some(doc) => switch answerOf(bad, solve, text, doc) { None => why(spans(doc.items)); Some(answer) => shown(bad, text, answer); };
 }
 
 // ---------------------------------------------------------------------------
@@ -502,7 +469,7 @@ const inBetween : Id<String>[sumText(MkRange(id2(D1, D2, trivial), id2(D2, D1, t
 // Challenge: "11-22,95-115": from the pieces of the text to what is printed.
 const twoPieces : List<String> = Cons("11-22", Cons("95-115", Nil));
 const twoRanges : Read<Range>(render, twoPieces) = MkRead(render, twoPieces, Cons(range11, Cons(range95, Nil)), trivial);
-const twoAnswer : Id<String>[switch answerOf(twoPieces, twoRanges) { None => "refused"; Some(answer) => shown(twoPieces, answer); }, "132"] = Refl;
+const twoAnswer : Id<String>[switch answerOf(IsTwice, sumRange, twoPieces, twoRanges) { None => "refused"; Some(answer) => shown(IsTwice, twoPieces, answer); }, "132"] = Refl;
 
 // Helper: ranges that share an ID are refused, also if it is only their ends.
 const sharedEnd : IsTrue(not(allClear(spans(Cons(range11, Cons(MkRange(id2(D2, D2, trivial), id2(D3, D3, trivial)), Nil)))))) = trivial;
@@ -511,6 +478,10 @@ effect function main() -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day02/input"; };
   const read = readText(path)!;
   if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
-  print(report(pieces(switch read { Some(t) => t; None => ""; })));
+  print(report(IsTwice, sumRange, pieces(switch read { Some(t) => t; None => ""; })));
   return {};
 }
+
+// for part 2: everything but the halves
+export { ProductId, MkId, digits, number, Invalid, Twice, IsTwice, double, Range, MkRange, SumOf, Total, RangeSum, MkRangeSum, binIs, after, within, oneLess,
+  pieces, report, id2, id3 }

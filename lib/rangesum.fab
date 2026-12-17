@@ -1,0 +1,78 @@
+// lib/rangesum.fab: the sum of the numbers in a range that a rule picks, as a specification.
+//
+//     import { Adds, Start, Ignore, Add, oneSum, skipTo } from "../../lib/rangesum.fab"
+//
+// Written for 2025 Day 2 (part 1 with its one rule, part 2 for any rule). "Add up all n from a to b with
+// the property P" can be said without a program: `Adds(bad, from)[n, s]` goes through the numbers one after
+// the other and wants, for each, a proof that P holds (it is added) or that it doesn't (it is ignored). It is
+// meant for erased positions: nobody builds the chain, so a range of 10^10 numbers costs nothing.
+//
+// Two theorems make it usable. `oneSum`: the relation allows one sum only, whatever the property, so it is
+// as good as a function. `skipTo`: if no number from n up to m has the property, the sum carries over
+// from n to m. With it a program can jump from one picked number to the next.
+//
+// The property is any `bad : (Nat) -> Prop`. It needn't be decidable.
+
+import { Nat, Z, S, natAdd, natSub, natLeq, natToInt } from "fable:nat"
+import { Absurd } from "fable:prop"
+import { Id, Refl, cong, sym, trans } from "fable:id"
+import { transport, transportT } from "./id.fab"
+import { predEq, natLeqRefl, natLeqTrans, leqOfEq, leqSucc, leqPlusSelf, subBack, leqLtAbsurd } from "./natprops.fab"
+
+// The numbers from `from` up to, but not including, n have been looked at, and those with the property add
+// up to s. There are two ways past a number, and each wants its proof.
+data Adds(bad : (Nat) -> Prop, from : Nat)[n : Nat, s : Int] {
+  Start -> Adds(bad, from)[from, 0]
+  | Ignore<n : Nat, s : Int>(before : Adds(bad, from)[n, s], fine : (h : bad(n)) -> Absurd) -> Adds(bad, from)[S(n), s]
+  | Add<n : Nat, s : Int>(before : Adds(bad, from)[n, s], found : bad(n)) -> Adds(bad, from)[S(n), s + natToInt(n)]
+}
+
+// the start is at most the next number to look at
+erased function addsUp<n : Nat, s : Int>(bad : (Nat) -> Prop, from : Nat, a : Adds(bad, from)[n, s]) -> Id<Bool>[natLeq(from, n), true] = switch a {
+  Start => natLeqRefl(from);
+  Ignore<m, t>(before, fine) => natLeqTrans(from, m, S(m), addsUp(bad, from, before), leqSucc(m));
+  Add<m, t>(before, found) => natLeqTrans(from, m, S(m), addsUp(bad, from, before), leqSucc(m));
+}
+
+// two sums of the same numbers are equal: no number can be both added and ignored
+erased function oneSum(bad : (Nat) -> Prop, from : Nat, n : Nat, s : Int, t : Int, a : Adds(bad, from)[n, s]) -> (b : Adds(bad, from)[n, t]) -> Id<Int>[s, t] = switch a {
+  Start => (b) => atStart(bad, from, from, t, b)(Refl);
+  Ignore<m, u>(before, fine) => (b) => afterIgnore(bad, from, m, u, t, before, fine, S(m), b)(Refl);
+  Add<m, u>(before, found) => (b) => afterAdd(bad, from, m, u, t, before, found, S(m), b)(Refl);
+}
+erased function atStart(bad : (Nat) -> Prop, from : Nat, n : Nat, t : Int, b : Adds(bad, from)[n, t]) -> (e : Id<Nat>[n, from]) -> Id<Int>[0, t] = switch b {
+  Start => (e) => Refl;
+  Ignore<m, u>(before, fine) => (e) => switch leqLtAbsurd(from, m, addsUp(bad, from, before), leqOfEq(S(m), from, e)) { };
+  Add<m, u>(before, found) => (e) => switch leqLtAbsurd(from, m, addsUp(bad, from, before), leqOfEq(S(m), from, e)) { };
+}
+erased function afterIgnore(bad : (Nat) -> Prop, from : Nat, m : Nat, s : Int, t : Int, a : Adds(bad, from)[m, s], fine : (h : bad(m)) -> Absurd, n : Nat, b : Adds(bad, from)[n, t]) -> (e : Id<Nat>[n, S(m)]) -> Id<Int>[s, t] = switch b {
+  Start => (e) => switch leqLtAbsurd(from, m, addsUp(bad, from, a), leqOfEq(S(m), from, sym(e))) { };
+  Ignore<k, u>(before, f2) => (e) => oneSum(bad, from, m, s, u, a)(transportT((z : Nat) => Adds(bad, from)[z, u], predEq(k, m, e))(before));
+  Add<k, u>(before, found) => (e) => switch fine(transport((z : Nat) => bad(z), predEq(k, m, e))(found)) { };
+}
+erased function afterAdd(bad : (Nat) -> Prop, from : Nat, m : Nat, s : Int, t : Int, a : Adds(bad, from)[m, s], found : bad(m), n : Nat, b : Adds(bad, from)[n, t]) -> (e : Id<Nat>[n, S(m)]) -> Id<Int>[s + natToInt(m), t] = switch b {
+  Start => (e) => switch leqLtAbsurd(from, m, addsUp(bad, from, a), leqOfEq(S(m), from, sym(e))) { };
+  Ignore<k, u>(before, fine) => (e) => switch fine(transport((z : Nat) => bad(z), sym(predEq(k, m, e)))(found)) { };
+  Add<k, u>(before, f2) => (e) => sameAdd(m, k, s, u, predEq(k, m, e), oneSum(bad, from, m, s, u, a)(transportT((z : Nat) => Adds(bad, from)[z, u], predEq(k, m, e))(before)));
+}
+erased function sameAdd(m : Nat, k : Nat, s : Int, u : Int, e : Id<Nat>[k, m], f : Id<Int>[s, u]) -> Id<Int>[s + natToInt(m), u + natToInt(k)] =
+  trans(cong((z : Int) => z + natToInt(m), f), cong((z : Nat) => u + natToInt(z), sym(e)))
+
+// What a program has to show to jump from n to m: nothing in between has the property.
+function NoneIn(bad : (Nat) -> Prop, n : Nat, m : Nat) -> Prop =
+  (i : Nat, above : Id<Bool>[natLeq(n, i), true], below : Id<Bool>[natLeq(S(i), m), true], h : bad(i)) -> Absurd
+
+// then the sum stays the same: k steps first, then from n to m
+erased function skip(bad : (Nat) -> Prop, from : Nat, n : Nat, m : Nat, s : Int, sum : Adds(bad, from)[n, s], none : NoneIn(bad, n, m), k : Nat, room : Id<Bool>[natLeq(natAdd(k, n), m), true])
+    -> Adds(bad, from)[natAdd(k, n), s] = switch k {
+  Z => sum;
+  S(j) => Ignore(bad, from,
+    skip(bad, from, n, m, s, sum, none, j, natLeqTrans(natAdd(j, n), S(natAdd(j, n)), m, leqSucc(natAdd(j, n)), room)),
+    (h) => none(natAdd(j, n), leqPlusSelf(j, n), room, h));
+}
+erased function skipTo(bad : (Nat) -> Prop, from : Nat, n : Nat, m : Nat, s : Int, sum : Adds(bad, from)[n, s], up : Id<Bool>[natLeq(n, m), true], none : NoneIn(bad, n, m))
+    -> Adds(bad, from)[m, s] =
+  transportT((z : Nat) => Adds(bad, from)[z, s], subBack(n, m, up))(
+    skip(bad, from, n, m, s, sum, none, natSub(m, n), leqOfEq(natAdd(natSub(m, n), n), m, subBack(n, m, up))))
+
+export { Adds, Start, Ignore, Add, addsUp, oneSum, NoneIn, skip, skipTo }

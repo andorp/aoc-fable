@@ -22,6 +22,9 @@ const S = (pred) => ({ tag: "S", pred });
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
+const Adds = (bad, from, n, s) => "Adds";
+
+
 const BZ = { tag: "BZ" };
 const B0 = (h) => ({ tag: "B0", h });
 const B1 = (h) => ({ tag: "B1", h });
@@ -41,12 +44,21 @@ const MkBumped = (carry, ds) => ({ tag: "MkBumped", carry, ds });
 
 const MkRead = (items) => ({ tag: "MkRead", items });
 
+const ProductId = "ProductId";
 const MkId = (first, more) => ({ tag: "MkId", first, more });
 
+const Invalid = (n) => "Invalid";
+
+const Range = "Range";
 const MkRange = (from, to) => ({ tag: "MkRange", from, to });
+
+const Total = (bad, rs, s) => "Total";
+const NoRange = { tag: "NoRange" };
+const OneMore = (one, more) => ({ tag: "OneMore", one, more });
 
 const MkSearch = (done, at, sum) => ({ tag: "MkSearch", done, at, sum });
 
+const RangeSum = (bad, r) => "RangeSum";
 const MkRangeSum = (n) => ({ tag: "MkRangeSum", n });
 
 const MkSum = (n) => ({ tag: "MkSum", n });
@@ -74,6 +86,61 @@ function idiv(n, d) {
 
 function digit(d) {
   return "0123456789".slice(Number(d), Number(d + 1n));
+}
+
+function natAdd($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natMul($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $ap = b; while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = p; $p1 = b; continue; }
+    }
+  }
 }
 
 function intToNat($p0) {
@@ -661,6 +728,18 @@ function digitBin(d) {
   }
 }
 
+function numFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), intToNat(digitInt(d))); $p1 = rest; continue; }
+    }
+  }
+}
+
 const tenBin = B0(B1(B0(B1(BZ))));
 
 function binFrom($p0, $p1) {
@@ -894,6 +973,24 @@ function digits(x) {
   return Cons(x.first, x.more);
 }
 
+function number(x) {
+  const ds = digits(x);
+  return numFrom(Z, ds);
+}
+
+function double(ds) {
+  const ds$1 = appendList(ds, ds);
+  return numFrom(Z, ds$1);
+}
+
+function IsTwice(n) {
+  return Invalid(n);
+}
+
+function SumOf(bad, r, s) {
+  return Adds(bad, numFrom(Z, digits(r.from)), S(numFrom(Z, digits(r.to))), s);
+}
+
 function inRange(d, at, g, hi) {
   const a = notZero(d);
   const b = (((a) => (((b) => a ? b : false))(binLeBy(g, hi, false))))(binLeBy(at, g, false));
@@ -945,6 +1042,11 @@ function begins(first, lo, hi) {
 
 function begin(r, first, lo, hi) {
   return whenTrue(begins(first, lo, hi), (ok) => Some(MkSearch(first, lo, 0n)), None);
+}
+
+function oneLess(ds) {
+  const xs = borrow(reverseOnto(ds, Nil));
+  return reverseOnto(xs, Nil);
 }
 
 function borrow($p0) {
@@ -1009,24 +1111,25 @@ function sumFrom(r, first, last, lo, hi) {
   }
 }
 
-function sumBack($p0, $p1, $p2) {
+function sumBack($p0, $p1, $p2, $p3) {
   while (true) {
-    let back = $p0;
-    let done = $p1;
-    let so = $p2;
+    let solve = $p0;
+    let back = $p1;
+    let done = $p2;
+    let so = $p3;
     let $v = back;
     switch ($v.tag) {
       case "Nil": { return Some(so); }
-      default: { let r = $v.head; let rest = $v.tail; let $v1 = sumRange(r); switch ($v1.tag) {
+      default: { let r = $v.head; let rest = $v.tail; let $v1 = solve(r); switch ($v1.tag) {
   case "None": { return None; }
-  default: { let one = $v1.value; $p0 = rest; $p1 = Cons(r, done); $p2 = MkSum(one.n + so.n); continue; }
+  default: { let one = $v1.value; $p0 = solve; $p1 = rest; $p2 = Cons(r, done); $p3 = MkSum(one.n + so.n); continue; }
 } }
     }
   }
 }
 
-function sumAll(rs) {
-  const $s = sumBack(reverseOnto(rs, Nil), Nil, MkSum(0n));
+function sumAll(solve, rs) {
+  const $s = sumBack(solve, reverseOnto(rs, Nil), Nil, MkSum(0n));
   switch ($s.tag) {
     case "None": { return None; }
     default: return Some(MkSum($s.value.n));
@@ -1122,8 +1225,8 @@ function guess(piece) {
   return MkRange(idOf(word(stringSplit(piece, "-"), 0n)), idOf(word(stringSplit(piece, "-"), 1n)));
 }
 
-function answerOf(text, doc) {
-  const $s = sumAll(doc.items);
+function answerOf(solve, text, doc) {
+  const $s = sumAll(solve, doc.items);
   switch ($s.tag) {
     case "None": { return None; }
     default: return whenTrue(allClear(spans(doc.items)), (t) => Some(MkAnswer(doc, $s.value.n)), None);
@@ -1150,11 +1253,11 @@ function why(rs) {
   return backwards(rs) ? "refused: a range ends before it starts" : allClear(rs) ? "refused: no proof for a range" : "refused: two ranges overlap";
 }
 
-function report(text) {
+function report(solve, text) {
   const $s = readBack(render, guess, text);
   switch ($s.tag) {
     case "None": { return "refused: not a list of ranges"; }
-    default: { let doc = $s.value; const $s$1 = answerOf(text, doc); switch ($s$1.tag) {
+    default: { let doc = $s.value; const $s$1 = answerOf(solve, text, doc); switch ($s$1.tag) {
   case "None": { return why(spans(doc.items)); }
   default: return showInt($s$1.value.n);
 } }
@@ -1198,7 +1301,7 @@ function main() {
     return {};
   } else {
 }
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(pieces(((($sw) => {
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(sumRange, pieces(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";
