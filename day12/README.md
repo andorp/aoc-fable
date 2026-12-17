@@ -9,6 +9,9 @@ rightmost one? On the example (4 rooms, 5 × 5) the answer is **19472200**.
 Our input has 36 rooms of 19 × 19. The final map is 19¹⁰ = 6,131,066,257,801 tiles wide. The Python
 reference ([`reference/part1.py`](reference/part1.py)) gives **810884065213664**.
 
+**There is no part 2.** Day 12 closes the year, and its [`part2.md`](part2.md) is the end of the story, with
+nothing to compute. So there is no `part2.fab`, and this tutorial is complete.
+
 **Plan.**
 
 1. Write the puzzle's map down literally, as a total function. It is a specification: only types

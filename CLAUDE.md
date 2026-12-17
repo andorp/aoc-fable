@@ -33,7 +33,7 @@ fablescript/HANDBOOK.md           full reference (~21k lines): grep it by sectio
 dayXX/input                       the puzzle input (given)
 dayXX/example                     the example from the puzzle text (we create it)
 dayXX/part1.md                    puzzle text for part 1 (given)
-dayXX/part2.md                    puzzle text for part 2 (appears once part 1 is solved)
+dayXX/part2.md                    puzzle text for part 2 (appears once part 1 is solved; Day 12 has no part 2, only the story's end)
 dayXX/part1.fab                   our solution to part 1
 dayXX/part2.fab                   our solution to part 2 (may import shared code from part1.fab)
 dayXX/js/partN.js, partN.opt.js   generated JavaScript, plain and --opt, kept for inspection

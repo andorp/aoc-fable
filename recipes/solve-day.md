@@ -189,7 +189,9 @@ only when asked.
 
 ## Part 2
 
-`dayXX/part2.md` appears after part 1 is submitted.
+`dayXX/part2.md` appears after part 1 is submitted. Read it before planning anything: on the last day
+(Day 12) it only ends the story and asks nothing. Then there is no part 2 to solve: say so in the
+day's README and commit the text.
 
 ### 1. Read and get a reference answer
 
