@@ -1,0 +1,506 @@
+// 2025 Day 4, part 2: how many rolls can be removed, if every roll that can be accessed
+// may be removed, until there is none left to access.
+//
+//   fable run 2025/day04/part2.fab 2025/day04/example   # 43
+//   fable run 2025/day04/part2.fab 2025/day04/input
+//
+// The tutorial is 2025/day04/README.md (Part 2). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day04/part2.md)
+// ===========================================================================
+//
+//   (a) "Once a roll of paper can be accessed by a forklift, it can be removed."
+//                              -> `removable`: part 1's rule, on what is left   (section 1)
+//   (b) "Once a roll of paper is removed, the forklifts might be able to access
+//        more rolls of paper"  -> `grows`: never fewer                          (section 2)
+//   (c) "if they keep repeating this process", "Stop once no more rolls of paper
+//        are accessible"       -> `Removed` (lib/removal.fab)                   (section 3)
+//   (d) "here is one way you could remove as many rolls of paper as possible"
+//                              -> `printed`, `noneMore`: every way gives the same
+//                                 number, and no way removes more               (section 3)
+//
+// The puzzle removes whole rounds, and says that this is only one way. So the
+// specification removes one roll at a time, in any order. That the order doesn't matter
+// is a theorem.
+//
+// The program finds the round in which each roll goes with a worklist (section 6). Nothing is
+// proven about it. Its rounds are a hint, and one walk over the diagram tests them
+// (`fits`, section 4). Section 5 proves that rounds which pass can be carried out.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { arrayFill, arrayGetOr, arraySet } from "fable:array"
+import { List, Cons, Nil, map, reverse, length, lengthNat } from "fable:list"
+import { Option, None, Some, isNone, isSome } from "fable:option"
+import { Nat, Z, S, natLt, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Or, InL, InR, both, andL, andR, andI, isTrueId, idIsTrue } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { natLeqTrans, natLtIrr, natSound, leqNotLt, upTo } from "../../lib/natprops.fab"
+import { nth, tally, tallyLeq } from "../../lib/list.fab"
+import { Elem } from "../../lib/elem.fab"
+import { Bin, BZ, B0, B1, toNat, inc, binLt, binLtSound } from "../../lib/bin.fab"
+import { Pos, MkPos, nbAt, atPos, posIn, posInElem, elemPosIn, Labelled, MkLabelled, labelGrid, labelAt, itemOf, orNil } from "../../lib/grid.fab"
+import { HowMany, MkHowMany, sameHowMany, oneHowMany } from "../../lib/howmany.fab"
+import { eight, around, passAt, passes, countPasses, countIs, allPass, allPassAt } from "../../lib/around.fab"
+import { Legal, Stuck, Removed, MkRemoved, Once, Grows, legalOnce, mostRemoved, oneRemoved, goneBy, goesAt, Rounds, MkRounds, Ready, rounds } from "../../lib/removal.fab"
+import { readBack, exactLines } from "../../lib/reading.fab"
+import { Spot, Floor, Roll, render, guess, Diagram, rowsOf, diagramOf, isRoll, rolls, four, reachable, accessible, mark, exampleRows } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. Which rolls can be removed, after some are gone
+// ---------------------------------------------------------------------------
+
+// Challenge: "Once a roll of paper is removed": what is at a position when the rolls at
+// the positions `gone` have been removed. The diagram itself doesn't change.
+function left(rows : List<List<Spot>>, gone : List<Pos>, p : Pos) -> Option<Spot> = posIn(p, gone) ? Some(Floor) : atPos<Spot>(rows, p)
+function leftBy(rows : List<List<Spot>>, gone : List<Pos>) -> (Option<Pos>) -> Option<Spot> = (o : Option<Pos>) => switch o { None => None; Some(p) => left(rows, gone, p); }
+
+// Helper: what is at the eight positions around p then.
+function nearby(rows : List<List<Spot>>, gone : List<Pos>, p : Pos) -> List<Option<Spot>> = map<Option<Pos>, Option<Spot>>(leftBy(rows, gone), eight(p))
+
+// Challenge: "Once a roll of paper can be accessed by a forklift, it can be removed." The
+// rule is part 1's `reachable`.
+function removable(rows : List<List<Spot>>, gone : List<Pos>, p : Pos) -> Bool = passAt<Spot>(reachable, left(rows, gone, p), nearby(rows, gone, p))
+function Removable(rows : List<List<Spot>>) -> (List<Pos>, Pos) -> Prop = (gone : List<Pos>, p : Pos) => IsTrue(removable(rows, gone, p))
+
+// Challenge: "Start with your original diagram." While nothing is gone, the rolls that can be
+// removed are the accessible ones of part 1.
+erased function asPart1(rows : List<List<Spot>>, p : Pos) -> Id<Bool>[removable(rows, Nil, p), accessible(rows, p)] = switch p {
+  MkPos(r, c) => switch r { Z => switch c { Z => Refl; S(j) => Refl; }; S(i) => switch c { Z => Refl; S(j) => Refl; }; };
+}
+
+// ---------------------------------------------------------------------------
+// 2. The order doesn't matter
+// ---------------------------------------------------------------------------
+//
+// lib/removal.fab proves it for any rule with two properties: nothing goes twice (`once`),
+// and removing more never forbids a removal (`grows`). Both are proven here for `removable`.
+
+// Helper: a position passes exactly if its roll isn't gone, there is a roll, and fewer than four
+// are near it.
+prop Free(isGone : Bool, spot : Option<Spot>, near : Nat) {
+  MkFree(there : Id<Bool>[isGone, false], roll : Id<Option<Spot>>[spot, Some(Roll)], few : Id<Bool>[natLt(near, four), true])
+}
+// `MkFree` once more, as a lemma: its arguments may apply a hypothesis, a constructor's fields may not (release 0.48.0)
+erased function freeOf(s : Bool, o : Option<Spot>, n : Nat, there : Id<Bool>[s, false], roll : Id<Option<Spot>>[o, Some(Roll)], few : Id<Bool>[natLt(n, four), true]) -> Free(s, o, n) = MkFree(s, o, n, there, roll, few)
+erased function free(s : Bool, o : Option<Spot>, ns : List<Option<Spot>>) -> (h : IsTrue(passAt<Spot>(reachable, s ? Some(Floor) : o, ns))) -> Free(s, o, rolls(ns)) {
+  if (s) { return (h) => switch h { }; }
+  return freeSpot(o, ns);
+}
+erased function freeSpot(o : Option<Spot>, ns : List<Option<Spot>>) -> (h : IsTrue(passAt<Spot>(reachable, o, ns))) -> Free(false, o, rolls(ns)) = switch o {
+  None => (h) => switch h { };
+  Some(x) => switch x { Floor => (h) => switch h { }; Roll => (h) => MkFree(false, Some(Roll), rolls(ns), Refl, Refl, isTrueId(natLt(rolls(ns), four), h)); };
+}
+erased function canGo(s : Bool, o : Option<Spot>, ns : List<Option<Spot>>, f : Free(s, o, rolls(ns))) -> IsTrue(passAt<Spot>(reachable, s ? Some(Floor) : o, ns)) = switch f {
+  MkFree(there, roll, few) => transport((z : Bool) => IsTrue(passAt<Spot>(reachable, z ? Some(Floor) : o, ns)), sym(there))(
+    transport((z : Option<Spot>) => IsTrue(passAt<Spot>(reachable, z, ns)), sym(roll))(idIsTrue(natLt(rolls(ns), four), few)));
+}
+erased function freeAt(rows : List<List<Spot>>, gone : List<Pos>, p : Pos, h : IsTrue(removable(rows, gone, p)))
+    -> Free(posIn(p, gone), atPos<Spot>(rows, p), rolls(nearby(rows, gone, p))) =
+  free(posIn(p, gone), atPos<Spot>(rows, p), nearby(rows, gone, p))(h)
+
+erased function notBoth(s : Bool, e : Id<Bool>[s, false], h : IsTrue(s)) -> Absurd = transport((z : Bool) => IsTrue(z), e)(h)
+erased function falseBy(s : Bool, no : (h : IsTrue(s)) -> Absurd) -> Id<Bool>[s, false] { if (s) { return switch no(trivial) { }; } return Refl; }
+
+// Helper: a removed roll is an empty spot, and that can't be removed.
+erased function once(rows : List<List<Spot>>) -> Once<Pos>(Removable(rows)) = (gone, p, h, e) => onceBy(rows, gone, p, freeAt(rows, gone, p, h), e)
+erased function onceBy(rows : List<List<Spot>>, gone : List<Pos>, p : Pos, f : Free(posIn(p, gone), atPos<Spot>(rows, p), rolls(nearby(rows, gone, p))), e : Elem<Pos>[p, gone]) -> Absurd = switch f {
+  MkFree(there, roll, few) => notBoth(posIn(p, gone), there, elemPosIn(p, gone, e));
+}
+
+// Challenge: "the forklifts might be able to access more rolls of paper". With more of them
+// gone, a neighbour that is still there was there before, so there are no more of them than before.
+erased function stillRoll(s : Bool, t : Bool, o : Option<Spot>, sub : (h : IsTrue(s)) -> IsTrue(t)) -> (h : IsTrue(isRoll(t ? Some(Floor) : o))) -> IsTrue(isRoll(s ? Some(Floor) : o)) {
+  if (t) { return (h) => switch h { }; }
+  if (s) { return (h) => switch sub(trivial) { }; }
+  return (h) => h;
+}
+erased function stillThere(rows : List<List<Spot>>, gone : List<Pos>, more : List<Pos>, sub : (y : Pos, e : Elem<Pos>[y, gone]) -> Elem<Pos>[y, more], o : Option<Pos>)
+    -> (h : IsTrue(isRoll(leftBy(rows, more)(o)))) -> IsTrue(isRoll(leftBy(rows, gone)(o))) = switch o {
+  None => (h) => h;
+  Some(q) => stillRoll(posIn(q, gone), posIn(q, more), atPos<Spot>(rows, q), (h) => elemPosIn(q, more, sub(q, posInElem(q, gone)(h))));
+}
+erased function grows(rows : List<List<Spot>>) -> Grows<Pos>(Removable(rows)) = (gone, more, p, sub, h) => growsBy(rows, gone, more, p, sub, freeAt(rows, gone, p, h), posIn(p, more), Refl)
+erased function growsBy(rows : List<List<Spot>>, gone : List<Pos>, more : List<Pos>, p : Pos, sub : (y : Pos, e : Elem<Pos>[y, gone]) -> Elem<Pos>[y, more],
+    f : Free(posIn(p, gone), atPos<Spot>(rows, p), rolls(nearby(rows, gone, p))), s : Bool, e : Id<Bool>[posIn(p, more), s])
+    -> Or(Elem<Pos>[p, more], IsTrue(removable(rows, more, p))) {
+  if (s) { return InL(Elem<Pos>[p, more], IsTrue(removable(rows, more, p)), posInElem(p, more)(idIsTrue(posIn(p, more), e))); }
+  return InR(Elem<Pos>[p, more], IsTrue(removable(rows, more, p)), canGo(posIn(p, more), atPos<Spot>(rows, p), nearby(rows, more, p), fewer(rows, gone, more, p, sub, e, f)));
+}
+erased function fewer(rows : List<List<Spot>>, gone : List<Pos>, more : List<Pos>, p : Pos, sub : (y : Pos, e : Elem<Pos>[y, gone]) -> Elem<Pos>[y, more], e : Id<Bool>[posIn(p, more), false],
+    f : Free(posIn(p, gone), atPos<Spot>(rows, p), rolls(nearby(rows, gone, p))))
+    -> Free(posIn(p, more), atPos<Spot>(rows, p), rolls(nearby(rows, more, p))) = switch f {
+  MkFree(there, roll, few) => MkFree(posIn(p, more), atPos<Spot>(rows, p), rolls(nearby(rows, more, p)), e, roll,
+    leqLt(rolls(nearby(rows, more, p)), rolls(nearby(rows, gone, p)), four,
+      tallyLeq<Option<Pos>, Option<Spot>, Option<Spot>>(isRoll, isRoll, leftBy(rows, more), leftBy(rows, gone), eight(p), (o) => stillThere(rows, gone, more, sub, o)), few));
+}
+erased function leqLt(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLeq(a, b), true], q : Id<Bool>[natLt(b, c), true]) -> Id<Bool>[natLt(a, c), true] = natLeqTrans(S(a), S(b), c, p, q)
+
+// ---------------------------------------------------------------------------
+// 3. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many rolls of paper in total can be removed by the Elves and their
+// forklifts?" The number, with the proof that there is a way to remove so many, one at a time,
+// after which nothing can be removed.
+data Answer(text : List<String>) { MkAnswer(d : Diagram(text), n : Int, erased ok : Removed<Pos>(Removable(rowsOf(text, d)), n)) }
+// Helper: the number, as text. Whichever way the Elves go on until they have to stop, this is
+// the number of rolls they have removed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : Removed<Pos>(Removable(rowsOf(text, answer.d)), n)) -> Id<String>[shown(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneRemoved<Pos>(Removable(rowsOf(text, answer.d)), once(rowsOf(text, answer.d)), grows(rowsOf(text, answer.d)), answer.n, n, answer.ok, spec))
+
+// Challenge: "as many rolls of paper as possible". No way to remove rolls, finished or not,
+// removes more of them.
+erased function noneMore(text : List<String>, answer : Answer(text), some : List<Pos>, l : Legal<Pos>(Removable(rowsOf(text, answer.d)))[some]) -> IsTrue(natLeq(lengthNat(some), lengthNat(answer.ok.gone))) =
+  mostRemoved<Pos>(Removable(rowsOf(text, answer.d)), once(rowsOf(text, answer.d)), grows(rowsOf(text, answer.d)), answer.ok.gone, answer.ok.stuck, some, l)
+
+// ---------------------------------------------------------------------------
+// 4. A schedule, and its test
+// ---------------------------------------------------------------------------
+
+// Helper: what the worklist says of a position: it stays as it is, or its roll goes in a round.
+// Rounds are binary numbers: there can be thousands, and each is compared eight times.
+data Fate { Stays | Goes(round : Bin) }
+// the diagram with the schedule laid over it (lib/grid.fab)
+const Cell : Type = Labelled<Spot, Fate>;
+function fateOf(l : Option<Fate>) -> Option<Bin> = switch l { None => None; Some(f) => switch f { Stays => None; Goes(b) => Some(b); }; }
+function roundOf(o : Option<Cell>) -> Option<Bin> = switch o { None => None; Some(x) => switch x { MkLabelled(s, l) => fateOf(l); }; }
+
+// Helper: a neighbour that has a roll which stays, and one whose roll is still there when round
+// b starts. The rolls of one round don't count each other as gone, as in the puzzle's rounds.
+function stays(o : Option<Cell>) -> Bool = isRoll(itemOf<Spot, Fate>(o)) ? isNone(roundOf(o)) : false
+function notBefore(r : Option<Bin>, b : Bin) -> Bool = switch r { None => true; Some(s) => binLt(s, b) ? false : true; }
+function waits(b : Bin) -> (Option<Cell>) -> Bool = (o : Option<Cell>) => isRoll(itemOf<Spot, Fate>(o)) ? notBefore(roundOf(o), b) : false
+
+// THE TEST. An empty spot has no round. A roll that stays has four neighbours that stay. A
+// roll that goes in round b, before the end, has fewer than four that are still there.
+function fits(end : Bin, s : Spot, r : Option<Bin>, ns : List<Option<Cell>>) -> Bool = switch s {
+  Floor => isNone(r);
+  Roll => switch r {
+    None => natLeq(four, tally<Option<Cell>>(stays, ns));
+    Some(b) => both(binLt(b, end), natLt(tally<Option<Cell>>(waits(b), ns), four));
+  };
+}
+function inTime(end : Bin) -> (Cell, List<Option<Cell>>) -> Bool =
+  (x : Cell, ns : List<Option<Cell>>) => switch x { MkLabelled(s, l) => fits(end, s, fateOf(l), ns); }
+// Helper: is it a roll that goes? These are counted.
+function goes(x : Cell, ns : List<Option<Cell>>) -> Bool = switch x { MkLabelled(s, l) => isSome(fateOf(l)); }
+
+// ---------------------------------------------------------------------------
+// 5. A schedule that passes can be carried out
+// ---------------------------------------------------------------------------
+//
+// `rounds` (lib/removal.fab) goes through the rounds by induction. It asks for `ready`: in round
+// k, with exactly the rolls of the earlier rounds gone, each roll of round k can be removed. After
+// the last round nothing can be (`stuckAt`), and the rolls that are gone are the ones counted.
+
+// Helper: the round of a position as a `Nat`, which only the proof uses.
+function natOf(o : Option<Bin>) -> Option<Nat> = switch o { None => None; Some(b) => Some(toNat(b)); }
+function when(g : List<List<Cell>>) -> (Pos) -> Option<Nat> = (p : Pos) => natOf(roundOf(atPos<Cell>(g, p)))
+// the schedule lies over this very diagram
+function Same(rows : List<List<Spot>>, g : List<List<Cell>>) -> Type = (p : Pos) -> Id<Option<Spot>>[itemOf<Spot, Fate>(atPos<Cell>(g, p)), atPos<Spot>(rows, p)]
+
+// what the test says of a position whose roll goes in a round
+prop Timed(end : Bin, o : Option<Cell>, ns : List<Option<Cell>>) {
+  MkTimed(b : Bin, due : Id<Option<Bin>>[roundOf(o), Some(b)], roll : Id<Option<Spot>>[itemOf<Spot, Fate>(o), Some(Roll)], before : Id<Bool>[natLt(toNat(b), toNat(end)), true],
+    few : Id<Bool>[natLt(tally<Option<Cell>>(waits(b), ns), four), true])
+}
+function Tested(end : Bin, o : Option<Cell>, ns : List<Option<Cell>>) -> Prop = (x : Cell, e : Id<Option<Cell>>[o, Some(x)]) -> IsTrue(inTime(end)(x, ns))
+erased function timed(end : Bin, o : Option<Cell>, ns : List<Option<Cell>>, t : Tested(end, o, ns)) -> (h : IsTrue(isSome(roundOf(o)))) -> Timed(end, o, ns) = switch o {
+  None => (h) => switch h { };
+  Some(x) => (h) => timedAt(end, x, ns, t(x, Refl))(h);
+}
+erased function timedAt(end : Bin, x : Cell, ns : List<Option<Cell>>, t : IsTrue(inTime(end)(x, ns))) -> (h : IsTrue(isSome(roundOf(Some(x))))) -> Timed(end, Some(x), ns) = switch x {
+  MkLabelled(s, l) => timedBy(end, s, l, ns, fateOf(l), Refl)(t);
+}
+erased function timedBy(end : Bin, s : Spot, l : Option<Fate>, ns : List<Option<Cell>>, r : Option<Bin>, e : Id<Option<Bin>>[fateOf(l), r])
+    -> (t : IsTrue(fits(end, s, fateOf(l), ns))) -> (h : IsTrue(isSome(fateOf(l)))) -> Timed(end, Some(MkLabelled(s, l)), ns) = switch r {
+  None => (t) => (h) => switch transport((z : Option<Bin>) => IsTrue(isSome(z)), e)(h) { };
+  Some(b) => (t) => (h) => timedRoll(end, s, l, ns, b, e)(transport((z : Option<Bin>) => IsTrue(fits(end, s, z, ns)), e)(t));
+}
+erased function timedRoll(end : Bin, s : Spot, l : Option<Fate>, ns : List<Option<Cell>>, b : Bin, e : Id<Option<Bin>>[fateOf(l), Some(b)])
+    -> (t : IsTrue(fits(end, s, Some(b), ns))) -> Timed(end, Some(MkLabelled(s, l)), ns) = switch s {
+  Floor => (t) => switch t { };
+  Roll => (t) => MkTimed(end, Some(MkLabelled(Roll, l)), ns, b, e, Refl, binLtSound(b, end, andL(binLt(b, end), natLt(tally<Option<Cell>>(waits(b), ns), four), t)),
+    isTrueId(natLt(tally<Option<Cell>>(waits(b), ns), four), andR(binLt(b, end), natLt(tally<Option<Cell>>(waits(b), ns), four), t)));
+}
+
+// a neighbour that is still there when round b starts goes in round b or later, or stays
+erased function notB(x : Bool, no : (h : IsTrue(x)) -> Absurd) -> IsTrue(x ? false : true) { if (x) { return no(trivial); } return trivial; }
+erased function notBeforeOf(r : Option<Bin>, b : Bin, no : (h : IsTrue(goneBy(natOf(r), toNat(b)))) -> Absurd) -> IsTrue(notBefore(r, b)) = switch r {
+  None => trivial;
+  Some(s) => notB(binLt(s, b), (h) => no(idIsTrue(natLt(toNat(s), toNat(b)), binLtSound(s, b, h))));
+}
+erased function waitsBy(s : Bool, spot : Option<Spot>, cell : Option<Cell>, same : Id<Option<Spot>>[itemOf<Spot, Fate>(cell), spot], b : Bin, early : (h : IsTrue(goneBy(natOf(roundOf(cell)), toNat(b)))) -> IsTrue(s))
+    -> (h : IsTrue(isRoll(s ? Some(Floor) : spot))) -> IsTrue(waits(b)(cell)) {
+  if (s) { return (h) => switch h { }; }
+  return (h) => andI(isRoll(itemOf<Spot, Fate>(cell)), notBefore(roundOf(cell), b), transport((z : Option<Spot>) => IsTrue(isRoll(z)), sym(same))(h), notBeforeOf(roundOf(cell), b, (m) => early(m)));
+}
+erased function waitsAt(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), gone : List<Pos>, b : Bin, every : (p : Pos, h : IsTrue(goneBy(when(g)(p), toNat(b)))) -> Elem<Pos>[p, gone], o : Option<Pos>)
+    -> (h : IsTrue(isRoll(leftBy(rows, gone)(o)))) -> IsTrue(waits(b)(nbAt<Cell>(g, o))) = switch o {
+  None => (h) => switch h { };
+  Some(q) => switch q { MkPos(r, c) => (h) => waitsBy(posIn(MkPos(r, c), gone), atPos<Spot>(rows, MkPos(r, c)), atPos<Cell>(g, MkPos(r, c)), same(MkPos(r, c)), b, (m) => elemPosIn(MkPos(r, c), gone, every(MkPos(r, c), m)))(h); };
+}
+
+// the roll of the schedule is the roll of the diagram, and back
+erased function onRows(a : Option<Spot>, b : Option<Spot>, e : Id<Option<Spot>>[a, b], roll : Id<Option<Spot>>[a, Some(Roll)]) -> Id<Option<Spot>>[b, Some(Roll)] = trans(sym(e), roll)
+erased function onPlan(a : Option<Spot>, b : Option<Spot>, e : Id<Option<Spot>>[a, b], roll : Id<Option<Spot>>[b, Some(Roll)]) -> Id<Option<Spot>>[a, Some(Roll)] = trans(e, roll)
+
+// in round k, with the earlier rounds gone, each roll of round k can be removed
+erased function hasRound(o : Option<Bin>, k : Nat) -> (h : IsTrue(goesAt(natOf(o), k))) -> IsTrue(isSome(o)) = switch o { None => (h) => h; Some(b) => (h) => trivial; }
+erased function notYet(o : Option<Nat>, k : Nat) -> (h : IsTrue(goesAt(o, k))) -> (m : IsTrue(goneBy(o, k))) -> Absurd = switch o {
+  None => (h) => (m) => h;
+  Some(t) => (h) => (m) => notBoth(natLt(k, k), natLtIrr(k), transport((z : Nat) => IsTrue(natLt(z, k)), natSound(t, k, h))(m));
+}
+erased function tested(g : List<List<Cell>>, end : Bin, ok : IsTrue(allPass<Cell>(inTime(end), g)), p : Pos) -> Tested(end, atPos<Cell>(g, p), around<Cell>(g, p)) =
+  (x, e) => allPassAt<Cell>(inTime(end), g, ok, p, x)(e)
+erased function ready(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), end : Bin, ok : IsTrue(allPass<Cell>(inTime(end), g))) -> Ready<Pos>(Removable(rows), when(g)) =
+  (k, gone, only, every, p, h) => readyBy(rows, g, same, end, k, gone, (q, e) => only(q, e), (q, m) => every(q, m), p, h,
+    timed(end, atPos<Cell>(g, p), around<Cell>(g, p), tested(g, end, ok, p))(hasRound(roundOf(atPos<Cell>(g, p)), k)(h)))
+erased function readyBy(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), end : Bin, k : Nat, gone : List<Pos>,
+    only : (p : Pos, e : Elem<Pos>[p, gone]) -> IsTrue(goneBy(when(g)(p), k)), every : (p : Pos, h : IsTrue(goneBy(when(g)(p), k))) -> Elem<Pos>[p, gone],
+    p : Pos, h : IsTrue(goesAt(when(g)(p), k)), t : Timed(end, atPos<Cell>(g, p), around<Cell>(g, p))) -> IsTrue(removable(rows, gone, p)) = switch t {
+  MkTimed(b, due, roll, before, few) => readyNow(rows, g, same, k, gone, only, every, p, h, b, natSound(toNat(b), k, transport((z : Option<Bin>) => IsTrue(goesAt(natOf(z), k)), due)(h)), roll, few);
+}
+erased function readyNow(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), k : Nat, gone : List<Pos>,
+    only : (p : Pos, e : Elem<Pos>[p, gone]) -> IsTrue(goneBy(when(g)(p), k)), every : (p : Pos, h : IsTrue(goneBy(when(g)(p), k))) -> Elem<Pos>[p, gone],
+    p : Pos, h : IsTrue(goesAt(when(g)(p), k)), b : Bin, at : Id<Nat>[toNat(b), k], roll : Id<Option<Spot>>[itemOf<Spot, Fate>(atPos<Cell>(g, p)), Some(Roll)],
+    few : Id<Bool>[natLt(tally<Option<Cell>>(waits(b), around<Cell>(g, p)), four), true]) -> IsTrue(removable(rows, gone, p)) =
+  canGo(posIn(p, gone), atPos<Spot>(rows, p), nearby(rows, gone, p), freeOf(posIn(p, gone), atPos<Spot>(rows, p), rolls(nearby(rows, gone, p)),
+    falseBy(posIn(p, gone), (i) => notYet(when(g)(p), k)(h)(only(p, posInElem(p, gone)(i)))),
+    onRows(itemOf<Spot, Fate>(atPos<Cell>(g, p)), atPos<Spot>(rows, p), same(p), roll),
+    leqLt(rolls(nearby(rows, gone, p)), tally<Option<Cell>>(waits(b), around<Cell>(g, p)), four,
+      tallyLeq<Option<Pos>, Option<Spot>, Option<Cell>>(isRoll, waits(b), leftBy(rows, gone), (o : Option<Pos>) => nbAt<Cell>(g, o), eight(p),
+        (o) => waitsAt(rows, g, same, gone, b, (q, m) => every(q, transport((z : Nat) => IsTrue(goneBy(when(g)(q), z)), at)(m)), o)), few)))
+
+// after the last round nothing can be removed: a roll that stays has four neighbours that stay
+erased function noneGone(r : Option<Bin>, k : Nat) -> (h : IsTrue(isNone(r))) -> (m : IsTrue(goneBy(natOf(r), k))) -> Absurd = switch r { None => (h) => (m) => m; Some(b) => (h) => (m) => h; }
+erased function staysBy(s : Bool, spot : Option<Spot>, cell : Option<Cell>, same : Id<Option<Spot>>[itemOf<Spot, Fate>(cell), spot], k : Nat, out : (i : IsTrue(s)) -> IsTrue(goneBy(natOf(roundOf(cell)), k)))
+    -> (h : IsTrue(stays(cell))) -> IsTrue(isRoll(s ? Some(Floor) : spot)) {
+  if (s) { return (h) => noneGone(roundOf(cell), k)(andR(isRoll(itemOf<Spot, Fate>(cell)), isNone(roundOf(cell)), h))(out(trivial)); }
+  return (h) => transport((z : Option<Spot>) => IsTrue(isRoll(z)), same)(andL(isRoll(itemOf<Spot, Fate>(cell)), isNone(roundOf(cell)), h));
+}
+erased function staysAt(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), gone : List<Pos>, k : Nat, only : (p : Pos, e : Elem<Pos>[p, gone]) -> IsTrue(goneBy(when(g)(p), k)), o : Option<Pos>)
+    -> (h : IsTrue(stays(nbAt<Cell>(g, o)))) -> IsTrue(isRoll(leftBy(rows, gone)(o))) = switch o {
+  None => (h) => switch h { };
+  Some(q) => switch q { MkPos(r, c) => (h) => staysBy(posIn(MkPos(r, c), gone), atPos<Spot>(rows, MkPos(r, c)), atPos<Cell>(g, MkPos(r, c)), same(MkPos(r, c)), k, (i) => only(MkPos(r, c), posInElem(MkPos(r, c), gone)(i)))(h); };
+}
+erased function enough(end : Bin, o : Option<Cell>, ns : List<Option<Cell>>, t : Tested(end, o, ns)) -> (roll : Id<Option<Spot>>[itemOf<Spot, Fate>(o), Some(Roll)]) -> (r : Id<Option<Bin>>[roundOf(o), None])
+    -> IsTrue(natLeq(four, tally<Option<Cell>>(stays, ns))) = switch o {
+  None => (roll) => (r) => switch roll { };
+  Some(x) => (roll) => (r) => enoughAt(end, x, ns, t(x, Refl))(roll)(r);
+}
+erased function enoughAt(end : Bin, x : Cell, ns : List<Option<Cell>>, t : IsTrue(inTime(end)(x, ns))) -> (roll : Id<Option<Spot>>[itemOf<Spot, Fate>(Some(x)), Some(Roll)]) -> (r : Id<Option<Bin>>[roundOf(Some(x)), None])
+    -> IsTrue(natLeq(four, tally<Option<Cell>>(stays, ns))) = switch x {
+  MkLabelled(s, l) => switch s {
+    Floor => (roll) => (r) => switch roll { };
+    Roll => (roll) => (r) => transport((z : Option<Bin>) => IsTrue(fits(end, Roll, z, ns)), r)(t);
+  };
+}
+erased function stuckAt(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), end : Bin, ok : IsTrue(allPass<Cell>(inTime(end), g)), gone : List<Pos>,
+    only : (p : Pos, e : Elem<Pos>[p, gone]) -> IsTrue(goneBy(when(g)(p), toNat(end))), every : (p : Pos, h : IsTrue(goneBy(when(g)(p), toNat(end)))) -> Elem<Pos>[p, gone]) -> Stuck<Pos>(Removable(rows), gone) =
+  (p, h) => stuckBy(rows, g, same, end, ok, gone, (q, e) => only(q, e), (q, m) => every(q, m), p, freeAt(rows, gone, p, h))
+erased function stuckBy(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), end : Bin, ok : IsTrue(allPass<Cell>(inTime(end), g)), gone : List<Pos>,
+    only : (p : Pos, e : Elem<Pos>[p, gone]) -> IsTrue(goneBy(when(g)(p), toNat(end))), every : (p : Pos, h : IsTrue(goneBy(when(g)(p), toNat(end)))) -> Elem<Pos>[p, gone], p : Pos,
+    f : Free(posIn(p, gone), atPos<Spot>(rows, p), rolls(nearby(rows, gone, p)))) -> Absurd = switch f {
+  MkFree(there, roll, few) => stuckNow(rows, g, same, end, ok, gone, only, every, p, there, roll, few, roundOf(atPos<Cell>(g, p)), Refl);
+}
+erased function stuckNow(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), end : Bin, ok : IsTrue(allPass<Cell>(inTime(end), g)), gone : List<Pos>,
+    only : (p : Pos, e : Elem<Pos>[p, gone]) -> IsTrue(goneBy(when(g)(p), toNat(end))), every : (p : Pos, h : IsTrue(goneBy(when(g)(p), toNat(end)))) -> Elem<Pos>[p, gone], p : Pos,
+    there : Id<Bool>[posIn(p, gone), false], roll : Id<Option<Spot>>[atPos<Spot>(rows, p), Some(Roll)], few : Id<Bool>[natLt(rolls(nearby(rows, gone, p)), four), true],
+    r : Option<Bin>, e : Id<Option<Bin>>[roundOf(atPos<Cell>(g, p)), r]) -> Absurd = switch r {
+  Some(b) => notBoth(posIn(p, gone), there, elemPosIn(p, gone, every(p, inRounds(g, end, ok, p, transport((z : Option<Bin>) => IsTrue(isSome(z)), sym(e))(trivial)))));
+  None => leqNotLt(four, rolls(nearby(rows, gone, p)),
+    upTo(four, tally<Option<Cell>>(stays, around<Cell>(g, p)), rolls(nearby(rows, gone, p)),
+      enough(end, atPos<Cell>(g, p), around<Cell>(g, p), tested(g, end, ok, p))(onPlan(itemOf<Spot, Fate>(atPos<Cell>(g, p)), atPos<Spot>(rows, p), same(p), roll))(e),
+      tallyLeq<Option<Pos>, Option<Cell>, Option<Spot>>(stays, isRoll, (o : Option<Pos>) => nbAt<Cell>(g, o), leftBy(rows, gone), eight(p), (o) => staysAt(rows, g, same, gone, toNat(end), only, o))),
+    idIsTrue(natLt(rolls(nearby(rows, gone, p)), four), few));
+}
+// every round is before the end
+erased function inRounds(g : List<List<Cell>>, end : Bin, ok : IsTrue(allPass<Cell>(inTime(end), g)), p : Pos, h : IsTrue(isSome(roundOf(atPos<Cell>(g, p))))) -> IsTrue(goneBy(when(g)(p), toNat(end))) =
+  inRoundsBy(end, atPos<Cell>(g, p), around<Cell>(g, p), timed(end, atPos<Cell>(g, p), around<Cell>(g, p), tested(g, end, ok, p))(h))
+erased function inRoundsBy(end : Bin, o : Option<Cell>, ns : List<Option<Cell>>, t : Timed(end, o, ns)) -> IsTrue(goneBy(natOf(roundOf(o)), toNat(end))) = switch t {
+  MkTimed(b, due, roll, before, few) => transport((z : Option<Bin>) => IsTrue(goneBy(natOf(z), toNat(end))), sym(due))(idIsTrue(natLt(toNat(b), toNat(end)), before));
+}
+
+// the rolls of one round, counted by a walk that is never run; and all that go, counted by one that is
+function atRound(k : Nat) -> (Cell, List<Option<Cell>>) -> Bool = (x : Cell, ns : List<Option<Cell>>) => goesAt(natOf(roundOf(Some(x))), k)
+erased function roundPass(o : Option<Cell>, ns : List<Option<Cell>>, k : Nat) -> (h : IsTrue(passAt<Cell>(atRound(k), o, ns))) -> IsTrue(goesAt(natOf(roundOf(o)), k)) = switch o { None => (h) => h; Some(x) => (h) => h; }
+erased function passRound(o : Option<Cell>, ns : List<Option<Cell>>, k : Nat) -> (h : IsTrue(goesAt(natOf(roundOf(o)), k))) -> IsTrue(passAt<Cell>(atRound(k), o, ns)) = switch o { None => (h) => h; Some(x) => (h) => h; }
+erased function batch(g : List<List<Cell>>, k : Nat) -> HowMany<Pos>((p : Pos) => IsTrue(goesAt(when(g)(p), k)), countPasses<Cell>(atRound(k), g)) =
+  sameHowMany<Pos>((p : Pos) => IsTrue(passes<Cell>(atRound(k), g, p)), (p : Pos) => IsTrue(goesAt(when(g)(p), k)), countPasses<Cell>(atRound(k), g), countIs<Cell>(atRound(k), g),
+    (p, h) => roundPass(atPos<Cell>(g, p), around<Cell>(g, p), k)(h), (p, h) => passRound(atPos<Cell>(g, p), around<Cell>(g, p), k)(h))
+erased function goesSome(o : Option<Cell>, ns : List<Option<Cell>>) -> (h : IsTrue(passAt<Cell>(goes, o, ns))) -> IsTrue(isSome(roundOf(o))) = switch o { None => (h) => h; Some(x) => switch x { MkLabelled(s, l) => (h) => h; }; }
+erased function someGoes(o : Option<Cell>, ns : List<Option<Cell>>) -> (h : IsTrue(isSome(roundOf(o)))) -> IsTrue(passAt<Cell>(goes, o, ns)) = switch o { None => (h) => h; Some(x) => switch x { MkLabelled(s, l) => (h) => h; }; }
+erased function goneSome(r : Option<Bin>, k : Nat) -> (h : IsTrue(goneBy(natOf(r), k))) -> IsTrue(isSome(r)) = switch r { None => (h) => h; Some(b) => (h) => trivial; }
+
+// THE THEOREM: a schedule that passes the test removes as many rolls as can be removed
+erased function carriedOut(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), end : Bin, ok : IsTrue(allPass<Cell>(inTime(end), g))) -> Removed<Pos>(Removable(rows), countPasses<Cell>(goes, g)) =
+  allRounds(rows, g, same, end, ok, rounds<Pos>(Removable(rows), once(rows), grows(rows), when(g), ready(rows, g, same, end, ok), (k : Nat) => countPasses<Cell>(atRound(k), g), (k) => batch(g, k), toNat(end)))
+erased function allRounds(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), end : Bin, ok : IsTrue(allPass<Cell>(inTime(end), g)), done : Rounds<Pos>(Removable(rows), when(g), toNat(end)))
+    -> Removed<Pos>(Removable(rows), countPasses<Cell>(goes, g)) = switch done {
+  MkRounds(gone, legal, only, every) => MkRemoved(Removable(rows), countPasses<Cell>(goes, g), gone, legal, stuckAt(rows, g, same, end, ok, gone, only, every),
+    oneHowMany<Pos>((p : Pos) => IsTrue(passes<Cell>(goes, g, p)), natToInt(lengthNat(gone)), countPasses<Cell>(goes, g),
+      MkHowMany((p : Pos) => IsTrue(passes<Cell>(goes, g, p)), natToInt(lengthNat(gone)), gone, legalOnce<Pos>(Removable(rows), once(rows), gone, legal),
+        (p, e) => someGoes(atPos<Cell>(g, p), around<Cell>(g, p))(goneSome(roundOf(atPos<Cell>(g, p)), toNat(end))(only(p, e))),
+        (p, h) => every(p, inRounds(g, end, ok, p, goesSome(atPos<Cell>(g, p), around<Cell>(g, p))(h))), Refl),
+      countIs<Cell>(goes, g)));
+}
+
+// ---------------------------------------------------------------------------
+// 6. Making the schedule (plain code, not trusted)
+// ---------------------------------------------------------------------------
+
+// Helper: the worklist. `near` has the number of rolls around each roll that is still there. A wave
+// is the rolls of one round. When a roll goes, each neighbour loses one, and the one
+// that comes down from four to three goes in the next round. Each roll goes once and looks at eight
+// neighbours, so this is O(size), however many rounds there are. The arrays have a border of
+// one empty position, so no neighbour is outside of them.
+data Hint { MkHint(fates : List<List<Fate>>, end : Bin) }
+
+effect function schedule(rows : List<List<Spot>>) -{IO}-> Hint {
+  const w = switch rows { Nil => 2; Cons(first, rest) => length(first) + 2; };
+  const size = w * (length(rows) + 2);
+  const paper : Array<Bool> = arrayFill(size, false)!;
+  let at = w + 1;
+  for (row of rows) {
+    let c = at;
+    for (x of row) { arraySet(paper, c, isRoll(Some(x)))!; c = c + 1; }
+    at = at + w;
+  }
+  const near : Array<Int> = arrayFill(size, -1)!;
+  const fates : Array<Fate> = arrayFill(size, Stays)!;
+  const steps = Cons(0 - w - 1, Cons(0 - w, Cons(1 - w, Cons(-1, Cons(1, Cons(w - 1, Cons(w, Cons(w + 1, Nil))))))));
+  let round = BZ;
+  let wave : List<Int> = Nil;
+  for (let p = 0; p < size; p = p + 1) {
+    if (arrayGetOr(paper, p, false)!) {
+      let n = 0;
+      for (s of steps) { if (arrayGetOr(paper, p + s, false)!) { n = n + 1; } }
+      if (n < 4) { arraySet(fates, p, Goes(round))!; wave = Cons(p, wave); } else { arraySet(near, p, n)!; }
+    }
+  }
+  while (!isEmptyList(wave)) {
+    round = inc(round);
+    let next : List<Int> = Nil;
+    for (p of wave) {
+      for (s of steps) {
+        const n = arrayGetOr(near, p + s, -1)!;
+        if (n > 4) { arraySet(near, p + s, n - 1)!; }
+        if (n === 4) { arraySet(near, p + s, -1)!; arraySet(fates, p + s, Goes(round))!; next = Cons(p + s, next); }
+      }
+    }
+    wave = next;
+  }
+  let out : List<List<Fate>> = Nil;
+  at = w + 1;
+  for (row of rows) {
+    let line : List<Fate> = Nil;
+    let c = at;
+    for (x of row) { line = Cons(arrayGetOr(fates, c, Stays)!, line); c = c + 1; }
+    out = Cons(reverse(line), out);
+    at = at + w;
+  }
+  return MkHint(reverse(out), round);
+}
+function isEmptyList(xs : List<Int>) -> Bool = switch xs { Nil => true; Cons(x, rest) => false; }
+
+// ---------------------------------------------------------------------------
+// 7. From the lines to the answer
+// ---------------------------------------------------------------------------
+
+// Helper: the hint, laid over the diagram. Whatever is in the hint, the spots are the diagram's.
+data Planned(rows : List<List<Spot>>) { MkPlanned(g : List<List<Cell>>, erased same : Same(rows, g)) }
+function planned(rows : List<List<Spot>>, fates : List<List<Fate>>) -> Planned(rows) = MkPlanned(rows, labelGrid<Spot, Fate>(rows, fates), sameSpots(rows, fates))
+erased function sameSpots(rows : List<List<Spot>>, fates : List<List<Fate>>) -> Same(rows, labelGrid<Spot, Fate>(rows, fates)) = (p) => sameSpot(rows, fates, p)
+erased function sameSpot(rows : List<List<Spot>>, fates : List<List<Fate>>, p : Pos) -> Id<Option<Spot>>[itemOf<Spot, Fate>(atPos<Cell>(labelGrid<Spot, Fate>(rows, fates), p)), atPos<Spot>(rows, p)] =
+  switch p { MkPos(r, c) => labelAt<Spot, Fate>(rows, fates, r, c); }
+
+// The test, and the answer if it passes. A mistake in the worklist is a refusal.
+function answerOf(erased text : List<String>, d : Diagram(text), end : Bin, plan : Planned(rowsOf(text, d))) -> Option<Answer(text)> =
+  whenTrue(allPass<Cell>(inTime(end), plan.g), (ok) => Some(MkAnswer(text, d, countPasses<Cell>(goes, plan.g), carriedOut(rowsOf(text, d), plan.g, plan.same, end, ok))), None)
+
+effect function report(text : List<String>) -{IO}-> String {
+  switch readBack<List<Spot>>(render, guess, text) {
+    None => { return "refused: not a diagram of . and @"; }
+    Some(read) => { return reportGrid(text, diagramOf(text, read))!; }
+  }
+}
+effect function reportGrid(text : List<String>, d : Option<Diagram(text)>) -{IO}-> String {
+  switch d {
+    None => { return "refused: not a grid (no rows, or rows of different lengths)"; }
+    Some(diagram) => { return reportHint(text, diagram, schedule(rowsOf(text, diagram))!); }
+  }
+}
+function reportHint(erased text : List<String>, d : Diagram(text), hint : Hint) -> String = switch hint {
+  MkHint(fates, end) => reportAnswer(text, answerOf(text, d, end, planned(rowsOf(text, d), fates)));
+}
+function reportAnswer(erased text : List<String>, a : Option<Answer(text)>) -> String = switch a {
+  None => "refused: the schedule doesn't pass its test";
+  Some(answer) => shown(text, answer);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+// Challenge: "Remove 12 rolls of paper". The puzzle's second step, drawn by the specification: the
+// thirteen rolls of the first step are gone, and x marks what can be removed now.
+function at(r : Int, c : Int) -> Pos = MkPos(intToNat(r), intToNat(c))
+const firstGone : List<Pos> = Cons(at(0, 2), Cons(at(0, 3), Cons(at(0, 5), Cons(at(0, 6), Cons(at(0, 8), Cons(at(1, 0), Cons(at(2, 6), Cons(at(4, 0), Cons(at(4, 9), Cons(at(7, 0), Cons(at(9, 0), Cons(at(9, 2), Cons(at(9, 8), Nil)))))))))))));
+function nextFrom(r : Nat, c : Nat, row : List<Spot>) -> String = switch row {
+  Nil => "";
+  Cons(x, rest) => strcat(removable(exampleRows, firstGone, MkPos(r, c)) ? "x" : (posIn(MkPos(r, c), firstGone) ? "." : mark(x)), nextFrom(r, S(c), rest));
+}
+function next(r : Int) -> String = nextFrom(intToNat(r), Z, orNil<Spot>(nth<List<Spot>>(exampleRows, intToNat(r))))
+const next0 : Id<String>[next(0), ".......x.."] = Refl;
+const next1 : Id<String>[next(1), ".@@.x.x.@x"] = Refl;
+const next2 : Id<String>[next(2), "x@@@@...@@"] = Refl;
+const next3 : Id<String>[next(3), "x.@@@@..x."] = Refl;
+const next4 : Id<String>[next(4), ".@.@@@@.x."] = Refl;
+const next5 : Id<String>[next(5), ".x@@@@@@.x"] = Refl;
+const next6 : Id<String>[next(6), ".x.@.@.@@@"] = Refl;
+const next7 : Id<String>[next(7), "..@@@.@@@@"] = Refl;
+const next8 : Id<String>[next(8), ".x@@@@@@@."] = Refl;
+const next9 : Id<String>[next(9), "....@@@..."] = Refl;
+
+// Challenge: "In this example, a total of 43 rolls of paper can be removed." The rounds of the
+// puzzle's nine steps, with the test and the count.
+const t0 : Fate = Goes(BZ);
+const t1 : Fate = Goes(B1(BZ));
+const t2 : Fate = Goes(B0(B1(BZ)));
+const t3 : Fate = Goes(B1(B1(BZ)));
+const t4 : Fate = Goes(B0(B0(B1(BZ))));
+const t5 : Fate = Goes(B1(B0(B1(BZ))));
+const t6 : Fate = Goes(B0(B1(B1(BZ))));
+const t7 : Fate = Goes(B1(B1(B1(BZ))));
+const t8 : Fate = Goes(B0(B0(B0(B1(BZ)))));
+const o : Fate = Stays;
+const f0 : List<Fate> = Cons(o, Cons(o, Cons(t0, Cons(t0, Cons(o, Cons(t0, Cons(t0, Cons(t1, Cons(t0, Cons(o, Nil))))))))));
+const f1 : List<Fate> = Cons(t0, Cons(t2, Cons(t3, Cons(o, Cons(t1, Cons(o, Cons(t1, Cons(o, Cons(t2, Cons(t1, Nil))))))))));
+const f2 : List<Fate> = Cons(t1, Cons(t3, Cons(t4, Cons(t6, Cons(t7, Cons(o, Cons(t0, Cons(o, Cons(t2, Cons(t2, Nil))))))))));
+const f3 : List<Fate> = Cons(t1, Cons(o, Cons(t5, Cons(t8, Cons(o, Cons(o, Cons(o, Cons(o, Cons(t1, Cons(o, Nil))))))))));
+const f4 : List<Fate> = Cons(t0, Cons(t2, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(t1, Cons(t0, Nil))))))))));
+const f5 : List<Fate> = Cons(o, Cons(t1, Cons(t3, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(t1, Nil))))))))));
+const f6 : List<Fate> = Cons(o, Cons(t1, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(t2, Nil))))))))));
+const f7 : List<Fate> = Cons(t0, Cons(o, Cons(t3, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(t3, Nil))))))))));
+const f8 : List<Fate> = Cons(o, Cons(t1, Cons(t2, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(t4, Cons(o, Nil))))))))));
+const f9 : List<Fate> = Cons(t0, Cons(o, Cons(t0, Cons(o, Cons(o, Cons(o, Cons(o, Cons(o, Cons(t0, Cons(o, Nil))))))))));
+const exampleFates : List<List<Fate>> = Cons(f0, Cons(f1, Cons(f2, Cons(f3, Cons(f4, Cons(f5, Cons(f6, Cons(f7, Cons(f8, Cons(f9, Nil))))))))));
+const examplePlan : Planned(exampleRows) = planned(exampleRows, exampleFates);
+const passed : IsTrue(allPass<Cell>(inTime(B1(B0(B0(B1(BZ))))), examplePlan.g)) = trivial;
+const total : Id<Int>[countPasses<Cell>(goes, examplePlan.g), 43] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day04/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; }))!);
+  return {};
+}

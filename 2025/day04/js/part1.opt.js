@@ -292,6 +292,14 @@ function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
   }
 }
 
+function tally(f, xs) {
+  const $s = xs;
+  switch ($s.tag) {
+    case "Nil": { return Z; }
+    default: return succIf(f($s.head), tally(f, $s.tail));
+  }
+}
+
 function nb(r, c, d) {
   const $s = d;
   switch ($s.tag) {
@@ -522,11 +530,7 @@ function isRoll(o) {
 }
 
 function rolls(around) {
-  const $s = around;
-  switch ($s.tag) {
-    case "Nil": { return Z; }
-    default: return succIf(isRoll($s.head), rolls($s.tail));
-  }
+  return tally(isRoll, around);
 }
 
 const four = intToNat(4n);
@@ -535,7 +539,7 @@ function reachable(x, around) {
   const $s = x;
   switch ($s.tag) {
     case "Floor": { return false; }
-    default: { const a = rolls(around); return natLeq(S(a), four); }
+    default: { const a = tally(isRoll, around); return natLeq(S(a), four); }
   }
 }
 

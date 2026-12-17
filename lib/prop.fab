@@ -16,6 +16,9 @@
 //
 // `andLI`, `andRI` and `idIsTrueI` (Day 10 part 2) take their propositions as implicits, for generic code.
 //
+// `Or(A, B)` (2025 Day 4 part 2) is "or" for two propositions that aren't tests, with a proof of one of them. Take it apart
+// with `orCase`: the release refuses a hypothesis that is applied in an arm of a `switch` on it, and takes it in a lambda.
+//
 // At the end: `eqB`, Boolean equality, with its soundness and the laws of an equivalence (Day 9).
 
 import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
@@ -151,7 +154,13 @@ erased function eqRefl(p : Bool) -> IsTrue(eqB(p, p)) {
 erased function refute(b : Bool, e : Id<Bool>[b, false], h : IsTrue(b)) -> IsTrue(false) =
   transport((z : Bool) => IsTrue(z), e)(h)
 
+// one of two propositions holds, and which one (2025 Day 4 part 2). For facts that aren't `Bool`s: `either` is the one for those
+prop Or(A : Prop, B : Prop) { InL(a : A) | InR(b : B) }
+// go on from either one. An arm of a `switch` on an `Or` may not apply a hypothesis (release 0.48.0), a lambda given to this may
+erased function orCase<A : Prop, B : Prop, C : Prop>(o : Or(A, B)) -> (f : (a : A) -> C) -> (g : (b : B) -> C) -> C = switch o { InL(a) => (f) => (g) => f(a); InR(b) => (f) => (g) => g(b); }
+
 export {
+  Or, InL, InR, orCase,
   Certified, MkCertified, certify,
   both, either, implies, not,
   andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,

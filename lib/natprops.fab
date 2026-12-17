@@ -14,7 +14,7 @@
 // Sections N5 to N7, the arithmetic, were written for Days 7 to 9, N8, the order with addition, for
 // Day 10, N9, `maxN` with the order, for Day 10 part 2, and N10, the two tests `natEq` and `natLt`
 // against sums and products, for Day 12. N11, `natToInt` of a sum, is from 2025 Day 1 part 2, and N12,
-// multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2. `natAdd` and `natMul` recurse on their left argument, so
+// multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2, and `succIfMono` (N9) from 2025 Day 4 part 2. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -421,6 +421,12 @@ erased function succIfLeq(b : Bool, n : Nat) -> Id<Bool>[natLeq(n, succIf(b, n))
   return natLeqRefl(n);
 }
 
+// one more on both sides, if on the left then on the right (2025 Day 4 part 2)
+erased function succIfMono(a : Bool, b : Bool, m : Nat, n : Nat, imp : (h : IsTrue(a)) -> IsTrue(b), p : Id<Bool>[natLeq(m, n), true]) -> Id<Bool>[natLeq(succIf(a, m), succIf(b, n)), true] {
+  if (a) { if (b) { return p; } else { return switch imp(trivial) { }; } }
+  else { if (b) { return natLeqTrans(m, n, S(n), p, leqSucc(n)); } else { return p; } }
+}
+
 // max(succIf(b, x), succIf(b, y)) <= succIf(b, max(x, y)) (equal, in fact: with b known, by computation)
 erased function maxSuccIf(b : Bool, x : Nat, y : Nat) -> Id<Bool>[natLeq(maxN(succIf(b, x), succIf(b, y)), succIf(b, maxN(x, y))), true] {
   if (b) { return natLeqRefl(maxN(x, y)); }
@@ -598,7 +604,7 @@ export {
   predEq, plusZero, plusSucc, plusSwap, plusAssoc, plusCancel, mulSucc, subAdd,
   plusTwo, dblAdd, dblPlus, dblInj, mulDbl, minAdd, triDbl, shiftS, shiftZ,
   leqSucc, leqPlusSelf, leqPlusL, leqPlusR,
-  maxL, maxR, maxLub, maxMono, plusMono, leqOfEq, succIfLeq, maxSuccIf, dblMono,
+  maxL, maxR, maxLub, maxMono, plusMono, leqOfEq, succIfMono, succIfLeq, maxSuccIf, dblMono,
   natEqRefl, natEqOf, natEqAdd, natEqPast, natEqPastR, ltSucc, ltStep, ltPlusL, ltWiden,
   LtOr, Below, AtEnd, ltUp, ltOr, LtCase, IsBelow, IsEnd, ltCase, belowAt, belowBy, plusMul, mulAssoc,
   plusInt,

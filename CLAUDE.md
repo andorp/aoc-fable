@@ -109,6 +109,10 @@ From its part 2: `subShorter` (`elem.fab`), `frontSame` (`decimal.fab`; the same
 From 2025 Day 4: `howmany.fab` (`HowMany<A>(P, n)`: exactly n things have the property P, as a list of them that is never built; `oneHowMany`: one number only; `fits`, the pigeonhole
 principle), `around.fab` (`eight`, `around`, `passes`: a test of an element and its eight neighbours; `countPasses` with `countIs`: one walk counts the positions that pass, proven for every
 test and grid), `exactLines` (`reading.fab`; the lines of a grid, where `textLines` would drop blank lines and leading spaces).
+From its part 2: `removal.fab` (things removed one at a time by a rule `can(gone, x)`: `Legal`, `Stuck`, `Removed`; if more gone never forbids a removal, `mostRemoved` and `oneRemoved`: every order
+ends with the same number; `rounds`: a schedule that is right round by round can be carried out), `allPass` + `allPassAt` (`around.fab`; does every element pass a test with its eight neighbours), `sameHowMany` (`howmany.fab`),
+`Or`, `InL`, `InR`, `orCase` (`prop.fab`; "or" of two propositions), `binLt` + `binLtSound` (`bin.fab`), `elemFst`, `elemSnd`, `elemSplit` (`elem.fab`; membership in `appendList`), `posIn` with `posInElem`, `elemPosIn`
+(`grid.fab`), `tally` + `tallyLeq` (`list.fab`; how many elements pass a test), `succIfMono` (`natprops.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -265,7 +269,8 @@ a range as an inductive relation with a proof that it allows one number, and "no
 about two neighbours (2025 Day 2), a specification with the puzzle's rule as a parameter `(Nat) -> Prop`, and a "for all k" from a list
 with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a maximum as a witness and a bound that is a
 function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3), a dynamic program as a table indexed by its size, whose entries are
-the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4).
+the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4),
+"the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1094,6 +1099,21 @@ effect function main() -{IO}-> Unit {
   It grows in the same way when the test ignores the neighbours: a profile has over 80% of the time in the checker's walk through the nested, unevaluated tails. node doesn't care. Prove once that the arms agree with the one-line form (`lineNext`, `gridNext`, `Refl` in each case), and keep the other proofs about that form.
 - **Find out why a pin is slow before you drop it.** We had first concluded "pin the specification, not the fast program". A copy of the walk without proofs, with one change at a time, showed the cause in minutes.
 - **`textLines` is wrong for a grid**: it drops blank lines inside and leading spaces, which moves rows and columns, and printing back compares with the lines after that. Use `exactLines`.
+
+### The release, 0.48.0 (2025 Day 4 part 2)
+
+- **"The order doesn't matter" is a theorem to prove once** (`lib/removal.fab`). State the steps (`Legal`) and the end (`Stuck`), not the order, and prove for the day's rule that nothing goes twice (`Once`) and that more gone never
+  forbids a removal (`Grows`). Uniqueness and "no way removes more" follow.
+- **Keep the input and grow a list of what is gone.** A specification over the original grid and a list `gone` needs no lemma about a grid that changes.
+- **Where a hypothesis `ih : (n : Nat) -> …` may be applied**, measured with nine small files: in an argument of a lemma it is accepted, also in an arm of a `switch` on a `Nat`. Anywhere in an arm of a `switch` on a proof of a `prop` it is refused
+  (`` `ih` is applied in an `erased` argument … ``), unless it is under a lambda there (`InL(e) => (u) => use(n, ih(n))`). In an argument of a lemma that returns a function it is refused if the function is returned as it is
+  (`later(n, ih(n))`: `` `ih` is applied inside a value handed at … ``), and accepted with the last argument written out: `(b) => later(n, ih(n))(b)`. For `Or` use `orCase(o)((a) => …)((b) => …)` in place of the `switch`.
+- **A constructor of a `prop` with propositions as data parameters takes them written out**: `InL(A, B, a)`.
+- **A prop or a data?** `Rounds` is a `data`, since `Removed`, which holds an `Id<Int>`, is built from it. Both are only in erased positions, so neither costs anything.
+- **One counting function with the test as a parameter** (`tally`), so that two counts over the same list compare with one lemma (`tallyLeq`). It isn't a loop: it is for short lists, like eight neighbours.
+- **Measure the naive way first.** 83 rounds over our grid take 0.07 s in plain JavaScript, less than our program. What grows is the number of rounds: two full rows of 20,000 take 10,000 rounds, 32 s against 0.2 s. A large full square, our first
+  idea of a hard case, takes one round.
+- **Let the test ask for less than the algorithm delivers.** The test accepts every schedule that can be carried out, not only the earliest one. It is simpler so, and numbering the rounds 0, 2, 4, … is no bug.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

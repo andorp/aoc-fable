@@ -1,0 +1,164 @@
+// lib/removal.fab: removing things one at a time, when a removal never stands in the way of another.
+//
+//     import { Legal, Stuck, Removed, Once, Grows, mostRemoved, oneRemoved, Rounds, Ready, rounds } from "../../lib/removal.fab"
+//
+// Written here (2025 Day 4 part 2). A rule `can : (List<A>, A) -> Prop` says what can be removed when the things in a
+// list are gone. `Legal<A>(can)[gone]`: the things in `gone` (the latest first) were removed one by one, and each could be when
+// its turn came. `Stuck(can, gone)`: nothing more can be. `Removed<A>(can, n)`: n things are removed that way until nothing
+// more can be. It is a specification: it doesn't say which way.
+//
+// R3, for a rule with two properties, `Once` (nothing goes twice) and `Grows` (when more is gone, what could go can still go):
+//   - `allGone`: whatever can be removed, in any order, is gone once nothing more can be;
+//   - `mostRemoved`: so no way to remove things removes more of them;
+//   - `oneRemoved`: and all ways that go on to the end remove the same number, so `Removed` allows one n only.
+// There is no equality test on A. The rolls of 2025 Day 4 are one case. Others would be peeling a graph (remove a vertex with fewer
+// than k neighbours left), and sorting topologically (take a task when all it needs is done).
+//
+// R4 is for programs, which remove many at once. A schedule `when : (A) -> Option<Nat>` gives each thing the round in which it
+// goes, or `None`. If in each round, with exactly the earlier rounds gone, each thing of the round can go (`Ready`), then the rounds
+// can be carried out one thing at a time (`rounds`). It asks how many go in each round (a `HowMany`, lib/howmany.fab), to have them as a list.
+//
+// Everything is in types and `erased` lemmas: a program that uses it has none of it in the JavaScript.
+
+import { List, Cons, Nil, lengthNat, appendList } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natLeq, natLt, natToInt } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, cong, trans, sym } from "fable:id"
+import { Or, InL, InR, orCase, isTrueId } from "./prop.fab"
+import { transport } from "./id.fab"
+import { natEq } from "./nat.fab"
+import { natLeqAntisym, natSound, natEqOf, ltSucc, ltStep, LtCase, IsBelow, IsEnd, ltOr, ltCase } from "./natprops.fab"
+import { Elem, Here, There, elemCase, elemFst, elemSnd, elemSplit, Distinct, DNil, DCons } from "./elem.fab"
+import { HowMany, fits, restOf, freshOf } from "./howmany.fab"
+
+// ---------------------------------------------------------------------------
+// R1. The specification
+// ---------------------------------------------------------------------------
+
+// what has been removed, the latest first: each thing could go when its turn came
+prop Legal<A>(can : (List<A>, A) -> Prop)[gone : List<A>] {
+    Untouched -> Legal<A>(can)[Nil]
+  | Take<x : A, gone : List<A>>(ok : can(gone, x), rest : Legal<A>(can)[gone]) -> Legal<A>(can)[Cons(x, gone)]
+}
+// nothing more can go
+function Stuck<A>(can : (List<A>, A) -> Prop, gone : List<A>) -> Prop = (x : A, h : can(gone, x)) -> Absurd
+
+// keep removing until nothing more can go: n things are removed
+data Removed<A>(can : (List<A>, A) -> Prop, n : Int) {
+  MkRemoved(gone : List<A>, legal : Legal<A>(can)[gone], stuck : Stuck<A>(can, gone), size : Id<Int>[natToInt(lengthNat(gone)), n])
+}
+
+// ---------------------------------------------------------------------------
+// R2. The two things to know about the rule
+// ---------------------------------------------------------------------------
+
+// nothing goes twice
+function Once<A>(can : (List<A>, A) -> Prop) -> Prop = (gone : List<A>, x : A, h : can(gone, x), e : Elem<A>[x, gone]) -> Absurd
+// when more is gone, what could go can still go, unless it is gone itself
+function Grows<A>(can : (List<A>, A) -> Prop) -> Prop =
+  (gone : List<A>, more : List<A>, x : A, sub : (y : A, e : Elem<A>[y, gone]) -> Elem<A>[y, more], h : can(gone, x)) -> Or(Elem<A>[x, more], can(more, x))
+
+// ---------------------------------------------------------------------------
+// R3. The order doesn't matter
+// ---------------------------------------------------------------------------
+
+// THE KEY LEMMA: whatever can be removed, in any order, is gone once nothing more can go
+erased function allGone<A>(can : (List<A>, A) -> Prop, grows : Grows<A>(can), gone : List<A>, stuck : Stuck<A>(can, gone), some : List<A>, l : Legal<A>(can)[some])
+    -> (x : A, e : Elem<A>[x, some]) -> Elem<A>[x, gone] = switch l {
+  Untouched => (x, e) => switch e { };
+  Take<y, t>(ok, rest) => (x, e) => elemCase<A, Elem<A>[x, gone]>(x, y, t, e)
+    ((s) => transport((z : A) => Elem<A>[z, gone], sym(s))(goneToo(can, grows, gone, stuck, t, (z, m) => allGone(can, grows, gone, stuck, t, rest)(z, m), y, ok)))
+    ((later) => allGone(can, grows, gone, stuck, t, rest)(x, later));
+}
+erased function goneToo<A>(can : (List<A>, A) -> Prop, grows : Grows<A>(can), gone : List<A>, stuck : Stuck<A>(can, gone), t : List<A>,
+    sub : (z : A, m : Elem<A>[z, t]) -> Elem<A>[z, gone], y : A, ok : can(t, y)) -> Elem<A>[y, gone] =
+  orCase<Elem<A>[y, gone], can(gone, y), Elem<A>[y, gone]>(grows(t, gone, y, sub, ok))((e) => e)((h) => switch stuck(y, h) { })
+
+// nothing is removed twice
+erased function legalOnce<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), gone : List<A>, l : Legal<A>(can)[gone]) -> Distinct<A>[gone] = switch l {
+  Untouched => DNil;
+  Take<y, t>(ok, rest) => onceMore(y, t, (e) => once(t, y, ok, e), legalOnce(can, once, t, rest));
+}
+erased function onceMore<A>(y : A, t : List<A>, fresh : (e : Elem<A>[y, t]) -> Absurd, rest : Distinct<A>[t]) -> Distinct<A>[Cons(y, t)] = DCons(fresh, rest)
+
+// so no way to remove things removes more of them
+erased function mostRemoved<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), grows : Grows<A>(can), gone : List<A>, stuck : Stuck<A>(can, gone), some : List<A>, l : Legal<A>(can)[some])
+    -> IsTrue(natLeq(lengthNat(some), lengthNat(gone))) = fits(some, gone, legalOnce(can, once, some, l), (x, e) => allGone(can, grows, gone, stuck, some, l)(x, e))
+// and every way that goes on until nothing can go removes the same number
+erased function oneRemoved<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), grows : Grows<A>(can), n : Int, m : Int, a : Removed<A>(can, n), b : Removed<A>(can, m)) -> Id<Int>[n, m] =
+  trans(sym(a.size), trans(cong((k : Nat) => natToInt(k), natLeqAntisym(lengthNat(a.gone), lengthNat(b.gone),
+    isTrueId(natLeq(lengthNat(a.gone), lengthNat(b.gone)), mostRemoved(can, once, grows, b.gone, b.stuck, a.gone, a.legal)),
+    isTrueId(natLeq(lengthNat(b.gone), lengthNat(a.gone)), mostRemoved(can, once, grows, a.gone, a.stuck, b.gone, b.legal)))), b.size))
+
+// ---------------------------------------------------------------------------
+// R4. Many at once, and round by round
+// ---------------------------------------------------------------------------
+
+// things that can all go now can go one after the other
+erased function legalAll<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), grows : Grows<A>(can), gone : List<A>, l : Legal<A>(can)[gone],
+    xs : List<A>, d : Distinct<A>[xs], now : (x : A, e : Elem<A>[x, xs]) -> can(gone, x)) -> Legal<A>(can)[appendList(xs, gone)] = switch xs {
+  Nil => l;
+  Cons(x, t) => oneMore(can, once, gone, x, t, freshOf(x, t, d), now(x, Here),
+    grows(gone, appendList(t, gone), x, (y, e) => elemSnd(y, t, gone, e), now(x, Here)),
+    legalAll(can, once, grows, gone, l, t, restOf(x, t, d), (y, e) => now(y, There(e))));
+}
+erased function oneMore<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), gone : List<A>, x : A, t : List<A>, fresh : (e : Elem<A>[x, t]) -> Absurd, ok : can(gone, x),
+    o : Or(Elem<A>[x, appendList(t, gone)], can(appendList(t, gone), x)), l : Legal<A>(can)[appendList(t, gone)]) -> Legal<A>(can)[Cons(x, appendList(t, gone))] = switch o {
+  InL(e) => switch notYet(can, once, gone, x, t, fresh, ok, elemSplit(x, t, gone, e)) { };
+  InR(h) => Take(can, h, l);
+}
+erased function notYet<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), gone : List<A>, x : A, t : List<A>, fresh : (e : Elem<A>[x, t]) -> Absurd, ok : can(gone, x),
+    o : Or(Elem<A>[x, t], Elem<A>[x, gone])) -> Absurd = orCase<Elem<A>[x, t], Elem<A>[x, gone], Absurd>(o)((a) => fresh(a))((b) => once(gone, x, ok, b))
+
+// a schedule gives some things a round to go in. Gone before round k, and gone in round k:
+function goneBy(o : Option<Nat>, k : Nat) -> Bool = switch o { None => false; Some(t) => natLt(t, k); }
+function goesAt(o : Option<Nat>, k : Nat) -> Bool = switch o { None => false; Some(t) => natEq(t, k); }
+
+// the first k rounds can be done: exactly what they say is gone, and legally
+data Rounds<A>(can : (List<A>, A) -> Prop, when : (A) -> Option<Nat>, k : Nat) {
+  MkRounds(gone : List<A>, legal : Legal<A>(can)[gone],
+    only : (x : A, e : Elem<A>[x, gone]) -> IsTrue(goneBy(when(x), k)),
+    every : (x : A, h : IsTrue(goneBy(when(x), k))) -> Elem<A>[x, gone])
+}
+// the schedule is right: in round k, with exactly the earlier rounds gone, each thing of round k can go
+function Ready<A>(can : (List<A>, A) -> Prop, when : (A) -> Option<Nat>) -> Prop = (k : Nat, gone : List<A>,
+  only : (x : A, e : Elem<A>[x, gone]) -> IsTrue(goneBy(when(x), k)), every : (x : A, h : IsTrue(goneBy(when(x), k))) -> Elem<A>[x, gone],
+  x : A, h : IsTrue(goesAt(when(x), k))) -> can(gone, x)
+
+// THE THEOREM about schedules: a right one can be carried out, round after round
+erased function rounds<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), grows : Grows<A>(can), when : (A) -> Option<Nat>, ready : Ready<A>(can, when),
+    size : (Nat) -> Int, batch : (k : Nat) -> HowMany<A>((x : A) => IsTrue(goesAt(when(x), k)), size(k)), k : Nat) -> Rounds<A>(can, when, k) = switch k {
+  Z => MkRounds(can, when, Z, Nil, Untouched(can), (x, e) => switch e { }, (x, h) => switch beforeZ(when(x), h) { });
+  S(j) => nextRound(can, once, grows, when, ready, size, j, batch(j), rounds(can, once, grows, when, ready, size, batch, j));
+}
+erased function beforeZ(o : Option<Nat>, h : IsTrue(goneBy(o, Z))) -> Absurd = switch o { None => h; Some(t) => notBelowZ(t, h); }
+erased function notBelowZ(t : Nat, h : IsTrue(natLt(t, Z))) -> Absurd = switch t { Z => h; S(p) => h; }
+erased function nextRound<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), grows : Grows<A>(can), when : (A) -> Option<Nat>, ready : Ready<A>(can, when),
+    size : (Nat) -> Int, j : Nat, b : HowMany<A>((x : A) => IsTrue(goesAt(when(x), j)), size(j)), done : Rounds<A>(can, when, j)) -> Rounds<A>(can, when, S(j)) = switch done {
+  MkRounds(gone, legal, only, every) => MkRounds(can, when, S(j), appendList(b.xs, gone),
+    legalAll(can, once, grows, gone, legal, b.xs, b.once, (x, e) => ready(j, gone, only, every, x, b.only(x, e))),
+    (x, e) => onlySoon(when, j, gone, b.xs, (y, m) => b.only(y, m), only, x, elemSplit(x, b.xs, gone, e)),
+    (x, h) => everySoon(when, j, gone, b.xs, (y, m) => b.every(y, m), every, x, soon(when(x), j, h)));
+}
+erased function onlySoon<A>(when : (A) -> Option<Nat>, j : Nat, gone : List<A>, xs : List<A>, now : (x : A, e : Elem<A>[x, xs]) -> IsTrue(goesAt(when(x), j)),
+    only : (x : A, e : Elem<A>[x, gone]) -> IsTrue(goneBy(when(x), j)), x : A, o : Or(Elem<A>[x, xs], Elem<A>[x, gone])) -> IsTrue(goneBy(when(x), S(j))) =
+  orCase<Elem<A>[x, xs], Elem<A>[x, gone], IsTrue(goneBy(when(x), S(j)))>(o)((a) => byNow(when(x), j, now(x, a)))((b) => byThen(when(x), j, only(x, b)))
+erased function everySoon<A>(when : (A) -> Option<Nat>, j : Nat, gone : List<A>, xs : List<A>, now : (x : A, h : IsTrue(goesAt(when(x), j))) -> Elem<A>[x, xs],
+    every : (x : A, h : IsTrue(goneBy(when(x), j))) -> Elem<A>[x, gone], x : A, o : Or(IsTrue(goesAt(when(x), j)), IsTrue(goneBy(when(x), j)))) -> Elem<A>[x, appendList(xs, gone)] =
+  orCase<IsTrue(goesAt(when(x), j)), IsTrue(goneBy(when(x), j)), Elem<A>[x, appendList(xs, gone)]>(o)((a) => elemFst(x, xs, gone, now(x, a)))((b) => elemSnd(x, xs, gone, every(x, b)))
+erased function byNow(o : Option<Nat>, j : Nat, h : IsTrue(goesAt(o, j))) -> IsTrue(goneBy(o, S(j))) = switch o {
+  None => h;
+  Some(t) => transport((z : Nat) => IsTrue(natLt(z, S(j))), sym(natSound(t, j, h)))(ltSucc(j));
+}
+erased function byThen(o : Option<Nat>, j : Nat, h : IsTrue(goneBy(o, j))) -> IsTrue(goneBy(o, S(j))) = switch o { None => h; Some(t) => ltStep(t, j)(h); }
+erased function soon(o : Option<Nat>, j : Nat, h : IsTrue(goneBy(o, S(j)))) -> Or(IsTrue(goesAt(o, j)), IsTrue(goneBy(o, j))) = switch o {
+  None => InR(IsTrue(goesAt(None, j)), IsTrue(goneBy(None, j)), h);
+  Some(t) => soonBy(t, j, ltCase(t, j, ltOr(t, j)(h)));
+}
+erased function soonBy(t : Nat, j : Nat, c : LtCase(t, j)) -> Or(IsTrue(goesAt(Some(t), j)), IsTrue(goneBy(Some(t), j))) = switch c {
+  IsBelow(h) => InR(IsTrue(natEq(t, j)), IsTrue(natLt(t, j)), h);
+  IsEnd(e) => InL(IsTrue(natEq(t, j)), IsTrue(natLt(t, j)), natEqOf(t, j, sym(e)));
+}
+
+export { Legal, Untouched, Take, Stuck, Removed, MkRemoved, Once, Grows, allGone, legalOnce, mostRemoved, oneRemoved, legalAll, goneBy, goesAt, Rounds, MkRounds, Ready, rounds }

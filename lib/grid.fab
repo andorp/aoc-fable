@@ -31,6 +31,7 @@
 // as labels (g's shape; a missing label is `None`), and `labelAt` proves that dropping the labels
 // gives g back at every position. A test over the labelled grid then speaks about g itself (Day
 // 10: heights laid over the map). `where(f, g)` lists the positions that pass f, in reading order.
+// `posIn(p, xs)` (2025 Day 4 part 2) tests whether p is in a list, and is the same as having an `Elem`: `posInElem`, `elemPosIn`.
 //
 // G6 (Day 12) is for proofs about steps: `nbP` (the neighbour of a `Pos`), `sidePos` (a place along
 // a side), the soundness of `eq` on `Dir`, `Four<A>` (a value per direction, read with `pick`) and
@@ -41,6 +42,7 @@ import { Option, None, Some, isSome } from "fable:option"
 import { Nat, Z, S } from "fable:nat"
 import { Id, Refl, cong, trans } from "fable:id"
 import { IsTrue, trivial } from "fable:prop"
+import { Elem, Here, There } from "./elem.fab"
 import { both, andL, andR, andI, andLI, andRI } from "./prop.fab"
 import { transport } from "./id.fab"
 import { natEq, shift } from "./nat.fab"
@@ -333,6 +335,26 @@ erased function dirRefl(d : Dir) -> IsTrue(eq(d, d)) = switch d { Up | Right | D
 erased function posRefl(p : Pos) -> IsTrue(posEq(p, p)) =
   switch p { MkPos(r, c) => andI(natEq(r, r), natEq(c, c), natEqRefl(r), natEqRefl(c)); }
 
+// is p in the list? (2025 Day 4 part 2), and the same as a proof of membership
+function posIn(p : Pos, xs : List<Pos>) -> Bool = switch xs { Nil => false; Cons(q, rest) => posEq(p, q) ? true : posIn(p, rest); }
+erased function posInElem(p : Pos, xs : List<Pos>) -> (h : IsTrue(posIn(p, xs))) -> Elem<Pos>[p, xs] = switch xs {
+  Nil => (h) => switch h { };
+  Cons(q, rest) => posInBy(p, q, rest, posEq(p, q), (e) => posSound(p, q)(e), (h) => posInElem(p, rest)(h));
+}
+erased function posInBy(p : Pos, q : Pos, rest : List<Pos>, s : Bool, same : (e : IsTrue(s)) -> Id<Pos>[p, q], later : (h : IsTrue(posIn(p, rest))) -> Elem<Pos>[p, rest])
+    -> (h : IsTrue(s ? true : posIn(p, rest))) -> Elem<Pos>[p, Cons(q, rest)] {
+  if (s) { return (h) => posHead(p, q, rest, same(trivial)); }
+  return (h) => posLater(p, q, rest, later(h));
+}
+erased function posHead(p : Pos, q : Pos, rest : List<Pos>, e : Id<Pos>[p, q]) -> Elem<Pos>[p, Cons(q, rest)] = switch e { Refl => Here; }
+erased function posLater(p : Pos, q : Pos, rest : List<Pos>, m : Elem<Pos>[p, rest]) -> Elem<Pos>[p, Cons(q, rest)] = There(m)
+erased function elemPosIn(p : Pos, xs : List<Pos>, m : Elem<Pos>[p, xs]) -> IsTrue(posIn(p, xs)) = switch m {
+  Here<x, t> => firstIn(posEq(x, x), posIn(x, t), posRefl(x));
+  There<x, y, t>(later) => laterIn(posEq(x, y), posIn(x, t), elemPosIn(x, t, later));
+}
+erased function firstIn(s : Bool, b : Bool, h : IsTrue(s)) -> IsTrue(s ? true : b) { if (s) { return trivial; } return switch h { }; }
+erased function laterIn(s : Bool, b : Bool, h : IsTrue(b)) -> IsTrue(s ? true : b) { if (s) { return trivial; } return h; }
+
 // one value per direction
 data Four<A> { MkFour(up : A, right : A, down : A, left : A) }
 function pick<A>(d : Dir, f : Four<A>) -> A =
@@ -355,5 +377,5 @@ export {
   hPair, vPair, hTest, vTest, lineOk, lineTest, rowsTest, gridOk, lineAt, cellOf, rightOf, leftEdgeOf, belowOf, topEdgeOf, facingOf,
   allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt,
   posEq, posSound, posListEq, posListSound, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, rowWhere, whereFrom, where,
-  nbP, sidePos, dirSound, dirRefl, posRefl, Four, MkFour, pick, allDirs, dirIn
+  nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn
 }

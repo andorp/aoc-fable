@@ -11,19 +11,20 @@
 //   - `filled` (Day 8), and the tests over a list `allOk`/`pairsOk`/`zipOk` with what they give at
 //     every position, past the end included (`allAt`, `pairsAt`, `zipAt`, `nthBeyond`): Day 9;
 //   - `setNth` (replace one element), `sumNat`, and `sumSet` (lowering one term by at most one lowers
-//     the sum by at most one): Day 10; `allSome` (a list of options, if none is missing): Day 12.
+//     the sum by at most one): Day 10; `allSome` (a list of options, if none is missing): Day 12;
+//   - `tally` (how many elements pass a test) and `tallyLeq` (when f of one reading of a list implies g of another): 2025 Day 4 part 2.
 //
 // `natAdd` recurses on its left argument, so each lemma is stated in the shape its induction peels:
 // a length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and only `plusZero` and
 // `plusSucc` are needed.
 
-import { List, Cons, Nil, appendList, reverse, reverseOnto, lengthNat } from "fable:list"
+import { List, Cons, Nil, map, appendList, reverse, reverseOnto, lengthNat } from "fable:list"
 import { Option, None, Some } from "fable:option"
 import { Nat, Z, S, natAdd, natSub, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue } from "fable:prop"
-import { minN, shift } from "./nat.fab"
-import { predEq, plusZero, plusSucc, leqPlusL, leqPlusR } from "./natprops.fab"
+import { minN, shift, succIf } from "./nat.fab"
+import { predEq, succIfMono, plusZero, plusSucc, leqPlusL, leqPlusR } from "./natprops.fab"
 import { Settles } from "./option.fab"
 import { andL, andR } from "./prop.fab"
 
@@ -332,6 +333,15 @@ erased function sumSet<A>(f : (A) -> Nat, xs : List<A>, i : Nat, p : A, q : A, e
   };
 }
 
+// how many elements pass, as a `Nat` (2025 Day 4 part 2). Plain recursion, not a loop: for short lists. What passes f on one side passes g on the other, so there
+// are at least as many: for two readings u and v of the same list
+function tally<A>(f : (A) -> Bool, xs : List<A>) -> Nat = switch xs { Nil => Z; Cons(x, rest) => succIf(f(x), tally(f, rest)); }
+erased function tallyLeq<C, A, B>(f : (A) -> Bool, g : (B) -> Bool, u : (C) -> A, v : (C) -> B, os : List<C>, imp : (o : C) -> (h : IsTrue(f(u(o)))) -> IsTrue(g(v(o))))
+    -> Id<Bool>[natLeq(tally<A>(f, map<C, A>(u, os)), tally<B>(g, map<C, B>(v, os))), true] = switch os {
+  Nil => Refl;
+  Cons(o, rest) => succIfMono(f(u(o)), g(v(o)), tally<A>(f, map<C, A>(u, rest)), tally<B>(g, map<C, B>(v, rest)), (h) => imp(o)(h), tallyLeq<C, A, B>(f, g, u, v, rest, imp));
+}
+
 export {
   nth, headOf, tailOf, allSome, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
@@ -340,5 +350,5 @@ export {
   allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, nthNext, nthBeyond,
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy,
-  setNth, sumNat, sumSet
+  setNth, sumNat, sumSet, tally, tallyLeq
 }

@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 3583 lines, `js/part1.opt.js`: 633 lines.
+`js/part1.js`: 3704 lines, `js/part1.opt.js`: 637 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -32,10 +32,53 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/one-row` | `6` | same | same |
 | `cases/only-newlines` | `refused: not a grid (no rows, or rows of different lengths)` | same | same |
 | `cases/other-character` | `refused: not a diagram of . and @` | same | same |
+| `cases/plus` | `4` | same | same |
 | `cases/right-edge` | `3` | same | same |
+| `cases/ring` | `4` | same | same |
 | `cases/shorter-row` | `refused: not a grid (no rows, or rows of different lengths)` | same | same |
 | `cases/three-around` | `4` | same | same |
+| `cases/three-rows` | `4` | same | same |
 | `cases/trailing-space` | `refused: not a diagram of . and @` | same | same |
 | `cases/two-by-two` | `4` | same | same |
+| `cases/two-rows` | `4` | same | same |
+| `cases/two-rows-stuck` | `6` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 4875 lines, `js/part2.opt.js`: 1181 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `43` | same | same |
+| `input` | `9206` | same | same |
+| `cases/all-rolls` | `4` | same | same |
+| `cases/blank-line-first` | `refused: not a grid (no rows, or rows of different lengths)` | same | same |
+| `cases/blank-line-inside` | `refused: not a grid (no rows, or rows of different lengths)` | same | same |
+| `cases/crlf` | `4` | same | same |
+| `cases/diagonals-only` | `5` | same | same |
+| `cases/empty` | `refused: not a grid (no rows, or rows of different lengths)` | same | same |
+| `cases/four-around` | `5` | same | same |
+| `cases/full-width` | `refused: not a diagram of . and @` | same | same |
+| `cases/leading-space` | `refused: not a diagram of . and @` | same | same |
+| `cases/longer-row` | `refused: not a grid (no rows, or rows of different lengths)` | same | same |
+| `cases/newlines-at-end` | `3` | same | same |
+| `cases/no-newline-at-end` | `3` | same | same |
+| `cases/no-rolls` | `0` | same | same |
+| `cases/one-column` | `6` | same | same |
+| `cases/one-empty-spot` | `0` | same | same |
+| `cases/one-roll` | `1` | same | same |
+| `cases/one-row` | `6` | same | same |
+| `cases/only-newlines` | `refused: not a grid (no rows, or rows of different lengths)` | same | same |
+| `cases/other-character` | `refused: not a diagram of . and @` | same | same |
+| `cases/plus` | `5` | same | same |
+| `cases/right-edge` | `3` | same | same |
+| `cases/ring` | `4` | same | same |
+| `cases/shorter-row` | `refused: not a grid (no rows, or rows of different lengths)` | same | same |
+| `cases/three-around` | `4` | same | same |
+| `cases/three-rows` | `27` | same | same |
+| `cases/trailing-space` | `refused: not a diagram of . and @` | same | same |
+| `cases/two-by-two` | `4` | same | same |
+| `cases/two-rows` | `24` | same | same |
+| `cases/two-rows-stuck` | `20` | same | same |
 
 **All builds agree with `fable run`.**

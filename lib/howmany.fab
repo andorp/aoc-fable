@@ -11,6 +11,8 @@
 // the other (`fits`: a list without repetition whose elements are all in ys is no longer than ys, the pigeonhole
 // principle). There is no equality test on A: `Distinct` and `Elem` (lib/elem.fab) don't need one.
 //
+// `sameHowMany` (part 2): two properties that imply each other hold of equally many things.
+//
 // The number is an `Int`, since a program counts with `Int`: `fable:nat`'s `natToInt` is only in the proof.
 
 import { List, Cons, Nil, lengthNat } from "fable:list"
@@ -81,4 +83,8 @@ erased function sameLength<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(
 erased function oneHowMany<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(P, n), b : HowMany<A>(P, m)) -> Id<Int>[n, m] =
   trans(sym(a.size), trans(cong((k : Nat) => natToInt(k), sameLength(P, n, m, a, b)), b.size))
 
-export { HowMany, MkHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }
+// things with P are things with Q and the other way round, so there are as many (2025 Day 4 part 2)
+erased function sameHowMany<A>(P : (A) -> Prop, Q : (A) -> Prop, n : Int, a : HowMany<A>(P, n), pq : (x : A, h : P(x)) -> Q(x), qp : (x : A, h : Q(x)) -> P(x)) -> HowMany<A>(Q, n) =
+  MkHowMany(Q, n, a.xs, a.once, (x, e) => pq(x, a.only(x, e)), (x, h) => a.every(x, qp(x, h)), a.size)
+
+export { HowMany, MkHowMany, sameHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }

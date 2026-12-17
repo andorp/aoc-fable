@@ -17,6 +17,8 @@
 // `Nat`s, and `binLeqSound` gives the `natLeq` fact. It is sound, not complete: a non-canonical zero
 // against `BZ` is refused (a certificate refuses rather than certify wrongly).
 //
+// `binLt` (2025 Day 4 part 2) is the strict order, from the same pass, with `binLtSound`.
+//
 // `sumIs(c, a, b)` (Day 12) tests c = a + b in one pass over the bits and builds no number, where
 // `binEq(add(a, b), c)` builds the sum first; `sumIsSound` gives the equation in `Nat`. `binInt` reads a
 // `Bin` out as an `Int`, to print it; `binIntOk` says that it is the `Int` of the `Nat` it stands for.
@@ -293,6 +295,10 @@ erased function binLeBySound(a : Bin, b : Bin, g : Bool, h : IsTrue(binLeBy(a, b
 erased function binLeqSound(a : Bin, b : Bin, h : IsTrue(binLeq(a, b))) -> Id<Bool>[natLeq(toNat(a), toNat(b)), true] = binLeBySound(a, b, false, h)
 
 // the length of a list, in binary (proven by `lenBinSound`).
+// a < b: the same walk, started with one to add (2025 Day 4 part 2)
+function binLt(a : Bin, b : Bin) -> Bool = binLeBy(a, b, true)
+erased function binLtSound(a : Bin, b : Bin, h : IsTrue(binLt(a, b))) -> Id<Bool>[natLeq(S(toNat(a)), toNat(b)), true] = binLeBySound(a, b, true, h)
+
 function lenBin<A>(xs : List<A>) -> Bin = switch xs { Nil => BZ; Cons(x, t) => inc(lenBin(t)); }
 
 erased function lenBinSound<A>(xs : List<A>) -> Id<Nat>[toNat(lenBin(xs)), lengthNat(xs)] = switch xs {
@@ -320,5 +326,5 @@ function binOfFuel(n : Int, fuel : Nat) -> Bin = switch fuel {
 }
 
 export { Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel,
-         binLeBy, binLeq, posSound, binLeBySound, binLeqSound,
+         binLeBy, binLeq, posSound, binLeBySound, binLeqSound, binLt, binLtSound,
          lowBit, highBits, sumIsBy, sumIs, sumIsBySound, sumIsSound, binInt, dblInt, binIntOk }

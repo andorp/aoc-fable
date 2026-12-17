@@ -40,7 +40,8 @@ import { Nat, Z, S, natLt, intToNat } from "fable:nat"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong } from "fable:id"
 import { not } from "../../lib/prop.fab"
-import { natEq, succIf } from "../../lib/nat.fab"
+import { natEq } from "../../lib/nat.fab"
+import { tally } from "../../lib/list.fab"
 import { Pos, MkPos } from "../../lib/grid.fab"
 import { HowMany, oneHowMany } from "../../lib/howmany.fab"
 import { eight, passes, countPasses, countIs } from "../../lib/around.fab"
@@ -81,7 +82,7 @@ function rowsOf(erased text : List<String>, d : Diagram(text)) -> List<List<Spot
 
 // Helper: is there a roll? Off the grid (`None`) there is none.
 function isRoll(o : Option<Spot>) -> Bool = switch o { None => false; Some(x) => switch x { Floor => false; Roll => true; }; }
-function rolls(around : List<Option<Spot>>) -> Nat = switch around { Nil => Z; Cons(o, rest) => succIf(isRoll(o), rolls(rest)); }
+function rolls(around : List<Option<Spot>>) -> Nat = tally<Option<Spot>>(isRoll, around)
 
 // Challenge: "The forklifts can only access a roll of paper if there are fewer than four
 // rolls of paper in the eight adjacent positions."
@@ -203,4 +204,4 @@ effect function main() -{IO}-> Unit {
 }
 
 // for part 2: the diagram, its reading, and which rolls can be accessed
-export { Spot, Floor, Roll, render, guess, level, Diagram, MkDiagram, rowsOf, isRoll, rolls, reachable, accessible }
+export { Spot, Floor, Roll, mark, render, guess, level, Diagram, MkDiagram, rowsOf, diagramOf, isRoll, rolls, four, reachable, accessible, exampleRows }

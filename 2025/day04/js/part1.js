@@ -44,6 +44,8 @@ const Refl = { tag: "Refl" };
 const Certified = (p) => "Certified";
 const MkCertified = (value) => ({ tag: "MkCertified", value });
 
+const Or = (A, B) => "Or";
+
 const NatTri = (a, b) => "NatTri";
 const NatTriLt = { tag: "NatTriLt" };
 const NatTriEq = { tag: "NatTriEq" };
@@ -62,6 +64,19 @@ const Done = { tag: "Done" };
 const Run = () => "Run";
 const MkRun = (height, run) => ({ tag: "MkRun", height, run });
 
+const Elem = (x, xs) => "Elem";
+
+const Distinct = (xs) => "Distinct";
+
+const Counted = (xs, n) => "Counted";
+
+const Suffix = (xs, t) => "Suffix";
+
+const Listed = (xs) => "Listed";
+const MkListed = (i) => ({ tag: "MkListed", i });
+
+const Sub = (ys, xs) => "Sub";
+
 const $d$d$d$d$d$d$d$d$d$dlib$dgrid$m$Dir = "..........lib.grid.Dir";
 const Up = { tag: "Up" };
 const Right = { tag: "Right" };
@@ -76,19 +91,6 @@ const MkLabelled = (item, label) => ({ tag: "MkLabelled", item, label });
 
 const Four = () => "Four";
 const MkFour = (up, right, down, left) => ({ tag: "MkFour", up, right, down, left });
-
-const Elem = (x, xs) => "Elem";
-
-const Distinct = (xs) => "Distinct";
-
-const Counted = (xs, n) => "Counted";
-
-const Suffix = (xs, t) => "Suffix";
-
-const Listed = (xs) => "Listed";
-const MkListed = (i) => ({ tag: "MkListed", i });
-
-const Sub = (ys, xs) => "Sub";
 
 const HowMany = (P, n) => "HowMany";
 const MkHowMany = (xs, once, only, every, size) => ({ tag: "MkHowMany", xs, once, only, every, size });
@@ -2578,6 +2580,28 @@ function sumNat($p0, $p1) {
   }
 }
 
+function tally(f, xs) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return Z; }
+      default: { let x = $sw.head; let rest = $sw.tail; return succIf(f(x), tally(f, rest)); }
+    }
+  }
+}
+
+function listedAll($p0, $p1) {
+  while (true) {
+    let t = $p0;
+    let acc = $p1;
+    let $v = t;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
+    }
+  }
+}
+
 function $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
   {
     const $sw = $a;
@@ -2993,6 +3017,24 @@ function sidePos(d, m, i) {
   }
 }
 
+function posIn($p0, $p1) {
+  while (true) {
+    let p = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return false; }
+      default: { let q = $v.head; let rest = $v.tail; if (posEq(p, q)) {
+  return true;
+} else {
+  $p0 = p;
+  $p1 = rest;
+  continue;
+} }
+    }
+  }
+}
+
 function pick(d, f) {
   {
     const $sw = f;
@@ -3014,18 +3056,6 @@ function pick(d, f) {
 
 function allDirs(g) {
   return g(Up) ? g(Right) ? g(Down) ? g(Left) : false : false : false;
-}
-
-function listedAll($p0, $p1) {
-  while (true) {
-    let t = $p0;
-    let acc = $p1;
-    let $v = t;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
-    }
-  }
 }
 
 function andThen(o, d) {
@@ -3194,6 +3224,103 @@ function beyond(r, c, q) {
   return either(natLeq(S(r), rowOf(q)), natLeq(c, colOf(q)));
 }
 
+function lineAll($p0, $p1, $p2, $p3, $p4, $p5, $p6) {
+  while (true) {
+    let t = $p0;
+    let a = $p1;
+    let b = $p2;
+    let d = $p3;
+    let us = $p4;
+    let ms = $p5;
+    let ds = $p6;
+    let $v = ms;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; let $v1 = us; switch ($v1.tag) {
+  case "Nil": { let $v2 = ds; switch ($v2.tag) {
+  case "Nil": { if (t(x, ring(a, None, None, b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
+  $p0 = t;
+  $p1 = None;
+  $p2 = Some(x);
+  $p3 = None;
+  $p4 = Nil;
+  $p5 = rest;
+  $p6 = Nil;
+  continue;
+} else {
+  return false;
+} }
+  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, None, None, b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(dt, Z)))) {
+  $p0 = t;
+  $p1 = None;
+  $p2 = Some(x);
+  $p3 = Some(v);
+  $p4 = Nil;
+  $p5 = rest;
+  $p6 = dt;
+  continue;
+} else {
+  return false;
+} }
+} }
+  default: { let u = $v1.head; let ut = $v1.tail; let $v2 = ds; switch ($v2.tag) {
+  case "Nil": { if (t(x, ring(a, Some(u), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(ut, Z), b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
+  $p0 = t;
+  $p1 = Some(u);
+  $p2 = Some(x);
+  $p3 = None;
+  $p4 = ut;
+  $p5 = rest;
+  $p6 = Nil;
+  continue;
+} else {
+  return false;
+} }
+  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, Some(u), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(ut, Z), b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(dt, Z)))) {
+  $p0 = t;
+  $p1 = Some(u);
+  $p2 = Some(x);
+  $p3 = Some(v);
+  $p4 = ut;
+  $p5 = rest;
+  $p6 = dt;
+  continue;
+} else {
+  return false;
+} }
+} }
+} }
+    }
+  }
+}
+
+function gridAll($p0, $p1, $p2) {
+  while (true) {
+    let t = $p0;
+    let up = $p1;
+    let rows = $p2;
+    let $v = rows;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let m = $v.head; let rest = $v.tail; let $v1 = rest; switch ($v1.tag) {
+  case "Nil": { return lineAll(t, None, None, None, up, m, Nil); }
+  default: { let n = $v1.head; if (lineAll(t, None, None, None, up, m, n)) {
+  $p0 = t;
+  $p1 = m;
+  $p2 = rest;
+  continue;
+} else {
+  return false;
+} }
+} }
+    }
+  }
+}
+
+function allPass(t, g) {
+  return gridAll(t, Nil, g);
+}
+
 function printsAs($p0, $p1, $p2) {
   while (true) {
     let render = $p0;
@@ -3349,13 +3476,7 @@ function isRoll(o) {
 }
 
 function rolls(around) {
-  {
-    const $sw = around;
-    switch ($sw.tag) {
-      case "Nil": { return Z; }
-      default: { let o = $sw.head; let rest = $sw.tail; return succIf(isRoll(o), rolls(rest)); }
-    }
-  }
+  return tally(isRoll, around);
 }
 
 const four = intToNat(4n);

@@ -14,6 +14,8 @@
 //     loops.
 //   - `countIs(t, g)`: THE THEOREM. `HowMany((p) => IsTrue(passes(t, g, p)), countPasses(t, g))`, for every test and
 //     every grid.
+//   - `allPass(t, g)` (part 2): does every element pass? The same walk, which stops at the first that doesn't. `allPassAt` reads it
+//     back: at every position, t holds of the element and what is around it.
 //
 // How the proof goes: A2 is the walk. It takes the rows above and below apart with a `switch`, for the checker's sake;
 // `lineNext` and `gridNext` say the same step in one line, for the proofs. A3 is the same count as a list of positions (`scanGrid`), which only the proof
@@ -25,7 +27,7 @@ import { Option, None, Some } from "fable:option"
 import { Nat, Z, S, natLeq, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { either, orL, orR, isTrueId, idIsTrue } from "./prop.fab"
+import { both, andL, andR, either, orL, orR, isTrueId, idIsTrue } from "./prop.fab"
 import { transport } from "./id.fab"
 import { shift } from "./nat.fab"
 import { shiftZ, natLtIrr, natLeqTrans, leqSucc, leqSelf } from "./natprops.fab"
@@ -299,4 +301,74 @@ erased function countIs<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>) 
     sym(gridIs<A>(t, (p : Pos) => passes<A>(t, g, p), Z, Nil, g, 0,
       (i, j) => trans(windowIs<A>(t, g, i, j), cong((z : Nat) => passes<A>(t, g, MkPos(z, j)), sym(shiftZ(i)))))))
 
-export { andThen, eight, around, passAt, passes, ring, lineCount, gridCount, countPasses, scanLine, scanGrid, windowIs, gridIs, gridOnly, gridEvery, gridOnce, countIs }
+// ---------------------------------------------------------------------------
+// A7. A test of every element (2025 Day 4 part 2)
+// ---------------------------------------------------------------------------
+
+// the same walk, for a test that each element has to pass. Two loops, and it stops at the first that doesn't
+function lineAll<A>(t : (A, List<Option<A>>) -> Bool, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, ms : List<A>, ds : List<A>) -> Bool = switch ms {
+  Nil => true;
+  Cons(x, rest) => switch us {
+    Nil => switch ds {
+      Nil => t(x, ring<A>(a, None, None, b, nth<A>(rest, Z), d, None, None)) ? lineAll(t, None, Some(x), None, Nil, rest, Nil) : false;
+      Cons(v, dt) => t(x, ring<A>(a, None, None, b, nth<A>(rest, Z), d, Some(v), nth<A>(dt, Z))) ? lineAll(t, None, Some(x), Some(v), Nil, rest, dt) : false;
+    };
+    Cons(u, ut) => switch ds {
+      Nil => t(x, ring<A>(a, Some(u), nth<A>(ut, Z), b, nth<A>(rest, Z), d, None, None)) ? lineAll(t, Some(u), Some(x), None, ut, rest, Nil) : false;
+      Cons(v, dt) => t(x, ring<A>(a, Some(u), nth<A>(ut, Z), b, nth<A>(rest, Z), d, Some(v), nth<A>(dt, Z))) ? lineAll(t, Some(u), Some(x), Some(v), ut, rest, dt) : false;
+    };
+  };
+}
+function gridAll<A>(t : (A, List<Option<A>>) -> Bool, up : List<A>, rows : List<List<A>>) -> Bool = switch rows {
+  Nil => true;
+  Cons(m, rest) => switch rest {
+    Nil => lineAll<A>(t, None, None, None, up, m, Nil);
+    Cons(n, more) => lineAll<A>(t, None, None, None, up, m, n) ? gridAll(t, m, rest) : false;
+  };
+}
+function allPass<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>) -> Bool = gridAll<A>(t, Nil, g)
+
+// what it gives: the test at each column, at each row, and so at every position with an element
+erased function lineAllNext<A>(t : (A, List<Option<A>>) -> Bool, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, x : A, rest : List<A>, ds : List<A>)
+    -> Id<Bool>[lineAll<A>(t, a, b, d, us, Cons(x, rest), ds),
+      both(winPass<A>(t, a, b, d, us, Cons(x, rest), ds, Z), lineAll<A>(t, nth<A>(us, Z), Some(x), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds)))] = switch us {
+  Nil => switch ds { Nil => Refl; Cons(v, dt) => Refl; };
+  Cons(u, ut) => switch ds { Nil => Refl; Cons(v, dt) => Refl; };
+}
+erased function lineAllAt<A>(t : (A, List<Option<A>>) -> Bool, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, ms : List<A>, ds : List<A>, j : Nat, x : A, e : Id<Option<A>>[nth<A>(ms, j), Some(x)])
+    -> (h : IsTrue(lineAll<A>(t, a, b, d, us, ms, ds))) -> IsTrue(winPass<A>(t, a, b, d, us, ms, ds, j)) = switch ms {
+  Nil => impossible "no element";
+  Cons(y, rest) => switch j {
+    Z => (h) => andL(winPass<A>(t, a, b, d, us, Cons(y, rest), ds, Z), lineAll<A>(t, nth<A>(us, Z), Some(y), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds)),
+      transport((z : Bool) => IsTrue(z), lineAllNext<A>(t, a, b, d, us, y, rest, ds))(h));
+    S(i) => (h) => transport((z : Bool) => IsTrue(z), winStep<A>(t, a, b, d, us, y, rest, ds, i))(
+      lineAllAt<A>(t, nth<A>(us, Z), Some(y), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds), i, x, e)(
+        andR(winPass<A>(t, a, b, d, us, Cons(y, rest), ds, Z), lineAll<A>(t, nth<A>(us, Z), Some(y), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds)),
+          transport((z : Bool) => IsTrue(z), lineAllNext<A>(t, a, b, d, us, y, rest, ds))(h))));
+  };
+}
+erased function gridAllRow<A>(t : (A, List<Option<A>>) -> Bool, up : List<A>, m : List<A>, rest : List<List<A>>)
+    -> (h : IsTrue(gridAll<A>(t, up, Cons(m, rest)))) -> IsTrue(lineAll<A>(t, None, None, None, up, m, rowAt<A>(rest, Z))) = switch rest {
+  Nil => (h) => h;
+  Cons(n, more) => (h) => andL(lineAll<A>(t, None, None, None, up, m, n), gridAll<A>(t, m, Cons(n, more)), h);
+}
+erased function gridAllRest<A>(t : (A, List<Option<A>>) -> Bool, up : List<A>, m : List<A>, rest : List<List<A>>)
+    -> (h : IsTrue(gridAll<A>(t, up, Cons(m, rest)))) -> IsTrue(gridAll<A>(t, m, rest)) = switch rest {
+  Nil => (h) => trivial;
+  Cons(n, more) => (h) => andR(lineAll<A>(t, None, None, None, up, m, n), gridAll<A>(t, m, Cons(n, more)), h);
+}
+erased function gridAllAt<A>(t : (A, List<Option<A>>) -> Bool, up : List<A>, rows : List<List<A>>, i : Nat, j : Nat, x : A, e : Id<Option<A>>[nth2<A>(rows, i, j), Some(x)])
+    -> (h : IsTrue(gridAll<A>(t, up, rows))) -> IsTrue(gridPass<A>(t, up, rows, i, j)) = switch rows {
+  Nil => impossible "no row";
+  Cons(m, rest) => switch i {
+    Z => (h) => lineAllAt<A>(t, None, None, None, up, m, rowAt<A>(rest, Z), j, x, e)(gridAllRow<A>(t, up, m, rest)(h));
+    S(k) => (h) => transport((z : Bool) => IsTrue(z), gridStep<A>(t, up, m, rest, k, j))(gridAllAt<A>(t, m, rest, k, j, x, e)(gridAllRest<A>(t, up, m, rest)(h)));
+  };
+}
+// THE LEMMA: each element x passes the test of itself and what is around it
+erased function allPassAt<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>, ok : IsTrue(allPass<A>(t, g)), p : Pos, x : A) -> (e : Id<Option<A>>[atPos<A>(g, p), Some(x)]) -> IsTrue(t(x, around<A>(g, p))) = switch p {
+  MkPos(r, c) => (e) => transport((o : Option<A>) => IsTrue(passAt<A>(t, o, around<A>(g, MkPos(r, c)))), e)(
+    transport((z : Bool) => IsTrue(z), windowIs<A>(t, g, r, c))(gridAllAt<A>(t, Nil, g, r, c, x, e)(ok)));
+}
+
+export { lineAll, gridAll, allPass, allPassAt, andThen, eight, around, passAt, passes, ring, lineCount, gridCount, countPasses, scanLine, scanGrid, windowIs, gridIs, gridOnly, gridEvery, gridOnce, countIs }
