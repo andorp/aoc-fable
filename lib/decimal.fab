@@ -18,6 +18,9 @@
 // least as many digits stays larger (`repeatMono`), and more copies make a number at least as large
 // (`repeatMore`).
 //
+// Which of two numerals with equally many digits is larger (2025 Day 3): `digitsLeq` compares them digit by digit
+// from the front, and `digitsLeqIs` proves that this is the order of their numbers, in both directions.
+//
 // The checker evaluates Horner's rule at about x3 per digit (the accumulator is read more than once):
 // a 9-digit numeral in a compile-time example took 16 s. Keep examples to short numerals.
 
@@ -30,8 +33,8 @@ import { IsTrue, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Finite } from "fable:finite"
 import { Bin, BZ, B0, B1, toNat, add, mul, addSound, mulSound } from "./bin.fab"
-import { plusInt, plusZero, plusSucc, plusAssoc, plusMul, plusComm, mulAssoc, mulOne, plusMono, leqPlusL, leqPlusFst, leqOfEq,
-  mulMonoL, mulMonoR, mulMono, leqPlusSelf, natLeqRefl, natLeqTrans, leqLtAbsurd, leqFalse } from "./natprops.fab"
+import { predEq, leqSucc, plusInt, plusZero, plusSucc, plusAssoc, plusMul, plusComm, mulAssoc, mulOne, plusMono, leqPlusL, leqPlusFst, leqOfEq,
+  mulMonoL, mulMonoR, mulMono, leqPlusSelf, natLeqRefl, natLeqTrans, leqLtAbsurd, leqFalse, natLeqAntisym, ltNotLeq, leqAdd } from "./natprops.fab"
 import { transportT } from "./id.fab"
 import { shift } from "./nat.fab"
 
@@ -320,8 +323,65 @@ erased function repeatMore(ds : List<Digit>, j : Nat, k : Nat) -> Id<Bool>[natLe
     repeatMore(ds, i, S(k)));
 }
 
+// ---------------------------------------------------------------------------
+// The order of two numerals with equally many digits (2025 Day 3)
+// ---------------------------------------------------------------------------
+
+// Digit by digit from the front: the first difference decides. O(number of digits), and no number is
+// built. Only for numerals of the same length: 9 is less than 10, and `digitsLeq` would say it is more.
+function digitLt(d : Digit, e : Digit) -> Bool = digitInt(d) < digitInt(e)
+function digitsLeq(xs : List<Digit>, ys : List<Digit>) -> Bool = switch xs {
+  Nil => true;
+  Cons(d, xr) => switch ys { Nil => false; Cons(e, yr) => digitLt(d, e) ? true : (digitLt(e, d) ? false : digitsLeq(xr, yr)); };
+}
+
+// the order of digits is the order of their values, by computing all hundred pairs
+erased function digitLtIs(d : Digit, e : Digit) -> Id<Bool>[digitLt(d, e), natLeq(S(digitNat(d)), digitNat(e))] = switch d {
+  D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => switch e { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; };
+}
+
+// as many digits, the same power of ten
+erased function tensSame(xs : List<Digit>, ys : List<Digit>, same : Id<Nat>[lengthNat(xs), lengthNat(ys)]) -> Id<Nat>[tens(xs), tens(ys)] = switch xs {
+  Nil => switch ys { Nil => Refl; Cons(e, yr) => impossible "0 digits are not S(_)"; };
+  Cons(d, xr) => switch ys {
+    Nil => impossible "S(_) digits are not 0";
+    Cons(e, yr) => cong((z : Nat) => natMul(intToNat(10), z), tensSame(xr, yr, predEq(lengthNat(xr), lengthNat(yr), same)));
+  };
+}
+
+// THE ORDER: digit by digit is by number
+erased function digitsLeqIs(xs : List<Digit>, ys : List<Digit>, same : Id<Nat>[lengthNat(xs), lengthNat(ys)]) -> Id<Bool>[digitsLeq(xs, ys), natLeq(numeral(xs), numeral(ys))] = switch xs {
+  Nil => switch ys { Nil => Refl; Cons(e, yr) => impossible "0 digits are not S(_)"; };
+  Cons(d, xr) => switch ys {
+    Nil => impossible "S(_) digits are not 0";
+    Cons(e, yr) => frontDecides(digitNat(d), digitNat(e), tens(yr), numeral(xr), numeral(yr), numeral(Cons(d, xr)), numeral(Cons(e, yr)),
+      trans(numSplit(digitNat(d), xr), cong((z : Nat) => natAdd(natMul(digitNat(d), z), numeral(xr)), tensSame(xr, yr, predEq(lengthNat(xr), lengthNat(yr), same)))),
+      numSplit(digitNat(e), yr),
+      transportT((z : Nat) => Id<Bool>[natLeq(S(numeral(xr)), z), true], tensSame(xr, yr, predEq(lengthNat(xr), lengthNat(yr), same)))(numBelow(xr)), numBelow(yr),
+      digitLt(d, e), digitLtIs(d, e), digitLt(e, d), digitLtIs(e, d),
+      digitsLeq(xr, yr), digitsLeqIs(xr, yr, predEq(lengthNat(xr), lengthNat(yr), same)));
+  };
+}
+// u = a t + x and v = b t + y, with x and y below t: if a < b then u < v, if b < a then v < u, and if
+// neither, a = b and the rest decides
+erased function frontDecides(a : Nat, b : Nat, t : Nat, x : Nat, y : Nat, u : Nat, v : Nat, eu : Id<Nat>[u, natAdd(natMul(a, t), x)], ev : Id<Nat>[v, natAdd(natMul(b, t), y)],
+    xt : Id<Bool>[natLeq(S(x), t), true], yt : Id<Bool>[natLeq(S(y), t), true],
+    s : Bool, ab : Id<Bool>[s, natLeq(S(a), b)], r : Bool, ba : Id<Bool>[r, natLeq(S(b), a)], q : Bool, rest : Id<Bool>[q, natLeq(x, y)])
+    -> Id<Bool>[s ? true : (r ? false : q), natLeq(u, v)] {
+  if (s) { return sym(natLeqTrans(u, S(u), v, leqSucc(u), frontLess(a, b, t, x, y, u, v, eu, ev, sym(ab), xt))); }
+  if (r) { return sym(ltNotLeq(u, v, frontLess(b, a, t, y, x, v, u, ev, eu, sym(ba), yt))); }
+  return trans(rest, sym(trans(cong((z : Nat) => natLeq(z, v), eu), trans(cong((z : Nat) => natLeq(natAdd(natMul(a, t), x), z),
+      trans(ev, cong((z : Nat) => natAdd(natMul(z, t), y), natLeqAntisym(b, a, leqFalse(S(a), b, sym(ab)), leqFalse(S(b), a, sym(ba)))))),
+    leqAdd(natMul(a, t), x, y)))));
+}
+erased function frontLess(a : Nat, b : Nat, t : Nat, x : Nat, y : Nat, u : Nat, v : Nat, eu : Id<Nat>[u, natAdd(natMul(a, t), x)], ev : Id<Nat>[v, natAdd(natMul(b, t), y)],
+    p : Id<Bool>[natLeq(S(a), b), true], xt : Id<Bool>[natLeq(S(x), t), true]) -> Id<Bool>[natLeq(S(u), v), true] =
+  natLeqTrans(S(u), natMul(b, t), v, belowStep(a, b, t, x, u, eu, p, xt),
+    transportT((z : Nat) => Id<Bool>[natLeq(natMul(b, t), z), true], sym(ev))(leqPlusFst(natMul(b, t), y)))
+
 export { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
   binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit,
   write, digitIntIs, timesTenInt, writeInt, digitsIntIs,
   tens, numAppend, numSplit, numBelow, notZero, digitPos, leadBig, tensMono, tensPos, tensOfLeq, nextNumeral, nextNumeralIs,
-  leads, nextLeads, tensAppend, appendIs, repeatTens, repeatMono, repeatMore }
+  leads, nextLeads, tensAppend, appendIs, repeatTens, repeatMono, repeatMore,
+  digitLt, digitsLeq, digitLtIs, tensSame, digitsLeqIs }

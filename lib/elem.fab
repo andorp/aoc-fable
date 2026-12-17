@@ -1,6 +1,6 @@
 // lib/elem.fab: membership in a list as a proof, and every element with its proof.
 //
-//     import { Elem, Here, There, elemCase, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll } from "../../lib/elem.fab"
+//     import { Elem, Here, There, elemCase, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll, Sub, SubNil, Keep, Leave, subNone, subReverse } from "../../lib/elem.fab"
 //
 // Written here (Day 7, where it was stated for one element type; generic here, checked with the
 // release). `Elem<A>[x, xs]` says where x is in xs (0, 1, … steps down), with no equality test: `Here`
@@ -21,8 +21,13 @@
 // relation. Prefer it to an equation `Id<Int>[length(xs), n]`: `length` runs in a helper that
 // `fable:list` doesn't export, and the release's checker doesn't come back from an equation between
 // two different recursive functions of one list. `elemCase` takes a membership in Cons(y, t) apart.
+//
+// `Sub<A>[ys, xs]` (2025 Day 3): ys is what is left of xs when some elements are left out, the others in
+// their order. A derivation goes through xs and says of each element whether it is kept. Reversing both
+// lists keeps the relation (`subReverse`), so a fact proven over the elements seen so far, newest first,
+// is a fact about the list.
 
-import { List, Cons, Nil } from "fable:list"
+import { List, Cons, Nil, reverse, reverseOnto } from "fable:list"
 import { Absurd } from "fable:prop"
 import { Id, Refl } from "fable:id"
 
@@ -72,4 +77,23 @@ function listedAll<A>(erased xs : List<A>, t : List<A>, erased s : Suffix<A>(xs)
   Cons(i, rest) => listedAll(xs, rest, Drop(xs, s), Cons(MkListed(xs, i, widen(xs, i, t, s)(Here)), acc));
 }
 
-export { Elem, Here, There, elemCase, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll }
+// some elements of xs, in the order they have there: each one is kept or left out
+prop Sub<A>[ys : List<A>, xs : List<A>] {
+    SubNil -> Sub<A>[Nil, Nil]
+  | Keep<x : A, ys : List<A>, xs : List<A>>(rest : Sub<A>[ys, xs]) -> Sub<A>[Cons(x, ys), Cons(x, xs)]
+  | Leave<x : A, ys : List<A>, xs : List<A>>(rest : Sub<A>[ys, xs]) -> Sub<A>[ys, Cons(x, xs)]
+}
+
+// all of them left out
+erased function subNone<A>(xs : List<A>) -> Sub<A>[Nil, xs] = switch xs { Nil => SubNil; Cons(x, rest) => Leave(subNone(rest)); }
+
+// the same elements of the reversed list, in the reversed order
+erased function subRevOnto<A>(ys : List<A>, xs : List<A>, p : Sub<A>[ys, xs]) -> (us : List<A>, vs : List<A>, q : Sub<A>[us, vs]) -> Sub<A>[reverseOnto(ys, us), reverseOnto(xs, vs)] = switch p {
+  SubNil => (us, vs, q) => q;
+  Keep<x, yt, xt>(rest) => (us, vs, q) => subRevOnto(yt, xt, rest)(Cons(x, us), Cons(x, vs), Keep(q));
+  Leave<x, yt, xt>(rest) => (us, vs, q) => subRevOnto(yt, xt, rest)(us, Cons(x, vs), Leave(q));
+}
+erased function subReverse<A>(ys : List<A>, xs : List<A>, p : Sub<A>[ys, xs]) -> Sub<A>[reverse(ys), reverse(xs)] = subRevOnto(ys, xs, p)(Nil, Nil, SubNil)
+
+export { Elem, Here, There, elemCase, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll,
+  Sub, SubNil, Keep, Leave, subNone, subRevOnto, subReverse }

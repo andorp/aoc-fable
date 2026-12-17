@@ -102,6 +102,8 @@ carry), and `natprops.fab` N12 (`plusComm`, `mulMonoL`, `mulMonoR`, `subBack`, `
 From its part 2: `rangesum.fab` (`Adds(bad, from)[n, s]`: the sum of the numbers in a range with any property `bad : (Nat) -> Prop`, as
 a relation that is never run; `oneSum`: it allows one sum; `skipTo`: over a gap without such numbers the sum carries over), a sequence of
 digits written k times (`repeatMono`, `repeatMore`, `tensAppend`) and `nextLeads` (`decimal.fab`), `mulMono` (`natprops.fab`).
+From 2025 Day 3: `Sub<A>[ys, xs]` (`elem.fab`; some elements of a list in their order, `Keep` or `Leave` for each) with `subReverse`, `digitsLeq` +
+`digitsLeqIs` (`decimal.fab`; numerals of equal length compared digit by digit, equal to `natLeq` of their numbers), `natprops.fab` N13 (`ltNotLeq`, `leqAdd`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -256,7 +258,8 @@ into pieces by an inductive family, and the induction hypothesis passed as a fun
 that travels with the state, and examples evaluated through the proven fast program (2025 Day 1 part 2), a sum over
 a range as an inductive relation with a proof that it allows one number, and "nothing is missed" from a gap lemma
 about two neighbours (2025 Day 2), a specification with the puzzle's rule as a parameter `(Nat) -> Prop`, and a "for all k" from a list
-with one entry per k whose end speaks for all larger k (2025 Day 2 part 2).
+with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a maximum as a witness and a bound that is a
+function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1039,6 +1042,24 @@ effect function main() -{IO}-> Unit {
   and one check at a time.
 - `(p, q) -> R` and `(p) -> (q) -> R` are different types: an alias used as the motive of `transport` must have the arrows of the lemma it rewrites.
 - **`Later` is a reserved builtin name** (HANDBOOK §26), so it can't be a constructor. `idiv` needs `import { idiv } from "fable:int"`; `/` on `Int` truncates and needs none.
+
+### The release, 0.48.0 (2025 Day 3)
+
+- **A hypothesis can't be applied directly in an arm of a `switch` on a `prop`**, not even as the result: with `f : (x : Nat) -> IsTrue(natLeq(x, Z))` and `p` a proof of a `prop`,
+  `switch p { MkP<k>(q) => f(n); }` is ``totality error: `f` is applied in an `erased` argument but is not a named definition …``, though there is no erased
+  argument. On a `data` family or a `Nat` the same arm checks, and so it does under a lambda (`MkP<k>(q) => (u) => f(n)`, so the goal-lambda form is fine). Or move the application into an
+  `erased function` that takes `f` as a parameter, and call that from the arm (`oldPair`).
+- **Take a loop's state apart before passing it to two functions.** `run(rest, nextTop(d, t), nextPair(d, t, p))` reads `t` twice per step: a pin with 5 batteries
+  took 11 s, and one with 8 more than a minute. `switch t { MkTop(…) => … MkTop(…) … }` first, and 15 batteries take a second. The same for the two values that
+  `addBank` joins: without it the pin of the whole example didn't end in 110 s.
+- **A left-to-right loop proves facts about the list backwards.** State the invariant about `seen`, newest first, and carry it over at the end with a lemma about `reverseOnto` (`subReverse`).
+  The run-time fields don't change, so nothing is cast at run time.
+- **A `prop` or a `data`?** `Makes` and `Sub` are only used to prove propositions. `Largest` is a `data`, since uniqueness (`oneLargest`) takes it apart to prove an `Id` (as a `prop`: `a proposition eliminates only into a proposition …`).
+- A comparison proven as an equation, `Id<Bool>[test(a, b), natLeq(…)]`, gives both directions, which a maximum needs (`sym(e)` in one branch, `leqFalse` in the other).
+- A constructor of a `prop` with a data parameter takes it written out, and the implicits are found: `Two(bank, on)`. `Two<a, b>(on)` is
+  ``type error: implicit argument `<...>` supplied to an explicit parameter — write it as an ordinary argument``.
+- `new` is a reserved word (``lex error: `new` is a JavaScript reserved word and cannot be used as an identifier``).
+- `digitsText` is not a loop: a line of 10,000 digits overflows node's stack when it is printed back, 5,000 are fine.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

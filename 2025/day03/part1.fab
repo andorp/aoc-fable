@@ -1,0 +1,365 @@
+// 2025 Day 3, part 1: the largest two-digit number that two batteries of each bank
+// can make, added up.
+//
+//   fable run 2025/day03/part1.fab 2025/day03/example   # 357
+//   fable run 2025/day03/part1.fab 2025/day03/input
+//
+// The tutorial is 2025/day03/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day03/part1.md)
+// ===========================================================================
+//
+//   (a) "labeled with their joltage rating, a value from 1 to 9", "each line of
+//        digits in your input corresponds to a single bank"
+//                              -> `Bank`: digits, none of them 0, and at
+//                                 least two of them                       (section 1)
+//   (b) "you need to turn on exactly two batteries", "(You cannot rearrange
+//        batteries.)"          -> `Sub` (lib/elem.fab): each battery is on
+//                                 or off, and the order stays             (section 1)
+//   (c) "the joltage that the bank produces is equal to the number formed by
+//        the digits on the batteries you've turned on"
+//                              -> `jolts`, `Makes`                        (section 1)
+//   (d) "the largest possible joltage each bank can produce"
+//                              -> `Largest`: the bank makes it, and
+//                                 nothing it makes is larger              (section 1)
+//   (e) "The total output joltage is the sum of the maximum joltage from each
+//        bank"                 -> `Total`                                 (section 1)
+//
+// The specification is a relation between banks and numbers. `oneLargest` and
+// `oneTotal` prove that it allows one number only (section 4).
+//
+// The program goes through a bank once, from left to right, and keeps the best
+// battery and the best two so far. `largest` is a total function from banks to
+// `Jolts(bank)`, the best two with the proof that they are the best: nothing is
+// tested at run time, and the only input refused is one that isn't a list of banks.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, all, isEmpty, reverse, reverseOnto } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natMul, natLeq, intToNat, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { not, isTrueId, idIsTrue } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natLeqRefl, natLeqTrans, natLeqAntisym, leqFalse, leqSucc, leqPlusR, mulMonoL } from "../../lib/natprops.fab"
+import { reverseReverse } from "../../lib/list.fab"
+import { Sub, SubNil, Keep, Leave, subNone, subReverse } from "../../lib/elem.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D7, D8, D9, digitNat, numeral, numeralOf, digitsText, digitsInt, digitsIntIs, notZero, digitsLeq, digitsLeqIs } from "../../lib/decimal.fab"
+import { Read, MkRead, readBack, textLines } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "each labeled with their joltage rating, a value from 1 to 9", "each
+// line of digits in your input corresponds to a single bank of batteries". Two
+// batteries have to be turned on, so a bank has at least two.
+data Bank { MkBank(one : Digit, two : Digit, more : List<Digit>, erased rated : IsTrue(all<Digit>(notZero, Cons(one, Cons(two, more))))) }
+function batteries(bank : Bank) -> List<Digit> = Cons(bank.one, Cons(bank.two, bank.more))
+
+// Challenge: "the number formed by the digits on the batteries you've turned on".
+function jolts(a : Digit, b : Digit) -> Nat = numeral(Cons(a, Cons(b, Nil)))
+
+// Challenge: "you need to turn on exactly two batteries", "(You cannot rearrange
+// batteries.)" n is a joltage that the bank can produce: a and b are what is left of
+// it when all the other batteries are left out.
+prop Makes(bank : List<Digit>)[n : Nat] { Two<a : Digit, b : Digit>(on : Sub<Digit>[Cons(a, Cons(b, Nil)), bank]) -> Makes(bank)[jolts(a, b)] }
+
+// Challenge: "the largest possible joltage each bank can produce". The bank can
+// produce n, and whatever it can produce is at most n.
+data Largest(bank : List<Digit>, n : Nat) { MkLargest(can : Makes(bank)[n], most : (m : Nat, h : Makes(bank)[m]) -> IsTrue(natLeq(m, n))) }
+
+// Challenge: "The total output joltage is the sum of the maximum joltage from
+// each bank".
+data Total[banks : List<Bank>, s : Int] {
+  NoBank -> Total[Nil, 0]
+  | OneMore<bank : Bank, rest : List<Bank>, n : Nat, s : Int>(best : Largest(batteries(bank), n), more : Total[rest, s]) -> Total[Cons(bank, rest), natToInt(n) + s]
+}
+
+// ---------------------------------------------------------------------------
+// 2. The best battery and the best two, one battery at a time
+// ---------------------------------------------------------------------------
+//
+// `seen` is what has been looked at, the newest first, so it is the start of the
+// bank backwards: two batteries a, b in the bank's order are b, a in `seen`.
+
+// Helper: the best single battery so far.
+data Top(seen : List<Digit>) { MkTop(top : Digit,
+  erased isIn : Sub<Digit>[Cons(top, Nil), seen],
+  erased most : (x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(top)))) }
+
+// Helper: the best two so far.
+data Pair(seen : List<Digit>) { MkPair(a : Digit, b : Digit,
+  erased isIn : Sub<Digit>[Cons(b, Cons(a, Nil)), seen],
+  erased most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), seen]) -> IsTrue(natLeq(jolts(x, y), jolts(a, b)))) }
+
+// Helper: `<=` from left to right, as `IsTrue`.
+erased function upTo(a : Nat, b : Nat, c : Nat, p : IsTrue(natLeq(a, b)), q : Id<Bool>[natLeq(b, c), true]) -> IsTrue(natLeq(a, c)) =
+  idIsTrue(natLeq(a, c), natLeqTrans(a, b, c, isTrueId(natLeq(a, b), p), q))
+erased function leqSelf(a : Nat) -> IsTrue(natLeq(a, a)) = idIsTrue(natLeq(a, a), natLeqRefl(a))
+
+// Helper: a fails to be at most b, so b is at most a.
+erased function otherWay(a : Nat, b : Nat, e : Id<Bool>[natLeq(a, b), false]) -> Id<Bool>[natLeq(b, a), true] =
+  natLeqTrans(b, S(b), a, leqSucc(b), leqFalse(a, b, e))
+
+// Helper: the comparison of two digits, and of two joltages, is the one of their numbers
+// (`digitsLeqIs`, lib/decimal.fab).
+function joltsLeq(a : Digit, b : Digit, x : Digit, y : Digit) -> Bool = digitsLeq(Cons(a, Cons(b, Nil)), Cons(x, Cons(y, Nil)))
+erased function joltsLeqIs(a : Digit, b : Digit, x : Digit, y : Digit) -> Id<Bool>[joltsLeq(a, b, x, y), natLeq(jolts(a, b), jolts(x, y))] =
+  digitsLeqIs(Cons(a, Cons(b, Nil)), Cons(x, Cons(y, Nil)), Refl)
+function digitLeq(a : Digit, b : Digit) -> Bool = digitsLeq(Cons(a, Nil), Cons(b, Nil))
+erased function digitLeqIs(a : Digit, b : Digit) -> Id<Bool>[digitLeq(a, b), natLeq(digitNat(a), digitNat(b))] = digitsLeqIs(Cons(a, Nil), Cons(b, Nil), Refl)
+
+// the best battery among d and the ones before it
+function nextTop(d : Digit, erased seen : List<Digit>, t : Top(seen)) -> Top(Cons(d, seen)) = topBy(d, seen, t.top, t.isIn, t.most, digitLeq(t.top, d), digitLeqIs(t.top, d))
+function topBy(d : Digit, erased seen : List<Digit>, top : Digit, erased isIn : Sub<Digit>[Cons(top, Nil), seen],
+    erased most : (x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(top))),
+    s : Bool, erased e : Id<Bool>[s, natLeq(digitNat(top), digitNat(d))]) -> Top(Cons(d, seen)) {
+  if (s) { return MkTop(Cons(d, seen), d, Keep(subNone(seen)), (x, p) => topMost(d, seen, top, d, most, sym(e), leqSelf(digitNat(d)), x, p)); }
+  return MkTop(Cons(d, seen), top, Leave(isIn), (x, p) => topMost(d, seen, top, top, most, natLeqRefl(digitNat(top)), idIsTrue(natLeq(digitNat(d), digitNat(top)), otherWay(digitNat(top), digitNat(d), sym(e))), x, p));
+}
+// z is at least the best of `seen`, and at least d: then it is at least every one of them
+erased function oldTop(seen : List<Digit>, top : Digit, z : Digit, most : (x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(top))),
+    old : Id<Bool>[natLeq(digitNat(top), digitNat(z)), true], x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(z))) =
+  upTo(digitNat(x), digitNat(top), digitNat(z), most(x, p), old)
+erased function topMost(d : Digit, seen : List<Digit>, top : Digit, z : Digit,
+    most : (x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(top))),
+    old : Id<Bool>[natLeq(digitNat(top), digitNat(z)), true], own : IsTrue(natLeq(digitNat(d), digitNat(z))),
+    x : Digit, p : Sub<Digit>[Cons(x, Nil), Cons(d, seen)]) -> IsTrue(natLeq(digitNat(x), digitNat(z))) = switch p {
+  Keep<x1, ys, xs>(rest) => own;
+  Leave<x1, ys, xs>(rest) => oldTop(seen, top, z, most, old, x, rest);
+}
+
+// Challenge: "find the largest possible joltage". The best two among d and the
+// batteries before it: d can only be the second of the two, and then the first is the
+// best battery before it. Otherwise the best two are the old ones.
+function nextPair(d : Digit, erased seen : List<Digit>, t : Top(seen), p : Pair(seen)) -> Pair(Cons(d, seen)) =
+  pairBy(d, seen, t.top, t.isIn, t.most, p.a, p.b, p.isIn, p.most, joltsLeq(p.a, p.b, t.top, d), joltsLeqIs(p.a, p.b, t.top, d))
+function pairBy(d : Digit, erased seen : List<Digit>, top : Digit, erased topIn : Sub<Digit>[Cons(top, Nil), seen],
+    erased topMost : (x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(top))),
+    a : Digit, b : Digit, erased isIn : Sub<Digit>[Cons(b, Cons(a, Nil)), seen],
+    erased most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), seen]) -> IsTrue(natLeq(jolts(x, y), jolts(a, b))),
+    s : Bool, erased e : Id<Bool>[s, natLeq(jolts(a, b), jolts(top, d))]) -> Pair(Cons(d, seen)) {
+  if (s) { return MkPair(Cons(d, seen), top, d, Keep(topIn),
+    (x, y, p) => pairMost(d, seen, top, a, b, jolts(top, d), topMost, most, sym(e), natLeqRefl(jolts(top, d)), x, y, p)); }
+  return MkPair(Cons(d, seen), a, b, Leave(isIn),
+    (x, y, p) => pairMost(d, seen, top, a, b, jolts(a, b), topMost, most, natLeqRefl(jolts(a, b)), otherWay(jolts(a, b), jolts(top, d), sym(e)), x, y, p));
+}
+
+// THE KEY LEMMA. z is at least the best two of `seen`, and at least the best battery of
+// `seen` followed by d. Then it is at least any two batteries of (d, seen): either d
+// isn't one of them, or it is the second, and then a better first one makes more.
+erased function ownPair(d : Digit, seen : List<Digit>, top : Digit, z : Nat,
+    topMost : (x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(top))),
+    own : Id<Bool>[natLeq(jolts(top, d), z), true], x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(jolts(x, d), z)) =
+  upTo(jolts(x, d), jolts(top, d), z, firstMono(x, top, d, topMost(x, p)), own)
+erased function oldPair(seen : List<Digit>, a : Digit, b : Digit, z : Nat,
+    most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), seen]) -> IsTrue(natLeq(jolts(x, y), jolts(a, b))),
+    old : Id<Bool>[natLeq(jolts(a, b), z), true], x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), seen]) -> IsTrue(natLeq(jolts(x, y), z)) =
+  upTo(jolts(x, y), jolts(a, b), z, most(x, y, p), old)
+erased function pairMost(d : Digit, seen : List<Digit>, top : Digit, a : Digit, b : Digit, z : Nat,
+    topMost : (x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(top))),
+    most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), seen]) -> IsTrue(natLeq(jolts(x, y), jolts(a, b))),
+    old : Id<Bool>[natLeq(jolts(a, b), z), true], own : Id<Bool>[natLeq(jolts(top, d), z), true],
+    x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), Cons(d, seen)]) -> IsTrue(natLeq(jolts(x, y), z)) = switch p {
+  Keep<y1, ys, xs>(rest) => ownPair(d, seen, top, z, topMost, own, x, rest);
+  Leave<y1, ys, xs>(rest) => oldPair(seen, a, b, z, most, old, x, y, rest);
+}
+// a better first digit, a larger number
+erased function firstMono(x : Digit, top : Digit, d : Digit, p : IsTrue(natLeq(digitNat(x), digitNat(top)))) -> IsTrue(natLeq(jolts(x, d), jolts(top, d))) =
+  idIsTrue(natLeq(jolts(x, d), jolts(top, d)), leqPlusR(natMul(digitNat(x), intToNat(10)), natMul(digitNat(top), intToNat(10)), digitNat(d),
+    mulMonoL(digitNat(x), digitNat(top), intToNat(10), isTrueId(natLeq(digitNat(x), digitNat(top)), p))))
+
+// ---------------------------------------------------------------------------
+// 3. A whole bank
+// ---------------------------------------------------------------------------
+
+// Helper: before the third battery. One battery is the best of one, and two are
+// the best two of two.
+function firstTop(one : Digit) -> Top(Cons(one, Nil)) = MkTop(Cons(one, Nil), one, Keep(SubNil), (x, p) => onlyOne(one, x, p))
+erased function onlyOne(one : Digit, x : Digit, p : Sub<Digit>[Cons(x, Nil), Cons(one, Nil)]) -> IsTrue(natLeq(digitNat(x), digitNat(one))) = switch p {
+  Keep<x1, ys, xs>(rest) => leqSelf(digitNat(x));
+  Leave<x1, ys, xs>(rest) => impossible "no battery is left";
+}
+function firstPair(one : Digit, two : Digit) -> Pair(Cons(two, Cons(one, Nil))) = MkPair(Cons(two, Cons(one, Nil)), one, two, Keep(Keep(SubNil)), (x, y, p) => onlyTwo(one, two, x, y, p))
+erased function onlyTwo(one : Digit, two : Digit, x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), Cons(two, Cons(one, Nil))]) -> IsTrue(natLeq(jolts(x, y), jolts(one, two))) = switch p {
+  Keep<y1, ys, xs>(rest) => firstMono(x, one, two, onlyOne(one, x, rest));
+  Leave<y1, ys, xs>(rest) => switch rest { Keep<y2, ys2, xs2>(none) => impossible "one battery is not two"; Leave<y2, ys2, xs2>(none) => impossible "one battery is not two"; };
+}
+
+// Helper: the rest of the bank, from left to right. A loop. It takes `t` and `p` apart
+// before it uses them: the checker computes an argument again each time it is read,
+// and `t` is read for both results. Without that, a pin with 8 batteries ran for
+// more than a minute (section 6 has 15).
+function run(more : List<Digit>, erased seen : List<Digit>, t : Top(seen), p : Pair(seen)) -> Pair(reverseOnto(more, seen)) = switch more {
+  Nil => p;
+  Cons(d, rest) => switch t {
+    MkTop(top, topIn, topMost) => switch p {
+      MkPair(a, b, isIn, most) => run(rest, Cons(d, seen), nextTop(d, seen, MkTop(seen, top, topIn, topMost)), nextPair(d, seen, MkTop(seen, top, topIn, topMost), MkPair(seen, a, b, isIn, most)));
+    };
+  };
+}
+
+// Challenge: "In 987654321111111, you can make the largest joltage possible, 98, by
+// turning on the first two batteries." The two batteries, with the proof that nothing
+// the bank can produce is larger.
+data Jolts(bank : Bank) { MkJolts(a : Digit, b : Digit, erased ok : Largest(batteries(bank), jolts(a, b))) }
+
+// For every bank: there is no test here that could fail.
+function largest(bank : Bank) -> Jolts(bank) = switch bank {
+  MkBank(one, two, more, rated) => turned(MkBank(one, two, more, rated), run(more, Cons(two, Cons(one, Nil)), nextTop(two, Cons(one, Nil), firstTop(one)), firstPair(one, two)));
+}
+function turned(bank : Bank, p : Pair(reverse(batteries(bank)))) -> Jolts(bank) = MkJolts(bank, p.a, p.b, forward(batteries(bank), p.a, p.b, p.isIn, p.most))
+
+// what is true of the bank backwards is true of the bank
+erased function forward(bank : List<Digit>, a : Digit, b : Digit, isIn : Sub<Digit>[Cons(b, Cons(a, Nil)), reverse(bank)],
+    most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), reverse(bank)]) -> IsTrue(natLeq(jolts(x, y), jolts(a, b)))) -> Largest(bank, jolts(a, b)) =
+  MkLargest(bank, jolts(a, b),
+    Two(bank, transport((z : List<Digit>) => Sub<Digit>[Cons(a, Cons(b, Nil)), z], reverseReverse(bank))(subReverse(Cons(b, Cons(a, Nil)), reverse(bank), isIn))),
+    (m, h) => forwardMost(bank, jolts(a, b), most, m, h))
+erased function forwardOne(bank : List<Digit>, n : Nat, most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), reverse(bank)]) -> IsTrue(natLeq(jolts(x, y), n)),
+    x : Digit, y : Digit, on : Sub<Digit>[Cons(x, Cons(y, Nil)), bank]) -> IsTrue(natLeq(jolts(x, y), n)) = most(x, y, subReverse(Cons(x, Cons(y, Nil)), bank, on))
+erased function forwardMost(bank : List<Digit>, n : Nat, most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), reverse(bank)]) -> IsTrue(natLeq(jolts(x, y), n)),
+    m : Nat, h : Makes(bank)[m]) -> IsTrue(natLeq(m, n)) = switch h {
+  Two<x, y>(on) => forwardOne(bank, n, most, x, y, on);
+}
+
+// ---------------------------------------------------------------------------
+// 4. All the banks, and the specification allows one number
+// ---------------------------------------------------------------------------
+
+// Challenge: "The total output joltage is the sum". The number, with the proof that
+// it is the specification's.
+data Sum(banks : List<Bank>) { MkSum(n : Int, erased ok : Total[banks, n]) }
+
+// Helper: the banks still to do come last first (`back`), so each result goes in
+// front of the ones done, and the walk is a loop (2025 Day 2's `sumBack`).
+function sumBack(back : List<Bank>, erased done : List<Bank>, so : Sum(done)) -> Sum(reverseOnto(back, done)) = switch back {
+  Nil => so;
+  Cons(bank, rest) => sumBack(rest, Cons(bank, done), addBank(bank, done, largest(bank), so));
+}
+// `best` and `so` are taken apart first, like in `run`.
+function addBank(erased bank : Bank, erased done : List<Bank>, best : Jolts(bank), so : Sum(done)) -> Sum(Cons(bank, done)) = switch best {
+  MkJolts(a, b, ok) => switch so {
+    MkSum(n, sumOk) => MkSum(Cons(bank, done), joltsInt(a, b) + n, addedOk(bank, done, a, b, n, ok, sumOk));
+  };
+}
+erased function addedOk(bank : Bank, done : List<Bank>, a : Digit, b : Digit, n : Int, ok : Largest(batteries(bank), jolts(a, b)), sumOk : Total[done, n]) -> Total[Cons(bank, done), joltsInt(a, b) + n] =
+  transportT((z : Int) => Total[Cons(bank, done), z + n], sym(joltsIntIs(a, b)))(OneMore(ok, sumOk))
+
+// Helper: the joltage as an `Int`, to add it.
+function joltsInt(a : Digit, b : Digit) -> Int = digitsInt(Cons(a, Cons(b, Nil)), 0)
+erased function joltsIntIs(a : Digit, b : Digit) -> Id<Int>[joltsInt(a, b), natToInt(jolts(a, b))] = digitsIntIs(Z, Cons(a, Cons(b, Nil)))
+
+function sumAll(banks : List<Bank>) -> Sum(banks) = forwardSum(banks, sumBack(reverse(banks), Nil, MkSum(Nil, 0, NoBank)))
+function forwardSum(erased banks : List<Bank>, so : Sum(reverse(reverse(banks)))) -> Sum(banks) =
+  MkSum(banks, so.n, transportT((z : List<Bank>) => Total[z, so.n], reverseReverse(banks))(so.ok))
+
+// two largest joltages of a bank are the same: each is at most the other
+erased function oneLargest(bank : List<Digit>, n : Nat, m : Nat, a : Largest(bank, n), b : Largest(bank, m)) -> Id<Nat>[n, m] =
+  natLeqAntisym(n, m, isTrueId(natLeq(n, m), b.most(n, a.can)), isTrueId(natLeq(m, n), a.most(m, b.can)))
+
+// and so are two totals
+erased function oneTotal(banks : List<Bank>, s : Int, t : Int, a : Total[banks, s]) -> (b : Total[banks, t]) -> Id<Int>[s, t] = switch a {
+  NoBank => (b) => switch b { NoBank => Refl; };
+  OneMore<bank, rest, n, u>(best, more) => (b) => oneMore(bank, rest, n, u, t, best, more, b);
+}
+erased function oneMore(bank : Bank, rest : List<Bank>, n : Nat, u : Int, t : Int, best : Largest(batteries(bank), n), more : Total[rest, u], b : Total[Cons(bank, rest), t]) -> Id<Int>[natToInt(n) + u, t] = switch b {
+  OneMore<bank2, rest2, m, v>(best2, more2) => trans(cong((z : Nat) => natToInt(z) + u, oneLargest(batteries(bank), n, m, best, best2)), cong((z : Int) => natToInt(m) + z, oneTotal(rest, u, v, more)(more2)));
+}
+
+// ---------------------------------------------------------------------------
+// 5. Reading the banks, and the answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "each line of digits in your input corresponds to a single bank of
+// batteries". How a bank is written: the grammar we trust.
+function render(bank : Bank) -> String = digitsText(batteries(bank))
+
+// Helper (parsing, not trusted): what a line most likely says. Anything that isn't a
+// bank (a 0, a letter, one battery) becomes one that prints differently.
+const elevens : Bank = MkBank(D1, D1, Cons(D1, Nil), trivial);
+function guess(line : String) -> Bank = switch numeralOf(line) { None => elevens; Some(ds) => bankOf(ds); }
+function bankOf(ds : List<Digit>) -> Bank = switch ds {
+  Nil => elevens;
+  Cons(one, rest) => switch rest { Nil => elevens; Cons(two, more) => whenTrue(all<Digit>(notZero, Cons(one, Cons(two, more))), (rated) => MkBank(one, two, more, rated), elevens); };
+}
+
+// Challenge: "what is the total output joltage?" The banks with the proof that they
+// print back as the lines of the input, and the number with the proof that it is the
+// specification's.
+data Answer(text : List<String>) { MkAnswer(doc : Read<Bank>(render, text), n : Int, erased ok : Total[doc.items, n]) }
+
+function answerOf(erased text : List<String>, doc : Read<Bank>(render, text)) -> Answer(text) = answerWith(text, doc, sumAll(doc.items))
+function answerWith(erased text : List<String>, doc : Read<Bank>(render, text), so : Sum(doc.items)) -> Answer(text) = MkAnswer(text, doc, so.n, so.ok)
+
+// Helper: the number, as text. Whatever the specification's total is, that is what
+// gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), s : Int, spec : Total[answer.doc.items, s]) -> Id<String>[shown(text, answer), showInt(s)] =
+  cong((z : Int) => showInt(z), oneTotal(answer.doc.items, answer.n, s, answer.ok)(spec))
+
+function report(text : List<String>) -> String = isEmpty(text) ? "refused: no banks" : reportOn(text, readBack<Bank>(render, guess, text))
+function reportOn(erased text : List<String>, read : Option<Read<Bank>(render, text)>) -> String = switch read {
+  None => "refused: not a list of banks (at least two digits from 1 to 9 on each line)";
+  Some(doc) => shown(text, answerOf(text, doc));
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `Makes`, `Largest` and `Total`, with what they are made of, and
+// `render`. The checker runs them on the puzzle's own sentences.
+
+// Challenge: "if you have a bank like 12345 and you turn on batteries 2 and 4, the
+// bank would produce 24 jolts."
+const oneToFive : List<Digit> = Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Nil)))));
+erased function twoAndFour() -> Makes(oneToFive)[intToNat(24)] = Two(oneToFive, Leave(Keep(Leave(Keep(Leave(SubNil))))))
+
+// Challenge: "(You cannot rearrange batteries.)" The bank 12 can't produce 21 jolts:
+// the 2 would have to be kept first, and then no battery is left for the 1. Nor can
+// one battery be turned on twice.
+erased function notTwentyOne(p : Sub<Digit>[Cons(D2, Cons(D1, Nil)), Cons(D1, Cons(D2, Nil))]) -> Absurd = switch p {
+  Leave<x, ys, xs>(rest) => switch rest { Keep<y, ys2, xs2>(none) => impossible "nothing after the 2"; Leave<y, ys2, xs2>(none) => impossible "nothing at all"; };
+}
+erased function notTwice(p : Sub<Digit>[Cons(D2, Cons(D2, Nil)), Cons(D1, Cons(D2, Nil))]) -> Absurd = switch p {
+  Leave<x, ys, xs>(rest) => switch rest { Keep<y, ys2, xs2>(none) => impossible "nothing after the 2"; Leave<y, ys2, xs2>(none) => impossible "nothing at all"; };
+}
+
+// Challenge: "a value from 1 to 9". No battery of a bank is labeled 0.
+const noZero : IsTrue(not(notZero(D0))) = trivial;
+erased function ratedAll(bank : Bank) -> IsTrue(all<Digit>(notZero, batteries(bank))) = switch bank { MkBank(one, two, more, rated) => rated; }
+
+// Challenge: "98", "89", "78", "92", the largest joltage of each bank of the example.
+function joltsText(bank : Bank) -> String = textOf(bank, largest(bank))
+function textOf(erased bank : Bank, best : Jolts(bank)) -> String = digitsText(Cons(best.a, Cons(best.b, Nil)))
+const bank1 : Bank = MkBank(D9, D8, Cons(D7, Cons(D6, Cons(D5, Cons(D4, Cons(D3, Cons(D2, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Nil))))))))))))), trivial);
+const bank2 : Bank = MkBank(D8, D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D9, Nil))))))))))))), trivial);
+const bank3 : Bank = MkBank(D2, D3, Cons(D4, Cons(D2, Cons(D3, Cons(D4, Cons(D2, Cons(D3, Cons(D4, Cons(D2, Cons(D3, Cons(D4, Cons(D2, Cons(D7, Cons(D8, Nil))))))))))))), trivial);
+const bank4 : Bank = MkBank(D8, D1, Cons(D8, Cons(D1, Cons(D8, Cons(D1, Cons(D9, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D2, Cons(D1, Cons(D1, Cons(D1, Nil))))))))))))), trivial);
+const firstTwo : Id<String>[joltsText(bank1), "98"] = Refl;
+const eightAndNine : Id<String>[joltsText(bank2), "89"] = Refl;
+const lastTwo : Id<String>[joltsText(bank3), "78"] = Refl;
+const ninetyTwo : Id<String>[joltsText(bank4), "92"] = Refl;
+
+// Challenge: "the total output joltage is 98 + 89 + 78 + 92 = 357": from the lines of
+// the example to the text printed.
+const exampleLines : List<String> = Cons("987654321111111", Cons("811111111111119", Cons("234234234234278", Cons("818181911112111", Nil))));
+const exampleDoc : Read<Bank>(render, exampleLines) = MkRead(render, exampleLines, Cons(bank1, Cons(bank2, Cons(bank3, Cons(bank4, Nil)))), trivial);
+const exampleAnswer : Id<String>[shown(exampleLines, answerOf(exampleLines, exampleDoc)), "357"] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day03/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(textLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
+
+// for part 2: the bank and its reading
+export { Bank, MkBank, batteries, render, guess }
