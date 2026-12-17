@@ -14,7 +14,7 @@
 // Sections N5 to N7, the arithmetic, were written for Days 7 to 9, N8, the order with addition, for
 // Day 10, N9, `maxN` with the order, for Day 10 part 2, and N10, the two tests `natEq` and `natLt`
 // against sums and products, for Day 12. N11, `natToInt` of a sum, is from 2025 Day 1 part 2, and N12,
-// multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3. `natAdd` and `natMul` recurse on their left argument, so
+// multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -26,7 +26,7 @@ import { IsTrue, IsFalse, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
 import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below } from "./nat.fab"
-import { andLI, andRI } from "./prop.fab"
+import { andLI, andRI, isTrueId, idIsTrue, refute } from "./prop.fab"
 import { transport } from "./id.fab"
 
 // ---------------------------------------------------------------------------
@@ -576,6 +576,21 @@ erased function leqAdd(s : Nat, a : Nat, b : Nat) -> Id<Bool>[natLeq(natAdd(s, a
   S(p) => leqAdd(p, a, b);
 }
 
+// ---------------------------------------------------------------------------
+// N14. Steps of a proof that something is the largest (2025 Day 3)
+// ---------------------------------------------------------------------------
+
+// a <= b <= c, where the first is a bound that a `for all` gives and the second a comparison
+erased function upTo(a : Nat, b : Nat, c : Nat, p : IsTrue(natLeq(a, b)), q : Id<Bool>[natLeq(b, c), true]) -> IsTrue(natLeq(a, c)) =
+  idIsTrue(natLeq(a, c), natLeqTrans(a, b, c, isTrueId(natLeq(a, b), p), q))
+erased function leqSelf(a : Nat) -> IsTrue(natLeq(a, a)) = idIsTrue(natLeq(a, a), natLeqRefl(a))
+// a fails to be at most b, so b is at most a
+erased function otherWay(a : Nat, b : Nat, e : Id<Bool>[natLeq(a, b), false]) -> Id<Bool>[natLeq(b, a), true] =
+  natLeqTrans(b, S(b), a, leqSucc(b), leqFalse(a, b, e))
+// a <= b and b < a can't both be
+erased function leqNotLt(a : Nat, b : Nat, p : IsTrue(natLeq(a, b)), q : IsTrue(natLeq(S(b), a))) -> Absurd =
+  refute(natLeq(a, b), ltNotLeq(a, b, isTrueId(natLeq(S(b), a), q)), p)
+
 export {
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
@@ -588,5 +603,6 @@ export {
   LtOr, Below, AtEnd, ltUp, ltOr, LtCase, IsBelow, IsEnd, ltCase, belowAt, belowBy, plusMul, mulAssoc,
   plusInt,
   plusComm, mulOne, leqPlusFst, mulMonoL, mulMonoR, mulMono, subBack, falseTrue, leqLtAbsurd, leqFalse,
-  ltNotLeq, leqAdd
+  ltNotLeq, leqAdd,
+  upTo, leqSelf, otherWay, leqNotLt
 }

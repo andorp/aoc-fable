@@ -45,7 +45,7 @@ import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { not, isTrueId, idIsTrue } from "../../lib/prop.fab"
 import { transport, transportT } from "../../lib/id.fab"
-import { natLeqRefl, natLeqTrans, natLeqAntisym, leqFalse, leqSucc, leqPlusR, mulMonoL } from "../../lib/natprops.fab"
+import { natLeqRefl, natLeqAntisym, leqPlusR, mulMonoL, upTo, leqSelf, otherWay } from "../../lib/natprops.fab"
 import { reverseReverse } from "../../lib/list.fab"
 import { Sub, SubNil, Keep, Leave, subNone, subReverse } from "../../lib/elem.fab"
 import { Digit, D0, D1, D2, D3, D4, D5, D7, D8, D9, digitNat, numeral, numeralOf, digitsText, digitsInt, digitsIntIs, notZero, digitsLeq, digitsLeqIs } from "../../lib/decimal.fab"
@@ -96,15 +96,6 @@ data Top(seen : List<Digit>) { MkTop(top : Digit,
 data Pair(seen : List<Digit>) { MkPair(a : Digit, b : Digit,
   erased isIn : Sub<Digit>[Cons(b, Cons(a, Nil)), seen],
   erased most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), seen]) -> IsTrue(natLeq(jolts(x, y), jolts(a, b)))) }
-
-// Helper: `<=` from left to right, as `IsTrue`.
-erased function upTo(a : Nat, b : Nat, c : Nat, p : IsTrue(natLeq(a, b)), q : Id<Bool>[natLeq(b, c), true]) -> IsTrue(natLeq(a, c)) =
-  idIsTrue(natLeq(a, c), natLeqTrans(a, b, c, isTrueId(natLeq(a, b), p), q))
-erased function leqSelf(a : Nat) -> IsTrue(natLeq(a, a)) = idIsTrue(natLeq(a, a), natLeqRefl(a))
-
-// Helper: a fails to be at most b, so b is at most a.
-erased function otherWay(a : Nat, b : Nat, e : Id<Bool>[natLeq(a, b), false]) -> Id<Bool>[natLeq(b, a), true] =
-  natLeqTrans(b, S(b), a, leqSucc(b), leqFalse(a, b, e))
 
 // Helper: the comparison of two digits, and of two joltages, is the one of their numbers
 // (`digitsLeqIs`, lib/decimal.fab).
@@ -361,5 +352,5 @@ effect function main() -{IO}-> Unit {
   return {};
 }
 
-// for part 2: the bank and its reading
-export { Bank, MkBank, batteries, render, guess }
+// for part 2: the bank, its reading, and the specification for two batteries
+export { Bank, MkBank, batteries, render, guess, Makes, Two }

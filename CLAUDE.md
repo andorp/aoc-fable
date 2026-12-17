@@ -104,6 +104,8 @@ a relation that is never run; `oneSum`: it allows one sum; `skipTo`: over a gap 
 digits written k times (`repeatMono`, `repeatMore`, `tensAppend`) and `nextLeads` (`decimal.fab`), `mulMono` (`natprops.fab`).
 From 2025 Day 3: `Sub<A>[ys, xs]` (`elem.fab`; some elements of a list in their order, `Keep` or `Leave` for each) with `subReverse`, `digitsLeq` +
 `digitsLeqIs` (`decimal.fab`; numerals of equal length compared digit by digit, equal to `natLeq` of their numbers), `natprops.fab` N13 (`ltNotLeq`, `leqAdd`).
+From its part 2: `subShorter` (`elem.fab`), `frontSame` (`decimal.fab`; the same digit in front of two numerals keeps their order), `natprops.fab` N14 (`upTo`, `leqSelf`,
+`otherWay`, `leqNotLt`: the steps of a proof that something is the largest).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -259,7 +261,8 @@ that travels with the state, and examples evaluated through the proven fast prog
 a range as an inductive relation with a proof that it allows one number, and "nothing is missed" from a gap lemma
 about two neighbours (2025 Day 2), a specification with the puzzle's rule as a parameter `(Nat) -> Prop`, and a "for all k" from a list
 with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a maximum as a witness and a bound that is a
-function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3).
+function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3), a dynamic program as a table indexed by its size, whose entries are
+the best choice or a proof that there is none (2025 Day 3 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1060,6 +1063,20 @@ effect function main() -{IO}-> Unit {
   ``type error: implicit argument `<...>` supplied to an explicit parameter — write it as an ordinary argument``.
 - `new` is a reserved word (``lex error: `new` is a JavaScript reserved word and cannot be used as an identifier``).
 - `digitsText` is not a loop: a line of 10,000 digits overflows node's stack when it is printed back, 5,000 are fine.
+
+### The release, 0.48.0 (2025 Day 3 part 2)
+
+- **Start a fold from the end that the relation's constructors peel.** `Sub<A>[ys, Cons(d, seen)]` takes the list apart from the front, so going through the bank from its last element makes the algorithm's two cases
+  `Keep` and `Leave`, and no fact has to be carried through a reversal (part 1 went forward and needed `subReverse`).
+- **An erased contradiction can't end an arm that runs**: `Few(few) => switch absurd(few) { };` is ``quantity error: `few` is erased (0 runtime uses) but is used between 0 and many times``. If the arm's result is a
+  `data` with an erased proof field, return any value and prove the field from the contradiction in an `erased function` (`notFew`). If the binder's own type already computes to `Absurd`, write `impossible "…"`.
+- **A projection of an implicit in a constructor's field can make the unifier mix up a sum in the index.** `More<x : L, n : Nat, s : Int>(b : F(x.v, n), m : T[s]) -> T[natToInt(n) + s]`, used at exactly that type, is
+  `cannot unify switch n { Z => 0; S(p) => 1+natToInt(p); } with s`. Use a function instead of `x.v` (`labels(k, long)`), or make x an explicit field.
+- **No `numeral` of a long known number in a type**: four pins with twelve digits each took `fable check` from 13 s of CPU to 101 s. Pin the digits and their count (`Sub<Digit>[on3, bank3]`).
+- **Taking the state apart doesn't always help the checker**: in part 1 it was the difference between a second and never. For part 2's table, a `switch` on the part that two functions read took a pin from 21 s to more
+  than 200 s, and rebuilding each new entry took it to 43 s. Measure it. (A value rebuilt from its fields isn't structurally smaller either: recurse on the fields.)
+- **A check that fails tells you nothing about the time of one that passes.** It stops at the first error. We blamed `fable build` for those 101 s because the only `fable check` we had timed had failed early.
+- **For a program that is proven, pin the specification**: witnesses that the puzzle spells out, and the search on a small instance only. `fable run` pays for each pin every time.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -39,6 +39,8 @@ const MkRead = (items) => ({ tag: "MkRead", items });
 const Bank = "Bank";
 const MkBank = (one, two, more) => ({ tag: "MkBank", one, two, more });
 
+const Makes = (bank, n) => "Makes";
+
 const MkTop = (top) => ({ tag: "MkTop", top });
 
 const part1$m$MkPair = (a, b) => ({ tag: "part1.MkPair", a, b });

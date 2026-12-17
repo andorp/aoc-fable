@@ -1,0 +1,325 @@
+// 2025 Day 3, part 2: the largest twelve-digit number that twelve batteries of each
+// bank can make, added up.
+//
+//   fable run 2025/day03/part2.fab 2025/day03/example   # 3121910778619
+//   fable run 2025/day03/part2.fab 2025/day03/input
+//
+// The tutorial is 2025/day03/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day03/part2.md)
+// ===========================================================================
+//
+//   (a) "make the largest joltage by turning on exactly twelve batteries
+//        within each bank"     -> `Makes(k, bank)`: k batteries, in their order.
+//                                 k is a parameter, and `twelve` the only
+//                                 place that says 12                      (section 1)
+//   (b) "The joltage output for the bank is still the number formed by the
+//        digits of the batteries you've turned on"
+//                              -> `numeral`, as in part 1                 (section 1)
+//   (c) "the only difference is that now there will be 12 digits in each
+//        bank's joltage output instead of two"
+//                              -> `fromTwo`, `toTwo`: with k = 2 this is
+//                                 part 1's specification                  (section 1)
+//   (d) "What is the new total output joltage?"
+//                              -> `Total`                                 (section 1)
+//
+// The program goes through a bank from its last battery to its first, and keeps the
+// best choice of every size, 0 to k, among the batteries seen. With one more battery d
+// in front, the best k + 1 are either the old ones, or d and the best k. These two are
+// the two constructors of `Sub`, so the proof is the algorithm's own case split.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, isEmpty, lengthNat, reverse, reverseOnto } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLeq, intToNat, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { not, isTrueId, idIsTrue } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { predEq, natLeqRefl, natLeqAntisym, upTo, leqSelf, otherWay, leqNotLt } from "../../lib/natprops.fab"
+import { reverseReverse } from "../../lib/list.fab"
+import { Sub, SubNil, Keep, Leave, subNone, subShorter } from "../../lib/elem.fab"
+import { Digit, D1, D2, D3, D4, D5, D6, D7, D8, D9, numeral, digitsText, digitsInt, digitsIntIs, digitsLeq, digitsLeqIs, frontSame } from "../../lib/decimal.fab"
+import { Read, MkRead, readBack, textLines } from "../../lib/reading.fab"
+import { Makes as MakesTwo, Two, Bank, MkBank, batteries, render as renderBank, guess as guessBank } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "by turning on exactly twelve batteries within each bank".
+function twelve() -> Nat = intToNat(12)
+
+// Challenge: "The joltage output for the bank is still the number formed by the digits
+// of the batteries you've turned on". n is a joltage that the bank can produce with k
+// batteries: ds is what is left of the bank, there are k of them, and n is their number.
+prop Makes(k : Nat, bank : List<Digit>)[n : Nat] { On<ds : List<Digit>>(count : Id<Nat>[lengthNat(ds), k], on : Sub<Digit>[ds, bank]) -> Makes(k, bank)[numeral(ds)] }
+
+// Challenge: "the only difference is that now there will be 12 digits in each bank's
+// joltage output instead of two". With two batteries it is part 1's relation, both ways.
+erased function fromTwo(bank : List<Digit>, n : Nat, h : MakesTwo(bank)[n]) -> Makes(intToNat(2), bank)[n] = switch h {
+  Two<a, b>(on) => On(intToNat(2), bank, Refl, on);
+}
+erased function toTwo(bank : List<Digit>, n : Nat, h : Makes(intToNat(2), bank)[n]) -> MakesTwo(bank)[n] = switch h {
+  On<ds>(count, on) => justTwo(bank, ds, count, on);
+}
+erased function justTwo(bank : List<Digit>, ds : List<Digit>, count : Id<Nat>[lengthNat(ds), intToNat(2)], on : Sub<Digit>[ds, bank]) -> MakesTwo(bank)[numeral(ds)] = switch ds {
+  Nil => impossible "0 is not 2";
+  Cons(a, r) => switch r {
+    Nil => impossible "1 is not 2";
+    Cons(b, q) => switch q { Nil => Two(bank, on); Cons(c, t) => impossible "3 or more is not 2"; };
+  };
+}
+
+// Challenge: "you need to make the largest joltage". The bank can produce n, and
+// whatever it can produce is at most n.
+data Largest(k : Nat, bank : List<Digit>, n : Nat) { MkLargest(can : Makes(k, bank)[n], most : (m : Nat, h : Makes(k, bank)[m]) -> IsTrue(natLeq(m, n))) }
+
+// A bank that has k batteries to turn on. Its ratings are part 1's (1 to 9).
+data Long(k : Nat) { MkLong(bank : Bank, erased enough : IsTrue(natLeq(k, lengthNat(batteries(bank))))) }
+function labels(k : Nat, long : Long(k)) -> List<Digit> = batteries(long.bank)
+
+// Challenge: "What is the new total output joltage?" The sum of the largest ones.
+data Total(k : Nat)[banks : List<Long(k)>, s : Int] {
+  NoBank -> Total(k)[Nil, 0]
+  | OneMore<long : Long(k), rest : List<Long(k)>, n : Nat, s : Int>(best : Largest(k, labels(k, long), n), more : Total(k)[rest, s]) -> Total(k)[Cons(long, rest), natToInt(n) + s]
+}
+
+// ---------------------------------------------------------------------------
+// 2. The best choice of each size, one battery at a time
+// ---------------------------------------------------------------------------
+
+// No choice of k batteries of `seen` makes more than z.
+function AtMost(k : Nat, seen : List<Digit>, z : Nat) -> Prop = (xs : List<Digit>, count : Id<Nat>[lengthNat(xs), k], p : Sub<Digit>[xs, seen]) -> IsTrue(natLeq(numeral(xs), z))
+
+// Helper: the best k batteries of `seen`, or there are fewer than k.
+data Best(seen : List<Digit>, k : Nat) {
+  Few(erased few : IsTrue(natLeq(S(lengthNat(seen)), k)))
+  | These(ds : List<Digit>, erased count : Id<Nat>[lengthNat(ds), k], erased isIn : Sub<Digit>[ds, seen], erased most : AtMost(k, seen, numeral(ds)))
+}
+
+// Helper: the best of every size from k down to 0. No battery at all is the only
+// choice of size 0.
+data Table(seen : List<Digit>)[k : Nat] {
+  NoneOn -> Table(seen)[Z]
+  | Sizes<k : Nat>(best : Best(seen, S(k)), less : Table(seen)[k]) -> Table(seen)[S(k)]
+}
+function front(erased seen : List<Digit>, erased k : Nat, table : Table(seen)[k]) -> Best(seen, k) = switch table {
+  NoneOn => These(seen, Z, Nil, Refl, subNone(seen), (xs, count, p) => noDigits(xs, count));
+  Sizes<j>(best, less) => best;
+}
+erased function noDigits(xs : List<Digit>, count : Id<Nat>[lengthNat(xs), Z]) -> IsTrue(natLeq(numeral(xs), numeral(Nil))) = switch xs {
+  Nil => trivial;
+  Cons(x, rest) => impossible "S(_) is not 0";
+}
+
+// Challenge: "the largest joltage can be found by turning on everything except ...". One
+// more battery d in front of the ones seen: the best k + 1 are the old ones, or d
+// followed by the best k.
+function step(d : Digit, erased seen : List<Digit>, erased k : Nat, best : Best(seen, S(k)), less : Best(seen, k)) -> Best(Cons(d, seen), S(k)) = switch less {
+  Few(few) => Few(Cons(d, seen), S(k), few);
+  These(ds, count, isIn, most) => switch best {
+    Few(few) => withFront(d, seen, k, ds, count, isIn, most, (xs, c, p) => tooFew(seen, S(k), numeral(Cons(d, ds)), few, xs, c, p));
+    These(bs, bCount, bIn, bMost) => better(d, seen, k, ds, count, isIn, most, bs, bCount, bIn, bMost, digitsLeq(bs, Cons(d, ds)),
+      digitsLeqIs(bs, Cons(d, ds), trans(bCount, sym(cong((z : Nat) => S(z), count)))));
+  };
+}
+function better(d : Digit, erased seen : List<Digit>, erased k : Nat,
+    ds : List<Digit>, erased count : Id<Nat>[lengthNat(ds), k], erased isIn : Sub<Digit>[ds, seen], erased most : AtMost(k, seen, numeral(ds)),
+    bs : List<Digit>, erased bCount : Id<Nat>[lengthNat(bs), S(k)], erased bIn : Sub<Digit>[bs, seen], erased bMost : AtMost(S(k), seen, numeral(bs)),
+    s : Bool, erased e : Id<Bool>[s, natLeq(numeral(bs), numeral(Cons(d, ds)))]) -> Best(Cons(d, seen), S(k)) {
+  if (s) { return withFront(d, seen, k, ds, count, isIn, most, (xs, c, p) => upTo(numeral(xs), numeral(bs), numeral(Cons(d, ds)), bMost(xs, c, p), sym(e))); }
+  return These(Cons(d, seen), S(k), bs, bCount, Leave(bIn),
+    (xs, c, p) => bound(d, seen, k, ds, numeral(bs), count, most, otherWay(numeral(bs), numeral(Cons(d, ds)), sym(e)), bMost, xs, p)(c));
+}
+// d is on, and the best k of the others
+function withFront(d : Digit, erased seen : List<Digit>, erased k : Nat,
+    ds : List<Digit>, erased count : Id<Nat>[lengthNat(ds), k], erased isIn : Sub<Digit>[ds, seen], erased most : AtMost(k, seen, numeral(ds)),
+    erased old : AtMost(S(k), seen, numeral(Cons(d, ds)))) -> Best(Cons(d, seen), S(k)) =
+  These(Cons(d, seen), S(k), Cons(d, ds), cong((z : Nat) => S(z), count), Keep(isIn),
+    (xs, c, p) => bound(d, seen, k, ds, numeral(Cons(d, ds)), count, most, natLeqRefl(numeral(Cons(d, ds))), old, xs, p)(c))
+
+// THE KEY LEMMA. z is at least d followed by the best k of `seen`, and at least every
+// choice of k + 1 from `seen`. Then it is at least every choice of k + 1 from d and
+// `seen`: either d is on, and the others are k of `seen`, or it is off.
+erased function bound(d : Digit, seen : List<Digit>, k : Nat, ds : List<Digit>, z : Nat, count : Id<Nat>[lengthNat(ds), k], most : AtMost(k, seen, numeral(ds)),
+    own : Id<Bool>[natLeq(numeral(Cons(d, ds)), z), true], old : AtMost(S(k), seen, z),
+    xs : List<Digit>, p : Sub<Digit>[xs, Cons(d, seen)]) -> (c : Id<Nat>[lengthNat(xs), S(k)]) -> IsTrue(natLeq(numeral(xs), z)) = switch p {
+  Keep<x, ys, zs>(rest) => (c) => isOn(d, seen, k, ds, z, count, most, own, ys, predEq(lengthNat(ys), k, c), rest);
+  Leave<x, ys, zs>(rest) => (c) => old(ys, c, rest);
+}
+// a better rest behind the same digit makes a larger number
+erased function isOn(d : Digit, seen : List<Digit>, k : Nat, ds : List<Digit>, z : Nat, count : Id<Nat>[lengthNat(ds), k], most : AtMost(k, seen, numeral(ds)),
+    own : Id<Bool>[natLeq(numeral(Cons(d, ds)), z), true], ys : List<Digit>, c : Id<Nat>[lengthNat(ys), k], rest : Sub<Digit>[ys, seen]) -> IsTrue(natLeq(numeral(Cons(d, ys)), z)) =
+  upTo(numeral(Cons(d, ys)), numeral(Cons(d, ds)), z,
+    idIsTrue(natLeq(numeral(Cons(d, ys)), numeral(Cons(d, ds))), trans(frontSame(d, ys, ds, trans(c, sym(count))), isTrueId(natLeq(numeral(ys), numeral(ds)), most(ys, c, rest)))),
+    own)
+// fewer than k batteries: there is no choice of k of them
+erased function noChoice(seen : List<Digit>, k : Nat, few : IsTrue(natLeq(S(lengthNat(seen)), k)), xs : List<Digit>, c : Id<Nat>[lengthNat(xs), k], p : Sub<Digit>[xs, seen]) -> Absurd =
+  leqNotLt(k, lengthNat(seen), transport((z : Nat) => IsTrue(natLeq(z, lengthNat(seen))), c)(subShorter(xs, seen, p)), few)
+erased function tooFew(seen : List<Digit>, k : Nat, z : Nat, few : IsTrue(natLeq(S(lengthNat(seen)), k)), xs : List<Digit>, c : Id<Nat>[lengthNat(xs), k], p : Sub<Digit>[xs, seen]) -> IsTrue(natLeq(numeral(xs), z)) =
+  switch noChoice(seen, k, few, xs, c, p) { }
+
+// Helper: the whole table, for one more battery.
+function next(d : Digit, erased seen : List<Digit>, erased k : Nat, table : Table(seen)[k]) -> Table(Cons(d, seen))[k] = switch table {
+  NoneOn => NoneOn(Cons(d, seen));
+  Sizes<j>(best, less) => Sizes(Cons(d, seen), step(d, seen, j, best, front(seen, j, less)), next(d, seen, j, less));
+}
+
+// ---------------------------------------------------------------------------
+// 3. A whole bank
+// ---------------------------------------------------------------------------
+
+// Helper: before the first battery, there are too few for any size but 0.
+function start(k : Nat) -> Table(Nil)[k] = switch k { Z => NoneOn(Nil); S(j) => Sizes(Nil, Few(Nil, S(j), trivial), start(j)); }
+
+// Helper: the batteries from the last to the first.
+function tableOf(k : Nat, bank : List<Digit>) -> Table(bank)[k] = switch bank {
+  Nil => start(k);
+  Cons(d, rest) => next(d, rest, k, tableOf(k, rest));
+}
+
+// Challenge: "In 987654321111111, the largest joltage can be found by turning on
+// everything except some 1s at the end to produce 987654321111." The batteries, with
+// the proof that nothing the bank can produce is larger.
+data Jolts(k : Nat, bank : List<Digit>) { MkJolts(ds : List<Digit>, erased ok : Largest(k, bank, numeral(ds))) }
+
+// For every bank with at least k batteries: there is no test here that could fail.
+function largest(k : Nat, long : Long(k)) -> Jolts(k, labels(k, long)) = fromTable(k, labels(k, long), long.enough, front(labels(k, long), k, tableOf(k, labels(k, long))))
+function fromTable(erased k : Nat, erased bank : List<Digit>, erased enough : IsTrue(natLeq(k, lengthNat(bank))), best : Best(bank, k)) -> Jolts(k, bank) = switch best {
+  Few(few) => MkJolts(k, bank, Nil, notFew(k, bank, enough, few));
+  These(ds, count, isIn, most) => MkJolts(k, bank, ds, MkLargest(k, bank, numeral(ds), On(k, bank, count, isIn), (m, h) => ofMakes(k, bank, numeral(ds), most, m, h)));
+}
+// The arm above never runs: the bank has k batteries. An erased proof of that can't end the
+// arm, but it can prove that any answer at all is the largest.
+erased function notFew(k : Nat, bank : List<Digit>, enough : IsTrue(natLeq(k, lengthNat(bank))), few : IsTrue(natLeq(S(lengthNat(bank)), k))) -> Largest(k, bank, numeral(Nil)) =
+  switch leqNotLt(k, lengthNat(bank), enough, few) { }
+erased function ofMakes(k : Nat, bank : List<Digit>, n : Nat, most : AtMost(k, bank, n), m : Nat, h : Makes(k, bank)[m]) -> IsTrue(natLeq(m, n)) = switch h {
+  On<ds>(count, on) => applied(k, bank, n, most, ds, count, on);
+}
+erased function applied(k : Nat, bank : List<Digit>, n : Nat, most : AtMost(k, bank, n), ds : List<Digit>, count : Id<Nat>[lengthNat(ds), k], on : Sub<Digit>[ds, bank]) -> IsTrue(natLeq(numeral(ds), n)) = most(ds, count, on)
+
+// ---------------------------------------------------------------------------
+// 4. All the banks, and the specification allows one number
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is the new total output joltage?" The number, with the proof that it
+// is the specification's. The walk is part 1's: the banks still to do come last first,
+// so it is a loop.
+data Sum(k : Nat, banks : List<Long(k)>) { MkSum(n : Int, erased ok : Total(k)[banks, n]) }
+
+function sumBack(k : Nat, back : List<Long(k)>, erased done : List<Long(k)>, so : Sum(k, done)) -> Sum(k, reverseOnto(back, done)) = switch back {
+  Nil => so;
+  Cons(long, rest) => sumBack(k, rest, Cons(long, done), addBank(k, long, done, largest(k, long), so));
+}
+function addBank(erased k : Nat, erased long : Long(k), erased done : List<Long(k)>, best : Jolts(k, labels(k, long)), so : Sum(k, done)) -> Sum(k, Cons(long, done)) = switch best {
+  MkJolts(ds, ok) => switch so {
+    MkSum(n, sumOk) => MkSum(k, Cons(long, done), digitsInt(ds, 0) + n, addedOk(k, long, done, ds, n, ok, sumOk));
+  };
+}
+erased function addedOk(k : Nat, long : Long(k), done : List<Long(k)>, ds : List<Digit>, n : Int, ok : Largest(k, labels(k, long), numeral(ds)), sumOk : Total(k)[done, n]) -> Total(k)[Cons(long, done), digitsInt(ds, 0) + n] =
+  transportT((z : Int) => Total(k)[Cons(long, done), z + n], sym(digitsIntIs(Z, ds)))(OneMore(k, ok, sumOk))
+
+function sumAll(k : Nat, banks : List<Long(k)>) -> Sum(k, banks) = forwardSum(k, banks, sumBack(k, reverse(banks), Nil, MkSum(k, Nil, 0, NoBank(k))))
+function forwardSum(erased k : Nat, erased banks : List<Long(k)>, so : Sum(k, reverse(reverse(banks)))) -> Sum(k, banks) =
+  MkSum(k, banks, so.n, transportT((z : List<Long(k)>) => Total(k)[z, so.n], reverseReverse(banks))(so.ok))
+
+// two largest joltages of a bank are the same: each is at most the other
+erased function oneLargest(k : Nat, bank : List<Digit>, n : Nat, m : Nat, a : Largest(k, bank, n), b : Largest(k, bank, m)) -> Id<Nat>[n, m] =
+  natLeqAntisym(n, m, isTrueId(natLeq(n, m), b.most(n, a.can)), isTrueId(natLeq(m, n), a.most(m, b.can)))
+
+// and so are two totals
+erased function oneTotal(k : Nat, banks : List<Long(k)>, s : Int, t : Int, a : Total(k)[banks, s]) -> (b : Total(k)[banks, t]) -> Id<Int>[s, t] = switch a {
+  NoBank => (b) => switch b { NoBank => Refl; };
+  OneMore<long, rest, n, u>(best, more) => (b) => oneMore(k, long, rest, n, u, t, best, more, b);
+}
+erased function oneMore(k : Nat, long : Long(k), rest : List<Long(k)>, n : Nat, u : Int, t : Int, best : Largest(k, labels(k, long), n), more : Total(k)[rest, u], b : Total(k)[Cons(long, rest), t]) -> Id<Int>[natToInt(n) + u, t] = switch b {
+  OneMore<long2, rest2, m, v>(best2, more2) => trans(cong((z : Nat) => natToInt(z) + u, oneLargest(k, labels(k, long), n, m, best, best2)), cong((z : Int) => natToInt(m) + z, oneTotal(k, rest, u, v, more)(more2)));
+}
+
+// ---------------------------------------------------------------------------
+// 5. Reading the banks, and the answer
+// ---------------------------------------------------------------------------
+
+// A bank is written as in part 1.
+function render(long : Long(twelve())) -> String = renderBank(long.bank)
+
+// Helper (parsing, not trusted): part 1's guess, if it has twelve batteries. Anything
+// else becomes a bank that prints differently.
+const twelveOnes : Long(twelve()) = MkLong(twelve(), MkBank(D1, D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Nil)))))))))), trivial), trivial);
+function guess(line : String) -> Long(twelve()) = longOf(guessBank(line))
+function longOf(bank : Bank) -> Long(twelve()) = whenTrue(natLeq(twelve(), lengthNat(batteries(bank))), (enough) => MkLong(twelve(), bank, enough), twelveOnes)
+
+// The banks with the proof that they print back as the lines of the input, and the
+// number with the proof that it is the specification's.
+data Answer(text : List<String>) { MkAnswer(doc : Read<Long(twelve())>(render, text), n : Int, erased ok : Total(twelve())[doc.items, n]) }
+
+function answerOf(erased text : List<String>, doc : Read<Long(twelve())>(render, text)) -> Answer(text) = answerWith(text, doc, sumAll(twelve(), doc.items))
+function answerWith(erased text : List<String>, doc : Read<Long(twelve())>(render, text), so : Sum(twelve(), doc.items)) -> Answer(text) = MkAnswer(text, doc, so.n, so.ok)
+
+// Helper: the number, as text. Whatever the specification's total is, that is what
+// gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), s : Int, spec : Total(twelve())[answer.doc.items, s]) -> Id<String>[shown(text, answer), showInt(s)] =
+  cong((z : Int) => showInt(z), oneTotal(twelve(), answer.doc.items, answer.n, s, answer.ok)(spec))
+
+function report(text : List<String>) -> String = isEmpty(text) ? "refused: no banks" : reportOn(text, readBack<Long(twelve())>(render, guess, text))
+function reportOn(erased text : List<String>, read : Option<Read<Long(twelve())>(render, text)>) -> String = switch read {
+  None => "refused: not a list of banks (at least twelve digits from 1 to 9 on each line)";
+  Some(doc) => shown(text, answerOf(text, doc));
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `twelve`, `Makes`, `Largest` and `Total`, and part 1's `render`.
+// The checker doesn't run the search for twelve of fifteen batteries here: it can, but
+// one bank costs it 10 seconds, and the proof is the same for every k.
+
+// Challenge: "turning on everything except some 1s at the end to produce 987654321111",
+// "everything except some 1s, producing 811111111119", "everything except a 2 battery, a
+// 3 battery, and another 2 battery near the start to produce 434234234278", "888911112111
+// is produced by turning on everything except some 1s near the front". Each is a choice
+// of twelve batteries, with the ones that are on and off. The two are the fields of `On`.
+// `Makes(...)[numeral(on1)]` would say it in one line, but then the checker works out that
+// twelve-digit number, and the four of them cost it more than a minute.
+const bank1 : List<Digit> = Cons(D9, Cons(D8, Cons(D7, Cons(D6, Cons(D5, Cons(D4, Cons(D3, Cons(D2, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Nil)))))))))))))));
+const on1 : List<Digit> = Cons(D9, Cons(D8, Cons(D7, Cons(D6, Cons(D5, Cons(D4, Cons(D3, Cons(D2, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Nil))))))))))));
+const count1 : Id<Nat>[lengthNat(on1), twelve()] = Refl;
+erased function turned1() -> Sub<Digit>[on1, bank1] = Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Leave(Leave(Leave(SubNil)))))))))))))))
+const bank2 : List<Digit> = Cons(D8, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D9, Nil)))))))))))))));
+const on2 : List<Digit> = Cons(D8, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D9, Nil))))))))))));
+const count2 : Id<Nat>[lengthNat(on2), twelve()] = Refl;
+erased function turned2() -> Sub<Digit>[on2, bank2] = Keep(Leave(Leave(Leave(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(SubNil)))))))))))))))
+const bank3 : List<Digit> = Cons(D2, Cons(D3, Cons(D4, Cons(D2, Cons(D3, Cons(D4, Cons(D2, Cons(D3, Cons(D4, Cons(D2, Cons(D3, Cons(D4, Cons(D2, Cons(D7, Cons(D8, Nil)))))))))))))));
+const on3 : List<Digit> = Cons(D4, Cons(D3, Cons(D4, Cons(D2, Cons(D3, Cons(D4, Cons(D2, Cons(D3, Cons(D4, Cons(D2, Cons(D7, Cons(D8, Nil))))))))))));
+const count3 : Id<Nat>[lengthNat(on3), twelve()] = Refl;
+erased function turned3() -> Sub<Digit>[on3, bank3] = Leave(Leave(Keep(Leave(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(SubNil)))))))))))))))
+const bank4 : List<Digit> = Cons(D8, Cons(D1, Cons(D8, Cons(D1, Cons(D8, Cons(D1, Cons(D9, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D2, Cons(D1, Cons(D1, Cons(D1, Nil)))))))))))))));
+const on4 : List<Digit> = Cons(D8, Cons(D8, Cons(D8, Cons(D9, Cons(D1, Cons(D1, Cons(D1, Cons(D1, Cons(D2, Cons(D1, Cons(D1, Cons(D1, Nil))))))))))));
+const count4 : Id<Nat>[lengthNat(on4), twelve()] = Refl;
+erased function turned4() -> Sub<Digit>[on4, bank4] = Keep(Leave(Keep(Leave(Keep(Leave(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(Keep(SubNil)))))))))))))))
+
+// The program itself, on fewer batteries: the best four of 23423478 are 4478.
+const eight : Long(intToNat(4)) = MkLong(intToNat(4), MkBank(D2, D3, Cons(D4, Cons(D2, Cons(D3, Cons(D4, Cons(D7, Cons(D8, Nil)))))), trivial), trivial);
+function onText(erased k : Nat, erased bank : List<Digit>, best : Jolts(k, bank)) -> String = digitsText(best.ds)
+const bestFour : Id<String>[onText(intToNat(4), labels(intToNat(4), eight), largest(intToNat(4), eight)), "4478"] = Refl;
+
+// A bank of twelve batteries is read as it is, and one of eleven isn't read as itself, so
+// it doesn't print back and is refused.
+function ofText(bank : Bank) -> String = render(longOf(bank))
+const twelveRead : Id<String>[ofText(MkBank(D1, D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Cons(D8, Cons(D9, Cons(D1, Cons(D2, Cons(D3, Nil)))))))))), trivial)), "123456789123"] = Refl;
+const elevenRead : IsTrue(not(eq(ofText(MkBank(D1, D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Cons(D8, Cons(D9, Cons(D1, Cons(D2, Nil))))))))), trivial)), "12345678912"))) = trivial;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day03/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(textLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

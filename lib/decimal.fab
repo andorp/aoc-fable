@@ -19,7 +19,8 @@
 // (`repeatMore`).
 //
 // Which of two numerals with equally many digits is larger (2025 Day 3): `digitsLeq` compares them digit by digit
-// from the front, and `digitsLeqIs` proves that this is the order of their numbers, in both directions.
+// from the front, and `digitsLeqIs` proves that this is the order of their numbers, in both directions. With the
+// same digit in front of both, the order stays (`frontSame`, part 2).
 //
 // The checker evaluates Horner's rule at about x3 per digit (the accumulator is read more than once):
 // a 9-digit numeral in a compile-time example took 16 s. Keep examples to short numerals.
@@ -379,9 +380,16 @@ erased function frontLess(a : Nat, b : Nat, t : Nat, x : Nat, y : Nat, u : Nat, 
   natLeqTrans(S(u), natMul(b, t), v, belowStep(a, b, t, x, u, eu, p, xt),
     transportT((z : Nat) => Id<Bool>[natLeq(natMul(b, t), z), true], sym(ev))(leqPlusFst(natMul(b, t), y)))
 
+// the same digit in front of two numerals with equally many digits changes nothing: both grow by d tens(xs)
+erased function frontSame(d : Digit, xs : List<Digit>, ys : List<Digit>, same : Id<Nat>[lengthNat(xs), lengthNat(ys)])
+    -> Id<Bool>[natLeq(numeral(Cons(d, xs)), numeral(Cons(d, ys))), natLeq(numeral(xs), numeral(ys))] =
+  trans(cong((z : Nat) => natLeq(z, numeral(Cons(d, ys))), trans(numSplit(digitNat(d), xs), cong((z : Nat) => natAdd(natMul(digitNat(d), z), numeral(xs)), tensSame(xs, ys, same)))),
+    trans(cong((z : Nat) => natLeq(natAdd(natMul(digitNat(d), tens(ys)), numeral(xs)), z), numSplit(digitNat(d), ys)),
+      leqAdd(natMul(digitNat(d), tens(ys)), numeral(xs), numeral(ys))))
+
 export { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
   binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit,
   write, digitIntIs, timesTenInt, writeInt, digitsIntIs,
   tens, numAppend, numSplit, numBelow, notZero, digitPos, leadBig, tensMono, tensPos, tensOfLeq, nextNumeral, nextNumeralIs,
   leads, nextLeads, tensAppend, appendIs, repeatTens, repeatMono, repeatMore,
-  digitLt, digitsLeq, digitLtIs, tensSame, digitsLeqIs }
+  digitLt, digitsLeq, digitLtIs, tensSame, digitsLeqIs, frontSame }

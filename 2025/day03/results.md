@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 3625 lines, `js/part1.opt.js`: 632 lines.
+`js/part1.js`: 3625 lines, `js/part1.opt.js`: 634 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -17,11 +17,17 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/blank-lines` | `46` | same | same |
 | `cases/crlf` | `46` | same | same |
 | `cases/descending` | `21` | same | same |
+| `cases/eleven-among-long` | `290` | same | same |
+| `cases/eleven-batteries` | `98` | same | same |
 | `cases/empty` | `refused: no banks` | same | same |
 | `cases/largest-first` | `91` | same | same |
 | `cases/largest-last` | `19` | same | same |
 | `cases/largest-twice` | `198` | same | same |
+| `cases/last-twelve-best` | `99` | same | same |
 | `cases/leading-zero` | `refused: not a list of banks (at least two digits from 1 to 9 on each line)` | same | same |
+| `cases/long-bank-up-and-down` | `198` | same | same |
+| `cases/long-crlf` | `187` | same | same |
+| `cases/long-ties` | `143` | same | same |
 | `cases/minus-sign` | `refused: not a list of banks (at least two digits from 1 to 9 on each line)` | same | same |
 | `cases/no-newline-at-end` | `46` | same | same |
 | `cases/not-a-digit` | `refused: not a list of banks (at least two digits from 1 to 9 on each line)` | same | same |
@@ -30,8 +36,49 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/only-ones-and-twos` | `88` | same | same |
 | `cases/second-before-the-largest` | `197` | same | same |
 | `cases/space-inside` | `refused: not a list of banks (at least two digits from 1 to 9 on each line)` | same | same |
+| `cases/thirteen-batteries` | `94` | same | same |
+| `cases/twelve-batteries` | `98` | same | same |
 | `cases/two-batteries` | `12` | same | same |
 | `cases/up-and-down` | `98` | same | same |
+| `cases/zero-in-long-bank` | `refused: not a list of banks (at least two digits from 1 to 9 on each line)` | same | same |
 | `cases/zero-inside` | `refused: not a list of banks (at least two digits from 1 to 9 on each line)` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 3908 lines, `js/part2.opt.js`: 752 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `3121910778619` | same | same |
+| `input` | `170147128753455` | same | same |
+| `cases/all-equal` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/blank-lines` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/crlf` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/descending` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/eleven-among-long` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/eleven-batteries` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/empty` | `refused: no banks` | same | same |
+| `cases/largest-first` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/largest-last` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/largest-twice` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/last-twelve-best` | `987654329876` | same | same |
+| `cases/leading-zero` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/long-bank-up-and-down` | `1777642111110` | same | same |
+| `cases/long-crlf` | `1798765432230` | same | same |
+| `cases/long-ties` | `1444444443332` | same | same |
+| `cases/minus-sign` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/no-newline-at-end` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/not-a-digit` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/one-battery` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/one-short-bank` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/only-ones-and-twos` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/second-before-the-largest` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/space-inside` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/thirteen-batteries` | `234567891234` | same | same |
+| `cases/twelve-batteries` | `192837465123` | same | same |
+| `cases/two-batteries` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/up-and-down` | `678987654321` | same | same |
+| `cases/zero-in-long-bank` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
+| `cases/zero-inside` | `refused: not a list of banks (at least twelve digits from 1 to 9 on each line)` | same | same |
 
 **All builds agree with `fable run`.**
