@@ -1,6 +1,6 @@
 // lib/reading.fab: certified parsing, by printing back.
 //
-//     import { Read, MkRead, readBack, printsAs, printsAt, textLines, exactLines, word } from "../../lib/reading.fab"
+//     import { Read, MkRead, readBack, printsAs, printsAt, Doc, MkDoc, readDoc, textLines, exactLines, word } from "../../lib/reading.fab"
 //
 // Written here (Day 11). A parser is usually the part of a certified program that everything else
 // trusts. Here it is not trusted: the caller gives a PRINTER `render : (A) -> String`, which is the
@@ -12,6 +12,9 @@
 // check of its own (`"5x7"` read as 507 prints as `507`). What it does not give: that `render` is
 // the right grammar (pin it on real lines at compile time: `strcat`, `showInt` and `eq` compute in
 // types), and that `render` is injective, so that no other items print as the same text.
+//
+// `Doc<A>(write, text)` and `readDoc` (2025 Day 5) do the same for a printer of the whole document, for a text
+// whose lines are of different kinds: sections separated by an empty line (`beforeBlank`, `afterBlank` for the guess).
 //
 // O(total length) for a linear printer. `fable:int`'s `showInt` is not one: it is quadratic in the
 // number's digits (3,462 digits take 25 ms, 6,924 take 100 ms) and recurses once per digit, so a number
@@ -75,6 +78,26 @@ erased function printsAt<A>(render : (A) -> String, xs : List<A>, text : List<St
 }
 
 // ---------------------------------------------------------------------------
+// R2b. A whole document, printed at once (2025 Day 5)
+// ---------------------------------------------------------------------------
+
+// For a text whose lines are not all of one kind (a list of ranges, an empty line, a list of IDs), the
+// printer is one of the whole document: `write : (A) -> List<String>`. The same test, line by line.
+function sameLines(xs : List<String>, text : List<String>) -> Bool = printsAs<String>((s : String) => s, xs, text)
+
+// a document read from `text`, with the proof that it prints back as it
+data Doc<A>(write : (A) -> List<String>, text : List<String>) {
+  MkDoc(doc : A, erased ok : IsTrue(sameLines(write(doc), text)))
+}
+
+// read the text with a guess that may be wrong, and keep the result only if it prints back. The guess
+// is made once: `keepDoc` takes it as a value (with `guess(text)` in both places it ran twice)
+function readDoc<A>(write : (A) -> List<String>, guess : (List<String>) -> A, text : List<String>) -> Option<Doc<A>(write, text)> =
+  keepDoc<A>(write, text, guess(text))
+function keepDoc<A>(write : (A) -> List<String>, text : List<String>, doc : A) -> Option<Doc<A>(write, text)> =
+  whenTrue(sameLines(write(doc), text), (ok) => Some(MkDoc(write, text, doc, ok)), None)
+
+// ---------------------------------------------------------------------------
 // R3. Plain helpers for the guess
 // ---------------------------------------------------------------------------
 
@@ -89,10 +112,22 @@ function exactLines(txt : String) -> List<String> = reverse(dropEmpty(reverse(ma
 function dropEmpty(ls : List<String>) -> List<String> = switch ls { Nil => Nil; Cons(l, rest) => isEmptyStr(l) ? dropEmpty(rest) : ls; }
 function noReturn(l : String) -> String = endsWith(l, "\r") ? substr(l, 0, strlen(l) - 1) : l
 
+// the lines before the first empty one, and the lines after it (2025 Day 5): two sections, for a guess.
+// Without an empty line, all of them are before it and none after
+function beforeBlank(ls : List<String>) -> List<String> = reverse(beforeOnto(ls, Nil))
+function beforeOnto(ls : List<String>, acc : List<String>) -> List<String> = switch ls {
+  Nil => acc;
+  Cons(l, rest) => isEmptyStr(l) ? acc : beforeOnto(rest, Cons(l, acc));
+}
+function afterBlank(ls : List<String>) -> List<String> = switch ls {
+  Nil => Nil;
+  Cons(l, rest) => isEmptyStr(l) ? rest : afterBlank(rest);
+}
+
 // the word at position i (0 first), or "" past the end: for a guess, which need not be right
 function word(ws : List<String>, i : Int) -> String = switch ws {
   Nil => "";
   Cons(w, rest) => i <= 0 ? w : word(rest, i - 1);
 }
 
-export { Read, MkRead, printsAs, keepRead, readBack, samePrint, printsAt, textLines, exactLines, word }
+export { Read, MkRead, printsAs, keepRead, readBack, samePrint, printsAt, sameLines, Doc, MkDoc, readDoc, keepDoc, textLines, exactLines, beforeBlank, afterBlank, word }

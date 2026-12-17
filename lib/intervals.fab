@@ -1,0 +1,223 @@
+// lib/intervals.fab: a set of natural numbers as disjoint intervals in a search tree whose type keeps
+// it sorted.
+//
+//     import { Ivs, IEnd, INode, under, inBlock, covers, member, memberOut, spanned, spannedIn, Block, MkBlock, ivsOf } from "../../lib/intervals.fab"
+//
+// Written here (2025 Day 5). `Ivs[l, h]` holds intervals [a, b] of numbers (ends in binary, `Bin`, meaning
+// `toNat`, lib/bin.fab) that all lie in [l, h), where h = `None` means no upper end. A node's interval
+// sits between its subtrees, and the subtrees' indices say so: the left one lies in [l, a), the right one
+// in [m, h) with b < m. So a tree that isn't sorted, or whose intervals overlap, can't be written down,
+// and the bounds are only in the types: the program carries `Bin`s, the indices are `Nat`s nobody computes.
+//
+// `covers(t, y)`: y is in some interval of t, looked for in all of them (the meaning, for proofs).
+// `member(t, y)`: the same question asked along one path, O(depth) comparisons, as a search tree does.
+// `memberOut`: a miss is sound, `member` false gives `covers` false (the type's bounds rule out the
+// subtrees that were not searched). `spanned(t, p, q)`: all of [p, q] lies in one interval, along one path;
+// `spannedIn`: then every number of [p, q] is covered.
+//
+// A hit of `member` is not proven: it would need `binLt` false to mean "not less", and `binLeq`/`binLt`
+// are only sound (lib/bin.fab: a zero spelled `B0(BZ)`). What a day needs from a hit it tests itself.
+//
+// `ivsOf` (plain code, tested, not trusted) builds a balanced tree from intervals in ascending order,
+// checking at each node what the type asks; a list that isn't sorted, or overlaps, gives `None`.
+
+import { List, Cons, Nil, lengthNat } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natLeq, natLt } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, sym } from "fable:id"
+import { both, not, andL, andR, andI, isTrueId, idIsTrue, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR } from "./prop.fab"
+import { transport } from "./id.fab"
+import { half } from "./nat.fab"
+import { natLeqTrans, leqOfEq, leqSucc, leqFalse, ltNotLeq, upTo } from "./natprops.fab"
+import { takeNat, dropNat } from "./list.fab"
+import { Bin, BZ, toNat, inc, incSound, binLeq, binLt, binLeqSound, binLtSound } from "./bin.fab"
+
+// ---------------------------------------------------------------------------
+// I1. The tree, and what it covers
+// ---------------------------------------------------------------------------
+
+// x is below the upper end h (always, if there is none)
+function under(x : Nat, h : Option<Nat>) -> Bool = switch h { None => true; Some(u) => natLt(x, u); }
+
+// intervals in [l, h): none, or [a, b] with the ones below a on the left and the ones after b on the right
+data Ivs[l : Nat, h : Option<Nat>] {
+  IEnd<l : Nat, h : Option<Nat>>() -> Ivs[l, h]
+  | INode<l : Nat, h : Option<Nat>, m : Nat>(a : Bin, b : Bin, left : Ivs[l, Some(toNat(a))], right : Ivs[m, h],
+      erased la : IsTrue(natLeq(l, toNat(a))), erased ab : IsTrue(natLeq(toNat(a), toNat(b))),
+      erased bm : IsTrue(natLt(toNat(b), m)), erased bh : IsTrue(under(toNat(b), h))) -> Ivs[l, h]
+}
+
+// y is in [a, b]
+function inBlock(a : Bin, b : Bin, y : Nat) -> Bool = both(natLeq(toNat(a), y), natLeq(y, toNat(b)))
+
+// y is in some interval of t: all of them are looked at
+function covers<l : Nat, h : Option<Nat>>(t : Ivs[l, h], y : Nat) -> Bool = switch t {
+  IEnd => false;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => inBlock(a, b, y) ? true : (covers<l1, Some(toNat(a))>(left, y) ? true : covers<m, h1>(right, y));
+}
+
+// ---------------------------------------------------------------------------
+// I2. Nothing is covered outside the bounds
+// ---------------------------------------------------------------------------
+
+// (the lemmas about `a ? true : b` and `both` are in lib/prop.fab: `noneOf`, `fstOf`, `sndOf`, `thdOf`, `bothFalseL`, `bothFalseR`)
+
+// y < c and c <= d: then d <= y is false
+erased function belowFalse(y : Nat, c : Nat, d : Nat, p : Id<Bool>[natLeq(S(y), c), true], q : Id<Bool>[natLeq(c, d), true]) -> Id<Bool>[natLeq(d, y), false] =
+  ltNotLeq(d, y, natLeqTrans(S(y), c, d, p, q))
+
+// below the lower end: nothing
+erased function coversLow<l : Nat, h : Option<Nat>>(t : Ivs[l, h], y : Nat, lt : Id<Bool>[natLeq(S(y), l), true]) -> Id<Bool>[covers<l, h>(t, y), false] = switch t {
+  IEnd => Refl;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) =>
+    noneOf(inBlock(a, b, y), covers<l1, Some(toNat(a))>(left, y), covers<m, h1>(right, y),
+      bothFalseL(natLeq(toNat(a), y), natLeq(y, toNat(b)), belowFalse(y, l1, toNat(a), lt, isTrueId(natLeq(l1, toNat(a)), la))),
+      coversLow<l1, Some(toNat(a))>(left, y, lt),
+      coversLow<m, h1>(right, y, natLeqTrans(S(y), l1, m, lt,
+        natLeqTrans(l1, toNat(a), m, isTrueId(natLeq(l1, toNat(a)), la),
+          natLeqTrans(toNat(a), toNat(b), m, isTrueId(natLeq(toNat(a), toNat(b)), ab),
+            natLeqTrans(toNat(b), S(toNat(b)), m, leqSucc(toNat(b)), isTrueId(natLt(toNat(b), m), bm)))))));
+}
+
+// b is below the upper end and y is not: then b < y
+erased function pastEnd(b : Nat, y : Nat, h : Option<Nat>, bh : IsTrue(under(b, h))) -> (hy : Id<Bool>[under(y, h), false]) -> Id<Bool>[natLeq(S(b), y), true] = switch h {
+  None => (hy) => switch hy { };
+  Some(u) => (hy) => natLeqTrans(S(b), u, y, isTrueId(natLt(b, u), bh), leqFalse(S(y), u, hy));
+}
+
+// a <= b < y: then y < a is false
+erased function notBelow(a : Nat, b : Nat, y : Nat, ab : IsTrue(natLeq(a, b)), by : Id<Bool>[natLeq(S(b), y), true]) -> Id<Bool>[under(y, Some(a)), false] =
+  ltNotLeq(S(y), a, natLeqTrans(S(a), S(b), S(y), isTrueId(natLeq(a, b), ab), natLeqTrans(S(b), y, S(y), by, leqSucc(y))))
+
+// at or above the upper end: nothing
+erased function coversHigh<l : Nat, h : Option<Nat>>(t : Ivs[l, h], y : Nat, hy : Id<Bool>[under(y, h), false]) -> Id<Bool>[covers<l, h>(t, y), false] = switch t {
+  IEnd => Refl;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) =>
+    noneOf(inBlock(a, b, y), covers<l1, Some(toNat(a))>(left, y), covers<m, h1>(right, y),
+      bothFalseR(natLeq(toNat(a), y), natLeq(y, toNat(b)), ltNotLeq(y, toNat(b), pastEnd(toNat(b), y, h1, bh)(hy))),
+      coversHigh<l1, Some(toNat(a))>(left, y, notBelow(toNat(a), toNat(b), y, ab, pastEnd(toNat(b), y, h1, bh)(hy))),
+      coversHigh<m, h1>(right, y, hy));
+}
+
+// ---------------------------------------------------------------------------
+// I3. The search along one path, and why a miss is sound
+// ---------------------------------------------------------------------------
+
+// y below the interval: go left; after it: go right; else it is in the interval
+function member<l : Nat, h : Option<Nat>>(t : Ivs[l, h], y : Bin) -> Bool = switch t {
+  IEnd => false;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => binLt(y, a) ? member<l1, Some(toNat(a))>(left, y) : (binLt(b, y) ? member<m, h1>(right, y) : true);
+}
+
+// a miss: y is in no interval. Below a it can't be in the right subtree (which starts after b), after b
+// not in the left one (which ends before a); `coversLow`, `coversHigh`
+erased function memberOut<l : Nat, h : Option<Nat>>(t : Ivs[l, h], y : Bin) -> (e : Id<Bool>[member<l, h>(t, y), false]) -> Id<Bool>[covers<l, h>(t, toNat(y)), false] = switch t {
+  IEnd => (e) => Refl;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => nodeOut<l1, h1, m>(a, b, left, right, la, ab, bm, bh, y,
+    (e1) => memberOut<l1, Some(toNat(a))>(left, y)(e1), (e2) => memberOut<m, h1>(right, y)(e2), binLt(y, a), Refl, binLt(b, y), Refl);
+}
+erased function nodeOut<l : Nat, h : Option<Nat>, m : Nat>(a : Bin, b : Bin, left : Ivs[l, Some(toNat(a))], right : Ivs[m, h],
+    la : IsTrue(natLeq(l, toNat(a))), ab : IsTrue(natLeq(toNat(a), toNat(b))), bm : IsTrue(natLt(toNat(b), m)), bh : IsTrue(under(toNat(b), h)), y : Bin,
+    il : (e : Id<Bool>[member<l, Some(toNat(a))>(left, y), false]) -> Id<Bool>[covers<l, Some(toNat(a))>(left, toNat(y)), false],
+    ir : (e : Id<Bool>[member<m, h>(right, y), false]) -> Id<Bool>[covers<m, h>(right, toNat(y)), false],
+    s : Bool, es : Id<Bool>[binLt(y, a), s], u : Bool, eu : Id<Bool>[binLt(b, y), u])
+    -> (e : Id<Bool>[s ? member<l, Some(toNat(a))>(left, y) : (u ? member<m, h>(right, y) : true), false])
+    -> Id<Bool>[covers<l, h>(INode<l, h, m>(a, b, left, right, la, ab, bm, bh), toNat(y)), false] {
+  if (s) {
+    return (e) => noneOf(inBlock(a, b, toNat(y)), covers<l, Some(toNat(a))>(left, toNat(y)), covers<m, h>(right, toNat(y)),
+      bothFalseL(natLeq(toNat(a), toNat(y)), natLeq(toNat(y), toNat(b)), ltNotLeq(toNat(a), toNat(y), binLtSound(y, a, idIsTrue(binLt(y, a), es)))),
+      il(e),
+      coversLow<m, h>(right, toNat(y), natLeqTrans(S(toNat(y)), toNat(a), m, binLtSound(y, a, idIsTrue(binLt(y, a), es)),
+        natLeqTrans(toNat(a), toNat(b), m, isTrueId(natLeq(toNat(a), toNat(b)), ab),
+          natLeqTrans(toNat(b), S(toNat(b)), m, leqSucc(toNat(b)), isTrueId(natLt(toNat(b), m), bm))))));
+  }
+  if (u) {
+    return (e) => noneOf(inBlock(a, b, toNat(y)), covers<l, Some(toNat(a))>(left, toNat(y)), covers<m, h>(right, toNat(y)),
+      bothFalseR(natLeq(toNat(a), toNat(y)), natLeq(toNat(y), toNat(b)), ltNotLeq(toNat(y), toNat(b), binLtSound(b, y, idIsTrue(binLt(b, y), eu)))),
+      coversHigh<l, Some(toNat(a))>(left, toNat(y), notBelow(toNat(a), toNat(b), toNat(y), ab, binLtSound(b, y, idIsTrue(binLt(b, y), eu)))),
+      ir(e));
+  }
+  return (e) => switch e { };
+}
+
+// ---------------------------------------------------------------------------
+// I4. A whole interval [p, q] inside one of them
+// ---------------------------------------------------------------------------
+
+// the same path, for both ends at once
+function spanned<l : Nat, h : Option<Nat>>(t : Ivs[l, h], p : Bin, q : Bin) -> Bool = switch t {
+  IEnd => false;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) =>
+    binLt(q, a) ? spanned<l1, Some(toNat(a))>(left, p, q) : (binLt(b, p) ? spanned<m, h1>(right, p, q) : both(binLeq(a, p), binLeq(q, b)));
+}
+
+// then every number from p to q is covered. Only the tests that passed are used
+erased function spannedIn<l : Nat, h : Option<Nat>>(t : Ivs[l, h], p : Bin, q : Bin, z : Nat, zp : IsTrue(natLeq(toNat(p), z)), zq : IsTrue(natLeq(z, toNat(q))))
+    -> (e : IsTrue(spanned<l, h>(t, p, q))) -> IsTrue(covers<l, h>(t, z)) = switch t {
+  IEnd => (e) => e;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => nodeIn<l1, h1, m>(a, b, left, right, la, ab, bm, bh, p, q, z, zp, zq,
+    (e1) => spannedIn<l1, Some(toNat(a))>(left, p, q, z, zp, zq)(e1), (e2) => spannedIn<m, h1>(right, p, q, z, zp, zq)(e2), binLt(q, a), binLt(b, p));
+}
+erased function nodeIn<l : Nat, h : Option<Nat>, m : Nat>(a : Bin, b : Bin, left : Ivs[l, Some(toNat(a))], right : Ivs[m, h],
+    la : IsTrue(natLeq(l, toNat(a))), ab : IsTrue(natLeq(toNat(a), toNat(b))), bm : IsTrue(natLt(toNat(b), m)), bh : IsTrue(under(toNat(b), h)),
+    p : Bin, q : Bin, z : Nat, zp : IsTrue(natLeq(toNat(p), z)), zq : IsTrue(natLeq(z, toNat(q))),
+    il : (e : IsTrue(spanned<l, Some(toNat(a))>(left, p, q))) -> IsTrue(covers<l, Some(toNat(a))>(left, z)),
+    ir : (e : IsTrue(spanned<m, h>(right, p, q))) -> IsTrue(covers<m, h>(right, z)), s : Bool, u : Bool)
+    -> (e : IsTrue(s ? spanned<l, Some(toNat(a))>(left, p, q) : (u ? spanned<m, h>(right, p, q) : both(binLeq(a, p), binLeq(q, b)))))
+    -> IsTrue(covers<l, h>(INode<l, h, m>(a, b, left, right, la, ab, bm, bh), z)) {
+  if (s) { return (e) => sndOf(inBlock(a, b, z), covers<l, Some(toNat(a))>(left, z), covers<m, h>(right, z), il(e)); }
+  if (u) { return (e) => thdOf(inBlock(a, b, z), covers<l, Some(toNat(a))>(left, z), covers<m, h>(right, z), ir(e)); }
+  return (e) => fstOf(inBlock(a, b, z), covers<l, Some(toNat(a))>(left, z), covers<m, h>(right, z),
+    andI(natLeq(toNat(a), z), natLeq(z, toNat(b)),
+      upTo(toNat(a), toNat(p), z, idIsTrue(natLeq(toNat(a), toNat(p)), binLeqSound(a, p, andL(binLeq(a, p), binLeq(q, b), e))), isTrueId(natLeq(toNat(p), z), zp)),
+      upTo(z, toNat(q), toNat(b), zq, binLeqSound(q, b, andR(binLeq(a, p), binLeq(q, b), e)))));
+}
+
+// ---------------------------------------------------------------------------
+// I5. Building a tree (plain code: every node is tested, nothing is trusted)
+// ---------------------------------------------------------------------------
+
+// an interval [a, b], for the builder
+data Block { MkBlock(a : Bin, b : Bin) }
+
+// the upper end, in binary and as the index it stands for
+function ceilOf(h : Option<Bin>) -> Option<Nat> = switch h { None => None<Nat>; Some(x) => Some(toNat(x)); }
+function underBin(b : Bin, h : Option<Bin>) -> Bool = switch h { None => true; Some(x) => binLt(b, x); }
+erased function underSound(b : Bin, h : Option<Bin>, ok : IsTrue(underBin(b, h))) -> IsTrue(under(toNat(b), ceilOf(h))) = switch h {
+  None => trivial;
+  Some(x) => idIsTrue(natLt(toNat(b), toNat(x)), binLtSound(b, x, ok));
+}
+
+// the node's test: l <= a <= b, and b below the upper end
+function fits(l : Bin, h : Option<Bin>, a : Bin, b : Bin) -> Bool = both(binLeq(l, a), both(binLeq(a, b), underBin(b, h)))
+
+function nodeOf(l : Bin, h : Option<Bin>, a : Bin, b : Bin, left : Option<Ivs[toNat(l), Some(toNat(a))]>, right : Option<Ivs[toNat(inc(b)), ceilOf(h)]>)
+    -> Option<Ivs[toNat(l), ceilOf(h)]> = switch left {
+  None => None;
+  Some(lt) => switch right {
+    None => None;
+    Some(rt) => whenTrue(fits(l, h, a, b), (ok) => Some(INode<toNat(l), ceilOf(h), toNat(inc(b))>(a, b, lt, rt,
+      idIsTrue(natLeq(toNat(l), toNat(a)), binLeqSound(l, a, andL(binLeq(l, a), both(binLeq(a, b), underBin(b, h)), ok))),
+      idIsTrue(natLeq(toNat(a), toNat(b)), binLeqSound(a, b, andL(binLeq(a, b), underBin(b, h), andR(binLeq(l, a), both(binLeq(a, b), underBin(b, h)), ok)))),
+      idIsTrue(natLt(toNat(b), toNat(inc(b))), leqOfEq(S(toNat(b)), toNat(inc(b)), sym(incSound(b)))),
+      underSound(b, h, andR(binLeq(a, b), underBin(b, h), andR(binLeq(l, a), both(binLeq(a, b), underBin(b, h)), ok))))), None);
+  };
+}
+
+// the middle one at the root, the ones before it on the left and the ones after it on the right. Balanced:
+// depth log2 of the number. `fuel` (the length) only makes the recursion structural
+function ivsFrom(fuel : Nat, bs : List<Block>, l : Bin, h : Option<Bin>) -> Option<Ivs[toNat(l), ceilOf(h)]> = switch bs {
+  Nil => Some(IEnd);
+  Cons(x, rest) => switch fuel { Z => None; S(f) => splitAt(f, bs, half(lengthNat(bs)), l, h); };
+}
+function splitAt(f : Nat, bs : List<Block>, k : Nat, l : Bin, h : Option<Bin>) -> Option<Ivs[toNat(l), ceilOf(h)]> = switch dropNat(k, bs) {
+  Nil => None;
+  Cons(mid, rest) => switch mid { MkBlock(a, b) => nodeOf(l, h, a, b, ivsFrom(f, takeNat(k, bs), l, Some(a)), ivsFrom(f, rest, inc(b), h)); };
+}
+
+// intervals in ascending order, each ending before the next one starts, as a tree of all numbers
+function ivsOf(bs : List<Block>) -> Option<Ivs[Z, None]> = ivsFrom(lengthNat(bs), bs, BZ, None)
+
+export { under, Ivs, IEnd, INode, inBlock, covers, coversLow, coversHigh,
+  member, memberOut, spanned, spannedIn, Block, MkBlock, ceilOf, underBin, underSound, fits, nodeOf, ivsFrom, ivsOf }

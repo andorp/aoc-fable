@@ -1,0 +1,415 @@
+// 2025 Day 5, part 1: how many of the available ingredient IDs are fresh, that is in at least one of
+// the fresh ID ranges.
+//
+//   fable run 2025/day05/part1.fab 2025/day05/example   # 3
+//   fable run 2025/day05/part1.fab 2025/day05/input
+//
+// The tutorial is 2025/day05/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day05/part1.md)
+// ===========================================================================
+//
+//   (a) "a list of fresh ingredient ID ranges, a blank line, and a list of
+//        available ingredient IDs"
+//                              -> `Database`, printed back by `write`       (section 1)
+//   (b) "The fresh ID ranges are inclusive", "an ingredient ID is fresh if
+//        it is in any range"   -> `inRange`, `fresh`                       (section 2)
+//   (c) "How many of the available ingredient IDs are fresh?"
+//                              -> `tally` of `isFresh` over the IDs, as they
+//                                 are listed                               (section 2)
+//
+// The puzzle doesn't say whether an ID listed twice counts twice. The specification
+// counts the list ("how many of the available ingredient IDs"), so it does.
+//
+// Fresh is easy to show: name one range that holds the ID. Spoiled is a claim about
+// every range. The program merges the ranges into intervals and puts them into a
+// search tree whose type keeps it sorted (`Ivs`, lib/intervals.fab). It tests that each
+// range lies inside one interval of the tree, once; an ID that the search doesn't find
+// is then in no range (`memberOut`, `spoiledBy`), and the merging is never trusted.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { stringSplit } from "fable:string"
+import { List, Cons, Nil, map, appendList, reverse, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFromList, arrayNew, arrayPush, arrayGet, arrayGetOr, arrayLength, arraySortBy } from "fable:array"
+import { both, not, andL, andR, andI, isTrueId, idIsTrue, firstTrue, laterTrue, neither, falseBy } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { succIf } from "../../lib/nat.fab"
+import { natLeqTrans, leqLtAbsurd, upTo } from "../../lib/natprops.fab"
+import { tally, nth } from "../../lib/list.fab"
+import { Elem, Here, There, Listed, MkListed, listedAll, Whole } from "../../lib/elem.fab"
+import { Bin, BZ, toNat, binLeq, binLt, binLeqSound, binLtSound, binInt, binOfFuel } from "../../lib/bin.fab"
+import { Digit, D0, D1, D2, D3, D5, D7, D8, numeral, binNum, binFromSound, numeralOf, digitsText, digitsInt } from "../../lib/decimal.fab"
+import { Ivs, IEnd, INode, covers, member, memberOut, spanned, spannedIn, Block, MkBlock, ivsOf } from "../../lib/intervals.fab"
+import { Doc, MkDoc, readDoc, sameLines, exactLines, beforeBlank, afterBlank, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The database
+// ---------------------------------------------------------------------------
+
+// Challenge: "The database operates on ingredient IDs." An ID is its digits, at least
+// one (an empty line is not an ID). It carries the number in binary too, read once, with
+// the proof that it is the number the digits write (`binFromSound`, lib/decimal.fab).
+data Num { MkNum(first : Digit, more : List<Digit>, bin : Bin, erased binOk : Id<Nat>[toNat(bin), numeral(Cons(first, more))]) }
+function digits(x : Num) -> List<Digit> = Cons(x.first, x.more)
+function idOf(d : Digit, more : List<Digit>) -> Num = MkNum(d, more, binNum(Cons(d, more)), binFromSound(BZ, Cons(d, more)))
+
+// Helper: the number an ID is (Horner's rule in `Nat`, lib/decimal.fab). Only types
+// mention it: 15 digits are far too many to count to.
+function number(x : Num) -> Nat = numeral(digits(x))
+
+// Challenge: "the range 3-5 means that ingredient IDs 3, 4, and 5 are all fresh".
+data Range { MkRange(from : Num, to : Num) }
+
+// Challenge: "It consists of a list of fresh ingredient ID ranges, a blank line, and a
+// list of available ingredient IDs."
+data Database { MkDb(ranges : List<Range>, ids : List<Num>) }
+
+// How the database is written: the grammar we trust.
+function showNum(x : Num) -> String = digitsText(digits(x))
+function showRange(r : Range) -> String = strcat(showNum(r.from), strcat("-", showNum(r.to)))
+function write(db : Database) -> List<String> = appendList(map(showRange, db.ranges), Cons("", map(showNum, db.ids)))
+
+// Helper (parsing, not trusted): what the lines most likely say. Anything else becomes
+// something that prints differently.
+function numOf(s : String) -> Num = switch numeralOf(s) {
+  None => idOf(D0, Cons(D0, Nil));
+  Some(ds) => switch ds { Nil => idOf(D0, Cons(D0, Nil)); Cons(d, rest) => idOf(d, rest); };
+}
+function rangeOf(s : String) -> Range = MkRange(numOf(word(stringSplit(s, "-"), 0)), numOf(word(stringSplit(s, "-"), 1)))
+function guess(ls : List<String>) -> Database = MkDb(map(rangeOf, beforeBlank(ls)), map(numOf, afterBlank(ls)))
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "The fresh ID ranges are inclusive: the range 3-5 means that ingredient
+// IDs 3, 4, and 5 are all fresh."
+function inRange(r : Range, y : Nat) -> Bool = both(natLeq(number(r.from), y), natLeq(y, number(r.to)))
+
+// Challenge: "The ranges can also overlap; an ingredient ID is fresh if it is in any
+// range."
+function fresh(rs : List<Range>, y : Nat) -> Bool = switch rs { Nil => false; Cons(r, rest) => inRange(r, y) ? true : fresh(rest, y); }
+function isFresh(rs : List<Range>) -> (Num) -> Bool = (x : Num) => fresh(rs, number(x))
+
+// Challenge: "How many of the available ingredient IDs are fresh?" Each ID of the list
+// that is fresh counts one (`tally`, lib/list.fab). The specification is never run.
+function freshCount(db : Database) -> Nat = tally<Num>(isFresh(db.ranges), db.ids)
+
+// ---------------------------------------------------------------------------
+// 3. Fresh: one range is enough
+// ---------------------------------------------------------------------------
+
+// a range of the list holds y: then y is fresh
+erased function freshBy(rs : List<Range>, r : Range, y : Nat, e : Elem<Range>[r, rs]) -> (h : IsTrue(inRange(r, y))) -> IsTrue(fresh(rs, y)) = switch e {
+  Here<x, t> => (h) => firstTrue(inRange(x, y), fresh(t, y), h);
+  There<x, z, t>(later) => (h) => laterTrue(inRange(z, y), fresh(t, y), freshBy(t, x, y, later)(h));
+}
+
+// Helper: the number of an ID in binary is its number.
+erased function binIs(x : Num) -> Id<Nat>[toNat(x.bin), number(x)] = x.binOk
+
+// the test of a hint: lo <= y <= hi, in binary. It holds: y is in the range
+function holds(erased rs : List<Range>, k : Listed<Range>(rs), y : Bin) -> Bool = both(binLeq(k.i.from.bin, y), binLeq(y, k.i.to.bin))
+
+erased function holdsIn(lo : Bin, hi : Bin, r : Range, loIs : Id<Nat>[toNat(lo), number(r.from)], hiIs : Id<Nat>[toNat(hi), number(r.to)], y : Bin,
+    ok : IsTrue(both(binLeq(lo, y), binLeq(y, hi)))) -> IsTrue(inRange(r, toNat(y))) =
+  andI(natLeq(number(r.from), toNat(y)), natLeq(toNat(y), number(r.to)),
+    idIsTrue(natLeq(number(r.from), toNat(y)), transportT((z : Nat) => Id<Bool>[natLeq(z, toNat(y)), true], loIs)(binLeqSound(lo, y, andL(binLeq(lo, y), binLeq(y, hi), ok)))),
+    idIsTrue(natLeq(toNat(y), number(r.to)), transportT((z : Nat) => Id<Bool>[natLeq(toNat(y), z), true], hiIs)(binLeqSound(y, hi, andR(binLeq(lo, y), binLeq(y, hi), ok)))))
+
+// ---------------------------------------------------------------------------
+// 4. Spoiled: every range lies inside an interval of the tree, and the ID in none
+// ---------------------------------------------------------------------------
+
+// Helper: the ends of a range in binary.
+function loOf(r : Range) -> Bin = r.from.bin
+function hiOf(r : Range) -> Bin = r.to.bin
+
+// Helper (the test the proof needs): a range lies inside one interval of the tree
+// (`spanned`, lib/intervals.fab), or ends before it starts and holds no ID. All the
+// ranges do. One search per range: O(r log k) for k intervals.
+function covered(t : Ivs[Z, None], r : Range) -> Bool = binLt(hiOf(r), loOf(r)) ? true : spanned<Z, None>(t, loOf(r), hiOf(r))
+function coverAll(t : Ivs[Z, None], rs : List<Range>) -> Bool = switch rs { Nil => true; Cons(r, rest) => covered(t, r) ? coverAll(t, rest) : false; }
+
+// a range that ends before it starts holds nothing
+erased function emptyRange(r : Range, y : Nat, back : Id<Bool>[binLt(hiOf(r), loOf(r)), true], h : IsTrue(inRange(r, y))) -> Absurd =
+  leqLtAbsurd(number(r.from), number(r.to),
+    natLeqTrans(number(r.from), y, number(r.to), isTrueId(natLeq(number(r.from), y), andL(natLeq(number(r.from), y), natLeq(y, number(r.to)), h)),
+      isTrueId(natLeq(y, number(r.to)), andR(natLeq(number(r.from), y), natLeq(y, number(r.to)), h))),
+    transportT((z : Nat) => Id<Bool>[natLeq(S(number(r.to)), z), true], binIs(r.from))(
+      transportT((z : Nat) => Id<Bool>[natLeq(S(z), toNat(loOf(r))), true], binIs(r.to))(binLtSound(hiOf(r), loOf(r), idIsTrue(binLt(hiOf(r), loOf(r)), back)))))
+
+// y in a range that passed the test: then the tree covers y
+erased function coveredIn(t : Ivs[Z, None], r : Range, y : Nat, c : IsTrue(covered(t, r))) -> (h : IsTrue(inRange(r, y))) -> IsTrue(covers<Z, None>(t, y)) =
+  (h) => coveredBy(t, r, y, binLt(hiOf(r), loOf(r)), Refl)(c)(h)
+erased function coveredBy(t : Ivs[Z, None], r : Range, y : Nat, s : Bool, es : Id<Bool>[binLt(hiOf(r), loOf(r)), s])
+    -> (c : IsTrue(s ? true : spanned<Z, None>(t, loOf(r), hiOf(r)))) -> (h : IsTrue(inRange(r, y))) -> IsTrue(covers<Z, None>(t, y)) {
+  if (s) { return (c) => (h) => switch emptyRange(r, y, es, h) { }; }
+  return (c) => (h) => spannedIn<Z, None>(t, loOf(r), hiOf(r), y,
+    transport((z : Nat) => IsTrue(natLeq(z, y)), sym(binIs(r.from)))(andL(natLeq(number(r.from), y), natLeq(y, number(r.to)), h)),
+    transport((z : Nat) => IsTrue(natLeq(y, z)), sym(binIs(r.to)))(andR(natLeq(number(r.from), y), natLeq(y, number(r.to)), h)))(c);
+}
+
+// THE KEY LEMMA: the tree doesn't cover y, and every range lies inside the tree: then y is
+// in no range. Nothing about how the intervals were found is used.
+erased function spoiledBy(t : Ivs[Z, None], rs : List<Range>, y : Nat, out : Id<Bool>[covers<Z, None>(t, y), false]) -> (cov : IsTrue(coverAll(t, rs))) -> Id<Bool>[fresh(rs, y), false] = switch rs {
+  Nil => (cov) => Refl;
+  Cons(r, rest) => (cov) => neither(inRange(r, y), fresh(rest, y),
+    falseBy(inRange(r, y), covers<Z, None>(t, y), coveredIn(t, r, y, andL(covered(t, r), coverAll(t, rest), cov)), out),
+    spoiledBy(t, rest, y, out)(andR(covered(t, r), coverAll(t, rest), cov)));
+}
+
+// ---------------------------------------------------------------------------
+// 5. One ID: fresh by a range, spoiled by the tree
+// ---------------------------------------------------------------------------
+
+// Challenge: "Ingredient ID 1 is spoiled because it does not fall into any range.
+// Ingredient ID 5 is fresh because it falls into range 3-5." The verdict on one ID,
+// with the proof that it is the specification's.
+data Verdict(rs : List<Range>, x : Num) { MkVerdict(v : Bool, erased same : Id<Bool>[fresh(rs, number(x)), v]) }
+
+// The search misses: spoiled, proven. It finds the ID: fresh, if the hint names a range
+// that holds it. Else no verdict.
+function judge(erased rs : List<Range>, t : Ivs[Z, None], erased cov : IsTrue(coverAll(t, rs)), x : Num, hint : Option<Listed<Range>(rs)>) -> Option<Verdict(rs, x)> =
+  judgeBy(rs, t, cov, x, hint, member<Z, None>(t, x.bin), Refl)
+function judgeBy(erased rs : List<Range>, erased t : Ivs[Z, None], erased cov : IsTrue(coverAll(t, rs)), x : Num, hint : Option<Listed<Range>(rs)>,
+    s : Bool, erased e : Id<Bool>[member<Z, None>(t, x.bin), s]) -> Option<Verdict(rs, x)> {
+  if (s) { return switch hint { None => None; Some(k) => freshIf(rs, x, k); }; }
+  return Some(MkVerdict(rs, x, false, spoiledAt(t, rs, x, e, cov)));
+}
+
+erased function spoiledAt(t : Ivs[Z, None], rs : List<Range>, x : Num, e : Id<Bool>[member<Z, None>(t, x.bin), false], cov : IsTrue(coverAll(t, rs)))
+    -> Id<Bool>[fresh(rs, number(x)), false] =
+  spoiledBy(t, rs, number(x), transportT((z : Nat) => Id<Bool>[covers<Z, None>(t, z), false], binIs(x))(memberOut<Z, None>(t, x.bin)(e)))(cov)
+
+function freshIf(erased rs : List<Range>, x : Num, k : Listed<Range>(rs)) -> Option<Verdict(rs, x)> =
+  whenTrue(holds(rs, k, x.bin), (ok) => Some(MkVerdict(rs, x, true, freshAt(rs, x, k)(ok))), None)
+erased function freshAt(rs : List<Range>, x : Num, k : Listed<Range>(rs)) -> (ok : IsTrue(holds(rs, k, x.bin))) -> Id<Bool>[fresh(rs, number(x)), true] = switch k {
+  MkListed(r, given) => (ok) => isTrueId(fresh(rs, number(x)), transport((z : Nat) => IsTrue(fresh(rs, z)), binIs(x))(
+    freshBy(rs, r, toNat(x.bin), given)(holdsIn(r.from.bin, r.to.bin, r, binIs(r.from), binIs(r.to), x.bin, ok))));
+}
+
+// ---------------------------------------------------------------------------
+// 6. How many
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many of the available ingredient IDs are fresh?" A number with the
+// proof that it is the specification's.
+data Count(rs : List<Range>, ids : List<Num>) { MkCount(n : Int, erased ok : Id<Int>[n, natToInt(tally<Num>(isFresh(rs), ids))]) }
+
+// one more ID: the count goes up by one if it is fresh
+erased function stepOf(v : Bool, n : Nat, acc : Int) -> Id<Int>[acc + natToInt(succIf(v, n)), (v ? acc + 1 : acc) + natToInt(n)] {
+  if (v) { return Refl; }
+  return Refl;
+}
+erased function countStep(c : Bool, v : Bool, same : Id<Bool>[c, v], n : Nat, acc : Int) -> Id<Int>[acc + natToInt(succIf(c, n)), (v ? acc + 1 : acc) + natToInt(n)] = switch same {
+  Refl => stepOf(v, n, acc);
+}
+
+// Helper: the IDs in their order, each with its hint. What is counted so far and what the
+// rest will count add up to the count of all (`e`). A loop.
+function countFrom(erased rs : List<Range>, t : Ivs[Z, None], erased cov : IsTrue(coverAll(t, rs)), erased ids : List<Num>, rest : List<Num>, hints : List<Option<Listed<Range>(rs)>>,
+    acc : Int, erased e : Id<Int>[natToInt(tally<Num>(isFresh(rs), ids)), acc + natToInt(tally<Num>(isFresh(rs), rest))]) -> Option<Count(rs, ids)> = switch rest {
+  Nil => Some(MkCount(rs, ids, acc, sym(e)));
+  Cons(x, more) => switch hints {
+    Nil => None;
+    Cons(o, hs) => switch judge(rs, t, cov, x, o) {
+      None => None;
+      Some(vd) => switch vd {
+        MkVerdict(v, same) => countFrom(rs, t, cov, ids, more, hs, v ? acc + 1 : acc,
+          trans(e, countStep(fresh(rs, number(x)), v, same, tally<Num>(isFresh(rs), more), acc)));
+      };
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 7. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "Process the database file from the new inventory management system. How
+// many of the available ingredient IDs are fresh?" The database with the proof that it
+// prints back as the input, and the number with the proof that it is the specification's.
+data Answer(text : List<String>) { MkAnswer(db : Doc<Database>(write, text), n : Int, erased ok : Id<Int>[n, natToInt(freshCount(db.doc))]) }
+
+function answerOf(text : List<String>, db : Doc<Database>(write, text), t : Ivs[Z, None], hints : List<Option<Listed<Range>(db.doc.ranges)>>) -> Option<Answer(text)> =
+  whenTrue(coverAll(t, db.doc.ranges), (cov) => countedOf(text, db, countFrom(db.doc.ranges, t, cov, db.doc.ids, db.doc.ids, hints, 0, Refl)), None)
+function countedOf(text : List<String>, db : Doc<Database>(write, text), c : Option<Count(db.doc.ranges, db.doc.ids)>) -> Option<Answer(text)> = switch c {
+  None => None;
+  Some(k) => Some(MkAnswer(text, db, k.n, k.ok));
+}
+
+// Helper: the number, as text. Whatever number the specification gives, that is what
+// gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text)) -> Id<String>[shown(text, answer), showInt(natToInt(freshCount(answer.db.doc)))] =
+  cong((z : Int) => showInt(z), answer.ok)
+
+// ---------------------------------------------------------------------------
+// 8. The hints (plain code, not trusted)
+// ---------------------------------------------------------------------------
+
+// Helper: a range as numbers to sort by, its ends in binary, and its place among the
+// known ranges.
+data Entry { MkEntry(lo : Int, hi : Int, loB : Bin, hiB : Bin, at : Int) }
+function byStart(a : Entry, b : Entry) -> Int = a.lo < b.lo ? -1 : (a.lo > b.lo ? 1 : 0)
+
+// What the plain code found: the merged intervals, and for each ID a range that holds it,
+// if it found one.
+data Plan(rs : List<Range>) { MkPlan(blocks : List<Block>, hints : List<Option<Listed<Range>(rs)>>) }
+
+// Sort the ranges by their start, O(r log r), and walk them once: merge each into the
+// interval before it if it starts at most one after that ends, and keep the range that
+// reaches farthest so far (a prefix maximum). For an ID, the last range that starts at or
+// before it (a binary search) and the farthest one up to there: if that one reaches the
+// ID, it holds it; if not, none does. O(log r) per ID.
+effect function plan(erased rs : List<Range>, ks : List<Listed<Range>(rs)>, ids : List<Num>) -{IO}-> Plan(rs) {
+  const known = arrayFromList(ks)!;
+  const es = arrayNew<Entry>()!;
+  let i = 0;
+  for (k of ks) {
+    const lo = binInt(k.i.from.bin);
+    const hi = binInt(k.i.to.bin);
+    if (lo <= hi) { arrayPush(es, MkEntry(lo, hi, k.i.from.bin, k.i.to.bin, i))!; }
+    i = i + 1;
+  }
+  arraySortBy(byStart, es)!;
+  const m = arrayLength(es)!;
+  const starts = arrayNew<Int>()!;
+  const reach = arrayNew<Int>()!;
+  const who = arrayNew<Int>()!;
+  let far = -1;
+  let farAt = -1;
+  let blocks : List<Block> = Nil;
+  let a = BZ;
+  let b = BZ;
+  let bEnd = -1;
+  for (let j = 0; j < m; j = j + 1) {
+    switch arrayGet(es, j)! {
+      None => { }
+      Some(e) => {
+        if (e.hi > far) { far = e.hi; farAt = e.at; }
+        arrayPush(starts, e.lo)!;
+        arrayPush(reach, far)!;
+        arrayPush(who, farAt)!;
+        if (j > 0 && e.lo <= bEnd + 1) {
+          if (e.hi > bEnd) { b = e.hiB; bEnd = e.hi; }
+        } else {
+          if (j > 0) { blocks = Cons(MkBlock(a, b), blocks); }
+          a = e.loB; b = e.hiB; bEnd = e.hi;
+        }
+      }
+    }
+  }
+  const all : List<Block> = m > 0 ? Cons(MkBlock(a, b), blocks) : blocks;
+  let hints : List<Option<Listed<Range>(rs)>> = Nil;
+  for (x of ids) {
+    const y = digitsInt(digits(x), 0);
+    let lo = 0;
+    let hi = m - 1;
+    let last = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) / 2;
+      if (arrayGetOr(starts, mid, 0)! <= y) { last = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    const holder : Option<Listed<Range>(rs)> = last >= 0 && arrayGetOr(reach, last, -1)! >= y ? arrayGet(known, arrayGetOr(who, last, -1)!)! : None<Listed<Range>(rs)>;
+    hints = Cons(holder, hints);
+  }
+  return MkPlan(rs, reverse(all), reverse(hints));
+}
+
+// Helper: why there is no answer. Only for the message.
+function report(text : List<String>, db : Doc<Database>(write, text), tree : Option<Ivs[Z, None]>, hints : List<Option<Listed<Range>(db.doc.ranges)>>) -> String = switch tree {
+  None => "refused: the intervals are not in ascending order";
+  Some(t) => switch answerOf(text, db, t, hints) {
+    None => coverAll(t, db.doc.ranges) ? "refused: no range found for an ID" : "refused: a range outside the intervals";
+    Some(answer) => shown(text, answer);
+  };
+}
+
+effect function solve(text : List<String>, db : Doc<Database>(write, text)) -{IO}-> String {
+  const ks = listedAll<Range>(db.doc.ranges, db.doc.ranges, Whole(db.doc.ranges), Nil);
+  const p = plan(db.doc.ranges, ks, db.doc.ids)!;
+  return report(text, db, ivsOf(p.blocks), p.hints);
+}
+
+// ---------------------------------------------------------------------------
+// 9. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `write`, `inRange`, `fresh` and `freshCount`, with `tally` and
+// `numeral`. The checker runs them on the puzzle's own sentences, and the program on its
+// example.
+
+// Helper: short ways to write an ID.
+function id1(d : Digit) -> Num = idOf(d, Nil)
+function id2(a : Digit, b : Digit) -> Num = idOf(a, Cons(b, Nil))
+
+// Challenge: "For example: 3-5 10-14 16-20 12-18 (blank) 1 5 8 11 17 32". The example,
+// and the proof that it prints as the puzzle's lines.
+const exampleLines : List<String> = Cons("3-5", Cons("10-14", Cons("16-20", Cons("12-18", Cons("", Cons("1", Cons("5", Cons("8", Cons("11", Cons("17", Cons("32", Nil)))))))))));
+const range3 : Range = MkRange(id1(D3), id1(D5));
+const range10 : Range = MkRange(id2(D1, D0), id2(D1, D4));
+const range16 : Range = MkRange(id2(D1, D6), id2(D2, D0));
+const range12 : Range = MkRange(id2(D1, D2), id2(D1, D8));
+const exampleDb : Database = MkDb(Cons(range3, Cons(range10, Cons(range16, Cons(range12, Nil)))),
+  Cons(id1(D1), Cons(id1(D5), Cons(id1(D8), Cons(id2(D1, D1), Cons(id2(D1, D7), Cons(id2(D3, D2), Nil)))))));
+const exampleRead : IsTrue(sameLines(write(exampleDb), exampleLines)) = trivial;
+
+// Challenge: "Ingredient ID 1 is spoiled [...] 5 is fresh [...] 8 is spoiled. [...] 11
+// is fresh [...] 17 is fresh [...] 32 is spoiled." "So, in this example, 3 of the
+// available ingredient IDs are fresh." The specification, ID by ID.
+function verdicts(db : Database) -> String = joinWith(" ", map((x : Num) => isFresh(db.ranges)(x) ? "fresh" : "spoiled", db.ids))
+const exampleVerdicts : Id<String>[verdicts(exampleDb), "spoiled fresh spoiled fresh fresh spoiled"] = Refl;
+const exampleThree : Id<Nat>[freshCount(exampleDb), intToNat(3)] = Refl;
+
+// Challenge: "The fresh ID ranges are inclusive: the range 3-5 means that ingredient IDs
+// 3, 4, and 5 are all fresh." 2 and 6 are not. And an ID listed twice counts twice.
+const endsDb : Database = MkDb(Cons(range3, Nil), Cons(id1(D2), Cons(id1(D3), Cons(id1(D5), Cons(id1(D5), Cons(id1(D7), Nil))))));
+const endsVerdicts : Id<String>[verdicts(endsDb), "spoiled fresh fresh fresh spoiled"] = Refl;
+const endsCount : Id<Nat>[freshCount(endsDb), intToNat(3)] = Refl;
+
+// The program on the example: the intervals 3-5 and 10-20, and as hints the range of
+// each fresh ID. The known ranges come out of `listedAll` last first.
+function bin(d : Digit) -> Bin = binNum(Cons(d, Nil))
+function bin2(a : Digit, b : Digit) -> Bin = binNum(Cons(a, Cons(b, Nil)))
+const exampleDoc : Doc<Database>(write, exampleLines) = MkDoc(write, exampleLines, exampleDb, trivial);
+const exampleKnown : List<Listed<Range>(exampleDb.ranges)> = listedAll<Range>(exampleDb.ranges, exampleDb.ranges, Whole(exampleDb.ranges), Nil);
+function knownAt(i : Int) -> Option<Listed<Range>(exampleDb.ranges)> = nth<Listed<Range>(exampleDb.ranges)>(exampleKnown, intToNat(i))
+const nothing : Option<Listed<Range>(exampleDb.ranges)> = None;
+const goodHints : List<Option<Listed<Range>(exampleDb.ranges)>> = Cons(nothing, Cons(knownAt(3), Cons(nothing, Cons(knownAt(2), Cons(knownAt(1), Cons(nothing, Nil))))));
+function run(blocks : List<Block>, hints : List<Option<Listed<Range>(exampleDb.ranges)>>) -> String = report(exampleLines, exampleDoc, ivsOf(blocks), hints)
+const twoBlocks : List<Block> = Cons(MkBlock(bin(D3), bin(D5)), Cons(MkBlock(bin2(D1, D0), bin2(D2, D0)), Nil));
+const exampleRun : Id<String>[run(twoBlocks, goodHints), "3"] = Refl;
+
+// Refusals: an interval left out, intervals out of order or overlapping, a hint that
+// names a range not holding the ID (11 in 3-5), or none for a fresh ID (5).
+const oneBlock : Id<String>[run(Cons(MkBlock(bin(D3), bin(D5)), Nil), goodHints), "refused: a range outside the intervals"] = Refl;
+const backwards : Id<String>[run(Cons(MkBlock(bin2(D1, D0), bin2(D2, D0)), Cons(MkBlock(bin(D3), bin(D5)), Nil)), goodHints), "refused: the intervals are not in ascending order"] = Refl;
+const overlapping : Id<String>[run(Cons(MkBlock(bin(D3), bin2(D1, D2)), Cons(MkBlock(bin2(D1, D0), bin2(D2, D0)), Nil)), goodHints), "refused: the intervals are not in ascending order"] = Refl;
+const wrongRange : Id<String>[run(twoBlocks, Cons(nothing, Cons(knownAt(3), Cons(nothing, Cons(knownAt(3), Cons(knownAt(1), Cons(nothing, Nil))))))), "refused: no range found for an ID"] = Refl;
+const noRange : Id<String>[run(twoBlocks, Cons(nothing, Cons(nothing, Cons(nothing, Cons(knownAt(2), Cons(knownAt(1), Cons(nothing, Nil))))))), "refused: no range found for an ID"] = Refl;
+
+// Helper: one interval from 3 to 20 covers every range and is fine too: an ID between
+// the ranges (8) is then found by the search, and needs a range, so the run is refused.
+// A cover that is too large costs answers, never correctness.
+const wide : Id<String>[run(Cons(MkBlock(bin(D3), bin2(D2, D0)), Nil), goodHints), "refused: no range found for an ID"] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day05/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { Some(t) => t; None => ""; });
+  const got = readDoc<Database>(write, guess, text);
+  if (isNone(got)) { print("refused: not a list of ranges, an empty line and a list of IDs"); return {}; }
+  print(switch got { None => ""; Some(db) => solve(text, db)!; });
+  return {};
+}

@@ -113,6 +113,10 @@ From its part 2: `removal.fab` (things removed one at a time by a rule `can(gone
 ends with the same number; `rounds`: a schedule that is right round by round can be carried out), `allPass` + `allPassAt` (`around.fab`; does every element pass a test with its eight neighbours), `sameHowMany` (`howmany.fab`),
 `Or`, `InL`, `InR`, `orCase` (`prop.fab`; "or" of two propositions), `binLt` + `binLtSound` (`bin.fab`), `elemFst`, `elemSnd`, `elemSplit` (`elem.fab`; membership in `appendList`), `posIn` with `posInElem`, `elemPosIn`
 (`grid.fab`), `tally` + `tallyLeq` (`list.fab`; how many elements pass a test), `succIfMono` (`natprops.fab`).
+From 2025 Day 5: `intervals.fab` (`Ivs[l, h]`, disjoint intervals in a search tree whose indices keep it sorted; `covers` the meaning, `member` the search with
+`memberOut`: a miss is sound; `spanned` + `spannedIn`: a range inside one interval; `ivsOf`, a balanced tree from sorted intervals, tested node by node), and `Doc<A>(write, text)` + `readDoc`
+(`reading.fab`; printing back with a printer of the whole document, for lines of different kinds), `beforeBlank`, `afterBlank`, and lemmas about `a ? true : b`
+(`firstTrue`, `laterTrue`, `neither`, `fstOf`/`sndOf`/`thdOf`/`noneOf`, `bothFalseL`/`bothFalseR`, `falseBy`; `prop.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -270,7 +274,8 @@ about two neighbours (2025 Day 2), a specification with the puzzle's rule as a p
 with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a maximum as a witness and a bound that is a
 function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3), a dynamic program as a table indexed by its size, whose entries are
 the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4),
-"the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2).
+"the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2),
+"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1114,6 +1119,23 @@ effect function main() -{IO}-> Unit {
 - **Measure the naive way first.** 83 rounds over our grid take 0.07 s in plain JavaScript, less than our program. What grows is the number of rounds: two full rows of 20,000 take 10,000 rounds, 32 s against 0.2 s. A large full square, our first
   idea of a hard case, takes one round.
 - **Let the test ask for less than the algorithm delivers.** The test accepts every schedule that can be carried out, not only the earliest one. It is simpler so, and numbering the rounds 0, 2, 4, … is no bug.
+
+### The release, 0.48.0 (2025 Day 5)
+
+- **A negative claim from a structure tied to the input once.** "No range holds y" is a claim about every range. Put intervals into a search tree, test once that each range lies inside one
+  interval, and prove that a miss of the search is not covered (`lib/intervals.fab`'s `memberOut`, the day's `spoiledBy`). How the intervals were found is never trusted.
+- **Bounds as indices**: `Ivs[l, h]` with `INode<l, h, m>(a, b, left : Ivs[l, Some(toNat(a))], right : Ivs[m, h], erased …)`. Out of order or overlapping can't be written, the bounds are `Nat`s nobody computes, and the skipped
+  subtree of a search is ruled out by its type. A hit isn't proven (`binLt` is only sound); let the hint name a witness instead.
+- **`print` is a reserved builtin name, also for a parameter**: ``type error: `print` is a reserved builtin name and cannot be redefined``.
+- **Types and constructors share one namespace across modules.** Importing `Suffix` from `lib/elem.fab` brings its constructor `Whole`, and a type `Whole` from another module is then
+  ``scope error: ambiguous name `Whole` — qualify it; candidates: a.Whole (…), elem.Whole (lib/elem.fab:87:14)`` (with `Whole as W2` too). Qualify it (`reading.Whole`, also in a type) or pick another name.
+- **Time every day that uses a `lib/` function before changing it.** `binFrom` with `mul(tenBin, acc)` instead of `mul(acc, tenBin)` (and `mulComm` in its proof) was 10–20% faster in node,
+  and reading an 8-digit numeral in a pin by itself took 14.7 s instead of 29.5 s, yet 2025 Day 2 part 2's check went from 18 s to 31 s. We didn't find out why, and kept the old order.
+- **An expression written twice runs twice**: `whenTrue(test(guess(text)), (ok) => Some(MkDoc(…, guess(text), ok)), None)` parsed the whole input twice (the JavaScript keeps both calls). Pass the value
+  to a helper that takes it as a parameter (`readDoc` calls `keepDoc(write, text, guess(text))`, as `readBack` calls `keepRead`): 5.5 s to 3.8 s on a large input.
+- **Carry a value with its proof**: `data Num { MkNum(…, bin : Bin, erased binOk : Id<Nat>[toNat(bin), numeral(…)]) }` reads each number into binary once; the proofs use `x.binOk` where they used `binFromSound(BZ, digits(x))`.
+- **A bug in the hints can be invisible in the input**: merging ranges across a gap of one still gives the right answer on ours, since no ID lies in such a gap. Made-up cases show it (as a refusal).
+- **Pins that run the program cost**: 14 s of `fable check` with them, 7 s without; `fable run` pays them each time.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

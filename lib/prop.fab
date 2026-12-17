@@ -19,7 +19,8 @@
 // `Or(A, B)` (2025 Day 4 part 2) is "or" for two propositions that aren't tests, with a proof of one of them. Take it apart
 // with `orCase`: the release refuses a hypothesis that is applied in an arm of a `switch` on it, and takes it in a lambda.
 //
-// At the end: `eqB`, Boolean equality, with its soundness and the laws of an equivalence (Day 9).
+// Then `eqB`, Boolean equality, with its soundness and the laws of an equivalence (Day 9), and at the end lemmas about
+// `a ? true : b`, the "or" that a loop writes so that it stops at the first true test (2025 Day 5).
 
 import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
 import { Option, Some, None } from "fable:option"
@@ -159,10 +160,64 @@ prop Or(A : Prop, B : Prop) { InL(a : A) | InR(b : B) }
 // go on from either one. An arm of a `switch` on an `Or` may not apply a hypothesis (release 0.48.0), a lambda given to this may
 erased function orCase<A : Prop, B : Prop, C : Prop>(o : Or(A, B)) -> (f : (a : A) -> C) -> (g : (b : B) -> C) -> C = switch o { InL(a) => (f) => (g) => f(a); InR(b) => (f) => (g) => g(b); }
 
+// ---------------------------------------------------------------------------
+// The ternary "or" (2025 Day 5)
+// ---------------------------------------------------------------------------
+
+// `a ? true : b`, an "or" that stops at the first true test: a test that holds makes it true, two that fail make it false
+erased function firstTrue(a : Bool, b : Bool, h : IsTrue(a)) -> IsTrue(a ? true : b) {
+  if (a) { return trivial; }
+  return switch h { };
+}
+erased function laterTrue(a : Bool, b : Bool, h : IsTrue(b)) -> IsTrue(a ? true : b) {
+  if (a) { return trivial; }
+  return h;
+}
+erased function neither(a : Bool, b : Bool, ea : Id<Bool>[a, false], eb : Id<Bool>[b, false]) -> Id<Bool>[a ? true : b, false] {
+  if (a) { return switch ea { }; }
+  return eb;
+}
+// the same with three tests, the first true one decides
+erased function noneOf(x : Bool, y : Bool, z : Bool, ex : Id<Bool>[x, false], ey : Id<Bool>[y, false], ez : Id<Bool>[z, false]) -> Id<Bool>[x ? true : (y ? true : z), false] {
+  if (x) { return switch ex { }; }
+  if (y) { return switch ey { }; }
+  return ez;
+}
+erased function fstOf(x : Bool, y : Bool, z : Bool, hx : IsTrue(x)) -> IsTrue(x ? true : (y ? true : z)) {
+  if (x) { return trivial; }
+  return switch hx { };
+}
+erased function sndOf(x : Bool, y : Bool, z : Bool, hy : IsTrue(y)) -> IsTrue(x ? true : (y ? true : z)) {
+  if (x) { return trivial; }
+  if (y) { return trivial; }
+  return switch hy { };
+}
+erased function thdOf(x : Bool, y : Bool, z : Bool, hz : IsTrue(z)) -> IsTrue(x ? true : (y ? true : z)) {
+  if (x) { return trivial; }
+  if (y) { return trivial; }
+  return hz;
+}
+
+// `both` is false if its left part is, or its right part is
+erased function bothFalseL(x : Bool, y : Bool, e : Id<Bool>[x, false]) -> Id<Bool>[both(x, y), false] {
+  if (x) { return switch e { }; }
+  return Refl;
+}
+erased function bothFalseR(x : Bool, y : Bool, e : Id<Bool>[y, false]) -> Id<Bool>[both(x, y), false] {
+  if (x) { return e; }
+  return Refl;
+}
+// b implies c, and c is false: so is b
+erased function falseBy(b : Bool, c : Bool, imp : (h : IsTrue(b)) -> IsTrue(c), ec : Id<Bool>[c, false]) -> Id<Bool>[b, false] {
+  if (b) { return switch refute(c, ec, imp(trivial)) { }; }
+  return Refl;
+}
+
 export {
   Or, InL, InR, orCase,
   Certified, MkCertified, certify,
   both, either, implies, not,
   andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,
-  eqB, boolSame, eqTrans, eqSymm, eqRefl
+  eqB, boolSame, eqTrans, eqSymm, eqRefl,
+  firstTrue, laterTrue, neither, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR, falseBy
 }
