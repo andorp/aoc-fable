@@ -2800,6 +2800,10 @@ function prevDigit(d) {
   }
 }
 
+function write(a, d) {
+  return natAdd(natMul(a, intToNat(10n)), digitNat(d));
+}
+
 function digitsInt($p0, $p1) {
   while (true) {
     let ds = $p0;
@@ -3380,10 +3384,6 @@ function spin($p0, $p1, $p2, $p3, $p4) {
       default: { let d = $v.head; let rest = $v.tail; $p0 = side; $p1 = o; $p2 = d; $p3 = rest; $p4 = p; continue; }
     }
   }
-}
-
-function write(a, d) {
-  return natAdd(natMul(a, intToNat(10n)), digitNat(d));
 }
 
 function spun(r, p) {

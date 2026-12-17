@@ -3642,6 +3642,10 @@ function prevDigit(d) {
   }
 }
 
+function write(a, d) {
+  return natAdd(natMul(a, intToNat(10n)), digitNat(d));
+}
+
 function digitsInt($p0, $p1) {
   while (true) {
     let ds = $p0;

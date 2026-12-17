@@ -1,0 +1,262 @@
+// 2025 Day 1, part 2: how many clicks make the safe's dial point at 0.
+//
+//   fable run 2025/day01/part2.fab 2025/day01/example   # 6
+//   fable run 2025/day01/part2.fab 2025/day01/input
+//
+// The tutorial is 2025/day01/README.md (the second half). Each definition below
+// has a "Challenge:" note quoting the sentence of the puzzle that makes it
+// necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day01/part2.md)
+// ===========================================================================
+//
+//   (a) "count the number of times any click causes the dial to point at 0"
+//                              -> `tick`: one click, then part 1's `look`   (section 1)
+//   (b) "regardless of whether it happens during a rotation or at the end of
+//        one"                  -> `turned`: a rotation is that many ticks;
+//                                 the end of it is nothing special          (section 1)
+//   (c) "Following the same rotations"
+//                              -> `newPassword`, from the same `start`, on
+//                                 part 1's certified reading                (sections 1, 4)
+//   (d) "R1000 would cause the dial to point at 0 ten times before returning
+//        back to 50"           -> a full turn is one zero: `onceAround`, and
+//                                 the digits before the last two say how
+//                                 many there are                            (section 2)
+//
+// A rotation by 0 has no click, so it counts nothing, even at 0. In part 1 it
+// counted, because the dial was looked at after each rotation.
+//
+// As in part 1 the specification clicks and the program doesn't, and `windIs`
+// proves that both end at the same number with the same count (section 3).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, intToNat, natToInt } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { iter, iterRounds } from "../../lib/iter.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, numFrom, write, writeInt } from "../../lib/decimal.fab"
+import { Read, readBack, textLines } from "../../lib/reading.fab"
+import { Dial, MkDial, value, Side, L, R, click, Rotation, MkRotation, distance, start, tenClicks, Safe, MkSafe, look,
+  render, guess, by, by1, exampleDoc } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification: look after every click
+// ---------------------------------------------------------------------------
+
+// Challenge: "any click causes the dial to point at 0". One click, and a look
+// at where the dial points now. `Safe` is the dial with the count so far. (The
+// clicked dial is taken apart once, for the checker: `look` reads it twice.)
+function tick(side : Side, s : Safe) -> Safe = switch s {
+  MkSafe(p, n) => switch click(side, p) { MkDial(t, o) => look(MkDial(t, o), n); };
+}
+
+function ticks(side : Side, n : Nat, s : Safe) -> Safe = iter<Safe>(n, (u : Safe) => tick(side, u), s)
+
+// Challenge: "regardless of whether it happens during a rotation or at the end
+// of one".
+function turned(r : Rotation, s : Safe) -> Safe = ticks(r.side, distance(r), s)
+
+// Challenge: "Following the same rotations". The SPECIFICATION: the count
+// after all of them.
+function newPassword(rs : List<Rotation>, s : Safe) -> Int = switch rs { Nil => s.zeros; Cons(r, rest) => newPassword(rest, turned(r, s)); }
+
+// ---------------------------------------------------------------------------
+// 2. The fast rotation
+// ---------------------------------------------------------------------------
+
+// Helper: do ten clicks from the number n pass 0, or stop there? To the right
+// from 90 on. To the left from 1 to 10: from 0 itself they only leave it.
+function tenPass(side : Side, n : Int) -> Bool = switch side { R => n >= 90; L => n >= 1 ? n <= 10 : false; }
+
+// Helper: ten clicks at once, with their count. (The dial is taken apart once,
+// for the checker, as in `tick`.)
+function tenTicks(side : Side, s : Safe) -> Safe = switch s {
+  MkSafe(p, n) => switch p { MkDial(t, o) => MkSafe(tenClicks(side, MkDial(t, o)), n + (tenPass(side, value(MkDial(t, o))) ? 1 : 0)); };
+}
+
+// Challenge: "R1000 would cause the dial to point at 0 ten times before
+// returning back to 50". A full turn passes 0 once; k of them, k times.
+function onceAround(s : Safe) -> Safe = switch s { MkSafe(p, n) => MkSafe(p, n + 1); }
+function around(k : Int, s : Safe) -> Safe = switch s { MkSafe(p, n) => MkSafe(p, n + k); }
+
+// Helper: 10 t + o clicks, in t + o steps.
+function turnTicks(side : Side, t : Digit, o : Digit, s : Safe) -> Safe =
+  iter<Safe>(digitNat(t), (u : Safe) => tenTicks(side, u), ticks(side, digitNat(o), s))
+
+// Helper: a whole distance. Walk to its last two digits, t and o. The digits
+// before them write k, the number of full turns.
+function wind(side : Side, k : Int, t : Digit, o : Digit, ds : List<Digit>, s : Safe) -> Safe = switch ds {
+  Nil => around(k, turnTicks(side, t, o, s));
+  Cons(d, rest) => wind(side, 10 * k + digitInt(t), o, d, rest, s);
+}
+
+// ---------------------------------------------------------------------------
+// 3. The proof: winding is ticking
+// ---------------------------------------------------------------------------
+
+// ten ticks are one `tenTicks`, whatever was counted before: 200 cases
+erased function tenTicksIs(side : Side, t : Digit, o : Digit, n : Int)
+    -> Id<Safe>[ticks(side, intToNat(10), MkSafe(MkDial(t, o), n)), tenTicks(side, MkSafe(MkDial(t, o), n))] = switch side {
+  L | R => switch t {
+    D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => switch o {
+      D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl;
+    };
+  };
+}
+
+// ten of those are one time around, from any number: 200 cases
+erased function aroundOnce(side : Side, t : Digit, o : Digit, n : Int)
+    -> Id<Safe>[iter<Safe>(intToNat(10), (u : Safe) => tenTicks(side, u), MkSafe(MkDial(t, o), n)), onceAround(MkSafe(MkDial(t, o), n))] = switch side {
+  L | R => switch t {
+    D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => switch o {
+      D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl;
+    };
+  };
+}
+
+erased function tenTicksAt(side : Side, s : Safe) -> Id<Safe>[ticks(side, intToNat(10), s), tenTicks(side, s)] = switch s {
+  MkSafe(p, n) => switch p { MkDial(t, o) => tenTicksIs(side, t, o, n); };
+}
+erased function aroundAt(side : Side, s : Safe) -> Id<Safe>[iter<Safe>(intToNat(10), (u : Safe) => tenTicks(side, u), s), onceAround(s)] = switch s {
+  MkSafe(p, n) => switch p { MkDial(t, o) => aroundOnce(side, t, o, n); };
+}
+
+// h times around, all at once
+erased function aroundIs(h : Nat, s : Safe) -> Id<Safe>[iter<Safe>(h, (u : Safe) => onceAround(u), s), around(natToInt(h), s)] = switch h {
+  Z => switch s { MkSafe(p, n) => Refl; };
+  S(m) => trans(cong((u : Safe) => onceAround(u), aroundIs(m, s)), aroundMore(natToInt(m), s));
+}
+erased function aroundMore(k : Int, s : Safe) -> Id<Safe>[onceAround(around(k, s)), around(1 + k, s)] = switch s { MkSafe(p, n) => Refl; }
+
+// 10 a + o ticks are o ticks, then a times ten
+erased function writeTicks(side : Side, a : Nat, o : Digit, s : Safe)
+    -> Id<Safe>[ticks(side, write(a, o), s), iter<Safe>(a, (u : Safe) => tenTicks(side, u), ticks(side, digitNat(o), s))] =
+  iterRounds<Safe>(a, intToNat(10), digitNat(o), (u : Safe) => tick(side, u), (u : Safe) => tenTicks(side, u), (u : Safe) => tenTicksAt(side, u), s)
+
+// 10 h + t times ten are t times ten, then h times around
+erased function writeTurns(side : Side, h : Nat, t : Digit, s : Safe)
+    -> Id<Safe>[iter<Safe>(write(h, t), (u : Safe) => tenTicks(side, u), s), around(natToInt(h), iter<Safe>(digitNat(t), (u : Safe) => tenTicks(side, u), s))] =
+  trans(iterRounds<Safe>(h, intToNat(10), digitNat(t), (u : Safe) => tenTicks(side, u), (u : Safe) => onceAround(u), (u : Safe) => aroundAt(side, u), s),
+    aroundIs(h, iter<Safe>(digitNat(t), (u : Safe) => tenTicks(side, u), s)))
+
+// THE THEOREM: winding ends at the number, and with the count, that ticking
+// through the whole distance gives. h is the number the digits before t and o
+// write; the program carries it as an `Int`.
+erased function windIs(side : Side, h : Nat, t : Digit, o : Digit, ds : List<Digit>, s : Safe)
+    -> Id<Safe>[wind(side, natToInt(h), t, o, ds, s), ticks(side, numFrom(write(write(h, t), o), ds), s)] = switch ds {
+  Nil => sym(trans(writeTicks(side, write(h, t), o, s), writeTurns(side, h, t, ticks(side, digitNat(o), s))));
+  Cons(d, rest) => trans(cong((k : Int) => wind(side, k, o, d, rest, s), sym(writeInt(h, t))), windIs(side, write(h, t), o, d, rest, s));
+}
+
+// Helper: a whole rotation.
+function wound(r : Rotation, s : Safe) -> Safe = wind(r.side, 0, D0, r.first, r.more, s)
+
+erased function woundIs(r : Rotation, s : Safe) -> Id<Safe>[wound(r, s), turned(r, s)] = switch r { MkRotation(side, first, more) => windIs(side, Z, D0, first, more, s); }
+
+// Challenge: "Following the same rotations". The program: one pass, a loop.
+function follow(rs : List<Rotation>, s : Safe) -> Int = switch rs { Nil => s.zeros; Cons(r, rest) => follow(rest, wound(r, s)); }
+
+// one rotation, with the two results as variables (part 1's `followStep`)
+erased function followStep(rest : List<Rotation>, w : Safe, c : Safe, same : Id<Safe>[w, c])
+    -> (ih : Id<Int>[follow(rest, w), newPassword(rest, w)]) -> Id<Int>[follow(rest, w), newPassword(rest, c)] = switch same { Refl => (ih) => ih; }
+
+// the program counts what the specification counts, from any start
+erased function followIs(rs : List<Rotation>, s : Safe) -> Id<Int>[follow(rs, s), newPassword(rs, s)] = switch rs {
+  Nil => Refl;
+  Cons(r, rest) => followStep(rest, wound(r, s), turned(r, s), woundIs(r, s))(followIs(rest, wound(r, s)));
+}
+
+// ---------------------------------------------------------------------------
+// 4. The answer
+// ---------------------------------------------------------------------------
+
+// Helper: the dial at 50, and nothing counted yet.
+const atStart : Safe = MkSafe(start, 0);
+
+// Challenge: "Using password method 0x434C49434B, what is the password to open
+// the door?" As in part 1: rotations that print back as the document, the
+// number, and the proof that it is the specification's for those rotations.
+data NewPassword(lines : List<String>) {
+  MkNewPassword(doc : Read<Rotation>(render, lines), n : Int, erased ok : Id<Int>[n, newPassword(doc.items, atStart)])
+}
+
+function open(erased lines : List<String>, doc : Read<Rotation>(render, lines)) -> NewPassword(lines) =
+  MkNewPassword(lines, doc, follow(doc.items, atStart), followIs(doc.items, atStart))
+
+function opened(erased lines : List<String>, answer : NewPassword(lines)) -> String = showInt(answer.n)
+
+// Helper: what to print. An empty document is refused, as in part 1.
+function report(lines : List<String>) -> String = switch lines {
+  Nil => "refused: no rotations";
+  Cons(l, rest) => switch readBack<Rotation>(render, guess, lines) {
+    None => "refused: a line is not a rotation";
+    Some(doc) => opened(lines, open(lines, doc));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 5. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+// Helper: the dial on the number with these digits, n counted.
+function at(t : Digit, o : Digit, n : Int) -> Safe = MkSafe(MkDial(t, o), n)
+
+// Challenge: "The dial is rotated L68 to point at 82; during this rotation, it
+// points at 0 once." The specification, clicking.
+const sixtyEight : Id<Safe>[turned(by(L, D6, D8), atStart), at(D8, D2, 1)] = Refl;
+
+// Challenge: "any click causes the dial to point at 0". Leaving 0 doesn't,
+// stopping there does, once, and a rotation by 0 has no click.
+const leaves : Id<Safe>[turned(by1(L, D5), at(D0, D0, 7)), at(D9, D5, 7)] = Refl;
+const arrives : Id<Safe>[turned(by1(R, D5), at(D9, D5, 7)), at(D0, D0, 8)] = Refl;
+const noClick : Id<Safe>[turned(by1(R, D0), at(D0, D0, 7)), at(D0, D0, 7)] = Refl;
+
+// Challenge: the puzzle's table, with the count so far in each row. A row says
+// where WINDING ends (the checker can't click 99 times in one go), and
+// `tableIs` says what that means for the specification.
+data Table[rs : List<Rotation>, s : Safe, stops : List<Safe>] {
+  End<s : Safe>() -> Table[Nil, s, Nil]
+  | Then<r : Rotation, rest : List<Rotation>, s : Safe, q : Safe, qs : List<Safe>>(stop : Id<Safe>[wound(r, s), q], more : Table[rest, q, qs]) -> Table[Cons(r, rest), s, Cons(q, qs)]
+}
+
+// Helper: the count in the last row.
+function last(s : Safe, stops : List<Safe>) -> Int = switch stops { Nil => s.zeros; Cons(q, qs) => last(q, qs); }
+
+// the new password, by the specification, is the count in the last row
+erased function rowIs(rest : List<Rotation>, qs : List<Safe>, c : Safe, w : Safe, q : Safe, same : Id<Safe>[w, c], stop : Id<Safe>[w, q])
+    -> (ih : Id<Int>[newPassword(rest, q), last(q, qs)]) -> Id<Int>[newPassword(rest, c), last(q, qs)] = switch same {
+  Refl => switch stop { Refl => (ih) => ih; };
+}
+erased function tableIs<rs : List<Rotation>, s : Safe, stops : List<Safe>>(t : Table[rs, s, stops]) -> Id<Int>[newPassword(rs, s), last(s, stops)] = switch t {
+  End => Refl;
+  Then<r, rest, s0, q, qs>(stop, more) => rowIs(rest, qs, turned(r, s0), wound(r, s0), q, woundIs(r, s0), stop)(tableIs(more));
+}
+
+// Challenge: "So, in this example, the new password would be 6."
+const exampleStops : List<Safe> = Cons(at(D8, D2, 1), Cons(at(D5, D2, 1), Cons(at(D0, D0, 2), Cons(at(D9, D5, 2), Cons(at(D5, D5, 3),
+  Cons(at(D0, D0, 4), Cons(at(D9, D9, 4), Cons(at(D0, D0, 5), Cons(at(D1, D4, 5), Cons(at(D3, D2, 6), Nil))))))))));
+erased function exampleTable() -> Table[exampleDoc.items, atStart, exampleStops] =
+  Then(Refl, Then(Refl, Then(Refl, Then(Refl, Then(Refl, Then(Refl, Then(Refl, Then(Refl, Then(Refl, Then(Refl, End))))))))))
+erased function exampleAnswer(rs : List<Rotation>, t : Table[rs, atStart, exampleStops]) -> Id<Int>[newPassword(rs, atStart), 6] = tableIs(t)
+
+// Challenge: "if the dial were pointing at 50, a single rotation like R1000
+// would cause the dial to point at 0 ten times before returning back to 50!"
+const r1000 : Rotation = MkRotation(R, D1, Cons(D0, Cons(D0, Cons(D0, Nil))));
+erased function thousand() -> Table[Cons(r1000, Nil), atStart, Cons(MkSafe(start, 10), Nil)] = Then(Refl, End)
+
+// Challenge: "what is the password to open the door?" Whatever the document, the
+// text printed for an answer is the specification's count for its rotations.
+erased function printed(lines : List<String>, answer : NewPassword(lines))
+    -> Id<String>[opened(lines, answer), showInt(newPassword(answer.doc.items, atStart))] = cong((z : Int) => showInt(z), answer.ok)
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day01/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(textLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

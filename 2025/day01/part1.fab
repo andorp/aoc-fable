@@ -42,11 +42,11 @@ import { stringSplit } from "fable:string"
 import { showInt } from "fable:int"
 import { List, Cons, Nil } from "fable:list"
 import { Option, None, Some, isNone } from "fable:option"
-import { Nat, Z, natAdd, natMul, intToNat } from "fable:nat"
+import { Nat, Z, intToNat } from "fable:nat"
 import { trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { iter, iterAdd, iterMul, iterSame, iterPeriod } from "../../lib/iter.fab"
-import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, numFrom, numeral, numeralOf, digitsText, nextDigit, prevDigit } from "../../lib/decimal.fab"
+import { iter, iterRounds, iterPeriod } from "../../lib/iter.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, numFrom, numeral, numeralOf, digitsText, nextDigit, prevDigit, write } from "../../lib/decimal.fab"
 import { Read, MkRead, readBack, textLines } from "../../lib/reading.fab"
 
 // ---------------------------------------------------------------------------
@@ -167,16 +167,10 @@ erased function fullTurn(side : Side, t : Digit, o : Digit)
 erased function tenAt(side : Side, p : Dial) -> Id<Dial>[clicks(side, intToNat(10), p), tenClicks(side, p)] = switch p { MkDial(t, o) => tenIs(side, t, o); }
 erased function fullAt(side : Side, p : Dial) -> Id<Dial>[iter<Dial>(intToNat(10), (q : Dial) => tenClicks(side, q), p), p] = switch p { MkDial(t, o) => fullTurn(side, t, o); }
 
-// Horner's step: the number a, with the digit d written after it
-function write(a : Nat, d : Digit) -> Nat = natAdd(natMul(a, intToNat(10)), digitNat(d))
-
 // 10 a + d clicks are d clicks, then a steps of the tens
 erased function writeClicks(side : Side, a : Nat, d : Digit, p : Dial)
     -> Id<Dial>[clicks(side, write(a, d), p), iter<Dial>(a, (q : Dial) => tenClicks(side, q), clicks(side, digitNat(d), p))] =
-  trans(iterAdd<Dial>(natMul(a, intToNat(10)), digitNat(d), (q : Dial) => click(side, q), p),
-    trans(iterMul<Dial>(a, intToNat(10), (q : Dial) => click(side, q), clicks(side, digitNat(d), p)),
-      iterSame<Dial>(a, (q : Dial) => clicks(side, intToNat(10), q), (q : Dial) => tenClicks(side, q), (q : Dial) => tenAt(side, q),
-        clicks(side, digitNat(d), p))))
+  iterRounds<Dial>(a, intToNat(10), digitNat(d), (q : Dial) => click(side, q), (q : Dial) => tenClicks(side, q), (q : Dial) => tenAt(side, q), p)
 
 // 10 h + t steps of the tens are t steps: h full turns don't count
 erased function writeTens(side : Side, h : Nat, t : Digit, p : Dial)
@@ -350,6 +344,7 @@ effect function main() -{IO}-> Unit {
   return {};
 }
 
-// for part 2: the dial, one click at a time, and the certified reading
+// for part 2: the dial, one click at a time and ten, the look at it, and the
+// certified reading
 export { Dial, MkDial, value, Side, L, R, click, oneClick, clickIs, clicks, Rotation, MkRotation, distance, rotate, zero, password, start,
-  render, guess, exampleLines, exampleDoc }
+  tenClicks, Safe, MkSafe, look, render, guess, by, by1, exampleLines, exampleDoc }

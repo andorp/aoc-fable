@@ -13,14 +13,14 @@
 //
 // Sections N5 to N7, the arithmetic, were written for Days 7 to 9, N8, the order with addition, for
 // Day 10, N9, `maxN` with the order, for Day 10 part 2, and N10, the two tests `natEq` and `natLt`
-// against sums and products, for Day 12. `natAdd` and `natMul` recurse on their left argument, so
+// against sums and products, for Day 12. N11, `natToInt` of a sum, is from 2025 Day 1 part 2. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. No commutativity was needed so far.
 //
 // Every law is an `erased function` (absent from the emitted program); the two decisions, `natEqId`
 // and `natTrichotomy`, run, and carry their evidence erased.
 
-import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt } from "fable:nat"
+import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt, natToInt } from "fable:nat"
 import { IsTrue, IsFalse, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
@@ -509,6 +509,17 @@ erased function mulAssoc(a : Nat, b : Nat, c : Nat) -> Id<Nat>[natMul(natMul(a, 
   S(p) => trans(plusMul(b, natMul(p, b), c), cong((z : Nat) => natAdd(natMul(b, c), z), mulAssoc(p, b, c)));
 }
 
+// ---------------------------------------------------------------------------
+// N11. What the numbers are as `Int` (2025 Day 1 part 2)
+// ---------------------------------------------------------------------------
+
+// `natToInt` of a sum is the sum. (Of a product of two unknowns it can't be said in the release,
+// which doesn't distribute `Int` products; for a literal factor see `timesTenInt`, lib/decimal.fab)
+erased function plusInt(a : Nat, b : Nat) -> Id<Int>[natToInt(natAdd(a, b)), natToInt(a) + natToInt(b)] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Int) => 1 + z, plusInt(p, b));
+}
+
 export {
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
@@ -518,5 +529,6 @@ export {
   leqSucc, leqPlusSelf, leqPlusL, leqPlusR,
   maxL, maxR, maxLub, maxMono, plusMono, leqOfEq, succIfLeq, maxSuccIf, dblMono,
   natEqRefl, natEqOf, natEqAdd, natEqPast, natEqPastR, ltSucc, ltStep, ltPlusL, ltWiden,
-  LtOr, Below, AtEnd, ltUp, ltOr, LtCase, IsBelow, IsEnd, ltCase, belowAt, belowBy, plusMul, mulAssoc
+  LtOr, Below, AtEnd, ltUp, ltOr, LtCase, IsBelow, IsEnd, ltCase, belowAt, belowBy, plusMul, mulAssoc,
+  plusInt
 }

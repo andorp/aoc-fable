@@ -49,6 +49,7 @@ const R = { tag: "R" };
 const Rotation = "Rotation";
 const MkRotation = (side, first, more) => ({ tag: "MkRotation", side, first, more });
 
+const Safe = "Safe";
 const MkSafe = (at, zeros) => ({ tag: "MkSafe", at, zeros });
 
 const MkPassword = (doc, n) => ({ tag: "MkPassword", doc, n });
@@ -676,6 +677,10 @@ function report(lines) {
 
 function by(side, t, o) {
   return MkRotation(side, t, Cons(o, Nil));
+}
+
+function by1(side, o) {
+  return MkRotation(side, o, Nil);
 }
 
 const exampleLines = Cons("L68", Cons("L30", Cons("R48", Cons("L5", Cons("R60", Cons("L55", Cons("L1", Cons("L99", Cons("R14", Cons("L82", Nil))))))))));

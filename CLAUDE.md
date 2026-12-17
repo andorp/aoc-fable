@@ -94,6 +94,8 @@ block and place, `pasteAssoc`, `moved`/`stepIn`/`stepOver` for a step seen from 
 `andLI`, `andRI`, `idIsTrueI` (moved to `prop.fab`).
 From 2025 Day 1: `iter.fab` (`iter`, a step done n times, with its laws: `iterAdd`, `iterMul`, `iterSame`,
 `iterPeriod`, …; `iterLoop` to run it), `digitsText`, `nextDigit`, `prevDigit` (`decimal.fab`).
+From its part 2: `iterRounds` (`iter.fab`; p steps that are one big step, `iterPeriod` is a case of it), `write` with
+`writeInt`, `digitsIntIs` (`decimal.fab`; a numeral carried along as an `Int`), `plusInt` (`natprops.fab` N11).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -244,7 +246,8 @@ printer as the grammar (Day 11), a specification that is never run (a list too l
 theorem that the fast program computes its length, and order laws as a tested hypothesis (Day 11
 part 2), induction over a self-similar map with a claim about every pair of border places, a walk cut
 into pieces by an inductive family, and the induction hypothesis passed as a function (Day 12), the laws of
-"a step done n times" with periodicity among them, and a worked example as an indexed table (2025 Day 1).
+"a step done n times" with periodicity among them, a worked example as an indexed table (2025 Day 1), a count
+that travels with the state, and examples evaluated through the proven fast program (2025 Day 1 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -964,6 +967,28 @@ effect function main() -{IO}-> Unit {
   ``parse error: parameter `Refl` needs a type annotation``.)
 - **Say when brute force is fast enough.** 583,422 clicks take 0.06 s, against 0.05 s for the last two digits.
   The theorem buys independence from the size of the distances, not speed on this input.
+
+### The release, 0.48.0 (2025 Day 1 part 2)
+
+- **Prove the read-out instead of pinning it.** With the proof in the answer as `ok : Id<Int>[n, spec(…)]`, the text
+  printed is right for every answer: `printed(lines, answer) -> Id<String>[opened(lines, answer), showInt(spec(…))] =
+  cong((z : Int) => showInt(z), answer.ok)`. It refuses `answer.n + 1` like a pin does, and costs nothing
+  measurable. The pin, a whole answer built by `open`, added 17 s to the check, and the same pin with a variable for
+  the erased proof nothing: an erased proof is free in the JavaScript, not always in the checker.
+- **An example too slow for the specification can go through the theorem.** 99 clicks with a count are already
+  over the force budget. Pin where the *fast* program ends, and let `fast = spec` say what that means (`tableIs`).
+- **A proof by cases can carry an unknown `Int`**, if it is only added to: split the dial, keep n a variable,
+  and n + 0 + 1 + 0 normalizes to n + 1 (`tenTicksIs`).
+- **`natToInt` of a product** can be proven for a literal factor (`timesTenInt`: `cong((z : Int) => 10 + z, ih)`), not for
+  two unknowns, since the release doesn't distribute `Int` products.
+- **Passing an unevaluated value to a helper that reads it twice** costs as much as reading it twice yourself:
+  `look(click(side, p), n)`. Take it apart first (`switch click(side, p) { MkDial(t, o) => look(MkDial(t, o), n); }`).
+  200 cases of ten steps: 31 s before, 16 s with both step functions written so. 68 steps in a row: over 100 s before.
+- **Explain a check time only after a control.** Time the file cut off after each lemma to find the expensive one, then
+  change one thing at a time. Two of our explanations here were wrong, and the timings alone had looked convincing.
+- **`fable run` takes as long as `fable check`, also the second time** (18.9 s against 18.4 s, for a one-line input), so a slow
+  check is paid once per case in `cases/`.
+  `scripts/build-js.py` runs five cases at a time for that reason.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

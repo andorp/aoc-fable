@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 3540 lines, `js/part1.opt.js`: 720 lines.
+`js/part1.js`: 3540 lines, `js/part1.opt.js`: 725 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -21,6 +21,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/empty` | `refused: no rotations` | same | same |
 | `cases/full-turns` | `5` | same | same |
 | `cases/leading-zeros` | `2` | same | same |
+| `cases/leaves-zero` | `5` | same | same |
 | `cases/long-distance` | `1` | same | same |
 | `cases/lower-case` | `refused: a line is not a rotation` | same | same |
 | `cases/negative` | `refused: a line is not a rotation` | same | same |
@@ -28,8 +29,40 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/no-newline-at-end` | `2` | same | same |
 | `cases/no-side` | `refused: a line is not a rotation` | same | same |
 | `cases/not-counted-at-start` | `0` | same | same |
+| `cases/one-thousand` | `0` | same | same |
 | `cases/other-letter` | `refused: a line is not a rotation` | same | same |
 | `cases/passes-zero` | `0` | same | same |
+| `cases/plus-sign` | `refused: a line is not a rotation` | same | same |
+| `cases/space-inside` | `refused: a line is not a rotation` | same | same |
+| `cases/two-on-a-line` | `refused: a line is not a rotation` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 3735 lines, `js/part2.opt.js`: 654 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `6` | same | same |
+| `input` | `5831` | same | same |
+| `cases/blank-lines` | `2` | same | same |
+| `cases/by-nothing` | `1` | same | same |
+| `cases/carry-each-way` | `2` | same | same |
+| `cases/crlf` | `2` | same | same |
+| `cases/decimal-point` | `refused: a line is not a rotation` | same | same |
+| `cases/empty` | `refused: no rotations` | same | same |
+| `cases/full-turns` | `16` | same | same |
+| `cases/leading-zeros` | `2` | same | same |
+| `cases/leaves-zero` | `5` | same | same |
+| `cases/long-distance` | `100000000123456789012345678901234567890` | same | same |
+| `cases/lower-case` | `refused: a line is not a rotation` | same | same |
+| `cases/negative` | `refused: a line is not a rotation` | same | same |
+| `cases/no-distance` | `refused: a line is not a rotation` | same | same |
+| `cases/no-newline-at-end` | `2` | same | same |
+| `cases/no-side` | `refused: a line is not a rotation` | same | same |
+| `cases/not-counted-at-start` | `0` | same | same |
+| `cases/one-thousand` | `10` | same | same |
+| `cases/other-letter` | `refused: a line is not a rotation` | same | same |
+| `cases/passes-zero` | `4` | same | same |
 | `cases/plus-sign` | `refused: a line is not a rotation` | same | same |
 | `cases/space-inside` | `refused: a line is not a rotation` | same | same |
 | `cases/two-on-a-line` | `refused: a line is not a rotation` | same | same |

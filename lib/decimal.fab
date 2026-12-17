@@ -2,7 +2,8 @@
 //
 //     import { Digit, D0, D1, numeral, binNum, binFromSound, numeralOf } from "../../lib/decimal.fab"
 //
-// Written here (2026 Day 8 part 2; `digitsText`, `nextDigit` and `prevDigit` 2025 Day 1). A numeral
+// Written here (2026 Day 8 part 2; `digitsText`, `nextDigit`, `prevDigit` and the `Int`
+// laws 2025 Day 1). A numeral
 // is a specification: an `Int` -> binary conversion by halving can't be proven in the release, and a type that names its result certifies whatever it returns. So
 // a number from the input is read as its digits (`numeralOf`), their meaning is Horner's rule in `Nat`
 // (`numeral`), and the binary fold (`binNum`, lib/bin.fab) is proven equal to it (`binFromSound`). A
@@ -15,10 +16,11 @@ import { stringSplit } from "fable:string"
 import { showInt } from "fable:int"
 import { List, Cons, Nil, reverse, isEmpty } from "fable:list"
 import { Option, None, Some } from "fable:option"
-import { Nat, Z, S, natAdd, natMul, intToNat } from "fable:nat"
-import { Id, Refl, cong, trans } from "fable:id"
+import { Nat, Z, S, natAdd, natMul, intToNat, natToInt } from "fable:nat"
+import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Finite } from "fable:finite"
 import { Bin, BZ, B0, B1, toNat, add, mul, addSound, mulSound } from "./bin.fab"
+import { plusInt } from "./natprops.fab"
 
 // a decimal digit
 data Digit { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 } has <Finite>
@@ -95,8 +97,31 @@ function digitsText(ds : List<Digit>) -> String = switch ds { Nil => ""; Cons(d,
 function nextDigit(d : Digit) -> Digit = switch d { D0 => D1; D1 => D2; D2 => D3; D3 => D4; D4 => D5; D5 => D6; D6 => D7; D7 => D8; D8 => D9; D9 => D0; }
 function prevDigit(d : Digit) -> Digit = switch d { D0 => D9; D1 => D0; D2 => D1; D3 => D2; D4 => D3; D5 => D4; D6 => D5; D7 => D6; D8 => D7; D9 => D8; }
 
-// the value of a list of digits, as a plain `Int` (start with acc = 0; unproven, for plain code)
+// Horner's step by itself: the number a with the digit d written after it. `numFrom(a, Cons(d, ds))` is
+// `numFrom(write(a, d), ds)` by computation.
+function write(a : Nat, d : Digit) -> Nat = natAdd(natMul(a, intToNat(10)), digitNat(d))
+
+// the step in `Int`, for a program that carries the number along and never builds the `Nat`
+erased function digitIntIs(d : Digit) -> Id<Int>[natToInt(digitNat(d)), digitInt(d)] = switch d {
+  D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl;
+}
+erased function timesTenInt(a : Nat) -> Id<Int>[natToInt(natMul(a, intToNat(10))), 10 * natToInt(a)] = switch a {
+  Z => Refl;
+  S(p) => cong((z : Int) => 10 + z, timesTenInt(p));
+}
+erased function writeInt(a : Nat, d : Digit) -> Id<Int>[natToInt(write(a, d)), 10 * natToInt(a) + digitInt(d)] =
+  trans(plusInt(natMul(a, intToNat(10)), digitNat(d)),
+    trans(cong((z : Int) => z + natToInt(digitNat(d)), timesTenInt(a)), cong((z : Int) => 10 * natToInt(a) + z, digitIntIs(d))))
+
+// the value of a list of digits as an `Int`, a loop (start with acc = 0)
 function digitsInt(ds : List<Digit>, acc : Int) -> Int = switch ds { Nil => acc; Cons(d, rest) => digitsInt(rest, 10 * acc + digitInt(d)); }
 
+// it is the numeral: `digitsInt(ds, 0)` is `natToInt(numeral(ds))`
+erased function digitsIntIs(a : Nat, ds : List<Digit>) -> Id<Int>[digitsInt(ds, natToInt(a)), natToInt(numFrom(a, ds))] = switch ds {
+  Nil => Refl;
+  Cons(d, rest) => trans(cong((z : Int) => digitsInt(rest, z), sym(writeInt(a, d))), digitsIntIs(write(a, d), rest));
+}
+
 export { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
-  binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit }
+  binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit,
+  write, digitIntIs, timesTenInt, writeInt, digitsIntIs }

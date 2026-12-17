@@ -16,9 +16,11 @@ by whitespace) passed after the input path to every part (to `fable run` after
     scripts/build-js.py 2026/day02     # one day
 """
 import glob, os, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
+JOBS = 5      # cases run at the same time; a `fable run` can take 1 GB
 
 def sh(cmd):
     p = subprocess.run(cmd, capture_output=True, text=True)
@@ -60,12 +62,16 @@ def day(d):
                "`js/%s.js`: %d lines, `js/%s.opt.js`: %d lines." % (os.path.basename(base), lines["js"], os.path.basename(base), lines["opt.js"]), "",
                "| case | `fable run` | `node js/%s.js` | `node js/%s.opt.js` |" % ((os.path.basename(base),) * 2),
                "|---|---|---|---|"]
-        for c in cases:
+        def runs(c):
             extra = open(c + ".args").read().split() if os.path.exists(c + ".args") else []
             ref = outcome(["fable", "run", fab] + (["--"] if extra else []) + [c] + extra)
+            return c, extra, ref, [outcome(["node", "%s.%s" % (base, name), c] + extra) if builds[name] else "not built"
+                                   for name in ("js", "opt.js")]
+        with ThreadPoolExecutor(JOBS) as pool:      # `fable run` checks the file again for every case
+            results = list(pool.map(runs, cases))
+        for c, extra, ref, outs in results:
             row = [ref]
-            for name in ("js", "opt.js"):
-                r = outcome(["node", "%s.%s" % (base, name), c] + extra) if builds[name] else "not built"
+            for r in outs:
                 if r == ref:
                     row.append("same")
                 else:
