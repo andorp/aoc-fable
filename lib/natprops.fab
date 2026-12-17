@@ -13,15 +13,16 @@
 //
 // Sections N5 to N7, the arithmetic, were written for Days 7 to 9, N8, the order with addition, for
 // Day 10, N9, `maxN` with the order, for Day 10 part 2, and N10, the two tests `natEq` and `natLt`
-// against sums and products, for Day 12. N11, `natToInt` of a sum, is from 2025 Day 1 part 2. `natAdd` and `natMul` recurse on their left argument, so
+// against sums and products, for Day 12. N11, `natToInt` of a sum, is from 2025 Day 1 part 2, and N12,
+// multiplication with the order, from 2025 Day 2. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
-// other side and the reshuffles. No commutativity was needed so far.
+// other side and the reshuffles. Commutativity was first needed in N12.
 //
 // Every law is an `erased function` (absent from the emitted program); the two decisions, `natEqId`
 // and `natTrichotomy`, run, and carry their evidence erased.
 
 import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt, natToInt } from "fable:nat"
-import { IsTrue, IsFalse, trivial } from "fable:prop"
+import { IsTrue, IsFalse, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
 import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below } from "./nat.fab"
@@ -520,6 +521,43 @@ erased function plusInt(a : Nat, b : Nat) -> Id<Int>[natToInt(natAdd(a, b)), nat
   S(p) => cong((z : Int) => 1 + z, plusInt(p, b));
 }
 
+// ---------------------------------------------------------------------------
+// N12. Multiplication with the order, and two ways to use a comparison (2025 Day 2)
+// ---------------------------------------------------------------------------
+
+// a + b = b + a, and a * 1 = a
+erased function plusComm(a : Nat, b : Nat) -> Id<Nat>[natAdd(a, b), natAdd(b, a)] = switch a {
+  Z => sym(plusZero(b));
+  S(p) => trans(cong((z : Nat) => S(z), plusComm(p, b)), sym(plusSucc(b, p)));
+}
+erased function mulOne(a : Nat) -> Id<Nat>[natMul(a, S(Z)), a] = switch a { Z => Refl; S(p) => cong((z : Nat) => S(z), mulOne(p)); }
+// a <= a + b
+erased function leqPlusFst(a : Nat, b : Nat) -> Id<Bool>[natLeq(a, natAdd(a, b)), true] = switch a { Z => Refl; S(p) => leqPlusFst(p, b); }
+// multiplying keeps the order, on either side: a <= b gives ac <= bc, b <= c gives ab <= ac
+erased function mulMonoL(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLeq(a, b), true]) -> Id<Bool>[natLeq(natMul(a, c), natMul(b, c)), true] = switch a {
+  Z => Refl;
+  S(x) => switch b { Z => impossible "S(x) <= 0"; S(y) => leqPlusL(c, natMul(x, c), natMul(y, c), mulMonoL(x, y, c, p)); };
+}
+erased function mulMonoR(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLeq(b, c), true]) -> Id<Bool>[natLeq(natMul(a, b), natMul(a, c)), true] = switch a {
+  Z => Refl;
+  S(x) => plusMono(b, c, natMul(x, b), natMul(x, c), p, mulMonoR(x, b, c, p));
+}
+// what is missing from n to m, added back: (m - n) + n = m when n <= m
+erased function subBack(n : Nat, m : Nat, p : Id<Bool>[natLeq(n, m), true]) -> Id<Nat>[natAdd(natSub(m, n), n), m] = switch n {
+  Z => plusZero(m);
+  S(x) => switch m { Z => impossible "S(x) <= 0"; S(y) => trans(plusSucc(natSub(y, x), x), cong((z : Nat) => S(z), subBack(x, y, p))); };
+}
+// a <= b and b < a can't both be
+erased function falseTrue(e : Id<Bool>[false, true]) -> Absurd = switch e { }
+erased function leqLtAbsurd(a : Nat, b : Nat, p : Id<Bool>[natLeq(a, b), true], q : Id<Bool>[natLeq(S(b), a), true]) -> Absurd =
+  falseTrue(trans(sym(natLtIrr(b)), natLeqTrans(S(b), a, b, q, p)))
+
+// if a <= b fails, b < a
+erased function leqFalse(a : Nat, b : Nat, p : Id<Bool>[natLeq(a, b), false]) -> Id<Bool>[natLeq(S(b), a), true] = switch a {
+  Z => impossible "0 <= b";
+  S(x) => switch b { Z => Refl; S(y) => leqFalse(x, y, p); };
+}
+
 export {
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
@@ -530,5 +568,6 @@ export {
   maxL, maxR, maxLub, maxMono, plusMono, leqOfEq, succIfLeq, maxSuccIf, dblMono,
   natEqRefl, natEqOf, natEqAdd, natEqPast, natEqPastR, ltSucc, ltStep, ltPlusL, ltWiden,
   LtOr, Below, AtEnd, ltUp, ltOr, LtCase, IsBelow, IsEnd, ltCase, belowAt, belowBy, plusMul, mulAssoc,
-  plusInt
+  plusInt,
+  plusComm, mulOne, leqPlusFst, mulMonoL, mulMonoR, subBack, falseTrue, leqLtAbsurd, leqFalse
 }

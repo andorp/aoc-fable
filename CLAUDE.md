@@ -96,6 +96,9 @@ From 2025 Day 1: `iter.fab` (`iter`, a step done n times, with its laws: `iterAd
 `iterPeriod`, …; `iterLoop` to run it), `digitsText`, `nextDigit`, `prevDigit` (`decimal.fab`).
 From its part 2: `iterRounds` (`iter.fab`; p steps that are one big step, `iterPeriod` is a case of it), `write` with
 `writeInt`, `digitsIntIs` (`decimal.fab`; a numeral carried along as an `Int`), `plusInt` (`natprops.fab` N11).
+From 2025 Day 2: the size of a numeral in `decimal.fab` (`tens`, `numAppend`, `numSplit`, `numBelow`, `leadBig`, `tensOfLeq`:
+a number without a leading zero has no more digits than a larger one; `nextNumeral` + `nextNumeralIs`, one more, with a
+carry), and `natprops.fab` N12 (`plusComm`, `mulMonoL`, `mulMonoR`, `subBack`, `leqLtAbsurd`, `leqFalse`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -247,7 +250,9 @@ theorem that the fast program computes its length, and order laws as a tested hy
 part 2), induction over a self-similar map with a claim about every pair of border places, a walk cut
 into pieces by an inductive family, and the induction hypothesis passed as a function (Day 12), the laws of
 "a step done n times" with periodicity among them, a worked example as an indexed table (2025 Day 1), a count
-that travels with the state, and examples evaluated through the proven fast program (2025 Day 1 part 2).
+that travels with the state, and examples evaluated through the proven fast program (2025 Day 1 part 2), a sum over
+a range as an inductive relation with a proof that it allows one number, and "nothing is missed" from a gap lemma
+about two neighbours (2025 Day 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -989,6 +994,30 @@ effect function main() -{IO}-> Unit {
 - **`fable run` takes as long as `fable check`, also the second time** (18.9 s against 18.4 s, for a one-line input), so a slow
   check is paid once per case in `cases/`.
   `scripts/build-js.py` runs five cases at a time for that reason.
+
+### The release, 0.48.0 (2025 Day 2)
+
+- **List the answers, don't search for them**, and prove completeness with a gap lemma: between two neighbouring
+  candidates nothing qualifies (`quiet`). One monotonicity lemma and one induction on the length of the gap cover any range.
+- **A relation as the specification of a fold over a range** (`Adds(from)[n, s]`, one constructor per way past n) is never
+  run, so its length doesn't matter. Prove that it is functional (`oneSum`). That is a test of the specification: with the proof
+  in `Ignore` left out, the program's own proof still checks, and only `oneSum` fails.
+- **Make such a relation a `data`, not a `prop`**, if a proof about it ends in an `Id`: else it is
+  `type error: a proposition eliminates only into a proposition; the exception is an empty one (ex-falso)` (`addsUp`).
+- **An indexed family on both sides of a lemma** (`a : Adds(from)[n, s]`, `b : Adds(from)[n, t]`): split a, then pass b to a helper with its
+  own index m and an equation `e : Id<Nat>[m, S(k)]` as a goal lambda. Each arm uses e through `predEq`.
+- **`Nil => None;` can be a coverage error**: when a hypothesis says `Id<Nat>[numeral(q), S(…)]`, the checker evaluates
+  `numeral(Nil)` to `Z` and wants `Nil => impossible "…";`. The emitted JavaScript then has no branch for it.
+- **The loop's invariant as erased fields of its state** (`Search`): every step has to bring the proofs, and the loop stays a tail call,
+  which recursing inside a `whenTrue` callback doesn't: `switch step(st) { None => None; Some(later) => loop(k, later); }`.
+- **Count with `Bin` where a proof compares**: the release has no laws of `<` on `Int`, and `binLeq`/`binLeBy` are proven sound.
+- **Large numbers in a pin**: a search over IDs of up to six digits is evaluated in seconds, with seven it isn't in 90. Pin the
+  spelling of the long ones instead (`digitsText(…)` is `"1188511885"`).
+- **An endpoint mistake can be invisible in the input.** None of the 66 ends is an invalid ID, so `<` and `<=` agree there. Let the sweep
+  draw its ends at and next to the interesting values, and count how often it hit one.
+- **`--opt` keeps an unused `const` that a constructor builds** (`const r : P = MkP(3, 3);`, also one that only a type mentions), and drops an unused
+  `Int` one (HANDBOOK §1: a `const` whose initializer isn't a value form is kept). So the data of compile-time examples ends up in the
+  optimized bundle: harmless, a few lines.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

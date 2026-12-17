@@ -1,6 +1,6 @@
 // lib/decimal.fab: decimal numerals, with their meaning as `Nat` and a binary reading proven equal.
 //
-//     import { Digit, D0, D1, numeral, binNum, binFromSound, numeralOf } from "../../lib/decimal.fab"
+//     import { Digit, D0, D1, numeral, binNum, binFromSound, numeralOf, tens, tensOfLeq, nextNumeral } from "../../lib/decimal.fab"
 //
 // Written here (2026 Day 8 part 2; `digitsText`, `nextDigit`, `prevDigit` and the `Int`
 // laws 2025 Day 1). A numeral
@@ -9,18 +9,26 @@
 // (`numeral`), and the binary fold (`binNum`, lib/bin.fab) is proven equal to it (`binFromSound`). A
 // certificate whose type mentions `numeral(ds)` is then tied to the input's text.
 //
+// How large a numeral is, and the numeral after it (2025 Day 2): `tens` is 10 to the number of digits, a
+// numeral is below it (`numBelow`), and at least a tenth of it without a leading zero (`leadBig`), so the
+// smaller of two numbers has no more digits (`tensOfLeq`). `nextNumeral` adds one with a carry, proven
+// (`nextNumeralIs`).
+//
 // The checker evaluates Horner's rule at about x3 per digit (the accumulator is read more than once):
 // a 9-digit numeral in a compile-time example took 16 s. Keep examples to short numerals.
 
 import { stringSplit } from "fable:string"
 import { showInt } from "fable:int"
-import { List, Cons, Nil, reverse, isEmpty } from "fable:list"
+import { List, Cons, Nil, reverse, isEmpty, appendList, lengthNat } from "fable:list"
 import { Option, None, Some } from "fable:option"
-import { Nat, Z, S, natAdd, natMul, intToNat, natToInt } from "fable:nat"
+import { Nat, Z, S, natAdd, natMul, natLeq, intToNat, natToInt } from "fable:nat"
+import { IsTrue } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Finite } from "fable:finite"
 import { Bin, BZ, B0, B1, toNat, add, mul, addSound, mulSound } from "./bin.fab"
-import { plusInt } from "./natprops.fab"
+import { plusInt, plusZero, plusSucc, plusSwap, plusAssoc, plusMul, plusComm, mulAssoc, mulOne, plusMono, leqPlusL, leqPlusFst, leqOfEq,
+  mulMonoL, mulMonoR, natLeqTrans, leqLtAbsurd, leqFalse } from "./natprops.fab"
+import { transportT } from "./id.fab"
 
 // a decimal digit
 data Digit { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 } has <Finite>
@@ -122,6 +130,135 @@ erased function digitsIntIs(a : Nat, ds : List<Digit>) -> Id<Int>[digitsInt(ds, 
   Cons(d, rest) => trans(cong((z : Int) => digitsInt(rest, z), sym(writeInt(a, d))), digitsIntIs(write(a, d), rest));
 }
 
+// ---------------------------------------------------------------------------
+// How long a numeral is, and how large (2025 Day 2)
+// ---------------------------------------------------------------------------
+
+// 10^(how many digits): one more than the largest number they can write
+function tens(ds : List<Digit>) -> Nat = switch ds { Nil => S(Z); Cons(d, rest) => natMul(intToNat(10), tens(rest)); }
+
+// digits written after digits, and what that means: numeral(xs ++ ys) is numeral(xs) * 10^|ys| + numeral(ys)
+erased function numAppend(a : Nat, xs : List<Digit>, ys : List<Digit>) -> Id<Nat>[numFrom(a, appendList(xs, ys)), numFrom(numFrom(a, xs), ys)] = switch xs {
+  Nil => Refl;
+  Cons(d, rest) => numAppend(natAdd(natMul(a, intToNat(10)), digitNat(d)), rest, ys);
+}
+erased function numSplit(a : Nat, ds : List<Digit>) -> Id<Nat>[numFrom(a, ds), natAdd(natMul(a, tens(ds)), numeral(ds))] = switch ds {
+  Nil => sym(trans(plusZero(natMul(a, S(Z))), mulOne(a)));
+  Cons(d, rest) => splitStep(a, digitNat(d), intToNat(10), tens(rest), numeral(rest), numFrom(natAdd(natMul(a, intToNat(10)), digitNat(d)), rest), numFrom(digitNat(d), rest),
+    numSplit(natAdd(natMul(a, intToNat(10)), digitNat(d)), rest), numSplit(digitNat(d), rest));
+}
+erased function splitStep(a : Nat, d : Nat, ten : Nat, t : Nat, n : Nat, whole : Nat, tl : Nat,
+    e : Id<Nat>[whole, natAdd(natMul(natAdd(natMul(a, ten), d), t), n)], f : Id<Nat>[tl, natAdd(natMul(d, t), n)])
+    -> Id<Nat>[whole, natAdd(natMul(a, natMul(ten, t)), tl)] =
+  trans(e, trans(cong((z : Nat) => natAdd(z, n), trans(plusMul(natMul(a, ten), d, t), cong((z : Nat) => natAdd(z, natMul(d, t)), mulAssoc(a, ten, t)))),
+    trans(plusAssoc(natMul(a, natMul(ten, t)), natMul(d, t), n), cong((z : Nat) => natAdd(natMul(a, natMul(ten, t)), z), sym(f)))))
+
+// a numeral is below 10^(how many digits)
+erased function digitBelow(d : Digit) -> Id<Bool>[natLeq(S(digitNat(d)), intToNat(10)), true] = switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }
+
+erased function numBelow(ds : List<Digit>) -> Id<Bool>[natLeq(S(numeral(ds)), tens(ds)), true] = switch ds {
+  Nil => Refl;
+  Cons(d, rest) => belowStep(digitNat(d), intToNat(10), tens(rest), numeral(rest), numFrom(digitNat(d), rest), numSplit(digitNat(d), rest), digitBelow(d), numBelow(rest));
+}
+erased function belowStep(d : Nat, ten : Nat, t : Nat, n : Nat, v : Nat, e : Id<Nat>[v, natAdd(natMul(d, t), n)], p : Id<Bool>[natLeq(S(d), ten), true], q : Id<Bool>[natLeq(S(n), t), true])
+    -> Id<Bool>[natLeq(S(v), natMul(ten, t)), true] =
+  natLeqTrans(S(v), natMul(S(d), t), natMul(ten, t),
+    natLeqTrans(S(v), natAdd(natMul(d, t), S(n)), natMul(S(d), t),
+      leqOfEq(S(v), natAdd(natMul(d, t), S(n)), trans(cong((z : Nat) => S(z), e), sym(plusSucc(natMul(d, t), n)))),
+      transportT((z : Nat) => Id<Bool>[natLeq(natAdd(natMul(d, t), S(n)), z), true], plusComm(natMul(d, t), t))(leqPlusL(natMul(d, t), S(n), t, q))),
+    mulMonoL(S(d), ten, t, p))
+
+// a digit that may stand in front
+function notZero(d : Digit) -> Bool = switch d { D0 => false; D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => true; }
+erased function digitPos(d : Digit, h : IsTrue(notZero(d))) -> Id<Bool>[natLeq(S(Z), digitNat(d)), true] = switch d {
+  D0 => switch h { };
+  D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl;
+}
+// without a leading zero, a number is at least 10^(digits - 1)
+erased function leadBig(d : Digit, rest : List<Digit>, h : IsTrue(notZero(d))) -> Id<Bool>[natLeq(tens(rest), numeral(Cons(d, rest))), true] =
+  leadStep(digitNat(d), tens(rest), numeral(rest), numFrom(digitNat(d), rest), numSplit(digitNat(d), rest), digitPos(d, h))
+erased function leadStep(d : Nat, t : Nat, n : Nat, v : Nat, e : Id<Nat>[v, natAdd(natMul(d, t), n)], p : Id<Bool>[natLeq(S(Z), d), true]) -> Id<Bool>[natLeq(t, v), true] =
+  transportT((z : Nat) => Id<Bool>[natLeq(t, z), true], sym(e))(
+    natLeqTrans(t, natMul(d, t), natAdd(natMul(d, t), n),
+      transportT((z : Nat) => Id<Bool>[natLeq(z, natMul(d, t)), true], plusZero(t))(mulMonoL(S(Z), d, t, p)),
+      leqPlusFst(natMul(d, t), n)))
+
+// as many digits or more, as large a power of ten or larger
+erased function tensMono(xs : List<Digit>, ys : List<Digit>, p : Id<Bool>[natLeq(lengthNat(xs), lengthNat(ys)), true]) -> Id<Bool>[natLeq(tens(xs), tens(ys)), true] = switch xs {
+  Nil => tensPos(ys);
+  Cons(d, xr) => switch ys { Nil => impossible "S(_) <= 0"; Cons(e, yr) => mulMonoR(intToNat(10), tens(xr), tens(yr), tensMono(xr, yr, p)); };
+}
+erased function tensPos(ys : List<Digit>) -> Id<Bool>[natLeq(S(Z), tens(ys)), true] = switch ys {
+  Nil => Refl;
+  Cons(e, yr) => natLeqTrans(S(Z), tens(yr), natMul(intToNat(10), tens(yr)), tensPos(yr), leqPlusFst(tens(yr), natMul(intToNat(9), tens(yr))));
+}
+// the smaller of two numbers has no more digits, if it has no leading zero
+erased function tensOfLeq(d : Digit, rest : List<Digit>, h : IsTrue(notZero(d)), ys : List<Digit>, p : Id<Bool>[natLeq(numeral(Cons(d, rest)), numeral(ys)), true])
+    -> Id<Bool>[natLeq(tens(Cons(d, rest)), tens(ys)), true] = tensBy(d, rest, h, ys, p, natLeq(S(lengthNat(rest)), lengthNat(ys)), Refl)
+erased function tensBy(d : Digit, rest : List<Digit>, h : IsTrue(notZero(d)), ys : List<Digit>, p : Id<Bool>[natLeq(numeral(Cons(d, rest)), numeral(ys)), true],
+    s : Bool, e : Id<Bool>[natLeq(S(lengthNat(rest)), lengthNat(ys)), s]) -> Id<Bool>[natLeq(tens(Cons(d, rest)), tens(ys)), true] {
+  if (s) { return tensMono(Cons(d, rest), ys, e); }
+  return switch leqLtAbsurd(numeral(Cons(d, rest)), numeral(ys), p,
+    natLeqTrans(S(numeral(ys)), tens(ys), numeral(Cons(d, rest)), numBelow(ys),
+      natLeqTrans(tens(ys), tens(rest), numeral(Cons(d, rest)), tensMono(ys, rest, leqFalse(S(lengthNat(rest)), lengthNat(ys), e)), leadBig(d, rest, h)))) { };
+}
+
+// The numeral after this one, with a carry: 099 -> 100, and 999 -> 1000 (a longer one). A carry out of
+// the front is told to the caller (`carry`), who writes a 1 for it.
+data Bumped { MkBumped(carry : Bool, ds : List<Digit>) }
+function bump(ds : List<Digit>) -> Bumped = switch ds { Nil => MkBumped(true, Nil); Cons(d, rest) => bumpAt(d, bump(rest)); }
+function bumpAt(d : Digit, b : Bumped) -> Bumped = switch b { MkBumped(carry, r) => bumpBy(d, carry, r); }
+function bumpBy(d : Digit, carry : Bool, r : List<Digit>) -> Bumped = MkBumped(carry ? isNine(d) : false, Cons(carry ? nextDigit(d) : d, r))
+function isNine(d : Digit) -> Bool = switch d { D9 => true; D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 => false; }
+function carried(b : Bumped) -> List<Digit> = switch b { MkBumped(carry, r) => carry ? Cons(D1, r) : r; }
+function nextNumeral(ds : List<Digit>) -> List<Digit> = carried(bump(ds))
+
+// what `bump` gives: as many digits, and the number after this one, the carry counted at its place
+function carryNat(carry : Bool, t : Nat) -> Nat = carry ? t : Z
+data Next(t : Nat, n : Nat, b : Bumped) { MkNext(same : Id<Nat>[tens(b.ds), t], up : Id<Nat>[natAdd(carryNat(b.carry, t), numeral(b.ds)), S(n)]) }
+
+erased function bumpIs(ds : List<Digit>) -> Next(tens(ds), numeral(ds), bump(ds)) = switch ds {
+  Nil => MkNext(S(Z), Z, MkBumped(true, Nil), Refl, Refl);
+  Cons(d, rest) => bumpStep(d, rest, bump(rest), bumpIs(rest));
+}
+erased function bumpStep(d : Digit, rest : List<Digit>, b : Bumped, ih : Next(tens(rest), numeral(rest), b))
+    -> Next(tens(Cons(d, rest)), numeral(Cons(d, rest)), bumpAt(d, b)) = switch b {
+  MkBumped(carry, r) => MkNext(tens(Cons(d, rest)), numeral(Cons(d, rest)), bumpBy(d, carry, r),
+    cong((z : Nat) => natMul(intToNat(10), z), ih.same),
+    bumpUp(d, rest, carry, r, ih.same, ih.up));
+}
+
+// one digit in front of the bumped rest. With T = 10^|rest|, d T + (T + r) is (d + 1) T + r, and that also
+// covers d = 9, where the (d + 1) T is the carry
+erased function nextNat(d : Digit, t : Nat, x : Nat) -> Id<Nat>[natAdd(carryNat(isNine(d), natMul(intToNat(10), t)), natAdd(natMul(digitNat(nextDigit(d)), t), x)), natAdd(natAdd(t, natMul(digitNat(d), t)), x)] = switch d {
+  D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl;
+}
+erased function bumpUp(d : Digit, rest : List<Digit>, carry : Bool, r : List<Digit>, same : Id<Nat>[tens(r), tens(rest)],
+    up : Id<Nat>[natAdd(carryNat(carry, tens(rest)), numeral(r)), S(numeral(rest))])
+    -> Id<Nat>[natAdd(carryNat(carry ? isNine(d) : false, tens(Cons(d, rest))), numeral(Cons(carry ? nextDigit(d) : d, r))), S(numeral(Cons(d, rest)))] =
+  trans(cong((z : Nat) => natAdd(carryNat(carry ? isNine(d) : false, tens(Cons(d, rest))), z), frontIs(carry ? nextDigit(d) : d, r, tens(rest), same)),
+    trans(bumpSum(d, carry, tens(rest), numeral(r), numeral(rest), up), cong((z : Nat) => S(z), sym(numSplit(digitNat(d), rest)))))
+erased function frontIs(d : Digit, r : List<Digit>, t : Nat, same : Id<Nat>[tens(r), t]) -> Id<Nat>[numeral(Cons(d, r)), natAdd(natMul(digitNat(d), t), numeral(r))] =
+  trans(numSplit(digitNat(d), r), cong((z : Nat) => natAdd(natMul(digitNat(d), z), numeral(r)), same))
+erased function bumpSum(d : Digit, carry : Bool, t : Nat, x : Nat, n : Nat, up : Id<Nat>[natAdd(carryNat(carry, t), x), S(n)])
+    -> Id<Nat>[natAdd(carryNat(carry ? isNine(d) : false, natMul(intToNat(10), t)), natAdd(natMul(digitNat(carry ? nextDigit(d) : d), t), x)), S(natAdd(natMul(digitNat(d), t), n))] {
+  if (carry) {
+    return trans(nextNat(d, t, x), trans(cong((z : Nat) => natAdd(z, x), plusComm(t, natMul(digitNat(d), t))),
+      trans(plusAssoc(natMul(digitNat(d), t), t, x), trans(cong((z : Nat) => natAdd(natMul(digitNat(d), t), z), up), plusSucc(natMul(digitNat(d), t), n)))));
+  }
+  return trans(cong((z : Nat) => natAdd(natMul(digitNat(d), t), z), up), plusSucc(natMul(digitNat(d), t), n));
+}
+
+// `nextNumeral` writes the next number
+erased function nextNumeralIs(ds : List<Digit>) -> Id<Nat>[numeral(nextNumeral(ds)), S(numeral(ds))] = carriedIs(tens(ds), numeral(ds), bump(ds), bumpIs(ds))
+erased function carriedIs(t : Nat, n : Nat, b : Bumped, h : Next(t, n, b)) -> Id<Nat>[numeral(carried(b)), S(n)] = switch b { MkBumped(carry, r) => carriedBy(t, n, carry, r, h.same, h.up); }
+erased function carriedBy(t : Nat, n : Nat, carry : Bool, r : List<Digit>, same : Id<Nat>[tens(r), t], up : Id<Nat>[natAdd(carryNat(carry, t), numeral(r)), S(n)])
+    -> Id<Nat>[numeral(carry ? Cons(D1, r) : r), S(n)] {
+  if (carry) { return trans(frontIs(D1, r, t, same), trans(cong((z : Nat) => natAdd(z, numeral(r)), plusZero(t)), up)); }
+  return up;
+}
+
 export { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
   binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit,
-  write, digitIntIs, timesTenInt, writeInt, digitsIntIs }
+  write, digitIntIs, timesTenInt, writeInt, digitsIntIs,
+  tens, numAppend, numSplit, numBelow, notZero, digitPos, leadBig, tensMono, tensPos, tensOfLeq, nextNumeral, nextNumeralIs }

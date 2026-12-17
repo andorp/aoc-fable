@@ -96,6 +96,12 @@ const D7 = { tag: "D7" };
 const D8 = { tag: "D8" };
 const D9 = { tag: "D9" };
 
+const Bumped = "Bumped";
+const MkBumped = (carry, ds) => ({ tag: "MkBumped", carry, ds });
+
+const Next = (t, n, b) => "Next";
+const MkNext = (same, up) => ({ tag: "MkNext", same, up });
+
 const BHop = "BHop";
 const MkBHop = (j, k, t) => ({ tag: "MkBHop", j, k, t });
 
@@ -3656,6 +3662,92 @@ function digitsInt($p0, $p1) {
       default: { let d = $v.head; let rest = $v.tail; $p0 = rest; $p1 = 10n * acc + digitInt(d); continue; }
     }
   }
+}
+
+function tens(ds) {
+  {
+    const $sw = ds;
+    switch ($sw.tag) {
+      case "Nil": { return S(Z); }
+      default: { let rest = $sw.tail; return natMul(intToNat(10n), tens(rest)); }
+    }
+  }
+}
+
+function notZero(d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "D0": { return false; }
+      case "D1": { return true; }
+      case "D2": { return true; }
+      case "D3": { return true; }
+      case "D4": { return true; }
+      case "D5": { return true; }
+      case "D6": { return true; }
+      case "D7": { return true; }
+      case "D8": { return true; }
+      default: return true;
+    }
+  }
+}
+
+function bump(ds) {
+  {
+    const $sw = ds;
+    switch ($sw.tag) {
+      case "Nil": { return MkBumped(true, Nil); }
+      default: { let d = $sw.head; let rest = $sw.tail; return bumpAt(d, bump(rest)); }
+    }
+  }
+}
+
+function bumpAt(d, b) {
+  {
+    const $sw = b;
+    let carry = $sw.carry;
+    let r = $sw.ds;
+    return bumpBy(d, carry, r);
+  }
+}
+
+function bumpBy(d, carry, r) {
+  return MkBumped(carry ? isNine(d) : false, Cons(carry ? nextDigit(d) : d, r));
+}
+
+function isNine(d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "D9": { return true; }
+      case "D0": { return false; }
+      case "D1": { return false; }
+      case "D2": { return false; }
+      case "D3": { return false; }
+      case "D4": { return false; }
+      case "D5": { return false; }
+      case "D6": { return false; }
+      case "D7": { return false; }
+      default: return false;
+    }
+  }
+}
+
+function carried(b) {
+  {
+    const $sw = b;
+    let carry = $sw.carry;
+    let r = $sw.ds;
+    return carry ? Cons(D1, r) : r;
+  }
+}
+
+function nextNumeral(ds) {
+  return carried(bump(ds));
+}
+
+function carryNat(carry, t) {
+  return carry ? t : Z;
 }
 
 function slack($p0, $p1) {
