@@ -1,0 +1,855 @@
+// Day 7, part 1: the coordinates of the SHOVEL, found by following the
+// emergency backup shovel location instructions.
+//
+//   fable run 2026/day07/part1.fab 2026/day07/example   # 10185,13797
+//   fable run 2026/day07/part1.fab 2026/day07/input
+//
+// The tutorial is 2026/day07/README.md. Each definition below has a "Challenge:"
+// note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2026/day07/part1.md)
+// ===========================================================================
+//
+//   (a) "a set of 2D locations, each named by a unique sequence of capital
+//        letters"              -> a `Name` is its letters, a `Pos` two
+//                                 numbers; one name, one location        (section 2)
+//   (b) "X is at 123,456", "Y is -2,+8 from X", "Z is between X and Y"
+//                              -> three kinds of instruction, `Instr`    (section 2)
+//   (c) "going -2,+8 from there", "exactly halfway between"
+//                              -> the arithmetic of the specification,
+//                                 on binary numbers whose meaning as
+//                                 integers is PROVEN (`moveMeans`,
+//                                 `halfMeans`)                           (sections 1, 3)
+//   (d) "You can find the SHOVEL by following the instructions as
+//        necessary"            -> the SPECIFICATION: `Located(ins)[n, p]`,
+//                                 an inductive family with one rule per
+//                                 kind of instruction. A value of it is a
+//                                 derivation: which instructions were
+//                                 followed, in which order              (section 3)
+//   (e) "What are the coordinates of the SHOVEL?"
+//                              -> "the" coordinates: every derivation of
+//                                 the SHOVEL gives the same point
+//                                 (`Unique`). Proven from a closed model
+//                                 of the relevant names, checked at run
+//                                 time (`agrees`)                        (sections 4, 5)
+//   (f) "there are a lot of extra unrelated instructions in there for
+//        non-shovel things"    -> only the names the SHOVEL can depend on
+//                                 are checked: an unrelated contradiction
+//                                 doesn't block the answer              (section 4)
+//
+// The program finds the locations with plain code (section 7: a worklist
+// over the instructions, `Int` arithmetic, not trusted) and answers only
+// once it has built a derivation of the SHOVEL and the model passed the
+// closure test (section 8). Assumptions it checks instead of trusting: every
+// line is one of the three forms; a name is capital letters; coordinates are
+// whole numbers, and the specification's are never negative (a step below
+// zero derives nothing, and a relevant location the plain code puts at a
+// negative coordinate makes the program refuse); "exactly halfway" lands on
+// a whole point (an odd sum derives nothing).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit, trim, isEmptyStr, stringCodeAt, stringFromCode } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, joinWith } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, intToNat } from "fable:nat"
+import { hashMapNew, hashMapGet, hashMapSet } from "fable:hashmap"
+import { arrayNew, arrayFill, arrayLength, arrayGet, arrayGetOr, arraySet, arrayPush, arrayPop, arraySortBy, arrayFromList } from "fable:array"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, implies, andL, andR, mp } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { parseUnsigned } from "../../lib/int.fab"
+import { Done } from "../../lib/option.fab"
+import { Elem, Here, There, Whole, Listed, MkListed, listedAll } from "../../lib/elem.fab"
+import { Bits, toInt, bitsEq, bitsSound, add, sub, half, SubOk, HalfOk, Means, addExact, subExact, halfExact, bitsOfFuel, fuel64, bitsOf, bitsCmp } from "../../lib/bits.fab"
+
+// ---------------------------------------------------------------------------
+// 1. Binary numbers, with a proven meaning
+// ---------------------------------------------------------------------------
+//
+// The specification compares coordinates that two routes computed, so a
+// proof has to turn "the test said equal" into an equation. Release 0.48.0
+// can't do that for `Int` (`a === b` is a primitive the checker can't open),
+// so the specification computes on a number type of its own, whose equality
+// test is proven sound by induction. To make sure that its arithmetic is the
+// integers' arithmetic, every operation is proven exact against `toInt`.
+
+// `Bits` and its operations are in lib/bits.fab: `toInt` (the meaning),
+// `bitsEq` with its soundness `bitsSound`, `add`, `sub`, `pred`, `half`,
+// and their exactness lemmas (`addExact`, `subExact`, `halfExact`), whose
+// promises are `SubOk`, `HalfOk` and `Means`. They were written for this
+// day. Each operation is proven against `toInt` by induction on the bits.
+
+// Helper: fuel for one letter (A = 1 to Z = 26, five bits).
+const fuel5 : Nat = intToNat(5);
+
+// ---------------------------------------------------------------------------
+// 2. The document
+// ---------------------------------------------------------------------------
+
+// Challenge: "each named by a unique sequence of capital letters". A name
+// is its letters, each letter its place in the alphabet (A = 1) in binary.
+// Structural, so equality of names is proven sound like `bitsEq`.
+data Name { NEnd | NCons(letter : Bits, rest : Name) }
+
+// Helper: equal names.
+function nameEq(a : Name, b : Name) -> Bool = switch a {
+  NEnd => switch b { NEnd => true; NCons(l, s) => false; };
+  NCons(k, r) => switch b { NEnd => false; NCons(l, s) => both(bitsEq(k, l), nameEq(r, s)); };
+}
+
+// Challenge: "2D locations". Two coordinates.
+data Pos { MkPos(x : Bits, y : Bits) }
+
+// Helper: equal points.
+function posEq(a : Pos, b : Pos) -> Bool = both(bitsEq(a.x, b.x), bitsEq(a.y, b.y))
+
+// Challenge: "-2,+8": one coordinate of a step, its sign and its size.
+data Offset { Up(by : Bits) | Down(by : Bits) }
+
+// Challenge: "The locations are described in the following ways". One
+// instruction of the document; `n` is the location it describes.
+data Instr {
+    At(n : Name, p : Pos)                                  // X is at 123,456
+  | From(n : Name, dx : Offset, dy : Offset, m : Name)     // Y is -2,+8 from X
+  | Between(n : Name, a : Name, b : Name)                  // Z is between X and Y
+}
+
+// Helper: the location an instruction describes.
+function target(i : Instr) -> Name = switch i { At(n, p) => n; From(n, dx, dy, m) => n; Between(n, a, b) => n; }
+
+// Helper: soundness of `nameEq` and `posEq`.
+erased function nameSound(a : Name, b : Name, h : IsTrue(nameEq(a, b))) -> Id<Name>[a, b] = switch a {
+  NEnd => switch b { NEnd => Refl; NCons(l, s) => switch h { }; };
+  NCons(k, r) => switch b {
+    NEnd => switch h { };
+    NCons(l, s) => consSame(k, l, r, s, bitsSound(k, l, andL(bitsEq(k, l), nameEq(r, s), h)),
+                            nameSound(r, s, andR(bitsEq(k, l), nameEq(r, s), h)));
+  };
+}
+
+erased function consSame(k : Bits, l : Bits, r : Name, s : Name, e1 : Id<Bits>[k, l], e2 : Id<Name>[r, s]) -> Id<Name>[NCons(k, r), NCons(l, s)] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+
+erased function posSame(ax : Bits, bx : Bits, ay : Bits, by : Bits, e1 : Id<Bits>[ax, bx], e2 : Id<Bits>[ay, by]) -> Id<Pos>[MkPos(ax, ay), MkPos(bx, by)] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+
+erased function posSound(a : Pos, b : Pos, h : IsTrue(posEq(a, b))) -> Id<Pos>[a, b] = posSoundBy(a, b)(h)
+
+// Helper (proofs): `posSound` with the hypothesis in the goal. A `switch` on
+// a `data` value with fields doesn't refine a hypothesis in 0.48.0 (one on
+// `Bits` did, above), so the hypothesis rides along as a lambda.
+erased function posSoundBy(a : Pos, b : Pos) -> (h : IsTrue(posEq(a, b))) -> Id<Pos>[a, b] = switch a {
+  MkPos(ax, ay) => switch b {
+    MkPos(bx, by) => (h) => posSame(ax, bx, ay, by, bitsSound(ax, bx, andL(bitsEq(ax, bx), bitsEq(ay, by), h)),
+                                    bitsSound(ay, by, andR(bitsEq(ax, bx), bitsEq(ay, by), h)));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3. The specification: following the instructions
+// ---------------------------------------------------------------------------
+
+// Challenge: "starting at location X and then going -2,+8 from there". One
+// coordinate moved by one offset; `None` would be a negative coordinate.
+function move(x : Bits, d : Offset) -> Option<Bits> = switch d { Up(k) => Some(add(x, k, false)); Down(k) => sub(x, k, false); }
+
+// Challenge: "Y's coordinates can be found by starting at location X and
+// then going -2,+8 from there".
+function shift(q : Pos, dx : Offset, dy : Offset) -> Option<Pos> = switch move(q.x, dx) {
+  None => None;
+  Some(x) => switch move(q.y, dy) { None => None; Some(y) => Some(MkPos(x, y)); };
+}
+
+// Challenge: "Z is exactly halfway between locations X and Y". Half the sum,
+// on each axis; an odd sum has no whole point halfway, so `None`.
+function halfway(a : Pos, b : Pos) -> Option<Pos> = switch half(add(a.x, b.x, false)) {
+  None => None;
+  Some(x) => switch half(add(a.y, b.y, false)) { None => None; Some(y) => Some(MkPos(x, y)); };
+}
+
+// Helper: the integer an offset stands for.
+function value(d : Offset) -> Int = switch d { Up(k) => toInt(k); Down(k) => 0 - toInt(k); }
+
+// What `move` means: the integer x + d (or nothing, below zero).
+erased function subMeans(x : Int, k : Int, o : Option<Bits>, h : SubOk(x, k + 0, o)) -> Means(x + (0 - k), o) = switch o {
+  None => Done;
+  Some(r) => cong((z : Int) => z - k, h);
+}
+
+erased function moveMeans(x : Bits, d : Offset) -> Means(toInt(x) + value(d), move(x, d)) = switch d {
+  Up(k) => addExact(x, k, false);
+  Down(k) => subMeans(toInt(x), toInt(k), sub(x, k, false), subExact(x, k, false));
+}
+
+// What `halfway` means on each axis: twice the result is the sum.
+erased function halfAt(v : Int, w : Int, o : Option<Bits>, e : Id<Int>[v, w], h : HalfOk(v, o)) -> HalfOk(w, o) = switch o {
+  None => Done;
+  Some(r) => trans(h, e);
+}
+
+erased function halfMeans(a : Bits, b : Bits) -> HalfOk(toInt(a) + toInt(b), half(add(a, b, false))) =
+  halfAt(toInt(add(a, b, false)), toInt(a) + toInt(b), half(add(a, b, false)), addExact(a, b, false), halfExact(add(a, b, false)))
+
+// Helper: a point from two integers, for the examples below (0 <= v < 2^64).
+function pt(x : Int, y : Int) -> Pos = MkPos(bitsOfFuel(x, fuel64), bitsOfFuel(y, fuel64))
+
+// Challenge: the puzzle's own worked steps, evaluated by the checker. "B is
+// +17,-161 from A (which is at 10606,13707). So, B must be at 10623,13546",
+// "D must be exactly halfway between them at 10501,13717", "C must be at
+// 10410,13777 (-91,+60 from D)". A slip in `shift` or `halfway` that the
+// exactness lemmas can't see (a swapped axis) fails here.
+const workedSteps : IsTrue(both(holds(shift(pt(10606, 13707), Up(bitsOfFuel(17, fuel64)), Down(bitsOfFuel(161, fuel64))), pt(10623, 13546)),
+                         both(holds(halfway(pt(10379, 13888), pt(10623, 13546)), pt(10501, 13717)),
+                              holds(shift(pt(10501, 13717), Down(bitsOfFuel(91, fuel64)), Up(bitsOfFuel(60, fuel64))), pt(10410, 13777))))) = trivial;
+
+// Helper: `o` is a point, and that point is p.
+function holds(o : Option<Pos>, p : Pos) -> Bool = switch o { None => false; Some(r) => posEq(r, p); }
+
+// Challenge: "You can find the SHOVEL by following the instructions as
+// necessary". THE SPECIFICATION. `Located(ins)[n, p]` is the proposition
+// "following instructions of `ins` places n at p"; each constructor is one
+// rule, a value is a derivation (a tree of instructions followed). A rule
+// names its instruction by an `Elem` proof, so only instructions of the
+// document can be followed.
+prop Located(ins : List<Instr>)[n : Name, p : Pos] {
+    ByAt<n : Name, p : Pos>(given : Elem[At(n, p), ins]) -> Located(ins)[n, p]
+  | ByFrom<n : Name, dx : Offset, dy : Offset, m : Name, q : Pos, p : Pos>(
+      given : Elem[From(n, dx, dy, m), ins], start : Located(ins)[m, q],
+      moved : IsTrue(holds(shift(q, dx, dy), p))) -> Located(ins)[n, p]
+  | ByBetween<n : Name, a : Name, b : Name, qa : Pos, qb : Pos, p : Pos>(
+      given : Elem[Between(n, a, b), ins], left : Located(ins)[a, qa], right : Located(ins)[b, qb],
+      mid : IsTrue(holds(halfway(qa, qb), p))) -> Located(ins)[n, p]
+}
+
+// Helper: the name the puzzle asks about. The same encoder as every name of
+// the document: `parseName("SHOVEL")` is `Some(nameOf("SHOVEL"))`, this very
+// value, or the line is refused (section 6).
+const shovel : Name = nameOf("SHOVEL");
+
+// Challenge: "What are the coordinates of the SHOVEL?" "The" coordinates:
+// every derivation of the SHOVEL ends on the same point p.
+function Unique(ins : List<Instr>, p : Pos) -> Type = (q : Pos, d : Located(ins)[shovel, q]) -> Id<Pos>[q, p]
+
+// ---------------------------------------------------------------------------
+// 4. The test: a closed model of the relevant names
+// ---------------------------------------------------------------------------
+//
+// Uniqueness ranges over every derivation, so it can't be tested directly.
+// We test a model instead: `rel` says which names are relevant, `m` gives
+// each relevant name a point (or none). The test, for every instruction
+// whose name is relevant: its own sources are relevant, and whenever the
+// model places the sources, it places the name where the instruction says.
+// Then, by induction over a derivation, the model has every derived point
+// (`agrees`): two derivations can't disagree. `rel` and `m` are any
+// functions: a lookup bug only makes the test fail.
+
+// Helper: the instruction's sources are relevant.
+function sourcesIn(rel : (Name) -> Bool, i : Instr) -> Bool = switch i {
+  At(n, p) => true;
+  From(n, dx, dy, m) => rel(m);
+  Between(n, a, b) => both(rel(a), rel(b));
+}
+
+// Helper: if the instruction yields a point s, the model has it for the name.
+function settlesBy(on : Option<Pos>, s : Option<Pos>) -> Bool = switch s { None => true; Some(r) => holds(on, r); }
+
+function settlesFrom(on : Option<Pos>, om : Option<Pos>, dx : Offset, dy : Offset) -> Bool = switch om {
+  None => true;
+  Some(q) => settlesBy(on, shift(q, dx, dy));
+}
+
+function settlesBetween(on : Option<Pos>, oa : Option<Pos>, ob : Option<Pos>) -> Bool = switch oa {
+  None => true;
+  Some(qa) => switch ob { None => true; Some(qb) => settlesBy(on, halfway(qa, qb)); };
+}
+
+// Helper: the model agrees with one instruction.
+function settles(m : (Name) -> Option<Pos>, i : Instr) -> Bool = switch i {
+  At(n, p) => holds(m(n), p);
+  From(n, dx, dy, k) => settlesFrom(m(n), m(k), dx, dy);
+  Between(n, a, b) => settlesBetween(m(n), m(a), m(b));
+}
+
+// Helper: the test for one instruction.
+function closedAt(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, i : Instr) -> Bool =
+  implies(rel(target(i)), both(sourcesIn(rel, i), settles(m, i)))
+
+// The test for the whole document: O(n) lookups. The recursive call is in
+// a ternary arm, so it is a loop.
+function allClosed(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, ins : List<Instr>) -> Bool = switch ins {
+  Nil => true;
+  Cons(i, rest) => closedAt(rel, m, i) ? allClosed(rel, m, rest) : false;
+}
+
+// Helper (proofs): the test holds for every listed instruction.
+erased function closedOf(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, i : Instr, ins : List<Instr>, e : Elem[i, ins])
+    -> (c : IsTrue(allClosed(rel, m, ins))) -> IsTrue(closedAt(rel, m, i)) = switch e {
+  Here<x, t> => (c) => andL(closedAt(rel, m, i), allClosed(rel, m, t), c);
+  There<x, y, t>(later) => (c) => closedOf(rel, m, i, t, later)(andR(closedAt(rel, m, y), allClosed(rel, m, t), c));
+}
+
+// Helper (proofs): for a relevant name, its instruction's half of the test.
+erased function stepOf(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, i : Instr, ins : List<Instr>, e : Elem[i, ins],
+    c : IsTrue(allClosed(rel, m, ins)), r : IsTrue(rel(target(i)))) -> IsTrue(both(sourcesIn(rel, i), settles(m, i))) =
+  mp(rel(target(i)), both(sourcesIn(rel, i), settles(m, i)), closedOf(rel, m, i, ins, e)(c), r)
+
+// Helper (proofs): the model's point for n is what the instruction yields.
+erased function settleStep(on : Option<Pos>, s : Option<Pos>, p : Pos) -> (cl : IsTrue(settlesBy(on, s))) -> (mv : IsTrue(holds(s, p))) -> IsTrue(holds(on, p)) = switch s {
+  None => (cl) => (mv) => switch mv { };
+  Some(r) => (cl) => (mv) => transport((z : Pos) => IsTrue(holds(on, z)), posSound(r, p, mv))(cl);
+}
+
+// Helper (proofs): the `From` case of `agrees`. `ih`: the model has the
+// source at q; then it has n where the step from q lands.
+erased function fromStep(on : Option<Pos>, om : Option<Pos>, q : Pos, dx : Offset, dy : Offset, p : Pos)
+    -> (ih : IsTrue(holds(om, q))) -> (cl : IsTrue(settlesFrom(on, om, dx, dy))) -> (mv : IsTrue(holds(shift(q, dx, dy), p))) -> IsTrue(holds(on, p)) = switch om {
+  None => (ih) => (cl) => (mv) => switch ih { };
+  Some(r) => (ih) => (cl) => (mv) =>
+    settleStep(on, shift(q, dx, dy), p)(transport((z : Pos) => IsTrue(settlesBy(on, shift(z, dx, dy))), posSound(r, q, ih))(cl))(mv);
+}
+
+// Helper (proofs): the `Between` case of `agrees`, with both sources.
+erased function betweenStep(on : Option<Pos>, oa : Option<Pos>, ob : Option<Pos>, qa : Pos, qb : Pos, p : Pos)
+    -> (iha : IsTrue(holds(oa, qa))) -> (ihb : IsTrue(holds(ob, qb))) -> (cl : IsTrue(settlesBetween(on, oa, ob)))
+    -> (mid : IsTrue(holds(halfway(qa, qb), p))) -> IsTrue(holds(on, p)) = switch oa {
+  None => (iha) => (ihb) => (cl) => (mid) => switch iha { };
+  Some(ra) => (iha) => switch ob {
+    None => (ihb) => (cl) => (mid) => switch ihb { };
+    Some(rb) => (ihb) => (cl) => (mid) => settleStep(on, halfway(qa, qb), p)(
+      transport((z : Pos) => IsTrue(settlesBy(on, halfway(qa, z))), posSound(rb, qb, ihb))(
+        transport((z : Pos) => IsTrue(settlesBy(on, halfway(z, rb))), posSound(ra, qa, iha))(cl)))(mid);
+  };
+}
+
+// THE THEOREM: if the model passes the test, every derivation of a relevant
+// name ends on the model's point for it. Induction over the derivation (one
+// case per rule); the sources of a relevant name are relevant by the test.
+erased function agrees(rel : (Name) -> Bool, m : (Name) -> Option<Pos>, ins : List<Instr>, c : IsTrue(allClosed(rel, m, ins)),
+    n : Name, p : Pos, d : Located(ins)[n, p]) -> (r : IsTrue(rel(n))) -> IsTrue(holds(m(n), p)) = switch d {
+  ByAt<n1, p1>(given) => (r) =>
+    andR(true, holds(m(n1), p1), stepOf(rel, m, At(n1, p1), ins, given, c, r));
+  ByFrom<n1, dx, dy, k, q, p1>(given, start, moved) => (r) =>
+    fromStep(m(n1), m(k), q, dx, dy, p1)(
+      agrees(rel, m, ins, c, k, q, start)(andL(rel(k), settlesFrom(m(n1), m(k), dx, dy), stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r))))(
+      andR(rel(k), settlesFrom(m(n1), m(k), dx, dy), stepOf(rel, m, From(n1, dx, dy, k), ins, given, c, r)))(moved);
+  ByBetween<n1, a, b, qa, qb, p1>(given, left, right, mid) => (r) =>
+    betweenStep(m(n1), m(a), m(b), qa, qb, p1)(
+      agrees(rel, m, ins, c, a, qa, left)(andL(rel(a), rel(b), andL(both(rel(a), rel(b)), settlesBetween(m(n1), m(a), m(b)), stepOf(rel, m, Between(n1, a, b), ins, given, c, r)))))(
+      agrees(rel, m, ins, c, b, qb, right)(andR(rel(a), rel(b), andL(both(rel(a), rel(b)), settlesBetween(m(n1), m(a), m(b)), stepOf(rel, m, Between(n1, a, b), ins, given, c, r)))))(
+      andR(both(rel(a), rel(b)), settlesBetween(m(n1), m(a), m(b)), stepOf(rel, m, Between(n1, a, b), ins, given, c, r)))(mid);
+}
+
+// Helper (proofs): one model point, two derivations: the same point.
+erased function sameAs(o : Option<Pos>, p : Pos, q : Pos) -> (hp : IsTrue(holds(o, p))) -> (hq : IsTrue(holds(o, q))) -> Id<Pos>[q, p] = switch o {
+  None => (hp) => (hq) => switch hp { };
+  Some(r) => (hp) => (hq) => trans(sym(posSound(r, q, hq)), posSound(r, p, hp));
+}
+
+// Uniqueness, from the test and one derivation.
+erased function uniqueOf(ins : List<Instr>, rel : (Name) -> Bool, m : (Name) -> Option<Pos>, c : IsTrue(allClosed(rel, m, ins)),
+    rs : IsTrue(rel(shovel)), p : Pos, found : Located(ins)[shovel, p]) -> Unique(ins, p) =
+  (q : Pos, d : Located(ins)[shovel, q]) => sameAs(m(shovel), p, q)(agrees(rel, m, ins, c, shovel, p, found)(rs))(agrees(rel, m, ins, c, shovel, q, d)(rs))
+
+// ---------------------------------------------------------------------------
+// 5. The certified answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "What are the coordinates of the SHOVEL?" A point, a derivation
+// of the SHOVEL at it, and the proof that no derivation ends elsewhere. Both
+// proofs are erased: only `p` reaches the JavaScript.
+data Answer(ins : List<Instr>) {
+  MkAnswer(p : Pos, erased found : Located(ins)[shovel, p], erased unique : Unique(ins, p))
+}
+
+// Challenge: "So, in this example, the SHOVEL is at 10185,13797". The
+// read-out: each coordinate's meaning, as the puzzle prints it.
+function coordinates(erased ins : List<Instr>, a : Answer(ins)) -> String =
+  strcat(showInt(toInt(a.p.x)), strcat(",", showInt(toInt(a.p.y))))
+
+// ---------------------------------------------------------------------------
+// 6. Parsing
+// ---------------------------------------------------------------------------
+
+// Helper (parsing): the letters of a name, A = 1. A non-letter gets 0, and
+// `nameText` then reads the name back differently, so `parseName` refuses it.
+function lettersOf(cs : List<String>) -> Name = switch cs {
+  Nil => NEnd;
+  Cons(c, rest) => NCons(bitsOfFuel(switch stringCodeAt(c, 0) { None => 0; Some(k) => (k >= 65 && k <= 90) ? k - 64 : 0; }, fuel5), lettersOf(rest));
+}
+
+// Helper: the name spelled by a string (any string; see `parseName`).
+function nameOf(s : String) -> Name = lettersOf(stringSplit(s, ""))
+
+// Helper (parsing): a name back as text.
+function nameText(n : Name) -> String = switch n {
+  NEnd => "";
+  NCons(l, rest) => strcat(switch stringFromCode(toInt(l) + 64) { None => "?"; Some(c) => c; }, nameText(rest));
+}
+
+// Challenge: "a unique sequence of capital letters". Non-empty, capital
+// letters only (`lettersOf` reads any other character as 0, which spells
+// back as `@`), and read back the same, so two different names never get
+// the same `Name`.
+function parseName(s : String) -> Option<Name> =
+  (!isEmptyStr(s) && capitals(stringSplit(s, "")) && eq(nameText(nameOf(s)), s)) ? Some(nameOf(s)) : None
+
+// Helper (parsing): every character is one of A to Z.
+function capitals(cs : List<String>) -> Bool = switch cs {
+  Nil => true;
+  Cons(c, rest) => (switch stringCodeAt(c, 0) { None => false; Some(k) => k >= 65 && k <= 90; }) && capitals(rest);
+}
+
+// Helper (parsing): plain decimal digits, `parseUnsigned` (lib/int.fab).
+// `parseIntStr` reads a non-digit as 0, so the number must print back as the
+// text (Day 1's `parseId`), and it reads a leading `-`, so the number must
+// not be negative (`+-5` is no offset).
+
+// Helper (parsing): "+17" or "-0": a sign, then digits.
+function signed(s : String) -> Option<Int> = switch stringSplit(s, "") {
+  Nil => None;
+  Cons(c, rest) => eq(c, "+") ? parseUnsigned(joinWith("", rest)) : (eq(c, "-") ? negOpt(parseUnsigned(joinWith("", rest))) : None);
+}
+
+function negOpt(o : Option<Int>) -> Option<Int> = switch o { None => None; Some(v) => Some(0 - v); }
+
+// Helper (parsing): "a,b" as two numbers, each read by `one`.
+function pairOf(s : String, one : (String) -> Option<Int>) -> Option<Pair2> = switch stringSplit(s, ",") {
+  Nil => None;
+  Cons(a, rest) => switch rest {
+    Nil => None;
+    Cons(b, more) => switch more {
+      Cons(c, others) => None;
+      Nil => switch one(a) { None => None; Some(x) => switch one(b) { None => None; Some(y) => Some(MkPair2(x, y)); }; };
+    };
+  };
+}
+
+data Pair2 { MkPair2(x : Int, y : Int) }
+
+// Helper (parsing): an offset as the specification reads it.
+function offsetOf(v : Int) -> Option<Offset> = v < 0
+  ? (switch bitsOf(0 - v) { None => None; Some(k) => Some(Down(k)); })
+  : (switch bitsOf(v) { None => None; Some(k) => Some(Up(k)); })
+
+// Helper: one instruction as the plain code reads it: names as text,
+// numbers as `Int`. The same line gives the `Instr` the certificate reads.
+data Raw {
+    RAt(n : String, x : Int, y : Int)
+  | RFrom(n : String, dx : Int, dy : Int, m : String)
+  | RBetween(n : String, a : String, b : String)
+}
+
+data Line { MkLine(raw : Raw, ins : Instr) }
+
+// Helper (parsing): the three forms, word by word.
+function rawOf(ws : List<String>) -> Option<Raw> = switch ws {
+  Nil => None;
+  Cons(w0, r0) => switch r0 {
+    Nil => None;
+    Cons(w1, r1) => !eq(w1, "is") ? None : switch r1 {
+      Nil => None;
+      Cons(w2, r2) => switch r2 {
+        Nil => None;
+        Cons(w3, r3) => switch r3 {
+          Nil => eq(w2, "at") ? (switch pairOf(w3, parseUnsigned) { None => None; Some(v) => Some(RAt(w0, v.x, v.y)); }) : None;
+          Cons(w4, r4) => switch r4 {
+            Nil => eq(w3, "from") ? (switch pairOf(w2, signed) { None => None; Some(v) => Some(RFrom(w0, v.x, v.y, w4)); }) : None;
+            Cons(w5, r5) => switch r5 {
+              Nil => (eq(w2, "between") && eq(w4, "and")) ? Some(RBetween(w0, w3, w5)) : None;
+              Cons(w6, r6) => None;
+            };
+          };
+        };
+      };
+    };
+  };
+}
+
+// Helper (parsing): the certificate's reading of the same instruction.
+function instrOf(r : Raw) -> Option<Instr> = switch r {
+  RAt(n, x, y) => switch parseName(n) {
+    None => None;
+    Some(nn) => switch bitsOf(x) { None => None; Some(bx) => switch bitsOf(y) { None => None; Some(by) => Some(At(nn, MkPos(bx, by))); }; };
+  };
+  RFrom(n, dx, dy, m) => switch parseName(n) {
+    None => None;
+    Some(nn) => switch parseName(m) {
+      None => None;
+      Some(mm) => switch offsetOf(dx) { None => None; Some(ox) => switch offsetOf(dy) { None => None; Some(oy) => Some(From(nn, ox, oy, mm)); }; };
+    };
+  };
+  RBetween(n, a, b) => switch parseName(n) {
+    None => None;
+    Some(nn) => switch parseName(a) { None => None; Some(aa) => switch parseName(b) { None => None; Some(bb) => Some(Between(nn, aa, bb)); }; };
+  };
+}
+
+// Challenge: "the location instructions (your puzzle input)". One line, both readings.
+function lineOf(s : String) -> Option<Line> = switch rawOf(stringSplit(s, " ")) {
+  None => None;
+  Some(r) => switch instrOf(r) { None => None; Some(i) => Some(MkLine(r, i)); };
+}
+
+// Helper (parsing): every non-blank line, in order; one bad line refuses all.
+function parseLines(lines : List<String>, acc : List<Line>) -> Option<List<Line>> = switch lines {
+  Nil => Some(reverse(acc));
+  Cons(s, rest) => isEmptyStr(trim(s)) ? parseLines(rest, acc) : switch lineOf(trim(s)) {
+    None => None;
+    Some(l) => parseLines(rest, Cons(l, acc));
+  };
+}
+
+// Helper: the certificate's list of instructions.
+function instrs(ls : List<Line>, acc : List<Instr>) -> List<Instr> = switch ls {
+  Nil => reverse(acc);
+  Cons(l, rest) => instrs(rest, Cons(l.ins, acc));
+}
+
+// ---------------------------------------------------------------------------
+// 7. The plain algorithm: a worklist over the instructions
+// ---------------------------------------------------------------------------
+//
+// Not trusted. Every name gets an id; an instruction waits until its
+// sources are placed (a counter per instruction), then fires once and
+// places its name if that name is still unplaced. Each instruction fires at
+// most once and each name wakes its waiting instructions once: O(n) with
+// `HashMap` and `Array`. It records which instruction placed each name (the
+// `reason`) and the order of placing (`order`: each name after its
+// sources), which is all section 8 needs to build a derivation.
+
+data Plain {
+  MkPlain(ids : HashMap<String, Int>, names : Array<String>, target : Array<Int>, srcA : Array<Int>, srcB : Array<Int>,
+          placed : Array<Bool>, px : Array<Int>, py : Array<Int>, reason : Array<Int>, order : Array<Int>)
+}
+
+// Helper: the id of a name, given a new one on first sight.
+effect function idOf(ids : HashMap<String, Int>, names : Array<String>, s : String) -{IO}-> Int {
+  switch (hashMapGet(ids, s)!) {
+    Some(k) => { return k; }
+    None => {
+      const k = arrayLength(names)!;
+      hashMapSet(ids, s, k)!;
+      arrayPush(names, s)!;
+      return k;
+    }
+  }
+}
+
+// Helper: fire instruction k if its sources are placed; true if it placed its name.
+effect function fire(p : Plain, raw : Raw, k : Int) -{IO}-> Bool {
+  const t = arrayGetOr(p.target, k, 0)!;
+  if (arrayGetOr(p.placed, t, false)!) { return false; }
+  const a = arrayGetOr(p.srcA, k, 0)!;
+  const b = arrayGetOr(p.srcB, k, 0)!;
+  const ax = arrayGetOr(p.px, a, 0)!;
+  const ay = arrayGetOr(p.py, a, 0)!;
+  const bx = arrayGetOr(p.px, b, 0)!;
+  const by = arrayGetOr(p.py, b, 0)!;
+  switch (raw) {
+    RAt(n, x, y) => { return place(p, t, k, x, y)!; }
+    RFrom(n, dx, dy, m) => { return place(p, t, k, ax + dx, ay + dy)!; }
+    RBetween(n, an, bn) => {
+      if ((ax + bx) % 2 !== 0 || (ay + by) % 2 !== 0) { return false; }
+      return place(p, t, k, (ax + bx) / 2, (ay + by) / 2)!;
+    }
+  }
+}
+
+effect function place(p : Plain, t : Int, k : Int, x : Int, y : Int) -{IO}-> Bool {
+  arraySet(p.placed, t, true)!;
+  arraySet(p.px, t, x)!;
+  arraySet(p.py, t, y)!;
+  arraySet(p.reason, t, k)!;
+  arrayPush(p.order, t)!;
+  return true;
+}
+
+// The worklist. `pending[k]` counts k's sources not yet placed (a source
+// named twice counts once); `waiting[t]` lists the instructions to wake
+// when t is placed.
+effect function locate(raws : Array<Raw>) -{IO}-> Plain {
+  const ids : HashMap<String, Int> = hashMapNew()!;
+  const names : Array<String> = arrayNew()!;
+  const n = arrayLength(raws)!;
+  const target = arrayFill(n, 0)!;
+  const srcA = arrayFill(n, 0)!;
+  const srcB = arrayFill(n, 0)!;
+  const pending = arrayFill(n, 0)!;
+  for (let k = 0; k < n; k = k + 1) {
+    switch (arrayGetOr(raws, k, RAt("", 0, 0))!) {
+      RAt(t, x, y) => { arraySet(target, k, idOf(ids, names, t)!)!; }
+      RFrom(t, dx, dy, m) => {
+        arraySet(target, k, idOf(ids, names, t)!)!;
+        const a = idOf(ids, names, m)!;
+        arraySet(srcA, k, a)!; arraySet(srcB, k, a)!; arraySet(pending, k, 1)!;
+      }
+      RBetween(t, an, bn) => {
+        arraySet(target, k, idOf(ids, names, t)!)!;
+        const a = idOf(ids, names, an)!;
+        const b = idOf(ids, names, bn)!;
+        arraySet(srcA, k, a)!; arraySet(srcB, k, b)!; arraySet(pending, k, a === b ? 1 : 2)!;
+      }
+    }
+  }
+  const count = arrayLength(names)!;
+  const waiting : Array<List<Int>> = arrayFill(count, Nil)!;
+  for (let k = 0; k < n; k = k + 1) {
+    switch (arrayGetOr(raws, k, RAt("", 0, 0))!) {
+      RAt(t, x, y) => { }
+      RFrom(t, dx, dy, m) => {
+        const a = arrayGetOr(srcA, k, 0)!;
+        arraySet(waiting, a, Cons(k, arrayGetOr(waiting, a, Nil)!))!;
+      }
+      RBetween(t, an, bn) => {
+        const a = arrayGetOr(srcA, k, 0)!;
+        const b = arrayGetOr(srcB, k, 0)!;
+        arraySet(waiting, a, Cons(k, arrayGetOr(waiting, a, Nil)!))!;
+        if (b !== a) { arraySet(waiting, b, Cons(k, arrayGetOr(waiting, b, Nil)!))!; }
+      }
+    }
+  }
+  const p = MkPlain(ids, names, target, srcA, srcB, arrayFill(count, false)!, arrayFill(count, 0)!, arrayFill(count, 0)!, arrayFill(count, 0 - 1)!, arrayNew()!);
+  const ready : Array<Int> = arrayNew()!;
+  for (let k = 0; k < n; k = k + 1) {
+    if (arrayGetOr(pending, k, 0)! === 0) { arrayPush(ready, k)!; }
+  }
+  while (true) {
+    switch (arrayPop(ready)!) {
+      None => break;
+      Some(k) => {
+        if (fire(p, arrayGetOr(raws, k, RAt("", 0, 0))!, k)!) {
+          const t = arrayGetOr(target, k, 0)!;
+          for (w of arrayGetOr(waiting, t, Nil)!) {
+            const left = arrayGetOr(pending, w, 0)! - 1;
+            arraySet(pending, w, left)!;
+            if (left === 0) { arrayPush(ready, w)!; }
+          }
+        }
+      }
+    }
+  }
+  return p;
+}
+
+// ---------------------------------------------------------------------------
+// 8. The certificate: a derivation, and the model
+// ---------------------------------------------------------------------------
+
+// Helper: a derivation of some name; `Found` is one for a name fixed in advance.
+data Derived(ins : List<Instr>) { MkDerived(n : Name, p : Pos, erased d : Located(ins)[n, p]) }
+data Found(ins : List<Instr>, n : Name) { MkFound(p : Pos, erased d : Located(ins)[n, p]) }
+
+// Helper (proofs): a derivation of a is one of b, when a = b.
+erased function relocate(ins : List<Instr>, a : Name, b : Name, p : Pos, e : Id<Name>[a, b]) -> (d : Located(ins)[a, p]) -> Located(ins)[b, p] =
+  switch e { Refl => (d) => d; }
+
+// The joint between two steps: the derivation the hint points to must be of
+// the name the instruction names. A run-time test, made a proof by `nameSound`.
+function expect(erased ins : List<Instr>, want : Name, s : Derived(ins)) -> Option<Found(ins, want)> =
+  whenTrue(nameEq(s.n, want), (ok) => Some(MkFound(ins, want, s.p, relocate(ins, s.n, want, s.p, nameSound(s.n, want, ok))(s.d))), None)
+
+// The three rules, applied at run time. Each checks its own condition.
+function viaFrom(erased ins : List<Instr>, n : Name, dx : Offset, dy : Offset, m : Name, erased given : Elem[From(n, dx, dy, m), ins],
+    start : Found(ins, m)) -> Option<Derived(ins)> = switch shift(start.p, dx, dy) {
+  None => None;
+  Some(p) => whenTrue(holds(shift(start.p, dx, dy), p), (ok) => Some(MkDerived(ins, n, p, ByFrom(ins, given, start.d, ok))), None);
+}
+
+function viaBetween(erased ins : List<Instr>, n : Name, a : Name, b : Name, erased given : Elem[Between(n, a, b), ins],
+    left : Found(ins, a), right : Found(ins, b)) -> Option<Derived(ins)> = switch halfway(left.p, right.p) {
+  None => None;
+  Some(p) => whenTrue(holds(halfway(left.p, right.p), p), (ok) => Some(MkDerived(ins, n, p, ByBetween(ins, given, left.d, right.d, ok))), None);
+}
+
+// A derivation of every placed name, in the order the plain code placed
+// them: a step's sources are always derived already, so this is a loop, not
+// a recursion as deep as the derivation (a chain of 3,000 steps overflowed
+// node's stack when it recursed). A name shared by two steps is derived once.
+effect function deriveAll(erased ins : List<Instr>, p : Plain, listed : Array<Listed(ins)>) -{IO}-> Array<Option<Derived(ins)>> {
+  const memo : Array<Option<Derived(ins)>> = arrayFill(arrayLength(p.names)!, None)!;
+  for (let j = 0; j < arrayLength(p.order)!; j = j + 1) {
+    const t = arrayGetOr(p.order, j, 0)!;
+    const k = arrayGetOr(p.reason, t, 0 - 1)!;
+    switch (arrayGet(listed, k)!) {
+      None => { }
+      Some(l) => {
+        arraySet(memo, t, deriveBy(ins, l, arrayGetOr(memo, arrayGetOr(p.srcA, k, 0)!, None)!, arrayGetOr(memo, arrayGetOr(p.srcB, k, 0)!, None)!))!;
+      }
+    }
+  }
+  return memo;
+}
+
+// Helper: one step: instruction l, with the derivations of its sources (as
+// the plain code numbered them; `expect` checks they are the right names).
+function deriveBy(erased ins : List<Instr>, l : Listed(ins), sa : Option<Derived(ins)>, sb : Option<Derived(ins)>) -> Option<Derived(ins)> = switch l {
+  MkListed(i, given) => deriveFrom(ins, i, given, sa, sb);
+}
+
+function deriveFrom(erased ins : List<Instr>, i : Instr, erased given : Elem[i, ins], sa : Option<Derived(ins)>, sb : Option<Derived(ins)>) -> Option<Derived(ins)> = switch i {
+  At(n, q) => Some(MkDerived(ins, n, q, ByAt(ins, given)));
+  From(n, dx, dy, m) => switch sa {
+    None => None;
+    Some(s) => switch expect(ins, m, s) { None => None; Some(start) => viaFrom(ins, n, dx, dy, m, given, start); };
+  };
+  Between(n, a, b) => switch sa {
+    None => None;
+    Some(s) => switch sb {
+      None => None;
+      Some(r) => switch expect(ins, a, s) {
+        None => None;
+        Some(left) => switch expect(ins, b, r) { None => None; Some(right) => viaBetween(ins, n, a, b, given, left, right); };
+      };
+    };
+  };
+}
+
+// The model: a pure search tree from name to point, holding exactly the
+// relevant names. Any tree will do for the proof; a wrong one is refused.
+data Tree { Leaf | Node(left : Tree, key : Name, val : Option<Pos>, right : Tree) }
+
+// Helper: an order on names, for the search tree (`bitsCmp`, lib/bits.fab,
+// on each letter). No proof needed.
+function nameCmp(a : Name, b : Name) -> Int = switch a {
+  NEnd => switch b { NEnd => 0; NCons(l, s) => 0 - 1; };
+  NCons(k, r) => switch b { NEnd => 1; NCons(l, s) => bitsCmp(k, l) !== 0 ? bitsCmp(k, l) : nameCmp(r, s); };
+}
+
+// Helper: the entry for a name: `None` when it is not relevant.
+function entry(t : Tree, n : Name) -> Option<Option<Pos>> = switch t {
+  Leaf => None;
+  Node(l, key, v, r) => nameCmp(n, key) < 0 ? entry(l, n) : (nameCmp(n, key) > 0 ? entry(r, n) : Some(v));
+}
+
+// Helper: the two functions the test takes, read off the tree.
+function relevantIn(t : Tree, n : Name) -> Bool = switch entry(t, n) { None => false; Some(v) => true; }
+function pointIn(t : Tree, n : Name) -> Option<Pos> = switch entry(t, n) { None => None; Some(v) => v; }
+
+data Item { MkItem(key : Name, val : Option<Pos>) }
+
+// Helper: a balanced tree from a sorted array, by halves.
+effect function build(items : Array<Item>, lo : Int, hi : Int) -{IO}-> Tree {
+  if (lo >= hi) { return Leaf; }
+  const mid = (lo + hi) / 2;
+  switch (arrayGetOr(items, mid, MkItem(NEnd, None))!) {
+    MkItem(key, v) => { return Node(build(items, lo, mid)!, key, v, build(items, mid + 1, hi)!); }
+  }
+}
+
+// The relevant names: the SHOVEL, and every source of an instruction for a
+// relevant name (a search backwards over the instructions). Each with the
+// plain code's point, in binary.
+effect function modelOf(p : Plain, raws : Array<Raw>, start : Int) -{IO}-> Option<Tree> {
+  const count = arrayLength(p.names)!;
+  const n = arrayLength(raws)!;
+  const byTarget : Array<List<Int>> = arrayFill(count, Nil)!;
+  for (let k = 0; k < n; k = k + 1) {
+    const t = arrayGetOr(p.target, k, 0)!;
+    arraySet(byTarget, t, Cons(k, arrayGetOr(byTarget, t, Nil)!))!;
+  }
+  const seen = arrayFill(count, false)!;
+  const todo : Array<Int> = arrayNew()!;
+  const items : Array<Item> = arrayNew()!;
+  arraySet(seen, start, true)!;
+  arrayPush(todo, start)!;
+  let ok = true;
+  while (true) {
+    switch (arrayPop(todo)!) {
+      None => break;
+      Some(t) => {
+        const name = nameOf(arrayGetOr(p.names, t, "")!);
+        if (arrayGetOr(p.placed, t, false)!) {
+          switch (bitsOf(arrayGetOr(p.px, t, 0)!)) {
+            None => { ok = false; }
+            Some(x) => {
+              switch (bitsOf(arrayGetOr(p.py, t, 0)!)) {
+                None => { ok = false; }
+                Some(y) => { arrayPush(items, MkItem(name, Some(MkPos(x, y))))!; }
+              }
+            }
+          }
+        } else {
+          arrayPush(items, MkItem(name, None))!;
+        }
+        for (k of arrayGetOr(byTarget, t, Nil)!) {
+          for (s of sourcesOf(arrayGetOr(raws, k, RAt("", 0, 0))!, arrayGetOr(p.srcA, k, 0)!, arrayGetOr(p.srcB, k, 0)!)) {
+            if (!arrayGetOr(seen, s, false)!) { arraySet(seen, s, true)!; arrayPush(todo, s)!; }
+          }
+        }
+      }
+    }
+  }
+  if (!ok) { return None; }
+  arraySortBy((u : Item, v : Item) => nameCmp(u.key, v.key), items)!;
+  return Some(build(items, 0, arrayLength(items)!)!);
+}
+
+// Helper: the source ids of an instruction.
+function sourcesOf(r : Raw, a : Int, b : Int) -> List<Int> = switch r {
+  RAt(n, x, y) => Nil;
+  RFrom(n, dx, dy, m) => Cons(a, Nil);
+  RBetween(n, an, bn) => Cons(a, Cons(b, Nil));
+}
+
+// The certificate: the test on the model, then the derivation of the
+// SHOVEL. `whenTrue` turns each passed test into the proof the answer holds.
+function certify(ins : List<Instr>, t : Tree, d : Derived(ins)) -> Option<Answer(ins)> =
+  whenTrue(allClosed((n : Name) => relevantIn(t, n), (n : Name) => pointIn(t, n), ins), (closed) =>
+    whenTrue(relevantIn(t, shovel), (rs) => switch expect(ins, shovel, d) {
+      None => None;
+      Some(f) => Some(MkAnswer(ins, f.p, f.d,
+        uniqueOf(ins, (n : Name) => relevantIn(t, n), (n : Name) => pointIn(t, n), closed, rs, f.p, f.d)));
+    }, None), None)
+
+// ---------------------------------------------------------------------------
+// 9. Main
+// ---------------------------------------------------------------------------
+
+// The whole run, as the line to print: the coordinates, or why not.
+effect function solve(txt : String) -{IO}-> String {
+  switch (parseLines(stringSplit(txt, "\n"), Nil)) {
+    None => { return "refused: a line is not an instruction the program can read"; }
+    Some(lines) => {
+      const ins = instrs(lines, Nil);
+      const raws : Array<Raw> = arrayNew()!;
+      for (l of lines) { arrayPush(raws, l.raw)!; }
+      const p = locate(raws)!;
+      const listed : Array<Listed(ins)> = arrayFromList(reverse(listedAll(ins, ins, Whole(ins), Nil)))!;
+      const memo = deriveAll(ins, p, listed)!;
+      switch (hashMapGet(p.ids, "SHOVEL")!) {
+        None => { return "refused: no instruction mentions the SHOVEL"; }
+        Some(s) => {
+          switch (arrayGetOr(memo, s, None)!) {
+            None => { return "refused: no derivation of the SHOVEL"; }
+            Some(d) => {
+              switch (modelOf(p, raws, s)!) {
+                None => { return "refused: a relevant location has a negative coordinate"; }
+                Some(t) => {
+                  switch (certify(ins, t, d)) {
+                    None => { return "refused: no certificate (the closure test or the SHOVEL's name check fails; the instructions may contradict each other)"; }
+                    Some(answer) => { return coordinates(ins, answer); }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(q, rest) => q; Nil => "2026/day07/input"; };
+  const txt = switch readText(path)! { Some(s) => s; None => ""; };
+  print(solve(txt)!);
+}
+
+export { Name, NEnd, NCons, nameEq,
+  nameSound, Pos, MkPos, posEq, posSound, Offset, Up, Down, Instr, At, From, Between, target, move, shift,
+  halfway, value, moveMeans, halfMeans, holds, pt, nameOf, nameText, Raw, RAt, RFrom, RBetween, Line, MkLine, parseLines,
+  instrs, idOf, Tree, Leaf, Node, Item, MkItem, nameCmp, pointIn, build, parseName, fuel5 }

@@ -1,6 +1,6 @@
 // lib/int.fab: `Int` functions the release's `fable:int` lacks.
 //
-//     import { parseInt, parseUnsigned, min, max, emod, ediv, isqrt, isqrtF } from "../lib/int.fab"
+//     import { parseInt, parseUnsigned, min, max, emod, ediv, isqrt, isqrtF } from "../../lib/int.fab"
 //
 // The FableScript development library's additions to `fable:int`, as they are there. `parseInt`
 // is the parser for input that may be malformed: the release's `parseIntStr` never fails (each

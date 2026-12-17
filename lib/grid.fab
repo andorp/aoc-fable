@@ -1,10 +1,10 @@
 // lib/grid.fab: a grid as a list of rows, read by `Nat` position, and local tests over it with
 // what they give at every position.
 //
-//     import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb, orNil, nth2, nbAt } from "../lib/grid.fab"
-//     import { gridOk, cellOf, facingOf, allIx, allIxAt, gridIx, gridIxAt } from "../lib/grid.fab"
-//     import { nbP, sidePos, dirSound, dirRefl, posRefl, Four, MkFour, pick, allDirs, dirIn } from "../lib/grid.fab"
-//     import { posEq, posSound, posListEq, posListSound, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../lib/grid.fab"
+//     import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb, orNil, nth2, nbAt } from "../../lib/grid.fab"
+//     import { gridOk, cellOf, facingOf, allIx, allIxAt, gridIx, gridIxAt } from "../../lib/grid.fab"
+//     import { nbP, sidePos, dirSound, dirRefl, posRefl, Four, MkFour, pick, allDirs, dirIn } from "../../lib/grid.fab"
+//     import { posEq, posSound, posListEq, posListSound, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../../lib/grid.fab"
 //
 // Written here (Day 9; G5 for Day 10). A grid is a `List<List<A>>` (rows, top first), and `nth2(g, r, c)` is the
 // element at row r, column c, or `None` off the grid (ragged rows are fine). `nb(r, c, d)` is the

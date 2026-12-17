@@ -1,6 +1,6 @@
 // lib/paste.fab: square blocks pasted into a grid, and steps on the result seen from the blocks.
 //
-//     import { look, lookP, paste, spot, place, pasteLookP, pasteAssoc, placeInj, Moved, moved, stepIn, stepOver } from "../lib/paste.fab"
+//     import { look, lookP, paste, spot, place, pasteLookP, pasteAssoc, placeInj, Moved, moved, stepIn, stepOver } from "../../lib/paste.fab"
 //
 // Written here (Day 12: a map whose every square is replaced by a block, again and again). A grid is
 // a `Vec<Vec<A>[w]>[h]`, so its size is in its type. `paste(s, f, g)` puts the s × s block f(x) in the place

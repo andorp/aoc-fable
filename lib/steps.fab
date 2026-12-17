@@ -1,6 +1,6 @@
 // lib/steps.fab: step functions from `Int` to `Int`, with exact operations.
 //
-//     import { Steps, MkSteps, Jump, MkJump, valueAt, readAt, constant, slideBy, mirror, before, since, add } from "../lib/steps.fab"
+//     import { Steps, MkSteps, Jump, MkJump, valueAt, readAt, constant, slideBy, mirror, before, since, add } from "../../lib/steps.fab"
 //
 // Written here (Day 11 part 2). A function on all the integers that changes at finitely many places:
 // a value far to the left (`base`) and a list of jumps, each a place and the amount the function

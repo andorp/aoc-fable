@@ -1,6 +1,6 @@
 // lib/bits.fab: natural numbers in binary, with their meaning as `Int` proven.
 //
-//     import { Bits, BE, B0, B1, toInt, bitsEq, bitsSound, add, sub, half, addExact, subExact, halfExact } from "../lib/bits.fab"
+//     import { Bits, BE, B0, B1, toInt, bitsEq, bitsSound, add, sub, half, addExact, subExact, halfExact } from "../../lib/bits.fab"
 //
 // Written here (Day 7). The release can't turn `IsTrue(a === b)` on `Int` into `Id<Int>[a, b]` (the
 // development library's `eqSound` rests on built-in lemmas the release lacks). A proof that compares

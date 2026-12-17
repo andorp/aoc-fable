@@ -1,6 +1,6 @@
-# Advent of Code 2026 in FableScript
+# Advent of Code in FableScript
 
-Solutions to Advent of Code 2026, written in **FableScript**: our internal dependently typed
+Solutions to Advent of Code, all years, written in **FableScript**: our internal dependently typed
 language with JavaScript-like syntax. The repository is also a **tutorial**, in two ways:
 
 - for **dependently typed programming**: how to turn a specification into types and proofs;
@@ -30,23 +30,30 @@ Write the code as a **senior developer who is well versed in type theory** and a
 ```
 fablescript/HITCHHIKER-GUIDE.md   quick reference: read all of it before writing FableScript
 fablescript/HANDBOOK.md           full reference (~21k lines): grep it by section number, don't read it whole
-dayXX/input                       the puzzle input (given)
-dayXX/example                     the example from the puzzle text (we create it)
-dayXX/part1.md                    puzzle text for part 1 (given)
-dayXX/part2.md                    puzzle text for part 2 (appears once part 1 is solved; Day 12 has no part 2, only the story's end)
-dayXX/part1.fab                   our solution to part 1
-dayXX/part2.fab                   our solution to part 2 (may import shared code from part1.fab)
-dayXX/js/partN.js, partN.opt.js   generated JavaScript, plain and --opt, kept for inspection
-dayXX/cases/                      edge-case inputs (refusals, ties, empty input)
-dayXX/[cases/]X.args              extra arguments for case X (after the input path), read by build-js.py
-dayXX/results.md                  generated: every case under fable run, node js/partN.js, node js/partN.opt.js
-dayXX/reference/                  reference implementations outside FableScript (partN.py, sweeps): the oracle
-scripts/build-js.py               builds both JS bundles and writes results.md (exit 1 on a difference)
-scripts/run.sh <day> [part] [in]  runs both bundles on the input (rebuilds stale ones), with timings
+YYYY/README.md                    the year's page: the table of its days
+YYYY/dayXX/                       one day of one year (2026/day07), with:
+  input                           the puzzle input (given)
+  example                         the example from the puzzle text (we create it)
+  part1.md                        puzzle text for part 1 (given)
+  part2.md                        puzzle text for part 2 (appears once part 1 is solved; a year's last day may have none)
+  part1.fab                       our solution to part 1
+  part2.fab                       our solution to part 2 (may import shared code from part1.fab)
+  js/partN.js, partN.opt.js       generated JavaScript, plain and --opt, kept for inspection
+  cases/                          edge-case inputs (refusals, ties, empty input)
+  [cases/]X.args                  extra arguments for case X (after the input path), read by build-js.py
+  results.md                      generated: every case under fable run, node js/partN.js, node js/partN.opt.js
+  reference/                      reference implementations outside FableScript (partN.py, sweeps): the oracle
+  README.md                       the day's tutorial
+lib/*.fab, lib/README.md          our library for the release, shared by every year: imported as "../../lib/x.fab"
+scripts/build-js.py [day|year]    builds both JS bundles and writes results.md (exit 1 on a difference)
+scripts/run.sh <year> <day> [part] [in]   runs both bundles on the input (rebuilds stale ones), with timings
 scripts/check-snippets.py         every ```fable line of a README appears in the day's .fab, lib/ or the stdlib
-dayXX/README.md                   the day's tutorial
-lib/*.fab, lib/README.md          our library for the release: imported as "../lib/x.fab" (see below)
 ```
+
+**Which year.** Every year has its folder (`2015/` … `2026/`); `lib/`, `scripts/`, `recipes/` and
+`fablescript/` are shared. **"Day N" without a year means 2026**, here, in the recipe and in `lib/`: that is the
+year everything below was learned on. Write the year for any other ("2019 Day 3"), and inside a year's own
+folder leave it out. Commands run from the repository root, with paths like `2026/day07/input`.
 
 **The library (`lib/`).** The release's standard library lacks what the development library has
 (the `IsTrue` kit, `natprops`, `Nat`-counted list functions, a structural sort) and what our
@@ -107,7 +114,7 @@ it to that standard:
   lengths, what a lookup returns), not only the function.
 
 If a checker limitation stops a piece from being general, write it as generally as the release
-allows and note the limitation in `lib/README.md`. The day then imports it from `"../lib/…"`, and
+allows and note the limitation in `lib/README.md`. The day then imports it from `"../../lib/…"`, and
 the day's README still teaches the piece where the day first uses it, with a link to the module.
 
 The two docs share section numbers. Each Hitchhiker section ends with a `More: HANDBOOK §N` line.
@@ -117,20 +124,20 @@ exact signatures.
 
 ## Workflow for each day
 
-The detailed order of work is in `recipes/solve-day.md`. The local `/solve-day <day> [part1|part2]`
+The detailed order of work is in `recipes/solve-day.md`. The local `/solve-day <year> <day> [part1|part2]`
 command (`.claude/commands/`, git-ignored) runs it. Summary:
 
-1. Read `dayXX/part1.md` (or `part2.md`) and look at the shape of `dayXX/input`. Compute a
-   reference answer outside FableScript and save the program in `dayXX/reference/partN.py`.
+1. Read `YYYY/dayXX/part1.md` (or `part2.md`) and look at the shape of `YYYY/dayXX/input`. Compute a
+   reference answer outside FableScript and save the program in `YYYY/dayXX/reference/partN.py`.
 2. Work out the example from the puzzle text by hand. Use it as the first test, before the real
    input.
-3. Write `dayXX/partN.fab`. It takes the input path as its first argument and defaults to
-   `dayXX/input`.
-4. `fable check dayXX/partN.fab`, then `fable run dayXX/partN.fab dayXX/input`.
-   Then `scripts/build-js.py dayXX` (rebuild after every change to a `.fab`).
+3. Write `YYYY/dayXX/partN.fab`. It takes the input path as its first argument and defaults to
+   `YYYY/dayXX/input`.
+4. `fable check YYYY/dayXX/partN.fab`, then `fable run YYYY/dayXX/partN.fab YYYY/dayXX/input`.
+   Then `scripts/build-js.py YYYY/dayXX` (rebuild after every change to a `.fab`).
    Report compiler and library issues upstream (see the recipe), but never mention the upstream
    issues (numbers, links, tracker) in this repository.
-5. Write or extend `dayXX/README.md` as the tutorial (see below).
+5. Write or extend `YYYY/dayXX/README.md` as the tutorial (see below).
 6. Report the answer to the user. **The user submits it.** Part 2 appears only after that.
 7. Commit the day's work once the part is implemented and verified. Push only when the user asks.
 
@@ -190,7 +197,7 @@ Work through these steps for every part. `recipes/solve-day.md` has the full ord
      is *not* proven" what was given up.
    - State the complexity of the algorithm **and** of the checker in the code notes, and measure.
 6. **Make proofs free.** Erased proofs must vanish from the JavaScript. Check the emitted code
-   (`dayXX/js/`): a proof in a built-in Σ pair is *not* erased.
+   (`YYYY/dayXX/js/`): a proof in a built-in Σ pair is *not* erased.
 7. **No paper proofs: translate them into FableScript.** Whenever the design relies on an
    argument made in prose (in a comment, the README or the design notes: "a clash rules this
    length out", "this test implies the spec", "the loop keeps this invariant"), that argument is
@@ -236,9 +243,9 @@ theorem that the fast program computes its length, and order laws as a tested hy
 part 2), induction over a self-similar map with a claim about every pair of border places, a walk cut
 into pieces by an inductive family, and the induction hypothesis passed as a function (Day 12).
 
-### Solution file format (`dayXX/partN.fab`)
+### Solution file format (`YYYY/dayXX/partN.fab`)
 
-Follow `day01/part1.fab`:
+Follow `2026/day01/part1.fab`:
 
 - A short header: what the part computes, and how to run it on the example and the input.
 - A `READING THE CHALLENGE` comment block. It maps the puzzle's key sentences (quoted) to the parts
@@ -252,7 +259,7 @@ Follow `day01/part1.fab`:
   If the header is long, break the line after `=` and indent the expression by two spaces. Use a
   `{ … }` block only when there are several statements.
 
-### Tutorial style (`dayXX/README.md`)
+### Tutorial style (`YYYY/dayXX/README.md`)
 
 - Open with the puzzle in a sentence or two, then the plan.
 - Build the solution step by step. Show each code piece, then explain the dependent-types idea it
@@ -324,7 +331,7 @@ development checkout, which also prints `0.48.0`, and use features the release l
   `for (…) { … return None; } return Some(…)` as always returning `Some` and drops the caller's
   `None` arm. Depending on the caller, the optimized JS crashes or silently
   gives a wrong answer where `fable run` is right. The compiler is under active
-  development: **don't work around compiler bugs**. Keep the code, add a case in `dayXX/cases/`
+  development: **don't work around compiler bugs**. Keep the code, add a case in `YYYY/dayXX/cases/`
   that triggers it, and let `results.md` record it (Day 2's `parseProgram`, `cases/not-a-color`).
 - For equality on your own `data`, derive it (`data Color { … } has <Eq>`, no import) and use
   `eq(a, b)` instead of comparing hand-written indices. The derived `eq` still reduces in types,
@@ -540,7 +547,7 @@ import { List, Cons, Nil } from "fable:list"
 import { Option, None, Some } from "fable:option"
 
 effect function main() -{IO}-> Unit {
-  const path = switch args()! { Cons(p, rest) => p; Nil => "day01/input"; };
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2026/day01/input"; };
   const txt = switch readText(path)! { Some(t) => t; None => ""; };
   const lines = stringSplit(txt, "\n");   // last element may be "" (trailing newline)
   // ...
@@ -933,7 +940,7 @@ effect function main() -{IO}-> Unit {
 ### Our library, `lib/` (Days 7–9 refactor)
 
 - **There is no library path.** No `--lib` flag, no `fable.json` import map (HANDBOOK §13). Import
-  by relative path, `"../lib/prop.fab"`; it works the same in `check`, `run`, `build`, `--opt`.
+  by relative path, `"../../lib/prop.fab"`; it works the same in `check`, `run`, `build`, `--opt`.
   An absolute path is refused: ``scope error: cannot find module `/home/…/lib/id.fab` ``.
 - **No cumulativity between `Prop` and `Type`.** A family into `Prop` passed where one into `Type`
   is expected (`transport((z : Bool) => IsTrue(z), e)` against `P : (A) -> Type`) is
@@ -949,7 +956,7 @@ effect function main() -{IO}-> Unit {
   bundle: the emitted names carry the module path (`…lib$dlist$m$sortBy`, `fable$nlist$m$sortBy`).
   Between our own modules it takes care: `lib/bits.fab` and `lib/bin.fab` both define `B0`, `B1`
   and `add` (and `bits.fab`'s `dbl` on `Bits` is not `nat.fab`'s on `Nat`). A function imports
-  under another name (`import { add as binAdd } from "../lib/bin.fab"`). A constructor can't be
+  under another name (`import { add as binAdd } from "../../lib/bin.fab"`). A constructor can't be
   hidden that way: importing the type brings its constructors, so `B1(BE)` is
   ``scope error: ambiguous name `B1` — qualify it; candidates: bits.B1 (…), bin.B1 (…)`` even with
   `B1 as Z1`. In an expression, qualify it with the module, `bits.B1(BE)`; in a `switch` pattern

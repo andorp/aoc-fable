@@ -1,7 +1,7 @@
 // lib/linear.fab: linear reasoning over `Int`, and a multiplication by a `Nat` with its laws.
 //
 //     import { toZero, fromZero, plus, minus, Step, Zero, Cancel, times, timesStep, timesZero,
-//              mAdd, mMul, mSub, mSum, mZero, one, two } from "../lib/linear.fab"
+//              mAdd, mMul, mSub, mSum, mZero, one, two } from "../../lib/linear.fab"
 //
 // Written here (Day 7 part 2). The release normalizes linear sums of `Int` with literal coefficients:
 // it adds, cancels and reorders them by itself. It has no ring, order or cancellation laws beyond

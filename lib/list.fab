@@ -1,6 +1,6 @@
 // lib/list.fab: lists indexed by `Nat`, their lemmas, reversal twice, and a sort a type may call.
 //
-//     import { nth, takeNat, dropNat, nthDrop, lenAppend, reverseReverse, sortBy } from "../lib/list.fab"
+//     import { nth, takeNat, dropNat, nthDrop, lenAppend, reverseReverse, sortBy } from "../../lib/list.fab"
 //
 // The release's `fable:list` counts positions with `Int` (`nth`, `take`, `drop`), so a proof can't
 // split on the index, and its `sortBy` can't be reached from a type (its recursion is not

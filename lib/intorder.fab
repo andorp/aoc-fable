@@ -1,6 +1,6 @@
 // lib/intorder.fab: the order of `Int`, as laws a proof can take as a hypothesis.
 //
-//     import { IntOrder, MkIntOrder, slide, chain, tie, gap, turn, leqLess } from "../lib/intorder.fab"
+//     import { IntOrder, MkIntOrder, slide, chain, tie, gap, turn, leqLess } from "../../lib/intorder.fab"
 //
 // Written here (Day 11 part 2). `<` on `Int` is the host's BigInt comparison. The release's checker
 // evaluates it on literals and normalizes the linear terms on its two sides, but knows no law about

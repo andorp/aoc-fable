@@ -1,6 +1,6 @@
 // lib/decimal.fab: decimal numerals, with their meaning as `Nat` and a binary reading proven equal.
 //
-//     import { Digit, D0, D1, numeral, binNum, binFromSound, numeralOf } from "../lib/decimal.fab"
+//     import { Digit, D0, D1, numeral, binNum, binFromSound, numeralOf } from "../../lib/decimal.fab"
 //
 // Written here (Day 8 part 2). A numeral is a specification: an `Int` -> binary conversion by halving
 // can't be proven in the release, and a type that names its result certifies whatever it returns. So

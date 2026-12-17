@@ -1,6 +1,6 @@
 // lib/bin.fab: natural numbers in binary, with their meaning as `Nat` proven.
 //
-//     import { Bin, BZ, B0, B1, toNat, inc, add, mul, binEq, binLeq, incSound, addSound, mulSound, binSound, binLeqSound } from "../lib/bin.fab"
+//     import { Bin, BZ, B0, B1, toNat, inc, add, mul, binEq, binLeq, incSound, addSound, mulSound, binSound, binLeqSound } from "../../lib/bin.fab"
 //
 // Written here (Day 8 part 2). Compute in binary, reason in `Nat`: `toNat` is the meaning, and every
 // operation is proven to compute its `Nat` counterpart by induction on the bits (`incSound`,

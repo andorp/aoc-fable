@@ -1,6 +1,6 @@
 // lib/nat.fab: `Nat` functions the release's `fable:nat` lacks.
 //
-//     import { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half } from "../lib/nat.fab"
+//     import { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half } from "../../lib/nat.fab"
 //
 // The development library has `natEq` in `fable:nat`, as the derived `eq`. Here it is the structural
 // test (same name, same meaning): a `switch` on both numbers, which a proof by induction unfolds one

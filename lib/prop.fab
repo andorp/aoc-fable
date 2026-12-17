@@ -1,6 +1,6 @@
 // lib/prop.fab: taking a `Bool` verdict apart, for proofs about run-time tests.
 //
-//     import { both, either, implies, andL, andR, mp, idIsTrue } from "../lib/prop.fab"
+//     import { both, either, implies, andL, andR, mp, idIsTrue } from "../../lib/prop.fab"
 //
 // The FableScript development library has these lemmas in `fable:prop`; the release (0.48.0) has
 // only `IsTrue`, `IsFalse`, `trivial`, `whenTrue`, `whenFalse` and `whenTrueElse`. They are copied

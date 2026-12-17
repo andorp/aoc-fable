@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """Build every day's solutions to JavaScript, run them, and record the results.
 
-For each dayXX/partN.fab this writes
-  dayXX/js/partN.js       fable build         (plain)
-  dayXX/js/partN.opt.js   fable build --opt   (optimized)
-and runs every case (dayXX/example, dayXX/input, dayXX/cases/*) three ways:
+For each YYYY/dayXX/partN.fab this writes, in the day's directory,
+  js/partN.js       fable build         (plain)
+  js/partN.opt.js   fable build --opt   (optimized)
+and runs every case (example, input, cases/*) three ways:
 `fable run`, `node js/partN.js` and `node js/partN.opt.js`. `fable run` is the
-reference. The outputs go to dayXX/results.md, with each difference marked.
+reference. The outputs go to the day's results.md, with each difference marked.
 A case `X` may have a sibling `X.args`: extra command-line arguments (separated
 by whitespace) passed after the input path to every part (to `fable run` after
 `--`, so that an argument like `-1,0` isn't read as one of its options).
 
-    scripts/build-js.py            # every day
-    scripts/build-js.py day02      # one day
+    scripts/build-js.py                # every day of every year
+    scripts/build-js.py 2026           # every day of one year
+    scripts/build-js.py 2026/day02     # one day
 """
 import glob, os, subprocess, sys
 
@@ -75,5 +76,16 @@ def day(d):
     print("%s: %s" % (d, "ok" if bad == 0 else "%d difference(s)" % bad))
     return bad
 
-days = sys.argv[1:] or sorted(p for p in glob.glob("day[0-9][0-9]") if glob.glob(p + "/part*.fab"))
-sys.exit(1 if sum(day(d.rstrip("/")) for d in days) else 0)
+def days_of(arg):
+    """a day (2026/day02) as it is, a year as its days that have a solution"""
+    arg = arg.rstrip("/")
+    if os.path.basename(arg).startswith("day"):
+        found = [arg] if glob.glob(arg + "/part*.fab") else []
+    else:
+        found = sorted(p for p in glob.glob(arg + "/day[0-9][0-9]") if glob.glob(p + "/part*.fab"))
+    if not found:
+        sys.exit("no solution in %s: give a year (2026) or a day (2026/day02)" % arg)
+    return found
+
+args = sys.argv[1:] or sorted(glob.glob("[0-9][0-9][0-9][0-9]"))
+sys.exit(1 if sum([day(d) for a in args for d in days_of(a)]) else 0)

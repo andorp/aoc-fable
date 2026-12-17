@@ -1,6 +1,6 @@
 // lib/boolprops.fab: the laws of `Bool`, proved by cases: no host fact, no hypothesis record.
 //
-//     import { andComm, orAssoc, deMorganAnd, condSame, eqBoolSound } from "../lib/boolprops.fab"
+//     import { andComm, orAssoc, deMorganAnd, condSame, eqBoolSound } from "../../lib/boolprops.fab"
 //
 // Sections B1-B6 of the FableScript development library's `fable:boolprops`, as they are there.
 // (Its section B7, the laws of `fable:monoid`'s `anyMonoid` and `allMonoid`, is left out: the

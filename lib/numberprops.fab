@@ -1,6 +1,6 @@
 // lib/numberprops.fab: the laws `Number` breaks, each proved broken.
 //
-//     import { addNotAssoc, eqNotRefl, zeroNotRightUnit } from "../lib/numberprops.fab"
+//     import { addNotAssoc, eqNotRefl, zeroNotRightUnit } from "../../lib/numberprops.fab"
 //
 // The FableScript development library's `fable:numberprops`, as it is there. A `Number` is an
 // IEEE-754 double. The checker computes every operation on ground doubles in a type, exactly as

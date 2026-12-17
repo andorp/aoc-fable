@@ -1,0 +1,530 @@
+// Day 8, part 1: the password for the pass, read from the seed after the
+// string extension algorithm has made it long enough.
+//
+//   fable run 2026/day08/part1.fab 2026/day08/example   # dceacbed
+//   fable run 2026/day08/part1.fab 2026/day08/input
+//
+// The tutorial is 2026/day08/README.md. Each definition below has a "Challenge:"
+// note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2026/day08/part1.md)
+// ===========================================================================
+//
+//   (a) "The seed is a small string of letters"
+//                              -> a string is a `List<A>` of letters, a
+//                                 position a `Nat` (from 0)               (section 2)
+//   (b) "On each step N (starting with N=1), find the N letters that start
+//        from the Nth letter in the string, and copy those letters in the
+//        reverse order to the end of the string"
+//                              -> the SPECIFICATION, `grow(seed, n)`: the
+//                                 string after n steps, written with
+//                                 `takeNat`, `dropNat`, `reverse` and
+//                                 `appendList`, never run on the input    (section 2)
+//   (c) "Once the string is long enough to contain the password, it can be
+//        read from the string"  -> "the" letter at a position: some step
+//                                 reaches it (`found`), and every string
+//                                 of the process that reaches it has the
+//                                 same letter there (`Pinned`, proven from
+//                                 the fact that a step only appends:
+//                                 `stays`, `agree`)                     (sections 2, 4)
+//   (d) "Password starting at 60th letter, 8 letters long"
+//                              -> a `Word` from position start - 1 up to
+//                                 start - 1 + length, one certified letter
+//                                 per position                           (section 6)
+//
+// The program never builds the string (section 8). It traces each position
+// of the password back to the place it was copied from, with the closed
+// form for the length after m steps, until it lands in the seed: a chain of
+// "hops". The certificate (section 5) checks each hop with `Nat` arithmetic
+// and reads the letter from the seed; `followSound` proves that a chain
+// that passes the check gives the letter of the specification. A wrong hop
+// gives a refusal, never a wrong letter.
+//
+// Assumptions it checks instead of trusting: three lines in the puzzle's
+// form; the seed is letters; the start is at least 1 and the length is not
+// negative, both plain digits. The puzzle doesn't say what a step does when
+// the string is too short to have N letters from the Nth (with a
+// one-letter seed, every step after the first); `takeNat` then copies the
+// letters there are. The plain code assumes full blocks, so the certificate
+// refuses those cases.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit, trim, isEmptyStr, stringCodeAt } from "fable:string"
+import { List, Cons, Nil, appendList, reverse, reverseOnto, lengthNat, length, joinWith } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natSub, intToNat } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR, idIsTrue } from "../../lib/prop.fab"
+import { transportT } from "../../lib/id.fab"
+import { natEq, minN, predN } from "../../lib/nat.fab"
+import { parseUnsigned, isqrt } from "../../lib/int.fab"
+import { natSound, plusZero, plusSucc } from "../../lib/natprops.fab"
+import { nth, takeNat, dropNat, nthAppL, nthAppR, nthRevOnto, nthTake, nthDrop, lenAppend, lenRevOnto, lenTake, lenDrop, filled } from "../../lib/list.fab"
+import { Done, Settles } from "../../lib/option.fab"
+
+// ---------------------------------------------------------------------------
+// 1. Natural numbers and lists by `Nat` (from ../../lib)
+// ---------------------------------------------------------------------------
+//
+// Positions and lengths are `Nat`, so that the list lemmas are structural
+// inductions. The helpers come from the repository's library: `natEq`,
+// `minN`, `predN` (lib/nat.fab); `natSound`, `predEq`, `plusZero`,
+// `plusSucc` (lib/natprops.fab); `nth`, `takeNat`, `dropNat`, which count
+// with `Nat` where `fable:list`'s `nth`, `take` and `drop` count with `Int`,
+// and their lemmas (lib/list.fab); `both`, `andL`, `andR`, `idIsTrue`
+// (lib/prop.fab); `transportT` (lib/id.fab). `fable:nat`'s `natAdd` recurses
+// on its left argument: `natAdd(S(a), b)` is `S(natAdd(a, b))` by
+// computation, and `plusZero`/`plusSucc` give the other side.
+
+// ---------------------------------------------------------------------------
+// 2. The specification: the string extension algorithm
+// ---------------------------------------------------------------------------
+
+// Challenge: "On each step N (starting with N=1), find the N letters that
+// start from the Nth letter in the string, and copy those letters in the
+// reverse order to the end of the string." Step N = S(m): the N letters
+// after the first m, reversed, appended.
+function extend<A>(s : List<A>, m : Nat) -> List<A> = appendList(s, reverse(takeNat(S(m), dropNat(m, s))))
+
+// Challenge: "Each step takes the string from the previous step as input
+// [...] On step 1, there is no previous step, and so its input is the
+// seed." The string after n steps.
+function grow<A>(seed : List<A>, n : Nat) -> List<A> = switch n { Z => seed; S(m) => extend(grow(seed, m), m); }
+
+// Helper: what a string that may not reach a position says about it: if it
+// has a letter there, the letter is c. `Settles<A>(o, c)` (lib/option.fab):
+// `Id<A>[x, c]` for `Some(x)`, the unit type `Done` for `None`.
+
+// Challenge: "Once the string is long enough to contain the password, it
+// can be read from the string". The letter at p doesn't depend on when we
+// stop: every string of the process that reaches p has c there.
+function Pinned<A>(seed : List<A>, p : Nat, c : A) -> Type = (n : Nat) -> Settles(nth(grow(seed, n), p), c)
+
+// Challenge: "the password". The letter at position p: some step reaches p
+// with c there (`found`), and every step that reaches p has c there
+// (`pinned`). Only `c` reaches the JavaScript.
+data Spot<A>(seed : List<A>, p : Nat) {
+  MkSpot(c : A, erased n : Nat, erased found : Id<Option<A>>[nth(grow(seed, n), p), Some(c)], erased pinned : Pinned(seed, p, c))
+}
+
+// Challenge: "Password starting at 60th letter, 8 letters long". The
+// letters at positions from p up to (not including) q, each a `Spot`. The
+// positions in the type make a gap or a letter out of order unwritable.
+data Word(seed : List<String>)[p : Nat, q : Nat] {
+    Empty<p : Nat>() -> Word(seed)[p, p]
+  | More<p : Nat, q : Nat>(spot : Spot<String>(seed, p), rest : Word(seed)[S(p), q]) -> Word(seed)[p, q]
+}
+
+// ---------------------------------------------------------------------------
+// 3. Lists: letters and lengths
+// ---------------------------------------------------------------------------
+//
+// Five facts about `nth`, one per operation of `extend` (`nthAppL`,
+// `nthAppR`, `nthRevOnto`, `nthTake`, `nthDrop`), and four about lengths
+// (`lenAppend`, `lenRevOnto`, `lenTake`, `lenDrop`), are in lib/list.fab.
+// Each is an induction on the list, or on the number that the operation
+// consumes. One more, `filled` (also lib/list.fab): a list of j + k + 1
+// letters has a letter at j, so if it settles on c there, the letter is c.
+
+// Helper: the length after one step, from the length before it: the block
+// copied by step S(m) has min(m + 1, l - m) letters. Not the closed form
+// l0 + m(m+1)/2, which holds only when every block is full: this one holds
+// always, and the check tests fullness where it needs it.
+//
+// Computed in one pass over l, which it reads once (`addCut` is l +
+// min(c, l - m), `addMin` is l + min(c, l)). The plain formula
+// `natAdd(minN(S(m), natSub(l, m)), l)` reads l twice, and the checker's
+// evaluator behaves as if it doesn't share an argument: `lenAfter` then
+// seems to evaluate the length before the step twice per step, and the
+// compile-time example below took about 14 s to check instead of 3.
+// `addCutIs` proves that the two agree.
+function stepLen(l : Nat, m : Nat) -> Nat = addCut(l, m, S(m))
+
+function addCut(l : Nat, m : Nat, c : Nat) -> Nat = switch m {
+  Z => addMin(l, c);
+  S(q) => switch l { Z => Z; S(p) => S(addCut(p, q, c)); };
+}
+
+function addMin(l : Nat, c : Nat) -> Nat = switch l {
+  Z => Z;
+  S(p) => switch c { Z => S(p); S(d) => S(S(addMin(p, d))); };
+}
+
+// Helper (proofs): `addMin` and `addCut` compute what their notes say.
+erased function addMinIs(l : Nat, c : Nat) -> Id<Nat>[addMin(l, c), natAdd(minN(c, l), l)] = switch l {
+  Z => switch c { Z => Refl; S(d) => Refl; };
+  S(p) => switch c {
+    Z => Refl;
+    S(d) => trans(cong((z : Nat) => S(S(z)), addMinIs(p, d)), cong((z : Nat) => S(z), sym(plusSucc(minN(d, p), p))));
+  };
+}
+
+erased function addCutIs(l : Nat, m : Nat, c : Nat) -> Id<Nat>[addCut(l, m, c), natAdd(minN(c, natSub(l, m)), l)] = switch m {
+  Z => addMinIs(l, c);
+  S(q) => switch l {
+    Z => switch c { Z => Refl; S(d) => Refl; };
+    S(p) => trans(cong((z : Nat) => S(z), addCutIs(p, q, c)), sym(plusSucc(minN(c, natSub(p, q)), p)));
+  };
+}
+
+// Helper: the length after m steps, computed from the seed's length only.
+function lenAfter(l0 : Nat, m : Nat) -> Nat = switch m { Z => l0; S(q) => stepLen(lenAfter(l0, q), q); }
+
+// Helper (proofs): `lenAfter` is the length of the specification's string.
+// Without this, the certificate would check the hops against our own table
+// of lengths.
+erased function lenGrow<A>(seed : List<A>, m : Nat) -> Id<Nat>[lengthNat(grow(seed, m)), lenAfter(lengthNat(seed), m)] = switch m {
+  Z => Refl;
+  S(q) => trans(lenStep(grow(seed, q), q),
+                cong((z : Nat) => stepLen(z, q), lenGrow(seed, q)));
+}
+
+// Helper (proofs): one step, as `stepLen` says.
+erased function lenStep<A>(s : List<A>, m : Nat) -> Id<Nat>[lengthNat(extend(s, m)), stepLen(lengthNat(s), m)] =
+  trans(lenAppend(s, reverse(takeNat(S(m), dropNat(m, s)))),
+    trans(cong((z : Nat) => natAdd(z, lengthNat(s)), blockLen(s, m)), sym(addCutIs(lengthNat(s), m, S(m)))))
+
+// Helper (proofs): the copied block, reversed, has min(m + 1, |s| - m)
+// letters.
+erased function blockLen<A>(s : List<A>, m : Nat) -> Id<Nat>[lengthNat(reverse(takeNat(S(m), dropNat(m, s)))), minN(S(m), natSub(lengthNat(s), m))] =
+  trans(trans(lenRevOnto(takeNat(S(m), dropNat(m, s)), Nil), plusZero(lengthNat(takeNat(S(m), dropNat(m, s))))),
+        trans(lenTake(S(m), dropNat(m, s)), cong((z : Nat) => minN(S(m), z), lenDrop(m, s))))
+
+// ---------------------------------------------------------------------------
+// 4. A step only appends: the letter at a position is pinned
+// ---------------------------------------------------------------------------
+
+// Helper (proofs): a letter, once there, stays: d more steps keep it.
+erased function stays<A>(seed : List<A>, a : Nat, d : Nat, i : Nat, x : A, h : Id<Option<A>>[nth(grow(seed, a), i), Some(x)]) -> Id<Option<A>>[nth(grow(seed, natAdd(d, a)), i), Some(x)] = switch d {
+  Z => h;
+  S(q) => nthAppL(grow(seed, natAdd(q, a)), reverse(takeNat(S(natAdd(q, a)), dropNat(natAdd(q, a), grow(seed, natAdd(q, a))))), i, x, stays(seed, a, q, i, x, h));
+}
+
+// Helper (proofs): of two step counts, one is the other plus some d.
+data Order(a : Nat, b : Nat) {
+  Below(d : Nat, e : Id<Nat>[b, natAdd(d, a)]) | Above(d : Nat, e : Id<Nat>[a, natAdd(d, b)])
+}
+
+erased function order(a : Nat, b : Nat) -> Order(a, b) = switch a {
+  Z => Below(Z, b, b, sym(plusZero(b)));
+  S(p) => switch b {
+    Z => Above(S(p), Z, S(p), sym(plusZero(S(p))));
+    S(q) => switch order(p, q) {
+      Below(d, e) => Below(S(p), S(q), d, trans(cong((z : Nat) => S(z), e), sym(plusSucc(d, p))));
+      Above(d, e) => Above(S(p), S(q), d, trans(cong((z : Nat) => S(z), e), sym(plusSucc(d, q))));
+    };
+  };
+}
+
+// Helper (proofs): `Some` is injective.
+erased function someInj<A>(x : A, y : A, e : Id<Option<A>>[Some(x), Some(y)]) -> Id<A>[x, y] =
+  cong((o : Option<A>) => switch o { None => x; Some(z) => z; }, e)
+
+// Helper (proofs): two strings of the process that both reach i agree there:
+// the shorter one is a prefix of the longer one.
+erased function agree<A>(seed : List<A>, a : Nat, b : Nat, i : Nat, x : A, y : A, ha : Id<Option<A>>[nth(grow(seed, a), i), Some(x)], hb : Id<Option<A>>[nth(grow(seed, b), i), Some(y)]) -> Id<A>[x, y] = switch order(a, b) {
+  Below(d, e) => sym(someInj(y, x, trans(sym(hb), trans(cong((z : Nat) => nth(grow(seed, z), i), e), stays(seed, a, d, i, x, ha)))));
+  Above(d, e) => someInj(x, y, trans(sym(ha), trans(cong((z : Nat) => nth(grow(seed, z), i), e), stays(seed, b, d, i, y, hb))));
+}
+
+// Challenge: "Once the string is long enough to contain the password, it
+// can be read from the string". One string that has c at p pins c there for
+// every string of the process.
+erased function pinnedOf<A>(seed : List<A>, p : Nat, c : A, a : Nat, found : Id<Option<A>>[nth(grow(seed, a), p), Some(c)]) -> Pinned(seed, p, c) =
+  (n : Nat) => settleAt(seed, p, c, a, found, n, nth(grow(seed, n), p), Refl)
+
+erased function settleAt<A>(seed : List<A>, p : Nat, c : A, a : Nat, found : Id<Option<A>>[nth(grow(seed, a), p), Some(c)], n : Nat, o : Option<A>, e : Id<Option<A>>[nth(grow(seed, n), p), o]) -> Settles(o, c) = switch o {
+  None => Done;
+  Some(x) => agree(seed, n, a, p, x, c, e, found);
+}
+
+// ---------------------------------------------------------------------------
+// 5. The certificate: a chain of hops back into the seed
+// ---------------------------------------------------------------------------
+//
+// A hop says: "position p is letter k of the block that step m + 1
+// appended, with m = j + k". That block is letters m .. 2m of the string
+// before the step, reversed, so letter k of it is letter m + j. The check
+// needs only `Nat` arithmetic on the seed's length: p = lenAfter(m) + k, and
+// the block is full (m + 1 letters were there to copy). `followSound`
+// proves that this is enough.
+
+// Helper: one hop, from position lenAfter(j + k) + k to position (j + k) + j.
+data Hop { MkHop(j : Nat, k : Nat) }
+
+// Helper: the step after which the first hop's position exists.
+function level(hops : List<Hop>) -> Nat = switch hops {
+  Nil => Z;
+  Cons(h, rest) => switch h { MkHop(j, k) => S(natAdd(j, k)); };
+}
+
+// Helper: the test of one hop at step m + 1, given l, the length before it.
+function fitsAt(p : Nat, m : Nat, k : Nat, l : Nat) -> Bool = both(natEq(p, natAdd(l, k)), natEq(minN(S(m), natSub(l, m)), S(m)))
+
+// Helper: the test of hop (j, k) from position p, for a seed of l0 letters.
+function fits(l0 : Nat, p : Nat, j : Nat, k : Nat) -> Bool = fitsAt(p, natAdd(j, k), k, lenAfter(l0, natAdd(j, k)))
+
+// Challenge: "copy those letters in the reverse order to the end of the
+// string". Follow the hops from p; at the end, read the seed. `None` if a
+// hop doesn't fit.
+function follow<A>(seed : List<A>, p : Nat, hops : List<Hop>) -> Option<A> = switch hops {
+  Nil => nth(seed, p);
+  Cons(h, rest) => switch h {
+    MkHop(j, k) => fits(lengthNat(seed), p, j, k) ? follow(seed, natAdd(natAdd(j, k), j), rest) : None;
+  };
+}
+
+// The theorem: what `follow` reads is the letter of the specification, in
+// the string after `level(hops)` steps.
+erased function followSound<A>(seed : List<A>, p : Nat, hops : List<Hop>, c : A) -> (h : Id<Option<A>>[follow(seed, p, hops), Some(c)]) -> Id<Option<A>>[nth(grow(seed, level(hops)), p), Some(c)] = switch hops {
+  Nil => (h) => h;
+  Cons(hop, rest) => switch hop {
+    MkHop(j, k) => hopSound(seed, p, j, k, rest, c, fits(lengthNat(seed), p, j, k), Refl);
+  };
+}
+
+// Helper (proofs): one hop, split on its test `s`.
+erased function hopSound<A>(seed : List<A>, p : Nat, j : Nat, k : Nat, rest : List<Hop>, c : A, s : Bool, e : Id<Bool>[fits(lengthNat(seed), p, j, k), s])
+    -> (h : Id<Option<A>>[s ? follow(seed, natAdd(natAdd(j, k), j), rest) : None, Some(c)]) -> Id<Option<A>>[nth(grow(seed, S(natAdd(j, k))), p), Some(c)] {
+  if (s) {
+    return (h) => link(seed, p, j, k, c, level(rest),
+                       atOf(p, natAdd(j, k), k, lenAfter(lengthNat(seed), natAdd(j, k)), idIsTrue(fits(lengthNat(seed), p, j, k), e)),
+                       fullOf(p, natAdd(j, k), k, lenAfter(lengthNat(seed), natAdd(j, k)), idIsTrue(fits(lengthNat(seed), p, j, k), e)),
+                       followSound(seed, natAdd(natAdd(j, k), j), rest, c)(h));
+  } else {
+    return (h) => switch h { };
+  }
+}
+
+// The key lemma. If p is letter k of the block that step m + 1 appends
+// (with m = j + k, `at`), and that block is full (`full`), the letter at p
+// after the step is the letter at m + j, which string `a` of the process
+// has as c. The two equations are what a passed `fits` gives (`atOf`,
+// `fullOf`); part 2 gets them from binary arithmetic instead.
+erased function link<A>(seed : List<A>, p : Nat, j : Nat, k : Nat, c : A, a : Nat,
+    at : Id<Nat>[p, natAdd(lenAfter(lengthNat(seed), natAdd(j, k)), k)],
+    full : Id<Nat>[minN(S(natAdd(j, k)), natSub(lenAfter(lengthNat(seed), natAdd(j, k)), natAdd(j, k))), S(natAdd(j, k))],
+    deeper : Id<Option<A>>[nth(grow(seed, a), natAdd(natAdd(j, k), j)), Some(c)]) -> Id<Option<A>>[nth(grow(seed, S(natAdd(j, k))), p), Some(c)] =
+  linkAt(grow(seed, natAdd(j, k)), lenAfter(lengthNat(seed), natAdd(j, k)), p, j, k, c, lenGrow(seed, natAdd(j, k)), at, full,
+         pinnedOf(seed, natAdd(natAdd(j, k), j), c, a, deeper)(natAdd(j, k)))
+
+// Helper (proofs): `link` for any string s of length l, with zs the block
+// that step m + 1 copies:
+//
+//   nth(s ++ reverse(zs), p) = nth(s ++ reverse(zs), |s| + k)   p = l + k = |s| + k  (`at`, `lg`)
+//                            = nth(reverse(zs), k)              `nthAppR`
+//                            = nth(zs, j)                       |zs| = j + k + 1     (`nthRevOnto`, `blockFull`, `full`)
+//                            = Some(c)                          `filled`, since nth(zs, j) is
+//                                                               nth(s, m + j) (`nthTake`, `nthDrop`),
+//                                                               which settles on c (`st`)
+erased function linkAt<A>(s : List<A>, l : Nat, p : Nat, j : Nat, k : Nat, c : A, lg : Id<Nat>[lengthNat(s), l],
+    at : Id<Nat>[p, natAdd(l, k)], full : Id<Nat>[minN(S(natAdd(j, k)), natSub(l, natAdd(j, k))), S(natAdd(j, k))],
+    st : Settles(nth(s, natAdd(natAdd(j, k), j)), c)) -> Id<Option<A>>[nth(extend(s, natAdd(j, k)), p), Some(c)] =
+  trans(cong((z : Nat) => nth(extend(s, natAdd(j, k)), z), trans(at, cong((z : Nat) => natAdd(z, k), sym(lg)))),
+    trans(nthAppR(s, reverse(takeNat(S(natAdd(j, k)), dropNat(natAdd(j, k), s))), k),
+      trans(nthRevOnto(takeNat(S(natAdd(j, k)), dropNat(natAdd(j, k), s)), Nil, j, k, blockFull(s, natAdd(j, k), l, lg, full)),
+        filled(takeNat(S(natAdd(j, k)), dropNat(natAdd(j, k), s)), j, k, c, blockFull(s, natAdd(j, k), l, lg, full),
+               transportT((o : Option<A>) => Settles(o, c), sym(trans(nthTake(j, k, dropNat(natAdd(j, k), s)), nthDrop(natAdd(j, k), s, j))))(st)))))
+
+// Helper (proofs): the two halves of a passed `fitsAt`, as equations.
+erased function atOf(p : Nat, m : Nat, k : Nat, l : Nat, ok : IsTrue(fitsAt(p, m, k, l))) -> Id<Nat>[p, natAdd(l, k)] =
+  natSound(p, natAdd(l, k), andL(natEq(p, natAdd(l, k)), natEq(minN(S(m), natSub(l, m)), S(m)), ok))
+
+erased function fullOf(p : Nat, m : Nat, k : Nat, l : Nat, ok : IsTrue(fitsAt(p, m, k, l))) -> Id<Nat>[minN(S(m), natSub(l, m)), S(m)] =
+  natSound(minN(S(m), natSub(l, m)), S(m), andR(natEq(p, natAdd(l, k)), natEq(minN(S(m), natSub(l, m)), S(m)), ok))
+
+// Helper (proofs): the copied block has m + 1 letters when the test says so.
+erased function blockFull<A>(s : List<A>, m : Nat, l : Nat, lg : Id<Nat>[lengthNat(s), l], ef : Id<Nat>[minN(S(m), natSub(l, m)), S(m)]) -> Id<Nat>[lengthNat(takeNat(S(m), dropNat(m, s))), S(m)] =
+  trans(lenTake(S(m), dropNat(m, s)), trans(cong((z : Nat) => minN(S(m), z), lenDrop(m, s)), trans(cong((z : Nat) => minN(S(m), natSub(z, m)), lg), ef)))
+
+// Challenge: "the password". The certified letter at p, if the hops lead
+// into the seed.
+function spotAt<A>(seed : List<A>, p : Nat, hops : List<Hop>) -> Option<Spot<A>(seed, p)> = settle(seed, p, hops, follow(seed, p, hops), Refl)
+
+function settle<A>(seed : List<A>, p : Nat, hops : List<Hop>, o : Option<A>, erased e : Id<Option<A>>[follow(seed, p, hops), o]) -> Option<Spot<A>(seed, p)> = switch o {
+  None => None;
+  Some(c) => Some(MkSpot(seed, p, c, level(hops), followSound(seed, p, hops, c)(e), pinnedOf(seed, p, c, level(hops), followSound(seed, p, hops, c)(e))));
+}
+
+// ---------------------------------------------------------------------------
+// 6. The certified answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "Password starting at 60th letter, 8 letters long". The word
+// from s0 up to e, built from the back in a loop: with r letters still to
+// go, the word so far starts at r + s0. `natAdd(S(q), s0)` is
+// `S(natAdd(q, s0))` by computation, so the next letter's position is
+// `natAdd(q, s0)` with no proof. `chains` holds one chain per position, the
+// last position first.
+function spell(seed : List<String>, s0 : Nat, r : Nat, e : Nat, acc : Word(seed)[natAdd(r, s0), e], chains : List<List<Hop>>) -> Option<Word(seed)[s0, e]> = switch r {
+  Z => Some(acc);
+  S(q) => switch chains {
+    Nil => None;
+    Cons(hs, more) => switch spotAt(seed, natAdd(q, s0), hs) {
+      None => None;
+      Some(sp) => spell(seed, s0, q, e, More(seed, sp, acc), more);
+    };
+  };
+}
+
+// Challenge: "what is the password?" The read-out: the letters in order.
+function wordText<p : Nat, q : Nat>(erased seed : List<String>, w : Word(seed)[p, q], acc : String) -> String = switch w {
+  Empty => acc;
+  More(sp, rest) => wordText(seed, rest, strcat(acc, sp.c));
+}
+
+// Helper: the answer's text, or a refusal.
+function answerText(erased seed : List<String>, erased s0 : Nat, erased e : Nat, w : Option<Word(seed)[s0, e]>) -> String = switch w {
+  None => "refused: a position of the password has no certified letter";
+  Some(word) => wordText(seed, word, "");
+}
+
+// Challenge: "Password starting at 60th letter, 8 letters long". The 60th
+// letter is position 59. The word's type ends it at `natAdd(n, s0)`: n
+// letters, by construction.
+function answerFor(ps : Params, chains : List<List<Hop>>) -> String =
+  answerIn(ps.seed, intToNat(ps.start - 1), intToNat(ps.len), chains)
+
+function answerIn(seed : List<String>, s0 : Nat, n : Nat, chains : List<List<Hop>>) -> String =
+  answerText(seed, s0, natAdd(n, s0), spell(seed, s0, n, natAdd(n, s0), Empty(seed), chains))
+
+// Helper: the seed, the start and the length, as the input gives them.
+data Params { MkParams(seed : List<String>, start : Int, len : Int) }
+
+// The example, certified at compile time: the checker runs `follow` on
+// each chain (as the plain code finds them, section 8) and the read-out
+// must give the puzzle's answer. `exampleGrown` pins the specification
+// against the puzzle's diagram; `exampleAnswered` pins the code `main` runs
+// on the certified word: the 1-based "60th letter", the length, `wordText`.
+const exampleSeed : List<String> = Cons("a", Cons("b", Cons("c", Cons("d", Cons("e", Nil)))));
+
+function hop(j : Int, k : Int) -> Hop = MkHop(intToNat(j), intToNat(k))
+
+const exampleChains : List<List<Hop>> =
+  Cons(Cons(hop(4, 6), Cons(hop(0, 3), Nil)),
+  Cons(Cons(hop(5, 5), Cons(hop(4, 0), Cons(hop(2, 0), Nil))),
+  Cons(Cons(hop(6, 4), Cons(hop(3, 1), Cons(hop(0, 1), Nil))),
+  Cons(Cons(hop(7, 3), Cons(hop(2, 2), Cons(hop(1, 0), Nil))),
+  Cons(Cons(hop(8, 2), Cons(hop(1, 3), Cons(hop(0, 0), Nil))),
+  Cons(Cons(hop(9, 1), Cons(hop(0, 4), Nil)),
+  Cons(Cons(hop(10, 0), Cons(hop(5, 0), Cons(hop(0, 2), Nil))),
+  Cons(Cons(hop(0, 9), Cons(hop(1, 1), Nil)), Nil))))))));
+
+const exampleGrown : Id<String>[joinWith("", grow(exampleSeed, intToNat(11))),
+  "abcdeacbedccaedebcaecdebcaaccdebcdeaccdebbedeaccdeacbedeaccdceacbedeacc"] = Refl;
+
+const exampleAnswered : Id<String>[answerFor(MkParams(exampleSeed, 60, 8), exampleChains), "dceacbed"] = Refl;
+
+// ---------------------------------------------------------------------------
+// 7. Parsing
+// ---------------------------------------------------------------------------
+
+// Helper (parsing): plain decimal digits, `parseUnsigned` (lib/int.fab).
+// `parseIntStr` reads a non-digit as 0 and reads a leading `-`, so the
+// number must print back as the text and not be negative.
+
+// Helper (parsing): every character is a letter, a to z or A to Z.
+function letters(cs : List<String>) -> Bool = switch cs {
+  Nil => true;
+  Cons(c, rest) => (switch stringCodeAt(c, 0) { None => false; Some(k) => (k >= 97 && k <= 122) || (k >= 65 && k <= 90); }) && letters(rest);
+}
+
+// Helper (parsing): the text after "<label>: ", if the line starts so.
+function field(line : String, label : String) -> Option<String> = switch stringSplit(trim(line), ": ") {
+  Nil => None;
+  Cons(l, rest) => switch rest {
+    Nil => None;
+    Cons(v, more) => switch more { Cons(x, others) => None; Nil => eq(l, label) ? Some(trim(v)) : None; };
+  };
+}
+
+// Challenge: "Seed: abcde / Password start: 60 / Password length: 8". The
+// three lines, in this order; blank lines are skipped.
+function paramsOf(lines : List<String>) -> Option<Params> = switch nonBlank(lines, Nil) {
+  Nil => None;
+  Cons(a, r1) => switch r1 {
+    Nil => None;
+    Cons(b, r2) => switch r2 {
+      Nil => None;
+      Cons(c, r3) => switch r3 {
+        Cons(d, r4) => None;
+        Nil => paramsFrom(field(a, "Seed"), field(b, "Password start"), field(c, "Password length"));
+      };
+    };
+  };
+}
+
+function paramsFrom(seed : Option<String>, start : Option<String>, len : Option<String>) -> Option<Params> = switch seed {
+  None => None;
+  Some(s) => switch start {
+    None => None;
+    Some(st) => switch len {
+      None => None;
+      Some(ln) => switch parseUnsigned(st) {
+        None => None;
+        Some(a) => switch parseUnsigned(ln) {
+          None => None;
+          Some(b) => (a >= 1 && !isEmptyStr(s) && letters(stringSplit(s, ""))) ? Some(MkParams(stringSplit(s, ""), a, b)) : None;
+        };
+      };
+    };
+  };
+}
+
+// Helper (parsing): the lines that aren't blank, in order.
+function nonBlank(lines : List<String>, acc : List<String>) -> List<String> = switch lines {
+  Nil => reverse(acc);
+  Cons(s, rest) => isEmptyStr(trim(s)) ? nonBlank(rest, acc) : nonBlank(rest, Cons(s, acc));
+}
+
+// ---------------------------------------------------------------------------
+// 8. The plain algorithm: tracing a position back, without the string
+// ---------------------------------------------------------------------------
+//
+// Not trusted. With full blocks, the string after m steps has
+// l0 + m(m+1)/2 letters, so position P >= l0 lies in the block of the step
+// m + 1 with m(m+1)/2 <= P - l0 < (m+1)(m+2)/2: m is the integer root of a
+// quadratic. The letter k = P - l0 - m(m+1)/2 of that block is the letter
+// m + (m - k) of the string before the step. Positions shrink from P to
+// about 2·sqrt(2P) per hop, so a chain has O(log log P) hops.
+
+// Helper: the integer square root, by Newton's method from above: `isqrt`
+// (lib/int.fab).
+
+// Helper: the hops from position p (from 0) into a seed of l0 letters. A
+// hop that doesn't move down (a one-letter seed: step 2 has only one letter
+// to copy, and the formula points p at itself) ends the chain; the
+// certificate then refuses it.
+function chainOf(l0 : Int, p : Int, acc : List<Hop>) -> List<Hop> {
+  if (p < l0) { return reverse(acc); }
+  const m = (isqrt(8 * (p - l0) + 1) - 1) / 2;
+  const k = p - l0 - m * (m + 1) / 2;
+  const next = m + (m - k);
+  if (next >= p) { return reverse(Cons(hop(m - k, k), acc)); }
+  return chainOf(l0, next, Cons(hop(m - k, k), acc));
+}
+
+// Helper: one chain per position from s0 to e - 1, the last position first.
+function chainsOf(l0 : Int, s0 : Int, e : Int, acc : List<List<Hop>>) -> List<List<Hop>> =
+  s0 >= e ? acc : chainsOf(l0, s0 + 1, e, Cons(chainOf(l0, s0, Nil), acc))
+
+// ---------------------------------------------------------------------------
+// 9. Main
+// ---------------------------------------------------------------------------
+
+// The whole run, as the line to print: the password, or why not.
+function solve(txt : String) -> String = switch paramsOf(stringSplit(txt, "\n")) {
+  None => "refused: the input is not a seed, a start and a length";
+  Some(ps) => answerFor(ps, chainsOf(length(ps.seed), ps.start - 1, ps.start - 1 + ps.len, Nil));
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(q, rest) => q; Nil => "2026/day08/input"; };
+  const txt = switch readText(path)! { Some(s) => s; None => ""; };
+  print(solve(txt));
+}
+
+export { extend, grow, Pinned, Spot, MkSpot, stepLen, addCut, addMin, addCutIs, lenAfter, lenGrow, pinnedOf, link, Params, MkParams, paramsOf, exampleSeed }

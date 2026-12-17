@@ -1,6 +1,6 @@
 // lib/tab.fab: a pure search table with a sound lookup, for certificates that look a key up.
 //
-//     import { Tab, Leaf, Node, tabFind, tabFindBy, tabAll, Hit, MkHit, tabFound, TabItem, MkTabItem, tabFromSorted, tabFromItems } from "../lib/tab.fab"
+//     import { Tab, Leaf, Node, tabFind, tabFindBy, tabAll, Hit, MkHit, tabFound, TabItem, MkTabItem, tabFromSorted, tabFromItems } from "../../lib/tab.fab"
 //
 // Written here (Day 10 part 2). A certificate often needs "the value stored for this key" in a
 // specification: a potential over the states a search settled, a distance per position. `Array`

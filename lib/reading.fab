@@ -1,6 +1,6 @@
 // lib/reading.fab: certified parsing, by printing back.
 //
-//     import { Read, MkRead, readBack, printsAs, printsAt, textLines, word } from "../lib/reading.fab"
+//     import { Read, MkRead, readBack, printsAs, printsAt, textLines, word } from "../../lib/reading.fab"
 //
 // Written here (Day 11). A parser is usually the part of a certified program that everything else
 // trusts. Here it is not trusted: the caller gives a PRINTER `render : (A) -> String`, which is the

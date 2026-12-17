@@ -1,6 +1,6 @@
 // lib/id.fab: rewriting along an equation.
 //
-//     import { transport } from "../lib/id.fab"
+//     import { transport } from "../../lib/id.fab"
 //
 // Written here (the release's `fable:id` has `Id`, `Refl`, `sym`, `trans`, `cong`, and `subst…`
 // forms that are erased or fixed to one type). `transport` carries a value of `P(x)` to `P(y)` along

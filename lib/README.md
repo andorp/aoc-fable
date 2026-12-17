@@ -1,22 +1,23 @@
 # `lib/`: the library the release is missing
 
-The days are checked with the released fable 0.48.0. Its standard library lacks pieces that the
+This folder is shared by every year; "Day N" without a year means 2026. The days are checked with the
+released fable 0.48.0. Its standard library lacks pieces that the
 FableScript development library has: the `IsTrue` lemmas in `fable:prop`, `fable:natprops`, the
 `Nat`-counted list functions, a sort a type may call. It also lacks the pieces our own proofs kept
 needing (`nth` over `Nat`, the list and arithmetic lemmas). Days 7–9 each wrote their own copies.
 This folder holds one copy of each, checked with the release, and the days import from it:
 
 ```js
-// in dayXX/partN.fab
-import { both, andL, andR, idIsTrue } from "../lib/prop.fab"
-import { nth, takeNat, dropNat, nthDrop } from "../lib/list.fab"
+// in YYYY/dayXX/partN.fab
+import { both, andL, andR, idIsTrue } from "../../lib/prop.fab"
+import { nth, takeNat, dropNat, nthDrop } from "../../lib/list.fab"
 ```
 
 **No compiler flag needed.** The compiler has no library path (no `--lib`, no `fable.json`
 import map: HANDBOOK §13, "Bare package specifiers and the `fable.json` import map are not
 implemented"). A relative import is enough. It resolves against the importing file, works the
 same in `fable check`/`run`/`build`/`build --opt`, and gives one module however it is reached, so
-`day08/part1.fab` and `day08/part2.fab` importing `../lib/list.fab` share one `nth`. A name that
+`2026/day08/part1.fab` and `2026/day08/part2.fab` importing `../../lib/list.fab` share one `nth`. A name that
 both `lib/list.fab` and `fable:list` define (`sortBy`, `mergeBy`) is two functions in the bundle,
 kept apart by the module's path.
 
@@ -174,7 +175,7 @@ Days 4–6 were written against the development build and still need it (they im
 
 ## Using it
 
-- Import from `"../lib/<module>.fab"`. A module here imports its own dependencies by `"./x.fab"`.
+- Import from `"../../lib/<module>.fab"`. A module here imports its own dependencies by `"./x.fab"`.
 - `scripts/run.sh` rebuilds a bundle when any `.fab` of the day or of `lib/` is newer than it;
   `scripts/build-js.py` always rebuilds.
 - Add to it only what checks with the release and is used by a day. Say in the module's header

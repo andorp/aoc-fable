@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that every ```fable snippet in a README is a copy of code that runs.
 
-usage: scripts/check-snippets.py [README.md ...]   (default: every dayXX/README.md and lib/README.md)
+usage: scripts/check-snippets.py [README.md ...]   (default: every YYYY/dayXX/README.md and lib/README.md)
 
 Each non-blank line of a ```fable block must appear (after trimming) in the .fab files next to
 the README, in lib/*.fab, or in the installed standard library (a README may quote it). Lines of the form `// …` and `…` (elisions) are skipped, and a
@@ -10,7 +10,7 @@ list the lines that don't, so the tutorial can't drift from the code."""
 import glob, os, sys
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-readmes = sys.argv[1:] or sorted(glob.glob(os.path.join(root, 'day*/README.md'))) + [os.path.join(root, 'lib/README.md')]
+readmes = sys.argv[1:] or sorted(glob.glob(os.path.join(root, '[0-9][0-9][0-9][0-9]/day*/README.md'))) + [os.path.join(root, 'lib/README.md')]
 import shutil
 stdlib = os.path.join(os.path.dirname(os.path.realpath(shutil.which('fable') or '/')), '..', 'lib')
 lib = set()

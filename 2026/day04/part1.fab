@@ -1,0 +1,539 @@
+// Day 4, part 1: the fewest printer instructions that reprint each barcode.
+//
+//   fable run 2026/day04/part1.fab 2026/day04/example   # 16
+//   fable run 2026/day04/part1.fab 2026/day04/input
+//
+// The tutorial is 2026/day04/README.md. Each definition below has a "Challenge:"
+// note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2026/day04/part1.md)
+// ===========================================================================
+//
+// Stripped of the story, the task has four parts, and the program follows them:
+//
+//   (a) "any of six colors ... whenever a color can't be determined, a
+//        question mark (?)"        -> a barcode is a list of spots, each a
+//                                     known color or smudged             (section 1)
+//   (b) "it will repeat that list of instructions until it has produced a
+//        barcode of the desired length"
+//                                  -> the PRINTER, written as a function with
+//                                     an instruction counter, and what it
+//                                     means for its output to match       (section 2)
+//   (c) "the shortest sequence of instructions possible"
+//                                  -> the SPECIFICATION of "fewest", as a
+//                                     proposition: no program of fewer
+//                                     instructions reprints the barcode.
+//                                     We run a cheap test (a clash for
+//                                     every shorter length) ...           (section 3)
+//                                  -> ... and PROVE that the test implies
+//                                     the proposition                    (section 4)
+//   (d) "What is the total number of required instructions?"
+//                                  -> a plan indexed by the barcodes: one
+//                                     program per barcode, with its two
+//                                     erased proofs; the total is the sum
+//                                     of the programs' lengths            (sections 5, 7)
+//
+// A printer with no instructions prints nothing, so a program has at least
+// one instruction: the type says so. An empty line is not a barcode (how
+// many instructions would it need?), so the program refuses it, and any
+// character other than r, o, y, g, b, v and '?'.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit, trim, isEmptyStr } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, length, lengthNat } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natLeq, natLt } from "fable:nat"
+import { Vec, VNil, VCons, fromList } from "fable:vec"
+import { arrayFill, arrayGetOr, arraySet, arrayToList } from "fable:array"
+import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl } from "fable:id"
+
+// ---------------------------------------------------------------------------
+// 1. Barcodes and printer programs
+// ---------------------------------------------------------------------------
+
+// Challenge: "any of six colors: red (r), orange (o), yellow (y), green (g),
+// blue (b), and violet (v)". Six values, so a datatype; `has <Eq>` derives
+// `eq`, which still computes inside types.
+data Color { R | O | Y | G | B | V } has <Eq>
+
+// Challenge: "whenever a color can't be determined, a question mark (?) is
+// given instead". A spot is a color we can read, or one we can't.
+data Spot { Seen(c : Color) | Smudged }
+
+// Challenge: "Each instruction consists of a single color", and the printer
+// repeats the list. A program of zero instructions would have nothing to
+// repeat, so its length is `S(k)`: at least one, by construction. `k` is a
+// field that the type of `ins` names (a dependent record, as Day 3's Forest).
+data Program { MkProgram(k : Nat, ins : Vec<Color>[S(k)]) }
+
+// Helper: a `Nat` as an `Int`, with an accumulator. `fable:nat`'s
+// `natToInt` computes `1 + natToInt(p)`, which is not a tail call: it
+// overflows node's stack around 10,000 (part 2's long barcodes).
+function countNat(n : Nat, acc : Int) -> Int = switch n {
+  Z => acc;
+  S(p) => countNat(p, acc + 1);
+}
+
+// Challenge: "the printer charges money per instruction". The cost.
+function size(prog : Program) -> Int = countNat(S(prog.k), 0)
+
+// ---------------------------------------------------------------------------
+// 2. The printer, as the puzzle describes it
+// ---------------------------------------------------------------------------
+
+// Helper: equality of `Nat`s, by structure, so that a proof can take it
+// apart (`natSound` below).
+function natEq(a : Nat, b : Nat) -> Bool = switch a {
+  Z => switch b { Z => true; S(q) => false; };
+  S(p) => switch b { Z => false; S(q) => natEq(p, q); };
+}
+
+// Challenge: "it will repeat that list of instructions". The printer keeps
+// the number of the instruction it is on: 0, 1, ..., k, then 0 again, for a
+// program of S(k) instructions.
+function nextSlot(s : Nat, k : Nat) -> Nat = natEq(s, k) ? Z : S(s)
+
+// Challenge: "Each instruction consists of a single color". Instruction
+// number s. The `VCons` arm is the only one: a `Vec<Color>[S(k)]` can't be
+// empty, so the checker needs no `VNil` arm. A number past the end gives
+// the last instruction; the printer never asks for one.
+function at<k : Nat>(ins : Vec<Color>[S(k)], s : Nat) -> Color = switch ins {
+  VCons(c, more) => switch s {
+    Z => c;
+    S(t) => switch more { VNil => c; VCons(d, rest) => at(more, t); };
+  };
+}
+
+// Challenge: "matching all of the known colors in the barcode". A smudged
+// spot accepts any color.
+function shows(spot : Spot, c : Color) -> Bool = switch spot {
+  Seen(d) => eq(d, c);
+  Smudged => true;
+}
+
+// Challenge: "it will repeat that list of instructions until it has produced
+// a barcode of the desired length". The printer prints one color per spot of
+// the barcode, from instruction `s` on, and each must match. It stops when
+// the barcode does: that is the cut-off.
+function printsFrom(k : Nat, ins : Vec<Color>[S(k)], s : Nat, code : List<Spot>) -> Bool = switch code {
+  Nil => true;
+  Cons(spot, rest) => shows(spot, at(ins, s)) && printsFrom(k, ins, nextSlot(s, k), rest);
+}
+
+// Challenge: "instructions ... that ... produce output matching the known
+// colors in the correct positions", starting from the first instruction.
+function reprints(prog : Program, code : List<Spot>) -> Bool = switch prog {
+  MkProgram(k, ins) => printsFrom(k, ins, Z, code);
+}
+
+// ---------------------------------------------------------------------------
+// 3. The specification: no shorter program works
+// ---------------------------------------------------------------------------
+
+// Challenge: "the fewest instructions you could give". Literally: no program
+// with fewer instructions reprints the barcode. That is a statement about
+// every program of every shorter length, so it is a proposition (a Π type),
+// not a Bool we could run: for every `j < k` and every program `ins` of
+// S(j) instructions, `reprints` is false.
+function NoShorter(code : List<Spot>, k : Nat) -> Prop =
+  (j : Nat, shorter : IsTrue(natLt(j, k)), ins : Vec<Color>[S(j)]) -> IsFalse(reprints(MkProgram(j, ins), code))
+
+// Challenge: why a length can't work, cheaply. Two readable spots that the
+// printer gives the SAME instruction number, with different colors: no
+// program of that length prints both. We call that a CLASH. The instruction
+// numbers come from the printer's own counter (`nextSlot`), so a clash
+// depends on the length only, not on any program's colors.
+function differs(c : Color, spot : Spot) -> Bool = switch spot {
+  Seen(d) => !eq(c, d);
+  Smudged => false;
+}
+
+// Helper: a spot of color `c` got instruction `s`. Does a later spot, which
+// gets instruction `t`, clash with it?
+function slotClash(c : Color, s : Nat, rest : List<Spot>, t : Nat, k : Nat) -> Bool = switch rest {
+  Nil => false;
+  Cons(spot, more) => (natEq(t, s) && differs(c, spot)) || slotClash(c, s, more, nextSlot(t, k), k);
+}
+
+// Helper: a clash anywhere from instruction `t` on.
+function clashesFrom(code : List<Spot>, t : Nat, k : Nat) -> Bool = switch code {
+  Nil => false;
+  Cons(spot, rest) => switch spot {
+    Seen(c) => slotClash(c, t, rest, nextSlot(t, k), k) || clashesFrom(rest, nextSlot(t, k), k);
+    Smudged => clashesFrom(rest, nextSlot(t, k), k);
+  };
+}
+
+// Challenge: a clash for programs of S(k) instructions.
+function clashes(code : List<Spot>, k : Nat) -> Bool = clashesFrom(code, Z, k)
+
+// Every shorter program length clashes: S(j) for each j < k. Recursing on
+// the Nat `k` makes the range impossible to get wrong by one. Cost, for a
+// barcode of length L and a program of length p: O(L^2) pairs for each of
+// the p - 1 shorter lengths, so O(p L^2); at most 7 x 28 pairs on the input.
+function shorterAllClash(code : List<Spot>, k : Nat) -> Bool = switch k {
+  Z => true;
+  S(j) => clashes(code, j) && shorterAllClash(code, j);
+}
+
+// ---------------------------------------------------------------------------
+// 4. The proof: a clash rules a length out
+// ---------------------------------------------------------------------------
+//
+// `shorterAllClash` is a Bool we can run; `NoShorter` is what the puzzle
+// asks. The functions below prove that the first implies the second. They
+// are `erased`: the checker reads them, the JavaScript doesn't contain them.
+//
+// Every step is a case split. On a `Bool` variable, `if (x)` refines the
+// goal in each branch; on a `Nat`, a `Color` or a list, `switch` does; and a
+// hypothesis that has become `IsTrue(false)` (that is, `Absurd`) is closed
+// with `switch p { }`.
+
+// Helper: the two halves of `IsTrue(x && y)`, and `IsFalse(x || y)` from
+// its two halves.
+erased function andL(x : Bool, y : Bool, p : IsTrue(x && y)) -> IsTrue(x) {
+  if (x) { return trivial; } else { return switch p { }; }
+}
+
+erased function andR(x : Bool, y : Bool, p : IsTrue(x && y)) -> IsTrue(y) {
+  if (x) { return p; } else { return switch p { }; }
+}
+
+erased function orFalse(x : Bool, y : Bool, p : IsFalse(x), q : IsFalse(y)) -> IsFalse(x || y) {
+  if (x) { return switch p { }; } else { return q; }
+}
+
+// Helper: `x && y` is false if `x` implies that `y` is false.
+erased function andFalseBy(x : Bool, y : Bool, f : (p : IsTrue(x)) -> IsFalse(y)) -> IsFalse(x && y) {
+  if (x) { return f(trivial); } else { return trivial; }
+}
+
+// Helper: a Bool and its negation can't both hold.
+erased function bothWays(x : Bool, p : IsTrue(x), q : IsFalse(x)) -> Absurd {
+  if (x) { return switch q { }; } else { return switch p { }; }
+}
+
+// Helper: if `b` would make `c` false, and `c` holds, then `b` is false.
+erased function contra(b : Bool, c : Bool, f : (p : IsTrue(b)) -> IsFalse(c), h : IsTrue(c)) -> IsFalse(b) {
+  if (b) { return bothWays(c, h, f(trivial)); } else { return trivial; }
+}
+
+// Helper: decide a Bool, and prove the goal either way.
+erased function byCases<P : Prop>(b : Bool, yes : (p : IsTrue(b)) -> P, no : (p : IsFalse(b)) -> P) -> P {
+  if (b) { return yes(trivial); } else { return no(trivial); }
+}
+
+// The derived `eq` on colors means equality: 36 cases, by computation. In
+// the 30 cases with different colors the hypothesis is `IsTrue(false)`.
+erased function colorSound(a : Color, b : Color, p : IsTrue(eq(a, b))) -> Id<Color>[a, b] = switch a {
+  R => switch b { R => Refl; O | Y | G | B | V => switch p { }; };
+  O => switch b { O => Refl; R | Y | G | B | V => switch p { }; };
+  Y => switch b { Y => Refl; R | O | G | B | V => switch p { }; };
+  G => switch b { G => Refl; R | O | Y | B | V => switch p { }; };
+  B => switch b { B => Refl; R | O | Y | G | V => switch p { }; };
+  V => switch b { V => Refl; R | O | Y | G | B => switch p { }; };
+}
+
+erased function colorSame(c : Color) -> IsTrue(!!eq(c, c)) = switch c {
+  R | O | Y | G | B | V => trivial;
+}
+
+// `natEq` means equality: by induction on both numbers.
+erased function natSound(a : Nat, b : Nat, p : IsTrue(natEq(a, b))) -> Id<Nat>[a, b] = switch a {
+  Z => switch b { Z => Refl; S(q) => switch p { }; };
+  S(a1) => switch b {
+    Z => switch p { };
+    S(b1) => switch natSound(a1, b1, p) { Refl => Refl; };
+  };
+}
+
+// The heart of it. Two readable spots printed with the same color x: spot
+// `a` (`seen`) and `spot` (`here`). Then they don't differ.
+erased function agree(a : Color, x : Color, spot : Spot, seen : IsTrue(eq(a, x)), here : IsTrue(shows(spot, x))) -> IsFalse(differs(a, spot)) =
+  switch spot {
+    Seen(b) => switch colorSound(a, x, seen) { Refl => switch colorSound(b, x, here) { Refl => colorSame(x); }; };
+    Smudged => trivial;
+  }
+
+// Same instruction number, so same instruction, so same color.
+erased function sameSlot<k : Nat>(ins : Vec<Color>[S(k)], a : Color, s : Nat, t : Nat, spot : Spot,
+    seen : IsTrue(eq(a, at(ins, s))), here : IsTrue(shows(spot, at(ins, t))), same : Id<Nat>[t, s]) -> IsFalse(differs(a, spot)) =
+  switch same { Refl => agree(a, at(ins, s), spot, seen, here); }
+
+// If the program prints the rest of the barcode, no later spot clashes with
+// spot `a`, which was printed with instruction `s`. By induction on `rest`.
+erased function noSlotClash(k : Nat, ins : Vec<Color>[S(k)], a : Color, s : Nat, rest : List<Spot>, t : Nat,
+    seen : IsTrue(eq(a, at(ins, s))), fits : IsTrue(printsFrom(k, ins, t, rest))) -> IsFalse(slotClash(a, s, rest, t, k)) =
+  switch rest {
+    Nil => trivial;
+    Cons(spot, more) => orFalse(natEq(t, s) && differs(a, spot), slotClash(a, s, more, nextSlot(t, k), k),
+      andFalseBy(natEq(t, s), differs(a, spot),
+        (p : IsTrue(natEq(t, s))) => sameSlot(ins, a, s, t, spot, seen,
+          andL(shows(spot, at(ins, t)), printsFrom(k, ins, nextSlot(t, k), more), fits), natSound(t, s, p))),
+      noSlotClash(k, ins, a, s, more, nextSlot(t, k), seen,
+        andR(shows(spot, at(ins, t)), printsFrom(k, ins, nextSlot(t, k), more), fits)));
+  }
+
+// If the program prints the barcode, the barcode has no clash for its
+// length. By induction on the barcode; `noClashAt` handles one spot.
+erased function noClash(k : Nat, ins : Vec<Color>[S(k)], code : List<Spot>, t : Nat,
+    fits : IsTrue(printsFrom(k, ins, t, code))) -> IsFalse(clashesFrom(code, t, k)) =
+  switch code {
+    Nil => trivial;
+    Cons(spot, rest) => noClashAt(k, ins, spot, rest, t,
+      andL(shows(spot, at(ins, t)), printsFrom(k, ins, nextSlot(t, k), rest), fits),
+      andR(shows(spot, at(ins, t)), printsFrom(k, ins, nextSlot(t, k), rest), fits));
+  }
+
+// Helper: one spot. The two halves of `fits` come in separately. With the
+// whole `IsTrue(shows(spot, ...) && rest)`, the `Smudged` arm needs its
+// refined form `IsTrue(true && rest)` to count as `IsTrue(rest)`, and
+// fable 0.48.0 refuses that conversion after a `switch` (it accepts it
+// anywhere else). A lone `IsTrue(shows(spot, ...))` refines fine.
+erased function noClashAt(k : Nat, ins : Vec<Color>[S(k)], spot : Spot, rest : List<Spot>, t : Nat,
+    here : IsTrue(shows(spot, at(ins, t))), next : IsTrue(printsFrom(k, ins, nextSlot(t, k), rest))) -> IsFalse(clashesFrom(Cons(spot, rest), t, k)) =
+  switch spot {
+    Seen(c) => orFalse(slotClash(c, t, rest, nextSlot(t, k), k), clashesFrom(rest, nextSlot(t, k), k),
+      noSlotClash(k, ins, c, t, rest, nextSlot(t, k), here, next),
+      noClash(k, ins, rest, nextSlot(t, k), next));
+    Smudged => noClash(k, ins, rest, nextSlot(t, k), next);
+  }
+
+// So a clash for S(j) instructions rules out every program of that length.
+erased function clashRulesOut(code : List<Spot>, j : Nat, c : IsTrue(clashes(code, j)), ins : Vec<Color>[S(j)]) -> IsFalse(reprints(MkProgram(j, ins), code)) =
+  contra(printsFrom(j, ins, Z, code), clashesFrom(code, Z, j),
+    (p : IsTrue(printsFrom(j, ins, Z, code))) => noClash(j, ins, code, Z, p), c)
+
+// Helper: j <= k and j != k give j < k.
+erased function ltOfLeNe(j : Nat, k : Nat, le : IsTrue(natLeq(j, k)), ne : IsFalse(natEq(j, k))) -> IsTrue(natLt(j, k)) =
+  switch j {
+    Z => switch k { Z => switch ne { }; S(k1) => trivial; };
+    S(j1) => switch k { Z => switch le { }; S(k1) => ltOfLeNe(j1, k1, le, ne); };
+  }
+
+// Helper: the clash for length `k1` is the clash for `j`, when j = k1.
+erased function clashAtTop(code : List<Spot>, j : Nat, k1 : Nat, same : Id<Nat>[j, k1], here : IsTrue(clashes(code, k1))) -> IsTrue(clashes(code, j)) =
+  switch same { Refl => here; }
+
+// `shorterAllClash` has a clash for each j < k. By induction on k.
+erased function clashBelow(code : List<Spot>, k : Nat, j : Nat, all : IsTrue(shorterAllClash(code, k)), shorter : IsTrue(natLt(j, k))) -> IsTrue(clashes(code, j)) =
+  switch k {
+    Z => switch shorter { };
+    S(k1) => byCases(natEq(j, k1),
+      (p : IsTrue(natEq(j, k1))) => clashAtTop(code, j, k1, natSound(j, k1, p), andL(clashes(code, k1), shorterAllClash(code, k1), all)),
+      (q : IsFalse(natEq(j, k1))) => clashBelow(code, k1, j, andR(clashes(code, k1), shorterAllClash(code, k1), all), ltOfLeNe(j, k1, shorter, q)));
+  }
+
+// The theorem: if every shorter length clashes, no shorter program works.
+erased function noShorter(code : List<Spot>, k : Nat, all : IsTrue(shorterAllClash(code, k))) -> NoShorter(code, k) =
+  (j : Nat, shorter : IsTrue(natLt(j, k)), ins : Vec<Color>[S(j)]) => clashRulesOut(code, j, clashBelow(code, k, j, all, shorter), ins)
+
+// ---------------------------------------------------------------------------
+// 5. The algorithm: try lengths 1, 2, ... (plain code, not trusted)
+// ---------------------------------------------------------------------------
+
+// Helper: try to fill a program of length p. Position i is printed by slot
+// i % p; the first known color seen there fills the slot, and a later
+// different one is a clash. O(L) for a barcode of length L.
+effect function tryLength(spots : List<Spot>, p : Int) -{IO}-> Option<List<Color>> {
+  const slots : Array<Option<Color>> = arrayFill(p, None)!;
+  let fine = true;
+  let i = 0;
+  for (spot of spots) {
+    switch spot {
+      Seen(c) => {
+        switch arrayGetOr(slots, i % p, None)! {
+          None => { arraySet(slots, i % p, Some(c))!; }
+          Some(d) => { if (!eq(c, d)) { fine = false; } }
+        }
+      }
+      Smudged => { }
+    }
+    i = i + 1;
+  }
+  if (!fine) { return None; }
+  let ins : List<Color> = Nil;
+  for (slot of arrayToList(slots)!) {
+    ins = Cons(switch slot { Some(c) => c; None => R; }, ins);
+  }
+  return Some(reverse(ins));
+}
+
+// Helper: a non-empty list as a Program. `fromList(rest)` has length
+// `lengthNat(rest)`, which is exactly the `k` the record asks for.
+function asProgram(cols : List<Color>) -> Option<Program> = switch cols {
+  Nil => None;
+  Cons(c, rest) => Some(MkProgram(lengthNat(rest), VCons(c, fromList(rest))));
+}
+
+// Challenge: "the shortest sequence of instructions possible". The first
+// length that works, so O(L^2) per barcode: with L <= 8, at most 36 spot
+// visits. Length L always works (one instruction per position), so the
+// search ends there; `None` only if this code is wrong.
+effect function fewest(spots : List<Spot>) -{IO}-> Option<Program> {
+  const n = length(spots);
+  let p = 1;
+  while (p <= n) {
+    switch tryLength(spots, p)! {
+      Some(cols) => { return asProgram(cols); }
+      None => { }
+    }
+    p = p + 1;
+  }
+  return None;
+}
+
+// One program per barcode, in order, or `None` if any search failed.
+effect function fewestAll(codes : List<List<Spot>>) -{IO}-> Option<List<Program>> {
+  let progs : List<Program> = Nil;
+  let failed = false;
+  for (code of codes) {
+    switch fewest(code)! {
+      Some(prog) => { progs = Cons(prog, progs); }
+      None => { failed = true; }
+    }
+  }
+  return failed ? None : Some(reverse(progs));
+}
+
+// ---------------------------------------------------------------------------
+// 6. Parsing (plain code, not trusted beyond its types)
+// ---------------------------------------------------------------------------
+
+// Challenge: "red (r), orange (o), yellow (y), green (g), blue (b), and
+// violet (v) ... a question mark (?)". Anything else is refused.
+function spotOf(ch : String) -> Option<Spot> =
+  eq(ch, "r") ? Some(Seen(R)) : eq(ch, "o") ? Some(Seen(O)) : eq(ch, "y") ? Some(Seen(Y)) :
+  eq(ch, "g") ? Some(Seen(G)) : eq(ch, "b") ? Some(Seen(B)) : eq(ch, "v") ? Some(Seen(V)) :
+  eq(ch, "?") ? Some(Smudged) : None
+
+// Helper: a line as spots; `None` at the first other character.
+function spotsAcc(chars : List<String>, acc : List<Spot>) -> Option<List<Spot>> = switch chars {
+  Nil => Some(reverse(acc));
+  Cons(ch, rest) => switch spotOf(ch) {
+    None => None;
+    Some(s) => spotsAcc(rest, Cons(s, acc));
+  };
+}
+
+// Challenge: "Each line of text in the list represents a single barcode".
+// An empty line is refused.
+function barcodeOf(line : String) -> Option<List<Spot>> =
+  isEmptyStr(line) ? None : spotsAcc(stringSplit(line, ""), Nil)
+
+function barcodesAcc(lines : List<String>, acc : List<List<Spot>>) -> Option<List<List<Spot>>> = switch lines {
+  Nil => Some(reverse(acc));
+  Cons(line, rest) => switch barcodeOf(line) {
+    None => None;
+    Some(code) => barcodesAcc(rest, Cons(code, acc));
+  };
+}
+
+// An empty file is an empty list, needing no instructions.
+function parseBarcodes(txt : String) -> Option<List<List<Spot>>> {
+  const body = trim(txt);
+  return isEmptyStr(body) ? Some(Nil) : barcodesAcc(stringSplit(body, "\n"), Nil);
+}
+
+// ---------------------------------------------------------------------------
+// 7. The certified answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "Figure out the fewest number of instructions required to
+// reprint each barcode". A plan for a list of barcodes, indexed by that
+// list: one program per barcode, in order, each with two erased proofs: it
+// reprints its barcode, and no shorter program does. The index makes it
+// impossible to pair a plan with a different list, or to skip a barcode.
+data Plan[codes : List<List<Spot>>] {
+    Done -> Plan[Nil]
+  | Next<code : List<Spot>, rest : List<List<Spot>>>(prog : Program,
+      erased prints : IsTrue(reprints(prog, code)), erased fewest : NoShorter(code, prog.k),
+      more : Plan[rest]) -> Plan[Cons(code, rest)]
+}
+
+// Challenge: "What is the total number of required instructions?"
+function planTotal<codes : List<List<Spot>>>(plan : Plan[codes], acc : Int) -> Int = switch plan {
+  Done => acc;
+  Next(prog, prints, fewest, more) => planTotal(more, acc + size(prog));
+}
+
+// Helper: one barcode. The run-time checks are `reprints` and
+// `shorterAllClash`; `noShorter` turns the second into the proposition the
+// plan needs. A bug in the algorithm gives `None`.
+function certifyOne<done : List<List<Spot>>>(code : List<Spot>, prog : Program, plan : Plan[done]) -> Option<Plan[Cons(code, done)]> =
+  whenTrue(reprints(prog, code),
+    (prints) => whenTrue(shorterAllClash(code, prog.k),
+      (clash) => Some(Next(prog, prints, noShorter(code, prog.k, clash), plan)),
+      None),
+    None)
+
+// Helper: reverse `xs` onto `ys`. Its own definition, so the lemma below
+// can follow it step by step.
+function revOnto<A>(xs : List<A>, ys : List<A>) -> List<A> = switch xs {
+  Nil => ys;
+  Cons(x, rest) => revOnto(rest, Cons(x, ys));
+}
+
+// Reversing twice gives the list back: `revOnto(revOnto(xs, ys), Nil)` is
+// `revOnto(ys, xs)`, by induction on `xs` (each step is the definition).
+// Not `erased`: `castPlan` matches on it at run time, and FableScript has
+// no transport along an erased equality for a run-time value. It costs one
+// loop over the list, and returns `Refl`.
+function revRev<A>(xs : List<A>, ys : List<A>) -> Id<List<A>>[revOnto(revOnto(xs, ys), Nil), revOnto(ys, xs)] =
+  switch xs {
+    Nil => Refl;
+    Cons(x, rest) => revRev(rest, Cons(x, ys));
+  }
+
+// A plan is built back to front: `Next` goes in front of the plan for the
+// barcodes after it. So walk the barcodes reversed, in a tail call (a loop
+// in the JavaScript: no stack growth, however many barcodes). The index
+// says which barcodes the plan covers so far: `revOnto(back, done)`.
+function certifyBack<done : List<List<Spot>>>(back : List<List<Spot>>, progs : List<Program>, plan : Plan[done]) -> Option<Plan[revOnto(back, done)]> =
+  switch back {
+    Nil => switch progs { Nil => Some(plan); Cons(p, rest) => None; };
+    Cons(code, rest) => switch progs {
+      Nil => None;
+      Cons(prog, more) => switch certifyOne(code, prog, plan) {
+        None => None;
+        Some(next) => certifyBack(rest, more, next);
+      };
+    };
+  }
+
+// Helper: a plan for one list is a plan for an equal list.
+function castPlan<a : List<List<Spot>>, b : List<List<Spot>>>(same : Id<List<List<Spot>>>[a, b], plan : Plan[a]) -> Plan[b] =
+  switch same { Refl => plan; }
+
+function castOption<a : List<List<Spot>>, b : List<List<Spot>>>(same : Id<List<List<Spot>>>[a, b], found : Option<Plan[a]>) -> Option<Plan[b]> =
+  switch found { None => None; Some(plan) => Some(castPlan(same, plan)); }
+
+// Check the programs the algorithm found, barcode by barcode. Reversed
+// twice: `revRev` says the result is a plan for `codes` itself.
+function certify(codes : List<List<Spot>>, progs : List<Program>) -> Option<Plan[codes]> =
+  castOption(revRev(codes, Nil), certifyBack(revOnto(codes, Nil), revOnto(progs, Nil), Done))
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2026/day04/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(switch parseBarcodes(txt) {
+    Some(codes) => switch fewestAll(codes)! {
+      Some(progs) => switch certify(codes, progs) {
+        Some(plan) => showInt(planTotal(plan, 0));
+        None => "no certified answer";
+      };
+      None => "no certified answer";
+    };
+    None => "not a list of barcodes of r, o, y, g, b, v and '?'";
+  });
+}
+
+export { Color, R, O, Y, G, B, V, Spot, Seen, Smudged, Program, MkProgram, size, reprints, NoShorter,
+         clashes, shorterAllClash, noShorter, Plan, Done, Next, planTotal, certify, fewest, fewestAll,
+         parseBarcodes, spotOf, asProgram,
+         natEq, nextSlot, at, shows, printsFrom, differs,
+         andL, andR, contra, byCases, agree, natSound, ltOfLeNe }

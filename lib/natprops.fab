@@ -1,7 +1,7 @@
 // lib/natprops.fab: laws of `Nat`, proved by induction: its order, its equality, and the
 // arithmetic facts our proofs needed.
 //
-//     import { natSound, natLtIrr, natLeqTrans, plusZero, plusSucc, plusAssoc } from "../lib/natprops.fab"
+//     import { natSound, natLtIrr, natLeqTrans, plusZero, plusSucc, plusAssoc } from "../../lib/natprops.fab"
 //
 // Sections N1-N4 are the FableScript development library's `fable:natprops`, as it is there (with
 // `natSound` proved directly, since `natEq` is structural here). `fable:nat`'s `natLeq` and `natLt`

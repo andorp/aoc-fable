@@ -1,0 +1,712 @@
+// Day 9, part 2: the print time of the mainboard once every damaged trace is
+// repaired so that all the traces form a single closed loop.
+//
+//   fable run 2026/day09/part2.fab 2026/day09/example   # 662985
+//   fable run 2026/day09/part2.fab 2026/day09/input
+//
+// The tutorial is 2026/day09/README.md ("Part 2"). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it
+// necessary. Tiles, shapes, the board and its parser come from part1.fab;
+// positions, directions and the grid walks from lib/grid.fab.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2026/day09/part2.md)
+// ===========================================================================
+//
+//   (a) "You'll need to deduce the shape of every damaged trace on the
+//        board"            -> a REPAIR gives each damaged tile a shape and
+//                             nothing else: the type of a tile's choice
+//                             depends on the tile (`Choice(t)`: a shape
+//                             for `.`, nothing for `#` or a known trace),
+//                             so a repair can't move an obstruction or
+//                             change a known trace                   (section 1)
+//   (b) "every trace on the board forms a single connected circuit", "so
+//        that all of the traces form a single giant closed loop"
+//                          -> THE SPECIFICATION, about the repaired board:
+//                             `Closed`: every two neighbouring positions
+//                             agree on their shared side (a trace connects
+//                             towards a tile exactly when that tile connects
+//                             back; never into an obstruction or off the
+//                             board), so every trace has its two neighbours;
+//                             `Connected`: every trace is linked to one
+//                             start trace by a path along the connections
+//                             (`Reach`, an inductive proposition)    (section 2)
+//   (c) "How many microseconds would it take to print?"
+//                          -> part 1's read-out on the repaired board, pinned
+//                             by the puzzle's 6 x 6 example at compile time (section 6)
+//
+// The program solves the loop with plain array code (section 7): constraint
+// propagation over the edges between neighbours, with a table of path ends
+// that forbids closing a loop too early. It is not trusted. It hands over the
+// repair and a CERTIFICATE of connectivity: for every trace, the direction of
+// the trace before it along the loop and its distance from the start
+// (`Mark`), a spanning path. One linear test (section 4) checks the repair
+// and the marks, and section 5 proves that it implies the specification:
+// `Closed` from the local test at every side, `Connected` by induction on
+// the distances.
+//
+// Assumptions it checks instead of trusting: everything the specification
+// says. What it does not show: that the repair is the only one (the puzzle
+// promises a single answer; see the README's "What is not proven").
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, intToNat } from "fable:nat"
+import { Vec, VNil, VCons } from "fable:vec"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFill, arrayGet, arrayGetOr, arraySet, arrayPush, arrayPop } from "fable:array"
+import { both, implies, not, andL, andR, mp, eqB } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { natEq, natToIntAcc } from "../../lib/nat.fab"
+import { natSound, predEq } from "../../lib/natprops.fab"
+import { nth, headOf, tailOf } from "../../lib/list.fab"
+import { Done } from "../../lib/option.fab"
+import { Bin, BZ, B0, B1, toNat, inc, binEq, incSound, binSound } from "../../lib/bin.fab"
+import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb, nth2, nbAt, gridOk, facingOf, cellOf, gridIx, gridIxAt } from "../../lib/grid.fab"
+import { Shape, Bar, Dash, F, Seven, L, J, Tile, Wall, Trace, Damaged, points, Board, MkBoard, grid, View, parseBoard, printTime, shapeOf, rowFor } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The repair: a shape for each damaged tile, and nothing else
+// ---------------------------------------------------------------------------
+
+// Challenge: "deduce the shape of every damaged trace". What there is to
+// choose at a tile: a shape at a damaged trace, nothing (`Done`, the type
+// with one value) at an obstruction or a known trace. A type computed from a
+// value: the checker evaluates `Choice(t)` once it knows t.
+function Choice(t : Tile) -> Type = switch t { Wall => Done; Trace(s) => Done; Damaged => Shape; }
+
+// The tile after the repair. An obstruction stays one, a known trace keeps
+// its shape, and a damaged trace becomes the trace chosen for it.
+function repaired(t : Tile, ch : Choice(t)) -> Tile = switch t { Wall => Wall; Trace(s) => Trace(s); Damaged => Trace(ch); }
+
+// The choices for a row of tiles, one per tile, in a list whose type is the
+// row itself: `FTile` puts a `Choice(t)` in front of the choices for the
+// rest. A row's repair can't be longer, shorter or of another row.
+data Fixes[ts : List<Tile>] {
+    FEnd -> Fixes[Nil]
+  | FTile<t : Tile, ts : List<Tile>>(ch : Choice(t), rest : Fixes[ts]) -> Fixes[Cons(t, ts)]
+}
+
+// The same for the rows of a board.
+data Repair[g : List<List<Tile>>] {
+    REnd -> Repair[Nil]
+  | RRow<ts : List<Tile>, g : List<List<Tile>>>(row : Fixes[ts], rest : Repair[g]) -> Repair[Cons(ts, g)]
+}
+
+// The repaired rows. Both calls sit under a constructor: loops.
+function fixRow(ts : List<Tile>, fx : Fixes[ts]) -> List<Tile> = switch ts {
+  Nil => Nil;
+  Cons(t, rest) => switch fx { FTile(ch, more) => Cons(repaired(t, ch), fixRow(rest, more)); };
+}
+
+function fixGrid(g : List<List<Tile>>, fx : Repair[g]) -> List<List<Tile>> = switch g {
+  Nil => Nil;
+  Cons(ts, rest) => switch fx { RRow(row, more) => Cons(fixRow(ts, row), fixGrid(rest, more)); };
+}
+
+// The repaired board, as rows of tiles.
+function repairOf(b : Board, fx : Repair[grid(b)]) -> List<List<Tile>> = fixGrid(grid(b), fx)
+
+// ---------------------------------------------------------------------------
+// 2. The specification: one closed loop through every trace
+// ---------------------------------------------------------------------------
+
+// Challenge: "F connects to the tile below it and the tile to the right"
+// (part 1). Does the tile connect in direction d? Only a trace does; off the
+// board, an obstruction (and a damaged tile, which a repair leaves none of)
+// doesn't.
+function joins(o : Option<Tile>, d : Dir) -> Bool = switch o {
+  None => false;
+  Some(t) => switch t { Wall => false; Trace(s) => points(s, d); Damaged => false; };
+}
+
+// A trace, at a position that may be off the board.
+function isTrace(o : Option<Tile>) -> Bool = switch o {
+  None => false;
+  Some(t) => switch t { Wall => false; Trace(s) => true; Damaged => false; };
+}
+
+// Challenge: "a single ... closed loop": every connection is answered. At
+// every position and in every direction, the tile there connects exactly
+// when the tile across connects back. So a trace never points into an
+// obstruction or off the board, and each of its two connections (its shape
+// has exactly two) is a neighbour connecting back.
+function Closed(g : List<List<Tile>>) -> Prop =
+  (r : Nat, c : Nat, d : Dir) -> IsTrue(eqB(joins(nth2<Tile>(g, r, c), d), joins(nbAt<Tile>(g, nb(r, c, d)), opp(d))))
+
+// Challenge: "every trace on the board forms a single connected circuit".
+// `Reach(g, r0, c0)[r, c]`: a path along the connections leads from the
+// trace at (r, c) to the start (r0, c0). `Home` is the start itself; `Hop`
+// takes one connection, from (r, c) across side d to (qr, qc), and a path on
+// from there.
+prop Reach(g : List<List<Tile>>, r0 : Nat, c0 : Nat)[r : Nat, c : Nat] {
+    Home() -> Reach(g, r0, c0)[r0, c0]
+  | Hop<r : Nat, c : Nat, d : Dir, qr : Nat, qc : Nat>(link : IsTrue(joins(nth2<Tile>(g, r, c), d)),
+      near : Id<Option<Pos>>[nb(r, c, d), Some(MkPos(qr, qc))], rest : Reach(g, r0, c0)[qr, qc]) -> Reach(g, r0, c0)[r, c]
+}
+
+// Helper (proofs): how many of the four directions a shape connects in.
+function ways(s : Shape) -> Int =
+  (points(s, Up) ? 1 : 0) + (points(s, Right) ? 1 : 0) + (points(s, Down) ? 1 : 0) + (points(s, Left) ? 1 : 0)
+
+// Challenge: "Every trace connects in exactly two directions" (part 1). The
+// table `points` says so, by computation over the six shapes.
+erased function twoWays(s : Shape) -> IsTrue(ways(s) === 2) = switch s {
+  Bar => trivial; Dash => trivial; F => trivial; Seven => trivial; L => trivial; J => trivial;
+}
+
+// Every trace is linked to the start. With `Closed`, every trace has exactly
+// two connections (`twoWays`), both answered: the connections form a graph
+// in which every trace has two neighbours, and `Connected` makes it
+// connected. Such a graph is one cycle (the README's "What is not proven":
+// this graph fact is not proven here).
+function Connected(g : List<List<Tile>>, r0 : Nat, c0 : Nat) -> Prop =
+  (r : Nat, c : Nat, here : IsTrue(isTrace(nth2<Tile>(g, r, c)))) -> Reach(g, r0, c0)[r, c]
+
+// Challenge: "Figure out how to fully repair every damaged trace". THE
+// ANSWER: a repair of the board with the proofs that the repaired board is
+// one closed loop: the start is a trace (there is a loop at all), every
+// connection is answered, and every trace is linked to the start. Only `fx`
+// reaches the JavaScript.
+data Answer(b : Board) {
+  MkAnswer(fx : Repair[grid(b)], erased r0 : Nat, erased c0 : Nat,
+           erased start : IsTrue(isTrace(nth2<Tile>(repairOf(b, fx), r0, c0))),
+           erased closed : Closed(repairOf(b, fx)),
+           erased loop : Connected(repairOf(b, fx), r0, c0))
+}
+
+// ---------------------------------------------------------------------------
+// 3. The certificate: where each trace comes from along the loop
+// ---------------------------------------------------------------------------
+
+// Helper (the certificate, not the puzzle): a trace's place in a spanning
+// path. `Start` is the start; `Back(d, k)` says that the trace before it is
+// across side d, and that it is k steps from the start (in binary: `Bin`,
+// lib/bin.fab, so that comparing two distances costs O(log k), not O(k));
+// `Unmarked` is a tile without a mark (an obstruction).
+data Mark { Start | Back(d : Dir, k : Bin) | Unmarked }
+
+// Helper: a repaired tile and its mark, what the test reads.
+data Spot { MkSpot(tile : Tile, mark : Mark) }
+
+// The tiles with their marks; a missing mark is `Unmarked`. Loops.
+function spotsRow(ts : List<Tile>, ms : List<Mark>) -> List<Spot> = switch ts {
+  Nil => Nil;
+  Cons(t, rest) => switch ms {
+    Nil => Cons(MkSpot(t, Unmarked), spotsRow(rest, ms));
+    Cons(m, more) => Cons(MkSpot(t, m), spotsRow(rest, more));
+  };
+}
+
+function spotsOf(g : List<List<Tile>>, ms : List<List<Mark>>) -> List<List<Spot>> = switch g {
+  Nil => Nil;
+  Cons(ts, rest) => switch ms {
+    Nil => Cons(spotsRow(ts, Nil), spotsOf(rest, ms));
+    Cons(m, more) => Cons(spotsRow(ts, m), spotsOf(rest, more));
+  };
+}
+
+function tileS(o : Option<Spot>) -> Option<Tile> = switch o { None => None; Some(s) => switch s { MkSpot(t, m) => Some(t); }; }
+function markS(o : Option<Spot>) -> Mark = switch o { None => Unmarked; Some(s) => switch s { MkSpot(t, m) => m; }; }
+
+// The distance a mark gives: 0 at the start.
+function rank(m : Mark) -> Bin = switch m { Start => BZ; Back(d, k) => k; Unmarked => BZ; }
+function rankS(o : Option<Spot>) -> Bin = rank(markS(o))
+
+// ---------------------------------------------------------------------------
+// 4. The loop test
+// ---------------------------------------------------------------------------
+
+// Across side dx of x, facing side dy of y. If x's mark says the trace
+// before it is across dx at distance k - 1, then x connects that way, y is
+// a trace, and y's distance plus one is k.
+function leads(m : Mark, dx : Dir, x : Option<Tile>, y : Option<Spot>) -> Bool = switch m {
+  Start => true;
+  Back(d, k) => implies(eq(d, dx), both(joins(x, dx), both(isTrace(tileS(y)), binEq(inc(rankS(y)), k))));
+  Unmarked => true;
+}
+
+// The test across one side: the two tiles agree on it (`Closed`), and the
+// mark of x, if it points that way, is one step further than y's.
+function meets(x : Option<Spot>, dx : Dir, y : Option<Spot>, dy : Dir) -> Bool =
+  both(eqB(joins(tileS(x), dx), joins(tileS(y), dy)), leads(markS(x), dx, tileS(x), y))
+
+// The test of one tile: a trace has a mark.
+function marked(m : Mark) -> Bool = switch m { Start => true; Back(d, k) => true; Unmarked => false; }
+function cellT(o : Option<Spot>) -> Bool = implies(isTrace(tileS(o)), marked(markS(o)))
+
+// The test that sees the position: the start mark is at (r0, c0) only. Only
+// the start pays for the comparison (`natEq`, O(n)).
+function startHere(r0 : Nat, c0 : Nat, i : Nat, j : Nat, s : Spot) -> Bool = switch s {
+  MkSpot(t, m) => switch m { Start => both(natEq(i, r0), natEq(j, c0)); Back(d, k) => true; Unmarked => true; };
+}
+
+function startAt(r0 : Nat, c0 : Nat) -> (Nat, Nat, Spot) -> Bool = (i : Nat, j : Nat, s : Spot) => startHere(r0, c0, i, j, s)
+
+// THE LOOP TEST: every tile and both sides of every edge (`gridOk`,
+// lib/grid.fab), the start mark only at (r0, c0), and a trace there.
+// O(n^2 log n) for an n x n board: two walks, and a `Bin` comparison per
+// marked trace.
+function loopOk(vs : List<List<Spot>>, r0 : Nat, c0 : Nat) -> Bool =
+  both(gridOk<Spot>(cellT, meets, vs), both(gridIx<Spot>(startAt(r0, c0), vs), isTrace(tileS(nth2<Spot>(vs, r0, c0)))))
+
+// ---------------------------------------------------------------------------
+// 5. The proofs: the test implies the specification
+// ---------------------------------------------------------------------------
+
+// The spots show the repaired tiles, at every position.
+erased function spotsRowAt(ts : List<Tile>, ms : List<Mark>, c : Nat) -> Id<Option<Tile>>[tileS(nth<Spot>(spotsRow(ts, ms), c)), nth<Tile>(ts, c)] = switch ts {
+  Nil => Refl;
+  Cons(t, rest) => switch ms {
+    Nil => switch c { Z => Refl; S(k) => spotsRowAt(rest, ms, k); };
+    Cons(m, more) => switch c { Z => Refl; S(k) => spotsRowAt(rest, more, k); };
+  };
+}
+
+erased function spotsAt(g : List<List<Tile>>, ms : List<List<Mark>>, r : Nat, c : Nat) -> Id<Option<Tile>>[tileS(nth2<Spot>(spotsOf(g, ms), r, c)), nth2<Tile>(g, r, c)] = switch g {
+  Nil => Refl;
+  Cons(ts, rest) => switch ms {
+    Nil => switch r { Z => spotsRowAt(ts, Nil, c); S(k) => spotsAt(rest, ms, k, c); };
+    Cons(m, more) => switch r { Z => spotsRowAt(ts, m, c); S(k) => spotsAt(rest, more, k, c); };
+  };
+}
+
+erased function spotsNb(g : List<List<Tile>>, ms : List<List<Mark>>, o : Option<Pos>) -> Id<Option<Tile>>[tileS(nbAt<Spot>(spotsOf(g, ms), o)), nbAt<Tile>(g, o)] = switch o {
+  None => Refl;
+  Some(q) => switch q { MkPos(qr, qc) => spotsAt(g, ms, qr, qc); };
+}
+
+// The three parts of the test.
+erased function gridPart(vs : List<List<Spot>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(vs, r0, c0))) -> IsTrue(gridOk<Spot>(cellT, meets, vs)) =
+  andL(gridOk<Spot>(cellT, meets, vs), both(gridIx<Spot>(startAt(r0, c0), vs), isTrace(tileS(nth2<Spot>(vs, r0, c0)))), ok)
+
+erased function startPart(vs : List<List<Spot>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(vs, r0, c0))) -> IsTrue(gridIx<Spot>(startAt(r0, c0), vs)) =
+  andL(gridIx<Spot>(startAt(r0, c0), vs), isTrace(tileS(nth2<Spot>(vs, r0, c0))),
+    andR(gridOk<Spot>(cellT, meets, vs), both(gridIx<Spot>(startAt(r0, c0), vs), isTrace(tileS(nth2<Spot>(vs, r0, c0)))), ok))
+
+erased function tracePart(vs : List<List<Spot>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(vs, r0, c0))) -> IsTrue(isTrace(tileS(nth2<Spot>(vs, r0, c0)))) =
+  andR(gridIx<Spot>(startAt(r0, c0), vs), isTrace(tileS(nth2<Spot>(vs, r0, c0))),
+    andR(gridOk<Spot>(cellT, meets, vs), both(gridIx<Spot>(startAt(r0, c0), vs), isTrace(tileS(nth2<Spot>(vs, r0, c0)))), ok))
+
+// The test across side d of (r, c), whichever direction (`facingOf`).
+erased function meetsAt(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(spotsOf(g, ms), r0, c0)), r : Nat, c : Nat, d : Dir)
+    -> IsTrue(meets(nth2<Spot>(spotsOf(g, ms), r, c), d, nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)), opp(d))) =
+  facingOf<Spot>(cellT, meets, trivial, trivial, spotsOf(g, ms), gridPart(spotsOf(g, ms), r0, c0, ok), r, c, d)
+
+// --- Closed ---
+
+erased function closedOf(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(spotsOf(g, ms), r0, c0))) -> Closed(g) =
+  (r : Nat, c : Nat, d : Dir) =>
+    transport((y : Option<Tile>) => IsTrue(eqB(joins(nth2<Tile>(g, r, c), d), joins(y, opp(d)))), spotsNb(g, ms, nb(r, c, d)))(
+      transport((x : Option<Tile>) => IsTrue(eqB(joins(x, d), joins(tileS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d))), opp(d)))), spotsAt(g, ms, r, c))(
+        andL(eqB(joins(tileS(nth2<Spot>(spotsOf(g, ms), r, c)), d), joins(tileS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d))), opp(d))),
+          leads(markS(nth2<Spot>(spotsOf(g, ms), r, c)), d, tileS(nth2<Spot>(spotsOf(g, ms), r, c)), nbAt<Spot>(spotsOf(g, ms), nb(r, c, d))),
+          meetsAt(g, ms, r0, c0, ok, r, c, d))))
+
+// --- Connected: induction on the distance ---
+
+// Helper (proofs): a direction is itself.
+erased function dirRefl(d : Dir) -> IsTrue(eq(d, d)) = switch d { Up => trivial; Right => trivial; Down => trivial; Left => trivial; }
+
+// The tile at (r, c) is the spot's.
+erased function tileHere(g : List<List<Tile>>, ms : List<List<Mark>>, r : Nat, c : Nat, t : Tile, m : Mark,
+    eo : Id<Option<Spot>>[nth2<Spot>(spotsOf(g, ms), r, c), Some(MkSpot(t, m))]) -> Id<Option<Tile>>[nth2<Tile>(g, r, c), Some(t)] =
+  trans(sym(spotsAt(g, ms, r, c)), cong((o : Option<Spot>) => tileS(o), eo))
+
+// THE THEOREM: a trace whose distance is n reaches the start. By induction
+// on n. The case split is on the spot at (r, c), passed as a variable `o`
+// with the equation that it is the spot there (a `switch` on `nth2(…)`
+// itself would refine nothing).
+erased function reachBy(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(spotsOf(g, ms), r0, c0)), n : Nat, r : Nat, c : Nat)
+    -> (e : Id<Nat>[toNat(rankS(nth2<Spot>(spotsOf(g, ms), r, c))), n]) -> (here : IsTrue(isTrace(nth2<Tile>(g, r, c)))) -> Reach(g, r0, c0)[r, c] =
+  (e) => (here) => reachSpot(g, ms, r0, c0, ok, n, r, c, nth2<Spot>(spotsOf(g, ms), r, c), Refl)(e)(
+    transport((x : Option<Tile>) => IsTrue(isTrace(x)), sym(spotsAt(g, ms, r, c)))(here))
+
+erased function reachSpot(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(spotsOf(g, ms), r0, c0)), n : Nat, r : Nat, c : Nat,
+    o : Option<Spot>, eo : Id<Option<Spot>>[nth2<Spot>(spotsOf(g, ms), r, c), o])
+    -> (e : Id<Nat>[toNat(rankS(o)), n]) -> (here : IsTrue(isTrace(tileS(o)))) -> Reach(g, r0, c0)[r, c] = switch o {
+  None => (e) => (here) => switch here { };
+  Some(s) => switch s {
+    MkSpot(t, m) => switch m {
+      // a trace has a mark (the tile test)
+      Unmarked => (e) => (here) => switch mp(isTrace(Some(t)), false,
+          transport((x : Option<Spot>) => IsTrue(cellT(x)), eo)(cellOf<Spot>(cellT, meets, trivial, trivial, spotsOf(g, ms), gridPart(spotsOf(g, ms), r0, c0, ok), r, c)),
+          here) { };
+      // the start mark is only at the start (the position test)
+      Start => (e) => (here) => atStart(g, r0, c0, r, c,
+          gridIxAt<Spot>(startAt(r0, c0), spotsOf(g, ms), r, c, MkSpot(t, Start))(eo)(startPart(spotsOf(g, ms), r0, c0, ok)));
+      // one step back along the loop (the edge test)
+      Back(d, k) => (e) => (here) => reachBack(g, ms, r0, c0, ok, n, r, c, t, d, k, eo, e, nb(r, c, d), Refl)(
+          mp(eq(d, d), both(joins(Some(t), d), both(isTrace(tileS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)))), binEq(inc(rankS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)))), k))),
+            andR(eqB(joins(Some(t), d), joins(tileS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d))), opp(d))),
+              leads(Back(d, k), d, Some(t), nbAt<Spot>(spotsOf(g, ms), nb(r, c, d))),
+              transport((x : Option<Spot>) => IsTrue(meets(x, d, nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)), opp(d))), eo)(meetsAt(g, ms, r0, c0, ok, r, c, d))),
+            dirRefl(d)));
+    };
+  };
+}
+
+// The start: (r, c) is (r0, c0), and a path of no step leads there.
+erased function atStart(g : List<List<Tile>>, r0 : Nat, c0 : Nat, r : Nat, c : Nat, h : IsTrue(both(natEq(r, r0), natEq(c, c0)))) -> Reach(g, r0, c0)[r, c] =
+  transport((x : Nat) => Reach(g, r0, c0)[x, c], sym(natSound(r, r0, andL(natEq(r, r0), natEq(c, c0), h))))(
+    transport((y : Nat) => Reach(g, r0, c0)[r0, y], sym(natSound(c, c0, andR(natEq(r, r0), natEq(c, c0), h))))(Home(g, r0, c0)))
+
+// One step: the neighbour across d is a trace one step nearer the start.
+// Its position is split as a variable `o` (off the board: no trace there).
+erased function reachBack(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(spotsOf(g, ms), r0, c0)), n : Nat, r : Nat, c : Nat,
+    t : Tile, d : Dir, k : Bin, eo : Id<Option<Spot>>[nth2<Spot>(spotsOf(g, ms), r, c), Some(MkSpot(t, Back(d, k)))], e : Id<Nat>[toNat(k), n],
+    o : Option<Pos>, en : Id<Option<Pos>>[nb(r, c, d), o])
+    -> (h : IsTrue(both(joins(Some(t), d), both(isTrace(tileS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)))), binEq(inc(rankS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)))), k)))))
+    -> Reach(g, r0, c0)[r, c] =
+  (h) => reachNext(g, ms, r0, c0, ok, n, r, c, d, k, e, o, en,
+    transport((x : Option<Tile>) => IsTrue(joins(x, d)), sym(tileHere(g, ms, r, c, t, Back(d, k), eo)))(andL(joins(Some(t), d), both(isTrace(tileS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)))), binEq(inc(rankS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)))), k)), h)))(
+    transport((p : Option<Pos>) => IsTrue(both(isTrace(tileS(nbAt<Spot>(spotsOf(g, ms), p))), binEq(inc(rankS(nbAt<Spot>(spotsOf(g, ms), p))), k))), en)(
+      andR(joins(Some(t), d), both(isTrace(tileS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)))), binEq(inc(rankS(nbAt<Spot>(spotsOf(g, ms), nb(r, c, d)))), k)), h)))
+
+erased function reachNext(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(spotsOf(g, ms), r0, c0)), n : Nat, r : Nat, c : Nat,
+    d : Dir, k : Bin, e : Id<Nat>[toNat(k), n], o : Option<Pos>, en : Id<Option<Pos>>[nb(r, c, d), o], link : IsTrue(joins(nth2<Tile>(g, r, c), d)))
+    -> (h : IsTrue(both(isTrace(tileS(nbAt<Spot>(spotsOf(g, ms), o))), binEq(inc(rankS(nbAt<Spot>(spotsOf(g, ms), o))), k)))) -> Reach(g, r0, c0)[r, c] = switch o {
+  None => (h) => switch andL(false, binEq(inc(rankS(None)), k), h) { };
+  Some(q) => switch q {
+    MkPos(qr, qc) => (h) => reachOn(g, ms, r0, c0, ok, n, r, c, d, qr, qc, link, en,
+        andL(isTrace(tileS(nth2<Spot>(spotsOf(g, ms), qr, qc))), binEq(inc(rankS(nth2<Spot>(spotsOf(g, ms), qr, qc))), k), h),
+        trans(trans(sym(incSound(rankS(nth2<Spot>(spotsOf(g, ms), qr, qc)))),
+          binSound(inc(rankS(nth2<Spot>(spotsOf(g, ms), qr, qc))), k, andR(isTrace(tileS(nth2<Spot>(spotsOf(g, ms), qr, qc))), binEq(inc(rankS(nth2<Spot>(spotsOf(g, ms), qr, qc))), k), h))), e));
+  };
+}
+
+// The neighbour at (qr, qc) is a trace at distance n - 1: by induction, it
+// reaches the start, and one hop more reaches it from (r, c).
+erased function reachOn(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(spotsOf(g, ms), r0, c0)), n : Nat, r : Nat, c : Nat,
+    d : Dir, qr : Nat, qc : Nat, link : IsTrue(joins(nth2<Tile>(g, r, c), d)), near : Id<Option<Pos>>[nb(r, c, d), Some(MkPos(qr, qc))],
+    there : IsTrue(isTrace(tileS(nth2<Spot>(spotsOf(g, ms), qr, qc)))), step : Id<Nat>[S(toNat(rankS(nth2<Spot>(spotsOf(g, ms), qr, qc)))), n]) -> Reach(g, r0, c0)[r, c] = switch n {
+  Z => impossible "the step says S(x) = 0";
+  S(m) => Hop(g, r0, c0, link, near,
+    reachBy(g, ms, r0, c0, ok, m, qr, qc)(predEq(toNat(rankS(nth2<Spot>(spotsOf(g, ms), qr, qc))), m, step))(
+      transport((x : Option<Tile>) => IsTrue(isTrace(x)), spotsAt(g, ms, qr, qc))(there)));
+}
+
+erased function connectedOf(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(spotsOf(g, ms), r0, c0))) -> Connected(g, r0, c0) =
+  (r : Nat, c : Nat, here : IsTrue(isTrace(nth2<Tile>(g, r, c)))) =>
+    reachBy(g, ms, r0, c0, ok, toNat(rankS(nth2<Spot>(spotsOf(g, ms), r, c))), r, c)(Refl)(here)
+
+erased function startOf(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c0 : Nat, ok : IsTrue(loopOk(spotsOf(g, ms), r0, c0))) -> IsTrue(isTrace(nth2<Tile>(g, r0, c0))) =
+  transport((x : Option<Tile>) => IsTrue(isTrace(x)), spotsAt(g, ms, r0, c0))(tracePart(spotsOf(g, ms), r0, c0, ok))
+
+// The certificate: the loop test once, then the proofs.
+function certify(b : Board, fx : Repair[grid(b)], ms : List<List<Mark>>, r0 : Nat, c0 : Nat) -> Option<Answer(b)> =
+  whenTrue(loopOk(spotsOf(repairOf(b, fx), ms), r0, c0), (ok) =>
+    Some(MkAnswer(b, fx, r0, c0, startOf(repairOf(b, fx), ms, r0, c0, ok), closedOf(repairOf(b, fx), ms, r0, c0, ok),
+      connectedOf(repairOf(b, fx), ms, r0, c0, ok))), None)
+
+// ---------------------------------------------------------------------------
+// 6. The read-out
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many microseconds would it take to print?" Part 1's
+// read-out (`printTime`) on the repaired board, each trace with its four
+// sides (`rowFor`).
+function viewsOf(g : List<List<Tile>>) -> List<List<View>> = switch g { Nil => Nil; Cons(ts, rest) => Cons(rowFor(ts), viewsOf(rest)); }
+
+function repairTime(g : List<List<Tile>>) -> Int = printTime(viewsOf(g))
+
+// Helper (examples): a row of tiles.
+function trow(a : Tile, b : Tile, c : Tile, d : Tile, e : Tile, f : Tile) -> List<Tile> = Cons(a, Cons(b, Cons(c, Cons(d, Cons(e, Cons(f, Nil))))))
+
+// Challenge: "You can repair the rest of the damaged traces to make a single
+// closed loop like this: F-7#F7 / L7|FJ| / FJLJFJ / L7F7L7 / FJ|L7| / L-J#LJ.
+// Printing the above mainboard would take 662985 microseconds." The
+// read-out on the puzzle's repaired example, evaluated by the checker.
+const exampleTime : IsTrue(repairTime(Cons(trow(Trace(F), Trace(Dash), Trace(Seven), Wall, Trace(F), Trace(Seven)),
+                                    Cons(trow(Trace(L), Trace(Seven), Trace(Bar), Trace(F), Trace(J), Trace(Bar)),
+                                    Cons(trow(Trace(F), Trace(J), Trace(L), Trace(J), Trace(F), Trace(J)),
+                                    Cons(trow(Trace(L), Trace(Seven), Trace(F), Trace(Seven), Trace(L), Trace(Seven)),
+                                    Cons(trow(Trace(F), Trace(J), Trace(Bar), Trace(L), Trace(Seven), Trace(Bar)),
+                                    Cons(trow(Trace(L), Trace(Dash), Trace(J), Wall, Trace(L), Trace(J)), Nil))))))) === 662985) = trivial;
+
+// Helper (examples): the 2 x 2 ring `F7 / LJ` (cases/ring), with every
+// trace damaged, and the marks the solver gives it: the start at the top
+// left, then around clockwise at distances 1, 2, 3.
+const ringBoard : Board = MkBoard(S(S(Z)), VCons(VCons(Damaged, VCons(Damaged, VNil)), VCons(VCons(Damaged, VCons(Damaged, VNil)), VNil)));
+
+const ringFix : Repair[grid(ringBoard)] =
+  RRow(FTile(F, FTile(Seven, FEnd)), RRow(FTile(L, FTile(J, FEnd)), REnd));
+
+const ringMarks : List<List<Mark>> =
+  Cons(Cons(Start, Cons(Back(Left, B1(BZ)), Nil)), Cons(Cons(Back(Right, B1(B1(BZ))), Cons(Back(Up, B0(B1(BZ))), Nil)), Nil));
+
+// A whole certified answer, built by the checker: the loop test runs at
+// compile time (`trivial`), and the three proofs are the theorems of
+// section 5 applied to it. Then the read-out on it is the case's 20060.
+// The test can be passed, and what passes it reads out right.
+const ringAnswer : Answer(ringBoard) =
+  MkAnswer(ringBoard, ringFix, Z, Z, startOf(repairOf(ringBoard, ringFix), ringMarks, Z, Z, trivial),
+    closedOf(repairOf(ringBoard, ringFix), ringMarks, Z, Z, trivial), connectedOf(repairOf(ringBoard, ringFix), ringMarks, Z, Z, trivial));
+
+const ringTime : IsTrue(repairTime(repairOf(ringBoard, ringAnswer.fx)) === 20060) = trivial;
+
+// ---------------------------------------------------------------------------
+// 7. Solving: propagation over edges, with path ends
+// ---------------------------------------------------------------------------
+//
+// Not trusted. Cells are numbered r * n + c. `sides[4 * i + d]` is side d of
+// cell i: 0 unknown, 1 used, 2 unused; a side and the facing side of the
+// neighbour are always set together. Used sides form paths; each path end
+// knows its other end (`other`) and the path's length in tiles (`size`).
+
+// Helper: directions as numbers 0..3 (up, right, down, left), for the arrays.
+function dirNum(d : Dir) -> Int = switch d { Up => 0; Right => 1; Down => 2; Left => 3; }
+function dirOf(k : Int) -> Dir = k === 0 ? Up : k === 1 ? Right : k === 2 ? Down : Left
+
+data Solver {
+  MkSolver(n : Int, tiles : Array<Tile>, sides : Array<Int>, other : Array<Int>, size : Array<Int>, work : Array<Int>, live : Int, state : Array<Int>)
+}
+// state[0]: 0 running, 1 contradiction; state[1]: 1 once the loop is closed
+
+// The cell across side k of cell i, or -1 off the board.
+function across(n : Int, i : Int, k : Int) -> Int {
+  const r = i / n;
+  const c = i % n;
+  if (k === 0) { return r === 0 ? -1 : i - n; }
+  if (k === 1) { return c === n - 1 ? -1 : i + 1; }
+  if (k === 2) { return r === n - 1 ? -1 : i + n; }
+  return c === 0 ? -1 : i - 1;
+}
+
+// The side of a that faces b, or -1 if they are not neighbours.
+function facingSide(n : Int, a : Int, b : Int) -> Int =
+  across(n, a, 0) === b ? 0 : across(n, a, 1) === b ? 1 : across(n, a, 2) === b ? 2 : across(n, a, 3) === b ? 3 : -1
+
+function isWall(t : Tile) -> Bool = switch t { Wall => true; Trace(s) => false; Damaged => false; }
+
+effect function wallAt(st : Solver, i : Int) -{IO}-> Bool = i < 0 ? true : isWall(arrayGetOr(st.tiles, i, Wall)!)
+
+effect function stop(st : Solver) -{IO}-> Unit {
+  arraySet(st.state, 0, 1)!;
+  return {};
+}
+
+effect function used(st : Solver, i : Int) -{IO}-> Int {
+  let u = 0;
+  for (let k = 0; k < 4; k = k + 1) { if (arrayGetOr(st.sides, 4 * i + k, 0)! === 1) { u = u + 1; } }
+  return u;
+}
+
+// Set side k of cell i (and the facing side) to v: 1 used, 2 unused.
+effect function put(st : Solver, i : Int, k : Int, v : Int) -{IO}-> Unit {
+  const j = across(st.n, i, k);
+  const cur = arrayGetOr(st.sides, 4 * i + k, 0)!;
+  if (cur !== 0) {
+    if (cur !== v) { stop(st)!; return {}; }
+    return {};
+  }
+  if (wallAt(st, j)!) {
+    if (v === 1) { stop(st)!; return {}; }
+    arraySet(st.sides, 4 * i + k, 2)!;
+    return {};
+  }
+  arraySet(st.sides, 4 * i + k, v)!;
+  arraySet(st.sides, 4 * j + (k + 2) % 4, v)!;
+  arrayPush(st.work, i)!;
+  arrayPush(st.work, j)!;
+  if (v === 1) {
+    if (used(st, i)! > 2 || used(st, j)! > 2) { stop(st)!; return {}; }
+    join(st, i, j)!;
+    return {};
+  }
+  return {};
+}
+
+// A used edge joins the paths ending at a and b. If it closes a loop, the
+// loop must hold every trace. Otherwise the two far ends must not be joined
+// by an edge before every trace is on the path: that edge is unused.
+effect function join(st : Solver, a : Int, b : Int) -{IO}-> Unit {
+  const oa = arrayGetOr(st.other, a, a)!;
+  const ob = arrayGetOr(st.other, b, b)!;
+  if (oa === b) {
+    if (arrayGetOr(st.size, a, 0)! !== st.live) { stop(st)!; return {}; }
+    arraySet(st.state, 1, 1)!;
+    return {};
+  }
+  const s = arrayGetOr(st.size, a, 0)! + arrayGetOr(st.size, b, 0)!;
+  arraySet(st.other, oa, ob)!;
+  arraySet(st.other, ob, oa)!;
+  arraySet(st.size, oa, s)!;
+  arraySet(st.size, ob, s)!;
+  const k = facingSide(st.n, oa, ob);
+  if (s < st.live && k >= 0) {
+    if (arrayGetOr(st.sides, 4 * oa + k, 0)! === 0) { put(st, oa, k, 2)!; return {}; }
+    return {};
+  }
+  return {};
+}
+
+// "Exactly two directions": two used sides leave the others unused; two
+// sides that can still be used, with the others unused, must both be used.
+effect function degree(st : Solver, i : Int) -{IO}-> Unit {
+  if (wallAt(st, i)!) { return {}; }
+  let u = 0;
+  let open = 0;
+  for (let k = 0; k < 4; k = k + 1) {
+    const v = arrayGetOr(st.sides, 4 * i + k, 0)!;
+    if (v === 1) { u = u + 1; }
+    if (v === 0) { open = open + 1; }
+  }
+  if (u > 2 || u + open < 2) { stop(st)!; return {}; }
+  if (open > 0 && (u === 2 || u + open === 2)) {
+    for (let k = 0; k < 4; k = k + 1) {
+      if (arrayGetOr(st.sides, 4 * i + k, 0)! === 0) { put(st, i, k, u === 2 ? 2 : 1)!; }
+    }
+    return {};
+  }
+  return {};
+}
+
+effect function propagate(st : Solver) -{IO}-> Unit {
+  while (arrayGetOr(st.state, 0, 1)! === 0) {
+    switch (arrayPop(st.work)!) {
+      None => break;
+      Some(i) => { degree(st, i)!; }
+    }
+  }
+  return {};
+}
+
+// Helper: the board's tiles in one array, row by row.
+effect function tilesOf(b : Board, cells : Int) -{IO}-> Array<Tile> {
+  const a = arrayFill(cells, Wall)!;
+  let i = 0;
+  for (row of grid(b)) { for (t of row) { arraySet(a, i, t)!; i = i + 1; } }
+  return a;
+}
+
+// Solve: the sides of every cell, or `None` on a contradiction or when the
+// propagation leaves an edge unknown (no guessing).
+effect function solveLoop(b : Board) -{IO}-> Option<Solver> {
+  const n = natToIntAcc(b.n, 0);
+  const cells = n * n;
+  const tiles = tilesOf(b, cells)!;
+  let live = 0;
+  for (let i = 0; i < cells; i = i + 1) { if (!isWall(arrayGetOr(tiles, i, Wall)!)) { live = live + 1; } }
+  const sizes = arrayFill(cells, 1)!;
+  const others = arrayFill(cells, 0)!;
+  for (let i = 0; i < cells; i = i + 1) { arraySet(others, i, i)!; }
+  const st = MkSolver(n, tiles, arrayFill(4 * cells, 0)!, others, sizes, arrayFill(0, 0)!, live, arrayFill(2, 0)!);
+  for (let i = 0; i < cells; i = i + 1) {
+    switch (arrayGetOr(tiles, i, Wall)!) {
+      Wall => { }
+      Damaged => { for (let k = 0; k < 4; k = k + 1) { if (wallAt(st, across(n, i, k))!) { put(st, i, k, 2)!; } } }
+      Trace(s) => { for (let k = 0; k < 4; k = k + 1) { put(st, i, k, points(s, dirOf(k)) ? 1 : 2)!; } }
+    }
+  }
+  for (let i = 0; i < cells; i = i + 1) { arrayPush(st.work, i)!; }
+  propagate(st)!;
+  if (arrayGetOr(st.state, 0, 1)! !== 0) { return None; }
+  for (let i = 0; i < cells; i = i + 1) {
+    if (!wallAt(st, i)!) {
+      for (let k = 0; k < 4; k = k + 1) { if (arrayGetOr(st.sides, 4 * i + k, 0)! === 0) { return None; } }
+    }
+  }
+  return Some(st);
+}
+
+// The shape of cell i from its sides (part 1's `shapeOf`; `None` unless
+// exactly two are used).
+effect function shapeAt(st : Solver, i : Int) -{IO}-> Option<Shape> =
+  shapeOf(arrayGetOr(st.sides, 4 * i, 0)! === 1, arrayGetOr(st.sides, 4 * i + 1, 0)! === 1,
+          arrayGetOr(st.sides, 4 * i + 2, 0)! === 1, arrayGetOr(st.sides, 4 * i + 3, 0)! === 1)
+
+// The choice for a tile from the solver's shape: a damaged tile takes it
+// (an arbitrary one if the solver has none: the test then refuses).
+function choose(t : Tile, o : Option<Shape>) -> Choice(t) = switch t {
+  Wall => Done;
+  Trace(s) => Done;
+  Damaged => switch o { None => Bar; Some(s) => s; };
+}
+
+function orNone(o : Option<List<Option<Shape>>>) -> List<Option<Shape>> = switch o { None => Nil; Some(xs) => xs; }
+function firstOf(xs : List<Option<Shape>>) -> Option<Shape> = switch xs { Nil => None; Cons(x, rest) => x; }
+
+function fixesOf(ts : List<Tile>, os : List<Option<Shape>>) -> Fixes[ts] = switch ts {
+  Nil => FEnd;
+  Cons(t, rest) => FTile(choose(t, firstOf(os)), fixesOf(rest, tailOf<Option<Shape>>(os)));
+}
+
+function repairFrom(g : List<List<Tile>>, oss : List<List<Option<Shape>>>) -> Repair[g] = switch g {
+  Nil => REnd;
+  Cons(ts, rest) => RRow(fixesOf(ts, orNone(headOf<List<Option<Shape>>>(oss))), repairFrom(rest, tailOf<List<Option<Shape>>>(oss)));
+}
+
+// Helper: an array of n * n values as n rows.
+effect function rowsOf<A>(a : Array<A>, n : Int, d : A) -{IO}-> List<List<A>> {
+  let rows : List<List<A>> = Nil;
+  for (let r = n - 1; r >= 0; r = r - 1) {
+    let row : List<A> = Nil;
+    for (let c = n - 1; c >= 0; c = c - 1) { row = Cons(arrayGetOr(a, r * n + c, d)!, row); }
+    rows = Cons(row, rows);
+  }
+  return rows;
+}
+
+// The marks: walk the loop from the first trace, counting the steps.
+effect function marksOf(st : Solver, start : Int) -{IO}-> Array<Mark> {
+  const marks = arrayFill(st.n * st.n, Unmarked)!;
+  arraySet(marks, start, Start)!;
+  let prev = -1;
+  let cur = start;
+  let k : Bin = BZ;
+  let steps = 0;
+  while (steps < st.live) {
+    let next = -1;
+    let back = 0;
+    for (let d = 0; d < 4; d = d + 1) {
+      const j = across(st.n, cur, d);
+      if (next < 0 && arrayGetOr(st.sides, 4 * cur + d, 0)! === 1 && j !== prev) { next = j; back = (d + 2) % 4; }
+    }
+    if (next < 0 || next === start) { break; }
+    k = inc(k);
+    arraySet(marks, next, Back(dirOf(back), k))!;
+    prev = cur;
+    cur = next;
+    steps = steps + 1;
+  }
+  return marks;
+}
+
+// ---------------------------------------------------------------------------
+// 8. Main
+// ---------------------------------------------------------------------------
+
+effect function firstTrace(st : Solver) -{IO}-> Int {
+  for (let i = 0; i < st.n * st.n; i = i + 1) { if (!wallAt(st, i)!) { return i; } }
+  return 0;
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2026/day09/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  switch (parseBoard(txt)) {
+    None => { print("refused: the board is not a square of the eight tile characters"); return {}; }
+    Some(b) => {
+      switch (solveLoop(b)!) {
+        None => { print("refused: no single loop found (the board contradicts itself, or the propagation got stuck)"); return {}; }
+        Some(st) => {
+          const shapes = arrayFill(st.n * st.n, None)!;
+          for (let i = 0; i < st.n * st.n; i = i + 1) { arraySet(shapes, i, shapeAt(st, i)!)!; }
+          const start = firstTrace(st)!;
+          const fx = repairFrom(grid(b), rowsOf(shapes, st.n, None)!);
+          const ms = rowsOf(marksOf(st, start)!, st.n, Unmarked)!;
+          print(switch certify(b, fx, ms, intToNat(start / st.n), intToNat(start % st.n)) {
+            None => "refused: the loop test fails";
+            Some(answer) => showInt(repairTime(repairOf(b, answer.fx)));
+          });
+          return {};
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 // lib/vec.fab: `Vec` functions the release's `fable:vec` lacks, from the FableScript development
 // library's `fable:vec`, as they are there.
 //
-//     import { fromListExact, init, last, snoc, take, drop } from "../lib/vec.fab"
+//     import { fromListExact, init, last, snoc, take, drop } from "../../lib/vec.fab"
 //
 // `fromListExact(n, xs)` is the vector of exactly n elements, or `None`: it recurses on n, so the
 // length comes out as the n you already have, with no length proof (Days 3 and 9 wrote it as
