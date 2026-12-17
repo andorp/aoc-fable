@@ -32,7 +32,7 @@ fablescript/HITCHHIKER-GUIDE.md   quick reference: read all of it before writing
 fablescript/HANDBOOK.md           full reference (~21k lines): grep it by section number, don't read it whole
 YYYY/README.md                    the year's page: the table of its days
 YYYY/dayXX/                       one day of one year (2026/day07), with:
-  input                           the puzzle input (given)
+  input                           the puzzle input (given, git-ignored: never commit it, nor a copy in cases/)
   example                         the example from the puzzle text (we create it)
   part1.md                        puzzle text for part 1 (given)
   part2.md                        puzzle text for part 2 (appears once part 1 is solved; a year's last day may have none)

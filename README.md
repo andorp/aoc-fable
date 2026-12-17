@@ -55,6 +55,9 @@ scripts/build-js.py 2026/day02                      # rebuild a day's JavaScript
 scripts/build-js.py 2026                            # the same for a whole year
 ```
 
+The puzzle inputs are not in the repository: they belong to Advent of Code, and everyone gets a different one.
+Save yours as `YYYY/dayXX/input` (git ignores it). The answers in the tutorials and in `results.md` are for ours.
+
 The reference implementations run the same way: `python3 2026/day08/reference/part2.py 2026/day08/input`.
 
 Arguments after the input path go to the program (2026's Day 6 part 2 takes points and a light). One
@@ -67,7 +70,8 @@ starting with `-` needs `--` first:
 YYYY/README.md              the year's page: its days and their ideas
 YYYY/dayXX/                 one day, with:
   part1.md, part2.md          the puzzle text
-  input, example              the puzzle input and the puzzle's example
+  example                     the puzzle's example
+  input                       your puzzle input (not in git)
   cases/                      edge-case inputs: refusals, ties, empty input, more examples
   [cases/]X.args              extra arguments for case X, after the input path
   part1.fab, part2.fab        the solutions
@@ -86,5 +90,5 @@ CLAUDE.md                   project rules: file format, style, implementation st
 
 ## Note
 
-The puzzle texts and inputs belong to Advent of Code. The solutions are written with Claude Code,
+The puzzle texts belong to Advent of Code. The solutions are written with Claude Code,
 following `CLAUDE.md` and `recipes/solve-day.md`.

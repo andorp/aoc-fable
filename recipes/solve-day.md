@@ -122,7 +122,8 @@ loop, `showInt` needs an import.
 2. `fable run YYYY/dayXX/part1.fab YYYY/dayXX/input` must match the reference answer from step 1.
 3. Run edge-case inputs in the scratchpad (a tie, too few elements). They must give a refusal, not
    a number.
-4. Save the edge cases as files in `YYYY/dayXX/cases/` (one input per file, named after what it tests),
+4. Save the edge cases as files in `YYYY/dayXX/cases/` (one input per file, named after what it tests;
+   made up, never a copy of the real input, which git ignores),
    then run `scripts/build-js.py YYYY/dayXX`. It writes `YYYY/dayXX/js/partN.js` (plain) and
    `YYYY/dayXX/js/partN.opt.js` (`--opt`), runs every case with `fable run` and both bundles, and writes
    `YYYY/dayXX/results.md`. Read the emitted code for the core functions: is each erased proof gone,

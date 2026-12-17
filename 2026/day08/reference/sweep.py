@@ -36,6 +36,6 @@ with tempfile.TemporaryDirectory() as tmp:
             print('DIFF', bundle, seed, start, offset, length, out, ref)
 print(runs, 'bundle runs,', bad, 'differences')
 
-for seed in ['ab', 'abc', 'abcde', 'vnjqwtdb']:
+for seed in ['ab', 'abc', 'abcde', 'kfzmrhgx']:
     assert part1.password(seed, 1, 3000) == part2.password(seed, 1, 3000), seed
 print('part2.py agrees with part1.py on positions 0..2999 for 4 seeds')

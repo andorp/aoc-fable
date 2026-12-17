@@ -18,17 +18,17 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/empty` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/empty-seed` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/example-offset-1000 1000` | `dceacbed` | same | same |
-| `cases/far-start` | `qwnjvvqwtdjqwnjd` | same | same |
+| `cases/far-start` | `mrfzkkmrhgzmrfzg` | same | same |
 | `cases/length-zero` | *(no output)* | same | same |
-| `cases/long-password` | `vnjqwtdbvjnwqjdtwqvbdtwnjvbdtqwnjvbddjqwnjvbwtdjqwnjvvqwtdjqwnjdbvqwtdjqwnwtdbvqwtdjqwjnwtdbvqwtdjqbvjnwtdbvqwtdjtdbvjnwtdbvqwtdwqtdbvjnwtdbvqwtjnwqtdbvjnwtdbvqwbvjnwqtdbvjnwtdbvqddbvjnwqtdbvjnwtdbvqjddbvjnwqtdbvjnwtdbnwqjddbvjnwqtdbvjnwtdvjnwqjddbvjnwqtdbvjnwtwbvjnwqjddbvjnwqtdbvjnwdtwbvjnwqjddbvjnwqtdbvjnqjdtwbvjnwqjddbvjnwqtdbvjnwqjdtwbvjnwqjddbvjnwqtdbvvjnwqjdtwbvjnwqjddbvjnwqtdbqvvjnwqjdtwbvjnwqjddbvjnwqtdtwqvvjnwqjdtwbvjnwqjddbvjnwqtjdtwqvvjnwqjdtwbvjnwqjddbvjnwqwqjdtwqvvjnwqjdtwbvjnwqjddbvjnwjnwqjdtwqvvjnwqjdtwbvjnwqjddbvjnbdjnwqjdtwqvvjnwqjdtwbvjnwqjddbvjqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjddbvtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjddbjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjddwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjdwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqjdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjnwwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjndtwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjqjdtwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbvjwqjdtwqvbdtwnwqjdtwqvbdjnwqjdtwqvvjnwqjdtwbwn` | same | same |
+| `cases/long-password` | `kfzmrhgxkzfrmzghrmkxghrfzkxghmrfzkxggzmrfzkxrhgzmrfzkkmrhgzmrfzgxkmrhgzmrfrhgxkmrhgzmrzfrhgxkmrhgzmxkzfrhgxkmrhgzhgxkzfrhgxkmrhgrmhgxkzfrhgxkmrhzfrmhgxkzfrhgxkmrxkzfrmhgxkzfrhgxkmggxkzfrmhgxkzfrhgxkmzggxkzfrmhgxkzfrhgxfrmzggxkzfrmhgxkzfrhgkzfrmzggxkzfrmhgxkzfrhrxkzfrmzggxkzfrmhgxkzfrghrxkzfrmzggxkzfrmhgxkzfmzghrxkzfrmzggxkzfrmhgxkzfrmzghrxkzfrmzggxkzfrmhgxkkzfrmzghrxkzfrmzggxkzfrmhgxmkkzfrmzghrxkzfrmzggxkzfrmhghrmkkzfrmzghrxkzfrmzggxkzfrmhzghrmkkzfrmzghrxkzfrmzggxkzfrmrmzghrmkkzfrmzghrxkzfrmzggxkzfrzfrmzghrmkkzfrmzghrxkzfrmzggxkzfxgzfrmzghrmkkzfrmzghrxkzfrmzggxkzmkxgzfrmzghrmkkzfrmzghrxkzfrmzggxkhrmkxgzfrmzghrmkkzfrmzghrxkzfrmzggxzghrmkxgzfrmzghrmkkzfrmzghrxkzfrmzggrmzghrmkxgzfrmzghrmkkzfrmzghrxkzfrmzgrfrmzghrmkxgzfrmzghrmkkzfrmzghrxkzfrmzghrfrmzghrmkxgzfrmzghrmkkzfrmzghrxkzfrmkxghrfrmzghrmkxgzfrmzghrmkkzfrmzghrxkzfrrmkxghrfrmzghrmkxgzfrmzghrmkkzfrmzghrxkzfghrmkxghrfrmzghrmkxgzfrmzghrmkkzfrmzghrxkzmzghrmkxghrfrmzghrmkxgzfrmzghrmkkzfrmzghrxkzrmzghrmkxghrfrmzghrmkxgzfrmzghrmkkzfrmzghrxrf` | same | same |
 | `cases/missing-line` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/negative-start` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/non-letter-seed` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/not-a-number` | `refused: the input is not a seed, a start and a length` | same | same |
-| `cases/offset-10-76 10000000000000000000000000000000000000000000000000000000000000000000000000000` | `qvbdtwnjwqjdtwqv` | same | same |
-| `cases/offset-10-78 1000000000000000000000000000000000000000000000000000000000000000000000000000000` | `qvbdtwnjwqjdtwqv` | same | same |
-| `cases/offset-not-a-number 1e14` | `qvbdtwnjwqjdtwqv` | same | same |
-| `cases/offset-zero 0` | `qvbdtwnjwqjdtwqv` | same | same |
+| `cases/offset-10-76 10000000000000000000000000000000000000000000000000000000000000000000000000000` | `kxghmrfzkxrm` | same | same |
+| `cases/offset-10-78 1000000000000000000000000000000000000000000000000000000000000000000000000000000` | `kxghmrfzkxrm` | same | same |
+| `cases/offset-not-a-number 1e14` | `kxghmrfzkxrm` | same | same |
+| `cases/offset-zero 0` | `kxghmrfzkxrm` | same | same |
 | `cases/one-letter-seed` | `refused: a position of the password has no certified letter` | same | same |
 | `cases/one-letter-seed-step-1` | `aa` | same | same |
 | `cases/start-in-seed` | `bcd` | same | same |
@@ -48,17 +48,17 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/empty` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/empty-seed` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/example-offset-1000 1000` | `eccaedeb` | same | same |
-| `cases/far-start` | `jqnjvbdtqwnjvbdd` | same | same |
+| `cases/far-start` | `zmfzkxghmrfzkxgg` | same | same |
 | `cases/length-zero` | *(no output)* | same | same |
-| `cases/long-password` | `jvbwqvbdtwdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqvbdtwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqvbdvbwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqvbnjvbwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqvqwnjvbwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwqdjqwnjvbwtdjqnjvbdtqwnjvbddjqwnjvbwtdwnjvbdtqwnjvbddjqwnjvbwtwnjvbdtqwnjvbddjqwnjvdtwnjvbdtqwnjvbddjqwnbdtwnjvbdtqwnjvbddjqvbdtwnjvbdtqwnjvbddqvbdtwnjvbdtqwnjvbwbddjqwnjvbwtdjqnjvbdtqwnjvbddjqwnjvbwtd` | same | same |
+| `cases/long-password` | `zkxrmkxghrgzmfzkxghmrfzkxggzmrfzkxrhgrfzkxghmrfzkxggzmrfzkxrhrfzkxghmrfzkxggzmrfzkghrfzkxghmrfzkxggzmrfxghrfzkxghmrfzkxggzmkxghrfzkxghmrfzkxggmkxghrfzkxghmrfzkxrmkxghrhgzmfzkxghmrfzkxggzmrfzkxrhgrfzkxghmrfzkxggzmrfzkxrhrfzkxghmrfzkxggzmrfzkghrfzkxghmrfzkxggzmrfxghrfzkxghmrfzkxggzmkxghrfzkxghmrfzkxggmkxghrfzkxghmrfzkxrmkxgkxrhgzmfzkxghmrfzkxggzmrfzkxrhgrfzkxghmrfzkxggzmrfzkxrhrfzkxghmrfzkxggzmrfzkghrfzkxghmrfzkxggzmrfxghrfzkxghmrfzkxggzmkxghrfzkxghmrfzkxggmkxghrfzkxghmrfzkxrmkxfzkxrhgzmfzkxghmrfzkxggzmrfzkxrhgrfzkxghmrfzkxggzmrfzkxrhrfzkxghmrfzkxggzmrfzkghrfzkxghmrfzkxggzmrfxghrfzkxghmrfzkxggzmkxghrfzkxghmrfzkxggmkxghrfzkxghmrfzkxrmkmrfzkxrhgzmfzkxghmrfzkxggzmrfzkxrhgrfzkxghmrfzkxggzmrfzkxrhrfzkxghmrfzkxggzmrfzkghrfzkxghmrfzkxggzmrfxghrfzkxghmrfzkxggzmkxghrfzkxghmrfzkxggmkxghrfzkxghmrfzkxrmgzmrfzkxrhgzmfzkxghmrfzkxggzmrfzkxrhgrfzkxghmrfzkxggzmrfzkxrhrfzkxghmrfzkxggzmrfzkghrfzkxghmrfzkxggzmrfxghrfzkxghmrfzkxggzmkxghrfzkxghmrfzkxggmkxghrfzkxghmrfzkxrxggzmrfzkxrhgzmfzkxghmrfzkxggzmrfzkxrhg` | same | same |
 | `cases/missing-line` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/negative-start` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/non-letter-seed` | `refused: the input is not a seed, a start and a length` | same | same |
 | `cases/not-a-number` | `refused: the input is not a seed, a start and a length` | same | same |
-| `cases/offset-10-76 10000000000000000000000000000000000000000000000000000000000000000000000000000` | `wtdbvqwwnjvbwtdj` | same | same |
+| `cases/offset-10-76 10000000000000000000000000000000000000000000000000000000000000000000000000000` | `rfzkxrhgzmrf` | same | same |
 | `cases/offset-10-78 1000000000000000000000000000000000000000000000000000000000000000000000000000000` | `refused: a position of the password has no certified letter` | same | same |
 | `cases/offset-not-a-number 1e14` | `refused: the offset is not a number` | same | same |
-| `cases/offset-zero 0` | `qvbdtwnjwqjdtwqv` | same | same |
+| `cases/offset-zero 0` | `kxghmrfzkxrm` | same | same |
 | `cases/one-letter-seed` | `refused: a position of the password has no certified letter` | same | same |
 | `cases/one-letter-seed-step-1` | `refused: a position of the password has no certified letter` | same | same |
 | `cases/start-in-seed` | `deb` | same | same |

@@ -5,6 +5,9 @@
 # local Claude Code config (commands, settings)
 .claude/
 
+# puzzle inputs: they belong to Advent of Code, and everyone gets their own
+/*/day*/input
+
 # FableScript docs: a local copy, not part of this repository
 fablescript/
 
