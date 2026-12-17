@@ -3596,6 +3596,52 @@ function digitsOf($p0, $p1) {
   }
 }
 
+function digitsText(ds) {
+  {
+    const $sw = ds;
+    switch ($sw.tag) {
+      case "Nil": { return ""; }
+      default: { let d = $sw.head; let rest = $sw.tail; return showInt(digitInt(d)) + digitsText(rest); }
+    }
+  }
+}
+
+function nextDigit(d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "D0": { return D1; }
+      case "D1": { return D2; }
+      case "D2": { return D3; }
+      case "D3": { return D4; }
+      case "D4": { return D5; }
+      case "D5": { return D6; }
+      case "D6": { return D7; }
+      case "D7": { return D8; }
+      case "D8": { return D9; }
+      default: return D0;
+    }
+  }
+}
+
+function prevDigit(d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "D0": { return D9; }
+      case "D1": { return D0; }
+      case "D2": { return D1; }
+      case "D3": { return D2; }
+      case "D4": { return D3; }
+      case "D5": { return D4; }
+      case "D6": { return D5; }
+      case "D7": { return D6; }
+      case "D8": { return D7; }
+      default: return D8;
+    }
+  }
+}
+
 function digitsInt($p0, $p1) {
   while (true) {
     let ds = $p0;

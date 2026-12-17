@@ -1,0 +1,83 @@
+// lib/iter.fab: doing the same step n times, with its laws.
+//
+//     import { iter, iterLoop, iterAdd, iterMul, iterSame, iterPeriod } from "../../lib/iter.fab"
+//
+// Written here (2025 Day 1). `iter(n, f, x)` is f applied n times to x. It is how a puzzle says
+// "turn the dial 437 clicks" or "run 10⁹ steps", and it is a specification: obviously right, and
+// too slow to run when n is large. The laws are what a fast program uses instead of the n steps:
+//
+//   iterFirst   one step first and then n, or n and then one last: the same
+//   iterAdd     a + b steps are b steps, then a more
+//   iterMul     k · p steps are k rounds of p steps
+//   iterSame    two steps that agree everywhere agree after any number of rounds
+//   iterStill   a step that changes nothing changes nothing in n rounds
+//   iterPeriod  if p steps always lead back to the start, then k · p + r steps are r steps
+//
+// `iterPeriod` is cycle detection's arithmetic ("only the remainder counts") with no division: the
+// caller brings n as k · p + r. All of them are inductions on the number of steps, and none asks
+// anything of the type A.
+//
+// Two functions, because the checker and JavaScript want opposite shapes. `iter` has the step on
+// the outside, f(iter(m, f, x)): the checker computes 68 steps at once. `iterLoop` hands the step on
+// in an accumulator, iterLoop(m, f, f(x)): a loop in JavaScript, where `iter` would be n calls deep,
+// but in the checker (0.48.0) its cost doubles with every step, and 24 steps take seconds. Write
+// `iter` in types, run `iterLoop`, and cross over with `iterLoopIs`.
+//
+// `fable:list`'s `iterateN` is the list of the places on the way.
+
+import { Nat, Z, S, natAdd, natMul } from "fable:nat"
+import { Id, Refl, cong, trans } from "fable:id"
+
+// f, n times, from x: the specification
+function iter<A>(n : Nat, f : (A) -> A, x : A) -> A = switch n { Z => x; S(m) => f(iter<A>(m, f, x)); }
+
+// the same as a loop, to run
+function iterLoop<A>(n : Nat, f : (A) -> A, x : A) -> A = switch n { Z => x; S(m) => iterLoop<A>(m, f, f(x)); }
+
+// one step and then n more: n steps and then one more
+erased function iterFirst<A>(n : Nat, f : (A) -> A, x : A) -> Id<A>[iter<A>(n, f, f(x)), f(iter<A>(n, f, x))] = switch n {
+  Z => Refl;
+  S(m) => cong(f, iterFirst<A>(m, f, x));
+}
+
+// the loop is the specification
+erased function iterLoopIs<A>(n : Nat, f : (A) -> A, x : A) -> Id<A>[iterLoop<A>(n, f, x), iter<A>(n, f, x)] = switch n {
+  Z => Refl;
+  S(m) => trans(iterLoopIs<A>(m, f, f(x)), iterFirst<A>(m, f, x));
+}
+
+// a + b steps: b steps, then a more
+erased function iterAdd<A>(a : Nat, b : Nat, f : (A) -> A, x : A)
+    -> Id<A>[iter<A>(natAdd(a, b), f, x), iter<A>(a, f, iter<A>(b, f, x))] = switch a {
+  Z => Refl;
+  S(m) => cong(f, iterAdd<A>(m, b, f, x));
+}
+
+// k · p steps: k rounds of p steps
+erased function iterMul<A>(k : Nat, p : Nat, f : (A) -> A, x : A)
+    -> Id<A>[iter<A>(natMul(k, p), f, x), iter<A>(k, (y : A) => iter<A>(p, f, y), x)] = switch k {
+  Z => Refl;
+  S(m) => trans(iterAdd<A>(p, natMul(m, p), f, x), cong((y : A) => iter<A>(p, f, y), iterMul<A>(m, p, f, x)));
+}
+
+// steps that agree everywhere agree after n rounds
+erased function iterSame<A>(n : Nat, f : (A) -> A, g : (A) -> A, same : (y : A) -> Id<A>[f(y), g(y)], x : A)
+    -> Id<A>[iter<A>(n, f, x), iter<A>(n, g, x)] = switch n {
+  Z => Refl;
+  S(m) => trans(cong(f, iterSame<A>(m, f, g, same, x)), same(iter<A>(m, g, x)));
+}
+
+// a step that changes nothing, n times
+erased function iterStill<A>(n : Nat, f : (A) -> A, still : (y : A) -> Id<A>[f(y), y], x : A)
+    -> Id<A>[iter<A>(n, f, x), x] = switch n {
+  Z => Refl;
+  S(m) => trans(still(iter<A>(m, f, x)), iterStill<A>(m, f, still, x));
+}
+
+// whole periods don't count: only the remainder does
+erased function iterPeriod<A>(k : Nat, p : Nat, r : Nat, f : (A) -> A, back : (y : A) -> Id<A>[iter<A>(p, f, y), y], x : A)
+    -> Id<A>[iter<A>(natAdd(natMul(k, p), r), f, x), iter<A>(r, f, x)] =
+  trans(iterAdd<A>(natMul(k, p), r, f, x),
+    trans(iterMul<A>(k, p, f, iter<A>(r, f, x)), iterStill<A>(k, (y : A) => iter<A>(p, f, y), back, iter<A>(r, f, x))))
+
+export { iter, iterLoop, iterFirst, iterLoopIs, iterAdd, iterMul, iterSame, iterStill, iterPeriod }

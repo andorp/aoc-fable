@@ -2,8 +2,8 @@
 //
 //     import { Digit, D0, D1, numeral, binNum, binFromSound, numeralOf } from "../../lib/decimal.fab"
 //
-// Written here (Day 8 part 2). A numeral is a specification: an `Int` -> binary conversion by halving
-// can't be proven in the release, and a type that names its result certifies whatever it returns. So
+// Written here (2026 Day 8 part 2; `digitsText`, `nextDigit` and `prevDigit` 2025 Day 1). A numeral
+// is a specification: an `Int` -> binary conversion by halving can't be proven in the release, and a type that names its result certifies whatever it returns. So
 // a number from the input is read as its digits (`numeralOf`), their meaning is Horner's rule in `Nat`
 // (`numeral`), and the binary fold (`binNum`, lib/bin.fab) is proven equal to it (`binFromSound`). A
 // certificate whose type mentions `numeral(ds)` is then tied to the input's text.
@@ -86,8 +86,17 @@ function digitsOf(cs : List<String>, acc : List<Digit>) -> Option<List<Digit>> =
   Cons(c, rest) => switch digitOf(c) { None => None; Some(d) => digitsOf(rest, Cons(d, acc)); };
 }
 
+// the numeral as text, most significant digit first: the printer that `numeralOf` is checked against
+// when a number is read by printing back (lib/reading.fab). One stack frame per digit: 2,000 digits
+// are fine, 20,000 overflow node's stack
+function digitsText(ds : List<Digit>) -> String = switch ds { Nil => ""; Cons(d, rest) => strcat(showInt(digitInt(d)), digitsText(rest)); }
+
+// the next digit and the one before, around the circle: after 9 comes 0, before 0 comes 9
+function nextDigit(d : Digit) -> Digit = switch d { D0 => D1; D1 => D2; D2 => D3; D3 => D4; D4 => D5; D5 => D6; D6 => D7; D7 => D8; D8 => D9; D9 => D0; }
+function prevDigit(d : Digit) -> Digit = switch d { D0 => D9; D1 => D0; D2 => D1; D3 => D2; D4 => D3; D5 => D4; D6 => D5; D7 => D6; D8 => D7; D9 => D8; }
+
 // the value of a list of digits, as a plain `Int` (start with acc = 0; unproven, for plain code)
 function digitsInt(ds : List<Digit>, acc : Int) -> Int = switch ds { Nil => acc; Cons(d, rest) => digitsInt(rest, 10 * acc + digitInt(d)); }
 
 export { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
-  binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt }
+  binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit }

@@ -92,6 +92,8 @@ block and place, `pasteAssoc`, `moved`/`stepIn`/`stepOver` for a step seen from 
 `natLt` against sums, `LtOr`, `LtCase`, `belowAt`, `mulAssoc`), `sumIs` + `sumIsSound` and `binInt` (`bin.fab`),
 `half` (`nat.fab`), `allSome` (`list.fab`), `someInj` and `noneSome` (`option.fab`), `refute` (`prop.fab`), and
 `andLI`, `andRI`, `idIsTrueI` (moved to `prop.fab`).
+From 2025 Day 1: `iter.fab` (`iter`, a step done n times, with its laws: `iterAdd`, `iterMul`, `iterSame`,
+`iterPeriod`, …; `iterLoop` to run it), `digitsText`, `nextDigit`, `prevDigit` (`decimal.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -241,7 +243,8 @@ running the specification's own step (Day 10 part 2), parsing certified by print
 printer as the grammar (Day 11), a specification that is never run (a list too long to build) with a
 theorem that the fast program computes its length, and order laws as a tested hypothesis (Day 11
 part 2), induction over a self-similar map with a claim about every pair of border places, a walk cut
-into pieces by an inductive family, and the induction hypothesis passed as a function (Day 12).
+into pieces by an inductive family, and the induction hypothesis passed as a function (Day 12), the laws of
+"a step done n times" with periodicity among them, and a worked example as an indexed table (2025 Day 1).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -936,6 +939,31 @@ effect function main() -{IO}-> Unit {
 - **Test a sum without building it** (`sumIs(c, a, b)`, `lib/bin.fab`): `binEq(add(a, b), c)` allocates the sum.
 - Truncated output looks like an answer: a 122-digit number cut by `cut -c1-70` had 56 plausible digits.
   Check the size (here: at least the map's width).
+
+### The release, 0.48.0 (2025 Day 1)
+
+- **A loop with an accumulator doubles its cost per step in the checker**, even when the step reads its argument
+  once: `loop(m, next(x))` takes 0.7 s at 20 steps, 2.5 s at 24, 8.8 s at 26, and `next(nest(m, x))` takes
+  0.5 s at 24 and at 99. In a specification put the step on the outside (`lib/iter.fab`'s `iter`), run the
+  loop (`iterLoop`), and cross over with `iterLoopIs`.
+- **About 100 nested steps are the limit**: `budget error: definitions force too deeply (force budget 103)`. A
+  worked example that is a chain of computations fails this way even if each link is short. State it as the
+  puzzle's table, an indexed family whose rows start from *written* values (`Table`), and prove that a
+  table gives the answer.
+- **Don't name a closed, expensive list in a type** that a lemma is instantiated at: comparing two copies of
+  `password(exampleDoc.items, start)` runs it. State the lemma for any list with the property
+  (`exampleAnswer(rs, t : Table[rs, start, exampleStops])`).
+- **`p.tens` and `p.ones` read `p` twice.** A step that projects both, done ten times in 200 cases, took
+  three minutes to check; `switch p { MkDial(t, o) => … }` took four seconds.
+- **`cong` across two recursive functions hangs without a message** when it rewrites `f(x)` to `g(x)` inside a
+  larger term. Make both variables of a helper, with the equation between them (`followStep`).
+- **A position in 0..99 is two digits.** A finite `data` makes "for every position" a proof by computation, and
+  the remainder modulo a power of ten is the last digits: no `%`, no laws about it.
+- **A lemma can't initialize a `const`**: `` `tableIs` is erased but referenced at runtime ``. Make the pin an
+  `erased function` with no parameters. (`Row` as a constructor is a reserved name too, with a misleading
+  ``parse error: parameter `Refl` needs a type annotation``.)
+- **Say when brute force is fast enough.** 583,422 clicks take 0.06 s, against 0.05 s for the last two digits.
+  The theorem buys independence from the size of the distances, not speed on this input.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
