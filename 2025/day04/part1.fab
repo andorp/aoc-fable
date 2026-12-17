@@ -1,0 +1,206 @@
+// 2025 Day 4, part 1: how many rolls of paper have fewer than four rolls in the
+// eight positions around them.
+//
+//   fable run 2025/day04/part1.fab 2025/day04/example   # 13
+//   fable run 2025/day04/part1.fab 2025/day04/input
+//
+// The tutorial is 2025/day04/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day04/part1.md)
+// ===========================================================================
+//
+//   (a) "The rolls of paper (@) are arranged on a large grid"
+//                              -> `Spot`, `Diagram`: rows of one length    (section 1)
+//   (b) "the eight adjacent positions"
+//                              -> `eight` (lib/around.fab)                 (section 2)
+//   (c) "can only access a roll of paper if there are fewer than four rolls of
+//        paper in the eight adjacent positions"
+//                              -> `reachable`, `accessible`                (section 2)
+//   (d) "How many rolls of paper can be accessed by a forklift?"
+//                              -> `HowMany` (lib/howmany.fab)              (section 3)
+//
+// The puzzle doesn't say what is next to a roll at the edge of the grid. Its diagram
+// does: the corner roll at the bottom left is marked x. Nothing is there, so nothing
+// counts (`isRoll` of `None`).
+//
+// The specification speaks about positions, and looks each one up in the diagram. The
+// program never does: it walks along three neighbouring rows at a time. `countIs`
+// (lib/around.fab) proves for every grid that the walk's number is the number of
+// accessible positions, so nothing is tested at run time but the reading.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { stringSplit } from "fable:string"
+import { List, Cons, Nil, all, map, joinWith, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLt, intToNat } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong } from "fable:id"
+import { not } from "../../lib/prop.fab"
+import { natEq, succIf } from "../../lib/nat.fab"
+import { Pos, MkPos } from "../../lib/grid.fab"
+import { HowMany, oneHowMany } from "../../lib/howmany.fab"
+import { eight, passes, countPasses, countIs } from "../../lib/around.fab"
+import { Read, MkRead, printsAs, readBack, exactLines } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The diagram
+// ---------------------------------------------------------------------------
+
+// Challenge: "The rolls of paper (@) are arranged on a large grid". A position of the
+// diagram has a roll or is empty.
+data Spot { Floor | Roll }
+
+// Challenge: "a helpful diagram (your puzzle input) indicating where everything is
+// located". How a row is written: the grammar we trust.
+function mark(x : Spot) -> String = switch x { Floor => "."; Roll => "@"; }
+function render(row : List<Spot>) -> String = joinWith("", map(mark, row))
+
+// Helper (parsing, not trusted): what a line most likely says. Any other character
+// becomes a spot that prints differently.
+function spotOf(s : String) -> Spot = eq(s, "@") ? Roll : Floor
+function guess(line : String) -> List<Spot> = map(spotOf, stringSplit(line, ""))
+
+// Challenge: "a large grid". All rows are as long as the first one.
+function level(rows : List<List<Spot>>) -> Bool = switch rows {
+  Nil => false;
+  Cons(first, rest) => all<List<Spot>>((row : List<Spot>) => natEq(lengthNat(row), lengthNat(first)), rest);
+}
+
+// The rows of the diagram, with the proofs that they print back as the lines of the
+// input, and that they are a grid.
+data Diagram(text : List<String>) { MkDiagram(read : Read<List<Spot>>(render, text), erased grid : IsTrue(level(read.items))) }
+function rowsOf(erased text : List<String>, d : Diagram(text)) -> List<List<Spot>> = d.read.items
+
+// ---------------------------------------------------------------------------
+// 2. Which rolls can be accessed
+// ---------------------------------------------------------------------------
+
+// Helper: is there a roll? Off the grid (`None`) there is none.
+function isRoll(o : Option<Spot>) -> Bool = switch o { None => false; Some(x) => switch x { Floor => false; Roll => true; }; }
+function rolls(around : List<Option<Spot>>) -> Nat = switch around { Nil => Z; Cons(o, rest) => succIf(isRoll(o), rolls(rest)); }
+
+// Challenge: "The forklifts can only access a roll of paper if there are fewer than four
+// rolls of paper in the eight adjacent positions."
+const four : Nat = intToNat(4);
+function reachable(x : Spot, around : List<Option<Spot>>) -> Bool = switch x { Floor => false; Roll => natLt(rolls(around), four); }
+
+// The same for a position of the diagram: what is there, and in the eight positions
+// around it (`passes`, lib/around.fab, looks them up).
+function accessible(rows : List<List<Spot>>, p : Pos) -> Bool = passes<Spot>(reachable, rows, p)
+
+// ---------------------------------------------------------------------------
+// 3. How many
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many rolls of paper can be accessed by a forklift?" The diagram, and
+// the number with the proof that exactly so many positions are accessible.
+function Accessible(rows : List<List<Spot>>) -> (Pos) -> Prop = (p : Pos) => IsTrue(accessible(rows, p))
+data Answer(text : List<String>) { MkAnswer(d : Diagram(text), n : Int, erased ok : HowMany<Pos>(Accessible(rowsOf(text, d)), n)) }
+
+// For every diagram: there is no test here that could fail.
+function answerOf(erased text : List<String>, d : Diagram(text)) -> Answer(text) =
+  MkAnswer(text, d, countPasses<Spot>(reachable, rowsOf(text, d)), countIs<Spot>(reachable, rowsOf(text, d)))
+
+// Helper: the number, as text. Whatever number of accessible positions the
+// specification allows, that is what gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : HowMany<Pos>(Accessible(rowsOf(text, answer.d)), n)) -> Id<String>[shown(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<Pos>(Accessible(rowsOf(text, answer.d)), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 4. Reading the diagram
+// ---------------------------------------------------------------------------
+
+function diagramOf(text : List<String>, read : Read<List<Spot>>(render, text)) -> Option<Diagram(text)> =
+  whenTrue(level(read.items), (grid) => Some(MkDiagram(text, read, grid)), None)
+
+function report(text : List<String>) -> String = reportOn(text, readBack<List<Spot>>(render, guess, text))
+function reportOn(text : List<String>, read : Option<Read<List<Spot>>(render, text)>) -> String = switch read {
+  None => "refused: not a diagram of . and @";
+  Some(rows) => reportGrid(text, diagramOf(text, rows));
+}
+function reportGrid(erased text : List<String>, d : Option<Diagram(text)>) -> String = switch d {
+  None => "refused: not a grid (no rows, or rows of different lengths)";
+  Some(diagram) => shown(text, answerOf(text, diagram));
+}
+
+// ---------------------------------------------------------------------------
+// 5. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `eight`, `isRoll`, `rolls`, `reachable`, `HowMany` and `render`. The
+// checker runs them on the puzzle's own example.
+
+// Challenge: "the eight adjacent positions". Drawn around the middle of a 3 x 3 grid,
+// and around its top left corner, where three of them are left.
+function isAt(o : Option<Pos>, r : Nat, c : Nat) -> Bool = switch o { None => false; Some(p) => switch p { MkPos(pr, pc) => natEq(pr, r) ? natEq(pc, c) : false; }; }
+function anyAt(os : List<Option<Pos>>, r : Nat, c : Nat) -> Bool = switch os { Nil => false; Cons(o, rest) => isAt(o, r, c) ? true : anyAt(rest, r, c); }
+function drawRow(os : List<Option<Pos>>, r : Nat) -> String = joinWith("", map((c : Int) => anyAt(os, r, intToNat(c)) ? "x" : ".", Cons(0, Cons(1, Cons(2, Nil)))))
+function draw(os : List<Option<Pos>>) -> String = joinWith(" ", map((r : Int) => drawRow(os, intToNat(r)), Cons(0, Cons(1, Cons(2, Nil)))))
+const around11 : Id<String>[draw(eight(MkPos(S(Z), S(Z)))), "xxx x.x xxx"] = Refl;
+const around00 : Id<String>[draw(eight(MkPos(Z, Z))), ".x. xx. ..."] = Refl;
+const eightOfThem : Id<Nat>[lengthNat(eight(MkPos(S(Z), S(Z)))), intToNat(8)] = Refl;
+
+// Challenge: "there are 13 rolls of paper that can be accessed by a forklift (marked
+// with x)". The puzzle's second diagram, row by row, from the specification.
+const exampleLines : List<String> = Cons("..@@.@@@@.", Cons("@@@.@.@.@@", Cons("@@@@@.@.@@", Cons("@.@@@@..@.", Cons("@@.@@@@.@@",
+  Cons(".@@@@@@@.@", Cons(".@.@.@.@@@", Cons("@.@@@.@@@@", Cons(".@@@@@@@@.", Cons("@.@.@@@.@.", Nil))))))))));
+const r0 : List<Spot> = Cons(Floor, Cons(Floor, Cons(Roll, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Floor, Nil))))))))));
+const r1 : List<Spot> = Cons(Roll, Cons(Roll, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Nil))))))))));
+const r2 : List<Spot> = Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Nil))))))))));
+const r3 : List<Spot> = Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Floor, Cons(Floor, Cons(Roll, Cons(Floor, Nil))))))))));
+const r4 : List<Spot> = Cons(Roll, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Nil))))))))));
+const r5 : List<Spot> = Cons(Floor, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Floor, Cons(Roll, Nil))))))))));
+const r6 : List<Spot> = Cons(Floor, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Cons(Roll, Nil))))))))));
+const r7 : List<Spot> = Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Nil))))))))));
+const r8 : List<Spot> = Cons(Floor, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Floor, Nil))))))))));
+const r9 : List<Spot> = Cons(Roll, Cons(Floor, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Roll, Cons(Roll, Cons(Floor, Cons(Roll, Cons(Floor, Nil))))))))));
+const exampleRows : List<List<Spot>> = Cons(r0, Cons(r1, Cons(r2, Cons(r3, Cons(r4, Cons(r5, Cons(r6, Cons(r7, Cons(r8, Cons(r9, Nil))))))))));
+const exampleRead : IsTrue(printsAs<List<Spot>>(render, exampleRows, exampleLines)) = trivial;
+
+function marksFrom(rows : List<List<Spot>>, r : Nat, c : Nat, row : List<Spot>) -> String = switch row {
+  Nil => "";
+  Cons(x, rest) => strcat(accessible(rows, MkPos(r, c)) ? "x" : mark(x), marksFrom(rows, r, S(c), rest));
+}
+function marks(r : Int, row : List<Spot>) -> String = marksFrom(exampleRows, intToNat(r), Z, row)
+const marks0 : Id<String>[marks(0, r0), "..xx.xx@x."] = Refl;
+const marks1 : Id<String>[marks(1, r1), "x@@.@.@.@@"] = Refl;
+const marks2 : Id<String>[marks(2, r2), "@@@@@.x.@@"] = Refl;
+const marks3 : Id<String>[marks(3, r3), "@.@@@@..@."] = Refl;
+const marks4 : Id<String>[marks(4, r4), "x@.@@@@.@x"] = Refl;
+const marks5 : Id<String>[marks(5, r5), ".@@@@@@@.@"] = Refl;
+const marks6 : Id<String>[marks(6, r6), ".@.@.@.@@@"] = Refl;
+const marks7 : Id<String>[marks(7, r7), "x.@@@.@@@@"] = Refl;
+const marks8 : Id<String>[marks(8, r8), ".@@@@@@@@."] = Refl;
+const marks9 : Id<String>[marks(9, r9), "x.x.@@@.x."] = Refl;
+
+// Challenge: "fewer than four". Three rolls around it are fine, four are not.
+function someRolls(n : Nat) -> List<Option<Spot>> = switch n { Z => Nil; S(k) => Cons(Some(Roll), someRolls(k)); }
+const threeAround : IsTrue(reachable(Roll, someRolls(intToNat(3)))) = trivial;
+const fourAround : IsTrue(not(reachable(Roll, someRolls(intToNat(4))))) = trivial;
+
+// Challenge: "In this example, there are 13 rolls of paper that can be accessed by a
+// forklift". The walk over the whole example.
+const thirteen : Id<Int>[countPasses<Spot>(reachable, exampleRows), 13] = Refl;
+
+// From the lines to the text printed, on nine rolls: the four in the corners can be
+// accessed. (The example through the whole certified answer takes the checker 7 s more.)
+const nineLines : List<String> = Cons("@@@", Cons("@@@", Cons("@@@", Nil)));
+const threeRolls : List<Spot> = Cons(Roll, Cons(Roll, Cons(Roll, Nil)));
+const nineRolls : Diagram(nineLines) = MkDiagram(nineLines, MkRead(render, nineLines, Cons(threeRolls, Cons(threeRolls, Cons(threeRolls, Nil))), trivial), trivial);
+const corners : Id<String>[shown(nineLines, answerOf(nineLines, nineRolls)), "4"] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day04/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
+
+// for part 2: the diagram, its reading, and which rolls can be accessed
+export { Spot, Floor, Roll, render, guess, level, Diagram, MkDiagram, rowsOf, isRoll, rolls, reachable, accessible }

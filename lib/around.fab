@@ -1,0 +1,302 @@
+// lib/around.fab: the eight positions around a position of a grid, and how many elements pass a test of their
+// eight neighbours, counted in one walk.
+//
+//     import { eight, around, passes, countPasses, countIs } from "../../lib/around.fab"
+//
+// Written here (2025 Day 4). A grid is a `List<List<A>>` read by position, as in lib/grid.fab (ragged rows are fine).
+//
+//   - `eight(p)`: the positions around p, row by row: up left, up, up right, left, right, down left, down, down
+//     right. `None` above the top row and left of the left column, like `nb`.
+//   - `around(g, p)`: what is there, `None` off the grid.
+//   - `passes(t, g, p)`: there is an element x at p, and t(x, around(g, p)) holds. The specification: it looks up
+//     nine positions in lists, O(r + c) each, and is never run by `countPasses`.
+//   - `countPasses(t, g)`: how many positions pass. One walk along three neighbouring rows at a time, O(size), two
+//     loops.
+//   - `countIs(t, g)`: THE THEOREM. `HowMany((p) => IsTrue(passes(t, g, p)), countPasses(t, g))`, for every test and
+//     every grid.
+//
+// How the proof goes: A2 is the walk. It takes the rows above and below apart with a `switch`, for the checker's sake;
+// `lineNext` and `gridNext` say the same step in one line, for the proofs. A3 is the same count as a list of positions (`scanGrid`), which only the proof
+// uses. A4: the walk's window at (r, c) is the nine look-ups (`windowIs`), so the walk adds up the length of that
+// list (`gridIs`). A5: the list has each position that passes, once.
+
+import { List, Cons, Nil, map, lengthNat } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natLeq, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { either, orL, orR, isTrueId, idIsTrue } from "./prop.fab"
+import { transport } from "./id.fab"
+import { shift } from "./nat.fab"
+import { shiftZ, natLtIrr, natLeqTrans, leqSucc, leqSelf } from "./natprops.fab"
+import { nth, headOf, tailOf } from "./list.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, nb, nbP, orNil, nth2, nbAt, atPos } from "./grid.fab"
+import { Elem, Here, There, elemCase, Distinct, DNil, DCons } from "./elem.fab"
+import { HowMany, MkHowMany } from "./howmany.fab"
+
+// ---------------------------------------------------------------------------
+// A1. The eight positions, and the specification
+// ---------------------------------------------------------------------------
+
+// one more step, if the first one stayed on the grid's side of the edge
+function andThen(o : Option<Pos>, d : Dir) -> Option<Pos> = switch o { None => None; Some(p) => nbP(p, d); }
+// the eight positions around p, in reading order
+function eight(p : Pos) -> List<Option<Pos>> =
+  Cons(andThen(nbP(p, Up), Left), Cons(nbP(p, Up), Cons(andThen(nbP(p, Up), Right),
+  Cons(nbP(p, Left), Cons(nbP(p, Right),
+  Cons(andThen(nbP(p, Down), Left), Cons(nbP(p, Down), Cons(andThen(nbP(p, Down), Right), Nil))))))))
+
+// what is at the eight positions, `None` off the grid
+function around<A>(g : List<List<A>>, p : Pos) -> List<Option<A>> = map((o : Option<Pos>) => nbAt<A>(g, o), eight(p))
+// there is an element at p, and it passes the test of itself and its neighbours
+function passAt<A>(t : (A, List<Option<A>>) -> Bool, x : Option<A>, ns : List<Option<A>>) -> Bool = switch x { None => false; Some(a) => t(a, ns); }
+function passes<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>, p : Pos) -> Bool = passAt<A>(t, atPos<A>(g, p), around<A>(g, p))
+
+// ---------------------------------------------------------------------------
+// A2. The walk
+// ---------------------------------------------------------------------------
+
+// the eight neighbours, in the order of `eight`
+function ring<A>(a : Option<A>, b : Option<A>, c : Option<A>, d : Option<A>, e : Option<A>, f : Option<A>, g : Option<A>, h : Option<A>) -> List<Option<A>> =
+  Cons(a, Cons(b, Cons(c, Cons(d, Cons(e, Cons(f, Cons(g, Cons(h, Nil))))))))
+function addIf(b : Bool, n : Int) -> Int = b ? n + 1 : n
+// one row, `ms`, with the rows above and below it, `us` and `ds`, all three from the current column on. a, b and d
+// are what the three rows have in the column before (`None` left of the grid). A row that is missing, above the
+// grid or below it, is `Nil`, and looking into it gives `None`. A loop.
+// The two `switch`es are for the checker. Without them the call passes `tailOf(us)` on, unevaluated, and the next
+// one `tailOf(tailOf(us))`: in a compile-time example the time then almost doubles with every column (release 0.48.0).
+function lineCount<A>(t : (A, List<Option<A>>) -> Bool, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, ms : List<A>, ds : List<A>, acc : Int) -> Int = switch ms {
+  Nil => acc;
+  Cons(x, rest) => switch us {
+    Nil => switch ds {
+      Nil => lineCount(t, None, Some(x), None, Nil, rest, Nil, addIf(t(x, ring<A>(a, None, None, b, nth<A>(rest, Z), d, None, None)), acc));
+      Cons(v, dt) => lineCount(t, None, Some(x), Some(v), Nil, rest, dt, addIf(t(x, ring<A>(a, None, None, b, nth<A>(rest, Z), d, Some(v), nth<A>(dt, Z))), acc));
+    };
+    Cons(u, ut) => switch ds {
+      Nil => lineCount(t, Some(u), Some(x), None, ut, rest, Nil, addIf(t(x, ring<A>(a, Some(u), nth<A>(ut, Z), b, nth<A>(rest, Z), d, None, None)), acc));
+      Cons(v, dt) => lineCount(t, Some(u), Some(x), Some(v), ut, rest, dt, addIf(t(x, ring<A>(a, Some(u), nth<A>(ut, Z), b, nth<A>(rest, Z), d, Some(v), nth<A>(dt, Z))), acc));
+    };
+  };
+}
+// every row with the one above it and the one below it. A loop.
+function gridCount<A>(t : (A, List<Option<A>>) -> Bool, up : List<A>, rows : List<List<A>>, acc : Int) -> Int = switch rows {
+  Nil => acc;
+  Cons(m, rest) => switch rest {
+    Nil => lineCount<A>(t, None, None, None, up, m, Nil, acc);
+    Cons(n, more) => gridCount(t, m, rest, lineCount<A>(t, None, None, None, up, m, n, acc));
+  };
+}
+
+// how many positions of the grid pass
+function countPasses<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>) -> Int = gridCount<A>(t, Nil, g, 0)
+
+// ---------------------------------------------------------------------------
+// A3. The positions that pass, in reading order (for the proof: never run)
+// ---------------------------------------------------------------------------
+
+function keepIf<A>(b : Bool, x : A, xs : List<A>) -> List<A> = b ? Cons(x, xs) : xs
+function scanLine<A>(f : (Pos) -> Bool, r : Nat, c : Nat, ms : List<A>, tail : List<Pos>) -> List<Pos> = switch ms {
+  Nil => tail;
+  Cons(x, rest) => keepIf<Pos>(f(MkPos(r, c)), MkPos(r, c), scanLine(f, r, S(c), rest, tail));
+}
+function scanGrid<A>(f : (Pos) -> Bool, r : Nat, g : List<List<A>>) -> List<Pos> = switch g {
+  Nil => Nil;
+  Cons(m, rest) => scanLine<A>(f, r, Z, m, scanGrid(f, S(r), rest));
+}
+
+// ---------------------------------------------------------------------------
+// A4. The walk counts them
+// ---------------------------------------------------------------------------
+
+// what the walk sees at column j, counted from the current one
+function before<A>(a : Option<A>, xs : List<A>, j : Nat) -> Option<A> = switch j { Z => a; S(i) => nth<A>(xs, i); }
+function window<A>(a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, ms : List<A>, ds : List<A>, j : Nat) -> List<Option<A>> =
+  ring<A>(before<A>(a, us, j), nth<A>(us, j), nth<A>(us, S(j)), before<A>(b, ms, j), nth<A>(ms, S(j)), before<A>(d, ds, j), nth<A>(ds, j), nth<A>(ds, S(j)))
+function winPass<A>(t : (A, List<Option<A>>) -> Bool, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, ms : List<A>, ds : List<A>, j : Nat) -> Bool =
+  passAt<A>(t, nth<A>(ms, j), window<A>(a, b, d, us, ms, ds, j))
+
+// one column on, what was at column j + 1 is at column j
+erased function winStep<A>(t : (A, List<Option<A>>) -> Bool, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, x : A, ms : List<A>, ds : List<A>, j : Nat)
+    -> Id<Bool>[winPass<A>(t, nth<A>(us, Z), Some(x), nth<A>(ds, Z), tailOf<A>(us), ms, tailOf<A>(ds), j), winPass<A>(t, a, b, d, us, Cons(x, ms), ds, S(j))] = switch us {
+  Nil => switch ds { Nil => switch j { Z => Refl; S(i) => Refl; }; Cons(z, dt) => switch j { Z => Refl; S(i) => Refl; }; };
+  Cons(y, ut) => switch ds { Nil => switch j { Z => Refl; S(i) => Refl; }; Cons(z, dt) => switch j { Z => Refl; S(i) => Refl; }; };
+}
+
+// one step of the walk, whatever the rows above and below are
+erased function lineNext<A>(t : (A, List<Option<A>>) -> Bool, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, x : A, rest : List<A>, ds : List<A>, acc : Int)
+    -> Id<Int>[lineCount<A>(t, a, b, d, us, Cons(x, rest), ds, acc),
+      lineCount<A>(t, nth<A>(us, Z), Some(x), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds), addIf(winPass<A>(t, a, b, d, us, Cons(x, rest), ds, Z), acc))] = switch us {
+  Nil => switch ds { Nil => Refl; Cons(v, dt) => Refl; };
+  Cons(u, ut) => switch ds { Nil => Refl; Cons(v, dt) => Refl; };
+}
+
+// what the walk adds up in one row is the number of positions the scan finds there. `same` is the hypothesis that
+// the window at each column is the test f at that position; `tail` is what the scan finds in the rows below.
+erased function keepCount<A>(b : Bool, x : A, xs : List<A>, acc : Int) -> Id<Int>[addIf(b, acc) + natToInt(lengthNat(xs)), acc + natToInt(lengthNat(keepIf<A>(b, x, xs)))] {
+  if (b) { return Refl; } else { return Refl; }
+}
+erased function lineIs<A>(t : (A, List<Option<A>>) -> Bool, f : (Pos) -> Bool, r : Nat, c : Nat, tail : List<Pos>,
+    a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, ms : List<A>, ds : List<A>, acc : Int,
+    same : (j : Nat) -> Id<Bool>[winPass<A>(t, a, b, d, us, ms, ds, j), f(MkPos(r, shift(j, c)))])
+    -> Id<Int>[lineCount<A>(t, a, b, d, us, ms, ds, acc) + natToInt(lengthNat(tail)), acc + natToInt(lengthNat(scanLine<A>(f, r, c, ms, tail)))] = switch ms {
+  Nil => Refl;
+  Cons(x, rest) => trans(cong((z : Int) => z + natToInt(lengthNat(tail)), lineNext<A>(t, a, b, d, us, x, rest, ds, acc)), lineStep(t, f, r, c, tail, a, b, d, us, x, rest, ds, acc, f(MkPos(r, c)), same(Z),
+    lineIs(t, f, r, S(c), tail, nth<A>(us, Z), Some(x), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds), addIf(winPass<A>(t, a, b, d, us, Cons(x, rest), ds, Z), acc),
+      (j) => trans(winStep<A>(t, a, b, d, us, x, rest, ds, j), same(S(j))))));
+}
+erased function lineStep<A>(t : (A, List<Option<A>>) -> Bool, f : (Pos) -> Bool, r : Nat, c : Nat, tail : List<Pos>,
+    a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, x : A, rest : List<A>, ds : List<A>, acc : Int, s : Bool, e : Id<Bool>[winPass<A>(t, a, b, d, us, Cons(x, rest), ds, Z), s],
+    ih : Id<Int>[lineCount<A>(t, nth<A>(us, Z), Some(x), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds), addIf(winPass<A>(t, a, b, d, us, Cons(x, rest), ds, Z), acc)) + natToInt(lengthNat(tail)),
+      addIf(winPass<A>(t, a, b, d, us, Cons(x, rest), ds, Z), acc) + natToInt(lengthNat(scanLine<A>(f, r, S(c), rest, tail)))])
+    -> Id<Int>[lineCount<A>(t, nth<A>(us, Z), Some(x), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds), addIf(winPass<A>(t, a, b, d, us, Cons(x, rest), ds, Z), acc)) + natToInt(lengthNat(tail)),
+      acc + natToInt(lengthNat(keepIf<Pos>(s, MkPos(r, c), scanLine<A>(f, r, S(c), rest, tail))))] =
+  trans(ih, trans(cong((z : Bool) => addIf(z, acc) + natToInt(lengthNat(scanLine<A>(f, r, S(c), rest, tail))), e),
+    keepCount<Pos>(s, MkPos(r, c), scanLine<A>(f, r, S(c), rest, tail), acc)))
+
+// the same for the rows: the window at row i, column j of `rows`, with the row `up` above them
+function rowAt<A>(g : List<List<A>>, i : Nat) -> List<A> = orNil<A>(nth<List<A>>(g, i))
+function above<A>(up : List<A>, rows : List<List<A>>, i : Nat) -> List<A> = switch i { Z => up; S(k) => rowAt<A>(rows, k); }
+function gridPass<A>(t : (A, List<Option<A>>) -> Bool, up : List<A>, rows : List<List<A>>, i : Nat, j : Nat) -> Bool =
+  winPass<A>(t, None, None, None, above<A>(up, rows, i), rowAt<A>(rows, i), rowAt<A>(rows, S(i)), j)
+erased function gridStep<A>(t : (A, List<Option<A>>) -> Bool, up : List<A>, m : List<A>, rest : List<List<A>>, i : Nat, j : Nat)
+    -> Id<Bool>[gridPass<A>(t, m, rest, i, j), gridPass<A>(t, up, Cons(m, rest), S(i), j)] = switch i { Z => Refl; S(k) => Refl; }
+erased function gridNext<A>(t : (A, List<Option<A>>) -> Bool, up : List<A>, m : List<A>, rest : List<List<A>>, acc : Int)
+    -> Id<Int>[gridCount<A>(t, up, Cons(m, rest), acc), gridCount<A>(t, m, rest, lineCount<A>(t, None, None, None, up, m, rowAt<A>(rest, Z), acc))] = switch rest { Nil => Refl; Cons(n, more) => Refl; }
+erased function gridIs<A>(t : (A, List<Option<A>>) -> Bool, f : (Pos) -> Bool, r : Nat, up : List<A>, rows : List<List<A>>, acc : Int,
+    same : (i : Nat, j : Nat) -> Id<Bool>[gridPass<A>(t, up, rows, i, j), f(MkPos(shift(i, r), j))])
+    -> Id<Int>[gridCount<A>(t, up, rows, acc), acc + natToInt(lengthNat(scanGrid<A>(f, r, rows)))] = switch rows {
+  Nil => Refl;
+  Cons(m, rest) => trans(gridNext<A>(t, up, m, rest, acc), trans(
+    gridIs(t, f, S(r), m, rest, lineCount<A>(t, None, None, None, up, m, rowAt<A>(rest, Z), acc), (i, j) => trans(gridStep<A>(t, up, m, rest, i, j), same(S(i), j))),
+    lineIs<A>(t, f, r, Z, scanGrid<A>(f, S(r), rest), None, None, None, up, m, rowAt<A>(rest, Z), acc,
+      (j) => trans(same(Z, j), cong((z : Nat) => f(MkPos(r, z)), sym(shiftZ(j)))))));
+}
+
+// THE KEY LEMMA: the window of the walk at (r, c) is the nine look-ups of `passes`. Four cases (at the top or not, at
+// the left edge or not), each by computation.
+erased function windowIs<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>, r : Nat, c : Nat) -> Id<Bool>[gridPass<A>(t, Nil, g, r, c), passes<A>(t, g, MkPos(r, c))] = switch r {
+  Z => switch c { Z => Refl; S(k) => Refl; };
+  S(q) => switch c { Z => Refl; S(k) => Refl; };
+}
+
+// ---------------------------------------------------------------------------
+// A5. The scan has each position that passes, once
+// ---------------------------------------------------------------------------
+
+// `keepIf` and membership
+erased function keepElem<A, P : Prop>(b : Bool, x : A, xs : List<A>, q : A, m : Elem<A>[q, keepIf<A>(b, x, xs)]) -> (here : (s : Id<A>[q, x], h : IsTrue(b)) -> P) -> (later : (l : Elem<A>[q, xs]) -> P) -> P {
+  if (b) { return (here) => (later) => elemCase<A, P>(q, x, xs, m)((s) => here(s, trivial))((l) => later(l)); }
+  return (here) => (later) => later(m);
+}
+erased function keepLater<A>(b : Bool, x : A, xs : List<A>, q : A, m : Elem<A>[q, xs]) -> Elem<A>[q, keepIf<A>(b, x, xs)] {
+  if (b) { return There(m); }
+  return m;
+}
+erased function keepHere<A>(b : Bool, x : A, xs : List<A>, h : IsTrue(b)) -> Elem<A>[x, keepIf<A>(b, x, xs)] {
+  if (b) { return Here; }
+  return switch h { };
+}
+erased function keepOnce<A>(b : Bool, x : A, xs : List<A>, fresh : (e : Elem<A>[x, xs]) -> Absurd, rest : Distinct<A>[xs]) -> Distinct<A>[keepIf<A>(b, x, xs)] {
+  if (b) { return DCons(fresh, rest); }
+  return rest;
+}
+
+// only positions that pass
+erased function lineOnly<A>(f : (Pos) -> Bool, r : Nat, c : Nat, ms : List<A>, tail : List<Pos>, older : (q : Pos, m : Elem<Pos>[q, tail]) -> IsTrue(f(q)),
+    q : Pos, m : Elem<Pos>[q, scanLine<A>(f, r, c, ms, tail)]) -> IsTrue(f(q)) = switch ms {
+  Nil => older(q, m);
+  Cons(x, rest) => keepElem<Pos, IsTrue(f(q))>(f(MkPos(r, c)), MkPos(r, c), scanLine<A>(f, r, S(c), rest, tail), q, m)
+    ((s, h) => transport((z : Pos) => IsTrue(f(z)), sym(s))(h))((l) => lineOnly<A>(f, r, S(c), rest, tail, older, q, l));
+}
+erased function gridOnly<A>(f : (Pos) -> Bool, r : Nat, g : List<List<A>>, q : Pos, m : Elem<Pos>[q, scanGrid<A>(f, r, g)]) -> IsTrue(f(q)) = switch g {
+  Nil => impossible "an empty scan";
+  Cons(row, rest) => lineOnly<A>(f, r, Z, row, scanGrid<A>(f, S(r), rest), (p, l) => gridOnly<A>(f, S(r), rest, p, l), q, m);
+}
+
+// every position of the grid that passes
+erased function lineLater<A>(f : (Pos) -> Bool, r : Nat, c : Nat, ms : List<A>, tail : List<Pos>, q : Pos, m : Elem<Pos>[q, tail]) -> Elem<Pos>[q, scanLine<A>(f, r, c, ms, tail)] = switch ms {
+  Nil => m;
+  Cons(x, rest) => keepLater<Pos>(f(MkPos(r, c)), MkPos(r, c), scanLine<A>(f, r, S(c), rest, tail), q, lineLater<A>(f, r, S(c), rest, tail, q, m));
+}
+erased function lineEvery<A>(f : (Pos) -> Bool, r : Nat, c : Nat, ms : List<A>, tail : List<Pos>, j : Nat, x : A, e : Id<Option<A>>[nth<A>(ms, j), Some(x)], h : IsTrue(f(MkPos(r, shift(j, c)))))
+    -> Elem<Pos>[MkPos(r, shift(j, c)), scanLine<A>(f, r, c, ms, tail)] = switch ms {
+  Nil => impossible "no element";
+  Cons(y, rest) => switch j {
+    Z => keepHere<Pos>(f(MkPos(r, c)), MkPos(r, c), scanLine<A>(f, r, S(c), rest, tail), h);
+    S(i) => keepLater<Pos>(f(MkPos(r, c)), MkPos(r, c), scanLine<A>(f, r, S(c), rest, tail), MkPos(r, shift(i, S(c))), lineEvery<A>(f, r, S(c), rest, tail, i, x, e, h));
+  };
+}
+erased function gridEvery<A>(f : (Pos) -> Bool, r : Nat, g : List<List<A>>, i : Nat, j : Nat, x : A, e : Id<Option<A>>[nth2<A>(g, i, j), Some(x)], h : IsTrue(f(MkPos(shift(i, r), j))))
+    -> Elem<Pos>[MkPos(shift(i, r), j), scanGrid<A>(f, r, g)] = switch g {
+  Nil => impossible "no row";
+  Cons(row, rest) => switch i {
+    Z => transport((z : Nat) => Elem<Pos>[MkPos(r, z), scanLine<A>(f, r, Z, row, scanGrid<A>(f, S(r), rest))], shiftZ(j))(
+      lineEvery<A>(f, r, Z, row, scanGrid<A>(f, S(r), rest), j, x, e, transport((z : Nat) => IsTrue(f(MkPos(r, z))), sym(shiftZ(j)))(h)));
+    S(k) => lineLater<A>(f, r, Z, row, scanGrid<A>(f, S(r), rest), MkPos(shift(k, S(r)), j), gridEvery<A>(f, S(r), rest, k, j, x, e, h));
+  };
+}
+
+// none of them twice: what the scan finds later is in a later row, or further right
+function rowOf(p : Pos) -> Nat = switch p { MkPos(r, c) => r; }
+function colOf(p : Pos) -> Nat = switch p { MkPos(r, c) => c; }
+function beyond(r : Nat, c : Nat, q : Pos) -> Bool = either(natLeq(S(r), rowOf(q)), natLeq(c, colOf(q)))
+erased function lineBeyond<A>(f : (Pos) -> Bool, r : Nat, c : Nat, ms : List<A>, tail : List<Pos>, older : (q : Pos, m : Elem<Pos>[q, tail]) -> IsTrue(natLeq(S(r), rowOf(q))),
+    q : Pos, m : Elem<Pos>[q, scanLine<A>(f, r, c, ms, tail)]) -> IsTrue(beyond(r, c, q)) = switch ms {
+  Nil => orL(natLeq(S(r), rowOf(q)), natLeq(c, colOf(q)), older(q, m));
+  Cons(x, rest) => keepElem<Pos, IsTrue(beyond(r, c, q))>(f(MkPos(r, c)), MkPos(r, c), scanLine<A>(f, r, S(c), rest, tail), q, m)
+    ((s, h) => transport((z : Pos) => IsTrue(beyond(r, c, z)), sym(s))(orR(natLeq(S(r), r), natLeq(c, c), leqSelf(c))))
+    ((l) => lessFar(r, c, q, lineBeyond<A>(f, r, S(c), rest, tail, older, q, l)));
+}
+erased function lessFar(r : Nat, c : Nat, q : Pos, h : IsTrue(beyond(r, S(c), q))) -> IsTrue(beyond(r, c, q)) = lessFarBy(c, colOf(q), natLeq(S(r), rowOf(q)), h)
+erased function lessFarBy(c : Nat, d : Nat, b : Bool, h : IsTrue(either(b, natLeq(S(c), d)))) -> IsTrue(either(b, natLeq(c, d))) {
+  if (b) { return trivial; }
+  return idIsTrue(natLeq(c, d), natLeqTrans(c, S(c), d, leqSucc(c), isTrueId(natLeq(S(c), d), h)));
+}
+erased function notBeyond(r : Nat, c : Nat, h : IsTrue(beyond(r, S(c), MkPos(r, c)))) -> Absurd =
+  transport((z : Bool) => IsTrue(z), trans(cong((z : Bool) => either(z, natLeq(S(c), c)), natLtIrr(r)), natLtIrr(c)))(h)
+erased function gridBelow<A>(f : (Pos) -> Bool, r : Nat, g : List<List<A>>, q : Pos, m : Elem<Pos>[q, scanGrid<A>(f, r, g)]) -> IsTrue(natLeq(r, rowOf(q))) = switch g {
+  Nil => impossible "an empty scan";
+  Cons(row, rest) => lineRow<A>(f, r, Z, row, scanGrid<A>(f, S(r), rest), (p, l) => leqOfLt(r, rowOf(p), gridBelow<A>(f, S(r), rest, p, l)), q, m);
+}
+erased function leqOfLt(r : Nat, q : Nat, h : IsTrue(natLeq(S(r), q))) -> IsTrue(natLeq(r, q)) = idIsTrue(natLeq(r, q), natLeqTrans(r, S(r), q, leqSucc(r), isTrueId(natLeq(S(r), q), h)))
+erased function lineRow<A>(f : (Pos) -> Bool, r : Nat, c : Nat, ms : List<A>, tail : List<Pos>, older : (q : Pos, m : Elem<Pos>[q, tail]) -> IsTrue(natLeq(r, rowOf(q))),
+    q : Pos, m : Elem<Pos>[q, scanLine<A>(f, r, c, ms, tail)]) -> IsTrue(natLeq(r, rowOf(q))) = switch ms {
+  Nil => older(q, m);
+  Cons(x, rest) => keepElem<Pos, IsTrue(natLeq(r, rowOf(q)))>(f(MkPos(r, c)), MkPos(r, c), scanLine<A>(f, r, S(c), rest, tail), q, m)
+    ((s, h) => transport((z : Pos) => IsTrue(natLeq(r, rowOf(z))), sym(s))(leqSelf(r)))((l) => lineRow<A>(f, r, S(c), rest, tail, older, q, l));
+}
+erased function lineOnce<A>(f : (Pos) -> Bool, r : Nat, c : Nat, ms : List<A>, tail : List<Pos>, older : (q : Pos, m : Elem<Pos>[q, tail]) -> IsTrue(natLeq(S(r), rowOf(q))), once : Distinct<Pos>[tail])
+    -> Distinct<Pos>[scanLine<A>(f, r, c, ms, tail)] = switch ms {
+  Nil => once;
+  Cons(x, rest) => keepOnce<Pos>(f(MkPos(r, c)), MkPos(r, c), scanLine<A>(f, r, S(c), rest, tail),
+    (m) => notBeyond(r, c, lineBeyond<A>(f, r, S(c), rest, tail, older, MkPos(r, c), m)), lineOnce<A>(f, r, S(c), rest, tail, older, once));
+}
+erased function gridOnce<A>(f : (Pos) -> Bool, r : Nat, g : List<List<A>>) -> Distinct<Pos>[scanGrid<A>(f, r, g)] = switch g {
+  Nil => DNil;
+  Cons(row, rest) => lineOnce<A>(f, r, Z, row, scanGrid<A>(f, S(r), rest), (q, m) => gridBelow<A>(f, S(r), rest, q, m), gridOnce<A>(f, S(r), rest));
+}
+
+// a position that passes has an element, so the scan comes by
+erased function onGrid<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>, q : Pos, h : IsTrue(passes<A>(t, g, q))) -> Elem<Pos>[q, scanGrid<A>((p : Pos) => passes<A>(t, g, p), Z, g)] = switch q {
+  MkPos(r, c) => onGridBy<A>(t, g, r, c, nth2<A>(g, r, c), Refl)(h);
+}
+erased function onGridBy<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>, r : Nat, c : Nat, o : Option<A>, e : Id<Option<A>>[nth2<A>(g, r, c), o])
+    -> (h : IsTrue(passes<A>(t, g, MkPos(r, c)))) -> Elem<Pos>[MkPos(r, c), scanGrid<A>((p : Pos) => passes<A>(t, g, p), Z, g)] = switch o {
+  None => (h) => switch transport((z : Option<A>) => IsTrue(passAt<A>(t, z, around<A>(g, MkPos(r, c)))), e)(h) { };
+  Some(x) => (h) => transport((z : Nat) => Elem<Pos>[MkPos(z, c), scanGrid<A>((p : Pos) => passes<A>(t, g, p), Z, g)], shiftZ(r))(
+    gridEvery<A>((p : Pos) => passes<A>(t, g, p), Z, g, r, c, x, e, transport((z : Nat) => IsTrue(passes<A>(t, g, MkPos(z, c))), sym(shiftZ(r)))(h)));
+}
+
+// ---------------------------------------------------------------------------
+// A6. The theorem
+// ---------------------------------------------------------------------------
+
+erased function countIs<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>) -> HowMany<Pos>((p : Pos) => IsTrue(passes<A>(t, g, p)), countPasses<A>(t, g)) =
+  MkHowMany((p : Pos) => IsTrue(passes<A>(t, g, p)), countPasses<A>(t, g), scanGrid<A>((p : Pos) => passes<A>(t, g, p), Z, g),
+    gridOnce<A>((p : Pos) => passes<A>(t, g, p), Z, g),
+    (q, m) => gridOnly<A>((p : Pos) => passes<A>(t, g, p), Z, g, q, m),
+    (q, h) => onGrid<A>(t, g, q, h),
+    sym(gridIs<A>(t, (p : Pos) => passes<A>(t, g, p), Z, Nil, g, 0,
+      (i, j) => trans(windowIs<A>(t, g, i, j), cong((z : Nat) => passes<A>(t, g, MkPos(z, j)), sym(shiftZ(i)))))))
+
+export { andThen, eight, around, passAt, passes, ring, lineCount, gridCount, countPasses, scanLine, scanGrid, windowIs, gridIs, gridOnly, gridEvery, gridOnce, countIs }

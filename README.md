@@ -36,7 +36,7 @@ Each year has its own page, with a table of its days and the ideas each one teac
 
 | Year | Days | |
 |---|---|---|
-| [2025](2025/README.md) | 3 so far | in progress |
+| [2025](2025/README.md) | 4 so far | in progress |
 | [2026](2026/README.md) | 12 of 12 | the first year written here, and the one the library (`lib/`) grew from |
 
 ## Running a solution
@@ -81,7 +81,7 @@ YYYY/dayXX/                 one day, with:
   results.md                  every case under fable run and both JavaScript builds, compared
   reference/                  reference implementations in Python, outside FableScript
 lib/                        our library for the release, shared by every year: the IsTrue kit, Nat laws, Nat-indexed lists,
-                            binary and decimal numbers with proven meanings, membership proofs,
+                            binary and decimal numbers with proven meanings, membership proofs, counting,
                             linear Int reasoning, certified parsing (README)
 recipes/solve-day.md        the order of work for solving a day
 scripts/                    build-js.py (builds and compares), run.sh (runs both builds),

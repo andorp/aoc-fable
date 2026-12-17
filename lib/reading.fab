@@ -1,6 +1,6 @@
 // lib/reading.fab: certified parsing, by printing back.
 //
-//     import { Read, MkRead, readBack, printsAs, printsAt, textLines, word } from "../../lib/reading.fab"
+//     import { Read, MkRead, readBack, printsAs, printsAt, textLines, exactLines, word } from "../../lib/reading.fab"
 //
 // Written here (Day 11). A parser is usually the part of a certified program that everything else
 // trusts. Here it is not trusted: the caller gives a PRINTER `render : (A) -> String`, which is the
@@ -17,11 +17,11 @@
 // number's digits (3,462 digits take 25 ms, 6,924 take 100 ms) and recurses once per digit, so a number
 // of about 8,000 digits overflows node's stack: a crash, not a refusal.
 
-import { List, Cons, Nil, map, filter } from "fable:list"
+import { List, Cons, Nil, map, filter, reverse } from "fable:list"
 import { Option, None, Some } from "fable:option"
 import { Nat, Z, S } from "fable:nat"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
-import { stringSplit, trim, isEmptyStr } from "fable:string"
+import { stringSplit, trim, isEmptyStr, endsWith } from "fable:string"
 import { andL, andR } from "./prop.fab"
 import { nth } from "./list.fab"
 
@@ -82,10 +82,17 @@ erased function printsAt<A>(render : (A) -> String, xs : List<A>, text : List<St
 function textLines(txt : String) -> List<String> =
   filter((l : String) => !isEmptyStr(l), map(trim, stringSplit(txt, "\n")))
 
+// the lines of a text as they are (2025 Day 4): only the `\r` at the end of each, and empty lines at the end of
+// the text, are dropped. For a grid, where `textLines` would be wrong: without a blank line in the middle the
+// rows around it become neighbours, and without a leading space a row moves to the left.
+function exactLines(txt : String) -> List<String> = reverse(dropEmpty(reverse(map(noReturn, stringSplit(txt, "\n")))))
+function dropEmpty(ls : List<String>) -> List<String> = switch ls { Nil => Nil; Cons(l, rest) => isEmptyStr(l) ? dropEmpty(rest) : ls; }
+function noReturn(l : String) -> String = endsWith(l, "\r") ? substr(l, 0, strlen(l) - 1) : l
+
 // the word at position i (0 first), or "" past the end: for a guess, which need not be right
 function word(ws : List<String>, i : Int) -> String = switch ws {
   Nil => "";
   Cons(w, rest) => i <= 0 ? w : word(rest, i - 1);
 }
 
-export { Read, MkRead, printsAs, keepRead, readBack, samePrint, printsAt, textLines, word }
+export { Read, MkRead, printsAs, keepRead, readBack, samePrint, printsAt, textLines, exactLines, word }

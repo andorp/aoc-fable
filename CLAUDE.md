@@ -106,6 +106,9 @@ From 2025 Day 3: `Sub<A>[ys, xs]` (`elem.fab`; some elements of a list in their 
 `digitsLeqIs` (`decimal.fab`; numerals of equal length compared digit by digit, equal to `natLeq` of their numbers), `natprops.fab` N13 (`ltNotLeq`, `leqAdd`).
 From its part 2: `subShorter` (`elem.fab`), `frontSame` (`decimal.fab`; the same digit in front of two numerals keeps their order), `natprops.fab` N14 (`upTo`, `leqSelf`,
 `otherWay`, `leqNotLt`: the steps of a proof that something is the largest).
+From 2025 Day 4: `howmany.fab` (`HowMany<A>(P, n)`: exactly n things have the property P, as a list of them that is never built; `oneHowMany`: one number only; `fits`, the pigeonhole
+principle), `around.fab` (`eight`, `around`, `passes`: a test of an element and its eight neighbours; `countPasses` with `countIs`: one walk counts the positions that pass, proven for every
+test and grid), `exactLines` (`reading.fab`; the lines of a grid, where `textLines` would drop blank lines and leading spaces).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -262,7 +265,7 @@ a range as an inductive relation with a proof that it allows one number, and "no
 about two neighbours (2025 Day 2), a specification with the puzzle's rule as a parameter `(Nat) -> Prop`, and a "for all k" from a list
 with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a maximum as a witness and a bound that is a
 function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3), a dynamic program as a table indexed by its size, whose entries are
-the best choice or a proof that there is none (2025 Day 3 part 2).
+the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1077,6 +1080,20 @@ effect function main() -{IO}-> Unit {
   than 200 s, and rebuilding each new entry took it to 43 s. Measure it. (A value rebuilt from its fields isn't structurally smaller either: recurse on the fields.)
 - **A check that fails tells you nothing about the time of one that passes.** It stops at the first error. We blamed `fable build` for those 101 s because the only `fable check` we had timed had failed early.
 - **For a program that is proven, pin the specification**: witnesses that the puzzle spells out, and the search on a small instance only. `fable run` pays for each pin every time.
+
+### The release, 0.48.0 (2025 Day 4)
+
+- **Prove the pass for any test, then instantiate.** The walk over a grid takes the neighbour test as a parameter, so the theorem (`countIs`) knows nothing about rolls, and the day's proof is one call.
+- **An unmarked function hypothesis carries a loop's invariant well**: `same : (j : Nat) -> Id<Bool>[window(…, j), f(MkPos(r, shift(j, c)))]` with j counted from the current column. The next step's hypothesis is
+  `(j) => trans(winStep(…, j), same(S(j)))`, with no equation about which part of the row is left (Day 9 needed `dropNat` equations, since its hypotheses were marked `erased`).
+- **Let a missing row be `Nil`.** `nth` and `tailOf` of `Nil` compute to `None` and `Nil`, so the proof about the window needs only `Z`/`S` cases at the edges of the grid.
+- **A hypothesis about `addIf(b, acc) + …` is not refined by `if (b)`** (`cannot unify Id<Int>[n, addIf(b, acc)+…] with Id<Int>[n, acc+1+…]`). Prove the equation between the two forms by the split (`keepCount`), and chain it with `trans`.
+- **A hypothesis applied under a constructor of a `prop` in a generic lemma** (`There(others(y, later, apart))`) is refused as on Day 12. Write the constructor as a lemma (`thereOf`).
+- **Don't hand an unevaluated tail to the next step of a loop.** A walk that goes on with `tailOf(us)` passes `tailOf(tailOf(us))` next: in a compile-time example the time almost doubles
+  per column (a full 12 × 12 grid takes 13.5 s, and 1.4 s with `switch us { Nil => …; Cons(u, ut) => … }`). The same for a row passed as `orNil(nth(rest, Z))`. The example through the whole certified answer went from 146 s to 57 s to 15 s.
+  It grows in the same way when the test ignores the neighbours: a profile has over 80% of the time in the checker's walk through the nested, unevaluated tails. node doesn't care. Prove once that the arms agree with the one-line form (`lineNext`, `gridNext`, `Refl` in each case), and keep the other proofs about that form.
+- **Find out why a pin is slow before you drop it.** We had first concluded "pin the specification, not the fast program". A copy of the walk without proofs, with one change at a time, showed the cause in minutes.
+- **`textLines` is wrong for a grid**: it drops blank lines inside and leading spaces, which moves rows and columns, and printing back compares with the lines after that. Use `exactLines`.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

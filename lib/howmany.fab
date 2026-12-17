@@ -1,0 +1,84 @@
+// lib/howmany.fab: how many things have a property, as a specification.
+//
+//     import { HowMany, MkHowMany, oneHowMany } from "../../lib/howmany.fab"
+//
+// Written here (2025 Day 4). `HowMany<A>(P, n)`: exactly n things of type A have the property `P : (A) -> Prop`.
+// The witness is a list of them: nothing in it twice (`once`), only things with the property (`only`), all of
+// them (`every`), and n elements long (`size`). It says nothing about how they were found, and the list is never
+// built by a program that keeps the proof erased.
+//
+// `oneHowMany`: the number is determined by the property. Two such lists have the same length, since each fits into
+// the other (`fits`: a list without repetition whose elements are all in ys is no longer than ys, the pigeonhole
+// principle). There is no equality test on A: `Distinct` and `Elem` (lib/elem.fab) don't need one.
+//
+// The number is an `Int`, since a program counts with `Int`: `fable:nat`'s `natToInt` is only in the proof.
+
+import { List, Cons, Nil, lengthNat } from "fable:list"
+import { Nat, Z, S, natLeq, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { isTrueId } from "./prop.fab"
+import { transport } from "./id.fab"
+import { natLeqAntisym, upTo, leqSelf } from "./natprops.fab"
+import { Elem, Here, There, elemCase, Distinct, DNil, DCons } from "./elem.fab"
+
+// ---------------------------------------------------------------------------
+// M1. The specification
+// ---------------------------------------------------------------------------
+
+// exactly n things have the property P
+data HowMany<A>(P : (A) -> Prop, n : Int) {
+  MkHowMany(xs : List<A>, once : Distinct<A>[xs],
+    only : (x : A, e : Elem<A>[x, xs]) -> P(x),
+    every : (x : A, h : P(x)) -> Elem<A>[x, xs],
+    size : Id<Int>[natToInt(lengthNat(xs)), n])
+}
+
+// ---------------------------------------------------------------------------
+// M2. The number is unique
+// ---------------------------------------------------------------------------
+
+// ys without one x: one element fewer, and everything else is still there
+prop Without<A>(x : A, ys : List<A>) {
+  MkWithout(zs : List<A>, fewer : IsTrue(natLeq(S(lengthNat(zs)), lengthNat(ys))),
+    others : (y : A, e : Elem<A>[y, ys], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, zs])
+}
+erased function without<A>(x : A, ys : List<A>, e : Elem<A>[x, ys]) -> Without<A>(x, ys) = switch e {
+  Here<z, t> => MkWithout(z, Cons(z, t), t, leqSelf(S(lengthNat(t))), (y, m, apart) => notHere(z, t, y, m, apart));
+  There<z, w, t>(later) => withoutStep(z, w, t, without(z, t, later));
+}
+erased function notHere<A>(x : A, t : List<A>, y : A, m : Elem<A>[y, Cons(x, t)], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, t] =
+  elemCase<A, Elem<A>[y, t]>(y, x, t, m)((s) => switch apart(s) { })((later) => later)
+erased function withoutStep<A>(x : A, w : A, t : List<A>, r : Without<A>(x, t)) -> Without<A>(x, Cons(w, t)) = switch r {
+  MkWithout(zs, fewer, others) => MkWithout(x, Cons(w, t), Cons(w, zs), fewer, (y, m, apart) => othersStep(x, w, t, zs, others, y, m, apart));
+}
+erased function othersStep<A>(x : A, w : A, t : List<A>, zs : List<A>, others : (y : A, e : Elem<A>[y, t], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, zs],
+    y : A, m : Elem<A>[y, Cons(w, t)], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, Cons(w, zs)] =
+  elemCase<A, Elem<A>[y, Cons(w, zs)]>(y, w, t, m)((s) => hereOf(y, w, zs, s))((later) => thereOf(y, w, zs, others(y, later, apart)))
+erased function thereOf<A>(y : A, w : A, zs : List<A>, m : Elem<A>[y, zs]) -> Elem<A>[y, Cons(w, zs)] = There(m)
+erased function hereOf<A>(y : A, w : A, zs : List<A>, s : Id<A>[y, w]) -> Elem<A>[y, Cons(w, zs)] = switch s { Refl => Here; }
+
+// THE KEY LEMMA: no element twice, and all of them in ys, so there are at most as many. Each element of xs uses up one of ys
+erased function fits<A>(xs : List<A>, ys : List<A>, once : Distinct<A>[xs], all : (x : A, e : Elem<A>[x, xs]) -> Elem<A>[x, ys]) -> IsTrue(natLeq(lengthNat(xs), lengthNat(ys))) = switch xs {
+  Nil => trivial;
+  Cons(x, t) => fitsOne(x, t, ys, once, all, without(x, ys, all(x, Here)));
+}
+erased function fitsOne<A>(x : A, t : List<A>, ys : List<A>, once : Distinct<A>[Cons(x, t)], all : (y : A, e : Elem<A>[y, Cons(x, t)]) -> Elem<A>[y, ys], w : Without<A>(x, ys))
+    -> IsTrue(natLeq(S(lengthNat(t)), lengthNat(ys))) = switch w {
+  MkWithout(zs, fewer, others) => upTo(S(lengthNat(t)), S(lengthNat(zs)), lengthNat(ys),
+    fits(t, zs, restOf(x, t, once), (y, m) => others(y, all(y, There(m)), (s) => twice(x, t, once, y, m, s))), isTrueId(natLeq(S(lengthNat(zs)), lengthNat(ys)), fewer));
+}
+erased function restOf<A>(x : A, t : List<A>, once : Distinct<A>[Cons(x, t)]) -> Distinct<A>[t] = switch once { DCons<y, u>(fresh, rest) => rest; }
+erased function freshOf<A>(x : A, t : List<A>, once : Distinct<A>[Cons(x, t)]) -> (e : Elem<A>[x, t]) -> Absurd = switch once { DCons<y, u>(fresh, rest) => (e) => fresh(e); }
+erased function twice<A>(x : A, t : List<A>, once : Distinct<A>[Cons(x, t)], y : A, m : Elem<A>[y, t], s : Id<A>[y, x]) -> Absurd =
+  freshOf(x, t, once)(transport((z : A) => Elem<A>[z, t], s)(m))
+
+// two lists of the things with P: each fits into the other
+erased function sameLength<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(P, n), b : HowMany<A>(P, m)) -> Id<Nat>[lengthNat(a.xs), lengthNat(b.xs)] =
+  natLeqAntisym(lengthNat(a.xs), lengthNat(b.xs),
+    isTrueId(natLeq(lengthNat(a.xs), lengthNat(b.xs)), fits(a.xs, b.xs, a.once, (x, e) => b.every(x, a.only(x, e)))),
+    isTrueId(natLeq(lengthNat(b.xs), lengthNat(a.xs)), fits(b.xs, a.xs, b.once, (x, e) => a.every(x, b.only(x, e)))))
+erased function oneHowMany<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(P, n), b : HowMany<A>(P, m)) -> Id<Int>[n, m] =
+  trans(sym(a.size), trans(cong((k : Nat) => natToInt(k), sameLength(P, n, m, a, b)), b.size))
+
+export { HowMany, MkHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }
