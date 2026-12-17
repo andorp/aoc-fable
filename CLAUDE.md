@@ -953,10 +953,10 @@ effect function main() -{IO}-> Unit {
 - **Don't name a closed, expensive list in a type** that a lemma is instantiated at: comparing two copies of
   `password(exampleDoc.items, start)` runs it. State the lemma for any list with the property
   (`exampleAnswer(rs, t : Table[rs, start, exampleStops])`).
-- **`p.tens` and `p.ones` read `p` twice.** A step that projects both, done ten times in 200 cases, took
-  three minutes to check; `switch p { MkDial(t, o) => … }` took four seconds.
-- **`cong` across two recursive functions hangs without a message** when it rewrites `f(x)` to `g(x)` inside a
-  larger term. Make both variables of a helper, with the equation between them (`followStep`).
+- **`p.tens` and `p.ones` read `p` twice.** A step that projects both, done ten times in 200 cases, hadn't
+  checked after four minutes; with `switch p { MkDial(t, o) => … }` it takes under four seconds.
+- **`cong` across two recursive functions** that rewrites `f(x)` to `g(x)` inside a larger term is a budget error
+  in a small file, and in a real one ran for 110 s without a message until we stopped it. Make both variables of a helper, with the equation between them (`followStep`).
 - **A position in 0..99 is two digits.** A finite `data` makes "for every position" a proof by computation, and
   the remainder modulo a power of ten is the last digits: no `%`, no laws about it.
 - **A lemma can't initialize a `const`**: `` `tableIs` is erased but referenced at runtime ``. Make the pin an

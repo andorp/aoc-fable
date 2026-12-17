@@ -127,8 +127,8 @@ function spin(side : Side, t : Digit, o : Digit, ds : List<Digit>, p : Dial) -> 
 `spin` remembers the two digits it read last, `turn` uses them: o clicks, then t steps of ten clicks,
 at most 18 steps. The cost is O(length of the text), whatever the distances are.
 
-Is that needed here? **No.** We built the program that really clicks as well (`iterLoop` over `distance`),
-and timed both, plain build in node, start-up included:
+Is that needed here? **No.** We built the program that really clicks as well (`spun` as
+`iterLoop` over `distance(r)`, and `spunIs` proven by `iterLoopIs`), and timed both, plain build in node, start-up included:
 
 | Document | clicks | spinning | clicking |
 |---|---|---|---|
@@ -206,8 +206,9 @@ erased function followIs(rs : List<Rotation>, p : Dial, n : Int) -> Id<Int>[foll
 
 **Pitfall: two recursive functions in one equation.** Our first `followIs` rewrote `spun(r, p)` to
 `rotate(r, p)` in place, with `cong`. The checker then has to compare calls of two different
-recursive functions on unknown arguments. It unfolds both without end, and `fable check` ran into its
-time limit with no message (2026 Day 11 met the same). The cure is `followStep`, where the two
+recursive functions on unknown arguments. On a small copy of the problem it
+gives up with a budget error, as it did on 2026 Day 11. On this one it printed nothing, and we stopped it
+after 110 s. The cure is `followStep`, where the two
 dials are variables `q` and `c` with an equation between them:
 
 ```fable
@@ -278,10 +279,9 @@ evaluate it again at every use. With the step on the outside it behaves. One dig
 (`fable check` of a small file; about 0.5 s of each is start-up.)
 
 So the library has both: `iter` to write in types, `iterLoop` to run, and `iterLoopIs`, which proves them
-equal. Reading an argument twice has the same effect. Our first `click` read `p.tens` and
-`p.ones` separately, and the 200 cases of `tenIs`, ten clicks each, took three minutes. Taking the dial
-apart once (`switch p { MkDial(t, o) => … }`) made that four seconds for the whole file. The
-JavaScript is the same speed either way.
+equal. Reading an argument twice is as bad. With a `click` that
+reads `p.tens` and `p.ones` separately, the 200 cases of `tenIs`, ten clicks each, hadn't finished after four
+minutes. Taking the dial apart once (`switch p { MkDial(t, o) => … }`) brings them to under four seconds.
 
 **A long chain is too deep.** With that fixed, the example failed differently:
 
@@ -356,7 +356,9 @@ python3 2025/day01/reference/sweep.py                  # 200 random documents, d
 ## What is *not* proven
 
 - **The specification**: `password`, `oneClick`, `start` and `render` say what the puzzle says. They are
-  short, and pinned on every worked sentence and on the puzzle's table.
+  short, and pinned on every worked sentence and on the puzzle's table. The example's 3 is pinned in two
+  halves, `exampleTable` and `exampleAnswer`. The checker can't evaluate the type of the two put together
+  (section 6).
 - **That the printer is unambiguous**: no two documents print as the same text. Here it is plain to see
   (one letter, then one character per digit), but a proof needs facts about `strcat` and `showInt` on unknown
   strings, and the release has none.
