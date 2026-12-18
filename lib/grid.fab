@@ -194,6 +194,19 @@ erased function allIxAt<A>(g : (Nat, A) -> Bool, i : Nat, xs : List<A>, k : Nat,
 // helper: the test at an element that may be missing (missing passes)
 function atSome<A>(g : (Nat, A) -> Bool, i : Nat, o : Option<A>) -> Bool = switch o { None => true; Some(x) => g(i, x); }
 
+// the test at any position, as `atSome` of what is there (2025 Day 8): a lemma can then split on the
+// element itself (`nth(xs, k)` as its own variable) instead of taking an equation about it
+erased function allIxSomeFrom<A>(g : (Nat, A) -> Bool, i : Nat, xs : List<A>, k : Nat)
+    -> (h : IsTrue(allIx<A>(g, i, xs))) -> IsTrue(atSome<A>(g, shift(k, i), nth<A>(xs, k))) = switch xs {
+  Nil => (h) => trivial;
+  Cons(y, rest) => switch k {
+    Z => (h) => andL(g(i, y), allIx<A>(g, S(i), rest), h);
+    S(j) => (h) => allIxSomeFrom(g, S(i), rest, j)(andR(g(i, y), allIx<A>(g, S(i), rest), h));
+  };
+}
+erased function allIxSome<A>(g : (Nat, A) -> Bool, xs : List<A>, k : Nat) -> (h : IsTrue(allIx<A>(g, Z, xs))) -> IsTrue(atSome<A>(g, k, nth<A>(xs, k))) =
+  (h) => transport((z : Nat) => IsTrue(atSome<A>(g, z, nth<A>(xs, k))), shiftZ(k))(allIxSomeFrom<A>(g, Z, xs, k)(h))
+
 // a grid: g(r, c, x) for the element x at every (r, c)
 function colTest<A>(g : (Nat, Nat, A) -> Bool, r : Nat) -> (Nat, A) -> Bool = (c : Nat, x : A) => g(r, c, x)
 function rowTest<A>(g : (Nat, Nat, A) -> Bool) -> (Nat, List<A>) -> Bool = (r : Nat, row : List<A>) => allIx<A>(colTest<A>(g, r), Z, row)
@@ -376,6 +389,6 @@ export {
   orNil, nth2, nbAt,
   hPair, vPair, hTest, vTest, lineOk, lineTest, rowsTest, gridOk, lineAt, cellOf, rightOf, leftEdgeOf, belowOf, topEdgeOf, facingOf,
   allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt,
-  posEq, posSound, posListEq, posListSound, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, rowWhere, whereFrom, where,
+  posEq, posSound, posListEq, posListSound, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, allIxSomeFrom, allIxSome, rowWhere, whereFrom, where,
   nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn
 }

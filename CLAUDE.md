@@ -128,6 +128,10 @@ From 2025 Day 7: `reach.fab` (`Reach<A>(start, step)[x]`, the least set closed u
 at everything reached; `Before` + `reachAll`: marks that each have a marked reason of lower rank are all reached), and `charsOf`/`charsFrom` moved to `reading.fab`.
 From its part 2: counting by construction in `howmany.fab` (`singleHowMany`, `mapHowMany` with `Preimage`, `addHowMany`: a singleton, a one-to-one image, a disjoint union),
 membership in `map` (`elemMap`, `elemUnmap`, `From`; `elem.fab`), `lenMap` and `nthPast` (`list.fab`; nothing past the end, at `shift(lengthNat(xs), r)`).
+From 2025 Day 8: `linked.fab` (`Linked<A>(edge)[a, b]`, the equivalence closure of a relation, never run; `keepTo`/`keepFrom`: what every edge keeps both ways every chain
+keeps; `Parent` + `linkedRoot`/`linkedIn`: marks that each have a marked parent of lower rank are all linked to the root), `pairs.fab` (`tallyIs`: `tally` is a `HowMany` of the
+positions that pass; `pairAt`/`pairsOf`, `countPairs` + `countPairsIs`: the same for pairs i < j; `tallyAcc`, `countPairsAcc` as loops; `allWith`/`allPairs` with `allWithAt`/`allPairsAt`;
+`noneHowMany`, `howManyIs`), `binComplete`, `binEqSym`, `binEqTrans` and `natBin` + `natBinSound` (`bin.fab`), `allIxSome` (`grid.fab`), `natToIntAccIs` (`natprops.fab` N15).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -287,7 +291,8 @@ function, kept as an invariant by each step, so that a total function gives the 
 the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4),
 "the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2),
 "in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6), a stack that reads from the right in a pass from the left, and an order that no answer can see held by a pin (2025 Day 6 part 2), the least set closed under rules as an inductive relation, with marks proven exactly that set by a local test in two halves, closed (nothing missing) and a reason of lower rank for each mark (nothing made up) (2025 Day 7), the table of a dynamic program as the certificate, read back as counts of an inductive specification by
-singleton, one-to-one image and disjoint union, with an induction on the rows left (2025 Day 7 part 2).
+singleton, one-to-one image and disjoint union, with an induction on the rows left (2025 Day 7 part 2), connected components as an equivalence closure, with labels
+proven to be exactly them by a closed test and a spanning forest of decreasing rank, and "the K closest" as a threshold with exactly K pairs below it (2025 Day 8).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1237,6 +1242,32 @@ effect function main() -{IO}-> Unit {
 - **A theorem instead of a refusal pin for one table**: "no table passes on this diagram" (`pairNever`) reads the test at one place with `settledHere`, `andL`/`andR`, and `toCell`, until the
   checker computes `IsTrue(false)`. Two lists of constructors that differ: `(e : Id<List<Went>>[a, b]) -> Absurd = switch e { }`.
 - **`arrayGetOr` out of range gives its default**: reading `c - 1` at column 0 gives the count off the diagram with no bounds test.
+
+### The release, 0.48.0 (2025 Day 8)
+
+- **`Box` and `box` are reserved builtin names** (HANDBOOK's `Box(P)` for a proposition). `box` as a binder is
+  ``type error: `box` is a reserved builtin name and cannot be redefined``. A `const` alias of a reserved name is refused too, but as soon
+  as anything uses it, only ``scope error: ambiguous name `Box` — qualify it; candidates: Box, box1.Box (box1.fab:2:7)`` is printed,
+  which hides the reason (`Number` and `Lift` likewise; `data Box` gets the right message). Delete the uses to see the real error.
+  `const Int : Type = Bool;` alone is worse: ``type error: duplicate instance: `Bool has Eq` is already declared in this module``, located
+  in the installed `prelude.fab`. Day 8's type alias is `JBox`.
+- **State a lemma over the element, and pass `nth(xs, i)`.** A lemma that takes `o : Option<A>` and splits it needs no equation when all its hypotheses mention `o`: the caller
+  passes `nth<JBox>(boxes, x)` for `o`. Add `e : Id<Option<A>>[nth<A>(xs, x), o]` (with `Refl` at the call) only when the result names the element another way (`rankAt(boxes)(x)`).
+  lib/grid.fab's `allIxSome` gives a test at a position in that form (`atSome(g, k, nth<A>(xs, k))`).
+- **Compute once, carry the equation.** A value used by several tests (`labelRow(pts, hs)`) is built once per mention at run time. Pass it as a parameter with
+  `erased eb : Id<List<JBox>>[boxesOf(pts, hs), boxes]` and `Refl` at the call, and use `eb` in the one lemma that needs the definition (`itemAt`). The same for values read out of
+  a structure (`labelOfBox(nth(…))` with `ea`, `sizeOf(…)` with `esa`): the JavaScript computes each once.
+- **Don't let a test build a number from a hint.** `natEq(toNat(l), i)` is right, but `toNat` of a wrong 64-bit label is a `Nat` of 2⁶⁴ constructors: a hang, not a refusal.
+  `binEq(l, natBin(i))` (`lib/bin.fab`) builds nothing larger than the position i.
+- **`whenTrue<A>` is generic**: a certificate can return `Checked(pts, k)`, `Certified(answer)` or `Refused(why)`, so a refusal says which test failed. A refusal message should not
+  guess the cause: "a tie at the K-th distance" was printed for a program bug (a threshold without `+ 1`) before it became "not exactly K pairs are closer than the threshold".
+- **Pin the tests, not `certify`**: the four tests on a six-box instance cost 0.6 s of `fable check`; `certify` on the same instance, which builds the whole answer, 6.5 s, since the
+  checker evaluates the erased proofs inside it.
+- **A bounded heap for "the K smallest of P"**: `heapNewBy` puts the smallest by its comparator on top, so reverse it for a max-heap of K. 499,500 pairs: 0.12 s, against 2.29 s
+  for `arraySortBy` of all of them.
+- **Union-find has no certificate of its own**: it knows that a box and its root are joined, not by which pairs. Keep the pairs as neighbour lists and run a breadth-first
+  search from each root: the parent and depth are the hint that `linkedRoot` reads.
+- **A failing pin hides a proof error again** (Days 8, 9): dropping the rank test from `parentOk` was reported only at the pin `smallMerged`; without it, at `parentAt`.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

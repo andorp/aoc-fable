@@ -25,7 +25,7 @@ import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt, natToInt } from "fabl
 import { IsTrue, IsFalse, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
-import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below } from "./nat.fab"
+import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below, natToIntAcc } from "./nat.fab"
 import { andLI, andRI, isTrueId, idIsTrue, refute } from "./prop.fab"
 import { transport } from "./id.fab"
 
@@ -597,7 +597,14 @@ erased function otherWay(a : Nat, b : Nat, e : Id<Bool>[natLeq(a, b), false]) ->
 erased function leqNotLt(a : Nat, b : Nat, p : IsTrue(natLeq(a, b)), q : IsTrue(natLeq(S(b), a))) -> Absurd =
   refute(natLeq(a, b), ltNotLeq(a, b, isTrueId(natLeq(S(b), a), q)), p)
 
+// N15 (2025 Day 8). `natToIntAcc` (lib/nat.fab), the loop that reads a `Nat` out as an `Int`, is `natToInt`
+erased function natToIntAccIs(n : Nat, acc : Int) -> Id<Int>[natToIntAcc(n, acc), acc + natToInt(n)] = switch n {
+  Z => Refl;
+  S(q) => natToIntAccIs(q, acc + 1);
+}
+
 export {
+  natToIntAccIs,
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,
   natLeqRefl, natSound, natLeqTrans, natLtAsym, natLtIrr, natLtLeq, natLtTrans, natTrichotomy,

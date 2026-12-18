@@ -1,0 +1,311 @@
+// lib/pairs.fab: the positions of a list that pass a test, and the pairs of positions, counted and tested.
+//
+//     import { passesOpt, atPasses, passing, tallyIs, tallyAcc, tallyAccIs, pairOpt, pairAt, pairsOf, countPairs, countPairsIs,
+//              countPairsAcc, countPairsAccIs, allWith, allPairs, pairOk, allPairsAt, noneHowMany, howManyIs } from "../../lib/pairs.fab"
+//
+// Written here (2025 Day 8). A position of a list is a `Nat` (as `nth` in lib/list.fab reads it), a pair of
+// positions a `Pair<Nat, Nat>` (fable:pair) with the first before the second, i < j.
+//
+//   - `atPasses(f, xs, i)`: there is an element at i, and it passes f. `tally(f, xs)` (lib/list.fab) counts
+//     them, and `tallyIs` proves that the count is `HowMany` (lib/howmany.fab): exactly so many positions
+//     pass. By induction, from three ways of counting there: nothing or one thing (position 0), and a
+//     one-to-one image (the positions of the tail, one further on), added.
+//   - `pairAt(f, xs, p)`: p = (i, j) with i < j, both positions hold an element, and the two pass f.
+//     `countPairs` counts them, `countPairsIs` proves it: the pairs of Cons(x, rest) are (0, j + 1) for each
+//     position j of rest that passes f(x, ·), and (i + 1, j + 1) for each pair of rest; two one-to-one
+//     images, added.
+//   - `allPairs(g, xs)`: every pair passes g, one pass over each tail (two loops); `allPairsAt` says what it
+//     gives at a pair (i, j), i < j.
+//
+// `tally` and `countPairs` recurse as deep as the list is long. `tallyAcc` and `countPairsAcc` are the same
+// counts as loops, for long lists (`tallyAccIs`, `countPairsAccIs`).
+// `noneHowMany` (nothing has the property: none) and `howManyIs` (the number written another way) are small
+// pieces of lib/howmany.fab's kind that the proofs here needed.
+// Every lemma is `erased`: a program that uses them has only the walks in its JavaScript.
+
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Pair, MkPair, fst, snd } from "fable:pair"
+import { Nat, Z, S, natAdd, natLt, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Or, InL, InR, andL, andR } from "./prop.fab"
+import { succIf, predN } from "./nat.fab"
+import { plusZero, plusSucc, plusSwap, plusAssoc, plusInt, predEq } from "./natprops.fab"
+import { nth, tally } from "./list.fab"
+import { Elem, Here, Distinct, DNil } from "./elem.fab"
+import { HowMany, MkHowMany, singleHowMany, mapHowMany, addHowMany, Preimage, MkPreimage, notInNil } from "./howmany.fab"
+
+// ---------------------------------------------------------------------------
+// P1. Two small pieces about `HowMany`
+// ---------------------------------------------------------------------------
+
+// nothing has a property that nothing can have
+erased function noneHowMany<A>(P : (A) -> Prop, none : (x : A, h : P(x)) -> Absurd) -> HowMany<A>(P, 0) =
+  MkHowMany(P, 0, Nil<A>, DNil<A>, (x, e) => notInNil<A, P(x)>(x, e), (x, h) => noneElem<A>(P, none, x, h), Refl)
+erased function noneElem<A>(P : (A) -> Prop, none : (x : A, h : P(x)) -> Absurd, x : A, h : P(x)) -> Elem<A>[x, Nil<A>] = switch none(x, h) { }
+
+// the same number written another way
+erased function howManyIs<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(P, n), e : Id<Int>[n, m]) -> HowMany<A>(P, m) =
+  MkHowMany(P, m, a.xs, a.once, a.only, a.every, trans(a.size, e))
+
+// ---------------------------------------------------------------------------
+// P2. Positions that pass a test
+// ---------------------------------------------------------------------------
+
+// an element that may be missing, and passes f
+function passesOpt<A>(f : (A) -> Bool, o : Option<A>) -> Bool = switch o { None => false; Some(x) => f(x); }
+
+// there is an element at position i, and it passes f
+function atPasses<A>(f : (A) -> Bool, xs : List<A>, i : Nat) -> Bool = passesOpt<A>(f, nth<A>(xs, i))
+function passing<A>(f : (A) -> Bool, xs : List<A>) -> (Nat) -> Prop = (i : Nat) => IsTrue(atPasses<A>(f, xs, i))
+
+// the positions of Cons(x, rest): 0 if x passes (b is f(x)), and k + 1 if position k of rest passes
+function firstIf(b : Bool) -> (Nat) -> Prop = (i : Nat) => IsTrue(switch i { Z => b; S(k) => false; })
+function laterAt<A>(f : (A) -> Bool, rest : List<A>) -> (Nat) -> Prop = (i : Nat) => IsTrue(switch i { Z => false; S(k) => atPasses<A>(f, rest, k); })
+
+erased function firstHowMany(b : Bool) -> HowMany<Nat>(firstIf(b), natToInt(succIf(b, Z))) {
+  if (b) {
+    return singleHowMany<Nat>(firstIf(true), Z, trivial, (i : Nat, h : firstIf(true)(i)) => onlyZero(i, h));
+  }
+  return noneHowMany<Nat>(firstIf(false), (i : Nat, h : firstIf(false)(i)) => noFirst(i, h));
+}
+erased function onlyZero(i : Nat, h : firstIf(true)(i)) -> Elem<Nat>[i, Cons(Z, Nil<Nat>)] = switch i { Z => Here; S(k) => switch h { }; }
+erased function noFirst(i : Nat, h : firstIf(false)(i)) -> Absurd = switch i { Z => switch h { }; S(k) => switch h { }; }
+
+// where a later position comes from
+erased function laterBack<A>(f : (A) -> Bool, rest : List<A>, i : Nat, h : laterAt<A>(f, rest)(i)) -> Preimage<Nat, Nat>(passing<A>(f, rest), (k : Nat) => S(k), i) = switch i {
+  Z => switch h { };
+  S(k) => MkPreimage(passing<A>(f, rest), (k : Nat) => S(k), S(k), k, h, Refl);
+}
+erased function firstOrLater<A>(f : (A) -> Bool, x : A, rest : List<A>, i : Nat, h : passing<A>(f, Cons(x, rest))(i))
+    -> Or(firstIf(f(x))(i), laterAt<A>(f, rest)(i)) = switch i {
+  Z => InL(firstIf(f(x))(Z), laterAt<A>(f, rest)(Z), h);
+  S(k) => InR(firstIf(f(x))(S(k)), laterAt<A>(f, rest)(S(k)), h);
+}
+erased function firstThere<A>(f : (A) -> Bool, x : A, rest : List<A>, i : Nat, h : firstIf(f(x))(i)) -> passing<A>(f, Cons(x, rest))(i) = switch i {
+  Z => h;
+  S(k) => switch h { };
+}
+erased function laterThere<A>(f : (A) -> Bool, x : A, rest : List<A>, i : Nat, h : laterAt<A>(f, rest)(i)) -> passing<A>(f, Cons(x, rest))(i) = switch i {
+  Z => switch h { };
+  S(k) => h;
+}
+erased function apartFirst<A>(f : (A) -> Bool, x : A, rest : List<A>, i : Nat, hp : firstIf(f(x))(i), hq : laterAt<A>(f, rest)(i)) -> Absurd = switch i {
+  Z => switch hq { };
+  S(k) => switch hp { };
+}
+
+// one more, if b
+erased function succIfInt(b : Bool, t : Nat) -> Id<Int>[natToInt(succIf(b, Z)) + natToInt(t), natToInt(succIf(b, t))] {
+  if (b) { return Refl; }
+  return Refl;
+}
+
+// THE COUNT OF POSITIONS: `tally` is how many positions pass
+erased function tallyIs<A>(f : (A) -> Bool, xs : List<A>) -> HowMany<Nat>(passing<A>(f, xs), natToInt(tally<A>(f, xs))) = switch xs {
+  Nil => noneHowMany<Nat>(passing<A>(f, Nil<A>), (i : Nat, h : passing<A>(f, Nil<A>)(i)) => h);
+  Cons(x, rest) => howManyIs<Nat>(passing<A>(f, Cons(x, rest)), natToInt(succIf(f(x), Z)) + natToInt(tally<A>(f, rest)), natToInt(succIf(f(x), tally<A>(f, rest))),
+    addHowMany<Nat>(firstIf(f(x)), laterAt<A>(f, rest), passing<A>(f, Cons(x, rest)), natToInt(succIf(f(x), Z)), natToInt(tally<A>(f, rest)),
+      firstHowMany(f(x)),
+      mapHowMany<Nat, Nat>(passing<A>(f, rest), laterAt<A>(f, rest), natToInt(tally<A>(f, rest)), tallyIs<A>(f, rest), (k : Nat) => S(k),
+        (a : Nat, b : Nat, e : Id<Nat>[S(a), S(b)]) => predEq(a, b, e),
+        (k : Nat, h : passing<A>(f, rest)(k)) => h,
+        (i : Nat, h : laterAt<A>(f, rest)(i)) => laterBack<A>(f, rest, i, h)),
+      (i : Nat, hp : firstIf(f(x))(i), hq : laterAt<A>(f, rest)(i)) => apartFirst<A>(f, x, rest, i, hp, hq),
+      (i : Nat, h : firstIf(f(x))(i)) => firstThere<A>(f, x, rest, i, h),
+      (i : Nat, h : laterAt<A>(f, rest)(i)) => laterThere<A>(f, x, rest, i, h),
+      (i : Nat, h : passing<A>(f, Cons(x, rest))(i)) => firstOrLater<A>(f, x, rest, i, h)),
+    succIfInt(f(x), tally<A>(f, rest)));
+}
+
+// the same count as a loop
+function tallyAcc<A>(f : (A) -> Bool, xs : List<A>, acc : Nat) -> Nat = switch xs { Nil => acc; Cons(x, rest) => tallyAcc(f, rest, succIf(f(x), acc)); }
+erased function succIfAdd(b : Bool, t : Nat, acc : Nat) -> Id<Nat>[natAdd(t, succIf(b, acc)), natAdd(succIf(b, t), acc)] {
+  if (b) { return plusSucc(t, acc); }
+  return Refl;
+}
+erased function tallyAccIs<A>(f : (A) -> Bool, xs : List<A>, acc : Nat) -> Id<Nat>[tallyAcc<A>(f, xs, acc), natAdd(tally<A>(f, xs), acc)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => trans(tallyAccIs<A>(f, rest, succIf(f(x), acc)), succIfAdd(f(x), tally<A>(f, rest), acc));
+}
+
+// ---------------------------------------------------------------------------
+// P3. Pairs of positions that pass a test
+// ---------------------------------------------------------------------------
+
+// two elements that may be missing, and pass f together
+function pairOpt<A>(f : (A, A) -> Bool, o : Option<A>, q : Option<A>) -> Bool = switch o { None => false; Some(a) => passesOpt<A>((b : A) => f(a, b), q); }
+
+// p = (i, j) with i < j, and the elements at i and j pass f
+function pairAt<A>(f : (A, A) -> Bool, xs : List<A>, p : Pair<Nat, Nat>) -> Bool = switch p {
+  MkPair(i, j) => natLt(i, j) ? pairOpt<A>(f, nth<A>(xs, i), nth<A>(xs, j)) : false;
+}
+function pairsOf<A>(f : (A, A) -> Bool, xs : List<A>) -> (Pair<Nat, Nat>) -> Prop = (p : Pair<Nat, Nat>) => IsTrue(pairAt<A>(f, xs, p))
+
+// how many pairs pass: for each element, the elements after it
+function countPairs<A>(f : (A, A) -> Bool, xs : List<A>) -> Nat = switch xs {
+  Nil => Z;
+  Cons(x, rest) => natAdd(tally<A>((y : A) => f(x, y), rest), countPairs<A>(f, rest));
+}
+
+// the pairs of Cons(x, rest): (0, k + 1) where position k of rest passes with x, and (i + 1, j + 1) for a pair of rest
+function headPair<A>(f : (A, A) -> Bool, x : A, rest : List<A>) -> (Pair<Nat, Nat>) -> Prop = (p : Pair<Nat, Nat>) => IsTrue(switch p {
+  MkPair(i, j) => switch i { Z => switch j { Z => false; S(k) => atPasses<A>((y : A) => f(x, y), rest, k); }; S(a) => false; };
+})
+function tailPair<A>(f : (A, A) -> Bool, rest : List<A>) -> (Pair<Nat, Nat>) -> Prop = (p : Pair<Nat, Nat>) => IsTrue(switch p {
+  MkPair(i, j) => switch i { Z => false; S(a) => switch j { Z => false; S(b) => pairAt<A>(f, rest, MkPair(a, b)); }; };
+})
+function headOf(k : Nat) -> Pair<Nat, Nat> = MkPair(Z, S(k))
+function onward(q : Pair<Nat, Nat>) -> Pair<Nat, Nat> = switch q { MkPair(i, j) => MkPair(S(i), S(j)); }
+
+erased function headInj(a : Nat, b : Nat, e : Id<Pair<Nat, Nat>>[headOf(a), headOf(b)]) -> Id<Nat>[a, b] = cong((p : Pair<Nat, Nat>) => predN(snd<Nat, Nat>(p)), e)
+erased function onwardInj(q : Pair<Nat, Nat>, r : Pair<Nat, Nat>) -> (e : Id<Pair<Nat, Nat>>[onward(q), onward(r)]) -> Id<Pair<Nat, Nat>>[q, r] = switch q {
+  MkPair(a, b) => switch r {
+    MkPair(c, d) => (e) => cong((p : Pair<Nat, Nat>) => MkPair(predN(fst<Nat, Nat>(p)), predN(snd<Nat, Nat>(p))), e);
+  };
+}
+erased function headBack<A>(f : (A, A) -> Bool, x : A, rest : List<A>, p : Pair<Nat, Nat>)
+    -> (h : headPair<A>(f, x, rest)(p)) -> Preimage<Nat, Pair<Nat, Nat>>(passing<A>((y : A) => f(x, y), rest), headOf, p) = switch p {
+  MkPair(i, j) => switch i {
+    Z => switch j {
+      Z => (h) => switch h { };
+      S(k) => (h) => MkPreimage(passing<A>((y : A) => f(x, y), rest), headOf, MkPair(Z, S(k)), k, h, Refl);
+    };
+    S(a) => (h) => switch h { };
+  };
+}
+erased function onwardBack<A>(f : (A, A) -> Bool, rest : List<A>, p : Pair<Nat, Nat>)
+    -> (h : tailPair<A>(f, rest)(p)) -> Preimage<Pair<Nat, Nat>, Pair<Nat, Nat>>(pairsOf<A>(f, rest), onward, p) = switch p {
+  MkPair(i, j) => switch i {
+    Z => (h) => switch h { };
+    S(a) => switch j {
+      Z => (h) => switch h { };
+      S(b) => (h) => MkPreimage(pairsOf<A>(f, rest), onward, MkPair(S(a), S(b)), MkPair(a, b), h, Refl);
+    };
+  };
+}
+erased function onwardInto<A>(f : (A, A) -> Bool, rest : List<A>, q : Pair<Nat, Nat>) -> (h : pairsOf<A>(f, rest)(q)) -> tailPair<A>(f, rest)(onward(q)) = switch q {
+  MkPair(a, b) => (h) => h;
+}
+erased function headOrTail<A>(f : (A, A) -> Bool, x : A, rest : List<A>, p : Pair<Nat, Nat>)
+    -> (h : pairsOf<A>(f, Cons(x, rest))(p)) -> Or(headPair<A>(f, x, rest)(p), tailPair<A>(f, rest)(p)) = switch p {
+  MkPair(i, j) => switch i {
+    Z => switch j {
+      Z => (h) => switch h { };
+      S(k) => (h) => InL(headPair<A>(f, x, rest)(MkPair(Z, S(k))), tailPair<A>(f, rest)(MkPair(Z, S(k))), h);
+    };
+    S(a) => switch j {
+      Z => (h) => switch h { };
+      S(b) => (h) => InR(headPair<A>(f, x, rest)(MkPair(S(a), S(b))), tailPair<A>(f, rest)(MkPair(S(a), S(b))), h);
+    };
+  };
+}
+erased function headThere<A>(f : (A, A) -> Bool, x : A, rest : List<A>, p : Pair<Nat, Nat>) -> (h : headPair<A>(f, x, rest)(p)) -> pairsOf<A>(f, Cons(x, rest))(p) = switch p {
+  MkPair(i, j) => switch i {
+    Z => switch j { Z => (h) => switch h { }; S(k) => (h) => h; };
+    S(a) => (h) => switch h { };
+  };
+}
+erased function tailThere<A>(f : (A, A) -> Bool, x : A, rest : List<A>, p : Pair<Nat, Nat>) -> (h : tailPair<A>(f, rest)(p)) -> pairsOf<A>(f, Cons(x, rest))(p) = switch p {
+  MkPair(i, j) => switch i {
+    Z => (h) => switch h { };
+    S(a) => switch j { Z => (h) => switch h { }; S(b) => (h) => h; };
+  };
+}
+erased function headNotTail<A>(f : (A, A) -> Bool, x : A, rest : List<A>, p : Pair<Nat, Nat>) -> (hh : headPair<A>(f, x, rest)(p)) -> (ht : tailPair<A>(f, rest)(p)) -> Absurd = switch p {
+  MkPair(i, j) => switch i {
+    Z => (hh) => (ht) => switch ht { };
+    S(a) => (hh) => (ht) => switch hh { };
+  };
+}
+erased function noPairs<A>(f : (A, A) -> Bool, p : Pair<Nat, Nat>) -> (h : pairsOf<A>(f, Nil<A>)(p)) -> Absurd = switch p {
+  MkPair(i, j) => (h) => bothArms(natLt(i, j), h);
+}
+erased function bothArms(c : Bool, h : IsTrue(c ? false : false)) -> Absurd {
+  if (c) { return switch h { }; }
+  return switch h { };
+}
+
+// THE COUNT OF PAIRS: `countPairs` is how many pairs pass
+erased function countPairsIs<A>(f : (A, A) -> Bool, xs : List<A>) -> HowMany<Pair<Nat, Nat>>(pairsOf<A>(f, xs), natToInt(countPairs<A>(f, xs))) = switch xs {
+  Nil => noneHowMany<Pair<Nat, Nat>>(pairsOf<A>(f, Nil<A>), (p : Pair<Nat, Nat>, h : pairsOf<A>(f, Nil<A>)(p)) => noPairs<A>(f, p)(h));
+  Cons(x, rest) => howManyIs<Pair<Nat, Nat>>(pairsOf<A>(f, Cons(x, rest)),
+    natToInt(tally<A>((y : A) => f(x, y), rest)) + natToInt(countPairs<A>(f, rest)), natToInt(countPairs<A>(f, Cons(x, rest))),
+    addHowMany<Pair<Nat, Nat>>(headPair<A>(f, x, rest), tailPair<A>(f, rest), pairsOf<A>(f, Cons(x, rest)),
+      natToInt(tally<A>((y : A) => f(x, y), rest)), natToInt(countPairs<A>(f, rest)),
+      mapHowMany<Nat, Pair<Nat, Nat>>(passing<A>((y : A) => f(x, y), rest), headPair<A>(f, x, rest), natToInt(tally<A>((y : A) => f(x, y), rest)),
+        tallyIs<A>((y : A) => f(x, y), rest), headOf,
+        (a : Nat, b : Nat, e : Id<Pair<Nat, Nat>>[headOf(a), headOf(b)]) => headInj(a, b, e),
+        (k : Nat, h : passing<A>((y : A) => f(x, y), rest)(k)) => h,
+        (p : Pair<Nat, Nat>, h : headPair<A>(f, x, rest)(p)) => headBack<A>(f, x, rest, p)(h)),
+      mapHowMany<Pair<Nat, Nat>, Pair<Nat, Nat>>(pairsOf<A>(f, rest), tailPair<A>(f, rest), natToInt(countPairs<A>(f, rest)),
+        countPairsIs<A>(f, rest), onward,
+        (q : Pair<Nat, Nat>, r : Pair<Nat, Nat>, e : Id<Pair<Nat, Nat>>[onward(q), onward(r)]) => onwardInj(q, r)(e),
+        (q : Pair<Nat, Nat>, h : pairsOf<A>(f, rest)(q)) => onwardInto<A>(f, rest, q)(h),
+        (p : Pair<Nat, Nat>, h : tailPair<A>(f, rest)(p)) => onwardBack<A>(f, rest, p)(h)),
+      (p : Pair<Nat, Nat>, hh : headPair<A>(f, x, rest)(p), ht : tailPair<A>(f, rest)(p)) => headNotTail<A>(f, x, rest, p)(hh)(ht),
+      (p : Pair<Nat, Nat>, h : headPair<A>(f, x, rest)(p)) => headThere<A>(f, x, rest, p)(h),
+      (p : Pair<Nat, Nat>, h : tailPair<A>(f, rest)(p)) => tailThere<A>(f, x, rest, p)(h),
+      (p : Pair<Nat, Nat>, h : pairsOf<A>(f, Cons(x, rest))(p)) => headOrTail<A>(f, x, rest, p)(h)),
+    sym(plusInt(tally<A>((y : A) => f(x, y), rest), countPairs<A>(f, rest))));
+}
+
+// the same count as a loop: each element's count goes onto the accumulator
+function countPairsAcc<A>(f : (A, A) -> Bool, xs : List<A>, acc : Nat) -> Nat = switch xs {
+  Nil => acc;
+  Cons(x, rest) => countPairsAcc(f, rest, tallyAcc<A>((y : A) => f(x, y), rest, acc));
+}
+erased function countPairsAccIs<A>(f : (A, A) -> Bool, xs : List<A>, acc : Nat) -> Id<Nat>[countPairsAcc<A>(f, xs, acc), natAdd(countPairs<A>(f, xs), acc)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => trans(countPairsAccIs<A>(f, rest, tallyAcc<A>((y : A) => f(x, y), rest, acc)),
+    trans(cong((z : Nat) => natAdd(countPairs<A>(f, rest), z), tallyAccIs<A>((y : A) => f(x, y), rest, acc)),
+      trans(plusSwap(tally<A>((y : A) => f(x, y), rest), countPairs<A>(f, rest), acc), sym(plusAssoc(tally<A>((y : A) => f(x, y), rest), countPairs<A>(f, rest), acc)))));
+}
+
+// ---------------------------------------------------------------------------
+// P4. Every pair passes a test
+// ---------------------------------------------------------------------------
+
+// an element that may be missing: if it is there, it passes g
+function okOpt<A>(g : (A) -> Bool, o : Option<A>) -> Bool = switch o { None => true; Some(x) => g(x); }
+// two of them: if both are there, they pass g together
+function pairOk<A>(g : (A, A) -> Bool, o : Option<A>, q : Option<A>) -> Bool = switch o { None => true; Some(a) => okOpt<A>((b : A) => g(a, b), q); }
+
+// every element passes g, and every pair (i < j) passes g: loops
+function allWith<A>(g : (A) -> Bool, ys : List<A>) -> Bool = switch ys { Nil => true; Cons(y, rest) => g(y) ? allWith(g, rest) : false; }
+function allPairs<A>(g : (A, A) -> Bool, xs : List<A>) -> Bool = switch xs {
+  Nil => true;
+  Cons(x, rest) => allWith<A>((y : A) => g(x, y), rest) ? allPairs(g, rest) : false;
+}
+
+erased function allWithAt<A>(g : (A) -> Bool, ys : List<A>, k : Nat) -> (h : IsTrue(allWith<A>(g, ys))) -> IsTrue(okOpt<A>(g, nth<A>(ys, k))) = switch ys {
+  Nil => (h) => trivial;
+  Cons(y, rest) => switch k {
+    Z => (h) => andL(g(y), allWith<A>(g, rest), h);
+    S(q) => (h) => allWithAt<A>(g, rest, q)(andR(g(y), allWith<A>(g, rest), h));
+  };
+}
+
+// THE TEST AT A PAIR: if every pair passes, the elements at i and j (i < j), if there, pass
+erased function allPairsAt<A>(g : (A, A) -> Bool, xs : List<A>, i : Nat, j : Nat)
+    -> (lt : IsTrue(natLt(i, j))) -> (h : IsTrue(allPairs<A>(g, xs))) -> IsTrue(pairOk<A>(g, nth<A>(xs, i), nth<A>(xs, j))) = switch xs {
+  Nil => (lt) => (h) => trivial;
+  Cons(x, rest) => switch i {
+    Z => switch j {
+      Z => (lt) => (h) => switch lt { };
+      S(k) => (lt) => (h) => allWithAt<A>((y : A) => g(x, y), rest, k)(andL(allWith<A>((y : A) => g(x, y), rest), allPairs<A>(g, rest), h));
+    };
+    S(a) => switch j {
+      Z => (lt) => (h) => switch lt { };
+      S(b) => (lt) => (h) => allPairsAt<A>(g, rest, a, b)(lt)(andR(allWith<A>((y : A) => g(x, y), rest), allPairs<A>(g, rest), h));
+    };
+  };
+}
+
+export {
+  noneHowMany, noneElem, howManyIs,
+  passesOpt, atPasses, passing, firstIf, laterAt, firstHowMany, tallyIs, tallyAcc, tallyAccIs,
+  pairOpt, pairAt, pairsOf, countPairs, headPair, tailPair, headOf, onward, countPairsIs, countPairsAcc, countPairsAccIs,
+  okOpt, pairOk, allWith, allPairs, allWithAt, allPairsAt
+}

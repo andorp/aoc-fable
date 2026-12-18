@@ -28,12 +28,56 @@
 
 import { Nat, Z, S, natAdd, natMul } from "fable:nat"
 import { List, Cons, Nil, lengthNat } from "fable:list"
-import { IsTrue } from "fable:prop"
+import { IsTrue, Absurd, trivial } from "fable:prop"
 import { both, andL, andR } from "./prop.fab"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { natLeq, natToInt } from "fable:nat"
 import { dbl, succIf } from "./nat.fab"
-import { plusZero, plusSucc, dblAdd, mulDbl, natLeqTrans, leqSucc, dblMono } from "./natprops.fab"
+import { plusZero, plusSucc, dblAdd, mulDbl, dblInj, predEq, natLeqTrans, leqSucc, dblMono } from "./natprops.fab"
+
+// `binEq` is complete too (2025 Day 8): numbers with the same value are equal by it, so it is an equivalence
+// (`binEqSym`, `binEqTrans`), which a proof about marks that a program compares with `binEq` needs.
+erased function dblZero(n : Nat, e : Id<Nat>[dbl(n), Z]) -> Id<Nat>[n, Z] = switch n { Z => Refl; S(p) => impossible "dbl(p + 1) is not 0"; }
+erased function zeroOf(b : Bin) -> (e : Id<Nat>[toNat(b), Z]) -> IsTrue(isZero(b)) = switch b {
+  BZ => (e) => trivial;
+  B0(h) => (e) => zeroOf(h)(dblZero(toNat(h), e));
+  B1(h) => (e) => switch e { };
+}
+// an even number is not odd
+erased function evenOdd2(x : Nat, y : Nat) -> (e : Id<Nat>[dbl(x), S(dbl(y))]) -> Absurd = switch x {
+  Z => (e) => switch e { };
+  S(p) => switch y {
+    Z => (e) => switch predEq(S(dbl(p)), Z, e) { };
+    S(q) => (e) => evenOdd2(p, q)(predEq(dbl(p), S(dbl(q)), predEq(S(dbl(p)), S(S(dbl(q))), e)));
+  };
+}
+erased function binComplete(a : Bin, b : Bin) -> (e : Id<Nat>[toNat(a), toNat(b)]) -> IsTrue(binEq(a, b)) = switch a {
+  BZ => (e) => zeroOf(b)(sym(e));
+  B0(x) => switch b {
+    BZ => (e) => zeroOf(x)(dblZero(toNat(x), e));
+    B0(y) => (e) => binComplete(x, y)(dblInj(toNat(x), toNat(y), e));
+    B1(y) => (e) => switch evenOdd2(toNat(x), toNat(y))(e) { };
+  };
+  B1(x) => switch b {
+    BZ => (e) => switch e { };
+    B0(y) => (e) => switch evenOdd2(toNat(y), toNat(x))(sym(e)) { };
+    B1(y) => (e) => binComplete(x, y)(dblInj(toNat(x), toNat(y), predEq(dbl(toNat(x)), dbl(toNat(y)), e)));
+  };
+}
+erased function binEqSym(a : Bin, b : Bin, h : IsTrue(binEq(a, b))) -> IsTrue(binEq(b, a)) = binComplete(b, a)(sym(binSound(a, b, h)))
+erased function binEqTrans(a : Bin, b : Bin, c : Bin, h : IsTrue(binEq(a, b)), k : IsTrue(binEq(b, c))) -> IsTrue(binEq(a, c)) =
+  binComplete(a, c)(trans(binSound(a, b, h), binSound(b, c, k)))
+
+// a `Nat` in binary (2025 Day 8), one `inc` per unit: a loop, O(n) in all (`inc` is O(1) amortized).
+// Where a test compares a `Bin` with a position, `binEq(l, natBin(i))` builds nothing larger than i,
+// while `natEq(toNat(l), i)` builds `toNat(l)`, which a wrong 64-bit l makes astronomically large.
+function natBinOnto(n : Nat, acc : Bin) -> Bin = switch n { Z => acc; S(p) => natBinOnto(p, inc(acc)); }
+function natBin(n : Nat) -> Bin = natBinOnto(n, BZ)
+erased function natBinOntoSound(n : Nat, acc : Bin) -> Id<Nat>[toNat(natBinOnto(n, acc)), natAdd(n, toNat(acc))] = switch n {
+  Z => Refl;
+  S(p) => trans(natBinOntoSound(p, inc(acc)), trans(cong((z : Nat) => natAdd(p, z), incSound(acc)), plusSucc(p, toNat(acc))));
+}
+erased function natBinSound(n : Nat) -> Id<Nat>[toNat(natBin(n)), n] = trans(natBinOntoSound(n, BZ), plusZero(n))
 
 // a natural number in binary.
 data Bin { BZ | B0(h : Bin) | B1(h : Bin) }
@@ -327,4 +371,5 @@ function binOfFuel(n : Int, fuel : Nat) -> Bin = switch fuel {
 
 export { Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel,
          binLeBy, binLeq, posSound, binLeBySound, binLeqSound, binLt, binLtSound,
+         natBinOnto, natBin, natBinOntoSound, natBinSound, dblZero, zeroOf, evenOdd2, binComplete, binEqSym, binEqTrans,
          lowBit, highBits, sumIsBy, sumIs, sumIsBySound, sumIsSound, binInt, dblInt, binIntOk }

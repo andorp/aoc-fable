@@ -1,0 +1,728 @@
+// 2025 Day 8, part 1: connect the K closest pairs of junction boxes, and multiply the sizes of the
+// three largest circuits.
+//
+//   fable run 2025/day08/part1.fab -- 2025/day08/example 10   # 40
+//   fable run 2025/day08/part1.fab 2025/day08/input           # K = 1000
+//
+// The tutorial is 2025/day08/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day08/part1.md)
+// ===========================================================================
+//
+//   (a) "a list of all of the junction boxes' positions in 3D space (your puzzle input)",
+//       "Each position is given as X,Y,Z coordinates"
+//                              -> `Point`, `render`; a box is a position in the list   (section 1)
+//   (b) "pairs of junction boxes that are as close together as possible according to
+//        straight-line distance"
+//                              -> `dist`, the square of the distance                   (section 2)
+//   (c) "connect together the 1000 pairs of junction boxes which are closest together"
+//                              -> `Wired(pts, t)`: the pairs closer than t; there must be
+//                                 exactly K of them (`HowMany`), and `closest` proves
+//                                 that each is closer than every pair left out       (sections 2, 3)
+//   (d) "when two junction boxes are connected by a string of lights, electricity can
+//        pass between those two junction boxes", "they become part of the same circuit"
+//                              -> `Circuit`: boxes joined by a chain of wired pairs,
+//                                 `Linked` (lib/linked.fab)                          (section 2)
+//   (e) "Because these two junction boxes were already in the same circuit, nothing
+//        happens!"            -> such a pair still counts toward the K: `Wired` counts
+//                                 pairs, not merges                                   (section 2)
+//   (f) "multiply together the sizes of the three largest circuits"
+//                              -> `Answer`: three different circuits, their sizes in
+//                                 order, every other circuit no larger than the third  (section 3)
+//
+// The number of pairs, 1000, is the puzzle's; the example uses ten ("After making the ten shortest
+// connections"). It is the program's second argument, K, and it is in the answer's type.
+//
+// Assumptions the program checks instead of trusting:
+//   - "the 1000 pairs which are closest" is well defined only if the 1000th and 1001st closest pairs
+//     are not equally close. If they are, no threshold has exactly K pairs below it: a refusal.
+//   - there are three circuits: with fewer, the program refuses.
+//
+// The specification is never run: `Linked` is an inductive relation, and a circuit's size is a
+// `HowMany`. The program finds the K closest pairs with a heap, the circuits with union-find, and a
+// spanning tree of each circuit by breadth-first search. It hands over a hint for each box: a label
+// for its circuit, its depth in the tree and its parent. Three tests read the hints (every wired pair
+// has equal labels; every box is its label's root or has a parent of lower depth with the same label,
+// joined to it by a wired pair; the sizes) and lib/linked.fab's two theorems make them "the labels
+// are exactly the circuits". A bug in the program is a refusal, never a wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt, parseIntStr } from "fable:int"
+import { parseUnsigned } from "../../lib/int.fab"
+import { stringSplit } from "fable:string"
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Pair, MkPair } from "fable:pair"
+import { Nat, Z, S, natLt, natToInt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFromList, arrayLength, arrayGetOr, arraySet, arrayFill, arrayPush, arrayNew } from "fable:array"
+import { heapNewBy, heapPush, heapPop, heapPeek } from "fable:heap"
+import { both, not, implies, andL, andR, andI, mp, isTrueId, idIsTrue, Or, InL, InR } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { natEq, natToIntAcc } from "../../lib/nat.fab"
+import { natSound, plusZero, natToIntAccIs } from "../../lib/natprops.fab"
+import { nth, tally } from "../../lib/list.fab"
+import { Bin, toNat, binEq, binOfFuel, binSound, binComplete, binEqSym, binEqTrans, natBin, natBinSound } from "../../lib/bin.fab"
+import { Labelled, MkLabelled, labelRow, itemOf, labelRowAt, allIx, atSome, allIxSome } from "../../lib/grid.fab"
+import { HowMany, oneHowMany, sameHowMany } from "../../lib/howmany.fab"
+import { IntOrder, leqLess } from "../../lib/intorder.fab"
+import { Read, readBack, textLines } from "../../lib/reading.fab"
+import { passesOpt, passing, tallyIs, tallyAcc, tallyAccIs, pairOpt, pairAt, pairsOf, countPairs, countPairsIs, countPairsAcc, countPairsAccIs,
+         okOpt, pairOk, allWith, allPairs, allWithAt, allPairsAt, noneHowMany, howManyIs } from "../../lib/pairs.fab"
+import { Linked, Same, Edge, backOf, keepTo, Parent, MkParent, linkedIn } from "../../lib/linked.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The junction boxes
+// ---------------------------------------------------------------------------
+
+// Challenge: "a list of all of the junction boxes' positions in 3D space (your puzzle input)",
+// "Each position is given as X,Y,Z coordinates". The printer is the grammar: a line is read if
+// it prints back as itself (lib/reading.fab).
+data Point { MkPoint(x : Int, y : Int, z : Int) }
+function render(p : Point) -> String = switch p { MkPoint(x, y, z) => strcat(showInt(x), strcat(",", strcat(showInt(y), strcat(",", showInt(z))))); }
+
+// Helper (parsing, not trusted): what a line most likely says. Anything else prints differently
+// and the line is refused.
+function word(ws : List<String>, i : Int) -> Int = switch ws { Nil => 0; Cons(w, rest) => i <= 0 ? parseIntStr(w) : word(rest, i - 1); }
+function guess(line : String) -> Point {
+  const ws = stringSplit(line, ",");
+  return MkPoint(word(ws, 0), word(ws, 1), word(ws, 2));
+}
+
+// Challenge: "162,817,812" is X=162, Y=817, Z=812.
+const firstLine : Id<String>[render(MkPoint(162, 817, 812)), "162,817,812"] = Refl;
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "as close together as possible according to straight-line distance". The square of
+// the distance orders the pairs as the distance does, and stays an integer.
+function dist(p : Point, q : Point) -> Int = switch p {
+  MkPoint(a, b, c) => switch q { MkPoint(d, e, f) => (a - d) * (a - d) + (b - e) * (b - e) + (c - f) * (c - f); };
+}
+function nearer(t : Int) -> (Point, Point) -> Bool = (p : Point, q : Point) => dist(p, q) < t
+
+// Challenge: "the two junction boxes which are closest together are 162,817,812 and 425,690,689".
+// 263² + 127² + 123²:
+const firstPair : Id<Int>[dist(MkPoint(162, 817, 812), MkPoint(425, 690, 689)), 100427] = Refl;
+
+// Challenge: "connect together the 1000 pairs of junction boxes which are closest together".
+// A pair is two positions i < j of the list (lib/pairs.fab's `pairAt`), wired if the boxes there
+// are closer than a threshold t. The answer says that exactly K pairs are wired, so they are the K
+// closest (`closest`, below). A pair whose boxes are already in one circuit counts: "nothing
+// happens", but it was one of the K.
+function Wired(pts : List<Point>, t : Int) -> (Pair<Nat, Nat>) -> Prop = pairsOf<Point>(nearer(t), pts)
+function wire(pts : List<Point>, t : Int) -> (Nat, Nat) -> Prop = (a : Nat, b : Nat) => Wired(pts, t)(MkPair(a, b))
+
+// Challenge: "when two junction boxes are connected by a string of lights, electricity can pass
+// between those two junction boxes", "they become part of the same circuit". The circuit of box j:
+// the boxes joined to it by a chain of wired pairs (lib/linked.fab).
+function Circuit(pts : List<Point>, t : Int, j : Nat) -> (Nat) -> Prop = (v : Nat) => Linked<Nat>(wire(pts, t))[j, v]
+
+// Helper: there is a box at position j.
+function isBox(o : Option<Point>) -> Bool = switch o { None => false; Some(p) => true; }
+function boxAt(pts : List<Point>, j : Nat) -> Bool = isBox(nth<Point>(pts, j))
+
+// Challenge: "the 1000 pairs ... which are closest together". The wired pairs are the closest:
+// each is closer than any pair of boxes left out. This needs the order of `Int` (`<` is transitive),
+// which the release can't prove: lib/intorder.fab's `IntOrder` is that law as a hypothesis.
+erased function closest(o : IntOrder, pts : List<Point>, t : Int, i : Nat, j : Nat, p1 : Point, p2 : Point, i2 : Nat, j2 : Nat, q1 : Point, q2 : Point,
+    e1 : Id<Option<Point>>[nth<Point>(pts, i), Some(p1)], e2 : Id<Option<Point>>[nth<Point>(pts, j), Some(p2)],
+    f1 : Id<Option<Point>>[nth<Point>(pts, i2), Some(q1)], f2 : Id<Option<Point>>[nth<Point>(pts, j2), Some(q2)],
+    w : Wired(pts, t)(MkPair(i, j)), lt : IsTrue(natLt(i2, j2)), out : (h : Wired(pts, t)(MkPair(i2, j2))) -> Absurd) -> IsTrue(dist(p1, p2) < dist(q1, q2)) =
+  idIsTrue(dist(p1, p2) < dist(q1, q2), leqLess(o, dist(p1, p2), t, dist(q1, q2),
+    isTrueId(dist(p1, p2) < t, transport((v : Option<Point>) => IsTrue(pairOpt<Point>(nearer(t), Some(p1), v)), e2)(
+      transport((v : Option<Point>) => IsTrue(pairOpt<Point>(nearer(t), v, nth<Point>(pts, j))), e1)(andR(natLt(i, j), pairOpt<Point>(nearer(t), nth<Point>(pts, i), nth<Point>(pts, j)), w)))),
+    notNearer(dist(q1, q2) < t, (h : IsTrue(dist(q1, q2) < t)) => out(andI(natLt(i2, j2), pairOpt<Point>(nearer(t), nth<Point>(pts, i2), nth<Point>(pts, j2)), lt,
+      transport((v : Option<Point>) => IsTrue(pairOpt<Point>(nearer(t), v, nth<Point>(pts, j2))), sym(f1))(
+        transport((v : Option<Point>) => IsTrue(pairOpt<Point>(nearer(t), Some(q1), v)), sym(f2))(h)))))))
+erased function notNearer(b : Bool, n : (h : IsTrue(b)) -> Absurd) -> Id<Bool>[b, false] {
+  if (b) { return switch n(trivial) { }; }
+  return Refl;
+}
+
+// ---------------------------------------------------------------------------
+// 3. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "multiply together the sizes of the three largest circuits". The threshold, with the
+// proof that it wires exactly K pairs; three boxes a, b, c in three different circuits, with their
+// sizes in order; and every circuit apart from them is no larger than the third. Ties are allowed
+// ("5, 4, and one of the circuits of size 2").
+data Answer(pts : List<Point>, k : Nat) {
+  MkAnswer(t : Int, a : Nat, b : Nat, c : Nat, sa : Int, sb : Int, sc : Int,
+    erased wired : HowMany<Pair<Nat, Nat>>(Wired(pts, t), natToInt(k)),
+    erased boxes : IsTrue(both(boxAt(pts, a), both(boxAt(pts, b), boxAt(pts, c)))),
+    erased sizeA : HowMany<Nat>(Circuit(pts, t, a), sa),
+    erased sizeB : HowMany<Nat>(Circuit(pts, t, b), sb),
+    erased sizeC : HowMany<Nat>(Circuit(pts, t, c), sc),
+    erased apartAB : (l : Linked<Nat>(wire(pts, t))[a, b]) -> Absurd,
+    erased apartAC : (l : Linked<Nat>(wire(pts, t))[a, c]) -> Absurd,
+    erased apartBC : (l : Linked<Nat>(wire(pts, t))[b, c]) -> Absurd,
+    erased order : IsTrue(both(sb <= sa, sc <= sb)),
+    erased others : (j : Nat, isb : IsTrue(boxAt(pts, j)), na : (l : Linked<Nat>(wire(pts, t))[a, j]) -> Absurd, nb : (l : Linked<Nat>(wire(pts, t))[b, j]) -> Absurd,
+      nc : (l : Linked<Nat>(wire(pts, t))[c, j]) -> Absurd, m : Int, size : HowMany<Nat>(Circuit(pts, t, j), m)) -> IsTrue(m <= sc))
+}
+
+// Challenge: "what do you get if you multiply together the sizes". Checked by nothing but a pin:
+// "Multiplying together the sizes of the three largest circuits (5, 4, and one of the circuits of
+// size 2) produces 40" (`a + b * c` gives 13, `a * a * c` 50, `a * b + c` 22).
+function product3(a : Int, b : Int, c : Int) -> Int = a * b * c
+const fortyFromSizes : Id<Int>[product3(5, 4, 2), 40] = Refl;
+function product(erased pts : List<Point>, erased k : Nat, answer : Answer(pts, k)) -> Int = product3(answer.sa, answer.sb, answer.sc)
+
+// ---------------------------------------------------------------------------
+// 4. The certificate: a hint for each box, and three tests
+// ---------------------------------------------------------------------------
+
+// Helper: the program's hint for a box: the label of its circuit (the position of one of its
+// boxes, the root, in binary), its depth in a spanning tree of the circuit, and its parent there.
+// The hints are laid over the boxes (`labelRow`, lib/grid.fab): a missing hint is refused.
+data Hint { MkHint(label : Bin, rank : Nat, parent : Option<Nat>) }
+const JBox : Type = Labelled<Point, Hint>;
+function boxesOf(pts : List<Point>, hs : List<Hint>) -> List<JBox> = labelRow<Point, Hint>(pts, hs)
+
+function pointOf(u : JBox) -> Point = switch u { MkLabelled(p, h) => p; }
+// a box with the label l
+function labelIs(l : Bin) -> (JBox) -> Bool = (u : JBox) => switch u {
+  MkLabelled(p, oh) => switch oh { None => false; Some(h) => switch h { MkHint(m, r, q) => binEq(m, l); }; };
+}
+// two boxes with one label
+function sameLabel(u : JBox, v : JBox) -> Bool = switch u {
+  MkLabelled(p, oh) => switch oh { None => false; Some(h) => switch h { MkHint(m, r, q) => labelIs(m)(v); }; };
+}
+// the label and the rank at a position
+function labelOfBox(o : Option<JBox>) -> Option<Bin> = switch o {
+  None => None;
+  Some(u) => switch u { MkLabelled(p, oh) => switch oh { None => None<Bin>; Some(h) => switch h { MkHint(l, r, q) => Some(l); }; }; };
+}
+function rankOpt(o : Option<JBox>) -> Nat = switch o {
+  None => Z;
+  Some(u) => switch u { MkLabelled(p, oh) => switch oh { None => Z; Some(h) => switch h { MkHint(l, r, q) => r; }; }; };
+}
+function rankAt(boxes : List<JBox>) -> (Nat) -> Nat = (v : Nat) => rankOpt(nth<JBox>(boxes, v))
+// the boxes with the label l: the marks of one class
+function Marked(boxes : List<JBox>, l : Bin) -> (Nat) -> Prop = passing<JBox>(labelIs(l), boxes)
+
+// TEST 1 (nothing missing): the boxes of a wired pair have the same label. O(n²).
+function sameIfNear(t : Int) -> (JBox, JBox) -> Bool = (u : JBox, v : JBox) => implies(nearer(t)(pointOf(u), pointOf(v)), sameLabel(u, v))
+
+// TEST 2 (nothing made up): the box at position i is the root its label names, or it has a parent
+// p with the same label and a lower rank, joined to it by a wired pair (either way round).
+// O(n) per box (`nth`), O(n²) in all.
+function joined(t : Int, pts : List<Point>, p : Nat, i : Nat) -> Bool =
+  pairAt<Point>(nearer(t), pts, MkPair(p, i)) ? true : pairAt<Point>(nearer(t), pts, MkPair(i, p))
+function parentOk(t : Int, pts : List<Point>, i : Nat, l : Bin, r : Nat, p : Nat, o : Option<JBox>) -> Bool = switch o {
+  None => false;
+  Some(w) => switch w { MkLabelled(q, hp) => switch hp {
+    None => false;
+    Some(h) => switch h { MkHint(lp, rp, pp) => binEq(lp, l) ? (natLt(rp, r) ? joined(t, pts, p, i) : false) : false; };
+  }; };
+}
+function forestOk(t : Int, pts : List<Point>, boxes : List<JBox>) -> (Nat, JBox) -> Bool = (i : Nat, u : JBox) => switch u {
+  MkLabelled(x, oh) => switch oh {
+    None => false;
+    Some(h) => switch h { MkHint(l, r, par) => switch par { None => binEq(l, natBin(i)); Some(p) => parentOk(t, pts, i, l, r, p, nth<JBox>(boxes, p)); }; };
+  };
+}
+
+// the size of a class, counted (a loop)
+function sizeOf(boxes : List<JBox>, l : Bin) -> Int = natToIntAcc(tallyAcc<JBox>(labelIs(l), boxes, Z), 0)
+
+// TEST 3 (the three largest): three labels that differ, and a box with none of them has a class no
+// larger than the third. O(n²): a count per box.
+function differ(la : Bin, lb : Bin, lc : Bin) -> Bool = binEq(la, lb) ? false : (binEq(la, lc) ? false : (binEq(lb, lc) ? false : true))
+function outside(la : Bin, lb : Bin, lc : Bin, l : Bin) -> Bool = binEq(l, la) ? false : (binEq(l, lb) ? false : (binEq(l, lc) ? false : true))
+function smallOther(boxes : List<JBox>, la : Bin, lb : Bin, lc : Bin, sc : Int) -> (JBox) -> Bool = (u : JBox) => switch u {
+  MkLabelled(x, oh) => switch oh {
+    None => false;
+    Some(h) => switch h { MkHint(l, r, p) => outside(la, lb, lc, l) ? sizeOf(boxes, l) <= sc : true; };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 5. The proofs: the labels are exactly the circuits
+// ---------------------------------------------------------------------------
+
+// Helper: what a box of `boxes` is a box of `pts` (`boxes` is the hints laid over `pts`).
+erased function itemAt(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], i : Nat)
+    -> Id<Option<Point>>[itemOf<Point, Hint>(nth<JBox>(boxes, i)), nth<Point>(pts, i)] =
+  trans(cong((bs : List<JBox>) => itemOf<Point, Hint>(nth<JBox>(bs, i)), sym(eb)), labelRowAt<Point, Hint>(pts, hs, i))
+
+// TEST 1 at a wired pair: the label goes across, both ways (a label is `binEq`, an equivalence:
+// lib/bin.fab's `binComplete`)
+erased function labelOver(l : Bin, x : Point, y : Point, h1 : Option<Hint>, h2 : Option<Hint>)
+    -> (s : IsTrue(sameLabel(MkLabelled(x, h1), MkLabelled(y, h2)))) -> (m : IsTrue(labelIs(l)(MkLabelled(x, h1)))) -> IsTrue(labelIs(l)(MkLabelled(y, h2))) = switch h1 {
+  None => (s) => (m) => switch m { };
+  Some(g1) => switch g1 { MkHint(l1, r1, p1) => switch h2 {
+    None => (s) => (m) => switch s { };
+    Some(g2) => switch g2 { MkHint(l2, r2, p2) => (s) => (m) => binEqTrans(l2, l1, l, s, m); };
+  }; };
+}
+erased function labelBack(l : Bin, x : Point, y : Point, h1 : Option<Hint>, h2 : Option<Hint>)
+    -> (s : IsTrue(sameLabel(MkLabelled(x, h1), MkLabelled(y, h2)))) -> (m : IsTrue(labelIs(l)(MkLabelled(y, h2)))) -> IsTrue(labelIs(l)(MkLabelled(x, h1))) = switch h1 {
+  None => (s) => (m) => switch s { };
+  Some(g1) => switch g1 { MkHint(l1, r1, p1) => switch h2 {
+    None => (s) => (m) => switch m { };
+    Some(g2) => switch g2 { MkHint(l2, r2, p2) => (s) => (m) => binEqTrans(l1, l2, l, binEqSym(l2, l1, s), m); };
+  }; };
+}
+erased function nearOver(t : Int, l : Bin, o1 : Option<JBox>, o2 : Option<JBox>)
+    -> (w : IsTrue(pairOpt<Point>(nearer(t), itemOf<Point, Hint>(o1), itemOf<Point, Hint>(o2))))
+    -> (ok : IsTrue(pairOk<JBox>(sameIfNear(t), o1, o2)))
+    -> (m : IsTrue(passesOpt<JBox>(labelIs(l), o1))) -> IsTrue(passesOpt<JBox>(labelIs(l), o2)) = switch o1 {
+  None => (w) => (ok) => (m) => switch m { };
+  Some(u) => switch u { MkLabelled(x, h1) => switch o2 {
+    None => (w) => (ok) => (m) => switch w { };
+    Some(v) => switch v { MkLabelled(y, h2) => (w) => (ok) => (m) =>
+      labelOver(l, x, y, h1, h2)(mp(nearer(t)(x, y), sameLabel(MkLabelled(x, h1), MkLabelled(y, h2)), ok, w))(m); };
+  }; };
+}
+erased function nearBack(t : Int, l : Bin, o1 : Option<JBox>, o2 : Option<JBox>)
+    -> (w : IsTrue(pairOpt<Point>(nearer(t), itemOf<Point, Hint>(o1), itemOf<Point, Hint>(o2))))
+    -> (ok : IsTrue(pairOk<JBox>(sameIfNear(t), o1, o2)))
+    -> (m : IsTrue(passesOpt<JBox>(labelIs(l), o2))) -> IsTrue(passesOpt<JBox>(labelIs(l), o1)) = switch o1 {
+  None => (w) => (ok) => (m) => switch w { };
+  Some(u) => switch u { MkLabelled(x, h1) => switch o2 {
+    None => (w) => (ok) => (m) => switch m { };
+    Some(v) => switch v { MkLabelled(y, h2) => (w) => (ok) => (m) =>
+      labelBack(l, x, y, h1, h2)(mp(nearer(t)(x, y), sameLabel(MkLabelled(x, h1), MkLabelled(y, h2)), ok, w))(m); };
+  }; };
+}
+// a wired pair, seen in the boxes
+erased function wiredBoxes(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], t : Int, a : Nat, b : Nat, e : wire(pts, t)(a, b))
+    -> IsTrue(pairOpt<Point>(nearer(t), itemOf<Point, Hint>(nth<JBox>(boxes, a)), itemOf<Point, Hint>(nth<JBox>(boxes, b)))) =
+  transport((o : Option<Point>) => IsTrue(pairOpt<Point>(nearer(t), itemOf<Point, Hint>(nth<JBox>(boxes, a)), o)), sym(itemAt(pts, hs, boxes, eb, b)))(
+    transport((o : Option<Point>) => IsTrue(pairOpt<Point>(nearer(t), o, nth<Point>(pts, b))), sym(itemAt(pts, hs, boxes, eb, a)))(
+      andR(natLt(a, b), pairOpt<Point>(nearer(t), nth<Point>(pts, a), nth<Point>(pts, b)), e)))
+erased function wiredLt(pts : List<Point>, t : Int, a : Nat, b : Nat, e : wire(pts, t)(a, b)) -> IsTrue(natLt(a, b)) =
+  andL(natLt(a, b), pairOpt<Point>(nearer(t), nth<Point>(pts, a), nth<Point>(pts, b)), e)
+
+// every wired pair keeps a label, both ways
+erased function overAt(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], t : Int, l : Bin,
+    test1 : IsTrue(allPairs<JBox>(sameIfNear(t), boxes)), a : Nat, b : Nat, e : wire(pts, t)(a, b), m : Marked(boxes, l)(a)) -> Marked(boxes, l)(b) =
+  nearOver(t, l, nth<JBox>(boxes, a), nth<JBox>(boxes, b))(wiredBoxes(pts, hs, boxes, eb, t, a, b, e))(allPairsAt<JBox>(sameIfNear(t), boxes, a, b)(wiredLt(pts, t, a, b, e))(test1))(m)
+erased function backAt(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], t : Int, l : Bin,
+    test1 : IsTrue(allPairs<JBox>(sameIfNear(t), boxes)), a : Nat, b : Nat, e : wire(pts, t)(a, b), m : Marked(boxes, l)(b)) -> Marked(boxes, l)(a) =
+  nearBack(t, l, nth<JBox>(boxes, a), nth<JBox>(boxes, b))(wiredBoxes(pts, hs, boxes, eb, t, a, b, e))(allPairsAt<JBox>(sameIfNear(t), boxes, a, b)(wiredLt(pts, t, a, b, e))(test1))(m)
+
+// NOTHING MISSING: the circuit of a box with the label l has only boxes with the label l
+erased function staysMarked(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], t : Int, l : Bin,
+    test1 : IsTrue(allPairs<JBox>(sameIfNear(t), boxes)), a : Nat, v : Nat, link : Linked<Nat>(wire(pts, t))[a, v], ma : Marked(boxes, l)(a)) -> Marked(boxes, l)(v) =
+  keepTo<Nat>(wire(pts, t), Marked(boxes, l),
+    (x : Nat, y : Nat, e : wire(pts, t)(x, y), m : Marked(boxes, l)(x)) => overAt(pts, hs, boxes, eb, t, l, test1, x, y, e, m),
+    (x : Nat, y : Nat, e : wire(pts, t)(x, y), m : Marked(boxes, l)(y)) => backAt(pts, hs, boxes, eb, t, l, test1, x, y, e, m),
+    a, v, link)(ma)
+
+// TEST 2 at a box: the root, or a parent
+erased function rootLink(pts : List<Point>, t : Int, l : Bin, lx : Bin, x : Nat, m : IsTrue(binEq(lx, l)), f : IsTrue(binEq(lx, natBin(x))))
+    -> Linked<Nat>(wire(pts, t))[x, toNat(l)] =
+  transport((z : Nat) => Linked<Nat>(wire(pts, t))[x, z], trans(sym(natBinSound(x)), trans(sym(binSound(lx, natBin(x), f)), binSound(lx, l, m))))(Same(wire(pts, t)))
+erased function joinedBy(pts : List<Point>, t : Int, p : Nat, x : Nat, s : Bool, es : Id<Bool>[pairAt<Point>(nearer(t), pts, MkPair(p, x)), s],
+    j : IsTrue(s ? true : pairAt<Point>(nearer(t), pts, MkPair(x, p)))) -> Linked<Nat>(wire(pts, t))[x, p] {
+  if (s) { return backOf<Nat>(wire(pts, t), p, x, Edge(wire(pts, t), idIsTrue(pairAt<Point>(nearer(t), pts, MkPair(p, x)), es))); }
+  return Edge(wire(pts, t), j);
+}
+erased function parentAt(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, t : Int, l : Bin, x : Nat, q : Point, lx : Bin, r : Nat, p : Nat,
+    ex : Id<Option<JBox>>[nth<JBox>(boxes, x), Some(MkLabelled(q, Some(MkHint(lx, r, Some(p)))))],
+    m : IsTrue(binEq(lx, l)), o : Option<JBox>, e : Id<Option<JBox>>[nth<JBox>(boxes, p), o])
+    -> (f : IsTrue(parentOk(t, pts, x, lx, r, p, o))) -> Parent<Nat>(wire(pts, t), Marked(boxes, l), rankAt(boxes), x) = switch o {
+  None => (f) => switch f { };
+  Some(w) => switch w { MkLabelled(q2, hp) => switch hp {
+    None => (f) => switch f { };
+    Some(h2) => switch h2 { MkHint(lp, rp, pp) => (f) => MkParent(wire(pts, t), Marked(boxes, l), rankAt(boxes), x, p,
+      transport((u : Option<JBox>) => IsTrue(passesOpt<JBox>(labelIs(l), u)), sym(e))(
+        binEqTrans(lp, lx, l, andL(binEq(lp, lx), both(natLt(rp, r), joined(t, pts, p, x)), f), m)),
+      joinedBy(pts, t, p, x, pairAt<Point>(nearer(t), pts, MkPair(p, x)), Refl,
+        andR(natLt(rp, r), joined(t, pts, p, x), andR(binEq(lp, lx), both(natLt(rp, r), joined(t, pts, p, x)), f))),
+      transport((u : Option<JBox>) => IsTrue(natLt(rankOpt(nth<JBox>(boxes, p)), rankOpt(u))), sym(ex))(
+        transport((u : Option<JBox>) => IsTrue(natLt(rankOpt(u), r)), sym(e))(
+          andL(natLt(rp, r), joined(t, pts, p, x), andR(binEq(lp, lx), both(natLt(rp, r), joined(t, pts, p, x)), f))))); };
+  }; };
+}
+erased function whyAt(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, t : Int, l : Bin, x : Nat, o : Option<JBox>, e : Id<Option<JBox>>[nth<JBox>(boxes, x), o])
+    -> (m : IsTrue(passesOpt<JBox>(labelIs(l), o)))
+    -> (f : IsTrue(atSome<JBox>(forestOk(t, pts, boxes), x, o)))
+    -> Or(Linked<Nat>(wire(pts, t))[x, toNat(l)], Parent<Nat>(wire(pts, t), Marked(boxes, l), rankAt(boxes), x)) = switch o {
+  None => (m) => (f) => switch m { };
+  Some(u) => switch u { MkLabelled(q, oh) => switch oh {
+    None => (m) => (f) => switch m { };
+    Some(h) => switch h { MkHint(lx, r, par) => switch par {
+      None => (m) => (f) => InL(Linked<Nat>(wire(pts, t))[x, toNat(l)], Parent<Nat>(wire(pts, t), Marked(boxes, l), rankAt(boxes), x),
+        rootLink(pts, t, l, lx, x, m, f));
+      Some(p) => (m) => (f) => InR(Linked<Nat>(wire(pts, t))[x, toNat(l)], Parent<Nat>(wire(pts, t), Marked(boxes, l), rankAt(boxes), x),
+        parentAt(pts, hs, boxes, t, l, x, q, lx, r, p, e, m, nth<JBox>(boxes, p), Refl)(f));
+    }; };
+  }; };
+}
+
+// NOTHING MADE UP: two boxes with the label l are in one circuit (lib/linked.fab's `linkedIn`)
+erased function joinedMarks(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, t : Int, l : Bin,
+    test2 : IsTrue(allIx<JBox>(forestOk(t, pts, boxes), Z, boxes)), a : Nat, v : Nat, ma : Marked(boxes, l)(a), mv : Marked(boxes, l)(v))
+    -> Linked<Nat>(wire(pts, t))[a, v] =
+  linkedIn<Nat>(wire(pts, t), Marked(boxes, l), rankAt(boxes), toNat(l),
+    (x : Nat, m : Marked(boxes, l)(x)) => whyAt(pts, hs, boxes, t, l, x, nth<JBox>(boxes, x), Refl)(m)(allIxSome<JBox>(forestOk(t, pts, boxes), boxes, x)(test2)),
+    a, v, ma, mv)
+
+// THE SIZE OF A CIRCUIT: the boxes with a's label are a's circuit, so `sizeOf` counts it
+erased function sizeIs(boxes : List<JBox>, l : Bin) -> Id<Int>[natToInt(tally<JBox>(labelIs(l), boxes)), sizeOf(boxes, l)] =
+  sym(trans(natToIntAccIs(tallyAcc<JBox>(labelIs(l), boxes, Z), 0),
+    cong((n : Nat) => 0 + natToInt(n), trans(tallyAccIs<JBox>(labelIs(l), boxes, Z), plusZero(tally<JBox>(labelIs(l), boxes))))))
+erased function circuitSize(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], t : Int, l : Bin,
+    test1 : IsTrue(allPairs<JBox>(sameIfNear(t), boxes)), test2 : IsTrue(allIx<JBox>(forestOk(t, pts, boxes), Z, boxes)), a : Nat, ma : Marked(boxes, l)(a))
+    -> HowMany<Nat>(Circuit(pts, t, a), sizeOf(boxes, l)) =
+  sameHowMany<Nat>(Marked(boxes, l), Circuit(pts, t, a), sizeOf(boxes, l),
+    howManyIs<Nat>(Marked(boxes, l), natToInt(tally<JBox>(labelIs(l), boxes)), sizeOf(boxes, l), tallyIs<JBox>(labelIs(l), boxes), sizeIs(boxes, l)),
+    (v : Nat, mv : Marked(boxes, l)(v)) => joinedMarks(pts, hs, boxes, t, l, test2, a, v, ma, mv),
+    (v : Nat, link : Circuit(pts, t, a)(v)) => staysMarked(pts, hs, boxes, eb, t, l, test1, a, v, link, ma))
+
+// ---------------------------------------------------------------------------
+// 6. The proofs: three circuits, and the others
+// ---------------------------------------------------------------------------
+
+// a box whose label the program read is marked with it, and is a box
+function orBin(o : Option<Bin>, d : Bin) -> Bin = switch o { None => d; Some(b) => b; }
+erased function labelMarks(l : Bin, o : Option<JBox>) -> (e : Id<Option<Bin>>[labelOfBox(o), Some(l)]) -> IsTrue(passesOpt<JBox>(labelIs(l), o)) = switch o {
+  None => (e) => switch e { };
+  Some(u) => switch u { MkLabelled(p, oh) => switch oh {
+    None => (e) => switch e { };
+    Some(h) => switch h { MkHint(m, r, q) => (e) => binComplete(m, l)(cong((z : Option<Bin>) => toNat(orBin(z, m)), e)); };
+  }; };
+}
+erased function labelBox(l : Bin, o : Option<JBox>) -> (e : Id<Option<Bin>>[labelOfBox(o), Some(l)]) -> IsTrue(isBox(itemOf<Point, Hint>(o))) = switch o {
+  None => (e) => switch e { };
+  Some(u) => switch u { MkLabelled(p, oh) => (e) => trivial; };
+}
+erased function boxOf(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], l : Bin, a : Nat,
+    e : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, a)), Some(l)]) -> IsTrue(boxAt(pts, a)) =
+  transport((o : Option<Point>) => IsTrue(isBox(o)), itemAt(pts, hs, boxes, eb, a))(labelBox(l, nth<JBox>(boxes, a))(e))
+
+// two labels on one box are equal
+erased function twoLabels(la : Bin, lb : Bin, o : Option<JBox>)
+    -> (p : IsTrue(passesOpt<JBox>(labelIs(la), o))) -> (q : IsTrue(passesOpt<JBox>(labelIs(lb), o))) -> IsTrue(binEq(la, lb)) = switch o {
+  None => (p) => (q) => switch p { };
+  Some(u) => switch u { MkLabelled(x, oh) => switch oh {
+    None => (p) => (q) => switch p { };
+    Some(h) => switch h { MkHint(lo, r, par) => (p) => (q) => binEqTrans(la, lo, lb, binEqSym(lo, la, p), q); };
+  }; };
+}
+// two boxes with different labels are in different circuits
+erased function apartOf(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], t : Int, la : Bin, lb : Bin,
+    test1 : IsTrue(allPairs<JBox>(sameIfNear(t), boxes)), a : Nat, b : Nat, ma : Marked(boxes, la)(a), mb : Marked(boxes, lb)(b),
+    ne : (h : IsTrue(binEq(la, lb))) -> Absurd) -> (link : Linked<Nat>(wire(pts, t))[a, b]) -> Absurd =
+  (link) => ne(twoLabels(la, lb, nth<JBox>(boxes, b))(staysMarked(pts, hs, boxes, eb, t, la, test1, a, b, link, ma))(mb))
+
+// the tests' Bools, taken apart
+erased function notNow(b : Bool, x : Bool, d : IsTrue(b ? false : x), h : IsTrue(b)) -> Absurd {
+  if (b) { return switch d { }; }
+  return switch h { };
+}
+erased function notThen(b : Bool, x : Bool, d : IsTrue(b ? false : x)) -> IsTrue(x) {
+  if (b) { return switch d { }; }
+  return d;
+}
+erased function outsideOf(b1 : Bool, b2 : Bool, b3 : Bool, n1 : (h : IsTrue(b1)) -> Absurd, n2 : (h : IsTrue(b2)) -> Absurd, n3 : (h : IsTrue(b3)) -> Absurd)
+    -> IsTrue(b1 ? false : (b2 ? false : (b3 ? false : true))) {
+  if (b1) { return switch n1(trivial) { }; }
+  if (b2) { return switch n2(trivial) { }; }
+  if (b3) { return switch n3(trivial) { }; }
+  return trivial;
+}
+
+// EVERY OTHER CIRCUIT: a box in none of the three circuits has a label that is none of the three,
+// and TEST 3 bounds the size of its class
+erased function otherAt(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], t : Int,
+    test1 : IsTrue(allPairs<JBox>(sameIfNear(t), boxes)), test2 : IsTrue(allIx<JBox>(forestOk(t, pts, boxes), Z, boxes)),
+    a : Nat, b : Nat, c : Nat, la : Bin, lb : Bin, lc : Bin, sc : Int,
+    ma : Marked(boxes, la)(a), mb : Marked(boxes, lb)(b), mc : Marked(boxes, lc)(c),
+    j : Nat, o : Option<JBox>, e : Id<Option<JBox>>[nth<JBox>(boxes, j), o])
+    -> (isb : IsTrue(boxAt(pts, j))) -> (test3 : IsTrue(okOpt<JBox>(smallOther(boxes, la, lb, lc, sc), o)))
+    -> (na : (l : Linked<Nat>(wire(pts, t))[a, j]) -> Absurd) -> (nb : (l : Linked<Nat>(wire(pts, t))[b, j]) -> Absurd) -> (nc : (l : Linked<Nat>(wire(pts, t))[c, j]) -> Absurd)
+    -> (m : Int) -> (size : HowMany<Nat>(Circuit(pts, t, j), m)) -> IsTrue(m <= sc) = switch o {
+  None => (isb) => (test3) => (na) => (nb) => (nc) => (m) => (size) =>
+    switch transport((u : Option<JBox>) => IsTrue(isBox(itemOf<Point, Hint>(u))), e)(transport((v : Option<Point>) => IsTrue(isBox(v)), sym(itemAt(pts, hs, boxes, eb, j)))(isb)) { };
+  Some(u) => switch u { MkLabelled(x, oh) => switch oh {
+    None => (isb) => (test3) => (na) => (nb) => (nc) => (m) => (size) => switch test3 { };
+    Some(h) => switch h { MkHint(lj, r, par) => (isb) => (test3) => (na) => (nb) => (nc) => (m) => (size) =>
+      transport((z : Int) => IsTrue(z <= sc), sym(oneHowMany<Nat>(Circuit(pts, t, j), m, sizeOf(boxes, lj), size,
+        circuitSize(pts, hs, boxes, eb, t, lj, test1, test2, j, transport((v : Option<JBox>) => IsTrue(passesOpt<JBox>(labelIs(lj), v)), sym(e))(binComplete(lj, lj)(Refl))))))(
+        mp(outside(la, lb, lc, lj), sizeOf(boxes, lj) <= sc, test3, outsideOf(binEq(lj, la), binEq(lj, lb), binEq(lj, lc),
+          (hl : IsTrue(binEq(lj, la))) => na(joinedMarks(pts, hs, boxes, t, la, test2, a, j, ma, transport((v : Option<JBox>) => IsTrue(passesOpt<JBox>(labelIs(la), v)), sym(e))(hl))),
+          (hl : IsTrue(binEq(lj, lb))) => nb(joinedMarks(pts, hs, boxes, t, lb, test2, b, j, mb, transport((v : Option<JBox>) => IsTrue(passesOpt<JBox>(labelIs(lb), v)), sym(e))(hl))),
+          (hl : IsTrue(binEq(lj, lc))) => nc(joinedMarks(pts, hs, boxes, t, lc, test2, c, j, mc, transport((v : Option<JBox>) => IsTrue(passesOpt<JBox>(labelIs(lc), v)), sym(e))(hl)))))); };
+  }; };
+}
+
+// ---------------------------------------------------------------------------
+// 7. The certificate, checked
+// ---------------------------------------------------------------------------
+
+// the K pairs: TEST 0, `countPairsAcc` (a loop) is `countPairs`, which counts the wired pairs
+erased function wiredCount(pts : List<Point>, t : Int, k : Nat, h : IsTrue(natEq(countPairsAcc<Point>(nearer(t), pts, Z), k)))
+    -> HowMany<Pair<Nat, Nat>>(Wired(pts, t), natToInt(k)) =
+  howManyIs<Pair<Nat, Nat>>(Wired(pts, t), natToInt(countPairs<Point>(nearer(t), pts)), natToInt(k), countPairsIs<Point>(nearer(t), pts),
+    cong((n : Nat) => natToInt(n), trans(sym(trans(countPairsAccIs<Point>(nearer(t), pts, Z), plusZero(countPairs<Point>(nearer(t), pts)))),
+      natSound(countPairsAcc<Point>(nearer(t), pts, Z), k, h))))
+
+// Helper: the three labels, read once each; `la` comes with `ea`, the proof of where it was read.
+function threeOf(pts : List<Point>, k : Nat, t : Int, erased hs : List<Hint>, boxes : List<JBox>, erased eb : Id<List<JBox>>[boxesOf(pts, hs), boxes],
+    a : Nat, b : Nat, c : Nat, erased count : HowMany<Pair<Nat, Nat>>(Wired(pts, t), natToInt(k)),
+    erased test1 : IsTrue(allPairs<JBox>(sameIfNear(t), boxes)), erased test2 : IsTrue(allIx<JBox>(forestOk(t, pts, boxes), Z, boxes)),
+    oa : Option<Bin>, erased ea : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, a)), oa],
+    ob : Option<Bin>, erased eb2 : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, b)), ob],
+    oc : Option<Bin>, erased ec : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, c)), oc]) -> Checked(pts, k) = switch oa {
+  None => Refused(pts, k, "refused: a box without a label");
+  Some(la) => switch ob {
+    None => Refused(pts, k, "refused: a box without a label");
+    Some(lb) => switch oc {
+      None => Refused(pts, k, "refused: a box without a label");
+      Some(lc) => sizedOf(pts, k, t, hs, boxes, eb, a, b, c, count, test1, test2, la, ea, lb, eb2, lc, ec,
+        sizeOf(boxes, la), Refl, sizeOf(boxes, lb), Refl, sizeOf(boxes, lc), Refl);
+    };
+  };
+}
+function sizedOf(pts : List<Point>, k : Nat, t : Int, erased hs : List<Hint>, boxes : List<JBox>, erased eb : Id<List<JBox>>[boxesOf(pts, hs), boxes],
+    a : Nat, b : Nat, c : Nat, erased count : HowMany<Pair<Nat, Nat>>(Wired(pts, t), natToInt(k)),
+    erased test1 : IsTrue(allPairs<JBox>(sameIfNear(t), boxes)), erased test2 : IsTrue(allIx<JBox>(forestOk(t, pts, boxes), Z, boxes)),
+    la : Bin, erased ea : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, a)), Some(la)],
+    lb : Bin, erased eb2 : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, b)), Some(lb)],
+    lc : Bin, erased ec : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, c)), Some(lc)],
+    sa : Int, erased esa : Id<Int>[sizeOf(boxes, la), sa], sb : Int, erased esb : Id<Int>[sizeOf(boxes, lb), sb], sc : Int, erased esc : Id<Int>[sizeOf(boxes, lc), sc])
+    -> Checked(pts, k) =
+  whenTrue(differ(la, lb, lc), (d) =>
+  whenTrue(both(sb <= sa, sc <= sb), (order) =>
+  whenTrue(allWith<JBox>(smallOther(boxes, la, lb, lc, sc), boxes), (test3) =>
+    Certified(pts, k, MkAnswer(pts, k, t, a, b, c, sa, sb, sc, count,
+      andI(boxAt(pts, a), both(boxAt(pts, b), boxAt(pts, c)), boxOf(pts, hs, boxes, eb, la, a, ea),
+        andI(boxAt(pts, b), boxAt(pts, c), boxOf(pts, hs, boxes, eb, lb, b, eb2), boxOf(pts, hs, boxes, eb, lc, c, ec))),
+      howManyIs<Nat>(Circuit(pts, t, a), sizeOf(boxes, la), sa, circuitSize(pts, hs, boxes, eb, t, la, test1, test2, a, labelMarks(la, nth<JBox>(boxes, a))(ea)), esa),
+      howManyIs<Nat>(Circuit(pts, t, b), sizeOf(boxes, lb), sb, circuitSize(pts, hs, boxes, eb, t, lb, test1, test2, b, labelMarks(lb, nth<JBox>(boxes, b))(eb2)), esb),
+      howManyIs<Nat>(Circuit(pts, t, c), sizeOf(boxes, lc), sc, circuitSize(pts, hs, boxes, eb, t, lc, test1, test2, c, labelMarks(lc, nth<JBox>(boxes, c))(ec)), esc),
+      apartOf(pts, hs, boxes, eb, t, la, lb, test1, a, b, labelMarks(la, nth<JBox>(boxes, a))(ea), labelMarks(lb, nth<JBox>(boxes, b))(eb2),
+        (h : IsTrue(binEq(la, lb))) => notNow(binEq(la, lb), binEq(la, lc) ? false : (binEq(lb, lc) ? false : true), d, h)),
+      apartOf(pts, hs, boxes, eb, t, la, lc, test1, a, c, labelMarks(la, nth<JBox>(boxes, a))(ea), labelMarks(lc, nth<JBox>(boxes, c))(ec),
+        (h : IsTrue(binEq(la, lc))) => notNow(binEq(la, lc), binEq(lb, lc) ? false : true, notThen(binEq(la, lb), binEq(la, lc) ? false : (binEq(lb, lc) ? false : true), d), h)),
+      apartOf(pts, hs, boxes, eb, t, lb, lc, test1, b, c, labelMarks(lb, nth<JBox>(boxes, b))(eb2), labelMarks(lc, nth<JBox>(boxes, c))(ec),
+        (h : IsTrue(binEq(lb, lc))) => notNow(binEq(lb, lc), true, notThen(binEq(la, lc), binEq(lb, lc) ? false : true,
+          notThen(binEq(la, lb), binEq(la, lc) ? false : (binEq(lb, lc) ? false : true), d)), h)),
+      order,
+      (j : Nat, isb : IsTrue(boxAt(pts, j)), na : (l : Linked<Nat>(wire(pts, t))[a, j]) -> Absurd, nb : (l : Linked<Nat>(wire(pts, t))[b, j]) -> Absurd,
+          nc : (l : Linked<Nat>(wire(pts, t))[c, j]) -> Absurd, m : Int, size : HowMany<Nat>(Circuit(pts, t, j), m)) =>
+        transport((z : Int) => IsTrue(m <= z), esc)(
+          otherAt(pts, hs, boxes, eb, t, test1, test2, a, b, c, la, lb, lc, sizeOf(boxes, lc),
+            labelMarks(la, nth<JBox>(boxes, a))(ea), labelMarks(lb, nth<JBox>(boxes, b))(eb2), labelMarks(lc, nth<JBox>(boxes, c))(ec),
+            j, nth<JBox>(boxes, j), Refl)(isb)(transport((s : Int) => IsTrue(okOpt<JBox>(smallOther(boxes, la, lb, lc, s), nth<JBox>(boxes, j))), sym(esc))(
+              allWithAt<JBox>(smallOther(boxes, la, lb, lc, sc), boxes, j)(test3)))(na)(nb)(nc)(m)(size)))),
+    Refused(pts, k, "refused: the three circuits are not the largest")),
+    Refused(pts, k, "refused: the three circuits are not in order")),
+    Refused(pts, k, "refused: the three circuits are not different"))
+
+// THE CERTIFICATE: the tests on the program's threshold, hints and three boxes. A refusal says
+// which test failed.
+data Checked(pts : List<Point>, k : Nat) { Certified(answer : Answer(pts, k)) | Refused(why : String) }
+function certify(pts : List<Point>, k : Nat, t : Int, hs : List<Hint>, a : Nat, b : Nat, c : Nat) -> Checked(pts, k) =
+  certifyWith(pts, k, t, hs, boxesOf(pts, hs), Refl, a, b, c)
+function certifyWith(pts : List<Point>, k : Nat, t : Int, erased hs : List<Hint>, boxes : List<JBox>, erased eb : Id<List<JBox>>[boxesOf(pts, hs), boxes],
+    a : Nat, b : Nat, c : Nat) -> Checked(pts, k) =
+  whenTrue(natEq(countPairsAcc<Point>(nearer(t), pts, Z), k), (h0) =>
+  whenTrue(allPairs<JBox>(sameIfNear(t), boxes), (test1) =>
+  whenTrue(allIx<JBox>(forestOk(t, pts, boxes), Z, boxes), (test2) =>
+    threeOf(pts, k, t, hs, boxes, eb, a, b, c, wiredCount(pts, t, k, h0), test1, test2,
+      labelOfBox(nth<JBox>(boxes, a)), Refl, labelOfBox(nth<JBox>(boxes, b)), Refl, labelOfBox(nth<JBox>(boxes, c)), Refl),
+    Refused(pts, k, "refused: a box has a label without a reason")),
+    Refused(pts, k, "refused: a wired pair has two labels")),
+    Refused(pts, k, "refused: not exactly K pairs are closer than the threshold"))
+
+// ---------------------------------------------------------------------------
+// 8. The program: the K nearest pairs, union-find, a spanning forest, the sizes
+// ---------------------------------------------------------------------------
+
+// Helper (the algorithm, not trusted): a candidate pair, and the program's plan
+data Cand { MkCand(d : Int, i : Int, j : Int) }
+function candD(c : Cand) -> Int = switch c { MkCand(d, i, j) => d; }
+function candI(c : Cand) -> Int = switch c { MkCand(d, i, j) => i; }
+function candJ(c : Cand) -> Int = switch c { MkCand(d, i, j) => j; }
+
+data Plan { MkPlan(t : Int, hints : List<Hint>, a : Nat, b : Nat, c : Nat) | FewPairs | FewCircuits }
+
+// union-find, with path halving
+effect function find(up : Array<Int>, v : Int) -{IO}-> Int {
+  let x = v;
+  while (arrayGetOr(up, x, x)! !== x) {
+    const p = arrayGetOr(up, x, x)!;
+    const g = arrayGetOr(up, p, p)!;
+    arraySet(up, x, g)!;
+    x = g;
+  }
+  return x;
+}
+
+// Helper (the algorithm, not trusted). O(n² log K) for the pairs, near-linear for the rest.
+effect function solve(pts : List<Point>, k : Int) -{IO}-> Plan {
+  const ps = arrayFromList(pts)!;
+  const n = arrayLength(ps)!;
+  const origin = MkPoint(0, 0, 0);
+  // the k nearest pairs: a heap of at most k, the farthest on top
+  const heap = heapNewBy((u : Cand, v : Cand) => candD(v) - candD(u))!;
+  let m = 0;
+  for (let i = 0; i < n; i = i + 1) {
+    const p = arrayGetOr(ps, i, origin)!;
+    for (let j = i + 1; j < n; j = j + 1) {
+      const d = dist(p, arrayGetOr(ps, j, origin)!);
+      if (m < k) { heapPush(heap, MkCand(d, i, j))!; m = m + 1; }
+      else {
+        switch heapPeek(heap)! {
+          None => { }
+          Some(w) => { if (d < candD(w)) { heapPop(heap)!; heapPush(heap, MkCand(d, i, j))!; } }
+        }
+      }
+    }
+  }
+  if (m < k) { return FewPairs; }
+  // the threshold: one more than the farthest pair kept
+  const t = switch heapPeek(heap)! { None => 0; Some(w) => candD(w) + 1; };
+  // the circuits, by union-find, and the wired pairs as neighbour lists
+  const up = arrayFill(n, 0)!;
+  for (let v = 0; v < n; v = v + 1) { arraySet(up, v, v)!; }
+  const near = arrayFill(n, Nil<Int>)!;
+  let more = true;
+  while (more) {
+    switch heapPop(heap)! {
+      None => { more = false; }
+      Some(w) => {
+        const i = candI(w);
+        const j = candJ(w);
+        arraySet(near, i, Cons(j, arrayGetOr(near, i, Nil<Int>)!))!;
+        arraySet(near, j, Cons(i, arrayGetOr(near, j, Nil<Int>)!))!;
+        const ri = find(up, i)!;
+        const rj = find(up, j)!;
+        if (ri !== rj) { arraySet(up, ri, rj)!; }
+      }
+    }
+  }
+  // a spanning tree of each circuit, breadth first from the box union-find chose as its root
+  const depth = arrayFill(n, 0 - 1)!;
+  const parent = arrayFill(n, 0 - 1)!;
+  const size = arrayFill(n, 0)!;
+  const queue = arrayNew()!;
+  for (let v = 0; v < n; v = v + 1) {
+    const r = find(up, v)!;
+    arraySet(size, r, arrayGetOr(size, r, 0)! + 1)!;
+    if (r === v) { arraySet(depth, v, 0)!; arrayPush(queue, v)!; }
+  }
+  let head = 0;
+  while (head < arrayLength(queue)!) {
+    const u = arrayGetOr(queue, head, 0)!;
+    head = head + 1;
+    for (w of arrayGetOr(near, u, Nil<Int>)!) {
+      if (arrayGetOr(depth, w, 0)! < 0) {
+        arraySet(depth, w, arrayGetOr(depth, u, 0)! + 1)!;
+        arraySet(parent, w, u)!;
+        arrayPush(queue, w)!;
+      }
+    }
+  }
+  // the three largest circuits
+  let a = 0 - 1;
+  let b = 0 - 1;
+  let c = 0 - 1;
+  for (let v = 0; v < n; v = v + 1) {
+    if (find(up, v)! === v) {
+      const s = arrayGetOr(size, v, 0)!;
+      if (a < 0 || s > arrayGetOr(size, a, 0)!) { c = b; b = a; a = v; }
+      else if (b < 0 || s > arrayGetOr(size, b, 0)!) { c = b; b = v; }
+      else if (c < 0 || s > arrayGetOr(size, c, 0)!) { c = v; }
+    }
+  }
+  if (c < 0) { return FewCircuits; }
+  const fuel = intToNat(64);
+  let hints : List<Hint> = Nil;
+  for (let v = n - 1; v >= 0; v = v - 1) {
+    const pv = arrayGetOr(parent, v, 0 - 1)!;
+    hints = Cons(MkHint(binOfFuel(find(up, v)!, fuel), intToNat(arrayGetOr(depth, v, 0)!), pv < 0 ? None<Nat> : Some(intToNat(pv))), hints);
+  }
+  return MkPlan(t, hints, intToNat(a), intToNat(b), intToNat(c));
+}
+
+// ---------------------------------------------------------------------------
+// 9. Pins: the example, and a small instance
+// ---------------------------------------------------------------------------
+
+// Challenge: the example's twenty boxes, "After making the ten shortest connections". The tenth
+// closest pair is 124564 apart and the eleventh 135411, so a threshold just above the tenth wires ten.
+const examplePts : List<Point> = Cons(MkPoint(162, 817, 812), Cons(MkPoint(57, 618, 57), Cons(MkPoint(906, 360, 560), Cons(MkPoint(592, 479, 940), Cons(MkPoint(352, 342, 300),
+  Cons(MkPoint(466, 668, 158), Cons(MkPoint(542, 29, 236), Cons(MkPoint(431, 825, 988), Cons(MkPoint(739, 650, 466), Cons(MkPoint(52, 470, 668),
+  Cons(MkPoint(216, 146, 977), Cons(MkPoint(819, 987, 18), Cons(MkPoint(117, 168, 530), Cons(MkPoint(805, 96, 715), Cons(MkPoint(346, 949, 466),
+  Cons(MkPoint(970, 615, 88), Cons(MkPoint(941, 993, 340), Cons(MkPoint(862, 61, 35), Cons(MkPoint(984, 92, 344), Cons(MkPoint(425, 690, 689), Nil))))))))))))))))))));
+const exampleTen : Id<Nat>[countPairs<Point>(nearer(124565), examplePts), intToNat(10)] = Refl;
+// Challenge: "The next two junction boxes are 431,825,988 and 425,690,689. Because these two junction
+// boxes were already in the same circuit, nothing happens!" Boxes 7 and 19 are a wired pair: one of
+// the ten, though it joins nothing. The eleventh closest (boxes 3 and 19) is not wired.
+const nothingHappens : IsTrue(both(pairAt<Point>(nearer(124565), examplePts, MkPair(intToNat(7), intToNat(19))),
+  not(pairAt<Point>(nearer(124565), examplePts, MkPair(intToNat(3), intToNat(19)))))) = trivial;
+
+// A small instance, with the tests run by the checker. Six boxes on a line, three pairs wired below
+// t = 10 (2 apart, 3 apart, and 1 apart: squares 4, 9, 1); the next pair is 25:
+//   box  0   1   2             3  4                              5
+//   x    0   2   5            50 51                            200
+// Circuits {0, 1, 2}, {3, 4}, {5}. The hints: the label is the root's position in binary, the rank
+// the depth below it, and box 2 hangs from box 1, two below the root.
+const smallPts : List<Point> = Cons(MkPoint(0, 0, 0), Cons(MkPoint(2, 0, 0), Cons(MkPoint(5, 0, 0), Cons(MkPoint(50, 0, 0), Cons(MkPoint(51, 0, 0),
+  Cons(MkPoint(200, 0, 0), Nil))))));
+function hintsOf(h3 : Hint, h4 : Hint) -> List<Hint> = Cons(MkHint(natBin(Z), Z, None<Nat>), Cons(MkHint(natBin(Z), S(Z), Some(Z)),
+  Cons(MkHint(natBin(Z), S(S(Z)), Some(S(Z))), Cons(h3, Cons(h4, Cons(MkHint(natBin(intToNat(5)), Z, None<Nat>), Nil))))))
+function smallTests(hs : List<Hint>) -> Bool = both(natEq(countPairs<Point>(nearer(10), smallPts), S(S(S(Z)))),
+  both(allPairs<JBox>(sameIfNear(10), boxesOf(smallPts, hs)), allIx<JBox>(forestOk(10, smallPts, boxesOf(smallPts, hs)), Z, boxesOf(smallPts, hs))))
+// the program's hints pass, and so does TEST 3 with sizes 3, 2, 1
+const smallHints : List<Hint> = hintsOf(MkHint(natBin(intToNat(3)), Z, None<Nat>), MkHint(natBin(intToNat(3)), S(Z), Some(intToNat(3))));
+const smallPasses : IsTrue(both(smallTests(smallHints), both(differ(natBin(Z), natBin(intToNat(3)), natBin(intToNat(5))),
+  allWith<JBox>(smallOther(boxesOf(smallPts, smallHints), natBin(Z), natBin(intToNat(3)), natBin(intToNat(5)), 1), boxesOf(smallPts, smallHints))))) = trivial;
+// A made-up merge: boxes 3 and 4 claim box 0's label, each the other's parent. Every wired pair
+// still has one label (TEST 1 passes), but neither has a parent of lower rank: refused. Without
+// the ranks, the labels would claim that {0, 1, 2} and {3, 4} are one circuit of five boxes.
+const smallMerged : IsTrue(not(smallTests(hintsOf(MkHint(natBin(Z), S(Z), Some(intToNat(4))), MkHint(natBin(Z), S(Z), Some(intToNat(3))))))) = trivial;
+// A label that breaks a wired pair (box 4 keeps its own position): refused.
+const smallSplit : IsTrue(not(smallTests(hintsOf(MkHint(natBin(intToNat(3)), Z, None<Nat>), MkHint(natBin(intToNat(4)), Z, None<Nat>))))) = trivial;
+// Three labels in order, 3, 1 and 0, the last one no box has: the circuit {3, 4} of size 2 is left
+// out, and TEST 3 refuses.
+const smallNotLargest : IsTrue(not(allWith<JBox>(smallOther(boxesOf(smallPts, smallHints), natBin(Z), natBin(intToNat(5)), natBin(S(Z)), 0),
+  boxesOf(smallPts, smallHints)))) = trivial;
+
+// ---------------------------------------------------------------------------
+// 10. Running it
+// ---------------------------------------------------------------------------
+
+// Helper: the text printed for a checked answer
+function shown(erased pts : List<Point>, erased k : Nat, ch : Checked(pts, k)) -> String = switch ch {
+  Refused(why) => why;
+  Certified(answer) => showInt(product(pts, k, answer));
+}
+
+effect function report(lines : List<String>, k : Int) -{IO}-> String = switch readBack<Point>(render, guess, lines) {
+  None => "refused: a line is not X,Y,Z";
+  Some(rd) => switch solve(rd.items, k)! {
+    FewPairs => "refused: fewer than K pairs";
+    FewCircuits => "refused: fewer than three circuits";
+    MkPlan(t, hs, a, b, c) => shown(rd.items, intToNat(k), certify(rd.items, intToNat(k), t, hs, a, b, c));
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(p, rest) => p; Nil => "2025/day08/input"; };
+  // Challenge: "connect together the 1000 pairs": K, unless a second argument gives another
+  const k = switch argv { Cons(p, rest) => switch rest { Cons(kk, more) => parseUnsigned(kk); Nil => Some(1000); }; Nil => Some(1000); };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  switch k {
+    None => { print("refused: K is not a number"); return {}; }
+    Some(kk) => { print(report(textLines(switch txt { Some(s) => s; None => ""; }), kk)!); return {}; }
+  }
+}
+
+export { Point, MkPoint, render, guess, dist, nearer, Wired, wire, Circuit, isBox, boxAt, examplePts, Cand, MkCand, candD, candI, candJ, find }

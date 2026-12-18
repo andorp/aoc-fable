@@ -1,0 +1,103 @@
+// lib/linked.fab: things joined by a chain of edges, either way round: the equivalence closure of a relation.
+//
+//     import { Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, linkedRoot, linkedIn } from "../../lib/linked.fab"
+//
+// Written here (2025 Day 8). `Linked<A>(edge)[a, b]`: a and b are joined, by a chain of edges `edge : (A, A) -> Prop`,
+// each of which may be crossed either way. The smallest relation that holds along the edges and is reflexive (`Same`),
+// symmetric (`Back`) and transitive (`Then`): the four constructors say it. The parts of a graph ("circuits",
+// "components") are its classes. A specification: never run.
+//
+// Two theorems tie it to marks that a program computes, for one class M (a property of things):
+//   - `keepTo`/`keepFrom`: if every edge keeps M both ways (an edge from a marked thing goes to a marked one, and the
+//     other way round), every chain keeps it. So a class of `Linked` is inside the marks: nothing is missing.
+//     Induction on the chain, in both directions at once (`Back` turns one into the other).
+//   - `linkedRoot`: if every marked thing is linked to a root r, or has a marked thing next to it of a lower rank
+//     (`Parent`), every marked thing is linked to r. So the marks are inside one class: nothing is made up.
+//     Induction on a bound of the rank, as `reachAll` (lib/reach.fab) does; without the rank, two marked things could
+//     be each other's parent. `linkedIn`: two marked things are linked to each other.
+// Both hypotheses are local, so a program can test them in one pass over the edges and one over the things.
+//
+// A function hypothesis may be applied in an arm of a `switch` on a proof only under a lambda (release 0.48.0), so
+// the inductions return lambdas; `thenOf` and `backOf` are `Then` and `Back` as lemmas, for arguments that apply one.
+
+import { Nat, Z, S, natLeq, natLt } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Or, orCase } from "./prop.fab"
+import { leqSelf } from "./natprops.fab"
+import { ltDown } from "./reach.fab"
+
+// ---------------------------------------------------------------------------
+// K1. The specification
+// ---------------------------------------------------------------------------
+
+prop Linked<A>(edge : (A, A) -> Prop)[a : A, b : A] {
+    Same<a : A>() -> Linked<A>(edge)[a, a]
+  | Edge<a : A, b : A>(e : edge(a, b)) -> Linked<A>(edge)[a, b]
+  | Back<a : A, b : A>(l : Linked<A>(edge)[a, b]) -> Linked<A>(edge)[b, a]
+  | Then<a : A, b : A, c : A>(l : Linked<A>(edge)[a, b], m : Linked<A>(edge)[b, c]) -> Linked<A>(edge)[a, c]
+}
+
+erased function thenOf<A>(edge : (A, A) -> Prop, a : A, b : A, c : A, l : Linked<A>(edge)[a, b], m : Linked<A>(edge)[b, c]) -> Linked<A>(edge)[a, c] = Then(edge, l, m)
+erased function backOf<A>(edge : (A, A) -> Prop, a : A, b : A, l : Linked<A>(edge)[a, b]) -> Linked<A>(edge)[b, a] = Back(edge, l)
+
+// ---------------------------------------------------------------------------
+// K2. Nothing missing: what every edge keeps, every chain keeps
+// ---------------------------------------------------------------------------
+
+erased function keepTo<A>(edge : (A, A) -> Prop, M : (A) -> Prop,
+    fwd : (a : A, b : A, e : edge(a, b), m : M(a)) -> M(b), bwd : (a : A, b : A, e : edge(a, b), m : M(b)) -> M(a),
+    a : A, b : A, l : Linked<A>(edge)[a, b]) -> (m : M(a)) -> M(b) = switch l {
+  Same<x> => (m) => m;
+  Edge<x, y>(e) => (m) => fwd(x, y, e, m);
+  Back<x, y>(k) => (m) => keepFrom<A>(edge, M, fwd, bwd, x, y, k)(m);
+  Then<x, y, z>(k, n) => (m) => keepTo<A>(edge, M, fwd, bwd, y, z, n)(keepTo<A>(edge, M, fwd, bwd, x, y, k)(m));
+}
+erased function keepFrom<A>(edge : (A, A) -> Prop, M : (A) -> Prop,
+    fwd : (a : A, b : A, e : edge(a, b), m : M(a)) -> M(b), bwd : (a : A, b : A, e : edge(a, b), m : M(b)) -> M(a),
+    a : A, b : A, l : Linked<A>(edge)[a, b]) -> (m : M(b)) -> M(a) = switch l {
+  Same<x> => (m) => m;
+  Edge<x, y>(e) => (m) => bwd(x, y, e, m);
+  Back<x, y>(k) => (m) => keepTo<A>(edge, M, fwd, bwd, x, y, k)(m);
+  Then<x, y, z>(k, n) => (m) => keepFrom<A>(edge, M, fwd, bwd, x, y, k)(keepFrom<A>(edge, M, fwd, bwd, y, z, n)(m));
+}
+
+// ---------------------------------------------------------------------------
+// K3. Nothing made up: marks with a parent of lower rank are linked to the root
+// ---------------------------------------------------------------------------
+
+// a marked thing p linked to x, of a lower rank: x's parent
+prop Parent<A>(edge : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, x : A) {
+  MkParent(p : A, m : M(p), l : Linked<A>(edge)[x, p], less : IsTrue(natLt(rank(p), rank(x))))
+}
+
+// by induction on a bound n of the rank
+erased function rootBelow<A>(edge : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, r : A,
+    why : (x : A, m : M(x)) -> Or(Linked<A>(edge)[x, r], Parent<A>(edge, M, rank, x)),
+    n : Nat, x : A, m : M(x), bound : IsTrue(natLeq(rank(x), n))) -> Linked<A>(edge)[x, r] = switch n {
+  Z => orCase<Linked<A>(edge)[x, r], Parent<A>(edge, M, rank, x), Linked<A>(edge)[x, r]>(why(x, m))((l) => l)((u) => switch noneUp<A>(edge, M, rank, x, u)(bound) { });
+  S(k) => orCase<Linked<A>(edge)[x, r], Parent<A>(edge, M, rank, x), Linked<A>(edge)[x, r]>(why(x, m))((l) => l)((u) => fromUp<A>(edge, M, rank, r, why, k, x, u)(bound));
+}
+// a parent of rank below k + 1: the induction goes on at k
+erased function fromUp<A>(edge : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, r : A,
+    why : (x : A, m : M(x)) -> Or(Linked<A>(edge)[x, r], Parent<A>(edge, M, rank, x)),
+    k : Nat, x : A, u : Parent<A>(edge, M, rank, x)) -> (bound : IsTrue(natLeq(rank(x), S(k)))) -> Linked<A>(edge)[x, r] = switch u {
+  MkParent(p, mp, l, less) => (bound) => thenOf<A>(edge, x, p, r, l, rootBelow<A>(edge, M, rank, r, why, k, p, mp, ltDown(rank(p), rank(x), S(k), less, bound)));
+}
+// rank 0 has no parent
+erased function noneUp<A>(edge : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, x : A, u : Parent<A>(edge, M, rank, x))
+    -> (bound : IsTrue(natLeq(rank(x), Z))) -> Absurd = switch u {
+  MkParent(p, mp, l, less) => (bound) => ltDown(rank(p), rank(x), Z, less, bound);
+}
+
+erased function linkedRoot<A>(edge : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, r : A,
+    why : (x : A, m : M(x)) -> Or(Linked<A>(edge)[x, r], Parent<A>(edge, M, rank, x)),
+    x : A, m : M(x)) -> Linked<A>(edge)[x, r] =
+  rootBelow<A>(edge, M, rank, r, why, rank(x), x, m, leqSelf(rank(x)))
+
+// two marked things are linked: each to the root, and one of the chains turned round
+erased function linkedIn<A>(edge : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, r : A,
+    why : (x : A, m : M(x)) -> Or(Linked<A>(edge)[x, r], Parent<A>(edge, M, rank, x)),
+    x : A, y : A, mx : M(x), my : M(y)) -> Linked<A>(edge)[x, y] =
+  thenOf<A>(edge, x, r, y, linkedRoot<A>(edge, M, rank, r, why, x, mx), backOf<A>(edge, y, r, linkedRoot<A>(edge, M, rank, r, why, y, my)))
+
+export { Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, rootBelow, fromUp, noneUp, linkedRoot, linkedIn }
