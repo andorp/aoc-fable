@@ -1,0 +1,97 @@
+// lib/reach.fab: what can be reached from some starts by some steps, as the least set closed under them.
+//
+//     import { Reach, Begin, Next, reachIn, Before, MkBefore, reachAll } from "../../lib/reach.fab"
+//
+// Written here (2025 Day 7). `Reach<A>(start, step)[x]`: x can be reached, from a start (`start : (A) -> Prop`) by steps
+// (`step : (A, A) -> Prop`, from the first to the second). An inductive relation: a proof is a derivation, the way there.
+// It is a specification: it is never run, and it says nothing about how to search.
+//
+// Two theorems connect it to any set M of marks, which a program computes and a test checks:
+//   - `reachIn`: if every start is marked and a step from a marked thing always lands on a marked one (M is closed),
+//     every thing that can be reached is marked. Nothing is missing from M. Induction on the derivation.
+//   - `reachAll`: if every marked thing is a start, or has a marked thing before it, one step away and of a lower rank
+//     (`rank : (A) -> Nat`), every marked thing can be reached. Nothing in M is made up. The rank is what makes the
+//     reasons go somewhere: without it, two marked things could each be the other's reason. Induction on the rank.
+// Both hypotheses are local (one thing and its neighbours), so a program can test them in one pass. Together they say
+// that M is exactly the reachable set.
+//
+// Everything is in types and `erased` lemmas: a program that uses it has none of it in the JavaScript.
+
+import { Nat, Z, S, natLeq, natLt } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, sym } from "fable:id"
+import { Or, InL, InR, orCase, isTrueId, idIsTrue } from "./prop.fab"
+import { natLeqTrans, leqSelf } from "./natprops.fab"
+
+// ---------------------------------------------------------------------------
+// H1. The specification
+// ---------------------------------------------------------------------------
+
+// x can be reached: it is a start, or one step from something that can be reached
+prop Reach<A>(start : (A) -> Prop, step : (A, A) -> Prop)[x : A] {
+    Begin<x : A>(s : start(x)) -> Reach<A>(start, step)[x]
+  | Next<y : A, x : A>(from : Reach<A>(start, step)[y], st : step(y, x)) -> Reach<A>(start, step)[x]
+}
+
+// ---------------------------------------------------------------------------
+// H2. Nothing missing: a closed set holds everything that can be reached
+// ---------------------------------------------------------------------------
+
+// the induction, with the two hypotheses taken last: a hypothesis may be applied in an arm of a `switch` on a proof only
+// under a lambda (release 0.48.0)
+erased function reachInBy<A>(start : (A) -> Prop, step : (A, A) -> Prop, M : (A) -> Prop, x : A, d : Reach<A>(start, step)[x])
+    -> (s : (x : A, h : start(x)) -> M(x), t : (y : A, x : A, m : M(y), st : step(y, x)) -> M(x)) -> M(x) = switch d {
+  Begin<z>(h) => (s, t) => s(z, h);
+  Next<y, z>(from, st) => (s, t) => t(y, z, reachInBy(start, step, M, y, from)(s, t), st);
+}
+
+erased function reachIn<A>(start : (A) -> Prop, step : (A, A) -> Prop, M : (A) -> Prop,
+    s : (x : A, h : start(x)) -> M(x), t : (y : A, x : A, m : M(y), st : step(y, x)) -> M(x),
+    x : A, d : Reach<A>(start, step)[x]) -> M(x) =
+  reachInBy<A>(start, step, M, x, d)(s, t)
+
+// ---------------------------------------------------------------------------
+// H3. Nothing made up: what has a reason of lower rank can be reached
+// ---------------------------------------------------------------------------
+
+// a marked thing one step before x, of a lower rank
+prop Before<A>(step : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, x : A) {
+  MkBefore(y : A, m : M(y), st : step(y, x), less : IsTrue(natLt(rank(y), rank(x))))
+}
+
+// `Next` as a lemma: an argument of a `prop`'s constructor may not apply a parameter (`rank`), one of a lemma may (release 0.48.0)
+erased function nextOf<A>(start : (A) -> Prop, step : (A, A) -> Prop, y : A, x : A, from : Reach<A>(start, step)[y], st : step(y, x)) -> Reach<A>(start, step)[x] =
+  Next(start, step, from, st)
+
+// a < b <= k gives a + 1 <= k
+erased function ltDown(a : Nat, b : Nat, k : Nat, less : IsTrue(natLt(a, b)), bound : IsTrue(natLeq(b, k))) -> IsTrue(natLeq(S(a), k)) =
+  idIsTrue(natLeq(S(a), k), natLeqTrans(S(a), b, k, isTrueId(natLt(a, b), less), isTrueId(natLeq(b, k), bound)))
+
+// by induction on a bound n of the rank. The arms of a `switch` on the reason apply `rank` under a lambda only, which the
+// release accepts (not directly in such an arm, nor in an argument of a `prop`'s constructor)
+erased function reachBelow<A>(start : (A) -> Prop, step : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat,
+    why : (x : A, m : M(x)) -> Or(start(x), Before<A>(step, M, rank, x)),
+    n : Nat, x : A, m : M(x), bound : IsTrue(natLeq(rank(x), n))) -> Reach<A>(start, step)[x] = switch n {
+  Z => orCase<start(x), Before<A>(step, M, rank, x), Reach<A>(start, step)[x]>(why(x, m))((s) => Begin(start, step, s))((b) => switch noneBefore<A>(step, M, rank, x, b)(bound) { });
+  S(k) => orCase<start(x), Before<A>(step, M, rank, x), Reach<A>(start, step)[x]>(why(x, m))((s) => Begin(start, step, s))((b) => fromBefore<A>(start, step, M, rank, why, k, x, b)(bound));
+}
+
+// a reason of rank below k + 1: the induction goes on at k
+erased function fromBefore<A>(start : (A) -> Prop, step : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat,
+    why : (x : A, m : M(x)) -> Or(start(x), Before<A>(step, M, rank, x)),
+    k : Nat, x : A, b : Before<A>(step, M, rank, x)) -> (bound : IsTrue(natLeq(rank(x), S(k)))) -> Reach<A>(start, step)[x] = switch b {
+  MkBefore(y, my, st, less) => (bound) => nextOf<A>(start, step, y, x, reachBelow<A>(start, step, M, rank, why, k, y, my, ltDown(rank(y), rank(x), S(k), less, bound)), st);
+}
+
+// rank 0 has no reason below it
+erased function noneBefore<A>(step : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, x : A, b : Before<A>(step, M, rank, x))
+    -> (bound : IsTrue(natLeq(rank(x), Z))) -> Absurd = switch b {
+  MkBefore(y, my, st, less) => (bound) => ltDown(rank(y), rank(x), Z, less, bound);
+}
+
+erased function reachAll<A>(start : (A) -> Prop, step : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat,
+    why : (x : A, m : M(x)) -> Or(start(x), Before<A>(step, M, rank, x)),
+    x : A, m : M(x)) -> Reach<A>(start, step)[x] =
+  reachBelow<A>(start, step, M, rank, why, rank(x), x, m, leqSelf(rank(x)))
+
+export { Reach, Begin, Next, reachInBy, reachIn, nextOf, Before, MkBefore, ltDown, reachBelow, fromBefore, noneBefore, reachAll }

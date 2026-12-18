@@ -1,6 +1,6 @@
 // lib/reading.fab: certified parsing, by printing back.
 //
-//     import { Read, MkRead, readBack, printsAs, printsAt, Doc, MkDoc, readDoc, textLines, exactLines, word } from "../../lib/reading.fab"
+//     import { Read, MkRead, readBack, printsAs, printsAt, Doc, MkDoc, readDoc, textLines, exactLines, charsOf, word } from "../../lib/reading.fab"
 //
 // Written here (Day 11). A parser is usually the part of a certified program that everything else
 // trusts. Here it is not trusted: the caller gives a PRINTER `render : (A) -> String`, which is the
@@ -22,7 +22,7 @@
 
 import { List, Cons, Nil, map, filter, reverse } from "fable:list"
 import { Option, None, Some } from "fable:option"
-import { Nat, Z, S } from "fable:nat"
+import { Nat, Z, S, intToNat } from "fable:nat"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
 import { stringSplit, trim, isEmptyStr, endsWith } from "fable:string"
 import { andL, andR } from "./prop.fab"
@@ -108,6 +108,13 @@ function textLines(txt : String) -> List<String> =
 // the lines of a text as they are (2025 Day 4): only the `\r` at the end of each, and empty lines at the end of
 // the text, are dropped. For a grid, where `textLines` would be wrong: without a blank line in the middle the
 // rows around it become neighbours, and without a leading space a row moves to the left.
+// the characters of a string (2025 Day 6, moved here 2025 Day 7). `substr` and `strlen` compute in types, `stringSplit` doesn't,
+// so a guess written with these can be run by the checker on a pinned example. Recursion under `Cons`: a loop.
+function charsOf(s : String) -> List<String> = charsFrom(s, 0, intToNat(strlen(s)))
+function charsFrom(s : String, i : Int, n : Nat) -> List<String> = switch n {
+  Z => Nil;
+  S(m) => Cons(substr(s, i, i + 1), charsFrom(s, i + 1, m));
+}
 function exactLines(txt : String) -> List<String> = reverse(dropEmpty(reverse(map(noReturn, stringSplit(txt, "\n")))))
 function dropEmpty(ls : List<String>) -> List<String> = switch ls { Nil => Nil; Cons(l, rest) => isEmptyStr(l) ? dropEmpty(rest) : ls; }
 function noReturn(l : String) -> String = endsWith(l, "\r") ? substr(l, 0, strlen(l) - 1) : l
@@ -130,4 +137,4 @@ function word(ws : List<String>, i : Int) -> String = switch ws {
   Cons(w, rest) => i <= 0 ? w : word(rest, i - 1);
 }
 
-export { Read, MkRead, printsAs, keepRead, readBack, samePrint, printsAt, sameLines, Doc, MkDoc, readDoc, keepDoc, textLines, exactLines, beforeBlank, afterBlank, word }
+export { Read, MkRead, printsAs, keepRead, readBack, samePrint, printsAt, sameLines, Doc, MkDoc, readDoc, keepDoc, textLines, exactLines, charsOf, charsFrom, beforeBlank, afterBlank, word }

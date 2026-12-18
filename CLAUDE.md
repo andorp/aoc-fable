@@ -124,6 +124,8 @@ From 2025 Day 6: `pieces.fab` (`pieces(sep, xs)`, a list cut at its separators, 
 with `runPiecesIs`/`runPiecesFrom`: they agree for every list and fold), columns and rows in `vec.fab` (`rowsAcross(h, cols)`, a list of columns read across as h rows,
 `rowsAcrossFast` + `rowsAcrossFastIs`; `stepAll`, `foldRows`, `foldAcross`: folding the columns one step in every row is folding each row), `appendAssoc`, `foldlAppend` (`list.fab`).
 From its part 2: `foldlPush` (a fold that pushes onto a stack is `reverseOnto` of the `map`) and `mapCong` (`list.fab`).
+From 2025 Day 7: `reach.fab` (`Reach<A>(start, step)[x]`, the least set closed under rules, never run; `reachIn`: marks closed under the rules hold
+at everything reached; `Before` + `reachAll`: marks that each have a marked reason of lower rank are all reached), and `charsOf`/`charsFrom` moved to `reading.fab`.
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -282,7 +284,7 @@ with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a ma
 function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3), a dynamic program as a table indexed by its size, whose entries are
 the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4),
 "the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2),
-"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6), a stack that reads from the right in a pass from the left, and an order that no answer can see held by a pin (2025 Day 6 part 2).
+"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6), a stack that reads from the right in a pass from the left, and an order that no answer can see held by a pin (2025 Day 6 part 2), the least set closed under rules as an inductive relation, with marks proven exactly that set by a local test in two halves, closed (nothing missing) and a reason of lower rank for each mark (nothing made up) (2025 Day 7).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1197,6 +1199,25 @@ effect function main() -{IO}-> Unit {
   refusals per layout.
 - **`*` on `Int` has no laws in the release, `+` has them by conversion**: `Id<Int>[a + b, b + a] = Refl` checks, `Id<Int>[a * b, b * a] = Refl` doesn't,
   nor does associativity, whose refusal prints both sides as `a*b*c` (the printer drops the parentheses of `a*(b*c)`; `a-(b-c)` and `a*(b+c)` keep theirs).
+
+### The release, 0.48.0 (2025 Day 7)
+
+- **"Exactly the reachable places" from a local test, in two halves** (`lib/reach.fab`). Closed under the rules gives "nothing missing"
+  (`reachIn`); every mark with a marked reason *of lower rank* gives "nothing made up" (`reachAll`). Without the rank the second is false:
+  two splitters side by side, both marked, are each other's reason. Pick a rank that every honest reason lowers (twice the row, plus one
+  off a splitter), and let the test refuse the reasons that don't: the certificate is then sound but not complete, so say where it refuses.
+- **A function parameter can't be applied in an arm of a `switch` on a `prop`, nor in a `prop` constructor's argument**, in generic lib code
+  too (`` `t` is applied in an `erased` argument but is not a named definition ``): the hypotheses of `reachIn` come last, as a function
+  (`reachInBy`), `rank` is applied in a helper that returns a lambda (`fromBefore`), and `Next` is wrapped as a lemma (`nextOf`).
+- **`lower` is reserved as a field name of a `prop`'s constructor too** (`less` it is).
+- **Take a list of neighbours apart once.** A test reading the up, left and right neighbours with three `nth`s over `around`'s eight took the
+  checker 9 s on the example's 240 places; one nest of `switch`es that binds all five it needs, 2.6 s.
+- **A counting walk with an accumulator in a pin didn't finish** (`countPasses` = 21 on a 16 × 15 grid, two minutes); a structural count without an
+  accumulator (`tallyRow`, `succIf(t(x), tallyRow(t, rest))`, summed with `natAdd`) took a second. Naming the theorem at the example
+  (`HowMany<Pos>(…, countPasses<L>(…))` in a pin's type) didn't finish in 100 s either; we guess it compares two copies of the closed `countPasses` by running them.
+- **A pin over computed example data**: `map(guess, lines)` and the drawing read into marks, used by several pins, are re-evaluated by each
+  (the checker doesn't share a `const`): 17 s against 12 s with the same data as literals. We kept the computed form, which needs no pin of its own.
+- **`arraySet` out of range answers `false` and changes nothing**: the neighbours of a splitter at an edge need no bounds test.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -1,0 +1,590 @@
+// 2025 Day 7, part 1: how many times the tachyon beam is split.
+//
+//   fable run 2025/day07/part1.fab 2025/day07/example   # 21
+//   fable run 2025/day07/part1.fab 2025/day07/input
+//
+// The tutorial is 2025/day07/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day07/part1.md)
+// ===========================================================================
+//
+//   (a) "a diagram of the tachyon manifold (your puzzle input)"
+//                              -> `Cell`, `render`, `Manifold`                   (section 1)
+//   (b) "A tachyon beam enters the manifold at the location marked S"
+//                              -> `Entry`, and one S per diagram (`oneStart`)    (sections 1, 2)
+//   (c) "tachyon beams always move downward. Tachyon beams pass freely through
+//        empty space (.)"     -> `Fall`                                         (section 2)
+//   (d) "if a tachyon beam encounters a splitter (^), the beam is stopped; instead,
+//        a new tachyon beam continues from the immediate left and from the
+//        immediate right of the splitter"
+//                              -> `ToLeft`, `ToRight`                           (section 2)
+//   (e) "they are both dumping tachyons into the same place between them"
+//                              -> a beam is a place a beam can reach, `Reach` (lib/reach.fab):
+//                                 two beams in one place are one             (section 2)
+//   (f) "How many times will the beam be split?"
+//                              -> `Hit`, `HowMany` (lib/howmany.fab)           (section 3)
+//
+// The text says "grids are always square". Neither the example (16 rows of 15) nor our input (142
+// rows of 141) is, so nothing here depends on the shape: the rules speak of places, and a beam that
+// would leave the diagram (at the bottom, or beside a splitter at the edge) leaves it.
+//
+// The specification is the least set of places closed under the rules: an inductive relation,
+// never run. The program sweeps the rows and marks where the beams are; a test of each place and
+// its neighbours checks that the marks are closed under the rules (nothing missing) and that each
+// mark has a reason of lower rank (nothing made up). Two theorems of lib/reach.fab turn the test
+// into "the marks are exactly the places a beam reaches", and lib/around.fab's `countIs` counts
+// the marked splitters. A bug in the sweep is a refusal, never a wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { stringSplit } from "fable:string"
+import { List, Cons, Nil, map, joinWith, reverse } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLeq, natLt, natAdd, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFromList, arrayLength, arrayGetOr, arraySet, arrayFill, arrayToList } from "fable:array"
+import { both, not, andL, andR, andI, idIsTrue, firstTrue, laterTrue, Or, InL, InR, orCase, oneOf2 } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { natEq, succIf, dbl } from "../../lib/nat.fab"
+import { leqSucc, natLeqRefl, natLeqTrans } from "../../lib/natprops.fab"
+import { nth, nthNext } from "../../lib/list.fab"
+import { Dir, Up, Left, Right, nb, nbAt, Pos, MkPos, orNil, nth2, atPos, Labelled, MkLabelled, labelGrid, itemOf, labelOf, labelAt } from "../../lib/grid.fab"
+import { HowMany, oneHowMany, sameHowMany } from "../../lib/howmany.fab"
+import { around, passAt, passes, allPass, allPassAt, countPasses, countIs } from "../../lib/around.fab"
+import { Reach, Begin, Next, reachIn, Before, MkBefore, reachAll } from "../../lib/reach.fab"
+import { Read, MkRead, printsAs, readBack, exactLines, charsOf } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The diagram
+// ---------------------------------------------------------------------------
+
+// Challenge: "A tachyon beam enters the manifold at the location marked S", "empty space (.)",
+// "a splitter (^)". The three things a place of the diagram can be.
+data Cell { Space | Splitter | Start }
+
+// Challenge: "a diagram of the tachyon manifold". How a row is written: the grammar we trust.
+function mark(x : Cell) -> String = switch x { Space => "."; Splitter => "^"; Start => "S"; }
+function render(row : List<Cell>) -> String = joinWith("", map(mark, row))
+
+// Helper (parsing, not trusted): what a line most likely says. Any other character becomes a
+// place that prints differently, and the line is refused.
+function cellOf(s : String) -> Cell = eq(s, "^") ? Splitter : eq(s, "S") ? Start : Space
+function guess(line : String) -> List<Cell> = map(cellOf, charsOf(line))
+
+// Helper: what is at a place, as tests. Off the diagram (`None`) is none of them.
+function isStart(o : Option<Cell>) -> Bool = switch o { None => false; Some(x) => switch x { Space => false; Splitter => false; Start => true; }; }
+function isSplitter(o : Option<Cell>) -> Bool = switch o { None => false; Some(x) => switch x { Space => false; Splitter => true; Start => false; }; }
+function isThere(o : Option<Cell>) -> Bool = switch o { None => false; Some(x) => true; }
+// Challenge: "Tachyon beams pass freely through empty space (.)". The beam also leaves S downwards.
+function isFree(o : Option<Cell>) -> Bool = switch o { None => false; Some(x) => switch x { Space => true; Splitter => false; Start => true; }; }
+
+// Challenge: "enters the manifold at the location marked S": one S. (The rules below would make
+// sense of none or of several; the puzzle describes one.) A loop over the rows and one over each.
+function startsIn(row : List<Cell>, acc : Nat) -> Nat = switch row { Nil => acc; Cons(x, rest) => startsIn(rest, succIf(isStart(Some(x)), acc)); }
+function starts(rows : List<List<Cell>>, acc : Nat) -> Nat = switch rows { Nil => acc; Cons(row, rest) => starts(rest, startsIn(row, acc)); }
+function oneStart(rows : List<List<Cell>>) -> Bool = natEq(starts(rows, Z), S(Z))
+
+// The rows of the diagram, with the proofs that they print back as the lines of the input, and
+// that there is one S.
+data Manifold(text : List<String>) { MkManifold(read : Read<List<Cell>>(render, text), erased one : IsTrue(oneStart(read.items))) }
+function rowsOf(erased text : List<String>, m : Manifold(text)) -> List<List<Cell>> = m.read.items
+
+// ---------------------------------------------------------------------------
+// 2. The specification: where the beams are
+// ---------------------------------------------------------------------------
+
+// Challenge: "A tachyon beam enters the manifold at the location marked S".
+function Entry(g : List<List<Cell>>) -> (Pos) -> Prop = (p : Pos) => IsTrue(isStart(atPos<Cell>(g, p)))
+
+// Challenge: "tachyon beams always move downward. Tachyon beams pass freely through empty space
+// (.). However, if a tachyon beam encounters a splitter (^), the beam is stopped; instead, a new
+// tachyon beam continues from the immediate left and from the immediate right of the splitter."
+// A beam at the first place goes on to the second. A beam reaches a splitter (and is counted
+// there) and goes no further down. Each rule asks that the place it goes to is on the diagram.
+prop Move(g : List<List<Cell>>)[from : Pos, to : Pos] {
+    Fall<r : Nat, c : Nat>(free : IsTrue(isFree(nth2<Cell>(g, r, c))), there : IsTrue(isThere(nth2<Cell>(g, S(r), c))))
+      -> Move(g)[MkPos(r, c), MkPos(S(r), c)]
+  | ToLeft<r : Nat, c : Nat>(split : IsTrue(isSplitter(nth2<Cell>(g, r, S(c)))))
+      -> Move(g)[MkPos(r, S(c)), MkPos(r, c)]
+  | ToRight<r : Nat, c : Nat>(split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), there : IsTrue(isThere(nth2<Cell>(g, r, S(c)))))
+      -> Move(g)[MkPos(r, c), MkPos(r, S(c))]
+}
+function Moves(g : List<List<Cell>>) -> (Pos, Pos) -> Prop = (p : Pos, q : Pos) => Move(g)[p, q]
+
+// Challenge: "the two splitters create a total of only three tachyon beams, since they are both
+// dumping tachyons into the same place between them". A beam is a place a beam can reach: the
+// least set with the entry that the moves keep (lib/reach.fab). Two beams into one place are one.
+function Beam(g : List<List<Cell>>) -> (Pos) -> Prop = (p : Pos) => Reach<Pos>(Entry(g), Moves(g))[p]
+
+// Challenge: "How many times will the beam be split?" A split is a splitter that a beam reaches.
+prop Hit(g : List<List<Cell>>, p : Pos) { MkHit(split : IsTrue(isSplitter(atPos<Cell>(g, p))), beam : Reach<Pos>(Entry(g), Moves(g))[p]) }
+function Hits(g : List<List<Cell>>) -> (Pos) -> Prop = (p : Pos) => Hit(g, p)
+
+// ---------------------------------------------------------------------------
+// 3. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many times will the beam be split?" The diagram, and the number with the proof
+// that exactly so many splitters are hit.
+data Answer(text : List<String>) { MkAnswer(m : Manifold(text), n : Int, erased ok : HowMany<Pos>(Hits(rowsOf(text, m)), n)) }
+
+// Helper: the number, as text. Whatever number of hit splitters the specification allows, that is
+// what gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : HowMany<Pos>(Hits(rowsOf(text, answer.m)), n)) -> Id<String>[shown(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<Pos>(Hits(rowsOf(text, answer.m)), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 4. The certificate: marks laid over the diagram, and a test of each place
+// ---------------------------------------------------------------------------
+
+// Helper: a place of the diagram with a mark (the sweep's guess: is there a beam?). A missing mark
+// is no beam.
+const L : Type = Labelled<Cell, Bool>;
+function lit(o : Option<L>) -> Bool = switch labelOf<Cell, Bool>(o) { None => false; Some(b) => b; }
+function kind(o : Option<L>) -> Option<Cell> = itemOf<Cell, Bool>(o)
+// a marked place a beam leaves downwards, and a marked splitter
+function falls(o : Option<L>) -> Bool = both(lit(o), isFree(kind(o)))
+function splits(o : Option<L>) -> Bool = both(lit(o), isSplitter(kind(o)))
+
+// Helper: a rule puts a beam here, from a start or from a marked neighbour: above (u), left (l) or
+// right (rt). If one does, the place must be marked: then the marks are closed under the rules.
+function sideways(l : Option<L>, rt : Option<L>) -> Bool = splits(rt) ? true : splits(l)
+function feeds(u : Option<L>, l : Option<L>, rt : Option<L>) -> Bool = falls(u) ? true : sideways(l, rt)
+function fed(cell : Option<Cell>, u : Option<L>, l : Option<L>, rt : Option<L>) -> Bool = isStart(cell) ? true : feeds(u, l, rt)
+
+// Helper: the rank of a place. Twice its row, and one more if it is not a splitter: a beam from
+// above comes from a lower rank, and so does one beside a splitter, unless it lands on a splitter.
+function rankOf(cell : Option<Cell>, r : Nat) -> Nat = succIf(not(isSplitter(cell)), dbl(r))
+function rank(g : List<List<Cell>>) -> (Pos) -> Nat = (p : Pos) => switch p { MkPos(r, c) => rankOf(nth2<Cell>(g, r, c), r); }
+
+// Helper: a reason for a mark, from a start or from a marked neighbour of lower rank. A beam that
+// lands on a splitter beside a splitter has none, and such a diagram is refused (see the README).
+function reason(cell : Option<Cell>, u : Option<L>, l : Option<L>, rt : Option<L>) -> Bool =
+  isStart(cell) ? true : falls(u) ? true : isSplitter(cell) ? false : sideways(l, rt)
+
+// The test of a place: if marked, it has a reason; if not, no rule puts a beam there.
+function judge(o : Option<L>, u : Option<L>, l : Option<L>, rt : Option<L>) -> Bool =
+  lit(o) ? reason(kind(o), u, l, rt) : not(fed(kind(o), u, l, rt))
+// The neighbours come in the order of `around` (lib/around.fab): up left, up, up right, left,
+// right, down left, down, down right. They are taken apart once: reading them with `nth` for each
+// rule made the test of the example take the checker 9 s instead of 2.6 s.
+function fits(x : L, ns : List<Option<L>>) -> Bool = switch ns {
+  Nil => true;
+  Cons(ul, t1) => switch t1 { Nil => true; Cons(u, t2) => switch t2 { Nil => true; Cons(ur, t3) => switch t3 {
+    Nil => true;
+    Cons(l, t4) => switch t4 { Nil => true; Cons(rt, t5) => judge(Some(x), u, l, rt); };
+  }; }; };
+}
+
+// Helper: what is counted, a marked splitter. Its neighbours don't matter.
+function counted(x : L, ns : List<Option<L>>) -> Bool = splits(Some(x))
+
+// ---------------------------------------------------------------------------
+// 5. The proof: the marks are exactly the beams
+// ---------------------------------------------------------------------------
+
+// the three neighbours the test reads, by position (`None` off the diagram)
+function aboveAt(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat) -> Option<L> = nbAt<L>(labelGrid<Cell, Bool>(g, h), nb(r, c, Up))
+function leftAt(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat) -> Option<L> = nbAt<L>(labelGrid<Cell, Bool>(g, h), nb(r, c, Left))
+function rightAt(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat) -> Option<L> = nbAt<L>(labelGrid<Cell, Bool>(g, h), nb(r, c, Right))
+
+function marked(g : List<List<Cell>>, h : List<List<Bool>>) -> (Pos) -> Prop = (p : Pos) => IsTrue(lit(atPos<L>(labelGrid<Cell, Bool>(g, h), p)))
+
+// what the labelled diagram has at a place, without its mark, is the diagram's
+erased function kindAt(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat) -> Id<Option<Cell>>[kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), nth2<Cell>(g, r, c)] =
+  labelAt<Cell, Bool>(g, h, r, c)
+
+// a test of the cell carried from the labelled diagram to the diagram, and back
+erased function toCell(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, t : (Option<Cell>) -> Bool,
+    p : IsTrue(t(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))))) -> IsTrue(t(nth2<Cell>(g, r, c))) =
+  transport<Option<Cell>>((z : Option<Cell>) => IsTrue(t(z)), kindAt(g, h, r, c))(p)
+erased function fromCell(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, t : (Option<Cell>) -> Bool,
+    p : IsTrue(t(nth2<Cell>(g, r, c)))) -> IsTrue(t(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)))) =
+  transport<Option<Cell>>((z : Option<Cell>) => IsTrue(t(z)), sym(kindAt(g, h, r, c)))(p)
+
+// the test, read at a place: what `judge` says of what is there
+erased function judgeAt(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), r : Nat, c : Nat,
+    o : Option<L>, e : Id<Option<L>>[nth2<L>(labelGrid<Cell, Bool>(g, h), r, c), o])
+    -> IsTrue(isThere(kind(o))) -> IsTrue(judge(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c))) = switch o {
+  None => (t) => switch t { };
+  Some(x) => (t) => transport<Option<L>>((z : Option<L>) => IsTrue(judge(z, aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c))), sym(e))(
+    allPassAt<L>(fits, labelGrid<Cell, Bool>(g, h), ok, MkPos(r, c), x)(e));
+}
+erased function judgeHere(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), r : Nat, c : Nat,
+    there : IsTrue(isThere(nth2<Cell>(g, r, c))))
+    -> IsTrue(judge(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c))) =
+  judgeAt(g, h, ok, r, c, nth2<L>(labelGrid<Cell, Bool>(g, h), r, c), Refl)(fromCell(g, h, r, c, isThere, there))
+
+// a place that a rule feeds is marked
+erased function markedIfFed(l : Bool, w : Bool, f : Bool, t : IsTrue(l ? w : not(f)), hf : IsTrue(f)) -> IsTrue(l) {
+  if (l) { return trivial; }
+  if (f) { return switch t { }; }
+  return switch hf { };
+}
+erased function fedMarks(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), r : Nat, c : Nat,
+    there : IsTrue(isThere(nth2<Cell>(g, r, c))), hf : IsTrue(fed(nth2<Cell>(g, r, c), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c))))
+    -> IsTrue(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))) =
+  markedIfFed(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)),
+    reason(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c)),
+    fed(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c)),
+    judgeHere(g, h, ok, r, c, there),
+    fromCell(g, h, r, c, (z : Option<Cell>) => fed(z, aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c)), hf))
+
+// a start is fed, and so is a place that a move from a marked place reaches
+erased function fedStart(cell : Option<Cell>, u : Option<L>, l : Option<L>, rt : Option<L>, s : IsTrue(isStart(cell))) -> IsTrue(fed(cell, u, l, rt)) = firstTrue(isStart(cell), feeds(u, l, rt), s)
+erased function fedBy(cell : Option<Cell>, u : Option<L>, l : Option<L>, rt : Option<L>, f : IsTrue(feeds(u, l, rt))) -> IsTrue(fed(cell, u, l, rt)) = laterTrue(isStart(cell), feeds(u, l, rt), f)
+erased function startThere(cell : Option<Cell>, s : IsTrue(isStart(cell))) -> IsTrue(isThere(cell)) = switch cell { None => s; Some(x) => trivial; }
+erased function splitThere(cell : Option<Cell>, s : IsTrue(isSplitter(cell))) -> IsTrue(isThere(cell)) = switch cell { None => s; Some(x) => trivial; }
+
+erased function feedsUp(u : Option<L>, l : Option<L>, rt : Option<L>, f : IsTrue(falls(u))) -> IsTrue(feeds(u, l, rt)) = firstTrue(falls(u), sideways(l, rt), f)
+erased function feedsSide(u : Option<L>, l : Option<L>, rt : Option<L>, f : IsTrue(sideways(l, rt))) -> IsTrue(feeds(u, l, rt)) = laterTrue(falls(u), sideways(l, rt), f)
+erased function sideRight(l : Option<L>, rt : Option<L>, f : IsTrue(splits(rt))) -> IsTrue(sideways(l, rt)) = firstTrue(splits(rt), splits(l), f)
+erased function sideLeft(l : Option<L>, rt : Option<L>, f : IsTrue(splits(l))) -> IsTrue(sideways(l, rt)) = laterTrue(splits(rt), splits(l), f)
+
+// a place left of one on the diagram is on the diagram
+erased function thereBy(row : List<Cell>, c : Nat, o : Option<Cell>, e : Id<Option<Cell>>[nth<Cell>(row, c), o])
+    -> (h : IsTrue(isThere(nth<Cell>(row, S(c))))) -> IsTrue(isThere(nth<Cell>(row, c))) = switch o {
+  None => (h) => switch transport<Option<Cell>>((z : Option<Cell>) => IsTrue(isThere(z)), nthNext<Cell>(row, c)(e))(h) { };
+  Some(x) => (h) => transport<Option<Cell>>((z : Option<Cell>) => IsTrue(isThere(z)), sym(e))(trivial);
+}
+erased function thereLeft(g : List<List<Cell>>, r : Nat, c : Nat, h : IsTrue(isThere(nth2<Cell>(g, r, S(c))))) -> IsTrue(isThere(nth2<Cell>(g, r, c))) =
+  thereBy(orNil<Cell>(nth<List<Cell>>(g, r)), c, nth<Cell>(orNil<Cell>(nth<List<Cell>>(g, r)), c), Refl)(h)
+
+// NOTHING MISSING: the marks are closed under the rules
+erased function closedStart(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), p : Pos)
+    -> (s : Entry(g)(p)) -> marked(g, h)(p) = switch p {
+  MkPos(r, c) => (s) => fedMarks(g, h, ok, r, c, startThere(nth2<Cell>(g, r, c), s),
+    fedStart(nth2<Cell>(g, r, c), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c), s));
+}
+erased function closedMove(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), q : Pos, p : Pos,
+    st : Move(g)[q, p]) -> (m : marked(g, h)(q)) -> marked(g, h)(p) = switch st {
+  Fall<r, c>(free, there) => (m) => fedMarks(g, h, ok, S(r), c, there,
+    fedBy(nth2<Cell>(g, S(r), c), aboveAt(g, h, S(r), c), leftAt(g, h, S(r), c), rightAt(g, h, S(r), c),
+      feedsUp(aboveAt(g, h, S(r), c), leftAt(g, h, S(r), c), rightAt(g, h, S(r), c),
+        andI(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), isFree(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))), m, fromCell(g, h, r, c, isFree, free)))));
+  ToLeft<r, c>(split) => (m) => fedMarks(g, h, ok, r, c, thereLeft(g, r, c, splitThere(nth2<Cell>(g, r, S(c)), split)),
+    fedBy(nth2<Cell>(g, r, c), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c),
+      feedsSide(aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c), sideRight(leftAt(g, h, r, c), rightAt(g, h, r, c),
+        andI(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c))), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c)))), m,
+          fromCell(g, h, r, S(c), isSplitter, split))))));
+  ToRight<r, c>(split, there) => (m) => fedMarks(g, h, ok, r, S(c), there,
+    fedBy(nth2<Cell>(g, r, S(c)), aboveAt(g, h, r, S(c)), leftAt(g, h, r, S(c)), rightAt(g, h, r, S(c)),
+      feedsSide(aboveAt(g, h, r, S(c)), leftAt(g, h, r, S(c)), rightAt(g, h, r, S(c)), sideLeft(leftAt(g, h, r, S(c)), rightAt(g, h, r, S(c)),
+        andI(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))), m,
+          fromCell(g, h, r, c, isSplitter, split))))));
+}
+
+erased function closedAll(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), p : Pos,
+    d : Beam(g)(p)) -> marked(g, h)(p) =
+  reachIn<Pos>(Entry(g), Moves(g), marked(g, h), (x : Pos, s : Entry(g)(x)) => closedStart(g, h, ok, x)(s),
+    (y : Pos, x : Pos, m : marked(g, h)(y), st : Move(g)[y, x]) => closedMove(g, h, ok, y, x, st)(m), p, d)
+
+// NOTHING MADE UP: every mark has a reason of lower rank
+
+// a marked place is on the diagram, and has a reason
+erased function litThere(o : Option<L>, m : IsTrue(lit(o))) -> IsTrue(isThere(kind(o))) = switch o {
+  None => switch m { };
+  Some(x) => switch x { MkLabelled(a, l) => trivial; };
+}
+erased function reasonIfMarked(l : Bool, w : Bool, f : Bool, t : IsTrue(l ? w : not(f)), hl : IsTrue(l)) -> IsTrue(w) {
+  if (l) { return t; }
+  return switch hl { };
+}
+// what `s ? false : x` says
+erased function notOf(s : Bool, x : Bool, h : IsTrue(s ? false : x)) -> IsTrue(not(s)) {
+  if (s) { return switch h { }; }
+  return trivial;
+}
+erased function thenOf(s : Bool, x : Bool, h : IsTrue(s ? false : x)) -> IsTrue(x) {
+  if (s) { return switch h { }; }
+  return h;
+}
+
+// the ranks: one row down is higher, whatever the two places are; beside a splitter is higher if it is not one
+erased function downLt(k : Nat, a : Bool, b : Bool) -> IsTrue(natLt(succIf(a, dbl(k)), succIf(b, dbl(S(k))))) {
+  if (a) {
+    if (b) { return idIsTrue(natLeq(dbl(k), S(dbl(k))), leqSucc(dbl(k))); }
+    return idIsTrue(natLeq(dbl(k), dbl(k)), natLeqRefl(dbl(k)));
+  }
+  if (b) { return idIsTrue(natLeq(dbl(k), S(S(dbl(k)))), natLeqTrans(dbl(k), S(dbl(k)), S(S(dbl(k))), leqSucc(dbl(k)), leqSucc(S(dbl(k))))); }
+  return idIsTrue(natLeq(dbl(k), S(dbl(k))), leqSucc(dbl(k)));
+}
+erased function sideLt(d : Nat, s : Bool, t : Bool, hs : IsTrue(s), ht : IsTrue(not(t))) -> IsTrue(natLt(succIf(not(s), d), succIf(not(t), d))) {
+  if (s) {
+    if (t) { return switch ht { }; }
+    return idIsTrue(natLeq(d, d), natLeqRefl(d));
+  }
+  return switch hs { };
+}
+
+function Why(g : List<List<Cell>>, h : List<List<Bool>>, p : Pos) -> Prop = Or(Entry(g)(p), Before<Pos>(Moves(g), marked(g, h), rank(g), p))
+
+// a beam from above
+erased function fromUp(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, there : IsTrue(isThere(nth2<Cell>(g, r, c))),
+    f : IsTrue(falls(aboveAt(g, h, r, c)))) -> Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)) = switch r {
+  Z => switch f { };
+  S(k) => MkBefore(Moves(g), marked(g, h), rank(g), MkPos(S(k), c), MkPos(k, c),
+    andL(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c)), isFree(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c))), f),
+    Fall(g, toCell(g, h, k, c, isFree, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c)), isFree(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c))), f)), there),
+    downLt(k, not(isSplitter(nth2<Cell>(g, k, c))), not(isSplitter(nth2<Cell>(g, S(k), c)))));
+}
+// a beam from the splitter to the right
+erased function fromRight(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, free : IsTrue(not(isSplitter(nth2<Cell>(g, r, c)))),
+    f : IsTrue(splits(rightAt(g, h, r, c)))) -> Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)) =
+  MkBefore(Moves(g), marked(g, h), rank(g), MkPos(r, c), MkPos(r, S(c)),
+    andL(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c))), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c)))), f),
+    ToLeft(g, toCell(g, h, r, S(c), isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c))), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c)))), f))),
+    sideLt(dbl(r), isSplitter(nth2<Cell>(g, r, S(c))), isSplitter(nth2<Cell>(g, r, c)),
+      toCell(g, h, r, S(c), isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c))), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c)))), f)), free))
+// a beam from the splitter to the left
+erased function fromLeft(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, there : IsTrue(isThere(nth2<Cell>(g, r, c))), free : IsTrue(not(isSplitter(nth2<Cell>(g, r, c)))),
+    f : IsTrue(splits(leftAt(g, h, r, c)))) -> Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)) = switch c {
+  Z => switch f { };
+  S(k) => MkBefore(Moves(g), marked(g, h), rank(g), MkPos(r, S(k)), MkPos(r, k),
+    andL(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k))), f),
+    ToRight(g, toCell(g, h, r, k, isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k))), f)), there),
+    sideLt(dbl(r), isSplitter(nth2<Cell>(g, r, k)), isSplitter(nth2<Cell>(g, r, S(k))),
+      toCell(g, h, r, k, isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k))), f)), free));
+}
+
+// the reason the test found, as a reason of the specification
+erased function whyBy(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, there : IsTrue(isThere(nth2<Cell>(g, r, c))),
+    w : IsTrue(reason(nth2<Cell>(g, r, c), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c)))) -> Why(g, h, MkPos(r, c)) =
+  orCase<IsTrue(isStart(nth2<Cell>(g, r, c))), IsTrue(falls(aboveAt(g, h, r, c)) ? true : (isSplitter(nth2<Cell>(g, r, c)) ? false : sideways(leftAt(g, h, r, c), rightAt(g, h, r, c)))), Why(g, h, MkPos(r, c))>(
+    oneOf2(isStart(nth2<Cell>(g, r, c)), falls(aboveAt(g, h, r, c)) ? true : (isSplitter(nth2<Cell>(g, r, c)) ? false : sideways(leftAt(g, h, r, c), rightAt(g, h, r, c))), w))(
+    (s) => InL(Entry(g)(MkPos(r, c)), Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)), s))(
+    (u) => InR(Entry(g)(MkPos(r, c)), Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)), beforeBy(g, h, r, c, there, u)))
+erased function beforeBy(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, there : IsTrue(isThere(nth2<Cell>(g, r, c))),
+    u : IsTrue(falls(aboveAt(g, h, r, c)) ? true : (isSplitter(nth2<Cell>(g, r, c)) ? false : sideways(leftAt(g, h, r, c), rightAt(g, h, r, c)))))
+    -> Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)) =
+  orCase<IsTrue(falls(aboveAt(g, h, r, c))), IsTrue(isSplitter(nth2<Cell>(g, r, c)) ? false : sideways(leftAt(g, h, r, c), rightAt(g, h, r, c))), Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c))>(
+    oneOf2(falls(aboveAt(g, h, r, c)), isSplitter(nth2<Cell>(g, r, c)) ? false : sideways(leftAt(g, h, r, c), rightAt(g, h, r, c)), u))(
+    (f) => fromUp(g, h, r, c, there, f))(
+    (v) => besideBy(g, h, r, c, there, notOf(isSplitter(nth2<Cell>(g, r, c)), sideways(leftAt(g, h, r, c), rightAt(g, h, r, c)), v),
+      thenOf(isSplitter(nth2<Cell>(g, r, c)), sideways(leftAt(g, h, r, c), rightAt(g, h, r, c)), v)))
+erased function besideBy(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, there : IsTrue(isThere(nth2<Cell>(g, r, c))),
+    free : IsTrue(not(isSplitter(nth2<Cell>(g, r, c)))), v : IsTrue(sideways(leftAt(g, h, r, c), rightAt(g, h, r, c))))
+    -> Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)) =
+  orCase<IsTrue(splits(rightAt(g, h, r, c))), IsTrue(splits(leftAt(g, h, r, c))), Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c))>(
+    oneOf2(splits(rightAt(g, h, r, c)), splits(leftAt(g, h, r, c)), v))(
+    (f) => fromRight(g, h, r, c, free, f))(
+    (f) => fromLeft(g, h, r, c, there, free, f))
+
+// the test at a marked place gives its reason
+erased function whyOf(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), p : Pos)
+    -> (m : marked(g, h)(p)) -> Why(g, h, p) = switch p {
+  MkPos(r, c) => (m) => whyBy(g, h, r, c, toCell(g, h, r, c, isThere, litThere(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c), m)),
+    toCell(g, h, r, c, (z : Option<Cell>) => reason(z, aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c)),
+      reasonIfMarked(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)),
+        reason(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c)),
+        fed(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c)),
+        judgeHere(g, h, ok, r, c, toCell(g, h, r, c, isThere, litThere(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c), m))), m)));
+}
+
+erased function justified(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), p : Pos,
+    m : marked(g, h)(p)) -> Beam(g)(p) =
+  reachAll<Pos>(Entry(g), Moves(g), marked(g, h), rank(g), (x : Pos, mx : marked(g, h)(x)) => whyOf(g, h, ok, x)(mx), p, m)
+
+// ---------------------------------------------------------------------------
+// 6. How many: the marked splitters, counted
+// ---------------------------------------------------------------------------
+
+erased function passSplits(o : Option<L>, ns : List<Option<L>>) -> Id<Bool>[passAt<L>(counted, o, ns), splits(o)] = switch o { None => Refl; Some(x) => Refl; }
+
+// a counted place is a hit splitter, and the other way round
+erased function countedHit(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), p : Pos)
+    -> (hp : IsTrue(passes<L>(counted, labelGrid<Cell, Bool>(g, h), p))) -> Hit(g, p) = switch p {
+  MkPos(r, c) => (hp) => hitOf(g, h, ok, r, c, transport<Bool>((z : Bool) => IsTrue(z),
+    passSplits(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c), around<L>(labelGrid<Cell, Bool>(g, h), MkPos(r, c))))(hp));
+}
+erased function hitOf(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), r : Nat, c : Nat,
+    sp : IsTrue(splits(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)))) -> Hit(g, MkPos(r, c)) =
+  MkHit(g, MkPos(r, c), toCell(g, h, r, c, isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))), sp)),
+    justified(g, h, ok, MkPos(r, c), andL(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))), sp)))
+erased function hitCounted(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), p : Pos)
+    -> (hit : Hit(g, p)) -> IsTrue(passes<L>(counted, labelGrid<Cell, Bool>(g, h), p)) = switch p {
+  MkPos(r, c) => (hit) => switch hit {
+    MkHit(split, beam) => transport<Bool>((z : Bool) => IsTrue(z),
+      sym(passSplits(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c), around<L>(labelGrid<Cell, Bool>(g, h), MkPos(r, c)))))(
+      andI(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))),
+        closedAll(g, h, ok, MkPos(r, c), beam), fromCell(g, h, r, c, isSplitter, split)));
+  };
+}
+
+// THE THEOREM: if the marks pass the test, the count of marked splitters is the number of hit splitters
+erased function hitsIs(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))))
+    -> HowMany<Pos>(Hits(g), countPasses<L>(counted, labelGrid<Cell, Bool>(g, h))) =
+  sameHowMany<Pos>((p : Pos) => IsTrue(passes<L>(counted, labelGrid<Cell, Bool>(g, h), p)), Hits(g), countPasses<L>(counted, labelGrid<Cell, Bool>(g, h)),
+    countIs<L>(counted, labelGrid<Cell, Bool>(g, h)),
+    (p : Pos, hp : IsTrue(passes<L>(counted, labelGrid<Cell, Bool>(g, h), p))) => countedHit(g, h, ok, p)(hp),
+    (p : Pos, hit : Hit(g, p)) => hitCounted(g, h, ok, p)(hit))
+
+// ---------------------------------------------------------------------------
+// 7. The program: sweep the rows, then let the test decide
+// ---------------------------------------------------------------------------
+
+// Helper (the algorithm, not trusted): the beams row by row. `down` holds the columns where beams
+// come down into the row. A beam on a splitter marks the places beside it; every marked place that
+// is not a splitter sends its beam on to the next row. O(rows x columns), with an array per row.
+effect function sweep(rows : List<List<Cell>>) -{IO}-> List<List<Bool>> {
+  let down : List<Int> = Nil;
+  let marks : List<List<Bool>> = Nil;
+  for (row of rows) {
+    const cells = arrayFromList(row)!;
+    const w = arrayLength(cells)!;
+    const here = arrayFill(w, false)!;
+    for (let c = 0; c < w; c = c + 1) {
+      if (isStart(Some(arrayGetOr(cells, c, Space)!))) { arraySet(here, c, true)!; }
+    }
+    for (c of down) {
+      if (c < w) {
+        arraySet(here, c, true)!;
+        if (isSplitter(Some(arrayGetOr(cells, c, Space)!))) { arraySet(here, c - 1, true)!; arraySet(here, c + 1, true)!; }
+      }
+    }
+    let next : List<Int> = Nil;
+    for (let c = 0; c < w; c = c + 1) {
+      if (arrayGetOr(here, c, false)! && !isSplitter(Some(arrayGetOr(cells, c, Space)!))) { next = Cons(c, next); }
+    }
+    down = next;
+    marks = Cons(arrayToList(here)!, marks);
+  }
+  return reverse(marks);
+}
+
+// the certified answer, if the marks pass the test
+function certify(text : List<String>, m : Manifold(text), h : List<List<Bool>>) -> Option<Answer(text)> =
+  whenTrue(allPass<L>(fits, labelGrid<Cell, Bool>(rowsOf(text, m), h)),
+    (ok) => Some(MkAnswer(text, m, countPasses<L>(counted, labelGrid<Cell, Bool>(rowsOf(text, m), h)), hitsIs(rowsOf(text, m), h, ok))), None)
+
+function manifoldOf(text : List<String>, read : Read<List<Cell>>(render, text)) -> Option<Manifold(text)> =
+  whenTrue(oneStart(read.items), (one) => Some(MkManifold(text, read, one)), None)
+
+effect function report(text : List<String>) -{IO}-> String {
+  const read = readBack<List<Cell>>(render, guess, text);
+  return switch read {
+    None => "refused: not a diagram of ., ^ and S";
+    Some(rd) => switch manifoldOf(text, rd) {
+      None => "refused: not exactly one S";
+      Some(m) => reportOn(text, m, sweep(rowsOf(text, m))!);
+    };
+  };
+}
+function reportOn(text : List<String>, m : Manifold(text), h : List<List<Bool>>) -> String = switch certify(text, m, h) {
+  None => "refused: the beams found don't fit the rules";
+  Some(answer) => shown(text, answer);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`Entry`, `Move`, `Hit`) and `render`. The proofs say the
+// program meets the specification as written; the pins say the specification is the puzzle's.
+
+// Challenge: the example, and the puzzle's last drawing of it, with the beams (|).
+const exampleLines : List<String> = Cons(".......S.......", Cons("...............", Cons(".......^.......", Cons("...............",
+  Cons("......^.^......", Cons("...............", Cons(".....^.^.^.....", Cons("...............", Cons("....^.^...^....",
+  Cons("...............", Cons("...^.^...^.^...", Cons("...............", Cons("..^...^.....^..", Cons("...............",
+  Cons(".^.^.^.^.^...^.", Cons("...............", Nil))))))))))))))));
+const drawing : List<String> = Cons(".......S.......", Cons(".......|.......", Cons("......|^|......", Cons("......|.|......",
+  Cons(".....|^|^|.....", Cons(".....|.|.|.....", Cons("....|^|^|^|....", Cons("....|.|.|.|....", Cons("...|^|^|||^|...",
+  Cons("...|.|.|||.|...", Cons("..|^|^|||^|^|..", Cons("..|.|.|||.|.|..", Cons(".|^|||^||.||^|.", Cons(".|.|||.||.||.|.",
+  Cons("|^|^|^|^|^|||^|", Cons("|.|.|.|.|.|||.|", Nil))))))))))))))));
+const exampleRows : List<List<Cell>> = map(guess, exampleLines);
+const exampleRead : IsTrue(printsAs<List<Cell>>(render, exampleRows, exampleLines)) = trivial;
+const exampleOne : IsTrue(oneStart(exampleRows)) = trivial;
+
+// the marks the drawing shows: a beam (|), the S, and a splitter with a beam above it
+function beamOf(above : String, x : String) -> Bool = eq(x, "|") ? true : eq(x, "S") ? true : eq(x, "^") ? (eq(above, "|") ? true : eq(above, "S")) : false
+function drawnRow(above : List<String>, row : List<String>) -> List<Bool> = switch row {
+  Nil => Nil;
+  Cons(x, rest) => switch above { Nil => Cons(beamOf(".", x), drawnRow(Nil, rest)); Cons(a, more) => Cons(beamOf(a, x), drawnRow(more, rest)); };
+}
+function drawn(above : List<String>, lines : List<String>) -> List<List<Bool>> = switch lines {
+  Nil => Nil;
+  Cons(l, rest) => Cons(drawnRow(above, charsOf(l)), drawn(charsOf(l), rest));
+}
+const drawnMarks : List<List<Bool>> = drawn(Nil, drawing);
+// without its beams the drawing is the example
+function unbeam(l : String) -> String = joinWith("", map((x : String) => eq(x, "|") ? "." : x, charsOf(l)));
+function sameText(xs : List<String>, ys : List<String>) -> Bool = switch xs {
+  Nil => switch ys { Nil => true; Cons(y, more) => false; };
+  Cons(x, rest) => switch ys { Nil => false; Cons(y, more) => eq(x, y) ? sameText(rest, more) : false; };
+}
+const drawingIsExample : IsTrue(sameText(map(unbeam, drawing), exampleLines)) = trivial;
+
+// Challenge: "This process continues until all of the tachyon beams reach a splitter or exit the
+// manifold" (the drawing). The puzzle's beams pass the test: by `closedAll` and `justified` they
+// are exactly the places our rules reach.
+const drawingFits : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(exampleRows, drawnMarks))) = trivial;
+// Challenge: "In this example, a tachyon beam is split a total of 21 times." The drawing has 21
+// marked splitters, of 22 splitters (one in the last row of splitters gets no beam). Counted here
+// without an accumulator: `countPasses` itself, run by the checker on this grid, didn't finish in
+// two minutes. With `drawingFits`, `hitsIs` says the 21 are exactly the hit splitters.
+function tallyRow(t : (L) -> Bool, row : List<L>) -> Nat = switch row { Nil => Z; Cons(x, rest) => succIf(t(x), tallyRow(t, rest)); }
+function tallyGrid(t : (L) -> Bool, rows : List<List<L>>) -> Nat = switch rows { Nil => Z; Cons(row, rest) => natAdd(tallyRow(t, row), tallyGrid(t, rest)); }
+const twentyTwo : Id<Nat>[tallyGrid((x : L) => isSplitter(kind(Some(x))), labelGrid<Cell, Bool>(exampleRows, drawnMarks)), intToNat(22)] = Refl;
+const twentyOne : Id<Nat>[tallyGrid((x : L) => splits(Some(x)), labelGrid<Cell, Bool>(exampleRows, drawnMarks)), intToNat(21)] = Refl;
+
+// Each rule on a small diagram. The S above a splitter, a beam to the left that leaves the
+// diagram at the bottom, one to the right that leaves at the side:
+//   .S     .|
+//   .^     |^
+//   ..     |.
+const smallLines : List<String> = Cons(".S", Cons(".^", Cons("..", Nil)));
+const smallRows : List<List<Cell>> = Cons(Cons(Space, Cons(Start, Nil)), Cons(Cons(Space, Cons(Splitter, Nil)), Cons(Cons(Space, Cons(Space, Nil)), Nil)));
+const smallRead : Read<List<Cell>>(render, smallLines) = MkRead(render, smallLines, smallRows, trivial);
+const small : Manifold(smallLines) = MkManifold(smallLines, smallRead, trivial);
+// the S, the beam on the splitter, the beam left of it, and the one below that: a derivation each
+erased function smallSplit() -> Beam(smallRows)(MkPos(S(Z), S(Z))) =
+  Next(Entry(smallRows), Moves(smallRows), Begin(Entry(smallRows), Moves(smallRows), trivial), Fall(smallRows, trivial, trivial))
+erased function smallHit() -> Hit(smallRows, MkPos(S(Z), S(Z))) = MkHit(smallRows, MkPos(S(Z), S(Z)), trivial, smallSplit())
+erased function smallBottom() -> Beam(smallRows)(MkPos(S(S(Z)), Z)) =
+  Next(Entry(smallRows), Moves(smallRows), Next(Entry(smallRows), Moves(smallRows), smallSplit(), ToLeft(smallRows, trivial)), Fall(smallRows, trivial, trivial))
+// the beams, as marks: they pass the test, and the program says 1
+const smallMarks : List<List<Bool>> = Cons(Cons(false, Cons(true, Nil)), Cons(Cons(true, Cons(true, Nil)), Cons(Cons(true, Cons(false, Nil)), Nil)));
+const smallOne : Id<String>[reportOn(smallLines, small, smallMarks), "1"] = Refl;
+// Challenge: "the beam is stopped". No beam below the splitter, nor right of it (off the
+// diagram), nor above the S: the closed marks rule out every derivation.
+erased function noneBelow(d : Beam(smallRows)(MkPos(S(S(Z)), S(Z)))) -> Absurd = closedAll(smallRows, smallMarks, trivial, MkPos(S(S(Z)), S(Z)), d)
+erased function noneUp(d : Beam(smallRows)(MkPos(Z, Z))) -> Absurd = closedAll(smallRows, smallMarks, trivial, MkPos(Z, Z), d)
+// Marks that leave out a beam are refused, and so are marks that make one up (a beam under the splitter)
+const smallMissing : Id<String>[reportOn(smallLines, small, Cons(Cons(false, Cons(true, Nil)), Cons(Cons(true, Cons(true, Nil)), Cons(Cons(false, Cons(false, Nil)), Nil)))),
+  "refused: the beams found don't fit the rules"] = Refl;
+const smallMadeUp : Id<String>[reportOn(smallLines, small, Cons(Cons(false, Cons(true, Nil)), Cons(Cons(true, Cons(true, Nil)), Cons(Cons(true, Cons(true, Nil)), Nil)))),
+  "refused: the beams found don't fit the rules"] = Refl;
+
+// Challenge: "the location marked S". A diagram without one, or with two, is refused.
+const noStart : IsTrue(not(oneStart(Cons(Cons(Space, Cons(Splitter, Nil)), Nil)))) = trivial;
+const twoStarts : IsTrue(not(oneStart(Cons(Cons(Start, Nil), Cons(Cons(Start, Nil), Nil))))) = trivial;
+
+// Two splitters side by side. The rules give a meaning: the beam on the right one goes left onto
+// the other, which splits it again. The marks of that meaning are closed, but the second splitter's
+// mark has no reason of lower rank, so the test refuses them: a refusal, not a wrong number.
+//   ..S     ..|
+//   .^^     |^^
+const pairLines : List<String> = Cons("..S", Cons(".^^", Nil));
+const pairRows : List<List<Cell>> = Cons(Cons(Space, Cons(Space, Cons(Start, Nil))), Cons(Cons(Space, Cons(Splitter, Cons(Splitter, Nil))), Nil));
+const pair : Manifold(pairLines) = MkManifold(pairLines, MkRead(render, pairLines, pairRows, trivial), trivial);
+const pairRefused : Id<String>[reportOn(pairLines, pair, Cons(Cons(false, Cons(false, Cons(true, Nil))), Cons(Cons(true, Cons(true, Cons(true, Nil))), Nil))),
+  "refused: the beams found don't fit the rules"] = Refl;
+erased function pairChain() -> Hit(pairRows, MkPos(S(Z), S(Z))) =
+  MkHit(pairRows, MkPos(S(Z), S(Z)), trivial, Next(Entry(pairRows), Moves(pairRows),
+    Next(Entry(pairRows), Moves(pairRows), Begin(Entry(pairRows), Moves(pairRows), trivial), Fall(pairRows, trivial, trivial)), ToLeft(pairRows, trivial)))
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day07/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch txt { Some(t) => t; None => ""; }))!);
+  return {};
+}
+
+export { Cell, Space, Splitter, Start, mark, render, guess, isStart, isSplitter, isThere, isFree, oneStart, Manifold, MkManifold, rowsOf,
+  Entry, Move, Fall, ToLeft, ToRight, Moves, Beam }

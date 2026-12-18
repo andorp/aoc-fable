@@ -53,7 +53,7 @@ import { not } from "../../lib/prop.fab"
 import { fromListExact, rowsAcross, rowsAcrossFast, stepAll, foldRows, foldAcross } from "../../lib/vec.fab"
 import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitOf } from "../../lib/decimal.fab"
 import { pieces, nonEmpty, closeAll, runPieces, runPiecesFrom } from "../../lib/pieces.fab"
-import { Doc, MkDoc, readDoc, exactLines, sameLines } from "../../lib/reading.fab"
+import { Doc, MkDoc, readDoc, exactLines, sameLines, charsOf, charsFrom } from "../../lib/reading.fab"
 
 // ---------------------------------------------------------------------------
 // 1. The worksheet
@@ -135,12 +135,6 @@ function cut(rows : List<List<String>>) -> Cut = switch rows {
 function consCut(c : String, cs : List<String>, k : Cut) -> Cut = switch k { MkCut(hs, ts) => MkCut(Cons(c, hs), Cons(cs, ts)); }
 function slotOf(c : String) -> Slot = switch digitOf(c) { None => Gap; Some(d) => Dig(d); }
 function markOf(c : String) -> Mark = eq(c, "+") ? Sign(Plus) : eq(c, "*") ? Sign(Times) : Blank
-// the characters of a string; `substr` and `strlen` compute in types, `stringSplit` doesn't
-function charsOf(s : String) -> List<String> = charsFrom(s, 0, intToNat(strlen(s)))
-function charsFrom(s : String, i : Int, n : Nat) -> List<String> = switch n {
-  Z => Nil;
-  S(m) => Cons(substr(s, i, i + 1), charsFrom(s, i + 1, m));
-}
 
 // ---------------------------------------------------------------------------
 // 2. The specification: cut at the blank columns, read each problem by rows
@@ -433,7 +427,7 @@ effect function main() -{IO}-> Unit {
 }
 
 export { Op, Plus, Times, Slot, Gap, Dig, Mark, Blank, Sign, Column, MkColumn, Sheet, MkSheet, slotsOf, marksOf,
-  slotText, markText, rowText, write, vmapRows, guess, noSheet, columnsFrom, Cut, MkCut, cut, consCut, slotOf, markOf, charsOf, charsFrom,
+  slotText, markText, rowText, write, vmapRows, guess, noSheet, columnsFrom, Cut, MkCut, cut, consCut, slotOf, markOf,
   blankColumn, onlyGaps, isBlank, problems, readNumber, digitsThen, opOf, noSigns, apply, evaluate, combine, readNumbers,
   answer, plus, addUp, answers, grandTotal, exampleLines, col3, exampleSheet,
   Reading, Before, In, After, Broken, readStep, readEnd, Seen, NoSign, One, Clash, see, seenOp, beforeIs, noSignIs, report }

@@ -4237,6 +4237,34 @@ function textLines(txt) {
   return filter((l) => !isEmptyStr(l), fable$nlist$m$map(trim, stringSplit(txt, "\n")));
 }
 
+function charsOf(s) {
+  return charsFrom(s, 0n, intToNat(BigInt(s.length)));
+}
+
+function charsFrom($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let s = $p0;
+    let i = $p1;
+    let n = $p2;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let m = $v.pred; let $n = Cons(s.slice(Number(i), Number(i + 1n)), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = s; $p1 = i + 1n; $p2 = m; continue; }
+    }
+  }
+}
+
 function exactLines(txt) {
   return reverse(dropEmpty(reverse(fable$nlist$m$map(noReturn, stringSplit(txt, "\n")))));
 }
@@ -4496,34 +4524,6 @@ function slotOf(c) {
 
 function markOf(c) {
   return String$whas$wEq.eq(c, "+") ? Sign(Plus) : String$whas$wEq.eq(c, "*") ? Sign(Times) : Blank;
-}
-
-function charsOf(s) {
-  return charsFrom(s, 0n, intToNat(BigInt(s.length)));
-}
-
-function charsFrom($p0, $p1, $p2) {
-  let $h = undefined;
-  let $t = undefined;
-  while (true) {
-    let s = $p0;
-    let i = $p1;
-    let n = $p2;
-    let $v = n;
-    switch ($v.tag) {
-      case "Z": { let $b = Nil; if ($t === undefined) {
-  return $b;
-} else {
-  $t.tail = $b;
-  return $h;
-} }
-      default: { let m = $v.pred; let $n = Cons(s.slice(Number(i), Number(i + 1n)), undefined); if ($t === undefined) {
-  $h = $n;
-} else {
-  $t.tail = $n;
-} $t = $n; $p0 = s; $p1 = i + 1n; $p2 = m; continue; }
-    }
-  }
 }
 
 function blankColumn(c) {
