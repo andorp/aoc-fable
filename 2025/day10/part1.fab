@@ -1,0 +1,432 @@
+// 2025 Day 10, part 1: the fewest button presses that configure the indicator lights of every machine.
+//
+//   fable run 2025/day10/part1.fab 2025/day10/example            # 7
+//   fable run 2025/day10/part1.fab 2025/day10/input
+//
+// The tutorial is 2025/day10/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day10/part1.md)
+// ===========================================================================
+//
+//   (a) "The manual describes one machine per line", "[.##.] (3) (1,3) (2)
+//        (2,3) (0,2) (0,1) {3,5,4,7}"
+//                              -> `Machine`, read by printing back (`render`)  (section 1)
+//   (b) "The machine has the number of indicator lights shown, but its
+//        indicator lights are all initially off"
+//                              -> the lights as a `Vec<Bool>[n]`, n from the
+//                                 diagram, and `allOff(n)`                     (sections 1, 2)
+//   (c) "Each button lists which indicator lights it toggles"
+//                              -> a button as a `Vec<Bool>[n]` of the lights it
+//                                 lists, so a light the machine doesn't have
+//                                 can't be listed; `toggle`                   (sections 1, 2)
+//   (d) "You have to push each button an integer number of times"
+//                              -> a plan: any list of presses, a button named
+//                                 by a `Fin[b]`, repeats allowed; `run`         (section 2)
+//   (e) "determine the fewest total presses required to correctly configure
+//        all indicator lights for all machines"
+//                              -> `Least(Presses(m), k)` (lib/largest.fab) for
+//                                 each machine, and `Total`, their sum          (section 2)
+//   (f) "the joltage requirements are irrelevant" -> read and printed back,
+//                                 used by nothing                              (section 1)
+//
+// Assumed by the puzzle, checked here: each line is a diagram, buttons whose lights are written in increasing order
+// and within the diagram, and joltages (printed back, refused otherwise); every machine can be configured (refused
+// with its number otherwise).
+//
+// The program finds the fewest presses with a breadth-first search over the 2^n states of the lights, from the
+// diagram (section 5). The certificate is a height at every state (`Cube`, lib/cube.fab): zero at the diagram, and
+// no press lowers it by more than one. A theorem (section 3) says that then every plan has at least as many presses
+// as the height of "all off", and the search's plan has that many.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt, parseIntStr } from "fable:int"
+import { List, Cons, Nil, map, filter, length, lengthNat, joinWith, appendList, any, reverse, reverseOnto } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, natIsZero, intToNat, natToInt } from "fable:nat"
+import { Fin, FZ, FS, fromInt } from "fable:fin"
+import { Vec, VNil, VCons, index, replicate, zipWith, toList, fromList, map as vmap } from "fable:vec"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFill, arrayGetOr, arraySet } from "fable:array"
+import { both, implies, not, andL, andR, mp, isTrueId, idIsTrue } from "../../lib/prop.fab"
+import { natToIntAcc } from "../../lib/nat.fab"
+import { natLeqRefl, natLeqTrans, plusZero, natIsZeroSound, natToIntAccIs } from "../../lib/natprops.fab"
+import { allSome, reverseReverse } from "../../lib/list.fab"
+import { transportT } from "../../lib/id.fab"
+import { vecAll, vecAllAt } from "../../lib/vec.fab"
+import { Cube, cubeAt, cubeAll, cubeAllAt, cubeTake } from "../../lib/cube.fab"
+import { Least, MkLeast, oneLeast } from "../../lib/largest.fab"
+import { Read, readBack, textLines, charsOf, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. A machine, and how it is written
+// ---------------------------------------------------------------------------
+
+// Challenge: "Each line contains a single indicator light diagram in [square brackets], one or more button wiring
+// schematics in (parentheses), and joltage requirements in {curly braces}." The diagram gives the number of lights
+// n; a button is the set of lights it toggles, `true` where it lists one, so it names only lights the machine has;
+// there are b buttons.
+data Machine { MkMachine(n : Nat, b : Nat, goal : Vec<Bool>[n], buttons : Vec<Vec<Bool>[n]>[b], jolts : List<Int>) }
+
+// Challenge: "where . means off and # means on"
+function light(x : Bool) -> String = x ? "#" : "."
+function diagram<n : Nat>(v : Vec<Bool>[n]) -> String = switch v { VNil => ""; VCons<k>(x, r) => strcat(light(x), diagram<k>(r)); }
+
+// Challenge: "where 0 means the first light, 1 means the second light, and so on". The lights a button lists, in
+// increasing order (as every button of the input is written).
+function listed<n : Nat>(v : Vec<Bool>[n], i : Int) -> List<String> = switch v {
+  VNil => Nil;
+  VCons<k>(x, r) => x ? Cons(showInt(i), listed<k>(r, i + 1)) : listed<k>(r, i + 1);
+}
+function schematic<n : Nat>(button : Vec<Bool>[n]) -> String = strcat("(", strcat(joinWith(",", listed<n>(button, 0)), ")"))
+
+// Challenge: "[.##.] (3) (1,3) (2) (2,3) (0,2) (0,1) {3,5,4,7}". The printer is the grammar: a line is read by any
+// guess that prints back as it (`readBack`, lib/reading.fab).
+function render(m : Machine) -> String = switch m {
+  MkMachine(n, b, goal, buttons, jolts) =>
+    joinWith(" ", Cons(strcat("[", strcat(diagram<n>(goal), "]")),
+      appendList(toList(vmap((button : Vec<Bool>[n]) => schematic<n>(button), buttons)),
+        Cons(strcat("{", strcat(joinWith(",", map(showInt, jolts)), "}")), Nil))));
+}
+
+// Helper, not in the challenge: the guess, which checks nothing (a wrong guess doesn't print back). The lights of a
+// button: true at the positions its list names.
+function maskOf(n : Nat, ids : List<Int>, i : Int) -> Vec<Bool>[n] = switch n {
+  Z => VNil;
+  S(k) => VCons(any((j : Int) => j === i, ids), maskOf(k, ids, i + 1));
+}
+function inner(w : String) -> String = substr(w, 1, strlen(w) - 1)
+function numbers(w : String) -> List<Int> = map(parseIntStr, stringSplit(inner(w), ","))
+function guess(line : String) -> Machine {
+  const ws = stringSplit(line, " ");
+  const lights = map((c : String) => eq(c, "#"), charsOf(inner(word(ws, 0))));
+  const n = lengthNat(lights);
+  const buttons = map((w : String) => maskOf(n, numbers(w), 0), filter((w : String) => eq(substr(w, 0, 1), "("), ws));
+  const jolts = filter((w : String) => eq(substr(w, 0, 1), "{"), ws);
+  return MkMachine(n, lengthNat(buttons), fromList(lights), fromList(buttons), numbers(word(jolts, 0)));
+}
+
+// ---------------------------------------------------------------------------
+// 2. The specification: presses, plans, and the fewest
+// ---------------------------------------------------------------------------
+
+// Challenge: "When you push a button, each listed indicator light either turns on (if it was off) or turns off (if
+// it was on)." The lights after one press.
+function toggle<n : Nat>(s : Vec<Bool>[n], button : Vec<Bool>[n]) -> Vec<Bool>[n] =
+  zipWith<Bool, Bool, Bool, n>((x : Bool, listedHere : Bool) => listedHere ? !x : x, s, button)
+
+// Challenge: "its indicator lights are all initially off"
+function allOff(n : Nat) -> Vec<Bool>[n] = replicate(n, false)
+
+// Challenge: "You have to push each button an integer number of times". A plan is the presses one after another,
+// each naming one of the b buttons; a button pushed k times appears k times. The lights after all of them.
+function run<n : Nat, b : Nat>(buttons : Vec<Vec<Bool>[n]>[b], s : Vec<Bool>[n], plan : List<Fin[b]>) -> Vec<Bool>[n] = switch plan {
+  Nil => s;
+  Cons(j, rest) => run<n, b>(buttons, toggle<n>(s, index<Vec<Bool>[n], b>(j, buttons)), rest);
+}
+
+// Challenge: "its indicator lights must match those shown in the diagram"
+function lightsEq<n : Nat>(s : Vec<Bool>[n], t : Vec<Bool>[n]) -> Bool = switch s {
+  VNil => true;
+  VCons<k>(x, r) => switch t { VCons(y, q) => (x ? y : !y) ? lightsEq<k>(r, q) : false; };
+}
+
+// Challenge: "To start a machine, its indicator lights must match those shown in the diagram". A plan that does it,
+// from all off.
+function configures(m : Machine, plan : List<Fin[m.b]>) -> Bool = lightsEq<m.n>(run<m.n, m.b>(m.buttons, allOff(m.n), plan), m.goal)
+
+// Challenge: "the fewest total presses required". k presses can configure the machine: there is such a plan of
+// length k. `Least(Presses(m), k)`: k can, and no smaller number can.
+prop Configured(m : Machine)[k : Nat] {
+  Pushes(plan : List<Fin[m.b]>, ok : IsTrue(configures(m, plan))) -> Configured(m)[lengthNat<Fin[m.b]>(plan)]
+}
+function Presses(m : Machine) -> (Nat) -> Prop = (k : Nat) => Configured(m)[k]
+function Fewest(m : Machine, k : Nat) -> Type = Least(Presses(m), k)
+
+// Challenge: "the fewest button presses required to correctly configure the indicator lights on all of the
+// machines". The sum over the machines of a number each one has by R: for this part R is `Fewest`.
+data Total(R : (Machine, Nat) -> Type)[ms : List<Machine>, t : Nat] {
+  TNil -> Total(R)[Nil, Z]
+  | TCons<m : Machine, more : List<Machine>, k : Nat, s : Nat>(here : R(m, k), rest : Total(R)[more, s]) -> Total(R)[Cons(m, more), natAdd(k, s)]
+}
+
+// Helper, not in the challenge: the specification allows one total, if each machine has one number by R (`oneLeast`
+// says so for `Fewest`). So printing the total of any `Total` is printing the answer.
+erased function oneTotal(R : (Machine, Nat) -> Type, one : (m : Machine, a : Nat, b : Nat, x : R(m, a), y : R(m, b)) -> Id<Nat>[a, b],
+    ms : List<Machine>, s : Nat, t : Nat, x : Total(R)[ms, s], y : Total(R)[ms, t]) -> Id<Nat>[s, t] = switch x {
+  TNil => switch y { TNil => Refl; };
+  TCons<m, more, k, s1>(here, rest) => switch y {
+    TCons<m2, more2, k2, t1>(here2, rest2) =>
+      trans(cong((z : Nat) => natAdd(z, s1), one(m, k, k2, here, here2)), cong((z : Nat) => natAdd(k2, z), oneTotal(R, one, more, s1, t1, rest, rest2)));
+  };
+}
+erased function oneFewest(m : Machine, a : Nat, b : Nat, x : Fewest(m, a), y : Fewest(m, b)) -> Id<Nat>[a, b] = oneLeast(Presses(m), a, b, x, y)
+
+// ---------------------------------------------------------------------------
+// 3. The certificate: a height at every state of the lights
+// ---------------------------------------------------------------------------
+
+// Helper, not in the challenge: the test of a table of heights t, one at every state of the lights (lib/cube.fab).
+// At each state s with height h: h is zero if s is the diagram, and no press goes to a state lower than h - 1.
+function cornerOk<n : Nat, b : Nat>(goal : Vec<Bool>[n], buttons : Vec<Vec<Bool>[n]>[b], t : Cube<Nat>[n], s : Vec<Bool>[n], h : Nat) -> Bool =
+  both(implies(lightsEq<n>(s, goal), natIsZero(h)),
+       vecAll<Vec<Bool>[n], b>((button : Vec<Bool>[n]) => natLeq(h, S(cubeAt<Nat, n>(t, toggle<n>(s, button)))), buttons))
+function cornerTest<n : Nat, b : Nat>(goal : Vec<Bool>[n], buttons : Vec<Vec<Bool>[n]>[b], t : Cube<Nat>[n]) -> (Vec<Bool>[n], Nat) -> Bool =
+  (s : Vec<Bool>[n], h : Nat) => cornerOk<n, b>(goal, buttons, t, s, h)
+function heightsOk<n : Nat, b : Nat>(goal : Vec<Bool>[n], buttons : Vec<Vec<Bool>[n]>[b], t : Cube<Nat>[n]) -> Bool =
+  cubeAll<Nat, n>(cornerTest<n, b>(goal, buttons, t), t)
+
+// What the test says at a state s: its height is zero if it is the diagram,
+erased function zeroAt<n : Nat, b : Nat>(goal : Vec<Bool>[n], buttons : Vec<Vec<Bool>[n]>[b], t : Cube<Nat>[n], ok : IsTrue(heightsOk<n, b>(goal, buttons, t)),
+    s : Vec<Bool>[n], same : IsTrue(lightsEq<n>(s, goal))) -> Id<Nat>[cubeAt<Nat, n>(t, s), Z] =
+  natIsZeroSound(cubeAt<Nat, n>(t, s), mp(lightsEq<n>(s, goal), natIsZero(cubeAt<Nat, n>(t, s)),
+    andL(implies(lightsEq<n>(s, goal), natIsZero(cubeAt<Nat, n>(t, s))),
+         vecAll<Vec<Bool>[n], b>((button : Vec<Bool>[n]) => natLeq(cubeAt<Nat, n>(t, s), S(cubeAt<Nat, n>(t, toggle<n>(s, button)))), buttons),
+         cubeAllAt<Nat, n>(cornerTest<n, b>(goal, buttons, t), t, s)(ok)), same))
+
+// and one press of button j lowers it by at most one.
+erased function stepDown<n : Nat, b : Nat>(goal : Vec<Bool>[n], buttons : Vec<Vec<Bool>[n]>[b], t : Cube<Nat>[n], ok : IsTrue(heightsOk<n, b>(goal, buttons, t)),
+    s : Vec<Bool>[n], j : Fin[b]) -> IsTrue(natLeq(cubeAt<Nat, n>(t, s), S(cubeAt<Nat, n>(t, toggle<n>(s, index<Vec<Bool>[n], b>(j, buttons)))))) =
+  vecAllAt<Vec<Bool>[n], b>((button : Vec<Bool>[n]) => natLeq(cubeAt<Nat, n>(t, s), S(cubeAt<Nat, n>(t, toggle<n>(s, button)))), buttons, j)(
+    andR(implies(lightsEq<n>(s, goal), natIsZero(cubeAt<Nat, n>(t, s))),
+         vecAll<Vec<Bool>[n], b>((button : Vec<Bool>[n]) => natLeq(cubeAt<Nat, n>(t, s), S(cubeAt<Nat, n>(t, toggle<n>(s, button)))), buttons),
+         cubeAllAt<Nat, n>(cornerTest<n, b>(goal, buttons, t), t, s)(ok)))
+
+// Every plan from s: the height of s is at most the presses plus the height where the plan ends. By induction on
+// the plan: one press adds one and lowers the height by at most one.
+erased function bound<n : Nat, b : Nat>(goal : Vec<Bool>[n], buttons : Vec<Vec<Bool>[n]>[b], t : Cube<Nat>[n], ok : IsTrue(heightsOk<n, b>(goal, buttons, t)),
+    s : Vec<Bool>[n], plan : List<Fin[b]>)
+    -> Id<Bool>[natLeq(cubeAt<Nat, n>(t, s), natAdd(lengthNat<Fin[b]>(plan), cubeAt<Nat, n>(t, run<n, b>(buttons, s, plan)))), true] = switch plan {
+  Nil => natLeqRefl(cubeAt<Nat, n>(t, s));
+  Cons(j, rest) =>
+    natLeqTrans(cubeAt<Nat, n>(t, s), S(cubeAt<Nat, n>(t, toggle<n>(s, index<Vec<Bool>[n], b>(j, buttons)))),
+      S(natAdd(lengthNat<Fin[b]>(rest), cubeAt<Nat, n>(t, run<n, b>(buttons, toggle<n>(s, index<Vec<Bool>[n], b>(j, buttons)), rest)))),
+      isTrueId(natLeq(cubeAt<Nat, n>(t, s), S(cubeAt<Nat, n>(t, toggle<n>(s, index<Vec<Bool>[n], b>(j, buttons))))), stepDown<n, b>(goal, buttons, t, ok, s, j)),
+      bound<n, b>(goal, buttons, t, ok, toggle<n>(s, index<Vec<Bool>[n], b>(j, buttons)), rest));
+}
+
+// So a plan that configures the machine has at least as many presses as the height of "all off": it ends at the
+// diagram, whose height is zero.
+erased function atLeast(m : Machine, t : Cube<Nat>[m.n], ok : IsTrue(heightsOk<m.n, m.b>(m.goal, m.buttons, t)), k : Nat, c : Configured(m)[k])
+    -> IsTrue(natLeq(cubeAt<Nat, m.n>(t, allOff(m.n)), k)) = switch c {
+  Pushes(p, reached) => idIsTrue(natLeq(cubeAt<Nat, m.n>(t, allOff(m.n)), lengthNat<Fin[m.b]>(p)),
+    trans(sym(cong((z : Nat) => natLeq(cubeAt<Nat, m.n>(t, allOff(m.n)), z),
+                trans(cong((z : Nat) => natAdd(lengthNat<Fin[m.b]>(p), z),
+                        zeroAt<m.n, m.b>(m.goal, m.buttons, t, ok, run<m.n, m.b>(m.buttons, allOff(m.n), p), reached)),
+                      plusZero(lengthNat<Fin[m.b]>(p))))),
+          bound<m.n, m.b>(m.goal, m.buttons, t, ok, allOff(m.n), p)));
+}
+
+// The theorem: a plan that configures the machine, no longer than the height of "all off" in a table that passes
+// the test, has the fewest presses.
+erased function fewestOf(m : Machine, t : Cube<Nat>[m.n], plan : List<Fin[m.b]>, reached : IsTrue(configures(m, plan)),
+    ok : IsTrue(heightsOk<m.n, m.b>(m.goal, m.buttons, t)), le : IsTrue(natLeq(lengthNat<Fin[m.b]>(plan), cubeAt<Nat, m.n>(t, allOff(m.n)))))
+    -> Fewest(m, lengthNat<Fin[m.b]>(plan)) =
+  MkLeast(Presses(m), lengthNat<Fin[m.b]>(plan), Pushes(m, plan, reached),
+    (k : Nat, c : Configured(m)[k]) => idIsTrue(natLeq(lengthNat<Fin[m.b]>(plan), k),
+      natLeqTrans(lengthNat<Fin[m.b]>(plan), cubeAt<Nat, m.n>(t, allOff(m.n)), k,
+        isTrueId(natLeq(lengthNat<Fin[m.b]>(plan), cubeAt<Nat, m.n>(t, allOff(m.n))), le),
+        isTrueId(natLeq(cubeAt<Nat, m.n>(t, allOff(m.n)), k), atLeast(m, t, ok, k, c)))))
+
+// Challenge: "the fewest presses required to correctly configure it is 2". One machine, solved: the number, with
+// the proof that it is the fewest. Both proofs are erased: at run time this is the number.
+data Solved(m : Machine) { MkSolved(k : Nat, erased fewest : Fewest(m, k)) }
+
+// the three tests, and the theorem
+function certify(m : Machine, plan : List<Fin[m.b]>, t : Cube<Nat>[m.n]) -> Option<Solved(m)> =
+  whenTrue(configures(m, plan), (reached) =>
+    whenTrue(heightsOk<m.n, m.b>(m.goal, m.buttons, t), (ok) =>
+      whenTrue(natLeq(lengthNat<Fin[m.b]>(plan), cubeAt<Nat, m.n>(t, allOff(m.n))), (le) =>
+        Some(MkSolved(m, lengthNat<Fin[m.b]>(plan), fewestOf(m, t, plan, reached, ok, le))), None), None), None)
+
+// Challenge: "What is the fewest button presses required to correctly configure the indicator lights on all of the
+// machines?" The total, with the proof that it is the sum of each machine's fewest.
+data Answer(ms : List<Machine>) { MkAnswer(total : Nat, erased ok : Total(Fewest)[ms, total]) }
+
+// Helper, not in the challenge: the question has one answer, so two answers for the same machines agree.
+erased function oneAnswer(ms : List<Machine>, a : Answer(ms), b : Answer(ms)) -> Id<Nat>[a.total, b.total] =
+  oneTotal(Fewest, oneFewest, ms, a.total, b.total, a.ok, b.ok)
+
+// Helper, not in the challenge: the number printed, proven to be the total's (`natToInt` is not a loop, so the program
+// counts with an accumulator)
+function printed(erased ms : List<Machine>, a : Answer(ms)) -> String = showInt(natToIntAcc(a.total, 0))
+erased function printedIs(ms : List<Machine>, a : Answer(ms)) -> Id<String>[printed(ms, a), showInt(natToInt(a.total))] =
+  cong((z : Int) => showInt(z), natToIntAccIs(a.total, 0))
+
+// ---------------------------------------------------------------------------
+// 4. Pins: the printer, a press, and the test on the puzzle's first machine
+// ---------------------------------------------------------------------------
+
+const four : Nat = S(S(S(S(Z))));
+function ids1(a : Int) -> List<Int> = Cons(a, Nil)
+function ids2(a : Int, b : Int) -> List<Int> = Cons(a, Cons(b, Nil))
+
+// [.##.] (3) (1,3) (2) (2,3) (0,2) (0,1) {3,5,4,7}
+const exampleOne : Machine = MkMachine(four, S(S(S(S(S(S(Z)))))), VCons(false, VCons(true, VCons(true, VCons(false, VNil)))),
+  VCons(maskOf(four, ids1(3), 0), VCons(maskOf(four, ids2(1, 3), 0), VCons(maskOf(four, ids1(2), 0),
+  VCons(maskOf(four, ids2(2, 3), 0), VCons(maskOf(four, ids2(0, 2), 0), VCons(maskOf(four, ids2(0, 1), 0), VNil)))))),
+  Cons(3, Cons(5, Cons(4, Cons(7, Nil)))));
+const renderPin : IsTrue(eq(render(exampleOne), "[.##.] (3) (1,3) (2) (2,3) (0,2) (0,1) {3,5,4,7}")) = trivial;
+
+// "If the indicator lights were [#.....], pushing the button would change them to be [...##.] instead."
+const pressPin : IsTrue(lightsEq<S(S(four))>(toggle<S(S(four))>(maskOf(S(S(four)), ids1(0), 0), maskOf(S(S(four)), Cons(0, Cons(3, Cons(4, Nil))), 0)),
+                                             maskOf(S(S(four)), ids2(3, 4), 0))) = trivial;
+
+// "One way to do this is by pressing the last two buttons ((0,2) and (0,1)) once each."
+const lastTwo : List<Fin[S(S(S(S(S(S(Z))))))]> = Cons(FS(FS(FS(FS(FZ)))), Cons(FS(FS(FS(FS(FS(FZ))))), Nil));
+const planPin : IsTrue(configures(exampleOne, lastTwo)) = trivial;
+
+// heights from the breadth-first search, in corner order (the first light the leading digit), written out as a
+// table (the same table read from the list by a helper function, `heights(xs) = cubeTake(four, Z, xs).cube`, made
+// `heightsPin` take 22 s; inline, or written out, it takes 1-3 s)
+const h0 : Nat = Z;
+const h1 : Nat = S(Z);
+const h2 : Nat = S(S(Z));
+const h3 : Nat = S(S(S(Z)));
+function pairC(a : Nat, b : Nat) -> Cube<Nat>[S(Z)] = Split(Corner(a), Corner(b))
+function cube4(a : Cube<Nat>[S(Z)], b : Cube<Nat>[S(Z)], c : Cube<Nat>[S(Z)], d : Cube<Nat>[S(Z)], e : Cube<Nat>[S(Z)], f : Cube<Nat>[S(Z)], g : Cube<Nat>[S(Z)], h : Cube<Nat>[S(Z)])
+    -> Cube<Nat>[four] = Split(Split(Split(a, b), Split(c, d)), Split(Split(e, f), Split(g, h)))
+const exampleHeights : Cube<Nat>[four] = cube4(pairC(h2, h2), pairC(h2, h1), pairC(h1, h1), pairC(h0, h1), pairC(h2, h2), pairC(h1, h2), pairC(h1, h2), pairC(h2, h2));
+// the same table, read from the list the program would hand over
+const exampleList : List<Int> = Cons(2, Cons(2, Cons(2, Cons(1, Cons(1, Cons(1, Cons(0, Cons(1, Cons(2, Cons(2, Cons(1, Cons(2, Cons(1, Cons(2, Cons(2, Cons(2, Nil))))))))))))))));
+const readPin : Id<Cube<Nat>[four]>[cubeTake(four, Z, map(intToNat, exampleList)).cube, exampleHeights] = Refl;
+const sixButtons : Nat = S(S(S(S(S(S(Z))))));
+// they pass, and give 2
+const heightsPin : IsTrue(both(heightsOk<four, sixButtons>(exampleOne.goal, exampleOne.buttons, exampleHeights),
+                               natLeq(lengthNat<Fin[sixButtons]>(lastTwo), cubeAt<Nat, four>(exampleHeights, allOff(four))))) = trivial;
+// so "the fewest presses required is 2", by the theorem
+erased function exampleFewest() -> Fewest(exampleOne, S(S(Z))) = fewestOf(exampleOne, exampleHeights, lastTwo, trivial, trivial, trivial)
+// "all off" one higher: some press lowers it by two
+const tooHighPin : IsTrue(not(heightsOk<four, sixButtons>(exampleOne.goal, exampleOne.buttons,
+  cube4(pairC(h3, h2), pairC(h2, h1), pairC(h1, h1), pairC(h0, h1), pairC(h2, h2), pairC(h1, h2), pairC(h1, h2), pairC(h2, h2))))) = trivial;
+// every height one more: passes the steps, not the diagram's zero
+const allUpPin : IsTrue(not(heightsOk<four, sixButtons>(exampleOne.goal, exampleOne.buttons,
+  cube4(pairC(h3, h3), pairC(h3, h2), pairC(h2, h2), pairC(h1, h2), pairC(h3, h3), pairC(h2, h3), pairC(h2, h3), pairC(h3, h3))))) = trivial;
+// all zero: passes the test, but bounds nothing, so the plan of two is longer than the height of "all off"
+const zeros : Cube<Nat>[four] = cube4(pairC(h0, h0), pairC(h0, h0), pairC(h0, h0), pairC(h0, h0), pairC(h0, h0), pairC(h0, h0), pairC(h0, h0), pairC(h0, h0));
+const zerosPin : IsTrue(both(heightsOk<four, sixButtons>(exampleOne.goal, exampleOne.buttons, zeros),
+                             not(natLeq(lengthNat<Fin[sixButtons]>(lastTwo), cubeAt<Nat, four>(zeros, allOff(four)))))) = trivial;
+
+// ---------------------------------------------------------------------------
+// 5. The search (plain code): breadth-first from the diagram
+// ---------------------------------------------------------------------------
+
+// Helper, not in the challenge: a state of the lights as a number, the first light the leading binary digit (the
+// corner order of lib/cube.fab), and XOR on such numbers, digit by digit.
+function code<n : Nat>(v : Vec<Bool>[n]) -> Int = codeFrom<n>(v, 0)
+function codeFrom<n : Nat>(v : Vec<Bool>[n], acc : Int) -> Int = switch v { VNil => acc; VCons<k>(x, r) => codeFrom<k>(r, 2 * acc + (x ? 1 : 0)); }
+function xorCode(a : Int, b : Int, bits : Int) -> Int {
+  let x = a; let y = b; let out = 0; let place = 1;
+  for (let i = 0; i < bits; i = i + 1) {
+    if (x % 2 !== y % 2) { out = out + place; }
+    x = x / 2; y = y / 2; place = place * 2;
+  }
+  return out;
+}
+
+// Helper, not in the challenge: one machine's search, and what it hands to the certificate.
+data Found(m : Machine) { FoundIt(solved : Solved(m)) | NotFound(why : String) }
+
+effect function solveMachine(m : Machine, which : Int) -{IO}-> Found(m) {
+  const bits = natToIntAcc(m.n, 0);
+  const masks = map((button : Vec<Bool>[m.n]) => code<m.n>(button), toList(m.buttons));
+  let size = 1;
+  for (let i = 0; i < bits; i = i + 1) { size = size * 2; }
+  // dist[s]: the fewest presses from state s to the diagram, -1 if there are none
+  const dist = arrayFill(size, -1)!;
+  const queue = arrayFill(size, 0)!;
+  const goal = code<m.n>(m.goal);
+  arraySet(dist, goal, 0)!;
+  arraySet(queue, 0, goal)!;
+  let head = 0;
+  let tail = 1;
+  while (head < tail) {
+    const s = arrayGetOr(queue, head, 0)!;
+    const d = arrayGetOr(dist, s, 0)!;
+    head = head + 1;
+    for (mask of masks) {
+      const t = xorCode(s, mask, bits);
+      if (arrayGetOr(dist, t, 0)! < 0) { arraySet(dist, t, d + 1)!; arraySet(queue, tail, t)!; tail = tail + 1; }
+    }
+  }
+  if (arrayGetOr(dist, 0, -1)! < 0) { return NotFound(m, strcat(strcat("machine ", showInt(which)), ": no presses configure its lights")); }
+  // the presses: from all off, each to a state one closer
+  let at = 0;
+  let back : List<Int> = Nil;
+  let stuck = false;
+  while (arrayGetOr(dist, at, 0)! > 0 && !stuck) {
+    const d = arrayGetOr(dist, at, 0)!;
+    let j = 0;
+    let next = -1;
+    for (mask of masks) {
+      const t = xorCode(at, mask, bits);
+      if (next < 0 && arrayGetOr(dist, t, 0)! === d - 1) { next = t; back = Cons(j, back); }
+      if (next < 0) { j = j + 1; }
+    }
+    if (next < 0) { stuck = true; } else { at = next; }
+  }
+  // the heights, in corner order; a state the search never reached gets 0
+  let hs : List<Nat> = Nil;
+  for (let i = size - 1; i >= 0; i = i - 1) {
+    const d = arrayGetOr(dist, i, 0)!;
+    hs = Cons(intToNat(d < 0 ? 0 : d), hs);
+  }
+  return switch allSome(map((j : Int) => fromInt(j, m.b), back)) {
+    None => NotFound(m, strcat(strcat("machine ", showInt(which)), ": the search named a button the machine doesn't have"));
+    Some(plan) => switch certify(m, plan, cubeTake(m.n, Z, hs).cube) {
+      None => NotFound(m, strcat(strcat("machine ", showInt(which)), ": the certificate refused the presses or the heights"));
+      Some(solved) => FoundIt(m, solved);
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 6. All machines, and main
+// ---------------------------------------------------------------------------
+
+data Outcome(ms : List<Machine>) { Certified(answer : Answer(ms)) | Refused(why : String) }
+
+// Helper, not in the challenge: one machine more, in front of the machines already certified.
+function addOne(erased m : Machine, erased done : List<Machine>, one : Found(m), a : Answer(done)) -> Outcome(Cons(m, done)) = switch one {
+  NotFound(why) => Refused(Cons(m, done), why);
+  FoundIt(solved) => Certified(Cons(m, done), MkAnswer(Cons(m, done), natAdd(solved.k, a.total), TCons(Fewest, solved.fewest, a.ok)));
+}
+
+// Challenge: "What is the fewest button presses required to correctly configure the indicator lights on all of the machines?"
+// The machines from the last one: `back` is still to do (last first), `done` is certified. `Total` adds a machine in front,
+// so going from the back builds it with a tail call, a loop: no stack as deep as the list (recursing once per machine
+// overflowed node's stack at 20,000 machines). Its type is reverseOnto(back, done), which is by computation the type
+// of the next step.
+effect function solveBack(back : List<Machine>, erased done : List<Machine>, a : Answer(done), which : Int) -{IO}-> Outcome(reverseOnto(back, done)) =
+  switch back {
+    Nil => Certified(done, a);
+    Cons(m, rest) => switch addOne(m, done, solveMachine(m, which)!, a) {
+      Refused(why) => Refused(reverseOnto(rest, Cons(m, done)), why);
+      Certified(b) => solveBack(rest, Cons(m, done), b, which - 1)!;
+    };
+  }
+
+// Helper, not in the challenge: the answer for the machines reversed twice is an answer for the machines.
+erased function answerOk(ms : List<Machine>, a : Answer(reverse(reverse(ms)))) -> Total(Fewest)[ms, a.total] =
+  transportT((xs : List<Machine>) => Total(Fewest)[xs, a.total], reverseReverse(ms))(a.ok)
+
+effect function report(ms : List<Machine>) -{IO}-> String =
+  switch solveBack(reverse(ms), Nil, MkAnswer(Nil, Z, TNil(Fewest)), length(ms))! {
+    Refused(why) => strcat("refused: ", why);
+    Certified(a) => printed(reverse(reverse(ms)), a);
+  }
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day10/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(switch readBack(render, guess, textLines(txt)) {
+    None => "refused: a line doesn't print back as a machine";
+    Some(r) => report(r.items)!;
+  });
+}
+
+export { Machine, MkMachine, render, guess, maskOf, toggle, allOff, run, lightsEq, configures, Total, TNil, TCons, oneTotal, code, xorCode }

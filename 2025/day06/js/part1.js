@@ -3223,6 +3223,24 @@ function foldRows(step, init, rows) {
   return fable$nvec$m$zipWith((s, row) => fable$nlist$m$foldl(step, s, row), init, rows);
 }
 
+function vecAll($p0, $p1) {
+  while (true) {
+    let p = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "VNil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (p(x)) {
+  $p0 = p;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
 function stringCodeAt(s, i) {
   return ((($x1, $x2, $x3, $x4) => $x2 >= 0n && $x2 < BigInt($x1.length) ? $x3(BigInt($x1.charCodeAt(Number($x2)))) : $x4))(s, i, (c) => Some(c), None);
 }

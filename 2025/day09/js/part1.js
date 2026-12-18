@@ -132,6 +132,9 @@ const MkDoc = (doc) => ({ tag: "MkDoc", doc });
 const Largest = (P, n) => "Largest";
 const MkLargest = (can, most) => ({ tag: "MkLargest", can, most });
 
+const Least = (P, n) => "Least";
+const MkLeast = (can, least) => ({ tag: "MkLeast", can, least });
+
 const Tile = "Tile";
 const MkTile = (x, y) => ({ tag: "MkTile", x, y });
 

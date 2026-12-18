@@ -145,6 +145,9 @@ that changes by its ends' sides is the same at both, and congruence lemmas), `re
 is filled; the tests `fillsBox` in binary, proven equal to the specification, `fillsBoxSound`, `notFilled`), `xor` and its laws (`prop.fab`),
 the binary order proven complete (`binLeqIs`, `binLtIs`, `binEqIs`: equal to `natLeq`, `natLt`, `natEq`; `bin.fab`), `hintedPairs` + `hintedSub`
 (`pairs.fab` P8: every pair with a hint of its own), and `natprops.fab` N17 (`halfLeq`, `halfLt`).
+From 2025 Day 10: `cube.fab` (`Cube<V>[n]`, a value at every corner of the n-cube, a total table read by a `Vec<Bool>[n]`: `cubeAt`, `cubeOf` +
+`cubeOfAt`, `cubeAll` + `cubeAllAt`: a test at every corner, `cubeTake`: a table from a list in bit-mask order), `Least` + `oneLeast` (`largest.fab`;
+"the fewest"), `vecAll` + `vecAllAt` (`vec.fab`; `fable:vec`'s `all` uses `&&`), and `natprops.fab` N18 (`natIsZeroSound`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -309,7 +312,9 @@ proven to be exactly them by a closed test and a spanning forest of decreasing r
 has one answer, and the same tests run on both sides of it, a spanning tree above and a cut below (2025 Day 8 part 2), a bound over every pair from a test of a few (every element dominated by an element of four short lists, and the
 pairs of opposite lists tested), the lists hints that need not even be elements, and a skip in the test proven never to skip a pair the theorem uses (2025 Day 9), "every tile of a rectangle is inside a loop" from one tile and a parity that no
 step inside the rectangle changes, by a handshake over the loop's corners, and "no larger pair" from a witness tile outside the loop per pair, each tested once and
-refuting every box it lies in, with tests in binary proven *equal* to the specification where a parity needs both answers right (2025 Day 9 part 2).
+refuting every box it lies in, with tests in binary proven *equal* to the specification where a parity needs both answers right (2025 Day 9 part 2),
+"the fewest presses" over every plan, repeats and any order included, from a height at every state of a finite system in a table that can't miss (a
+`Cube` indexed by the states themselves), zero at the goal and lowered by at most one per step: the search's distances as a potential (2025 Day 10).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1342,6 +1347,26 @@ effect function main() -{IO}-> Unit {
 - **A witness for a box by binary search over 2D prefix sums**: the first row with an outside cell, then the first column, O(log C). A pool
   scanned per pair took 5.5 s at 1,496 corners, the search 2.4 s. Remember the cells already tested (an `Array` of indices into the pool).
 - `fable:array` has no `arrayClear`: start a new one (`let ties = arrayNew()!; … ties = arrayNew()!;`).
+
+### The release, 0.48.0 (2025 Day 10)
+
+- **No bitwise operators**: `a ^ b` is ``lex error: illegal character `^` is not a token of the language`` (`&` likewise), and `fable:int` has no
+  `xor`. Write it digit by digit with `%` and `/` (`xorCode`). It costs: JavaScript's `a ^ b` in its place takes the input from 0.31 s to 0.16 s.
+- **A total table over a finite domain** (`lib/cube.fab`): index the tree by the domain itself (`Cube<V>[n]` read by a `Vec<Bool>[n]`), and the
+  lookup needs no `Option` and no lemma that it hits. A test at every corner (`cubeAll`) curries the corner's coordinates into the test as it descends.
+- **Ask in the test what the proof needs at one place**: `implies(lightsEq(s, goal), natIsZero(h))` at every state, so the proof meets the plan's end
+  with `IsTrue(lightsEq(…))` and needs no soundness lemma for `lightsEq`. And a test the proof uses with an extra comparison (a table of zeros passes
+  `heightsOk` and bounds nothing; the plan's length against the start's height is the third test).
+- **A value behind a helper function can make a pin slow**: a pin over `heights(list)`, with `heights(xs) = cubeTake(four, Z, xs).cube`, took 22 s;
+  the same `cubeTake(four, Z, …).cube` written inline in the pin, or the table written out with `Split`/`Corner`, 1–3 s. The list's form (`intToNat`
+  or literal `Nat`s) made no difference; we don't know why the helper does. Time a slow pin with the helpers inlined, one change at a time.
+- **Two derivations of one family at once**: after `switch x` refines a shared index to `Cons(m, more)`, `switch y` has only its `Cons` arm, and the arm's
+  implicits are solved to `m` and `more` (`oneTotal`): no helper with an equation about the index.
+- `fable:vec` and `fable:list` both export `map`: import one under another name (`map as vmap`).
+- **A loop that builds an indexed answer from the back**: a relation that adds an element in front (`Total[Cons(m, more), …]`) is built by a tail call
+  over the list from the last element, `solveBack(back, erased done, a : Answer(done)) -> Outcome(reverseOnto(back, done))`: one step is the
+  next one's type by computation. The result is for `reverse(reverse(ms))`, and an erased `transportT` along `reverseReverse` makes it one for `ms`.
+  The recursion it replaced overflowed node's stack at 20,000 elements. Mark the lists that only types read `erased`: the JavaScript then builds none.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

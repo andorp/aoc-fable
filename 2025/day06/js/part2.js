@@ -4631,6 +4631,24 @@ function foldRows(step, init, rows) {
   return fable$nvec$m$zipWith((s, row) => fable$nlist$m$foldl(step, s, row), init, rows);
 }
 
+function vecAll($p0, $p1) {
+  while (true) {
+    let p = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "VNil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (p(x)) {
+  $p0 = p;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
 function slotsOf($p0) {
   let $h = undefined;
   let $t = undefined;

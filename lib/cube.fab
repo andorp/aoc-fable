@@ -1,0 +1,107 @@
+// lib/cube.fab: a value at every corner of the n-dimensional cube, a total table over `Vec<Bool>[n]`.
+//
+//     import { Cube, Corner, Split, cubeAt, cubeOf, cubeOfAt, cubeAll, cubeAllAt, Taken, MkTaken, cubeTake } from "../../lib/cube.fab"
+//
+// Written here (2025 Day 10, for a height at every state of a row of lights). `Cube<V>[n]` is a complete
+// binary tree of depth n: `Split(off, on)` holds the corners whose first coordinate is `false`, then those
+// whose first coordinate is `true`. So every `s : Vec<Bool>[n]` has exactly one entry, and `cubeAt(t, s)`
+// is total: no `Option`, no miss to rule out, no routing to trust (compare `lib/tab.fab`, whose lookup
+// may miss). The depth in the type makes a table of the wrong size unwritable.
+//
+//   - `cubeOf(n, f)`: the table of a function, with `cubeOfAt`: it holds f(s) at s.
+//   - `cubeAll(test, t)`: does every corner pass a test of its coordinates and its value, one walk over
+//     the 2^n corners (each corner's coordinates are built once, O(n) each); `cubeAllAt` gives the test at
+//     any corner, for proofs.
+//   - `cubeTake(n, d, xs)`: the table read from a list in corner order (the first coordinate the most
+//     significant, `false` before `true`), with what is left of the list. Missing values are d. For a
+//     program that computed the values in an array: index i of the list is the corner whose coordinates
+//     are i written in binary over n digits, the first coordinate the leading digit.
+
+import { Nat, Z, S } from "fable:nat"
+import { List, Cons, Nil } from "fable:list"
+import { Vec, VNil, VCons } from "fable:vec"
+import { IsTrue } from "fable:prop"
+import { Id, Refl } from "fable:id"
+import { andL, andR } from "./prop.fab"
+
+// ---------------------------------------------------------------------------
+// C1. The table and its lookup
+// ---------------------------------------------------------------------------
+
+data Cube<V>[n : Nat] {
+  Corner(v : V) -> Cube<V>[Z]
+  | Split<k : Nat>(off : Cube<V>[k], on : Cube<V>[k]) -> Cube<V>[S(k)]
+}
+
+// the value at a corner: the first coordinate picks the half
+function cubeAt<V, n : Nat>(t : Cube<V>[n], s : Vec<Bool>[n]) -> V = switch t {
+  Corner(v) => v;
+  Split<k>(a, b) => switch s { VCons(x, r) => x ? cubeAt<V, k>(b, r) : cubeAt<V, k>(a, r); };
+}
+
+// the table of a function
+function cubeOf<V>(n : Nat, f : (Vec<Bool>[n]) -> V) -> Cube<V>[n] = switch n {
+  Z => Corner(f(VNil));
+  S(k) => Split(cubeOf(k, (s : Vec<Bool>[k]) => f(VCons(false, s))), cubeOf(k, (s : Vec<Bool>[k]) => f(VCons(true, s))));
+}
+
+// it holds f(s) at every corner s
+erased function cubeOfAt<V>(n : Nat, f : (Vec<Bool>[n]) -> V, s : Vec<Bool>[n]) -> Id<V>[cubeAt<V, n>(cubeOf<V>(n, f), s), f(s)] = switch n {
+  Z => switch s { VNil => Refl; };
+  S(k) => switch s {
+    VCons(x, r) => cubeOfAtBy<V>(k, f, x, r);
+  };
+}
+erased function cubeOfAtBy<V>(k : Nat, f : (Vec<Bool>[S(k)]) -> V, x : Bool, r : Vec<Bool>[k])
+    -> Id<V>[cubeAt<V, S(k)>(cubeOf<V>(S(k), f), VCons(x, r)), f(VCons(x, r))] {
+  if (x) { return cubeOfAt<V>(k, (s : Vec<Bool>[k]) => f(VCons(true, s)), r); }
+  else { return cubeOfAt<V>(k, (s : Vec<Bool>[k]) => f(VCons(false, s)), r); }
+}
+
+// ---------------------------------------------------------------------------
+// C2. A test at every corner
+// ---------------------------------------------------------------------------
+
+// every corner passes the test, given its coordinates and its value
+function cubeAll<V, n : Nat>(test : (Vec<Bool>[n], V) -> Bool, t : Cube<V>[n]) -> Bool = switch t {
+  Corner(v) => test(VNil, v);
+  Split<k>(a, b) =>
+    cubeAll<V, k>((s : Vec<Bool>[k], v : V) => test(VCons(false, s), v), a)
+      ? cubeAll<V, k>((s : Vec<Bool>[k], v : V) => test(VCons(true, s), v), b) : false;
+}
+
+// what the test says at any corner
+erased function cubeAllAt<V, n : Nat>(test : (Vec<Bool>[n], V) -> Bool, t : Cube<V>[n], s : Vec<Bool>[n])
+    -> (h : IsTrue(cubeAll<V, n>(test, t))) -> IsTrue(test(s, cubeAt<V, n>(t, s))) = switch t {
+  Corner(v) => switch s { VNil => (h) => h; };
+  Split<k>(a, b) => switch s {
+    VCons(x, r) => (h) => cubeAllBy<V, k>(test, a, b, x, r, h);
+  };
+}
+erased function cubeAllBy<V, k : Nat>(test : (Vec<Bool>[S(k)], V) -> Bool, a : Cube<V>[k], b : Cube<V>[k], x : Bool, r : Vec<Bool>[k],
+    h : IsTrue(cubeAll<V, S(k)>(test, Split(a, b)))) -> IsTrue(test(VCons(x, r), cubeAt<V, S(k)>(Split(a, b), VCons(x, r)))) {
+  const lo = (s : Vec<Bool>[k], v : V) => test(VCons(false, s), v);
+  const hi = (s : Vec<Bool>[k], v : V) => test(VCons(true, s), v);
+  if (x) {
+    return cubeAllAt<V, k>(hi, b, r)(andR(cubeAll<V, k>(lo, a), cubeAll<V, k>(hi, b), h));
+  } else {
+    return cubeAllAt<V, k>(lo, a, r)(andL(cubeAll<V, k>(lo, a), cubeAll<V, k>(hi, b), h));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// C3. Reading a table from a list
+// ---------------------------------------------------------------------------
+
+// a table, and what is left of the list it was read from
+data Taken<V>(n : Nat) { MkTaken(cube : Cube<V>[n], rest : List<V>) }
+
+// the table of the first 2^n values of the list, in corner order; d where the list runs out
+function cubeTake<V>(n : Nat, d : V, xs : List<V>) -> Taken<V>(n) = switch n {
+  Z => switch xs { Nil => MkTaken(Z, Corner(d), Nil); Cons(x, rest) => MkTaken(Z, Corner(x), rest); };
+  S(k) => takeOn<V>(k, d, cubeTake<V>(k, d, xs));
+}
+function takeOn<V>(k : Nat, d : V, a : Taken<V>(k)) -> Taken<V>(S(k)) = takeBoth<V>(k, a.cube, cubeTake<V>(k, d, a.rest))
+function takeBoth<V>(k : Nat, off : Cube<V>[k], b : Taken<V>(k)) -> Taken<V>(S(k)) = MkTaken(S(k), Split(off, b.cube), b.rest)
+
+export { Cube, Corner, Split, cubeAt, cubeOf, cubeOfAt, cubeOfAtBy, cubeAll, cubeAllAt, cubeAllBy, Taken, MkTaken, cubeTake, takeOn, takeBoth }

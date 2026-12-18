@@ -13,10 +13,17 @@
 // has h of them). `rowsAcrossFast` is the same as a loop, for long lists (`rowsAcrossFastIs`). `foldAcross`:
 // a left fold over the columns that does one step in every row (`zipWith(step, acc, col)`) is each row's
 // own fold, so a program may walk a grid column by column while its specification reads it row by row.
+//
+// Written here (2025 Day 10): `vecAll(p, xs)`, every element passes p, as a ternary (the release's `fable:vec` `all`
+// uses `&&`, which doesn't reduce in a type when an operand is unknown), and `vecAllAt`: then the element at any
+// `Fin` index passes it.
 
 import { Nat, Z, S, natAdd } from "fable:nat"
 import { List, Cons, Nil, lengthNat, foldl, reverse, reverseOnto } from "fable:list"
-import { Vec, VNil, VCons, toList, replicate, zipWith } from "fable:vec"
+import { Vec, VNil, VCons, toList, replicate, zipWith, index } from "fable:vec"
+import { Fin, FZ, FS } from "fable:fin"
+import { IsTrue } from "fable:prop"
+import { andL, andR } from "./prop.fab"
 import { Option, Some, None, optionMap } from "fable:option"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { reverseReverse } from "./list.fab"
@@ -187,5 +194,20 @@ erased function foldCons<A, S, h : Nat>(step : (S, A) -> S, init : Vec<S>[h], co
 erased function vconsCong<A, m : Nat, xs : Vec<A>[m], ys : Vec<A>[m]>(x : A, e : Id<Vec<A>[m]>[xs, ys]) -> Id<Vec<A>[S(m)]>[VCons(x, xs), VCons(x, ys)] =
   cong((v : Vec<A>[m]) => VCons(x, v), e)
 
-export { rowsAcross, rowsOnto, rowsAcrossFast, rowsOntoIs, rowsAcrossFastIs, stepAll, foldRows, foldAcross, foldNone, foldCons, vconsCong,
+// every element passes the test
+function vecAll<A, n : Nat>(p : (A) -> Bool, xs : Vec<A>[n]) -> Bool = switch xs {
+  VNil => true;
+  VCons<m>(x, rest) => p(x) ? vecAll<A, m>(p, rest) : false;
+}
+
+// then so does the element at any index
+erased function vecAllAt<A, n : Nat>(p : (A) -> Bool, xs : Vec<A>[n], i : Fin[n]) -> (h : IsTrue(vecAll<A, n>(p, xs))) -> IsTrue(p(index<A, n>(i, xs))) = switch xs {
+  VNil => impossible "Fin[Z] is empty";
+  VCons<m>(x, rest) => switch i {
+    FZ => (h) => andL(p(x), vecAll<A, m>(p, rest), h);
+    FS(j) => (h) => vecAllAt<A, m>(p, rest, j)(andR(p(x), vecAll<A, m>(p, rest), h));
+  };
+}
+
+export { vecAll, vecAllAt, rowsAcross, rowsOnto, rowsAcrossFast, rowsOntoIs, rowsAcrossFastIs, stepAll, foldRows, foldAcross, foldNone, foldCons, vconsCong,
          last, fromListExact, consSome, fromListExactToList, toListConsSome, consWhen, snoc, insertBy, init, pushOut, take, drop }

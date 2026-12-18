@@ -15,14 +15,15 @@
 // Day 10, N9, `maxN` with the order, for Day 10 part 2, and N10, the two tests `natEq` and `natLt`
 // against sums and products, for Day 12. N11, `natToInt` of a sum, is from 2025 Day 1 part 2, and N12,
 // multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2, and `succIfMono` (N9) from 2025 Day 4 part 2.
-// N16, how far apart two numbers are (`apart`, lib/nat.fab), is from 2025 Day 9, and N17, halving an inequality, from its part 2. `natAdd` and `natMul` recurse on their left argument, so
+// N16, how far apart two numbers are (`apart`, lib/nat.fab), is from 2025 Day 9, and N17, halving an inequality, from its part 2;
+// N18, `natIsZero` sound, from 2025 Day 10. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
 // Every law is an `erased function` (absent from the emitted program); the two decisions, `natEqId`
 // and `natTrichotomy`, run, and carry their evidence erased.
 
-import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt, natToInt } from "fable:nat"
+import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt, natToInt, natIsZero } from "fable:nat"
 import { IsTrue, IsFalse, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
@@ -674,7 +675,18 @@ erased function halfLt(a : Nat, b : Nat, p : Id<Bool>[natLeq(S(dbl(a)), dbl(b)),
   S(b1) => halfLeq(a, b1, p);
 }
 
+// ---------------------------------------------------------------------------
+// N18. `fable:nat`'s zero test (2025 Day 10)
+// ---------------------------------------------------------------------------
+
+// a number that tests zero is zero
+erased function natIsZeroSound(n : Nat, h : IsTrue(natIsZero(n))) -> Id<Nat>[n, Z] = switch n {
+  Z => Refl;
+  S(k) => switch h { };
+}
+
 export {
+  natIsZeroSound,
   halfLeq, halfLt,
   apartSym, apartPlus, apartBelow, apartWithin, apartInside, apartSymL, apartSymR,
   natToIntAccIs,
