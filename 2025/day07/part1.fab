@@ -586,5 +586,5 @@ effect function main() -{IO}-> Unit {
   return {};
 }
 
-export { Cell, Space, Splitter, Start, mark, render, guess, isStart, isSplitter, isThere, isFree, oneStart, Manifold, MkManifold, rowsOf,
+export { Cell, Space, Splitter, Start, mark, render, guess, isStart, isSplitter, isThere, isFree, oneStart, Manifold, MkManifold, rowsOf, manifoldOf, exampleLines,
   Entry, Move, Fall, ToLeft, ToRight, Moves, Beam }

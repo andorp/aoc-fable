@@ -1,0 +1,565 @@
+// 2025 Day 7, part 2: how many timelines a single tachyon particle ends up on.
+//
+//   fable run 2025/day07/part2.fab 2025/day07/example   # 40
+//   fable run 2025/day07/part2.fab 2025/day07/input
+//
+// The tutorial is 2025/day07/README.md (Part 2). Each definition below has a "Challenge:" note
+// quoting the sentence of the puzzle that makes it necessary. The diagram, its reading and the S
+// come from part1.fab.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day07/part2.md)
+// ===========================================================================
+//
+//   (a) "only a single tachyon particle is sent through the manifold"
+//                              -> a journey starts at the S: `Lived`               (section 1)
+//   (b) "A tachyon particle takes both the left and right path of each splitter
+//        encountered"         -> `GoesLeft`, `GoesRight`; through empty space it
+//                                 falls as in part 1: `Falls`                       (section 1)
+//   (c) "In one timeline, the particle went left, and in the other timeline, the
+//        particle went right"  -> a timeline is the list of its choices, `Went`,
+//                                 from where it started: `Timeline`                (section 1)
+//   (d) "after a single particle completes all of its possible journeys"
+//                              -> a journey ends when the particle leaves the
+//                                 diagram: `Leaves`                                 (section 1)
+//   (e) "the particle ends up at the same point as the alternating timeline, but
+//        takes a totally different path" -> two timelines are the same only if
+//                                 their choices are: the end point is not part of one
+//   (f) "how many different timelines" -> `HowMany<Timeline>` (lib/howmany.fab)    (section 2)
+//
+// The puzzle says nothing about a splitter at the edge of the diagram, whose particle would go
+// off at the side. Like part 1, we let it leave: a journey that leaves at the side is complete,
+// one timeline. Neither the example nor our input has a splitter at an edge, so this is a choice
+// the answer can't see; it is pinned below (`smallTwo`). Two splitters side by side would let the
+// particle go back and forth as often as it likes; the test refuses such a diagram (`pairNever`).
+//
+// The specification says what a journey is, as an inductive relation; it is never run. The
+// program counts the journeys from every place, from the bottom row up, and lays the counts
+// over the diagram. A local test of each place against its neighbours (a free place has the count
+// below it, a splitter the sum of its sides) is proven, by induction down the rows, to make each
+// count exactly the number of journeys from its place. The count at the S is the answer.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, reverse, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFromList, arrayLength, arrayGetOr, arraySet, arrayFill, arrayToList } from "fable:array"
+import { both, not, andL, andR, Or, InL, InR, pickTrue, pickFalse, isTrueId } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { shift } from "../../lib/nat.fab"
+import { nth, tailOf, nthPast } from "../../lib/list.fab"
+import { Dir, Down, Left, Right, nb, nbAt, Pos, MkPos, orNil, nth2, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, gridIx, gridIxAt, posEq, posSound } from "../../lib/grid.fab"
+import { Bin, BZ, B1, toNat, add as binAdd, binEq, binSound, sumIs, sumIsSound, binInt, binIntOk } from "../../lib/bin.fab"
+import { plusInt } from "../../lib/natprops.fab"
+import { HowMany, oneHowMany, singleHowMany, sameHowMany, Preimage, MkPreimage, mapHowMany, addHowMany } from "../../lib/howmany.fab"
+import { Elem, Here } from "../../lib/elem.fab"
+import { allPass, allPassAt } from "../../lib/around.fab"
+import { Read, MkRead, readBack, exactLines } from "../../lib/reading.fab"
+import { Cell, Space, Splitter, Start, render, guess, isStart, isSplitter, isThere, isFree, Manifold, MkManifold, rowsOf, manifoldOf, exampleLines } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification: a journey, and a timeline
+// ---------------------------------------------------------------------------
+
+// Challenge: "In one timeline, the particle went left, and in the other timeline, the particle
+// went right." What happened at a splitter.
+data Went { WentLeft | WentRight }
+
+// Challenge: "A tachyon particle takes both the left and right path of each splitter encountered."
+// `Run(g)[o, js]`: from place o, the particle can make a complete journey whose choices are js.
+// Through a free place (. or S) it falls, at a splitter it goes to either side, and off the
+// diagram (`None`, left of the first column, or a place with no cell) its journey is complete.
+prop Run(g : List<List<Cell>>)[o : Option<Pos>, js : List<Went>] {
+    Leaves<o : Option<Pos>>(gone : IsTrue(not(isThere(nbAt<Cell>(g, o))))) -> Run(g)[o, Nil]
+  | Falls<r : Nat, c : Nat, js : List<Went>>(free : IsTrue(isFree(nth2<Cell>(g, r, c))), next : Run(g)[nb(r, c, Down), js])
+      -> Run(g)[Some(MkPos(r, c)), js]
+  | GoesLeft<r : Nat, c : Nat, js : List<Went>>(split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), next : Run(g)[nb(r, c, Left), js])
+      -> Run(g)[Some(MkPos(r, c)), Cons(WentLeft, js)]
+  | GoesRight<r : Nat, c : Nat, js : List<Went>>(split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), next : Run(g)[nb(r, c, Right), js])
+      -> Run(g)[Some(MkPos(r, c)), Cons(WentRight, js)]
+}
+function Runs(g : List<List<Cell>>, o : Option<Pos>) -> (List<Went>) -> Prop = (js : List<Went>) => Run(g)[o, js]
+
+// Challenge: "only a single tachyon particle is sent through the manifold" (from the S, as in part
+// 1). A timeline is where the particle started and the choices it made on the way: two timelines
+// that end at the same place are two, as the puzzle's third drawing shows.
+data Timeline { MkTimeline(from : Pos, went : List<Went>) }
+prop Lived(g : List<List<Cell>>, p : Pos, js : List<Went>) { MkLived(entry : IsTrue(isStart(atPos<Cell>(g, p))), run : Run(g)[Some(p), js]) }
+function Timelines(g : List<List<Cell>>) -> (Timeline) -> Prop = (t : Timeline) => switch t { MkTimeline(p, js) => Lived(g, p, js); }
+
+// ---------------------------------------------------------------------------
+// 2. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "In total, how many different timelines would a single tachyon particle end up on?"
+// The diagram, and the number with the proof that there are exactly so many timelines.
+data Answer(text : List<String>) { MkAnswer(m : Manifold(text), n : Int, erased ok : HowMany<Timeline>(Timelines(rowsOf(text, m)), n)) }
+
+// Helper: the number, as text. Whatever number of timelines the specification allows, that is
+// what gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : HowMany<Timeline>(Timelines(rowsOf(text, answer.m)), n))
+    -> Id<String>[shown(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<Timeline>(Timelines(rowsOf(text, answer.m)), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 3. The certificate: a count at every place, and a test of each against its neighbours
+// ---------------------------------------------------------------------------
+
+// Helper: a table of counts (in binary, `lib/bin.fab`) laid over the diagram, as in part 1.
+const CL : Type = Labelled<Cell, Bin>;
+const one : Bin = B1(BZ);
+function num(o : Option<CL>) -> Bin = switch labelOf<Cell, Bin>(o) { None => BZ; Some(b) => b; }
+function cellAt(o : Option<CL>) -> Option<Cell> = itemOf<Cell, Bin>(o)
+// Challenge: "completes all of its possible journeys". From a place off the diagram there is one
+// journey, the one that has ended; from a place on it, as many as the table says.
+function onward(o : Option<CL>) -> Bin = isThere(cellAt(o)) ? num(o) : one
+function alone(o : Option<CL>) -> Bool = not(isSplitter(cellAt(o)))
+// Helper: the test of a place. A splitter: its sides are no splitters, and its count is the sum of
+// theirs. Any other place: its count is the one below it.
+function settled(o : Option<CL>, d : Option<CL>, l : Option<CL>, rt : Option<CL>) -> Bool =
+  isSplitter(cellAt(o)) ? both(alone(l), both(alone(rt), sumIs(num(o), onward(l), onward(rt)))) : binEq(num(o), onward(d))
+// Helper: the test, on a place and its eight neighbours (lib/around.fab), taken apart once
+function holds(x : CL, ns : List<Option<CL>>) -> Bool = switch ns {
+  Nil => true;
+  Cons(ul, t1) => switch t1 { Nil => true; Cons(u, t2) => switch t2 { Nil => true; Cons(ur, t3) => switch t3 {
+    Nil => true;
+    Cons(l, t4) => switch t4 { Nil => true; Cons(rt, t5) => switch t5 { Nil => true; Cons(dl, t6) => switch t6 {
+      Nil => true;
+      Cons(d, t7) => settled(Some(x), d, l, rt);
+    }; }; };
+  }; }; };
+}
+
+// Challenge: "only a single tachyon particle". The S at p0 is the only one: a test of every place.
+function onlyAt(p0 : Pos) -> (Nat, Nat, Cell) -> Bool = (r : Nat, c : Nat, x : Cell) => isStart(Some(x)) ? posEq(MkPos(r, c), p0) : true
+
+// ---------------------------------------------------------------------------
+// 4. The proof: the count at a place is the number of journeys from it
+// ---------------------------------------------------------------------------
+
+// Helper: the places the proof talks about
+function lg(g : List<List<Cell>>, t : List<List<Bin>>) -> List<List<CL>> = labelGrid<Cell, Bin>(g, t)
+function count(g : List<List<Cell>>, t : List<List<Bin>>, o : Option<Pos>) -> Int = natToInt(toNat(onward(nbAt<CL>(lg(g, t), o))))
+function belowAt(g : List<List<Cell>>, t : List<List<Bin>>, r : Nat, c : Nat) -> Option<CL> = nbAt<CL>(lg(g, t), nb(r, c, Down))
+function leftAt(g : List<List<Cell>>, t : List<List<Bin>>, r : Nat, c : Nat) -> Option<CL> = nbAt<CL>(lg(g, t), nb(r, c, Left))
+function rightAt(g : List<List<Cell>>, t : List<List<Bin>>, r : Nat, c : Nat) -> Option<CL> = nbAt<CL>(lg(g, t), nb(r, c, Right))
+function here(g : List<List<Cell>>, t : List<List<Bin>>, r : Nat, c : Nat) -> Option<CL> = nth2<CL>(lg(g, t), r, c)
+
+// the labelled diagram without its labels is the diagram, at any position
+erased function cellNb(g : List<List<Cell>>, t : List<List<Bin>>, o : Option<Pos>) -> Id<Option<Cell>>[cellAt(nbAt<CL>(lg(g, t), o)), nbAt<Cell>(g, o)] = switch o {
+  None => Refl;
+  Some(p) => switch p { MkPos(r, c) => labelAt<Cell, Bin>(g, t, r, c); };
+}
+erased function toCell(g : List<List<Cell>>, t : List<List<Bin>>, o : Option<Pos>, f : (Option<Cell>) -> Bool,
+    h : IsTrue(f(cellAt(nbAt<CL>(lg(g, t), o))))) -> IsTrue(f(nbAt<Cell>(g, o))) =
+  transport<Option<Cell>>((z : Option<Cell>) => IsTrue(f(z)), cellNb(g, t, o))(h)
+erased function fromCell(g : List<List<Cell>>, t : List<List<Bin>>, o : Option<Pos>, f : (Option<Cell>) -> Bool,
+    h : IsTrue(f(nbAt<Cell>(g, o)))) -> IsTrue(f(cellAt(nbAt<CL>(lg(g, t), o)))) =
+  transport<Option<Cell>>((z : Option<Cell>) => IsTrue(f(z)), sym(cellNb(g, t, o)))(h)
+
+// what is onward of a place: its count if it is on the diagram, else one (the journey ends)
+erased function onwardThere(o : Option<CL>, h : IsTrue(isThere(cellAt(o)))) -> Id<Bin>[onward(o), num(o)] = pickTrue<Bin>(isThere(cellAt(o)), num(o), one, isTrueId(isThere(cellAt(o)), h))
+erased function onwardGone(o : Option<CL>, h : IsTrue(not(isThere(cellAt(o))))) -> Id<Bin>[onward(o), one] = pickFalse<Bin>(isThere(cellAt(o)), num(o), one, notFalse(isThere(cellAt(o)), h))
+erased function notFalse(b : Bool, h : IsTrue(not(b))) -> Id<Bool>[b, false] {
+  if (b) { return switch h { }; }
+  return Refl;
+}
+
+// contradictions between what is at one place
+erased function freeThere(o : Option<Cell>, h : IsTrue(isFree(o))) -> IsTrue(isThere(o)) = switch o { None => h; Some(x) => trivial; }
+erased function splitThere(o : Option<Cell>, h : IsTrue(isSplitter(o))) -> IsTrue(isThere(o)) = switch o { None => h; Some(x) => trivial; }
+erased function notBoth(b : Bool, h : IsTrue(b), n : IsTrue(not(b))) -> Absurd {
+  if (b) { return n; }
+  return h;
+}
+erased function freeSplit(o : Option<Cell>, f : IsTrue(isFree(o)), s : IsTrue(isSplitter(o))) -> Absurd = switch o {
+  None => f;
+  Some(x) => switch x { Space => s; Splitter => f; Start => s; };
+}
+
+// where a run from a free place goes on, and from a splitter
+function downOf(o : Option<Pos>) -> Option<Pos> = switch o { None => None; Some(p) => switch p { MkPos(r, c) => nb(r, c, Down); }; }
+function sideOf(o : Option<Pos>, d : Dir) -> Option<Pos> = switch o { None => None; Some(p) => switch p { MkPos(r, c) => nb(r, c, d); }; }
+
+// a journey from a free place is a journey from the place below
+erased function fallOf(g : List<List<Cell>>, o : Option<Pos>, js : List<Went>, d : Run(g)[o, js])
+    -> (h : IsTrue(isFree(nbAt<Cell>(g, o)))) -> Run(g)[downOf(o), js] = switch d {
+  Leaves<q>(gone) => (h) => switch notBoth(isThere(nbAt<Cell>(g, q)), freeThere(nbAt<Cell>(g, q), h), gone) { };
+  Falls<r, c, ks>(free, next) => (h) => next;
+  GoesLeft<r, c, ks>(split, next) => (h) => switch freeSplit(nth2<Cell>(g, r, c), h, split) { };
+  GoesRight<r, c, ks>(split, next) => (h) => switch freeSplit(nth2<Cell>(g, r, c), h, split) { };
+}
+
+// a journey from a splitter went left or right, and went on from there
+prop Turned(g : List<List<Cell>>, o : Option<Pos>, w : Went)[js : List<Went>] {
+  MkTurned<rest : List<Went>>(next : Run(g)[o, rest]) -> Turned(g, o, w)[Cons(w, rest)]
+}
+function Turns(g : List<List<Cell>>, o : Option<Pos>, w : Went) -> (List<Went>) -> Prop = (js : List<Went>) => Turned(g, o, w)[js]
+
+erased function splitOf(g : List<List<Cell>>, o : Option<Pos>, js : List<Went>, d : Run(g)[o, js])
+    -> (h : IsTrue(isSplitter(nbAt<Cell>(g, o)))) -> Or(Turned(g, sideOf(o, Left), WentLeft)[js], Turned(g, sideOf(o, Right), WentRight)[js]) = switch d {
+  Leaves<q>(gone) => (h) => switch notBoth(isThere(nbAt<Cell>(g, q)), splitThere(nbAt<Cell>(g, q), h), gone) { };
+  Falls<r, c, ks>(free, next) => (h) => switch freeSplit(nth2<Cell>(g, r, c), free, h) { };
+  GoesLeft<r, c, ks>(split, next) => (h) => InL(Turned(g, nb(r, c, Left), WentLeft)[Cons(WentLeft, ks)], Turned(g, nb(r, c, Right), WentRight)[Cons(WentLeft, ks)], MkTurned(g, nb(r, c, Left), WentLeft, next));
+  GoesRight<r, c, ks>(split, next) => (h) => InR(Turned(g, nb(r, c, Left), WentLeft)[Cons(WentRight, ks)], Turned(g, nb(r, c, Right), WentRight)[Cons(WentRight, ks)], MkTurned(g, nb(r, c, Right), WentRight, next));
+}
+
+// a journey off the diagram has ended
+erased function endedOf(g : List<List<Cell>>, o : Option<Pos>, js : List<Went>, d : Run(g)[o, js])
+    -> (gone : IsTrue(not(isThere(nbAt<Cell>(g, o))))) -> Elem<List<Went>>[js, Cons(Nil, Nil)] = switch d {
+  Leaves<q>(gl) => (gone) => Here;
+  Falls<r, c, ks>(free, next) => (gone) => switch notBoth(isThere(nth2<Cell>(g, r, c)), freeThere(nth2<Cell>(g, r, c), free), gone) { };
+  GoesLeft<r, c, ks>(split, next) => (gone) => switch notBoth(isThere(nth2<Cell>(g, r, c)), splitThere(nth2<Cell>(g, r, c), split), gone) { };
+  GoesRight<r, c, ks>(split, next) => (gone) => switch notBoth(isThere(nth2<Cell>(g, r, c)), splitThere(nth2<Cell>(g, r, c), split), gone) { };
+}
+
+// COUNTING BY CONSTRUCTION
+// off the diagram: one journey, the one that has ended
+erased function offRuns(g : List<List<Cell>>, o : Option<Pos>, gone : IsTrue(not(isThere(nbAt<Cell>(g, o))))) -> HowMany<List<Went>>(Runs(g, o), 1) =
+  singleHowMany<List<Went>>(Runs(g, o), Nil, Leaves(g, gone), (js, d) => endedOf(g, o, js, d)(gone))
+
+// from a free place: as many as from the place below
+erased function fallRuns(g : List<List<Cell>>, r : Nat, c : Nat, free : IsTrue(isFree(nth2<Cell>(g, r, c))), n : Int,
+    a : HowMany<List<Went>>(Runs(g, nb(r, c, Down)), n)) -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), n) =
+  sameHowMany<List<Went>>(Runs(g, nb(r, c, Down)), Runs(g, Some(MkPos(r, c))), n, a, (x, h) => Falls(g, free, h), (x, h) => fallOf(g, Some(MkPos(r, c)), x, h)(free))
+
+// a turn first: as many as from where it goes (`Cons(w, ·)` is one-to-one)
+erased function turned(g : List<List<Cell>>, o : Option<Pos>, w : Went, n : Int, a : HowMany<List<Went>>(Runs(g, o), n)) -> HowMany<List<Went>>(Turns(g, o, w), n) =
+  mapHowMany<List<Went>, List<Went>>(Runs(g, o), Turns(g, o, w), n, a, (js : List<Went>) => Cons(w, js), (x, y, e) => cong((z : List<Went>) => tailOf<Went>(z), e),
+    (x, h) => MkTurned(g, o, w, h), (y, h) => turnedBack(g, o, w, y, h))
+erased function turnedBack(g : List<List<Cell>>, o : Option<Pos>, w : Went, y : List<Went>, h : Turned(g, o, w)[y])
+    -> Preimage<List<Went>, List<Went>>(Runs(g, o), (js : List<Went>) => Cons(w, js), y) = switch h {
+  MkTurned<rest>(next) => MkPreimage(Runs(g, o), (js : List<Went>) => Cons(w, js), Cons(w, rest), rest, next, Refl);
+}
+// left first and right first are different timelines
+erased function apartBy(g : List<List<Cell>>, ol : Option<Pos>, orr : Option<Pos>, x : List<Went>, hl : Turned(g, ol, WentLeft)[x])
+    -> (hr : Turned(g, orr, WentRight)[x]) -> Absurd = switch hl {
+  MkTurned<rest>(next) => (hr) => noTurn(g, orr, rest, hr);
+}
+erased function noTurn(g : List<List<Cell>>, o : Option<Pos>, rest : List<Went>, hr : Turned(g, o, WentRight)[Cons(WentLeft, rest)]) -> Absurd = switch hr { }
+erased function leftRun(g : List<List<Cell>>, r : Nat, c : Nat, split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), x : List<Went>, h : Turned(g, nb(r, c, Left), WentLeft)[x])
+    -> Run(g)[Some(MkPos(r, c)), x] = switch h { MkTurned<rest>(next) => GoesLeft(g, split, next); }
+erased function rightRun(g : List<List<Cell>>, r : Nat, c : Nat, split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), x : List<Went>, h : Turned(g, nb(r, c, Right), WentRight)[x])
+    -> Run(g)[Some(MkPos(r, c)), x] = switch h { MkTurned<rest>(next) => GoesRight(g, split, next); }
+
+// from a splitter: the journeys that go left, and those that go right
+erased function splitRuns(g : List<List<Cell>>, r : Nat, c : Nat, split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), nl : Int, nr : Int,
+    a : HowMany<List<Went>>(Runs(g, nb(r, c, Left)), nl), b : HowMany<List<Went>>(Runs(g, nb(r, c, Right)), nr))
+    -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), nl + nr) =
+  addHowMany<List<Went>>(Turns(g, nb(r, c, Left), WentLeft), Turns(g, nb(r, c, Right), WentRight), Runs(g, Some(MkPos(r, c))), nl, nr,
+    turned(g, nb(r, c, Left), WentLeft, nl, a), turned(g, nb(r, c, Right), WentRight, nr, b),
+    (x, hl, hr) => apartBy(g, nb(r, c, Left), nb(r, c, Right), x, hl)(hr),
+    (x, h) => leftRun(g, r, c, split, x, h), (x, h) => rightRun(g, r, c, split, x, h),
+    (x, h) => splitOf(g, Some(MkPos(r, c)), x, h)(split))
+
+// THE TEST, READ AT A PLACE
+erased function settledAt(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), r : Nat, c : Nat,
+    o : Option<CL>, e : Id<Option<CL>>[here(g, t, r, c), o])
+    -> (h : IsTrue(isThere(cellAt(o)))) -> IsTrue(settled(here(g, t, r, c), belowAt(g, t, r, c), leftAt(g, t, r, c), rightAt(g, t, r, c))) = switch o {
+  None => (h) => switch h { };
+  Some(x) => (h) => transport<Option<CL>>((z : Option<CL>) => IsTrue(settled(z, belowAt(g, t, r, c), leftAt(g, t, r, c), rightAt(g, t, r, c))), sym(e))(
+    allPassAt<CL>(holds, lg(g, t), ok, MkPos(r, c), x)(e));
+}
+erased function settledHere(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), r : Nat, c : Nat,
+    there : IsTrue(isThere(nth2<Cell>(g, r, c)))) -> IsTrue(settled(here(g, t, r, c), belowAt(g, t, r, c), leftAt(g, t, r, c), rightAt(g, t, r, c))) =
+  settledAt(g, t, ok, r, c, here(g, t, r, c), Refl)(fromCell(g, t, Some(MkPos(r, c)), isThere, there))
+
+// the two halves of the test
+erased function elseOf(s : Bool, x : Bool, y : Bool, h : IsTrue(s ? x : y), n : IsTrue(not(s))) -> IsTrue(y) {
+  if (s) { return switch n { }; }
+  return h;
+}
+erased function thenOf(s : Bool, x : Bool, y : Bool, h : IsTrue(s ? x : y), hs : IsTrue(s)) -> IsTrue(x) {
+  if (s) { return h; }
+  return switch hs { };
+}
+erased function freeNot(o : Option<Cell>) -> (f : IsTrue(isFree(o))) -> IsTrue(not(isSplitter(o))) = switch o {
+  None => (f) => trivial;
+  Some(x) => switch x { Space => (f) => trivial; Splitter => (f) => f; Start => (f) => trivial; };
+}
+
+// the count of a free place, and of a splitter, is what the test says it is
+function Claim(g : List<List<Cell>>, t : List<List<Bin>>, f : Nat) -> Type =
+  (r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, shift(f, r)), None]) -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), count(g, t, Some(MkPos(r, c))))
+
+erased function offCount(g : List<List<Cell>>, t : List<List<Bin>>, o : Option<Pos>, gone : IsTrue(not(isThere(nbAt<Cell>(g, o)))))
+    -> HowMany<List<Went>>(Runs(g, o), count(g, t, o)) =
+  transportT<Int>((n : Int) => HowMany<List<Went>>(Runs(g, o), n),
+    sym(cong((b : Bin) => natToInt(toNat(b)), onwardGone(nbAt<CL>(lg(g, t), o), fromCell(g, t, o, (z : Option<Cell>) => not(isThere(z)), gone)))))(offRuns(g, o, gone))
+
+erased function freeCount(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), k : Nat, ih : Claim(g, t, k),
+    r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, shift(S(k), r)), None], free : IsTrue(isFree(nth2<Cell>(g, r, c))))
+    -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), count(g, t, Some(MkPos(r, c)))) =
+  transportT<Int>((n : Int) => HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), n),
+    sym(cong((m : Nat) => natToInt(m), trans(cong((b : Bin) => toNat(b), onwardThere(here(g, t, r, c), fromCell(g, t, Some(MkPos(r, c)), isThere, freeThere(nth2<Cell>(g, r, c), free)))),
+      binSound(num(here(g, t, r, c)), onward(belowAt(g, t, r, c)),
+        elseOf(isSplitter(cellAt(here(g, t, r, c))), both(alone(leftAt(g, t, r, c)), both(alone(rightAt(g, t, r, c)), sumIs(num(here(g, t, r, c)), onward(leftAt(g, t, r, c)), onward(rightAt(g, t, r, c))))),
+          binEq(num(here(g, t, r, c)), onward(belowAt(g, t, r, c))),
+          settledHere(g, t, ok, r, c, freeThere(nth2<Cell>(g, r, c), free)),
+          fromCell(g, t, Some(MkPos(r, c)), (z : Option<Cell>) => not(isSplitter(z)), freeNot(nth2<Cell>(g, r, c))(free))))))))(
+    fallRuns(g, r, c, free, count(g, t, nb(r, c, Down)), ih(S(r), c, near)))
+
+// a place that is not a splitter: off the diagram, or free
+erased function aloneCount(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), k : Nat, ih : Claim(g, t, k),
+    r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, shift(S(k), r)), None], oc : Option<Cell>, e : Id<Option<Cell>>[nth2<Cell>(g, r, c), oc])
+    -> (al : IsTrue(not(isSplitter(nth2<Cell>(g, r, c))))) -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), count(g, t, Some(MkPos(r, c)))) = switch oc {
+  None => (al) => offCount(g, t, Some(MkPos(r, c)), transport<Option<Cell>>((z : Option<Cell>) => IsTrue(not(isThere(z))), sym(e))(trivial));
+  Some(x) => switch x {
+    Space => (al) => freeCount(g, t, ok, k, ih, r, c, near, transport<Option<Cell>>((z : Option<Cell>) => IsTrue(isFree(z)), sym(e))(trivial));
+    Start => (al) => freeCount(g, t, ok, k, ih, r, c, near, transport<Option<Cell>>((z : Option<Cell>) => IsTrue(isFree(z)), sym(e))(trivial));
+    Splitter => (al) => switch transport<Option<Cell>>((z : Option<Cell>) => IsTrue(not(isSplitter(z))), e)(al) { };
+  };
+}
+erased function aloneAt(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), k : Nat, ih : Claim(g, t, k),
+    r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, shift(S(k), r)), None], al : IsTrue(alone(here(g, t, r, c))))
+    -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), count(g, t, Some(MkPos(r, c)))) =
+  aloneCount(g, t, ok, k, ih, r, c, near, nth2<Cell>(g, r, c), Refl)(toCell(g, t, Some(MkPos(r, c)), (z : Option<Cell>) => not(isSplitter(z)), al))
+
+// the sides of a splitter: left of the first column the journey has ended
+erased function leftCount(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), k : Nat, ih : Claim(g, t, k),
+    r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, shift(S(k), r)), None])
+    -> (al : IsTrue(alone(leftAt(g, t, r, c)))) -> HowMany<List<Went>>(Runs(g, nb(r, c, Left)), count(g, t, nb(r, c, Left))) = switch c {
+  Z => (al) => offCount(g, t, None, trivial);
+  S(j) => (al) => aloneAt(g, t, ok, k, ih, r, j, near, al);
+}
+
+erased function splitCount(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), k : Nat, ih : Claim(g, t, k),
+    r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, shift(S(k), r)), None], split : IsTrue(isSplitter(nth2<Cell>(g, r, c))))
+    -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), count(g, t, Some(MkPos(r, c)))) =
+  splitBy(g, t, ok, k, ih, r, c, near, split,
+    thenOf(isSplitter(cellAt(here(g, t, r, c))), both(alone(leftAt(g, t, r, c)), both(alone(rightAt(g, t, r, c)), sumIs(num(here(g, t, r, c)), onward(leftAt(g, t, r, c)), onward(rightAt(g, t, r, c))))),
+      binEq(num(here(g, t, r, c)), onward(belowAt(g, t, r, c))),
+      settledHere(g, t, ok, r, c, splitThere(nth2<Cell>(g, r, c), split)),
+      fromCell(g, t, Some(MkPos(r, c)), isSplitter, split)))
+erased function splitBy(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), k : Nat, ih : Claim(g, t, k),
+    r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, shift(S(k), r)), None], split : IsTrue(isSplitter(nth2<Cell>(g, r, c))),
+    h : IsTrue(both(alone(leftAt(g, t, r, c)), both(alone(rightAt(g, t, r, c)), sumIs(num(here(g, t, r, c)), onward(leftAt(g, t, r, c)), onward(rightAt(g, t, r, c)))))))
+    -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), count(g, t, Some(MkPos(r, c)))) =
+  transportT<Int>((n : Int) => HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), n),
+    sym(trans(cong((m : Nat) => natToInt(m), trans(cong((b : Bin) => toNat(b), onwardThere(here(g, t, r, c), fromCell(g, t, Some(MkPos(r, c)), isThere, splitThere(nth2<Cell>(g, r, c), split)))),
+      sumIsSound(num(here(g, t, r, c)), onward(leftAt(g, t, r, c)), onward(rightAt(g, t, r, c)),
+        andR(alone(rightAt(g, t, r, c)), sumIs(num(here(g, t, r, c)), onward(leftAt(g, t, r, c)), onward(rightAt(g, t, r, c))),
+          andR(alone(leftAt(g, t, r, c)), both(alone(rightAt(g, t, r, c)), sumIs(num(here(g, t, r, c)), onward(leftAt(g, t, r, c)), onward(rightAt(g, t, r, c)))), h))))),
+      plusInt(toNat(onward(leftAt(g, t, r, c))), toNat(onward(rightAt(g, t, r, c)))))))(
+    splitRuns(g, r, c, split, count(g, t, nb(r, c, Left)), count(g, t, nb(r, c, Right)),
+      leftCount(g, t, ok, k, ih, r, c, near)(andL(alone(leftAt(g, t, r, c)), both(alone(rightAt(g, t, r, c)), sumIs(num(here(g, t, r, c)), onward(leftAt(g, t, r, c)), onward(rightAt(g, t, r, c)))), h)),
+      aloneAt(g, t, ok, k, ih, r, S(c), near,
+        andL(alone(rightAt(g, t, r, c)), sumIs(num(here(g, t, r, c)), onward(leftAt(g, t, r, c)), onward(rightAt(g, t, r, c))),
+          andR(alone(leftAt(g, t, r, c)), both(alone(rightAt(g, t, r, c)), sumIs(num(here(g, t, r, c)), onward(leftAt(g, t, r, c)), onward(rightAt(g, t, r, c)))), h)))))
+
+// any place in reach of the induction
+erased function placeCount(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), k : Nat, ih : Claim(g, t, k),
+    r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, shift(S(k), r)), None], oc : Option<Cell>, e : Id<Option<Cell>>[nth2<Cell>(g, r, c), oc])
+    -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), count(g, t, Some(MkPos(r, c)))) = switch oc {
+  None => offCount(g, t, Some(MkPos(r, c)), transport<Option<Cell>>((z : Option<Cell>) => IsTrue(not(isThere(z))), sym(e))(trivial));
+  Some(x) => switch x {
+    Space => freeCount(g, t, ok, k, ih, r, c, near, transport<Option<Cell>>((z : Option<Cell>) => IsTrue(isFree(z)), sym(e))(trivial));
+    Start => freeCount(g, t, ok, k, ih, r, c, near, transport<Option<Cell>>((z : Option<Cell>) => IsTrue(isFree(z)), sym(e))(trivial));
+    Splitter => splitCount(g, t, ok, k, ih, r, c, near, transport<Option<Cell>>((z : Option<Cell>) => IsTrue(isSplitter(z)), sym(e))(trivial));
+  };
+}
+
+// past the last row nothing is on the diagram
+erased function rowGone(g : List<List<Cell>>, r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, r), None]) -> IsTrue(not(isThere(nth2<Cell>(g, r, c)))) =
+  transport<Option<List<Cell>>>((z : Option<List<Cell>>) => IsTrue(not(isThere(nth<Cell>(orNil<Cell>(z), c)))), sym(near))(trivial)
+
+// THE THEOREM: with f rows to go, the count of every place is the number of journeys from it
+erased function claims(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), f : Nat) -> Claim(g, t, f) = switch f {
+  Z => (r, c, near) => offCount(g, t, Some(MkPos(r, c)), rowGone(g, r, c, near));
+  S(k) => (r, c, near) => placeCount(g, t, ok, k, claims(g, t, ok, k), r, c, near, nth2<Cell>(g, r, c), Refl);
+}
+
+// THE START: the only S is at (r0, c0)
+erased function ifThen(s : Bool, a : Bool, h : IsTrue(s ? a : true), hs : IsTrue(s)) -> IsTrue(a) {
+  if (s) { return h; }
+  return switch hs { };
+}
+erased function startAt(g : List<List<Cell>>, r0 : Nat, c0 : Nat, only : IsTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), g)), r : Nat, c : Nat,
+    o : Option<Cell>, e : Id<Option<Cell>>[nth2<Cell>(g, r, c), o]) -> (s : IsTrue(isStart(o))) -> Id<Pos>[MkPos(r, c), MkPos(r0, c0)] = switch o {
+  None => (s) => switch s { };
+  Some(x) => (s) => posSound(MkPos(r, c), MkPos(r0, c0))(ifThen(isStart(Some(x)), posEq(MkPos(r, c), MkPos(r0, c0)),
+    gridIxAt<Cell>(onlyAt(MkPos(r0, c0)), g, r, c, x)(e)(only), s));
+}
+erased function startIs(g : List<List<Cell>>, r0 : Nat, c0 : Nat, only : IsTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), g)), p : Pos)
+    -> (s : IsTrue(isStart(atPos<Cell>(g, p)))) -> Id<Pos>[p, MkPos(r0, c0)] = switch p {
+  MkPos(r, c) => (s) => startAt(g, r0, c0, only, r, c, nth2<Cell>(g, r, c), Refl)(s);
+}
+
+// a timeline is a journey from (r0, c0)
+function from(r0 : Nat, c0 : Nat) -> (List<Went>) -> Timeline = (js : List<Went>) => MkTimeline(MkPos(r0, c0), js)
+function wentOf(t : Timeline) -> List<Went> = switch t { MkTimeline(p, js) => js; }
+erased function livedBack(g : List<List<Cell>>, r0 : Nat, c0 : Nat, only : IsTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), g)), y : Timeline)
+    -> (h : Timelines(g)(y)) -> Preimage<List<Went>, Timeline>(Runs(g, Some(MkPos(r0, c0))), from(r0, c0), y) = switch y {
+  MkTimeline(p, js) => (h) => livedBy(g, r0, c0, only, p, js, h);
+}
+erased function livedBy(g : List<List<Cell>>, r0 : Nat, c0 : Nat, only : IsTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), g)), p : Pos, js : List<Went>, h : Lived(g, p, js))
+    -> Preimage<List<Went>, Timeline>(Runs(g, Some(MkPos(r0, c0))), from(r0, c0), MkTimeline(p, js)) = switch h {
+  MkLived(entry, run) => atStart(g, r0, c0, p, js, run, startIs(g, r0, c0, only, p)(entry));
+}
+erased function atStart(g : List<List<Cell>>, r0 : Nat, c0 : Nat, p : Pos, js : List<Went>, run : Run(g)[Some(p), js], e : Id<Pos>[p, MkPos(r0, c0)])
+    -> Preimage<List<Went>, Timeline>(Runs(g, Some(MkPos(r0, c0))), from(r0, c0), MkTimeline(p, js)) =
+  transport<Pos>((q : Pos) => Preimage<List<Went>, Timeline>(Runs(g, Some(MkPos(r0, c0))), from(r0, c0), MkTimeline(q, js)), sym(e))(
+    MkPreimage(Runs(g, Some(MkPos(r0, c0))), from(r0, c0), MkTimeline(MkPos(r0, c0), js), js, transport<Pos>((q : Pos) => Run(g)[Some(q), js], e)(run), Refl))
+
+// THE ANSWER'S PROOF: as many timelines as the count at the S
+erased function timelines(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), r0 : Nat, c0 : Nat,
+    entry : IsTrue(isStart(nth2<Cell>(g, r0, c0))), only : IsTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), g)))
+    -> HowMany<Timeline>(Timelines(g), count(g, t, Some(MkPos(r0, c0)))) =
+  mapHowMany<List<Went>, Timeline>(Runs(g, Some(MkPos(r0, c0))), Timelines(g), count(g, t, Some(MkPos(r0, c0))),
+    claims(g, t, ok, lengthNat(g))(r0, c0, nthPast<List<Cell>>(g, r0)),
+    from(r0, c0), (x, y, e) => cong((z : Timeline) => wentOf(z), e),
+    (js, h) => MkLived(g, MkPos(r0, c0), js, entry, h),
+    (y, h) => livedBack(g, r0, c0, only, y)(h))
+
+// ---------------------------------------------------------------------------
+// 5. The program: count from the bottom row up, then let the test decide
+// ---------------------------------------------------------------------------
+
+// Helper (the algorithm, not trusted): the number of journeys from each place, a dynamic program
+// over the rows from the bottom up. `below` holds the counts of the row below (one where there is
+// no place: the journey ends). First every free place takes the count below it, then every
+// splitter the sum of its sides (one off the diagram). O(rows x columns) additions in binary.
+effect function table(rows : List<List<Cell>>) -{IO}-> List<List<Bin>> {
+  let below = arrayFill(0, one)!;
+  let counts : List<List<Bin>> = Nil;
+  for (row of reverse(rows)) {
+    const cells = arrayFromList(row)!;
+    const w = arrayLength(cells)!;
+    const here = arrayFill(w, one)!;
+    for (let c = 0; c < w; c = c + 1) {
+      if (!isSplitter(Some(arrayGetOr(cells, c, Space)!))) { arraySet(here, c, arrayGetOr(below, c, one)!)!; }
+    }
+    for (let c = 0; c < w; c = c + 1) {
+      if (isSplitter(Some(arrayGetOr(cells, c, Space)!))) { arraySet(here, c, binAdd(arrayGetOr(here, c - 1, one)!, arrayGetOr(here, c + 1, one)!))!; }
+    }
+    counts = Cons(arrayToList(here)!, counts);
+    below = here;
+  }
+  return counts;
+}
+
+// Helper (not trusted): where the S is. The certificate tests that it is an S, and the only one.
+function startIn(row : List<Cell>, c : Nat) -> Option<Nat> = switch row {
+  Nil => None;
+  Cons(x, rest) => isStart(Some(x)) ? Some(c) : startIn(rest, S(c));
+}
+function startOf(rows : List<List<Cell>>, r : Nat) -> Option<Pos> = switch rows {
+  Nil => None;
+  Cons(row, rest) => switch startIn(row, Z) { None => startOf(rest, S(r)); Some(c) => Some(MkPos(r, c)); };
+}
+
+// the certified answer, if the counts pass the test and the S is where the program says
+function certify(text : List<String>, m : Manifold(text), t : List<List<Bin>>) -> Option<Answer(text)> = switch startOf(rowsOf(text, m), Z) {
+  None => None;
+  Some(p) => switch p { MkPos(r0, c0) => certifyAt(text, m, t, r0, c0); };
+}
+function certifyAt(text : List<String>, m : Manifold(text), t : List<List<Bin>>, r0 : Nat, c0 : Nat) -> Option<Answer(text)> =
+  whenTrue(allPass<CL>(holds, lg(rowsOf(text, m), t)), (ok) =>
+    whenTrue(isStart(nth2<Cell>(rowsOf(text, m), r0, c0)), (entry) =>
+      whenTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), rowsOf(text, m)), (only) =>
+        Some(MkAnswer(text, m, binInt(onward(here(rowsOf(text, m), t, r0, c0))), answerOk(rowsOf(text, m), t, ok, r0, c0, entry, only))), None), None), None)
+// the count at the S, read as an `Int`, is the number of timelines
+erased function answerOk(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), r0 : Nat, c0 : Nat,
+    entry : IsTrue(isStart(nth2<Cell>(g, r0, c0))), only : IsTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), g)))
+    -> HowMany<Timeline>(Timelines(g), binInt(onward(here(g, t, r0, c0)))) =
+  transportT<Int>((n : Int) => HowMany<Timeline>(Timelines(g), n), sym(binIntOk(onward(here(g, t, r0, c0)))))(timelines(g, t, ok, r0, c0, entry, only))
+
+effect function report(text : List<String>) -{IO}-> String {
+  const read = readBack<List<Cell>>(render, guess, text);
+  return switch read {
+    None => "refused: not a diagram of ., ^ and S";
+    Some(rd) => switch manifoldOf(text, rd) {
+      None => "refused: not exactly one S";
+      Some(m) => reportOn(text, m, table(rowsOf(text, m))!);
+    };
+  };
+}
+function reportOn(text : List<String>, m : Manifold(text), t : List<List<Bin>>) -> String = switch certify(text, m, t) {
+  None => "refused: the counts found don't fit the rules";
+  Some(answer) => shown(text, answer);
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day07/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch txt { Some(t) => t; None => ""; }))!);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`Run`, `Lived`, `Timeline`). The proofs say the program
+// meets it as written; the pins say it is the puzzle's.
+
+// Challenge: the puzzle's three drawn timelines, as journeys of the specification. The second and
+// the third end at the same place; their choices differ, so they are two timelines.
+const exampleRows : List<List<Cell>> = map(guess, exampleLines);
+// LLLLLLL
+const alwaysLeftWent : List<Went> = Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Nil)))))));
+erased function alwaysLeft() -> Run(exampleRows)[Some(MkPos(Z, S(S(S(S(S(S(S(Z))))))))), alwaysLeftWent] =
+  Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Leaves(exampleRows, trivial))))))))))))))))))))))))
+// LRLRL
+const alternatingWent : List<Went> = Cons(WentLeft, Cons(WentRight, Cons(WentLeft, Cons(WentRight, Cons(WentLeft, Nil)))));
+erased function alternating() -> Run(exampleRows)[Some(MkPos(Z, S(S(S(S(S(S(S(Z))))))))), alternatingWent] =
+  Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Leaves(exampleRows, trivial))))))))))))))))))))))
+// LLLRRLR
+const roundaboutWent : List<Went> = Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentRight, Cons(WentRight, Cons(WentLeft, Cons(WentRight, Nil)))))));
+erased function roundabout() -> Run(exampleRows)[Some(MkPos(Z, S(S(S(S(S(S(S(Z))))))))), roundaboutWent] =
+  Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Leaves(exampleRows, trivial))))))))))))))))))))))))
+// the second and the third drawing are two timelines: their choices differ
+erased function twoTimelines(e : Id<List<Went>>[alternatingWent, roundaboutWent]) -> Absurd = switch e { }
+erased function drawn() -> Lived(exampleRows, MkPos(Z, S(S(S(S(S(S(S(Z)))))))), roundaboutWent) = MkLived(exampleRows, MkPos(Z, S(S(S(S(S(S(S(Z)))))))), roundaboutWent, trivial, roundabout())
+
+// Each rule on a small diagram: the S above a splitter whose right side is off the diagram.
+//   .S
+//   .^
+//   ..
+// Two timelines: left (down to the bottom and out), and right, out at the side.
+const smallLines : List<String> = Cons(".S", Cons(".^", Cons("..", Nil)));
+const smallRows : List<List<Cell>> = Cons(Cons(Space, Cons(Start, Nil)), Cons(Cons(Space, Cons(Splitter, Nil)), Cons(Cons(Space, Cons(Space, Nil)), Nil)));
+const small : Manifold(smallLines) = MkManifold(smallLines, MkRead(render, smallLines, smallRows, trivial), trivial);
+erased function smallLeft() -> Run(smallRows)[Some(MkPos(Z, S(Z))), Cons(WentLeft, Nil)] =
+  Falls(smallRows, trivial, GoesLeft(smallRows, trivial, Falls(smallRows, trivial, Falls(smallRows, trivial, Leaves(smallRows, trivial)))))
+erased function smallRight() -> Run(smallRows)[Some(MkPos(Z, S(Z))), Cons(WentRight, Nil)] =
+  Falls(smallRows, trivial, GoesRight(smallRows, trivial, Leaves(smallRows, trivial)))
+// the counts: the program's table passes the test, and the answer is 2
+const smallTable : List<List<Bin>> = Cons(Cons(one, Cons(B0(one), Nil)), Cons(Cons(one, Cons(B0(one), Nil)), Cons(Cons(one, Cons(one, Nil)), Nil)));
+const smallTwo : Id<String>[reportOn(smallLines, small, smallTable), "2"] = Refl;
+// a count too high, or one that leaves the side out, is refused
+const smallThree : Id<String>[reportOn(smallLines, small, Cons(Cons(one, Cons(B1(one), Nil)), Cons(Cons(one, Cons(B1(one), Nil)), Cons(Cons(one, Cons(one, Nil)), Nil)))),
+  "refused: the counts found don't fit the rules"] = Refl;
+const smallOne : Id<String>[reportOn(smallLines, small, Cons(Cons(one, Cons(one, Nil)), Cons(Cons(one, Cons(one, Nil)), Cons(Cons(one, Cons(one, Nil)), Nil)))),
+  "refused: the counts found don't fit the rules"] = Refl;
+
+// Two splitters side by side. The particle can go back and forth between them as often as it likes
+// (`backAndForth`, a journey of five choices); we don't prove that this makes the number infinite.
+// No table passes the test there (`pairNever`: the splitter's right side is a splitter), so the
+// program refuses.
+//   ..S
+//   .^^
+const pairLines : List<String> = Cons("..S", Cons(".^^", Nil));
+const pairRows : List<List<Cell>> = Cons(Cons(Space, Cons(Space, Cons(Start, Nil))), Cons(Cons(Space, Cons(Splitter, Cons(Splitter, Nil))), Nil));
+const pair : Manifold(pairLines) = MkManifold(pairLines, MkRead(render, pairLines, pairRows, trivial), trivial);
+const pairRefused : Id<String>[reportOn(pairLines, pair, Cons(Cons(one, Cons(one, Cons(B0(one), Nil))), Cons(Cons(one, Cons(B0(one), Cons(B0(one), Nil))), Nil))),
+  "refused: the counts found don't fit the rules"] = Refl;
+erased function pairNever(t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(pairRows, t)))) -> Absurd =
+  toCell(pairRows, t, nb(S(Z), S(Z), Right), (z : Option<Cell>) => not(isSplitter(z)),
+    andL(alone(rightAt(pairRows, t, S(Z), S(Z))), sumIs(num(here(pairRows, t, S(Z), S(Z))), onward(leftAt(pairRows, t, S(Z), S(Z))), onward(rightAt(pairRows, t, S(Z), S(Z)))),
+      andR(alone(leftAt(pairRows, t, S(Z), S(Z))), both(alone(rightAt(pairRows, t, S(Z), S(Z))), sumIs(num(here(pairRows, t, S(Z), S(Z))), onward(leftAt(pairRows, t, S(Z), S(Z))), onward(rightAt(pairRows, t, S(Z), S(Z))))),
+        thenOf(isSplitter(cellAt(here(pairRows, t, S(Z), S(Z)))),
+          both(alone(leftAt(pairRows, t, S(Z), S(Z))), both(alone(rightAt(pairRows, t, S(Z), S(Z))), sumIs(num(here(pairRows, t, S(Z), S(Z))), onward(leftAt(pairRows, t, S(Z), S(Z))), onward(rightAt(pairRows, t, S(Z), S(Z)))))),
+          binEq(num(here(pairRows, t, S(Z), S(Z))), onward(belowAt(pairRows, t, S(Z), S(Z)))),
+          settledHere(pairRows, t, ok, S(Z), S(Z), trivial),
+          fromCell(pairRows, t, Some(MkPos(S(Z), S(Z))), isSplitter, trivial)))))
+erased function backAndForth() -> Run(pairRows)[Some(MkPos(S(Z), S(S(Z)))), Cons(WentLeft, Cons(WentRight, Cons(WentLeft, Cons(WentRight, Cons(WentRight, Nil)))))] =
+  GoesLeft(pairRows, trivial, GoesRight(pairRows, trivial, GoesLeft(pairRows, trivial, GoesRight(pairRows, trivial, GoesRight(pairRows, trivial, Leaves(pairRows, trivial))))))
+
+export { Went, WentLeft, WentRight, Run, Timeline, Lived, Timelines }

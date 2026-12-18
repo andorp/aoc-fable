@@ -126,6 +126,8 @@ with `runPiecesIs`/`runPiecesFrom`: they agree for every list and fold), columns
 From its part 2: `foldlPush` (a fold that pushes onto a stack is `reverseOnto` of the `map`) and `mapCong` (`list.fab`).
 From 2025 Day 7: `reach.fab` (`Reach<A>(start, step)[x]`, the least set closed under rules, never run; `reachIn`: marks closed under the rules hold
 at everything reached; `Before` + `reachAll`: marks that each have a marked reason of lower rank are all reached), and `charsOf`/`charsFrom` moved to `reading.fab`.
+From its part 2: counting by construction in `howmany.fab` (`singleHowMany`, `mapHowMany` with `Preimage`, `addHowMany`: a singleton, a one-to-one image, a disjoint union),
+membership in `map` (`elemMap`, `elemUnmap`, `From`; `elem.fab`), `lenMap` and `nthPast` (`list.fab`; nothing past the end, at `shift(lengthNat(xs), r)`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -284,7 +286,8 @@ with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a ma
 function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3), a dynamic program as a table indexed by its size, whose entries are
 the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4),
 "the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2),
-"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6), a stack that reads from the right in a pass from the left, and an order that no answer can see held by a pin (2025 Day 6 part 2), the least set closed under rules as an inductive relation, with marks proven exactly that set by a local test in two halves, closed (nothing missing) and a reason of lower rank for each mark (nothing made up) (2025 Day 7).
+"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6), a stack that reads from the right in a pass from the left, and an order that no answer can see held by a pin (2025 Day 6 part 2), the least set closed under rules as an inductive relation, with marks proven exactly that set by a local test in two halves, closed (nothing missing) and a reason of lower rank for each mark (nothing made up) (2025 Day 7), the table of a dynamic program as the certificate, read back as counts of an inductive specification by
+singleton, one-to-one image and disjoint union, with an induction on the rows left (2025 Day 7 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1218,6 +1221,22 @@ effect function main() -{IO}-> Unit {
 - **A pin over computed example data**: `map(guess, lines)` and the drawing read into marks, used by several pins, are re-evaluated by each
   (the checker doesn't share a `const`): 17 s against 12 s with the same data as literals. We kept the computed form, which needs no pin of its own.
 - **`arraySet` out of range answers `false` and changes nothing**: the neighbours of a splitter at an edge need no bounds test.
+
+### The release, 0.48.0 (2025 Day 7 part 2)
+
+- **Count lists, not derivations.** Two proofs of one `prop` can't be told apart, so "different timelines" can't be "different derivations". Index the relation by what tells them
+  apart (`Run(g)[o, js]`, the choices) and count the index with `HowMany<List<Went>>`: lists compare with `cong`.
+- **A recurrence that counts is a proof by construction**: one thing (`singleHowMany`), a one-to-one image (`mapHowMany`), a disjoint union (`addHowMany`), each with an inversion lemma of the
+  relation ("a journey from a free place is a `Falls`", the other arms contradictions). A dynamic program's table, tested entry by entry against the recurrence, is then the certificate.
+- **`singleHowMany` with membership in `[x0]`, not `Id<A>[x, x0]`**: its "only that one" is proven by a `switch` on the derivation, a `prop`, which eliminates only into a proposition.
+- **Induction on the rows left, with `shift`**: `Claim(f) = (r, c, near : Id<…>[nth(g, shift(f, r)), None]) -> …`; at `S(k)` the place below gets `near` as it is, since `shift(S(k), r)` is
+  `shift(k, S(r))` by computation, and `nthPast` starts it at `lengthNat(g)`. A step that stays in the row (a splitter's sides) can't use the hypothesis: make the test ask that it ends at once.
+- **Importing a part pays for its pins**: `part2.fab` checks `part1.fab` again, pins included, on every `fable check` and `fable run` (22 of part 2's 33 s).
+- **A table of `Bin` counts costs O(places × bits) in time and memory**: the certificate keeps every count until the test has run. 410,000 places with counts of 1,888 bits took
+  16 s in node; 1.6 million with 7,579 bits ran out of heap. Fine at puzzle size; say where the limit is.
+- **A theorem instead of a refusal pin for one table**: "no table passes on this diagram" (`pairNever`) reads the test at one place with `settledHere`, `andL`/`andR`, and `toCell`, until the
+  checker computes `IsTrue(false)`. Two lists of constructors that differ: `(e : Id<List<Went>>[a, b]) -> Absurd = switch e { }`.
+- **`arrayGetOr` out of range gives its default**: reading `c - 1` at column 0 gives the count off the diagram with no bounds test.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -331,7 +331,7 @@ In node, start-up included:
 The reference takes 0.02 s on our input. Our time is the reading, the sweep, the test and the count, each a pass over the places; the two diagrams of one long dimension show that every
 pass over a row or over the rows is a loop. `labelGrid` is computed twice, for the test and for the count (the optimized JavaScript calls it in both places); it is one more pass.
 
-[`results.md`](results.md) has 16 cases three ways: all agree, and every answer is the reference's. The sweep draws diagrams of up to 10 × 12, half of them like the puzzle's (splitters on
+[`results.md`](results.md) has 16 cases three ways (19 since part 2 added three): all agree, and every answer is the reference's. The sweep draws diagrams of up to 10 × 12, half of them like the puzzle's (splitters on
 every other row, never side by side) and half with splitters anywhere, plus diagrams with no `S`, two, ragged rows or a stray character. With 500 diagrams (seed 2): no difference; none
 of the 204 puzzle-like ones refused; 65 of the 207 others refused, each predicted; all 48 with no `S` or two refused.
 
@@ -344,3 +344,310 @@ of the 204 puzzle-like ones refused; 65 of the 207 others refused, each predicte
 - **That the printer is unambiguous**: no two rows print as the same line.
 - **Getting to the lines**: reading the file, and `exactLines`.
 - **The compiler** and node.
+
+# Part 2: Timelines. A count at every place, proven by induction down the rows
+
+**Puzzle.** Now one particle goes through the diagram, and at each splitter it goes *both* ways: time splits, and in one timeline it went left, in the other right. How many timelines
+are there once every journey is complete? In the example, **40**. The puzzle draws three of them, and two end at the same place "but take a totally different path": they are two.
+
+The Python reference ([`reference/part2.py`](reference/part2.py)) counts the journeys from each place from the bottom row up, and gives **5748679033029** for our input in 0.02 s. It also
+has `count_brute`, which follows every journey one by one, for small diagrams.
+
+**Plan.**
+
+1. A journey is an inductive relation again, now indexed by its *choices*: `Run(g)[o, js]` says that from the place `o` there is a complete journey that went left and right as `js`
+   says. A timeline is where it started and its choices. "How many timelines" is a `HowMany<Timeline>`.
+2. The program counts the journeys from every place, row by row from the bottom. It lays the counts over the diagram, and a test of each place against its neighbours decides.
+3. One theorem, an induction on the number of rows below a place, says: where the test passes, the count at a place is the number of journeys from it.
+
+Today's ideas:
+
+- **Counting by construction** ([`lib/howmany.fab`](../../lib/howmany.fab), section M3): the number of journeys from a splitter is a sum, because a journey goes either left or right
+  (`addHowMany`), and the number of journeys from a free place is the number from the place below, because a journey from there is one from below with nothing added (`sameHowMany`).
+  Prefixing the choice is one-to-one (`mapHowMany`). These three, with `singleHowMany` for "one journey, the one that has ended", turn the puzzle's recurrence into a proof.
+- **A dynamic program as a certificate.** The table of the dynamic program is the certificate: its entries are tested against the recurrence, and the proof reads the recurrence back
+  as counts of the specification. The induction goes down the rows, with the number of rows left as its measure, so a step sideways (which stays in its row) must not need it.
+
+## 10. What changed
+
+In part 1, two beams in one place are one beam: the specification is a *set* of places. In part 2 they are two timelines: the specification is about *journeys*. The diagram, its
+reading, the one `S` and the rules of motion stay; `part2.fab` imports them from `part1.fab`:
+
+```fable
+import { Cell, Space, Splitter, Start, render, guess, isStart, isSplitter, isThere, isFree, Manifold, MkManifold, rowsOf, manifoldOf, exampleLines } from "./part1.fab"
+```
+
+Part 1's pins are checked again with every check of part 2, and every `fable run`: 22 of part 2's 33 s.
+
+**A splitter at an edge.** The puzzle doesn't say what happens to a particle that goes off at the side. Part 1 let the beam leave the diagram; here it is a journey that is
+complete, one timeline, like one that leaves at the bottom. Neither the example nor our input has a splitter at an edge, so no answer we know can confirm this. It is a choice, and the
+pin `smallTwo` below states it.
+
+## 11. Journeys and timelines
+
+```fable
+data Went { WentLeft | WentRight }
+```
+
+```fable
+prop Run(g : List<List<Cell>>)[o : Option<Pos>, js : List<Went>] {
+    Leaves<o : Option<Pos>>(gone : IsTrue(not(isThere(nbAt<Cell>(g, o))))) -> Run(g)[o, Nil]
+  | Falls<r : Nat, c : Nat, js : List<Went>>(free : IsTrue(isFree(nth2<Cell>(g, r, c))), next : Run(g)[nb(r, c, Down), js])
+      -> Run(g)[Some(MkPos(r, c)), js]
+  | GoesLeft<r : Nat, c : Nat, js : List<Went>>(split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), next : Run(g)[nb(r, c, Left), js])
+      -> Run(g)[Some(MkPos(r, c)), Cons(WentLeft, js)]
+  | GoesRight<r : Nat, c : Nat, js : List<Went>>(split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), next : Run(g)[nb(r, c, Right), js])
+      -> Run(g)[Some(MkPos(r, c)), Cons(WentRight, js)]
+}
+```
+
+Four sentences of the puzzle. The place is an `Option<Pos>`: `nb(r, c, Left)` of column 0 is `None`, and `nbAt` of `None` is no cell, so going off at the left is `Leaves` like
+any other way off the diagram. Part 1's `Move` asked of each rule that its target is on the diagram; here a journey may go anywhere, and `Leaves` says where it ends.
+
+Why the choices in the index? Because they are what makes two timelines two. The *place* where a journey ends is not enough (the puzzle's second and third timeline both end in column 6
+of the last row), and the *derivation* can't be compared: two proofs of one `prop` are not told apart. A list of `Went` can be, with `cong`. So we count lists of choices, and a timeline is
+
+```fable
+data Timeline { MkTimeline(from : Pos, went : List<Went>) }
+prop Lived(g : List<List<Cell>>, p : Pos, js : List<Went>) { MkLived(entry : IsTrue(isStart(atPos<Cell>(g, p))), run : Run(g)[Some(p), js]) }
+```
+
+and the answer is the number with a `HowMany`, as in part 1:
+
+```fable
+data Answer(text : List<String>) { MkAnswer(m : Manifold(text), n : Int, erased ok : HowMany<Timeline>(Timelines(rowsOf(text, m)), n)) }
+```
+
+Two splitters side by side let the particle go back and forth between them as often as it likes (`backAndForth` in section 16 is a journey of five choices). We don't prove
+that the number of timelines is then infinite: the program refuses such a diagram whatever its table (`pairNever`, section 16), so no answer depends on it.
+
+## 12. The algorithm: paths in a graph without cycles
+
+**Naive.** Follow every journey, as `count_brute` does: 5.7 · 10¹² of them on our input. Even at 10⁹ journeys a second that is more than an hour.
+
+**The key idea.** The number of journeys from a place depends only on the place. Name it N(p):
+
+- off the diagram: N = 1 (the journey is complete);
+- a free place (`.` or `S`): N(p) = N(the place below);
+- a splitter: N(p) = N(left) + N(right).
+
+The places form a graph without cycles (if no two splitters are side by side), and N counts its paths to the exits. Each row needs only the row below, and within a row the free
+places first: a splitter reads its sides, which are free. That is O(rows × columns) additions, 20,022 on our input.
+
+```fable
+effect function table(rows : List<List<Cell>>) -{IO}-> List<List<Bin>> {
+```
+
+**The numbers.** The count is 5.7 · 10¹², beyond a 32-bit integer, and it can double with each row of splitters: our input stacked ten times gives a count of 121 digits.
+`Int` is exact in FableScript, but the proof needs addition it can reason about, so the counts are binary `Bin`s ([`lib/bin.fab`](../../lib/bin.fab), from [2026 Day 8](../../2026/day08/README.md)),
+with `add` proven against `natAdd`. Each addition costs the length of the numbers, so the program is O(rows × columns × bits).
+
+**Pitfalls.** The order within a row: with the splitters first, a splitter reads its sides before they hold the count below, and the program prints
+`refused: the counts found don't fit the rules` on the example and on the input (we tried). An `arrayGetOr` out of range gives its default, so `c - 1` at column 0 and `c + 1` at the
+last column read one, the count off the diagram, with no bounds test.
+
+## 13. The certificate: the recurrence, tested at every place
+
+The table goes onto the diagram with `labelGrid`, as part 1's marks did, and each place is tested with its neighbours by `allPass`:
+
+```fable
+function onward(o : Option<CL>) -> Bin = isThere(cellAt(o)) ? num(o) : one
+function alone(o : Option<CL>) -> Bool = not(isSplitter(cellAt(o)))
+function settled(o : Option<CL>, d : Option<CL>, l : Option<CL>, rt : Option<CL>) -> Bool =
+  isSplitter(cellAt(o)) ? both(alone(l), both(alone(rt), sumIs(num(o), onward(l), onward(rt)))) : binEq(num(o), onward(d))
+```
+
+`onward` is N: the count of a place on the diagram, one off it. A free place must have the count below it (`binEq`); a splitter, the sum of its sides (`sumIs`, which checks
+c = a + b without building the sum), and **its sides must not be splitters**. That last condition is what the proof needs (section 15); it is also what refuses two splitters side by side,
+reached or not. A diagram with `^^` that the particle never reaches has finitely many timelines, and the certificate still refuses it (`cases/unreached-side-by-side`): sound, not complete.
+
+The `S` comes from the plain code too (`startOf`), and is tested: an `S` at the place it names, and no other `S` anywhere:
+
+```fable
+function onlyAt(p0 : Pos) -> (Nat, Nat, Cell) -> Bool = (r : Nat, c : Nat, x : Cell) => isStart(Some(x)) ? posEq(MkPos(r, c), p0) : true
+```
+
+`gridIx` ([`lib/grid.fab`](../../lib/grid.fab), 2026 Day 9) runs a test with each place's position, and `gridIxAt` reads it back at any place. Part 1's `oneStart` counts the `S`s; a
+count is no use to a proof that needs to know *where* the only one is.
+
+The test is O(rows × columns × bits), like the program, and easier than solving: it never follows a journey.
+
+## 14. Counting by construction
+
+`HowMany<A>(P, n)` ([2025 Day 4](../day04/README.md)) says that exactly n things have the property P, as a list of them without repetition that is never built. Part 1 used
+`countIs` to get one, and `sameHowMany` to change P. Part 2 builds them by the recurrence, with four general lemmas, now in [`lib/howmany.fab`](../../lib/howmany.fab):
+
+```fable
+erased function singleHowMany<A>(P : (A) -> Prop, x0 : A, here : P(x0), only : (x : A, h : P(x)) -> Elem<A>[x, Cons(x0, Nil)]) -> HowMany<A>(P, 1) =
+```
+
+```fable
+erased function mapHowMany<A, B>(P : (A) -> Prop, Q : (B) -> Prop, n : Int, a : HowMany<A>(P, n), f : (A) -> B,
+    inj : (x : A, y : A, e : Id<B>[f(x), f(y)]) -> Id<A>[x, y],
+    into : (x : A, h : P(x)) -> Q(f(x)),
+    back : (y : B, h : Q(y)) -> Preimage<A, B>(P, f, y)) -> HowMany<B>(Q, n) =
+```
+
+```fable
+erased function addHowMany<A>(P : (A) -> Prop, Q : (A) -> Prop, R : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(P, n), b : HowMany<A>(Q, m),
+    apart : (x : A, hp : P(x), hq : Q(x)) -> Absurd,
+    fromP : (x : A, h : P(x)) -> R(x), fromQ : (x : A, h : Q(x)) -> R(x),
+    split : (x : A, h : R(x)) -> Or(P(x), Q(x))) -> HowMany<A>(R, n + m) =
+```
+
+`singleHowMany`: one thing has P, and everything with P is it. "Is it" is membership in `[x0]`, not `Id<A>[x, x0]`. A proof about a `prop` such as `Run` can only give a proposition,
+and `Id` is a `Type` (``a proposition eliminates only into a proposition``). `mapHowMany`: a one-to-one f carries the list over (`distinctMap`, with `elemMap` and `elemUnmap` from
+[`lib/elem.fab`](../../lib/elem.fab) for membership in `map(f, xs)`). `addHowMany`: two properties that never hold together, and R is exactly "one or the other": the lists are
+appended (`lenAppend` for the length, `plusInt` for the `Int`).
+
+For the journeys, each lemma needs an *inversion* lemma: what a journey from a place of a known kind must look like. A journey from a free place is a `Falls` (`fallOf`), from a
+splitter a `GoesLeft` or `GoesRight` (`splitOf`), from off the diagram a `Leaves` (`endedOf`). Each is a `switch` on the journey whose other arms are contradictions, such as a place that is
+free and a splitter (`freeSplit`):
+
+```fable
+erased function fallOf(g : List<List<Cell>>, o : Option<Pos>, js : List<Went>, d : Run(g)[o, js])
+    -> (h : IsTrue(isFree(nbAt<Cell>(g, o)))) -> Run(g)[downOf(o), js] = switch d {
+```
+
+The hypothesis about the place comes in as the goal's argument (the goal lambda): a `switch` on a proof refines the goal, not the hypotheses (part 1, section 6).
+
+## 15. The proof: an induction on the rows left
+
+The claim about one place, and the theorem:
+
+```fable
+function Claim(g : List<List<Cell>>, t : List<List<Bin>>, f : Nat) -> Type =
+  (r : Nat, c : Nat, near : Id<Option<List<Cell>>>[nth<List<Cell>>(g, shift(f, r)), None]) -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), count(g, t, Some(MkPos(r, c))))
+```
+
+```fable
+erased function claims(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), f : Nat) -> Claim(g, t, f) = switch f {
+  Z => (r, c, near) => offCount(g, t, Some(MkPos(r, c)), rowGone(g, r, c, near));
+  S(k) => (r, c, near) => placeCount(g, t, ok, k, claims(g, t, ok, k), r, c, near, nth2<Cell>(g, r, c), Refl);
+}
+```
+
+`Claim(g, t, f)`: for every place whose row r has no row f further down (`nth(g, r + f)` is `None`), the journeys from it are as many as its count. The measure f is the number of
+rows left, and it gets smaller only when the place does: one row down.
+
+- **f = 0**: row r itself is missing, so the place is off the diagram: one journey (`offCount`, from `singleHowMany`).
+- **f = k + 1**, by the cell at the place (`placeCount`, which splits on `nth2(g, r, c)` as a variable with an equation, the trick of [2026 Day 8](../../2026/day08/README.md)):
+  - nothing: off the diagram, as above;
+  - free: as many as from (r + 1, c), whose rows left are k. `shift(S(k), r)` is `shift(k, S(r))` by computation ([2026 Day 9](../../2026/day09/README.md)'s `shift`), so `near` is
+    already the hypothesis for the place below, with no lemma about addition. The test says the count is the one below (`binSound`);
+  - a splitter: the sum of its sides (`splitRuns`, `sumIsSound`). A side is in the *same* row, where the induction hypothesis doesn't apply. That is why the test asks the sides not to
+    be splitters: a side is then off the diagram (column −1, or past the end of the row) or free, and a free place's count goes to the row below, where it does (`aloneAt`, `leftCount`).
+
+Only `claims` is recursive. The helpers take the hypothesis as a parameter `ih : Claim(g, t, k)`, the pattern of [2026 Day 12](../../2026/day12/README.md), and the theorem passes
+itself. The fuel at the start is the number of rows, and `nthPast` ([`lib/list.fab`](../../lib/list.fab)) proves `nth(g, shift(lengthNat(g), r))` is `None` for every r.
+
+From the `S`, `mapHowMany` with `MkTimeline(p0, ·)` turns journeys into timelines: `wentOf` undoes it (one-to-one), and every timeline starts at an `S`, which the test says is p0
+(`startIs`, from `gridIxAt` and `posSound`). Then `binIntOk` turns the count into the printed `Int`:
+
+```fable
+erased function answerOk(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), r0 : Nat, c0 : Nat,
+    entry : IsTrue(isStart(nth2<Cell>(g, r0, c0))), only : IsTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), g)))
+    -> HowMany<Timeline>(Timelines(g), binInt(onward(here(g, t, r0, c0)))) =
+```
+
+The whole proof, from the first inversion lemma to `answerOk`, checks in about 2 s. The emitted JavaScript keeps none of it: `MkAnswer = (m, n) => …`.
+
+## 16. Pinning the specification
+
+**The puzzle's three timelines**, as journeys of `Run` on the example. Each is about twenty constructors with `trivial` side conditions, which the checker evaluates on the example's rows:
+
+```fable
+const roundaboutWent : List<Went> = Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentRight, Cons(WentRight, Cons(WentLeft, Cons(WentRight, Nil)))))));
+```
+
+`alwaysLeft`, `alternating` and `roundabout` are the three drawings: left at every splitter, alternating, and the "totally different path". A wrong rule breaks a derivation (section 17
+has one). That the last two are two timelines is a theorem, since their lists differ:
+
+```fable
+erased function twoTimelines(e : Id<List<Went>>[alternatingWent, roundaboutWent]) -> Absurd = switch e { }
+```
+
+That they end at the same place is the drawings' word, not a pin: `Run` doesn't record where a journey ends.
+
+**Each rule on a small diagram**, part 1's `.S` over `.^` over `..`: a journey to the left that leaves at the bottom (`smallLeft`), one to the right that leaves at the side
+(`smallRight`), and the whole program on a table written by hand:
+
+```fable
+const smallTwo : Id<String>[reportOn(smallLines, small, smallTable), "2"] = Refl;
+```
+
+This is the edge convention: a journey off the side counts. It is in the specification (`Leaves` of the place beside the last column), the proof follows it, and only
+`smallRight` and `smallTwo` say that it is the one we meant. `smallThree` and `smallOne` pin
+refusals (a count too high; a count that leaves the side out), and `pairRefused` the refusal of `..S` over `.^^` for one table. For every table it is a theorem:
+
+```fable
+erased function pairNever(t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(pairRows, t)))) -> Absurd =
+```
+
+The test at the left splitter says its right side is no splitter (`settledHere`, then `andR` and `andL`), and `toCell` turns that into `IsTrue(not(isSplitter(…)))` of the place
+(1, 2), which the checker computes to `IsTrue(false)`. `backAndForth` is a journey of five choices there, LRLRR.
+
+The pins cost about 9 s of the 33 s check: 2 s for the three journeys on the example, 6 s for the small `reportOn`s, 1 s for `pairNever`.
+
+## 17. Try breaking it
+
+Each variant was checked with `fable check`, with the pins removed so that none hides an error; none compiled.
+
+| Change | Caught by | Message |
+|---|---|---|
+| a splitter's left side may be a splitter (`both(true, …)` for `alone(l)`) | the proof (`freeCount`, the first use of the test) | `cannot unify IsTrue(settled(here(g, t, r, c), …)) with IsTrue(isSplitter(cellAt(here(g, t, r, c))) ? both(alone(leftAt(g, t, r, c)), …` |
+| a free place's count is not tested (`: true`) | the proof (`freeCount`) | the same |
+| a splitter counts its left side twice (`onward(l), onward(l)`) | the proof (`freeCount`) | the same |
+| off the diagram is zero journeys (`onward` gives `BZ`) | the proof (`onwardThere`) | `cannot unify Id<Bin>[isThere(cellAt(o)) ? num(o) : one, num(o)] with Id<Bin>[onward(o), num(o)]` |
+| no test that the `S` is the only one | the checker | `cannot unify IsTrue(true) (that is, Truth, …) with IsTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), rowsOf(text, m)))` |
+| no test that p0 is an `S` | the checker | `cannot unify IsTrue(true) (that is, Truth, …) with IsTrue(isStart(nth2<Cell>(rowsOf(text, m), r0, c0)))` |
+| print one more (`binInt(…) + 1`) | the checker | `cannot unify HowMany<Timeline>(…, binInt(onward(…))) with HowMany<Timeline>(…, binInt(onward(…))+1)` |
+| left and right swapped in `GoesLeft` and `GoesRight` | the pin `alternating` | `cannot unify Truth with IsTrue(isSplitter(nth2<Cell>(exampleRows, S(S(S(S(S(S(S(S(Z)))))))), …))) (that is, Absurd, …)` |
+
+The first three are reported at the first place the test is read, `freeCount`, which reads the whole of `settled`: a change anywhere in the test is a type error there. The swap
+changes the specification, and the proofs, which never ask which side is which, still check: only the puzzle's drawing tells left from right. A bug in the
+program is no type error, and needs none: with the splitters before the free places (section 12) it refuses the example and the input.
+
+## 18. Running it
+
+```
+fable run 2025/day07/part2.fab 2025/day07/example      # 40
+fable run 2025/day07/part2.fab 2025/day07/input        # 5748679033029
+scripts/run.sh 2025 7 2                                # both JavaScript builds, timed
+python3 2025/day07/reference/sweep.py 500 2            # both parts, 500 random diagrams
+```
+
+In node, start-up included:
+
+| Diagram | count | plain | `--opt` |
+|---|---|---|---|
+| ours, 142 × 141 | 13 digits | 0.10 s | 0.09 s |
+| ours × 3 (stacked, the later `S`s blanked) | 37 digits | 0.20 s | 0.18 s |
+| ours × 10 | 121 digits | 0.86 s | 0.79 s |
+| 60,003 rows of 3 | 2 | 0.34 s | 0.37 s |
+| 3 rows of 100,001 | 2 | 0.56 s | 0.46 s |
+| 10,000 rows of 41, splitters dense, like the puzzle's | 569 digits (1,888 bits) | 16.2 s | 15.9 s |
+| 40,000 rows of 41, the same | 2,282 digits | out of memory | out of memory |
+
+The two long shapes show that every pass is a loop. The bits are what limits us: each count is a list of bits, added, compared and summed one bit at a time, and the
+certificate keeps the whole table, one count per place, until the test has run. That is O(rows × columns × bits) in time *and memory*: 410,000 places with counts of up to 1,888 bits
+take 16 s, and four times as many rows with four times the bits exhaust node's heap. (A free place shares the count below it, so only the splitters' sums allocate.) A plain
+program would keep two rows of machine integers, as the reference does with Python's (0.02 s on our input). Ours can't, cheaply: a test on `Int` gives no `Id` in the release, so the
+proof needs `Bin`, and the test needs the table. On puzzle-sized inputs this costs nothing visible; our input × 10 is 0.86 s.
+
+[`results.md`](results.md) has 19 cases three ways for each part: all agree, and every answer is the reference's. Three cases are new: `same-place-twice` (4 timelines, two of them end in the
+middle), `unreached-side-by-side` (part 1 answers 1; part 2 refuses), and `more-than-a-double`, 400 rows whose count, 584243102770435396848391, is far beyond the 2⁵³ of a JavaScript double.
+
+The sweep runs both parts' bundles on the same random diagrams, and checks the reference's dynamic program against `count_brute` wherever both answer (305 of the 500
+diagrams). With 500 diagrams (seed 2): no difference. Part 2 refused none of the 204 puzzle-like ones, 122 of the 207 with splitters anywhere (part 1 refused 65), 5 of the 21 ragged,
+and every diagram without exactly one `S` or with a stray character. Of the diagrams part 2 answered, 165 have a splitter at an edge.
+
+## What is *not* proven (part 2)
+
+- **The specification**: `Run` (with part 1's `isFree`, `isSplitter`, `isThere`, `isStart`), `Lived`, `Timeline`, `HowMany`, and `render`. In particular, that a timeline is its start and
+  its choices, and that a journey off the side is complete. Pinned against the puzzle's three drawn timelines and small diagrams.
+- **That the test accepts the right counts.** It refuses every diagram with two splitters side by side, reached or not. On the others the sweep found no refusal, but no proof says so.
+- **That two splitters side by side make infinitely many timelines**, and **that the second and third drawn timelines end at the same place**: we say both in the prose, and the program
+  depends on neither.
+- From part 1: **that the printer is unambiguous**, **getting to the lines** (reading the file, `exactLines`), and **the compiler** and node. The binary arithmetic, the read-out `binInt`
+  and the place of the `S` are proven.

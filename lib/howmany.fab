@@ -16,16 +16,21 @@
 // `distinctAppend` (2025 Day 5 part 2): two lists without repetition and with no element in common append to one;
 // `dconsOf` is `DCons` as a lemma, for a hypothesis applied in its field.
 //
+// Counting by construction (2025 Day 7 part 2): `singleHowMany` (exactly one thing), `mapHowMany` (an injective map
+// onto the things with Q: as many), `addHowMany` (two properties that exclude each other: the sum), with `Preimage`
+// (where a thing with Q comes from) and `distinctMap` (an injective map keeps a list without repetition).
+//
 // The number is an `Int`, since a program counts with `Int`: `fable:nat`'s `natToInt` is only in the proof.
 
-import { List, Cons, Nil, lengthNat, appendList } from "fable:list"
+import { List, Cons, Nil, map, lengthNat, appendList } from "fable:list"
 import { Nat, Z, S, natLeq, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { isTrueId, orCase } from "./prop.fab"
+import { Or, isTrueId, orCase } from "./prop.fab"
 import { transport } from "./id.fab"
-import { natLeqAntisym, upTo, leqSelf } from "./natprops.fab"
-import { Elem, Here, There, elemCase, elemSplit, Distinct, DNil, DCons } from "./elem.fab"
+import { natLeqAntisym, upTo, leqSelf, plusInt } from "./natprops.fab"
+import { lenAppend, lenMap } from "./list.fab"
+import { Elem, Here, There, elemCase, elemHead, elemFst, elemSnd, elemSplit, elemMap, From, MkFrom, elemUnmap, Distinct, DNil, DCons } from "./elem.fab"
 
 // ---------------------------------------------------------------------------
 // M1. The specification
@@ -100,4 +105,63 @@ erased function oneHowMany<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(
 erased function sameHowMany<A>(P : (A) -> Prop, Q : (A) -> Prop, n : Int, a : HowMany<A>(P, n), pq : (x : A, h : P(x)) -> Q(x), qp : (x : A, h : Q(x)) -> P(x)) -> HowMany<A>(Q, n) =
   MkHowMany(Q, n, a.xs, a.once, (x, e) => pq(x, a.only(x, e)), (x, h) => a.every(x, qp(x, h)), a.size)
 
-export { HowMany, MkHowMany, distinctAppend, dconsOf, sameHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }
+// ---------------------------------------------------------------------------
+// M3. Counting by construction (2025 Day 7 part 2)
+// ---------------------------------------------------------------------------
+
+// exactly one thing has P. "Only x0" is membership in [x0], a proposition: a proof about a `prop` (a derivation) can
+// only give a proposition, never an `Id`
+erased function singleHowMany<A>(P : (A) -> Prop, x0 : A, here : P(x0), only : (x : A, h : P(x)) -> Elem<A>[x, Cons(x0, Nil)]) -> HowMany<A>(P, 1) =
+  MkHowMany(P, 1, Cons(x0, Nil), dconsOf<A>(x0, Nil, (e) => notInNil<A, Absurd>(x0, e), DNil),
+    (x, e) => elemCase<A, P(x)>(x, x0, Nil, e)((s) => transport(P, sym(s))(here))((later) => notInNil<A, P(x)>(x, later)),
+    (x, h) => only(x, h),
+    Refl)
+erased function notInNil<A, C : Prop>(x : A, e : Elem<A>[x, Nil]) -> C = switch e { }
+
+// where a thing y with a property comes from: an x with P that f maps to y
+prop Preimage<A, B>(P : (A) -> Prop, f : (A) -> B, y : B) { MkPreimage(x : A, h : P(x), e : Id<B>[f(x), y]) }
+
+// an injective map keeps a list without repetition
+erased function distinctMap<A, B>(f : (A) -> B, inj : (x : A, y : A, e : Id<B>[f(x), f(y)]) -> Id<A>[x, y], xs : List<A>, d : Distinct<A>[xs])
+    -> Distinct<B>[map<A, B>(f, xs)] = switch xs {
+  Nil => DNil;
+  Cons(x, t) => dconsOf<B>(f(x), map<A, B>(f, t), (e) => freshMapped<A, B>(f, x, t, elemUnmap<A, B>(f, f(x), t, e))(inj)(freshOf(x, t, d)),
+    distinctMap<A, B>(f, inj, t, restOf(x, t, d)));
+}
+erased function freshMapped<A, B>(f : (A) -> B, x : A, t : List<A>, r : From<A, B>(f, t, f(x)))
+    -> (inj : (x : A, y : A, e : Id<B>[f(x), f(y)]) -> Id<A>[x, y]) -> (fresh : (e : Elem<A>[x, t]) -> Absurd) -> Absurd = switch r {
+  MkFrom(z, m, e) => (inj) => (fresh) => fresh(transport((w : A) => Elem<A>[w, t], inj(z, x, e))(m));
+}
+
+// THE MAP: an injective f from the things with P onto the things with Q; as many of each
+erased function mapHowMany<A, B>(P : (A) -> Prop, Q : (B) -> Prop, n : Int, a : HowMany<A>(P, n), f : (A) -> B,
+    inj : (x : A, y : A, e : Id<B>[f(x), f(y)]) -> Id<A>[x, y],
+    into : (x : A, h : P(x)) -> Q(f(x)),
+    back : (y : B, h : Q(y)) -> Preimage<A, B>(P, f, y)) -> HowMany<B>(Q, n) =
+  MkHowMany(Q, n, map<A, B>(f, a.xs), distinctMap<A, B>(f, inj, a.xs, a.once),
+    (y, m) => onlyMapped<A, B>(P, Q, f, a.xs, y, elemUnmap<A, B>(f, y, a.xs, m))((x, e) => a.only(x, e))(into),
+    (y, h) => everyMapped<A, B>(P, f, a.xs, y, back(y, h))((x, hp) => a.every(x, hp)),
+    trans(cong((k : Nat) => natToInt(k), lenMap<A, B>(f, a.xs)), a.size))
+erased function onlyMapped<A, B>(P : (A) -> Prop, Q : (B) -> Prop, f : (A) -> B, xs : List<A>, y : B, r : From<A, B>(f, xs, y))
+    -> (only : (x : A, e : Elem<A>[x, xs]) -> P(x)) -> (into : (x : A, h : P(x)) -> Q(f(x))) -> Q(y) = switch r {
+  MkFrom(x, m, e) => (only) => (into) => transport(Q, e)(into(x, only(x, m)));
+}
+erased function everyMapped<A, B>(P : (A) -> Prop, f : (A) -> B, xs : List<A>, y : B, r : Preimage<A, B>(P, f, y))
+    -> (every : (x : A, h : P(x)) -> Elem<A>[x, xs]) -> Elem<B>[y, map<A, B>(f, xs)] = switch r {
+  MkPreimage(x, h, e) => (every) => transport((z : B) => Elem<B>[z, map<A, B>(f, xs)], e)(elemMap<A, B>(f, x, xs, every(x, h)));
+}
+
+// THE SUM: R is P or Q, and nothing is both; as many as the two together
+erased function addHowMany<A>(P : (A) -> Prop, Q : (A) -> Prop, R : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(P, n), b : HowMany<A>(Q, m),
+    apart : (x : A, hp : P(x), hq : Q(x)) -> Absurd,
+    fromP : (x : A, h : P(x)) -> R(x), fromQ : (x : A, h : Q(x)) -> R(x),
+    split : (x : A, h : R(x)) -> Or(P(x), Q(x))) -> HowMany<A>(R, n + m) =
+  MkHowMany(R, n + m, appendList(a.xs, b.xs),
+    distinctAppend<A>(a.xs, b.xs, a.once, b.once, (x, ex, ey) => apart(x, a.only(x, ex), b.only(x, ey))),
+    (x, e) => orCase<Elem<A>[x, a.xs], Elem<A>[x, b.xs], R(x)>(elemSplit<A>(x, a.xs, b.xs, e))((ex) => fromP(x, a.only(x, ex)))((ey) => fromQ(x, b.only(x, ey))),
+    (x, h) => orCase<P(x), Q(x), Elem<A>[x, appendList(a.xs, b.xs)]>(split(x, h))((hp) => elemFst<A>(x, a.xs, b.xs, a.every(x, hp)))((hq) => elemSnd<A>(x, a.xs, b.xs, b.every(x, hq))),
+    trans(cong((k : Nat) => natToInt(k), lenAppend<A>(a.xs, b.xs)),
+      trans(plusInt(lengthNat(b.xs), lengthNat(a.xs)),
+        trans(cong((z : Int) => natToInt(lengthNat(b.xs)) + z, a.size), cong((z : Int) => z + n, b.size)))))
+
+export { HowMany, MkHowMany, singleHowMany, notInNil, Preimage, MkPreimage, distinctMap, freshMapped, mapHowMany, onlyMapped, everyMapped, addHowMany, distinctAppend, dconsOf, sameHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }

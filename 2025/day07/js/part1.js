@@ -68,6 +68,8 @@ const Elem = (x, xs) => "Elem";
 
 const Distinct = (xs) => "Distinct";
 
+const From = (f, xs, y) => "From";
+
 const Counted = (xs, n) => "Counted";
 
 const Suffix = (xs, t) => "Suffix";
@@ -96,6 +98,8 @@ const HowMany = (P, n) => "HowMany";
 const MkHowMany = (xs, once, only, every, size) => ({ tag: "MkHowMany", xs, once, only, every, size });
 
 const Without = (x, ys) => "Without";
+
+const Preimage = (P, f, y) => "Preimage";
 
 const Reach = (start, step, x) => "Reach";
 

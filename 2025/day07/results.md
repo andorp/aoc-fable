@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4302 lines, `js/part1.opt.js`: 1071 lines.
+`js/part1.js`: 4306 lines, `js/part1.opt.js`: 1071 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -16,10 +16,12 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/adjacent-splitters` | `refused: the beams found don't fit the rules` | same | same |
 | `cases/crlf` | `1` | same | same |
 | `cases/empty` | `refused: not exactly one S` | same | same |
+| `cases/more-than-a-double` | `1309` | same | same |
 | `cases/no-newline-at-end` | `1` | same | same |
 | `cases/no-start` | `refused: not exactly one S` | same | same |
 | `cases/other-character` | `refused: not a diagram of ., ^ and S` | same | same |
 | `cases/ragged` | `1` | same | same |
+| `cases/same-place-twice` | `3` | same | same |
 | `cases/splitter-at-left-edge` | `1` | same | same |
 | `cases/splitter-at-right-edge` | `1` | same | same |
 | `cases/splitter-under-splitter` | `1` | same | same |
@@ -27,5 +29,32 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/start-lower-down` | `1` | same | same |
 | `cases/start-on-last-row` | `0` | same | same |
 | `cases/two-starts` | `refused: not exactly one S` | same | same |
+| `cases/unreached-side-by-side` | `1` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5092 lines, `js/part2.opt.js`: 1309 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `40` | same | same |
+| `input` | `5748679033029` | same | same |
+| `cases/adjacent-splitters` | `refused: the counts found don't fit the rules` | same | same |
+| `cases/crlf` | `2` | same | same |
+| `cases/empty` | `refused: not exactly one S` | same | same |
+| `cases/more-than-a-double` | `584243102770435396848391` | same | same |
+| `cases/no-newline-at-end` | `2` | same | same |
+| `cases/no-start` | `refused: not exactly one S` | same | same |
+| `cases/other-character` | `refused: not a diagram of ., ^ and S` | same | same |
+| `cases/ragged` | `2` | same | same |
+| `cases/same-place-twice` | `4` | same | same |
+| `cases/splitter-at-left-edge` | `2` | same | same |
+| `cases/splitter-at-right-edge` | `2` | same | same |
+| `cases/splitter-under-splitter` | `2` | same | same |
+| `cases/splitters-meet-edges` | `4` | same | same |
+| `cases/start-lower-down` | `2` | same | same |
+| `cases/start-on-last-row` | `1` | same | same |
+| `cases/two-starts` | `refused: not exactly one S` | same | same |
+| `cases/unreached-side-by-side` | `refused: the counts found don't fit the rules` | same | same |
 
 **All builds agree with `fable run`.**

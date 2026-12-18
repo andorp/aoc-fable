@@ -15,7 +15,8 @@
 //   - `tally` (how many elements pass a test) and `tallyLeq` (when f of one reading of a list implies g of another): 2025 Day 4 part 2;
 //   - `appendAssoc` and `foldlAppend` (a left fold over two lists is a fold over the first, then the second): 2025 Day 6;
 //   - `foldlPush` (pushing every element onto a stack is reversing: the newest on top) and `mapCong` (functions
-//     equal at every element map a list alike): 2025 Day 6 part 2.
+//     equal at every element map a list alike): 2025 Day 6 part 2;
+//   - `lenMap` (a map keeps the length) and `nthPast` (as many steps on as the list is long, there is nothing): 2025 Day 7 part 2.
 //
 // `natAdd` recurses on its left argument, so each lemma is stated in the shape its induction peels:
 // a length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and only `plusZero` and
@@ -27,7 +28,8 @@ import { Nat, Z, S, natAdd, natSub, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue } from "fable:prop"
 import { minN, shift, succIf } from "./nat.fab"
-import { predEq, succIfMono, plusZero, plusSucc, leqPlusL, leqPlusR } from "./natprops.fab"
+import { predEq, succIfMono, plusZero, plusSucc, leqPlusL, leqPlusR, shiftS } from "./natprops.fab"
+import { transportT } from "./id.fab"
 import { Settles } from "./option.fab"
 import { andL, andR } from "./prop.fab"
 
@@ -385,6 +387,18 @@ erased function mapCong<A, B>(f : (A) -> B, g : (A) -> B, e : (x : A) -> Id<B>[f
                          cong((zs : List<B>) => Cons(g(x), zs), mapCong<A, B>(f, g, e, more)));
 }
 
+// a map keeps the length (2025 Day 7 part 2)
+erased function lenMap<A, B>(f : (A) -> B, xs : List<A>) -> Id<Nat>[lengthNat(map<A, B>(f, xs)), lengthNat(xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, more) => cong((z : Nat) => S(z), lenMap<A, B>(f, more));
+}
+
+// as many steps on from r as the list is long, there is nothing (2025 Day 7 part 2: a bound for an induction down the rows)
+erased function nthPast<A>(xs : List<A>, r : Nat) -> Id<Option<A>>[nth<A>(xs, shift(lengthNat(xs), r)), None] = switch xs {
+  Nil => Refl;
+  Cons(x, t) => transportT<Nat>((z : Nat) => Id<Option<A>>[nth<A>(Cons(x, t), z), None], sym(shiftS(lengthNat(t), r)))(nthPast<A>(t, r));
+}
+
 export {
   nth, headOf, tailOf, allSome, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
@@ -394,5 +408,5 @@ export {
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy,
   setNth, sumNat, sumSet, tally, tallyLeq,
-  appendAssoc, foldlAppend, foldlPush, mapCong
+  appendAssoc, foldlAppend, foldlPush, mapCong, lenMap, nthPast
 }
