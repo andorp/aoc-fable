@@ -120,6 +120,9 @@ From 2025 Day 5: `intervals.fab` (`Ivs[l, h]`, disjoint intervals in a search tr
 From its part 2: the numbers of a tree in `intervals.fab` (`span` with `spanIn`/`inSpan`/`spanCount`/`spanDistinct`; `listOf`, never built, with `listDistinct`
 and `coversElem`; `sizeOf` + `sizeIs`: the sum of the widths is the list's length; `blocksOf`, `InBlocks`, `blocksIn`) and the chain test (`linkFrom`/`linked`, generic over the
 links, with `linkedIn`: every number of every block is `Within` a link), `distinctAppend` and `dconsOf` (`howmany.fab`), `trueBy`, `oneOf2`, `oneOf3`, `pickTrue`, `pickFalse` (`prop.fab`).
+From 2025 Day 6: `pieces.fab` (`pieces(sep, xs)`, a list cut at its separators, `nonEmpty`, `closeAll`: the fold over the pieces; `runPieces`, the same in one pass, a loop,
+with `runPiecesIs`/`runPiecesFrom`: they agree for every list and fold), columns and rows in `vec.fab` (`rowsAcross(h, cols)`, a list of columns read across as h rows,
+`rowsAcrossFast` + `rowsAcrossFastIs`; `stepAll`, `foldRows`, `foldAcross`: folding the columns one step in every row is folding each row), `appendAssoc`, `foldlAppend` (`list.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -278,7 +281,7 @@ with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a ma
 function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3), a dynamic program as a table indexed by its size, whose entries are
 the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4),
 "the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2),
-"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2).
+"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1155,6 +1158,25 @@ effect function main() -{IO}-> Unit {
 - **A list made for run time goes onto an accumulator**: `blocksOnto(left, Cons(blk, blocksOnto(right, acc)))` recurses as deep as the tree; `appendList(blocksOf(left), …)` would recurse as deep as the left list is long.
   Keep the `appendList` form for lists that only proofs name (`listOf`).
 - **A plain-code bug a part makes visible**: merging across a gap of one passed part 1 on our input and is refused on it in part 2 (the gaps are there, no ID was in one).
+
+### The release, 0.48.0 (2025 Day 6)
+
+- **`substr(s, start, end)` takes an end, not a length**: `substr(s, i, 1)` is `""` for every i > 0. The characters of a string,
+  in a form that computes in types (`stringSplit` doesn't): `charsFrom(s, i, n) = … Cons(substr(s, i, i + 1), charsFrom(s, i + 1, m))`, with
+  n = `intToNat(strlen(s))` as fuel.
+- **Pin a comparison of computed lists as a `Bool` test, not as `Refl`.** `Id<List<String>>[write(sheet), lines] = Refl` took the checker 16 s and
+  4.2 GB on a 15-column sheet (18 columns: out of memory); `IsTrue(sameLines(write(sheet), lines)) = trivial` takes 0.4 s. Deciding the equation
+  seems to re-evaluate the unevaluated transposition many times, evaluating the test forces each cell once. `Id<Bool>[test, true] = Refl` is in between.
+- **A theorem over every input can replace the certificate** when the program is the specification walked in another order. State the general
+  law once (`foldAcross`: columns vs rows; `runPiecesIs`: one pass vs pieces) and keep the day's proof to the per-cell automata. Spec and program
+  then share only the puzzle's arithmetic and what a separator is: pin those (swapping `+` and `*` in the shared `apply` still checks).
+- **A loop invariant about a piece already begun**: state the one-pass theorem for every prefix p of the current piece (`foldl(step, start, p)`,
+  `isCons(p)`), so the induction can go on from the middle of a piece; "x joins p" is `p ++ [x]`, one more step by `foldlAppend`.
+- **Make both recursive calls before splitting on an applied function** (`sep(x)`): pass the test to a helper as a `Bool` variable b, with the
+  goal written as `b ? … : …` on both sides; the caller passes `sep(x)` and both sides unfold to that conditional, with no equation needed (`runCase`).
+- **A guess in plain code is no way into a pin**: `columnsFrom` hands `map(tailOf, rows)` on unevaluated, and a pin through it took 261 s or ran out of
+  memory. Write the example's value out (`col3`) and pin the printer on it instead; the guess isn't trusted anyway.
+- Joining a puzzle input side by side (`paste -d' ' input input …`) makes a valid larger sheet where stacking copies wouldn't.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -12,13 +12,14 @@
 //     every position, past the end included (`allAt`, `pairsAt`, `zipAt`, `nthBeyond`): Day 9;
 //   - `setNth` (replace one element), `sumNat`, and `sumSet` (lowering one term by at most one lowers
 //     the sum by at most one): Day 10; `allSome` (a list of options, if none is missing): Day 12;
-//   - `tally` (how many elements pass a test) and `tallyLeq` (when f of one reading of a list implies g of another): 2025 Day 4 part 2.
+//   - `tally` (how many elements pass a test) and `tallyLeq` (when f of one reading of a list implies g of another): 2025 Day 4 part 2;
+//   - `appendAssoc` and `foldlAppend` (a left fold over two lists is a fold over the first, then the second): 2025 Day 6.
 //
 // `natAdd` recurses on its left argument, so each lemma is stated in the shape its induction peels:
 // a length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and only `plusZero` and
 // `plusSucc` are needed.
 
-import { List, Cons, Nil, map, appendList, reverse, reverseOnto, lengthNat } from "fable:list"
+import { List, Cons, Nil, map, appendList, reverse, reverseOnto, lengthNat, foldl } from "fable:list"
 import { Option, None, Some } from "fable:option"
 import { Nat, Z, S, natAdd, natSub, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
@@ -342,6 +343,25 @@ erased function tallyLeq<C, A, B>(f : (A) -> Bool, g : (B) -> Bool, u : (C) -> A
   Cons(o, rest) => succIfMono(f(u(o)), g(v(o)), tally<A>(f, map<C, A>(u, rest)), tally<B>(g, map<C, B>(v, rest)), (h) => imp(o)(h), tallyLeq<C, A, B>(f, g, u, v, rest, imp));
 }
 
+// ---------------------------------------------------------------------------
+// L9. Appending and folding (2025 Day 6)
+// ---------------------------------------------------------------------------
+
+// (xs ++ ys) ++ zs = xs ++ (ys ++ zs), by induction on xs
+erased function appendAssoc<A>(xs : List<A>, ys : List<A>, zs : List<A>)
+    -> Id<List<A>>[appendList<A>(appendList<A>(xs, ys), zs), appendList<A>(xs, appendList<A>(ys, zs))] = switch xs {
+  Nil => Refl;
+  Cons(h, t) => cong((r : List<A>) => Cons(h, r), appendAssoc<A>(t, ys, zs));
+}
+
+// a left fold over xs ++ ys is the fold over ys, started where the fold over xs ended: by induction on
+// xs, for every start z. With ys = [x] it says that one more element is one more step
+erased function foldlAppend<A, B>(f : (B, A) -> B, z : B, xs : List<A>, ys : List<A>)
+    -> Id<B>[foldl<A, B>(f, z, appendList<A>(xs, ys)), foldl<A, B>(f, foldl<A, B>(f, z, xs), ys)] = switch xs {
+  Nil => Refl;
+  Cons(h, t) => foldlAppend<A, B>(f, f(z, h), t, ys);
+}
+
 export {
   nth, headOf, tailOf, allSome, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
@@ -350,5 +370,6 @@ export {
   allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, nthNext, nthBeyond,
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy,
-  setNth, sumNat, sumSet, tally, tallyLeq
+  setNth, sumNat, sumSet, tally, tallyLeq,
+  appendAssoc, foldlAppend
 }

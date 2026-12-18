@@ -7,12 +7,19 @@
 // length comes out as the n you already have, with no length proof (Days 3 and 9 wrote it as
 // `toVec`). `fromListExactToList` proves it is `xs` exactly when the lengths agree. `take` and `drop`
 // split a `Vec<A>[natAdd(k, m)]`, `init` and `last` take a non-empty one apart from the back.
+//
+// Written here (2025 Day 6): columns and rows. A list of columns of height h, `List<Vec<A>[h]>`, read across
+// is h rows, `rowsAcross(h, cols) : Vec<List<A>>[h]` (a transpose that can't lose an element: every column
+// has h of them). `rowsAcrossFast` is the same as a loop, for long lists (`rowsAcrossFastIs`). `foldAcross`:
+// a left fold over the columns that does one step in every row (`zipWith(step, acc, col)`) is each row's
+// own fold, so a program may walk a grid column by column while its specification reads it row by row.
 
 import { Nat, Z, S, natAdd } from "fable:nat"
-import { List, Cons, Nil, lengthNat } from "fable:list"
-import { Vec, VNil, VCons, toList } from "fable:vec"
+import { List, Cons, Nil, lengthNat, foldl, reverse, reverseOnto } from "fable:list"
+import { Vec, VNil, VCons, toList, replicate, zipWith } from "fable:vec"
 import { Option, Some, None, optionMap } from "fable:option"
-import { Id, Refl, cong, trans } from "fable:id"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { reverseReverse } from "./list.fab"
 
 // The last element, total for the same reason `head` is. The inner split on the tail is what
 // refines `k`: an empty tail teaches `k = Z`, a non-empty one `k = S(m)`.
@@ -110,4 +117,75 @@ function drop<A, m : Nat>(k : Nat, xs : Vec<A>[natAdd(k, m)]) -> Vec<A>[m] {
   return switch k { Z => xs; S(j) => switch xs { VCons(h, t) => drop(j, t); }; };
 }
 
-export { last, fromListExact, consSome, fromListExactToList, toListConsSome, consWhen, snoc, insertBy, init, pushOut, take, drop }
+// ---------------------------------------------------------------------------
+// Columns and rows (2025 Day 6)
+// ---------------------------------------------------------------------------
+
+// the rows across a list of columns of height h: row r holds the r-th element of every column, in the
+// columns' order. h is explicit: with no columns there are still h rows, all empty
+function rowsAcross<A>(h : Nat, cols : List<Vec<A>[h]>) -> Vec<List<A>>[h] = switch cols {
+  Nil => replicate<List<A>>(h, Nil);
+  Cons(c, more) => zipWith<A, List<A>, List<A>, h>((x : A, row : List<A>) => Cons(x, row), c, rowsAcross<A>(h, more));
+}
+
+// the same as a loop, from the last column: the columns reversed, each put in front of the rows so far
+function rowsOnto<A, h : Nat>(acc : Vec<List<A>>[h], back : List<Vec<A>[h]>) -> Vec<List<A>>[h] = switch back {
+  Nil => acc;
+  Cons(c, more) => rowsOnto<A, h>(zipWith<A, List<A>, List<A>, h>((x : A, row : List<A>) => Cons(x, row), c, acc), more);
+}
+function rowsAcrossFast<A>(h : Nat, cols : List<Vec<A>[h]>) -> Vec<List<A>>[h] =
+  rowsOnto<A, h>(replicate<List<A>>(h, Nil), reverse<Vec<A>[h]>(cols))
+
+// the loop on reversed columns onto the rows of ys is the rows of the columns put back in front of ys
+erased function rowsOntoIs<A, h : Nat>(back : List<Vec<A>[h]>, ys : List<Vec<A>[h]>)
+    -> Id<Vec<List<A>>[h]>[rowsOnto<A, h>(rowsAcross<A>(h, ys), back), rowsAcross<A>(h, reverseOnto<Vec<A>[h]>(back, ys))] = switch back {
+  Nil => Refl;
+  Cons(c, more) => rowsOntoIs<A, h>(more, Cons(c, ys));
+}
+
+// the loop is `rowsAcross`
+erased function rowsAcrossFastIs<A>(h : Nat, cols : List<Vec<A>[h]>)
+    -> Id<Vec<List<A>>[h]>[rowsAcrossFast<A>(h, cols), rowsAcross<A>(h, cols)] =
+  trans(rowsOntoIs<A, h>(reverse<Vec<A>[h]>(cols), Nil),
+        cong((cs : List<Vec<A>[h]>) => rowsAcross<A>(h, cs), reverseReverse<Vec<A>[h]>(cols)))
+
+// one step in every row: the step of a walk over the columns
+function stepAll<A, S, h : Nat>(step : (S, A) -> S, acc : Vec<S>[h], col : Vec<A>[h]) -> Vec<S>[h] = zipWith<S, A, S, h>(step, acc, col)
+
+// each row folded from its own start
+function foldRows<A, S, h : Nat>(step : (S, A) -> S, init : Vec<S>[h], rows : Vec<List<A>>[h]) -> Vec<S>[h] =
+  zipWith<S, List<A>, S, h>((s : S, row : List<A>) => foldl<A, S>(step, s, row), init, rows)
+
+// Folding the columns, one step in every row per column, is folding each row: by induction on the
+// columns, for every start. A column in front of the rows is one step first (`foldCons`), and no columns
+// leave every start as it is (`foldNone`).
+erased function foldAcross<A, S, h : Nat>(step : (S, A) -> S, init : Vec<S>[h], cols : List<Vec<A>[h]>)
+    -> Id<Vec<S>[h]>[foldl<Vec<A>[h], Vec<S>[h]>((acc : Vec<S>[h], col : Vec<A>[h]) => stepAll<A, S, h>(step, acc, col), init, cols),
+                     foldRows<A, S, h>(step, init, rowsAcross<A>(h, cols))] = switch cols {
+  Nil => sym(foldNone<A, S, h>(step, init));
+  Cons(c, more) => trans(foldAcross<A, S, h>(step, stepAll<A, S, h>(step, init, c), more),
+                         foldCons<A, S, h>(step, init, c, rowsAcross<A>(h, more)));
+}
+
+// empty rows leave every start as it is
+erased function foldNone<A, S, h : Nat>(step : (S, A) -> S, init : Vec<S>[h])
+    -> Id<Vec<S>[h]>[foldRows<A, S, h>(step, init, replicate<List<A>>(h, Nil)), init] = switch init {
+  VNil => Refl;
+  VCons(s, more) => vconsCong(s, foldNone(step, more));
+}
+
+// a column in front of the rows: one step in every row, then the rows
+erased function foldCons<A, S, h : Nat>(step : (S, A) -> S, init : Vec<S>[h], col : Vec<A>[h], rows : Vec<List<A>>[h])
+    -> Id<Vec<S>[h]>[foldRows<A, S, h>(step, stepAll<A, S, h>(step, init, col), rows),
+                     foldRows<A, S, h>(step, init, zipWith<A, List<A>, List<A>, h>((x : A, row : List<A>) => Cons(x, row), col, rows))] = switch init {
+  VNil => switch col { VNil => switch rows { VNil => Refl; }; };
+  VCons(s, more) => switch col { VCons(x, cs) => switch rows { VCons(r, rs) =>
+    vconsCong(foldl<A, S>(step, step(s, x), r), foldCons(step, more, cs, rs)); }; };
+}
+
+// the same element in front of equal vectors
+erased function vconsCong<A, m : Nat, xs : Vec<A>[m], ys : Vec<A>[m]>(x : A, e : Id<Vec<A>[m]>[xs, ys]) -> Id<Vec<A>[S(m)]>[VCons(x, xs), VCons(x, ys)] =
+  cong((v : Vec<A>[m]) => VCons(x, v), e)
+
+export { rowsAcross, rowsOnto, rowsAcrossFast, rowsOntoIs, rowsAcrossFastIs, stepAll, foldRows, foldAcross, foldNone, foldCons, vconsCong,
+         last, fromListExact, consSome, fromListExactToList, toListConsSome, consWhen, snoc, insertBy, init, pushOut, take, drop }

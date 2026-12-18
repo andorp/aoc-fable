@@ -1,0 +1,172 @@
+// lib/pieces.fab: a list cut into pieces at its separators, and a fold over the pieces done in one pass.
+//
+//     import { pieces, addFront, nonEmpty, isCons, closeAll, runPieces, runPiecesIs } from "../../lib/pieces.fab"
+//
+// Written here (2025 Day 6: a worksheet's columns, cut at the blank ones into problems). For any element
+// type, separator test and fold:
+//
+//   - `pieces(sep, xs)`: the pieces between separators, in their order, empty ones included (two separators
+//     side by side leave one between them, and so do separators at the ends), one more than there are
+//     separators; `nonEmpty` keeps the ones that have an element. Both are structural right folds, so they
+//     are the specification;
+//   - `closeAll(step, start, close, t, ps)`: fold each piece with `step` from `start`, and fold each result
+//     into a total with `close`, from the left;
+//   - `runPieces(sep, step, start, close, t, s, open, xs)`: the same in one pass over `xs`, a loop, with the
+//     fold of the current piece `s` and whether it has an element (`open`), closing it at each separator
+//     and at the end;
+//   - `runPiecesIs`: the pass is `closeAll` over the non-empty pieces, for every list, every start and
+//     every piece already begun; `runPiecesFrom` is its instance at the start of a list.
+//
+// No law of `step` or `close` is needed: the pass does the same steps in the same order, and only the
+// bookkeeping of where a piece ends has to be proven. That takes `foldlAppend` and `appendAssoc`
+// (lib/list.fab): one more element of a piece is one more step of its fold.
+
+import { List, Cons, Nil, appendList, foldl } from "fable:list"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { appendNil, appendAssoc, foldlAppend } from "./list.fab"
+
+// ---------------------------------------------------------------------------
+// P1. The pieces, and a fold over them (the specification)
+// ---------------------------------------------------------------------------
+
+// the pieces of xs between the elements that pass `sep`, in order; never `Nil`, since a list without
+// separators is one piece
+function pieces<A>(sep : (A) -> Bool, xs : List<A>) -> List<List<A>> = switch xs {
+  Nil => Cons(Nil, Nil);
+  Cons(x, rest) => sep(x) ? Cons(Nil, pieces<A>(sep, rest)) : addFront<A>(x, pieces<A>(sep, rest));
+}
+
+// x in front of the first piece
+function addFront<A>(x : A, ps : List<List<A>>) -> List<List<A>> = switch ps {
+  Nil => Cons(Cons(x, Nil), Nil);
+  Cons(p, more) => Cons(Cons(x, p), more);
+}
+
+// does the list have an element
+function isCons<A>(xs : List<A>) -> Bool = switch xs { Nil => false; Cons(x, rest) => true; }
+
+// the pieces that have an element
+function nonEmpty<A>(ps : List<List<A>>) -> List<List<A>> = switch ps {
+  Nil => Nil;
+  Cons(p, more) => switch p { Nil => nonEmpty<A>(more); Cons(x, rest) => Cons(p, nonEmpty<A>(more)); };
+}
+
+// each piece folded with `step` from `start`, and the results folded into t with `close`, from the left
+function closeAll<A, S, T>(step : (S, A) -> S, start : S, close : (T, S) -> T, t : T, ps : List<List<A>>) -> T = switch ps {
+  Nil => t;
+  Cons(p, more) => closeAll<A, S, T>(step, start, close, close(t, foldl<A, S>(step, start, p)), more);
+}
+
+// ---------------------------------------------------------------------------
+// P2. The same in one pass (the program)
+// ---------------------------------------------------------------------------
+
+// `s` is the fold of the current piece so far, `open` whether it has an element. A separator closes it
+// (if it is open) and starts the next one; any other element is one more step. A loop: every recursive
+// call is a tail call
+function runPieces<A, S, T>(sep : (A) -> Bool, step : (S, A) -> S, start : S, close : (T, S) -> T,
+                            t : T, s : S, open : Bool, xs : List<A>) -> T = switch xs {
+  Nil => open ? close(t, s) : t;
+  Cons(x, rest) => sep(x)
+    ? runPieces<A, S, T>(sep, step, start, close, open ? close(t, s) : t, start, false, rest)
+    : runPieces<A, S, T>(sep, step, start, close, t, step(s, x), true, rest);
+}
+
+// ---------------------------------------------------------------------------
+// P3. The pass is the fold over the pieces
+// ---------------------------------------------------------------------------
+
+// the piece p already begun, in front of the first piece of the rest
+function firstWith<A>(p : List<A>, ps : List<List<A>>) -> List<List<A>> = switch ps {
+  Nil => Cons(p, Nil);
+  Cons(q, more) => Cons(appendList<A>(p, q), more);
+}
+
+// For every total t, every piece p already begun and every rest xs: the pass, with p's fold and whether p
+// has an element, is the fold over the non-empty pieces of p ++ xs. By induction on xs; both recursive
+// calls are made before the split on the separator test (`runCase`), so the split needs no recursion.
+erased function runPiecesIs<A, S, T>(sep : (A) -> Bool, step : (S, A) -> S, start : S, close : (T, S) -> T,
+                                     t : T, p : List<A>, xs : List<A>)
+    -> Id<T>[runPieces<A, S, T>(sep, step, start, close, t, foldl<A, S>(step, start, p), isCons<A>(p), xs),
+             closeAll<A, S, T>(step, start, close, t, nonEmpty<A>(firstWith<A>(p, pieces<A>(sep, xs))))] = switch xs {
+  Nil => lastPiece<A, S, T>(step, start, close, t, p);
+  Cons(x, rest) => runCase<A, S, T>(sep, step, start, close, t, p, x, rest, sep(x),
+    runPiecesIs<A, S, T>(sep, step, start, close, isCons<A>(p) ? close(t, foldl<A, S>(step, start, p)) : t, Nil, rest),
+    runPiecesIs<A, S, T>(sep, step, start, close, t, appendList<A>(p, Cons(x, Nil)), rest));
+}
+
+// at the end of the list: the piece begun is closed if it has an element
+erased function lastPiece<A, S, T>(step : (S, A) -> S, start : S, close : (T, S) -> T, t : T, p : List<A>)
+    -> Id<T>[isCons<A>(p) ? close(t, foldl<A, S>(step, start, p)) : t,
+             closeAll<A, S, T>(step, start, close, t, nonEmpty<A>(Cons(appendList<A>(p, Nil), Nil)))] = switch p {
+  Nil => Refl;
+  Cons(y, ys) => cong((l : List<A>) => close(t, foldl<A, S>(step, step(start, y), l)), sym(appendNil<A>(ys)));
+}
+
+// The step, with the separator test as a variable b (the caller passes `sep(x)`, and both sides unfold to
+// a conditional on it). `atSep` is the pass from the next piece on, `inPiece` the pass with x added to p.
+erased function runCase<A, S, T>(sep : (A) -> Bool, step : (S, A) -> S, start : S, close : (T, S) -> T,
+                                 t : T, p : List<A>, x : A, rest : List<A>, b : Bool,
+    atSep : Id<T>[runPieces<A, S, T>(sep, step, start, close, isCons<A>(p) ? close(t, foldl<A, S>(step, start, p)) : t, foldl<A, S>(step, start, Nil), isCons<A>(Nil), rest),
+                  closeAll<A, S, T>(step, start, close, isCons<A>(p) ? close(t, foldl<A, S>(step, start, p)) : t, nonEmpty<A>(firstWith<A>(Nil, pieces<A>(sep, rest))))],
+    inPiece : Id<T>[runPieces<A, S, T>(sep, step, start, close, t, foldl<A, S>(step, start, appendList<A>(p, Cons(x, Nil))), isCons<A>(appendList<A>(p, Cons(x, Nil))), rest),
+                    closeAll<A, S, T>(step, start, close, t, nonEmpty<A>(firstWith<A>(appendList<A>(p, Cons(x, Nil)), pieces<A>(sep, rest))))])
+    -> Id<T>[b ? runPieces<A, S, T>(sep, step, start, close, isCons<A>(p) ? close(t, foldl<A, S>(step, start, p)) : t, start, false, rest)
+               : runPieces<A, S, T>(sep, step, start, close, t, step(foldl<A, S>(step, start, p), x), true, rest),
+             closeAll<A, S, T>(step, start, close, t, nonEmpty<A>(firstWith<A>(p, b ? Cons(Nil, pieces<A>(sep, rest)) : addFront<A>(x, pieces<A>(sep, rest)))))] {
+  if (b) {
+    return trans(atSep, closeAfter<A, S, T>(step, start, close, t, p, pieces<A>(sep, rest)));
+  } else {
+    return trans(sym(trans(
+        cong((z : S) => runPieces<A, S, T>(sep, step, start, close, t, z, isCons<A>(appendList<A>(p, Cons(x, Nil))), rest),
+             foldlAppend<A, S>(step, start, p, Cons(x, Nil))),
+        cong((c : Bool) => runPieces<A, S, T>(sep, step, start, close, t, step(foldl<A, S>(step, start, p), x), c, rest),
+             snocCons<A>(p, x)))),
+      trans(inPiece, cong((qs : List<List<A>>) => closeAll<A, S, T>(step, start, close, t, nonEmpty<A>(qs)), sym(firstSnoc<A>(p, x, pieces<A>(sep, rest))))));
+  }
+}
+
+// at a separator: closing the piece begun and going on from an empty one is the fold over the pieces
+// with p closed in front
+erased function closeAfter<A, S, T>(step : (S, A) -> S, start : S, close : (T, S) -> T, t : T, p : List<A>, ps : List<List<A>>)
+    -> Id<T>[closeAll<A, S, T>(step, start, close, isCons<A>(p) ? close(t, foldl<A, S>(step, start, p)) : t, nonEmpty<A>(firstWith<A>(Nil, ps))),
+             closeAll<A, S, T>(step, start, close, t, nonEmpty<A>(firstWith<A>(p, Cons(Nil, ps))))] =
+  trans(cong((qs : List<List<A>>) => closeAll<A, S, T>(step, start, close, isCons<A>(p) ? close(t, foldl<A, S>(step, start, p)) : t, qs), firstNil<A>(ps)),
+        closeFront<A, S, T>(step, start, close, t, p, ps))
+
+// the empty piece in front changes nothing
+erased function firstNil<A>(ps : List<List<A>>) -> Id<List<List<A>>>[nonEmpty<A>(firstWith<A>(Nil, ps)), nonEmpty<A>(ps)] = switch ps {
+  Nil => Refl;
+  Cons(q, more) => Refl;
+}
+
+// p closed in front of the rest: by cases on p (p ++ [] is p)
+erased function closeFront<A, S, T>(step : (S, A) -> S, start : S, close : (T, S) -> T, t : T, p : List<A>, ps : List<List<A>>)
+    -> Id<T>[closeAll<A, S, T>(step, start, close, isCons<A>(p) ? close(t, foldl<A, S>(step, start, p)) : t, nonEmpty<A>(ps)),
+             closeAll<A, S, T>(step, start, close, t, nonEmpty<A>(Cons(appendList<A>(p, Nil), ps)))] = switch p {
+  Nil => Refl;
+  Cons(y, ys) => cong((l : List<A>) => closeAll<A, S, T>(step, start, close, close(t, foldl<A, S>(step, step(start, y), l)), nonEmpty<A>(ps)),
+                      sym(appendNil<A>(ys)));
+}
+
+// x added to p: the fold has one more step, and the piece has an element
+erased function snocCons<A>(p : List<A>, x : A) -> Id<Bool>[isCons<A>(appendList<A>(p, Cons(x, Nil))), true] = switch p {
+  Nil => Refl;
+  Cons(y, ys) => Refl;
+}
+
+// x in front of the rest's first piece, after p, is x at the end of p
+erased function firstSnoc<A>(p : List<A>, x : A, ps : List<List<A>>)
+    -> Id<List<List<A>>>[firstWith<A>(p, addFront<A>(x, ps)), firstWith<A>(appendList<A>(p, Cons(x, Nil)), ps)] = switch ps {
+  Nil => Refl;
+  Cons(q, more) => cong((r : List<A>) => Cons(r, more), sym(appendAssoc<A>(p, Cons(x, Nil), q)));
+}
+
+// the pass from the start of a list is the fold over its non-empty pieces
+erased function runPiecesFrom<A, S, T>(sep : (A) -> Bool, step : (S, A) -> S, start : S, close : (T, S) -> T, t : T, xs : List<A>)
+    -> Id<T>[runPieces<A, S, T>(sep, step, start, close, t, start, false, xs),
+             closeAll<A, S, T>(step, start, close, t, nonEmpty<A>(pieces<A>(sep, xs)))] =
+  trans(runPiecesIs<A, S, T>(sep, step, start, close, t, Nil, xs),
+        cong((qs : List<List<A>>) => closeAll<A, S, T>(step, start, close, t, qs), firstNil<A>(pieces<A>(sep, xs))))
+
+export { pieces, addFront, isCons, nonEmpty, closeAll, runPieces, firstWith, runPiecesIs, runPiecesFrom }

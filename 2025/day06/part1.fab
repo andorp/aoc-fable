@@ -1,0 +1,429 @@
+// 2025 Day 6, part 1: the grand total of a cephalopod math worksheet, the answers of its problems
+// added together.
+//
+//   fable run 2025/day06/part1.fab 2025/day06/example   # 4277556
+//   fable run 2025/day06/part1.fab 2025/day06/input
+//
+// The tutorial is 2025/day06/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day06/part1.md)
+// ===========================================================================
+//
+//   (a) "each problem has a group of numbers that need to be either added (+)
+//        or multiplied (*) together"
+//                              -> `Op`, `Slot`, `Mark`: a number row holds spaces
+//                                 and digits only, the operator row spaces and
+//                                 signs only                                 (section 1)
+//   (b) "Each problem's numbers are arranged vertically; at the bottom of the
+//        problem is the symbol"
+//                              -> `Column`, `Sheet` (its columns, all of one height,
+//                                 at least one number row), printed back row by
+//                                 row by `write`                             (section 1)
+//   (c) "Problems are separated by a full column of only spaces"
+//                              -> `blankColumn`, and the problems are the
+//                                 non-empty `pieces` between blank columns   (section 2)
+//   (d) "The left/right alignment of numbers within each problem can be ignored"
+//                              -> `readNumber`: spaces, digits, spaces       (section 2)
+//   (e) "the grand total found by adding together all of the answers"
+//                              -> `answer`, `addUp`, `grandTotal`            (section 2)
+//
+// The puzzle shows only well-formed problems. Our reading refuses the rest rather than guess:
+// each number row of a problem holds exactly one number (no empty cell, no two numbers in one),
+// and the bottom row holds exactly one sign. Wider gaps between problems, and blank columns at
+// the edges, are only more separators.
+//
+// The specification reads the sheet the way the puzzle describes it: cut the columns at the
+// blank ones, then read each problem row by row. The program walks the columns once, left to
+// right, keeping a reading of every row of the current problem (section 3). A theorem says they
+// agree on every sheet (`fastIs`, section 4), so there is no run-time test, only the printing back
+// of the reading.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, appendList, reverse, lengthNat, foldl, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, intToNat } from "fable:nat"
+import { Vec, VNil, VCons, toList, replicate, zipWith } from "fable:vec"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { not } from "../../lib/prop.fab"
+import { tailOf } from "../../lib/list.fab"
+import { fromListExact, rowsAcross, rowsAcrossFast, stepAll, foldRows, foldAcross } from "../../lib/vec.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitOf } from "../../lib/decimal.fab"
+import { pieces, nonEmpty, closeAll, runPieces, runPiecesFrom } from "../../lib/pieces.fab"
+import { Doc, MkDoc, readDoc, exactLines, sameLines } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The worksheet
+// ---------------------------------------------------------------------------
+
+// Challenge: "either added (+) or multiplied (*) together"
+data Op { Plus | Times }
+
+// Challenge: "each problem has a group of numbers". A place in a number row is a space or a digit:
+// a sign there can't be written.
+data Slot { Gap | Dig(d : Digit) }
+
+// Challenge: "at the bottom of the problem is the symbol for the operation". A place in the bottom
+// row is a space or a sign: a digit there can't be written.
+data Mark { Blank | Sign(op : Op) }
+
+// Challenge: "Each problem's numbers are arranged vertically". The sheet is a list of columns, each
+// with one place in every number row (h of them) and one in the bottom row.
+data Column(h : Nat) { MkColumn(slots : Vec<Slot>[h], mark : Mark) }
+
+// Challenge: "a list of problems ... presented next to each other in a very long horizontal list".
+// At least one number row, `S(k)`, and every column as high as the sheet: a ragged sheet can't be
+// written.
+data Sheet { MkSheet(k : Nat, cols : List<Column(S(k))>) }
+
+// Helper: the number rows' places and the bottom row's marks of some columns
+function slotsOf<h : Nat>(cs : List<Column(h)>) -> List<Vec<Slot>[h]> = switch cs {
+  Nil => Nil;
+  Cons(c, more) => Cons(c.slots, slotsOf<h>(more));
+}
+function marksOf<h : Nat>(cs : List<Column(h)>) -> List<Mark> = switch cs {
+  Nil => Nil;
+  Cons(c, more) => Cons(c.mark, marksOf<h>(more));
+}
+
+// Challenge: the worksheet is "your puzzle input". The printer is the grammar: each number row is
+// the r-th place of every column (`rowsAcrossFast`, a loop, proven to be `rowsAcross`,
+// lib/vec.fab), then the bottom row.
+function slotText(s : Slot) -> String = switch s { Gap => " "; Dig(d) => showInt(digitInt(d)); }
+function markText(m : Mark) -> String = switch m { Blank => " "; Sign(op) => switch op { Plus => "+"; Times => "*"; }; }
+function rowText(ss : List<Slot>) -> String = joinWith("", map(slotText, ss))
+function write(sheet : Sheet) -> List<String> = switch sheet {
+  MkSheet(k, cols) => appendList(toList(vmapRows(rowsAcrossFast(S(k), slotsOf<S(k)>(cols)))),
+                                 Cons(joinWith("", map(markText, marksOf<S(k)>(cols))), Nil));
+}
+function vmapRows<h : Nat>(rows : Vec<List<Slot>>[h]) -> Vec<String>[h] = switch rows {
+  VNil => VNil;
+  VCons(r, more) => VCons(rowText(r), vmapRows(more));
+}
+
+// Helper, not trusted: a reading of the lines that `readDoc` keeps only if it prints back as them.
+// The last line is the bottom row, the others number rows; the columns are taken from all lines
+// in step. Anything it can't read becomes a place that prints differently, or no columns at all.
+function guess(lines : List<String>) -> Sheet = switch reverse(lines) {
+  Nil => noSheet;
+  Cons(bottom, back) => switch reverse(back) {
+    Nil => noSheet;
+    Cons(first, more) => MkSheet(lengthNat(more), columnsFrom(lengthNat(more), map(charsOf, Cons(first, more)), charsOf(bottom), Nil));
+  };
+}
+const noSheet : Sheet = MkSheet(Z, Nil);
+function columnsFrom(k : Nat, rows : List<List<String>>, bottom : List<String>, acc : List<Column(S(k))>) -> List<Column(S(k))> = switch bottom {
+  Nil => reverse(acc);
+  Cons(b, more) => switch fromListExact(S(k), map(slotOf, map(firstChar, rows))) {
+    None => Nil;
+    Some(v) => columnsFrom(k, map(tailOf, rows), more, Cons(MkColumn(S(k), v, markOf(b)), acc));
+  };
+}
+function firstChar(cs : List<String>) -> String = switch cs { Nil => "?"; Cons(c, more) => c; }
+function slotOf(c : String) -> Slot = switch digitOf(c) { None => Gap; Some(d) => Dig(d); }
+function markOf(c : String) -> Mark = eq(c, "+") ? Sign(Plus) : eq(c, "*") ? Sign(Times) : Blank
+// the characters of a string; `substr` and `strlen` compute in types, `stringSplit` doesn't
+function charsOf(s : String) -> List<String> = charsFrom(s, 0, intToNat(strlen(s)))
+function charsFrom(s : String, i : Int, n : Nat) -> List<String> = switch n {
+  Z => Nil;
+  S(m) => Cons(substr(s, i, i + 1), charsFrom(s, i + 1, m));
+}
+
+// ---------------------------------------------------------------------------
+// 2. The specification: cut at the blank columns, read each problem by rows
+// ---------------------------------------------------------------------------
+
+// Challenge: "Problems are separated by a full column of only spaces"
+function blankColumn<h : Nat>(c : Column(h)) -> Bool = onlyGaps(toList(c.slots)) ? isBlank(c.mark) : false
+function onlyGaps(ss : List<Slot>) -> Bool = switch ss {
+  Nil => true;
+  Cons(s, more) => switch s { Gap => onlyGaps(more); Dig(d) => false; };
+}
+function isBlank(m : Mark) -> Bool = switch m { Blank => true; Sign(op) => false; }
+
+// Challenge: "this worksheet contains four problems": the pieces between blank columns that have a
+// column (lib/pieces.fab)
+function problems(k : Nat, cols : List<Column(S(k))>) -> List<List<Column(S(k))>> =
+  nonEmpty<Column(S(k))>(pieces<Column(S(k))>((c : Column(S(k))) => blankColumn<S(k)>(c), cols))
+
+// Challenge: "The left/right alignment of numbers within each problem can be ignored". A row of a
+// problem is spaces, then at least one digit, then spaces; its number is the digits' value (Horner's
+// rule). Anything else (no digit, two numbers) is no number.
+function readNumber(ss : List<Slot>) -> Option<Int> = switch ss {
+  Nil => None;
+  Cons(s, more) => switch s { Gap => readNumber(more); Dig(d) => digitsThen(digitInt(d), more); };
+}
+function digitsThen(v : Int, ss : List<Slot>) -> Option<Int> = switch ss {
+  Nil => Some(v);
+  Cons(s, more) => switch s { Gap => onlyGaps(more) ? Some(v) : None; Dig(d) => digitsThen(10 * v + digitInt(d), more); };
+}
+
+// Challenge: "at the bottom of the problem is the symbol for the operation": exactly one sign
+function opOf(ms : List<Mark>) -> Option<Op> = switch ms {
+  Nil => None;
+  Cons(m, more) => switch m { Blank => opOf(more); Sign(op) => noSigns(more) ? Some(op) : None; };
+}
+function noSigns(ms : List<Mark>) -> Bool = switch ms {
+  Nil => true;
+  Cons(m, more) => switch m { Blank => noSigns(more); Sign(op) => false; };
+}
+
+// Challenge: "123 * 45 * 6 = 33210": the numbers, top to bottom, combined by the operation. There is
+// at least one (`S(h)`), so neither 0 nor 1 has to stand for an empty sum or product.
+function apply(op : Op, a : Int, b : Int) -> Int = switch op { Plus => a + b; Times => a * b; }
+function evaluate<h : Nat>(o : Option<Op>, ns : Vec<Option<Int>>[S(h)]) -> Option<Int> = switch o {
+  None => None;
+  Some(op) => switch ns { VCons(n, more) => switch n { None => None; Some(v) => combine(op, v, more); }; };
+}
+function combine<h : Nat>(op : Op, acc : Int, ns : Vec<Option<Int>>[h]) -> Option<Int> = switch ns {
+  VNil => Some(acc);
+  VCons(n, more) => switch n { None => None; Some(v) => combine(op, apply(op, acc, v), more); };
+}
+function readNumbers<h : Nat>(rows : Vec<List<Slot>>[h]) -> Vec<Option<Int>>[h] = switch rows {
+  VNil => VNil;
+  VCons(r, more) => VCons(readNumber(r), readNumbers(more));
+}
+
+// Challenge: "each problem has a group of numbers that need to be either added (+) or multiplied
+// (*)": its rows read across its columns (`rowsAcross`, lib/vec.fab), and its sign
+function answer(k : Nat, p : List<Column(S(k))>) -> Option<Int> =
+  evaluate<k>(opOf(marksOf<S(k)>(p)), readNumbers<S(k)>(rowsAcross<Slot>(S(k), slotsOf<S(k)>(p))))
+
+// Challenge: "the grand total of adding together all of the answers to the individual problems".
+// A problem without an answer leaves the sheet without one.
+function plus(a : Option<Int>, b : Option<Int>) -> Option<Int> = switch a {
+  None => None;
+  Some(x) => switch b { None => None; Some(y) => Some(x + y); };
+}
+function addUp(t : Option<Int>, vs : List<Option<Int>>) -> Option<Int> = switch vs {
+  Nil => t;
+  Cons(v, more) => addUp(plus(t, v), more);
+}
+function answers(k : Nat, ps : List<List<Column(S(k))>>) -> List<Option<Int>> = switch ps {
+  Nil => Nil;
+  Cons(p, more) => Cons(answer(k, p), answers(k, more));
+}
+function grandTotal(sheet : Sheet) -> Option<Int> = switch sheet {
+  MkSheet(k, cols) => addUp(Some(0), answers(k, problems(k, cols)));
+}
+
+// ---------------------------------------------------------------------------
+// 3. The program: one pass over the columns
+// ---------------------------------------------------------------------------
+
+// Helper: where the reading of one row of the current problem is. Each place moves it on: spaces
+// before the number, its digits (`In`, the value so far), spaces after it, or a second number
+// (`Broken`).
+data Reading { Before | In(v : Int) | After(v : Int) | Broken }
+function readStep(r : Reading, s : Slot) -> Reading = switch r {
+  Before => switch s { Gap => Before; Dig(d) => In(digitInt(d)); };
+  In(v) => switch s { Gap => After(v); Dig(d) => In(10 * v + digitInt(d)); };
+  After(v) => switch s { Gap => After(v); Dig(d) => Broken; };
+  Broken => Broken;
+}
+function readEnd(r : Reading) -> Option<Int> = switch r { Before => None; In(v) => Some(v); After(v) => Some(v); Broken => None; }
+
+// Helper: the signs of the current problem so far
+data Seen { NoSign | One(op : Op) | Clash }
+function see(sn : Seen, m : Mark) -> Seen = switch m {
+  Blank => sn;
+  Sign(op) => switch sn { NoSign => One(op); One(o) => Clash; Clash => Clash; };
+}
+function seenOp(sn : Seen) -> Option<Op> = switch sn { NoSign => None; One(op) => Some(op); Clash => None; }
+
+// Helper: the current problem, every row's reading and its signs. A column moves every row on by
+// one place (`stepAll`, lib/vec.fab), and its sign.
+data Open(h : Nat) { MkOpen(rows : Vec<Reading>[h], seen : Seen) }
+function colStep<h : Nat>(o : Open(h), c : Column(h)) -> Open(h) = switch o {
+  MkOpen(rs, sn) => switch c { MkColumn(ss, m) => MkOpen(h, stepAll<Slot, Reading, h>(readStep, rs, ss), see(sn, m)); };
+}
+function opened(k : Nat) -> Open(S(k)) = MkOpen(S(k), replicate(S(k), Before), NoSign)
+function finish<h : Nat>(o : Open(S(h))) -> Option<Int> = switch o {
+  MkOpen(rs, sn) => evaluate<h>(seenOp(sn), vmapEnd<S(h)>(rs));
+}
+function vmapEnd<h : Nat>(rs : Vec<Reading>[h]) -> Vec<Option<Int>>[h] = switch rs {
+  VNil => VNil;
+  VCons(r, more) => VCons(readEnd(r), vmapEnd(more));
+}
+function closeOpen<h : Nat>(t : Option<Int>, o : Open(S(h))) -> Option<Int> = plus(t, finish<h>(o))
+
+// Challenge: "What is the grand total". One pass, a loop (`runPieces`, lib/pieces.fab): a blank
+// column closes the current problem, any other column is one more step of it. O(rows × columns).
+function fast(sheet : Sheet) -> Option<Int> = switch sheet {
+  MkSheet(k, cols) => runPieces<Column(S(k)), Open(S(k)), Option<Int>>(
+    (c : Column(S(k))) => blankColumn<S(k)>(c), (o : Open(S(k)), c : Column(S(k))) => colStep<S(k)>(o, c), opened(k),
+    (t : Option<Int>, o : Open(S(k))) => closeOpen<k>(t, o), Some(0), opened(k), false, cols);
+}
+
+// ---------------------------------------------------------------------------
+// 4. The theorem: the pass is the specification, for every sheet
+// ---------------------------------------------------------------------------
+
+// One row: the reading from `Before` ends where `readNumber` does, and from each other state where
+// the matching part of `readNumber` does. By induction on the row; each place is one step of both.
+erased function beforeIs(ss : List<Slot>) -> Id<Option<Int>>[readEnd(foldl(readStep, Before, ss)), readNumber(ss)] = switch ss {
+  Nil => Refl;
+  Cons(s, more) => switch s { Gap => beforeIs(more); Dig(d) => inIs(digitInt(d), more); };
+}
+erased function inIs(v : Int, ss : List<Slot>) -> Id<Option<Int>>[readEnd(foldl(readStep, In(v), ss)), digitsThen(v, ss)] = switch ss {
+  Nil => Refl;
+  Cons(s, more) => switch s { Gap => afterIs(v, more); Dig(d) => inIs(10 * v + digitInt(d), more); };
+}
+erased function afterIs(v : Int, ss : List<Slot>) -> Id<Option<Int>>[readEnd(foldl(readStep, After(v), ss)), onlyGaps(ss) ? Some(v) : None] = switch ss {
+  Nil => Refl;
+  Cons(s, more) => switch s { Gap => afterIs(v, more); Dig(d) => brokenIs(more); };
+}
+erased function brokenIs(ss : List<Slot>) -> Id<Option<Int>>[readEnd(foldl(readStep, Broken, ss)), None] = switch ss {
+  Nil => Refl;
+  Cons(s, more) => brokenIs(more);
+}
+
+// The signs: the same, for `opOf`
+erased function noSignIs(ms : List<Mark>) -> Id<Option<Op>>[seenOp(foldl(see, NoSign, ms)), opOf(ms)] = switch ms {
+  Nil => Refl;
+  Cons(m, more) => switch m { Blank => noSignIs(more); Sign(op) => oneIs(op, more); };
+}
+erased function oneIs(op : Op, ms : List<Mark>) -> Id<Option<Op>>[seenOp(foldl(see, One(op), ms)), noSigns(ms) ? Some(op) : None] = switch ms {
+  Nil => Refl;
+  Cons(m, more) => switch m { Blank => oneIs(op, more); Sign(o) => clashIs(more); };
+}
+erased function clashIs(ms : List<Mark>) -> Id<Option<Op>>[seenOp(foldl(see, Clash, ms)), None] = switch ms {
+  Nil => Refl;
+  Cons(m, more) => switch m { Blank => clashIs(more); Sign(o) => clashIs(more); };
+}
+
+// Every row of a problem, each from `Before`: their ends are the rows' numbers
+erased function endsAre<h : Nat>(rows : Vec<List<Slot>>[h])
+    -> Id<Vec<Option<Int>>[h]>[vmapEnd<h>(foldRows<Slot, Reading, h>(readStep, replicate(h, Before), rows)), readNumbers<h>(rows)] = switch rows {
+  VNil => Refl;
+  VCons(r, more) => vconsBoth(beforeIs(r), endsAre(more));
+}
+erased function vconsBoth<A, m : Nat, x : A, y : A, xs : Vec<A>[m], ys : Vec<A>[m]>(e : Id<A>[x, y], f : Id<Vec<A>[m]>[xs, ys])
+    -> Id<Vec<A>[S(m)]>[VCons(x, xs), VCons(y, ys)] = switch e { Refl => switch f { Refl => Refl; }; }
+
+// A problem's columns, folded: the rows' readings and the signs, each folded on its own
+erased function splitFold<h : Nat>(rs : Vec<Reading>[h], sn : Seen, p : List<Column(h)>)
+    -> Id<Open(h)>[foldl<Column(h), Open(h)>((o : Open(h), c : Column(h)) => colStep<h>(o, c), MkOpen(h, rs, sn), p),
+                   MkOpen(h, foldl<Vec<Slot>[h], Vec<Reading>[h]>((acc : Vec<Reading>[h], col : Vec<Slot>[h]) => stepAll<Slot, Reading, h>(readStep, acc, col), rs, slotsOf<h>(p)),
+                          foldl<Mark, Seen>(see, sn, marksOf<h>(p)))] = switch p {
+  Nil => Refl;
+  Cons(c, more) => switch c { MkColumn(ss, m) => splitFold<h>(stepAll<Slot, Reading, h>(readStep, rs, ss), see(sn, m), more); };
+}
+
+// One problem: the pass over its columns finishes with its answer. The rows walked column by column
+// are each row walked on its own (`foldAcross`, lib/vec.fab).
+erased function problemIs(k : Nat, p : List<Column(S(k))>)
+    -> Id<Option<Int>>[finish<k>(foldl<Column(S(k)), Open(S(k))>((o : Open(S(k)), c : Column(S(k))) => colStep<S(k)>(o, c), opened(k), p)), answer(k, p)] =
+  trans(cong((o : Open(S(k))) => finish<k>(o), splitFold<S(k)>(replicate(S(k), Before), NoSign, p)),
+        finishBoth<k>(foldl<Vec<Slot>[S(k)], Vec<Reading>[S(k)]>((acc : Vec<Reading>[S(k)], col : Vec<Slot>[S(k)]) => stepAll<Slot, Reading, S(k)>(readStep, acc, col), replicate(S(k), Before), slotsOf<S(k)>(p)),
+                      vmapEnd<S(k)>(foldRows<Slot, Reading, S(k)>(readStep, replicate(S(k), Before), rowsAcross<Slot>(S(k), slotsOf<S(k)>(p)))),
+                      readNumbers<S(k)>(rowsAcross<Slot>(S(k), slotsOf<S(k)>(p))),
+                      foldl<Mark, Seen>(see, NoSign, marksOf<S(k)>(p)), opOf(marksOf<S(k)>(p)),
+                      cong((v : Vec<Reading>[S(k)]) => vmapEnd<S(k)>(v), foldAcross<Slot, Reading, S(k)>(readStep, replicate(S(k), Before), slotsOf<S(k)>(p))),
+                      endsAre<S(k)>(rowsAcross<Slot>(S(k), slotsOf<S(k)>(p))),
+                      noSignIs(marksOf<S(k)>(p))))
+erased function finishBoth<k : Nat>(rs : Vec<Reading>[S(k)], ends : Vec<Option<Int>>[S(k)], nums : Vec<Option<Int>>[S(k)], sn : Seen, op : Option<Op>,
+                                    e1 : Id<Vec<Option<Int>>[S(k)]>[vmapEnd<S(k)>(rs), ends], e2 : Id<Vec<Option<Int>>[S(k)]>[ends, nums],
+                                    e3 : Id<Option<Op>>[seenOp(sn), op])
+    -> Id<Option<Int>>[finish<k>(MkOpen(S(k), rs, sn)), evaluate<k>(op, nums)] =
+  trans(cong((v : Vec<Option<Int>>[S(k)]) => evaluate<k>(seenOp(sn), v), trans(e1, e2)),
+        cong((o : Option<Op>) => evaluate<k>(o, nums), e3))
+
+// The problems in order, each closed into the total
+erased function closeAllIs(k : Nat, t : Option<Int>, ps : List<List<Column(S(k))>>)
+    -> Id<Option<Int>>[closeAll<Column(S(k)), Open(S(k)), Option<Int>>((o : Open(S(k)), c : Column(S(k))) => colStep<S(k)>(o, c), opened(k),
+                                                                     (u : Option<Int>, o : Open(S(k))) => closeOpen<k>(u, o), t, ps),
+                       addUp(t, answers(k, ps))] = switch ps {
+  Nil => Refl;
+  Cons(p, more) => trans(
+    cong((z : Option<Int>) => closeAll<Column(S(k)), Open(S(k)), Option<Int>>((o : Open(S(k)), c : Column(S(k))) => colStep<S(k)>(o, c), opened(k),
+                                                                            (u : Option<Int>, o : Open(S(k))) => closeOpen<k>(u, o), plus(t, z), more),
+         problemIs(k, p)),
+    closeAllIs(k, plus(t, answer(k, p)), more));
+}
+
+// The theorem: on every sheet the pass gives the grand total, refusal included. `runPiecesFrom`
+// (lib/pieces.fab) is the cutting, `closeAllIs` the problems.
+erased function fastIs(sheet : Sheet) -> Id<Option<Int>>[fast(sheet), grandTotal(sheet)] = switch sheet {
+  MkSheet(k, cols) => trans(
+    runPiecesFrom<Column(S(k)), Open(S(k)), Option<Int>>((c : Column(S(k))) => blankColumn<S(k)>(c), (o : Open(S(k)), c : Column(S(k))) => colStep<S(k)>(o, c), opened(k),
+                                                         (t : Option<Int>, o : Open(S(k))) => closeOpen<k>(t, o), Some(0), cols),
+    closeAllIs(k, Some(0), problems(k, cols)));
+}
+
+// The answer: the pass's result, with the proof that it is the grand total
+data Total(sheet : Sheet) { MkTotal(n : Option<Int>, erased ok : Id<Option<Int>>[n, grandTotal(sheet)]) }
+function total(sheet : Sheet) -> Total(sheet) = MkTotal(sheet, fast(sheet), fastIs(sheet))
+
+// ---------------------------------------------------------------------------
+// 5. Pins: the puzzle's example, and what the reading refuses
+// ---------------------------------------------------------------------------
+
+// Challenge: the example worksheet, line by line, and the same sheet written column by column (the
+// guess is plain code, too slow for the checker on 15 columns)
+const exampleLines : List<String> = Cons("123 328  51 64 ", Cons(" 45 64  387 23 ", Cons("  6 98  215 314", Cons("*   +   *   +  ", Nil))));
+function col3(a : Slot, b : Slot, c : Slot, m : Mark) -> Column(S(S(S(Z)))) = MkColumn(S(S(S(Z))), VCons(a, VCons(b, VCons(c, VNil))), m)
+const exampleSheet : Sheet = MkSheet(S(S(Z)), Cons(col3(Dig(D1), Gap, Gap, Sign(Times)), Cons(col3(Dig(D2), Dig(D4), Gap, Blank), Cons(col3(Dig(D3), Dig(D5), Dig(D6), Blank),
+  Cons(col3(Gap, Gap, Gap, Blank),
+  Cons(col3(Dig(D3), Dig(D6), Dig(D9), Sign(Plus)), Cons(col3(Dig(D2), Dig(D4), Dig(D8), Blank), Cons(col3(Dig(D8), Gap, Gap, Blank),
+  Cons(col3(Gap, Gap, Gap, Blank),
+  Cons(col3(Gap, Dig(D3), Dig(D2), Sign(Times)), Cons(col3(Dig(D5), Dig(D8), Dig(D1), Blank), Cons(col3(Dig(D1), Dig(D7), Dig(D5), Blank),
+  Cons(col3(Gap, Gap, Gap, Blank),
+  Cons(col3(Dig(D6), Dig(D2), Dig(D3), Sign(Plus)), Cons(col3(Dig(D4), Dig(D3), Dig(D1), Blank), Cons(col3(Gap, Gap, Dig(D4), Blank), Nil))))))))))))))));
+
+// it prints as the example's lines (so it is the sheet `readDoc` keeps), its four problems have the
+// puzzle's answers, and the grand total is the puzzle's. The first is the test `readDoc` runs: as an
+// `Id<List<String>>[…] = Refl` the same pin took the checker 16 s and 4 GB, as a `Bool` 0.4 s
+const examplePrints : IsTrue(sameLines(write(exampleSheet), exampleLines)) = trivial;
+const exampleAnswers : Id<List<Option<Int>>>[answers(S(S(Z)), problems(S(S(Z)), exampleSheet.cols)),
+                                             Cons(Some(33210), Cons(Some(490), Cons(Some(4243455), Cons(Some(401), Nil))))] = Refl;
+const exampleTotal : Id<Option<Int>>[grandTotal(exampleSheet), Some(4277556)] = Refl;
+
+// "12 3" over "4 56" is no problem of two numbers per row: with no blank column between them, the
+// rows hold two numbers each (read by words, it would be 12 + 4 and 3 * 56)
+const wordsAreNotColumns : Id<Option<Int>>[grandTotal(guess(Cons("12 3", Cons("4 56", Cons("+  *", Nil))))), None] = Refl;
+// a problem with no sign or two signs, a row of a problem with no number or two
+const noSignRefused : Id<Option<Op>>[opOf(Cons(Blank, Cons(Blank, Nil))), None] = Refl;
+const twoSignsRefused : Id<Option<Op>>[opOf(Cons(Sign(Plus), Cons(Blank, Cons(Sign(Plus), Nil)))), None] = Refl;
+const noNumberRefused : Id<Option<Int>>[readNumber(Cons(Gap, Cons(Gap, Nil))), None] = Refl;
+const twoNumbersRefused : Id<Option<Int>>[readNumber(Cons(Dig(D1), Cons(Gap, Cons(Dig(D2), Nil)))), None] = Refl;
+const paddedNumber : Id<Option<Int>>[readNumber(Cons(Gap, Cons(Dig(D4), Cons(Dig(D2), Cons(Gap, Nil))))), Some(42)] = Refl;
+// wider gaps and blank edges are only separators; the sign may stand under any column of its problem
+const gapsAccepted : Id<Option<Int>>[grandTotal(guess(Cons(" 2  10 ", Cons(" 3   5 ", Cons("*    + ", Nil))))), Some(21)] = Refl;
+
+// ---------------------------------------------------------------------------
+// 6. Reading the input
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is the grand total". The text printed for a sheet: the number, or why there is
+// none. `printedIs`: it is the specification's total, printed, for every sheet, so a slip in the read-out
+// (an `n + 1`) is a type error, not a wrong answer.
+function report(t : Option<Int>) -> String = switch t {
+  None => "refused: a problem without exactly one sign, or a row of a problem without exactly one number";
+  Some(n) => showInt(n);
+}
+function printed(sheet : Sheet) -> String = report(total(sheet).n)
+erased function printedIs(sheet : Sheet) -> Id<String>[printed(sheet), report(grandTotal(sheet))] =
+  cong((t : Option<Int>) => report(t), total(sheet).ok)
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day06/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { Some(t) => t; None => ""; });
+  const got = readDoc<Sheet>(write, guess, text);
+  print(switch got {
+    None => "refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)";
+    Some(doc) => printed(doc.doc);
+  });
+  return {};
+}
+
+export { Op, Plus, Times, Slot, Gap, Dig, Mark, Blank, Sign, Column, MkColumn, Sheet, MkSheet, slotsOf, marksOf,
+  slotText, markText, rowText, write, vmapRows, guess, noSheet, columnsFrom, firstChar, slotOf, markOf, charsOf, charsFrom,
+  blankColumn, onlyGaps, isBlank, problems, readNumber, digitsThen, opOf, noSigns, apply, evaluate, combine, readNumbers,
+  answer, plus, addUp, answers, grandTotal, exampleLines, col3, exampleSheet }
