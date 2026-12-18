@@ -40,7 +40,7 @@ const Up = (by) => ({ tag: "Up", by });
 const Down = (by) => ({ tag: "Down", by });
 
 const At = (n, p) => ({ tag: "At", n, p });
-const From = (n, dx, dy, m) => ({ tag: "From", n, dx, dy, m });
+const part1$m$From = (n, dx, dy, m) => ({ tag: "part1.From", n, dx, dy, m });
 const Between = (n, a, b) => ({ tag: "Between", n, a, b });
 
 const MkPair2 = (x, y) => ({ tag: "MkPair2", x, y });
@@ -610,6 +610,24 @@ function both(a, b) {
 
 function parseUnsigned(s) {
   return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
+}
+
+function natEq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $v1 = b; switch ($v1.tag) {
+  case "Z": { return true; }
+  default: return false;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
 }
 
 function listedAll($p0, $p1) {
@@ -1230,7 +1248,7 @@ function instrOf(r) {
   case "None": { return None; }
   default: { const $s$4 = offsetOf(dy); switch ($s$4.tag) {
   case "None": { return None; }
-  default: return Some(From($s$1.value, $s$3.value, $s$4.value, $s$2.value));
+  default: return Some(part1$m$From($s$1.value, $s$3.value, $s$4.value, $s$2.value));
 } }
 } }
 } }
@@ -1383,29 +1401,11 @@ function build(items, lo, hi) {
   }
 }
 
-function natEq($p0, $p1) {
-  while (true) {
-    let a = $p0;
-    let b = $p1;
-    let $v = a;
-    switch ($v.tag) {
-      case "Z": { let $v1 = b; switch ($v1.tag) {
-  case "Z": { return true; }
-  default: return false;
-} }
-      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
-  case "Z": { return false; }
-  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
-} }
-    }
-  }
-}
-
 function fits(w, i) {
   const $s = i;
   switch ($s.tag) {
     case "At": { return posEq(w($s.n), $s.p); }
-    case "From": { return holds(part1$m$shift(w($s.m), $s.dx, $s.dy), w($s.n)); }
+    case "part1.From": { return holds(part1$m$shift(w($s.m), $s.dx, $s.dy), w($s.n)); }
     default: return holds(halfway(w($s.a), w($s.b)), w($s.n));
   }
 }
@@ -1414,7 +1414,7 @@ function termsOf(i) {
   const $s = i;
   switch ($s.tag) {
     case "At": { return Cons(MkTerm($s.n, S(Z), Z), Nil); }
-    case "From": { let n = $s.n; const $cse0 = S(Z); return Cons(MkTerm(n, $cse0, Z), Cons(MkTerm($s.m, Z, $cse0), Nil)); }
+    case "part1.From": { let n = $s.n; const $cse0 = S(Z); return Cons(MkTerm(n, $cse0, Z), Cons(MkTerm($s.m, Z, $cse0), Nil)); }
     default: { let n = $s.n; let a = $s.a; const $cse0 = S(Z); return Cons(MkTerm(n, S($cse0), Z), Cons(MkTerm(a, Z, $cse0), Cons(MkTerm($s.b, Z, $cse0), Nil))); }
   }
 }
@@ -1598,9 +1598,9 @@ const exC = letter(3n);
 
 const exX = letter(24n);
 
-const exIns = Cons(At(exA, pt(10n, 4n)), Cons(Between(exB, exA, exC), Cons(From(exC, Up(bitsOfFuel(6n, fuel64)), Up(bitsOfFuel(2n, fuel64)), exB), Cons(Between(exX, exC, exA), Nil))));
+const exIns = Cons(At(exA, pt(10n, 4n)), Cons(Between(exB, exA, exC), Cons(part1$m$From(exC, Up(bitsOfFuel(6n, fuel64)), Up(bitsOfFuel(2n, fuel64)), exB), Cons(Between(exX, exC, exA), Nil))));
 
-const exEntries = ((($cse1) => ((($cse0) => Cons(MkEntry(At(exA, pt(10n, 4n)), $cse0, Z), Cons(MkEntry(Between(exB, exA, exC), $cse1, Z), Cons(MkEntry(From(exC, Up(bitsOfFuel(6n, fuel64)), Up(bitsOfFuel(2n, fuel64)), exB), $cse0, Z), Cons(MkEntry(Between(exX, exC, exA), $cse1, Z), Nil))))))(S($cse1))))(S(Z));
+const exEntries = ((($cse1) => ((($cse0) => Cons(MkEntry(At(exA, pt(10n, 4n)), $cse0, Z), Cons(MkEntry(Between(exB, exA, exC), $cse1, Z), Cons(MkEntry(part1$m$From(exC, Up(bitsOfFuel(6n, fuel64)), Up(bitsOfFuel(2n, fuel64)), exB), $cse0, Z), Cons(MkEntry(Between(exX, exC, exA), $cse1, Z), Nil))))))(S($cse1))))(S(Z));
 
 const exAnswer = part2$m$MkAnswer(pt(16n, 6n));
 

@@ -34,7 +34,7 @@ function number(x : Num) -> Nat = numeral(digits(x))
 ```
 
 `number` is the meaning: Horner's rule in `Nat` ([`lib/decimal.fab`](../../lib/decimal.fab), from [2026 Day 8](../../2026/day08/README.md)). A `Nat` of 15 digits can't be built, so only types use it. The program
-compares `bin`, and the erased field `binOk` says that `bin` is the same number. Read once, when the line is read: the first version read every number into binary again at each comparison, up to six times per range.
+compares `bin`, and the erased field `binOk` says that `bin` is the same number. Read once, when the line is read: the first version read every number into binary again at each comparison, up to six times per range. (`Num` moved to [`lib/decimal.fab`](../../lib/decimal.fab) when [Day 9](../day09/README.md) needed it too.)
 
 The database is two lists, and it is printed by `write`:
 
@@ -143,7 +143,7 @@ function member<l : Nat, h : Option<Nat>>(t : Ivs[l, h], y : Bin) -> Bool = swit
 
 **A miss is sound** (`memberOut`): if `member` says `false`, `covers` says `false`. Below a, the right subtree can't cover y, since everything in it is above b ≥ a (`coversLow`, from the indices `bm` and `ab`). Above b, the left
 subtree can't, since everything in it is below a (`coversHigh`). That is where the indices pay off: the subtrees the search skips are ruled out by their types. A **hit** is not proven. That would need `binLt` false to mean
-"not less", and `binLt` is only sound, since a zero may be spelled `B0(BZ)`. We don't need it: for a hit, the hint names a range.
+"not less", and `binLt` is only proven sound (and got a zero spelled `B0(BZ)` wrong, until [Day 9](../day09/README.md) fixed it). We don't need it: for a hit, the hint names a range.
 
 **The tree covers every range.** For each range, one search along one path tests that the range lies inside one interval:
 
@@ -277,7 +277,7 @@ Multiplying ten by the number so far, instead of the number by ten, made the lar
 - **That `write` is unambiguous**: no two databases print as the same lines. A range has a `-` and an ID hasn't, and the first empty line separates the lists, but the proof needs facts about `strcat` on unknown strings,
   which the release doesn't have.
 - **Getting to the lines**: reading the file, and `exactLines`.
-- **That the program answers at all.** The certificate is sound, not complete: a bug in the hints, or a number with a zero spelled `B0(BZ)`, would give a refusal. `binNum` spells every number with no leading zero bit
+- **That the program answers at all.** The certificate is sound, not complete: a bug in the hints, or (before [Day 9](../day09/README.md) fixed `binLeq`) a number with a zero spelled `B0(BZ)`, would give a refusal. `binNum` spells every number with no leading zero bit
   (checked on `0`, `00`, `007`, `10`, `100`, `8`), and the sweep had no refusal.
 - **The compiler** and node.
 

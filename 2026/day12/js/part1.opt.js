@@ -836,7 +836,11 @@ function binLeBy($p0, $p1, $p2) {
   return true;
 } }
       case "B0": { let x = $v.h; let $v1 = b; switch ($v1.tag) {
-  case "BZ": { return false; }
+  case "BZ": { if (g) {
+  return false;
+} else {
+  return isZero(x);
+} }
   case "B0": { let y = $v1.h; $p0 = x; $p1 = y; $p2 = g; continue; }
   default: { let y = $v1.h; $p0 = x; $p1 = y; $p2 = false; continue; }
 } }
@@ -1398,7 +1402,7 @@ function printRooms(e, names, own, rooms) {
   }
 }
 
-function sameLines($p0, $p1) {
+function part1$m$sameLines($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -1461,7 +1465,7 @@ function plainNames($p0) {
 }
 
 function reads(w, names, start, text) {
-  return sameLines(printRooms(w.e, names, names, w.rooms), text) ? plainNames(toList(names)) ? String$whas$wEq.eq(index(start, names), "T") : false : false;
+  return part1$m$sameLines(printRooms(w.e, names, names, w.rooms), text) ? plainNames(toList(names)) ? String$whas$wEq.eq(index(start, names), "T") : false : false;
 }
 
 function isTitle(l) {

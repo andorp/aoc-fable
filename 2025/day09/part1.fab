@@ -1,0 +1,508 @@
+// 2025 Day 9, part 1: the largest rectangle with two red tiles as opposite corners.
+//
+//   fable run 2025/day09/part1.fab 2025/day09/example            # 50
+//   fable run 2025/day09/part1.fab 2025/day09/input
+//   fable run 2025/day09/part1.fab -- 2025/day09/input every     # the same, every pair tested
+//
+// The tutorial is 2025/day09/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day09/part1.md)
+// ===========================================================================
+//
+//   (a) "a list of where the red tiles are located in the grid", "7,1"
+//                              -> `Tile`: a column and a row, each a
+//                                 number as written (`Num`)               (section 1)
+//   (b) "a rectangle (shown as O) with an area of 24 between 2,5 and 9,7"
+//                              -> `area`: the tiles it covers, the rows and
+//                                 columns of both corners included        (section 1)
+//   (c) "You can choose any two red tiles as the opposite corners of your
+//        rectangle"            -> `Corners`: two tiles of the list (`Sub`) (section 1)
+//   (d) "what is the largest area of any rectangle you can make?"
+//                              -> `Largest` (lib/largest.fab): some two tiles
+//                                 make it, and no two make more           (section 1)
+//
+// Assumed by the puzzle, checked here: there are at least two tiles (else there
+// is no rectangle; refused), and each line is "column,row" in digits (printed
+// back, refused otherwise).
+//
+// The program finds the best pair on the four "staircases" of the tiles (section 6),
+// and the certificate tests that pair against far fewer pairs than all of them:
+// each tile has a tile of each staircase beyond it, and each pair of opposite
+// staircases fits under the answer. A theorem (section 3) says that this bounds
+// every pair. The test of every pair is there too (section 4), for comparison.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, isEmpty, map } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natMul, natLeq, intToNat, natToInt } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, not, andL, andR, idIsTrue } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { apart } from "../../lib/nat.fab"
+import { natLeqTrans, leqLtAbsurd, mulMono, otherWay, apartInside, apartSymL, apartSymR } from "../../lib/natprops.fab"
+import { sortBy } from "../../lib/list.fab"
+import { Elem, Sub, Keep, Leave, SubNil, subHead, subTail, Picked, pickTwo } from "../../lib/elem.fab"
+import { allWith, allPairs, allWithElem, allPairsSub, crossAll, crossAt, anyWith, Found, MkFound, anyFound } from "../../lib/pairs.fab"
+import { Bin, toNat, inc, mul, binLeq, binLeqSound, binLt, binLtSound, incSound, mulSound, binInt, binIntOk, apartBin, apartIs, apartIsSound } from "../../lib/bin.fab"
+import { Num, Digit, D0, D1, D2, D3, D4, D5, D7, D9, numValue, numText, numGuess, numOfDigits, numBinIs, binNum } from "../../lib/decimal.fab"
+import { Read, MkRead, readBack, exactLines, word } from "../../lib/reading.fab"
+import { Largest, MkLargest, oneLargest } from "../../lib/largest.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "a list of where the red tiles are located in the grid", "7,1". The
+// column, then the row ("between 2,5 and 9,7" is 8 columns wide and 3 rows high).
+data Tile { MkTile(x : Num, y : Num) }
+function column(t : Tile) -> Nat = numValue(t.x)
+function row(t : Tile) -> Nat = numValue(t.y)
+
+// Challenge: "a rectangle (shown as O) with an area of 24 between 2,5 and 9,7". The
+// tiles it covers: the corners' own columns and rows count, so the sides are one more
+// than how far apart the corners are (`apart`, lib/nat.fab).
+function area(p : Tile, q : Tile) -> Nat = natMul(S(apart(column(p), column(q))), S(apart(row(p), row(q))))
+
+// Challenge: "You can choose any two red tiles as the opposite corners of your
+// rectangle". Two tiles of the list (two places of it, in their order), and the
+// rectangle they make.
+prop Corners(tiles : List<Tile>)[n : Nat] { Two<p : Tile, q : Tile>(on : Sub<Tile>[Cons(p, Cons(q, Nil)), tiles]) -> Corners(tiles)[area(p, q)] }
+
+// Challenge: "what is the largest area of any rectangle you can make?" The answer is
+// `Largest(Rectangles(tiles), n)` (lib/largest.fab): two tiles make n, and no two make more.
+function Rectangles(tiles : List<Tile>) -> (Nat) -> Prop = (n : Nat) => Corners(tiles)[n]
+
+// ---------------------------------------------------------------------------
+// 2. One rectangle, in binary
+// ---------------------------------------------------------------------------
+//
+// A coordinate is up to six digits, and an area up to eleven: the program computes in
+// binary (`Num` carries each number's `Bin`, read once), and the proofs speak of `Nat`.
+
+// Helper: dx and dy are how far apart the columns and the rows of p and q are. The
+// differences are computed by `apartBin` (lib/bin.fab), which nothing proves: this tests them.
+function known(p : Tile, q : Tile, dx : Bin, dy : Bin) -> Bool = both(apartIs(p.x.bin, q.x.bin, dx), apartIs(p.y.bin, q.y.bin, dy))
+function areaFrom(dx : Bin, dy : Bin) -> Bin = mul(inc(dx), inc(dy))
+
+// what a tested difference is
+erased function sideIs(a : Num, b : Num, d : Bin, h : IsTrue(apartIs(a.bin, b.bin, d))) -> Id<Nat>[toNat(d), apart(numValue(a), numValue(b))] =
+  trans(sym(apartIsSound(a.bin, b.bin, d, h)),
+    trans(cong((z : Nat) => apart(z, toNat(b.bin)), numBinIs(a)), cong((z : Nat) => apart(numValue(a), z), numBinIs(b))))
+
+// the binary area is the area
+erased function areaIs(p : Tile, q : Tile, dx : Bin, dy : Bin, h : IsTrue(known(p, q, dx, dy))) -> Id<Nat>[toNat(areaFrom(dx, dy)), area(p, q)] =
+  trans(mulSound(inc(dx), inc(dy)),
+    trans(cong((z : Nat) => natMul(z, toNat(inc(dy))), trans(incSound(dx), cong((z : Nat) => S(z), sideIs(p.x, q.x, dx, andL(apartIs(p.x.bin, q.x.bin, dx), apartIs(p.y.bin, q.y.bin, dy), h))))),
+      cong((z : Nat) => natMul(S(apart(column(p), column(q))), z), trans(incSound(dy), cong((z : Nat) => S(z), sideIs(p.y, q.y, dy, andR(apartIs(p.x.bin, q.x.bin, dx), apartIs(p.y.bin, q.y.bin, dy), h)))))))
+
+// Helper: the rectangle of p and q is no larger than best. One test, run on many pairs.
+function fitsBy(best : Bin, p : Tile, q : Tile, dx : Bin, dy : Bin) -> Bool = both(known(p, q, dx, dy), binLeq(areaFrom(dx, dy), best))
+function fits(best : Bin, p : Tile, q : Tile) -> Bool = fitsBy(best, p, q, apartBin(p.x.bin, q.x.bin), apartBin(p.y.bin, q.y.bin))
+function fitsTo(best : Bin) -> (Tile, Tile) -> Bool = (p : Tile, q : Tile) => fits(best, p, q)
+
+erased function fitsBySound(best : Bin, p : Tile, q : Tile, dx : Bin, dy : Bin, h : IsTrue(fitsBy(best, p, q, dx, dy))) -> Id<Bool>[natLeq(area(p, q), toNat(best)), true] =
+  transportT((z : Nat) => Id<Bool>[natLeq(z, toNat(best)), true], areaIs(p, q, dx, dy, andL(known(p, q, dx, dy), binLeq(areaFrom(dx, dy), best), h)))(
+    binLeqSound(areaFrom(dx, dy), best, andR(known(p, q, dx, dy), binLeq(areaFrom(dx, dy), best), h)))
+erased function fitsSound(best : Bin, p : Tile, q : Tile, h : IsTrue(fits(best, p, q))) -> Id<Bool>[natLeq(area(p, q), toNat(best)), true] =
+  fitsBySound(best, p, q, apartBin(p.x.bin, q.x.bin), apartBin(p.y.bin, q.y.bin), h)
+
+// ---------------------------------------------------------------------------
+// 3. Every rectangle, from four staircases
+// ---------------------------------------------------------------------------
+//
+// Rows grow downwards, as in the puzzle's drawing. d is "up and left of" t if its
+// column and its row are no larger (level counts). Pushing one corner up and left and the
+// other down and right never makes a rectangle smaller: so if every tile has a tile up
+// and left of it in a list `ul`, one down and right in `dr`, and so on for `ur` and `dl`,
+// then every rectangle fits inside one whose corners come from `ul` and `dr`, or from
+// `dl` and `ur`. Testing those pairs bounds every pair. The lists are hints: any lists
+// that pass the tests will do, and they need not even be tiles of the input.
+
+// Challenge helper: where d lies from t.
+function upLeft(t : Tile) -> (Tile) -> Bool = (d : Tile) => both(binLeq(d.x.bin, t.x.bin), binLeq(d.y.bin, t.y.bin))
+function downRight(t : Tile) -> (Tile) -> Bool = (d : Tile) => both(binLeq(t.x.bin, d.x.bin), binLeq(t.y.bin, d.y.bin))
+function upRight(t : Tile) -> (Tile) -> Bool = (d : Tile) => both(binLeq(t.x.bin, d.x.bin), binLeq(d.y.bin, t.y.bin))
+function downLeft(t : Tile) -> (Tile) -> Bool = (d : Tile) => both(binLeq(d.x.bin, t.x.bin), binLeq(t.y.bin, d.y.bin))
+
+// Helper: t has a tile of each list beyond it, in that list's direction (a search in each).
+function covered(ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>) -> (Tile) -> Bool = (t : Tile) =>
+  both(anyWith<Tile>(upLeft(t), ul), both(anyWith<Tile>(downRight(t), dr), both(anyWith<Tile>(upRight(t), ur), anyWith<Tile>(downLeft(t), dl))))
+
+// Helper: a pair from `ul` and `dr` fits under best, unless b is strictly left of a or
+// strictly above it; a pair from `dl` and `ur`, unless b is strictly left or strictly below.
+// The pairs the theorem uses are never skipped (`held`), and a skip costs two comparisons.
+function fitsDownRight(best : Bin) -> (Tile, Tile) -> Bool = (a : Tile, b : Tile) =>
+  (binLt(b.x.bin, a.x.bin) ? true : binLt(b.y.bin, a.y.bin)) ? true : fits(best, a, b)
+function fitsUpRight(best : Bin) -> (Tile, Tile) -> Bool = (a : Tile, b : Tile) =>
+  (binLt(b.x.bin, a.x.bin) ? true : binLt(a.y.bin, b.y.bin)) ? true : fits(best, a, b)
+
+// THE TEST: every tile is covered, and the opposite staircases fit under best.
+// O(n·h) steps of search and h² pairs for staircases of about h tiles.
+function stairsOk(best : Bin, ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, tiles : List<Tile>) -> Bool =
+  both(allWith<Tile>(covered(ul, dr, ur, dl), tiles), both(crossAll<Tile, Tile>(fitsDownRight(best), ul, dr), crossAll<Tile, Tile>(fitsUpRight(best), dl, ur)))
+
+// a number below another, in `Nat`, from the test in binary
+erased function leqOf(a : Num, b : Num, h : IsTrue(binLeq(a.bin, b.bin))) -> Id<Bool>[natLeq(numValue(a), numValue(b)), true] =
+  transportT((z : Nat) => Id<Bool>[natLeq(numValue(a), z), true], numBinIs(b))(
+    transportT((z : Nat) => Id<Bool>[natLeq(z, toNat(b.bin)), true], numBinIs(a))(binLeqSound(a.bin, b.bin, h)))
+// the two halves of a `both` test of two comparisons, in `Nat`
+erased function leqFst(a : Num, b : Num, c : Num, d : Num, h : IsTrue(both(binLeq(a.bin, b.bin), binLeq(c.bin, d.bin)))) -> Id<Bool>[natLeq(numValue(a), numValue(b)), true] =
+  leqOf(a, b, andL(binLeq(a.bin, b.bin), binLeq(c.bin, d.bin), h))
+erased function leqSnd(a : Num, b : Num, c : Num, d : Num, h : IsTrue(both(binLeq(a.bin, b.bin), binLeq(c.bin, d.bin)))) -> Id<Bool>[natLeq(numValue(c), numValue(d)), true] =
+  leqOf(c, d, andR(binLeq(a.bin, b.bin), binLeq(c.bin, d.bin), h))
+
+// a < b in `Nat`, from the test in binary
+erased function ltOf(a : Num, b : Num, h : IsTrue(binLt(a.bin, b.bin))) -> Id<Bool>[natLeq(S(numValue(a)), numValue(b)), true] =
+  transportT((z : Nat) => Id<Bool>[natLeq(S(numValue(a)), z), true], numBinIs(b))(
+    transportT((z : Nat) => Id<Bool>[natLeq(S(z), toNat(b.bin)), true], numBinIs(a))(binLtSound(a.bin, b.bin, h)))
+
+// a test that skips when b < a or d < c holds x when a <= b and c <= d: neither skip can happen
+erased function held(a : Num, b : Num, c : Num, d : Num, x : Bool, ab : Id<Bool>[natLeq(numValue(a), numValue(b)), true], cd : Id<Bool>[natLeq(numValue(c), numValue(d)), true],
+    s : Bool, e : Id<Bool>[binLt(b.bin, a.bin), s], u : Bool, f : Id<Bool>[binLt(d.bin, c.bin), u]) -> (h : IsTrue((s ? true : u) ? true : x)) -> IsTrue(x) {
+  if (s) { return (h) => switch leqLtAbsurd(numValue(a), numValue(b), ab, ltOf(b, a, idIsTrue(binLt(b.bin, a.bin), e))) { }; }
+  if (u) { return (h) => switch leqLtAbsurd(numValue(c), numValue(d), cd, ltOf(d, c, idIsTrue(binLt(d.bin, c.bin), f))) { }; }
+  return (h) => h;
+}
+
+// THE KEY LEMMA. If p and q are no further apart than d1 and d2, column-wise and
+// row-wise, their rectangle is no larger.
+erased function insideBox(p : Tile, q : Tile, d1 : Tile, d2 : Tile,
+    xs : Id<Bool>[natLeq(apart(column(p), column(q)), apart(column(d1), column(d2))), true],
+    ys : Id<Bool>[natLeq(apart(row(p), row(q)), apart(row(d1), row(d2))), true]) -> Id<Bool>[natLeq(area(p, q), area(d1, d2)), true] =
+  mulMono(S(apart(column(p), column(q))), S(apart(column(d1), column(d2))), S(apart(row(p), row(q))), S(apart(row(d1), row(d2))), xs, ys)
+
+// the box of d1 and d2 passed the test, so p and q fit under best
+erased function viaBox(best : Bin, p : Tile, q : Tile, d1 : Tile, d2 : Tile,
+    xs : Id<Bool>[natLeq(apart(column(p), column(q)), apart(column(d1), column(d2))), true],
+    ys : Id<Bool>[natLeq(apart(row(p), row(q)), apart(row(d1), row(d2))), true],
+    fit : IsTrue(fits(best, d1, d2))) -> Id<Bool>[natLeq(area(p, q), toNat(best)), true] =
+  natLeqTrans(area(p, q), area(d1, d2), toNat(best), insideBox(p, q, d1, d2, xs, ys), fitsSound(best, d1, d2, fit))
+// d2 is down and right of d1, so the test didn't skip them
+erased function heldDownRight(best : Bin, d1 : Tile, d2 : Tile, ox : Id<Bool>[natLeq(column(d1), column(d2)), true], oy : Id<Bool>[natLeq(row(d1), row(d2)), true],
+    h : IsTrue(fitsDownRight(best)(d1, d2))) -> IsTrue(fits(best, d1, d2)) =
+  held(d1.x, d2.x, d1.y, d2.y, fits(best, d1, d2), ox, oy, binLt(d2.x.bin, d1.x.bin), Refl, binLt(d2.y.bin, d1.y.bin), Refl)(h)
+// d2 is up and right of d1
+erased function heldUpRight(best : Bin, d1 : Tile, d2 : Tile, ox : Id<Bool>[natLeq(column(d1), column(d2)), true], oy : Id<Bool>[natLeq(row(d2), row(d1)), true],
+    h : IsTrue(fitsUpRight(best)(d1, d2))) -> IsTrue(fits(best, d1, d2)) =
+  held(d1.x, d2.x, d2.y, d1.y, fits(best, d1, d2), ox, oy, binLt(d2.x.bin, d1.x.bin), Refl, binLt(d1.y.bin, d2.y.bin), Refl)(h)
+// a <= b <= c <= d
+erased function chain3(a : Nat, b : Nat, c : Nat, d : Nat, p : Id<Bool>[natLeq(a, b), true], q : Id<Bool>[natLeq(b, c), true], r : Id<Bool>[natLeq(c, d), true])
+    -> Id<Bool>[natLeq(a, d), true] = natLeqTrans(a, c, d, natLeqTrans(a, b, c, p, q), r)
+
+// The four ways p and q can lie, each with the two staircases it uses.
+// q is down and right of p: p's tile from `ul`, q's from `dr`
+erased function downRightCase(best : Bin, ul : List<Tile>, dr : List<Tile>, p : Tile, q : Tile, f1 : Found<Tile>(upLeft(p), ul), f2 : Found<Tile>(downRight(q), dr),
+    c : IsTrue(crossAll<Tile, Tile>(fitsDownRight(best), ul, dr)), px : Id<Bool>[natLeq(column(p), column(q)), true], py : Id<Bool>[natLeq(row(p), row(q)), true])
+    -> Id<Bool>[natLeq(area(p, q), toNat(best)), true] = switch f1 {
+  MkFound(d1, m1, ok1) => switch f2 {
+    MkFound(d2, m2, ok2) => viaBox(best, p, q, d1, d2,
+      apartInside(column(d1), column(d2), column(p), column(q), leqFst(d1.x, p.x, d1.y, p.y, ok1), px, leqFst(q.x, d2.x, q.y, d2.y, ok2)),
+      apartInside(row(d1), row(d2), row(p), row(q), leqSnd(d1.x, p.x, d1.y, p.y, ok1), py, leqSnd(q.x, d2.x, q.y, d2.y, ok2)),
+      heldDownRight(best, d1, d2,
+        chain3(column(d1), column(p), column(q), column(d2), leqFst(d1.x, p.x, d1.y, p.y, ok1), px, leqFst(q.x, d2.x, q.y, d2.y, ok2)),
+        chain3(row(d1), row(p), row(q), row(d2), leqSnd(d1.x, p.x, d1.y, p.y, ok1), py, leqSnd(q.x, d2.x, q.y, d2.y, ok2)),
+        crossAt<Tile, Tile>(fitsDownRight(best), ul, dr, d1, d2, m1, m2)(c)));
+  };
+}
+// q is up and right of p: p's tile from `dl`, q's from `ur`
+erased function upRightCase(best : Bin, dl : List<Tile>, ur : List<Tile>, p : Tile, q : Tile, f1 : Found<Tile>(downLeft(p), dl), f2 : Found<Tile>(upRight(q), ur),
+    c : IsTrue(crossAll<Tile, Tile>(fitsUpRight(best), dl, ur)), px : Id<Bool>[natLeq(column(p), column(q)), true], qy : Id<Bool>[natLeq(row(q), row(p)), true])
+    -> Id<Bool>[natLeq(area(p, q), toNat(best)), true] = switch f1 {
+  MkFound(d1, m1, ok1) => switch f2 {
+    MkFound(d2, m2, ok2) => viaBox(best, p, q, d1, d2,
+      apartInside(column(d1), column(d2), column(p), column(q), leqFst(d1.x, p.x, p.y, d1.y, ok1), px, leqFst(q.x, d2.x, d2.y, q.y, ok2)),
+      apartSymL(row(q), row(p), apart(row(d1), row(d2)), apartSymR(apart(row(q), row(p)), row(d2), row(d1),
+        apartInside(row(d2), row(d1), row(q), row(p), leqSnd(q.x, d2.x, d2.y, q.y, ok2), qy, leqSnd(d1.x, p.x, p.y, d1.y, ok1)))),
+      heldUpRight(best, d1, d2,
+        chain3(column(d1), column(p), column(q), column(d2), leqFst(d1.x, p.x, p.y, d1.y, ok1), px, leqFst(q.x, d2.x, d2.y, q.y, ok2)),
+        chain3(row(d2), row(q), row(p), row(d1), leqSnd(q.x, d2.x, d2.y, q.y, ok2), qy, leqSnd(d1.x, p.x, p.y, d1.y, ok1)),
+        crossAt<Tile, Tile>(fitsUpRight(best), dl, ur, d1, d2, m1, m2)(c)));
+  };
+}
+// q is down and left of p: q's tile from `dl`, p's from `ur`
+erased function downLeftCase(best : Bin, dl : List<Tile>, ur : List<Tile>, p : Tile, q : Tile, f1 : Found<Tile>(downLeft(q), dl), f2 : Found<Tile>(upRight(p), ur),
+    c : IsTrue(crossAll<Tile, Tile>(fitsUpRight(best), dl, ur)), qx : Id<Bool>[natLeq(column(q), column(p)), true], py : Id<Bool>[natLeq(row(p), row(q)), true])
+    -> Id<Bool>[natLeq(area(p, q), toNat(best)), true] = switch f1 {
+  MkFound(d1, m1, ok1) => switch f2 {
+    MkFound(d2, m2, ok2) => viaBox(best, p, q, d1, d2,
+      apartSymL(column(q), column(p), apart(column(d1), column(d2)),
+        apartInside(column(d1), column(d2), column(q), column(p), leqFst(d1.x, q.x, q.y, d1.y, ok1), qx, leqFst(p.x, d2.x, d2.y, p.y, ok2))),
+      apartSymR(apart(row(p), row(q)), row(d2), row(d1),
+        apartInside(row(d2), row(d1), row(p), row(q), leqSnd(p.x, d2.x, d2.y, p.y, ok2), py, leqSnd(d1.x, q.x, q.y, d1.y, ok1))),
+      heldUpRight(best, d1, d2,
+        chain3(column(d1), column(q), column(p), column(d2), leqFst(d1.x, q.x, q.y, d1.y, ok1), qx, leqFst(p.x, d2.x, d2.y, p.y, ok2)),
+        chain3(row(d2), row(p), row(q), row(d1), leqSnd(p.x, d2.x, d2.y, p.y, ok2), py, leqSnd(d1.x, q.x, q.y, d1.y, ok1)),
+        crossAt<Tile, Tile>(fitsUpRight(best), dl, ur, d1, d2, m1, m2)(c)));
+  };
+}
+// q is up and left of p: q's tile from `ul`, p's from `dr`
+erased function upLeftCase(best : Bin, ul : List<Tile>, dr : List<Tile>, p : Tile, q : Tile, f1 : Found<Tile>(upLeft(q), ul), f2 : Found<Tile>(downRight(p), dr),
+    c : IsTrue(crossAll<Tile, Tile>(fitsDownRight(best), ul, dr)), qx : Id<Bool>[natLeq(column(q), column(p)), true], qy : Id<Bool>[natLeq(row(q), row(p)), true])
+    -> Id<Bool>[natLeq(area(p, q), toNat(best)), true] = switch f1 {
+  MkFound(d1, m1, ok1) => switch f2 {
+    MkFound(d2, m2, ok2) => viaBox(best, p, q, d1, d2,
+      apartSymL(column(q), column(p), apart(column(d1), column(d2)),
+        apartInside(column(d1), column(d2), column(q), column(p), leqFst(d1.x, q.x, d1.y, q.y, ok1), qx, leqFst(p.x, d2.x, p.y, d2.y, ok2))),
+      apartSymL(row(q), row(p), apart(row(d1), row(d2)),
+        apartInside(row(d1), row(d2), row(q), row(p), leqSnd(d1.x, q.x, d1.y, q.y, ok1), qy, leqSnd(p.x, d2.x, p.y, d2.y, ok2))),
+      heldDownRight(best, d1, d2,
+        chain3(column(d1), column(q), column(p), column(d2), leqFst(d1.x, q.x, d1.y, q.y, ok1), qx, leqFst(p.x, d2.x, p.y, d2.y, ok2)),
+        chain3(row(d1), row(q), row(p), row(d2), leqSnd(d1.x, q.x, d1.y, q.y, ok1), qy, leqSnd(p.x, d2.x, p.y, d2.y, ok2)),
+        crossAt<Tile, Tile>(fitsDownRight(best), ul, dr, d1, d2, m1, m2)(c)));
+  };
+}
+
+// Helper: the four tiles a covered tile has, one from each staircase
+erased function ulOf(ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, t : Tile, h : IsTrue(covered(ul, dr, ur, dl)(t))) -> Found<Tile>(upLeft(t), ul) =
+  anyFound<Tile>(upLeft(t), ul)(andL(anyWith<Tile>(upLeft(t), ul), both(anyWith<Tile>(downRight(t), dr), both(anyWith<Tile>(upRight(t), ur), anyWith<Tile>(downLeft(t), dl))), h))
+erased function drRest(ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, t : Tile, h : IsTrue(covered(ul, dr, ur, dl)(t)))
+    -> IsTrue(both(anyWith<Tile>(downRight(t), dr), both(anyWith<Tile>(upRight(t), ur), anyWith<Tile>(downLeft(t), dl)))) =
+  andR(anyWith<Tile>(upLeft(t), ul), both(anyWith<Tile>(downRight(t), dr), both(anyWith<Tile>(upRight(t), ur), anyWith<Tile>(downLeft(t), dl))), h)
+erased function drOf(ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, t : Tile, h : IsTrue(covered(ul, dr, ur, dl)(t))) -> Found<Tile>(downRight(t), dr) =
+  anyFound<Tile>(downRight(t), dr)(andL(anyWith<Tile>(downRight(t), dr), both(anyWith<Tile>(upRight(t), ur), anyWith<Tile>(downLeft(t), dl)), drRest(ul, dr, ur, dl, t, h)))
+erased function urRest(ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, t : Tile, h : IsTrue(covered(ul, dr, ur, dl)(t)))
+    -> IsTrue(both(anyWith<Tile>(upRight(t), ur), anyWith<Tile>(downLeft(t), dl))) =
+  andR(anyWith<Tile>(downRight(t), dr), both(anyWith<Tile>(upRight(t), ur), anyWith<Tile>(downLeft(t), dl)), drRest(ul, dr, ur, dl, t, h))
+erased function urOf(ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, t : Tile, h : IsTrue(covered(ul, dr, ur, dl)(t))) -> Found<Tile>(upRight(t), ur) =
+  anyFound<Tile>(upRight(t), ur)(andL(anyWith<Tile>(upRight(t), ur), anyWith<Tile>(downLeft(t), dl), urRest(ul, dr, ur, dl, t, h)))
+erased function dlOf(ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, t : Tile, h : IsTrue(covered(ul, dr, ur, dl)(t))) -> Found<Tile>(downLeft(t), dl) =
+  anyFound<Tile>(downLeft(t), dl)(andR(anyWith<Tile>(upRight(t), ur), anyWith<Tile>(downLeft(t), dl), urRest(ul, dr, ur, dl, t, h)))
+
+// Helper: which way q lies from p, as two `Bool`s with their equations (s for the
+// columns, u for the rows), and the case that goes with it.
+erased function boundBy(best : Bin, ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, p : Tile, q : Tile,
+    cp : IsTrue(covered(ul, dr, ur, dl)(p)), cq : IsTrue(covered(ul, dr, ur, dl)(q)),
+    c1 : IsTrue(crossAll<Tile, Tile>(fitsDownRight(best), ul, dr)), c2 : IsTrue(crossAll<Tile, Tile>(fitsUpRight(best), dl, ur)),
+    s : Bool, e : Id<Bool>[natLeq(column(p), column(q)), s], u : Bool, f : Id<Bool>[natLeq(row(p), row(q)), u]) -> Id<Bool>[natLeq(area(p, q), toNat(best)), true] {
+  if (s) {
+    if (u) { return downRightCase(best, ul, dr, p, q, ulOf(ul, dr, ur, dl, p, cp), drOf(ul, dr, ur, dl, q, cq), c1, e, f); }
+    return upRightCase(best, dl, ur, p, q, dlOf(ul, dr, ur, dl, p, cp), urOf(ul, dr, ur, dl, q, cq), c2, e, otherWay(row(p), row(q), f));
+  }
+  if (u) { return downLeftCase(best, dl, ur, p, q, dlOf(ul, dr, ur, dl, q, cq), urOf(ul, dr, ur, dl, p, cp), c2, otherWay(column(p), column(q), e), f); }
+  return upLeftCase(best, ul, dr, p, q, ulOf(ul, dr, ur, dl, q, cq), drOf(ul, dr, ur, dl, p, cp), c1, otherWay(column(p), column(q), e), otherWay(row(p), row(q), f));
+}
+
+// THE THEOREM: if the staircase test passes, every two tiles fit under best.
+erased function stairsBound(best : Bin, ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, tiles : List<Tile>,
+    ok : IsTrue(stairsOk(best, ul, dr, ur, dl, tiles)), p : Tile, q : Tile, mp : Elem<Tile>[p, tiles], mq : Elem<Tile>[q, tiles])
+    -> Id<Bool>[natLeq(area(p, q), toNat(best)), true] {
+  const cov = andL(allWith<Tile>(covered(ul, dr, ur, dl), tiles), both(crossAll<Tile, Tile>(fitsDownRight(best), ul, dr), crossAll<Tile, Tile>(fitsUpRight(best), dl, ur)), ok);
+  const cross = andR(allWith<Tile>(covered(ul, dr, ur, dl), tiles), both(crossAll<Tile, Tile>(fitsDownRight(best), ul, dr), crossAll<Tile, Tile>(fitsUpRight(best), dl, ur)), ok);
+  return boundBy(best, ul, dr, ur, dl, p, q,
+    allWithElem<Tile>(covered(ul, dr, ur, dl), tiles, p, mp)(cov), allWithElem<Tile>(covered(ul, dr, ur, dl), tiles, q, mq)(cov),
+    andL(crossAll<Tile, Tile>(fitsDownRight(best), ul, dr), crossAll<Tile, Tile>(fitsUpRight(best), dl, ur), cross),
+    andR(crossAll<Tile, Tile>(fitsDownRight(best), ul, dr), crossAll<Tile, Tile>(fitsUpRight(best), dl, ur), cross),
+    natLeq(column(p), column(q)), Refl, natLeq(row(p), row(q)), Refl);
+}
+
+// and so every rectangle of two tiles does
+erased function stairsMost(best : Bin, ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, tiles : List<Tile>,
+    ok : IsTrue(stairsOk(best, ul, dr, ur, dl, tiles)), m : Nat, h : Corners(tiles)[m]) -> IsTrue(natLeq(m, toNat(best))) = switch h {
+  Two<p, q>(on) => idIsTrue(natLeq(area(p, q), toNat(best)),
+    stairsBound(best, ul, dr, ur, dl, tiles, ok, p, q, subHead<Tile>(p, Cons(q, Nil), tiles, on), subHead<Tile>(q, Nil, tiles, subTail<Tile>(p, Cons(q, Nil), tiles, on))));
+}
+
+// ---------------------------------------------------------------------------
+// 4. Every rectangle, one at a time (for comparison)
+// ---------------------------------------------------------------------------
+
+// the literal test: every two tiles, n(n - 1)/2 rectangles
+function everyOk(best : Bin, tiles : List<Tile>) -> Bool = allPairs<Tile>(fitsTo(best), tiles)
+
+erased function everyMost(best : Bin, tiles : List<Tile>, ok : IsTrue(everyOk(best, tiles)), m : Nat, h : Corners(tiles)[m]) -> IsTrue(natLeq(m, toNat(best))) = switch h {
+  Two<p, q>(on) => idIsTrue(natLeq(area(p, q), toNat(best)), fitsSound(best, p, q, allPairsSub<Tile>(fitsTo(best), tiles, p, q, on)(ok)));
+}
+
+// ---------------------------------------------------------------------------
+// 5. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "what is the largest area of any rectangle you can make?" The area in
+// binary, with the proof that it is the largest.
+data Answer(tiles : List<Tile>) { MkAnswer(n : Bin, erased largest : Largest(Rectangles(tiles), toNat(n))) }
+
+// Helper: what the program hands to the certificate. The best pair at places i and
+// i + 1 + k, and the four staircases; `every` asks for the test of every pair instead.
+data Hint { MkHint(i : Nat, k : Nat, ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, every : Bool) }
+
+// Helper: a certified answer, or which test refused.
+data Verdict(tiles : List<Tile>) { Certified(answer : Answer(tiles)) | Refused(why : String) }
+
+// two tiles make the area, as the pair's binary area
+erased function canOf(tiles : List<Tile>, two : Picked<Tile>(tiles), dx : Bin, dy : Bin, best : Bin, eb : Id<Bin>[areaFrom(dx, dy), best],
+    kn : IsTrue(known(two.a, two.b, dx, dy))) -> Corners(tiles)[toNat(best)] =
+  transport((z : Nat) => Corners(tiles)[z], trans(sym(areaIs(two.a, two.b, dx, dy, kn)), cong((z : Bin) => toNat(z), eb)))(Two(tiles, two.on))
+
+// Challenge: "the largest area of any rectangle". The hinted pair, its differences tested, and the
+// bound: the staircase test, or every pair. Any hint that passes gives a proven `Largest`.
+function certify(tiles : List<Tile>, hint : Hint) -> Verdict(tiles) = switch pickTwo<Tile>(tiles, hint.i, hint.k) {
+  None => Refused(tiles, "no two tiles at the hinted places");
+  Some(two) => withPair(tiles, two, hint, apartBin(two.a.x.bin, two.b.x.bin), apartBin(two.a.y.bin, two.b.y.bin));
+}
+// Helper: the pair's area, once its differences pass `known`
+function withPair(tiles : List<Tile>, two : Picked<Tile>(tiles), hint : Hint, dx : Bin, dy : Bin) -> Verdict(tiles) =
+  whenTrue(known(two.a, two.b, dx, dy), (kn) => bounded(tiles, two, hint, dx, dy, areaFrom(dx, dy), Refl, kn), Refused(tiles, "the hinted pair's differences are wrong"))
+// Helper: nothing is larger than the pair's area, by one test or the other
+function bounded(tiles : List<Tile>, two : Picked<Tile>(tiles), hint : Hint, erased dx : Bin, erased dy : Bin, best : Bin, erased eb : Id<Bin>[areaFrom(dx, dy), best],
+    erased kn : IsTrue(known(two.a, two.b, dx, dy))) -> Verdict(tiles) = hint.every
+  ? whenTrue(everyOk(best, tiles),
+      (ok) => Certified(tiles, MkAnswer(tiles, best, MkLargest(Rectangles(tiles), toNat(best), canOf(tiles, two, dx, dy, best, eb, kn), (m, h) => everyMost(best, tiles, ok, m, h)))),
+      Refused(tiles, "some pair of tiles makes a larger rectangle"))
+  : whenTrue(stairsOk(best, hint.ul, hint.dr, hint.ur, hint.dl, tiles),
+      (ok) => Certified(tiles, MkAnswer(tiles, best, MkLargest(Rectangles(tiles), toNat(best), canOf(tiles, two, dx, dy, best, eb, kn),
+        (m, h) => stairsMost(best, hint.ul, hint.dr, hint.ur, hint.dl, tiles, ok, m, h)))),
+      Refused(tiles, "a tile without a staircase tile beyond it, or a pair of staircase tiles making a larger rectangle"))
+
+// Helper: the number, as text. Whatever the specification's answer is, that is what
+// gets printed: `printed` proves it for every answer.
+function shown(erased tiles : List<Tile>, answer : Answer(tiles)) -> String = showInt(binInt(answer.n))
+erased function printed(tiles : List<Tile>, answer : Answer(tiles), s : Nat, spec : Largest(Rectangles(tiles), s)) -> Id<String>[shown(tiles, answer), showInt(natToInt(s))] =
+  trans(cong((z : Int) => showInt(z), binIntOk(answer.n)),
+    cong((z : Nat) => showInt(natToInt(z)), oneLargest(Rectangles(tiles), toNat(answer.n), s, answer.largest, spec)))
+
+// ---------------------------------------------------------------------------
+// 6. The program: four staircases and the best pair on them (not trusted)
+// ---------------------------------------------------------------------------
+//
+// A tile on no staircase has another tile beyond it in each direction, so every rectangle
+// is inside one whose corners are on two opposite staircases: the best pair is among
+// those. Sorting gives each staircase in O(n log n), and the best pair costs O(h²).
+
+// Helper: a tile with its place in the list and its coordinates as `Int`s.
+data Spot { MkSpot(at : Int, x : Int, y : Int, tile : Tile) }
+function spotsFrom(i : Int, ts : List<Tile>, acc : List<Spot>) -> List<Spot> = switch ts {
+  Nil => acc;
+  Cons(t, rest) => spotsFrom(i + 1, rest, Cons(MkSpot(i, binInt(t.x.bin), binInt(t.y.bin), t), acc));
+}
+
+// Helper: a staircase, swept in the direction (sx, sy): sort by sx·x, then sy·y, and keep
+// each spot whose sy·y is below every one before it. (1, 1) sweeps left to right keeping
+// the ever higher tiles: the staircase up and left. (-1, -1) gives down and right, (-1, 1)
+// up and right, (1, -1) down and left.
+function stairOrder(sx : Int, sy : Int) -> (Spot, Spot) -> Int = (a : Spot, b : Spot) => a.x === b.x ? sy * (a.y - b.y) : sx * (a.x - b.x)
+function below(v : Int, low : Option<Int>) -> Bool = switch low { None => true; Some(m) => v < m; }
+
+// Helper: the best pair, a against every b
+data Best { MkBest(area : Int, i : Int, j : Int) }
+function absInt(v : Int) -> Int = v < 0 ? 0 - v : v
+function areaInt(a : Spot, b : Spot) -> Int = (absInt(a.x - b.x) + 1) * (absInt(a.y - b.y) + 1)
+function bestWith(a : Spot, bs : List<Spot>, acc : Best) -> Best = switch bs {
+  Nil => acc;
+  Cons(b, rest) => bestWith(a, rest, areaInt(a, b) > acc.area ? MkBest(areaInt(a, b), a.at, b.at) : acc);
+}
+function bestCross(as : List<Spot>, bs : List<Spot>, acc : Best) -> Best = switch as {
+  Nil => acc;
+  Cons(a, rest) => bestCross(rest, bs, bestWith(a, bs, acc));
+}
+
+// Helper: the spots of the tiles on a staircase (found by place)
+function stairSpots(sx : Int, sy : Int, spots : List<Spot>) -> List<Spot> = sweepSpots(sy, sortBy((a : Spot, b : Spot) => stairOrder(sx, sy)(a, b), spots), None, Nil)
+function sweepSpots(sy : Int, ss : List<Spot>, low : Option<Int>, acc : List<Spot>) -> List<Spot> = switch ss {
+  Nil => acc;
+  Cons(s, rest) => below(sy * s.y, low) ? sweepSpots(sy, rest, Some(sy * s.y), Cons(s, acc)) : sweepSpots(sy, rest, low, acc);
+}
+function tileOf(s : Spot) -> Tile = s.tile
+
+function hintFor(tiles : List<Tile>, every : Bool) -> Hint = hintFrom(spotsFrom(0, tiles, Nil), every)
+function hintFrom(spots : List<Spot>, every : Bool) -> Hint =
+  hintWith(stairSpots(1, 1, spots), stairSpots(0 - 1, 0 - 1, spots), stairSpots(0 - 1, 1, spots), stairSpots(1, 0 - 1, spots), every)
+function hintWith(ul : List<Spot>, dr : List<Spot>, ur : List<Spot>, dl : List<Spot>, every : Bool) -> Hint =
+  hintOf(bestCross(dl, ur, bestCross(ul, dr, MkBest(0, 0, 0))), map(tileOf, ul), map(tileOf, dr), map(tileOf, ur), map(tileOf, dl), every)
+// a pair of one tile (all tiles alike) becomes the first two tiles; i < j, and k = j - i - 1
+function hintOf(b : Best, ul : List<Tile>, dr : List<Tile>, ur : List<Tile>, dl : List<Tile>, every : Bool) -> Hint =
+  b.i === b.j ? MkHint(Z, Z, ul, dr, ur, dl, every)
+  : (b.i < b.j ? MkHint(intToNat(b.i), intToNat(b.j - b.i - 1), ul, dr, ur, dl, every) : MkHint(intToNat(b.j), intToNat(b.i - b.j - 1), ul, dr, ur, dl, every))
+
+// ---------------------------------------------------------------------------
+// 7. Reading the tiles, and the report
+// ---------------------------------------------------------------------------
+
+// Challenge: "7,1". How a tile is written: the grammar we trust.
+function render(t : Tile) -> String = strcat(numText(t.x), strcat(",", numText(t.y)))
+
+// Helper (parsing, not trusted): what a line most likely says.
+function guess(line : String) -> Tile = MkTile(numGuess(word(stringSplit(line, ","), 0)), numGuess(word(stringSplit(line, ","), 1)))
+
+// Helper: the line printed, for the lines of the input. Fewer than two lines make no rectangle.
+function report(text : List<String>, every : Bool) -> String = twoOrMore(text) ? reportOn(text, readBack<Tile>(render, guess, text), every) : "refused: fewer than two tiles"
+// Helper: at least two lines
+function twoOrMore(text : List<String>) -> Bool = switch text { Nil => false; Cons(l, rest) => not(isEmpty(rest)); }
+// Helper: the tiles, if every line prints back, certified
+function reportOn(erased text : List<String>, read : Option<Read<Tile>(render, text)>, every : Bool) -> String = switch read {
+  None => "refused: not a list of tiles (column,row in digits on each line)";
+  Some(doc) => verdictText(doc.items, certify(doc.items, hintFor(doc.items, every)));
+}
+// Helper: the verdict as text
+function verdictText(erased tiles : List<Tile>, v : Verdict(tiles)) -> String = switch v {
+  Certified(answer) => shown(tiles, answer);
+  Refused(why) => strcat("refused: ", why);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `area`, `Corners` and `Largest`, and `render`. The checker runs
+// them on the puzzle's own sentences, and the tests of section 3 on the example.
+
+// Helper: a tile from short numerals
+function tileOf2(a : List<Digit>, b : List<Digit>) -> Tile = switch a {
+  Nil => MkTile(numOfDigits(D0, Nil), numOfDigits(D0, Nil));
+  Cons(d, more) => switch b { Nil => MkTile(numOfDigits(D0, Nil), numOfDigits(D0, Nil)); Cons(e, rest) => MkTile(numOfDigits(d, more), numOfDigits(e, rest)); };
+}
+function one(d : Digit) -> List<Digit> = Cons(d, Nil)
+const eleven : List<Digit> = Cons(D1, Cons(D1, Nil));
+const t7_1 : Tile = tileOf2(one(D7), one(D1));
+const t11_1 : Tile = tileOf2(eleven, one(D1));
+const t11_7 : Tile = tileOf2(eleven, one(D7));
+const t9_7 : Tile = tileOf2(one(D9), one(D7));
+const t9_5 : Tile = tileOf2(one(D9), one(D5));
+const t2_5 : Tile = tileOf2(one(D2), one(D5));
+const t2_3 : Tile = tileOf2(one(D2), one(D3));
+const t7_3 : Tile = tileOf2(one(D7), one(D3));
+const exampleTiles : List<Tile> = Cons(t7_1, Cons(t11_1, Cons(t11_7, Cons(t9_7, Cons(t9_5, Cons(t2_5, Cons(t2_3, Cons(t7_3, Nil))))))));
+
+// Challenge: "7,1", "11,1", …: the example's lines are these tiles, printed back.
+const exampleLines : List<String> = Cons("7,1", Cons("11,1", Cons("11,7", Cons("9,7", Cons("9,5", Cons("2,5", Cons("2,3", Cons("7,3", Nil))))))));
+const exampleRead : Read<Tile>(render, exampleLines) = MkRead(render, exampleLines, exampleTiles, trivial);
+
+// Challenge: "an area of 24 between 2,5 and 9,7", "area 35 between 7,1 and 11,7",
+// "an area of only 6 between 7,3 and 2,3" (one row high: 1, not 0), "area 50 … between
+// 2,5 and 11,1".
+const area24 : Id<Nat>[area(t2_5, t9_7), intToNat(24)] = Refl;
+const area35 : Id<Nat>[area(t7_1, t11_7), intToNat(35)] = Refl;
+const area6 : Id<Nat>[area(t7_3, t2_3), intToNat(6)] = Refl;
+const area50 : Id<Nat>[area(t2_5, t11_1), intToNat(50)] = Refl;
+
+// Challenge: "You can choose any two red tiles": 9,7 and 2,5 (the 4th and the 6th) make 24.
+erased function twentyFour() -> Corners(exampleTiles)[intToNat(24)] =
+  Two(exampleTiles, Leave(Leave(Leave(Keep(Leave(Keep(Leave(Leave(SubNil)))))))))
+
+// The tests on the example, with the staircases the program finds: 50 passes, 49 doesn't.
+const fifty : Bin = binNum(Cons(D5, Cons(D0, Nil)));
+const fortyNine : Bin = binNum(Cons(D4, Cons(D9, Nil)));
+const exUl : List<Tile> = Cons(t7_1, Cons(t2_3, Nil));
+const exDr : List<Tile> = Cons(t11_7, Nil);
+const exUr : List<Tile> = Cons(t11_1, Nil);
+const exDl : List<Tile> = Cons(t9_7, Cons(t2_5, Nil));
+const exampleFits : IsTrue(stairsOk(fifty, exUl, exDr, exUr, exDl, exampleTiles)) = trivial;
+const exampleTight : IsTrue(not(stairsOk(fortyNine, exUl, exDr, exUr, exDl, exampleTiles))) = trivial;
+
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(p, rest) => p; Nil => "2025/day09/input"; };
+  const every = switch argv { Cons(p, rest) => switch rest { Cons(m, more) => eq(m, "every"); Nil => false; }; Nil => false; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; }), every));
+  return {};
+}
+
+// for part 2: the tiles, their reading, and the specification of one rectangle
+export { Tile, MkTile, column, row, area, Corners, Two, render, guess }

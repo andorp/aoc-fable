@@ -79,6 +79,12 @@ const MkListed = (i) => ({ tag: "MkListed", i });
 
 const Sub = (ys, xs) => "Sub";
 
+const PickedOne = (xs) => "PickedOne";
+const MkPickedOne = (b) => ({ tag: "MkPickedOne", b });
+
+const Picked = (xs) => "Picked";
+const MkPicked = (a, b) => ({ tag: "MkPicked", a, b });
+
 const $d$d$d$d$d$d$d$d$d$dlib$dgrid$m$Dir = "..........lib.grid.Dir";
 const Up = { tag: "Up" };
 const Right = { tag: "Right" };
@@ -2387,6 +2393,21 @@ function half($p0) {
   }
 }
 
+function apart($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return b; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return a; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -2826,6 +2847,39 @@ function tally(f, xs) {
   }
 }
 
+function numberFrom($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let k = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(MkPair(k, x), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = S(k); $p1 = rest; continue; }
+    }
+  }
+}
+
+function tagOpt(n, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let x = $sw.value; return Some(MkPair(n, x)); }
+    }
+  }
+}
+
 function listedAll($p0, $p1) {
   while (true) {
     let t = $p0;
@@ -2834,6 +2888,56 @@ function listedAll($p0, $p1) {
     switch ($v.tag) {
       case "Nil": { return acc; }
       default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
+    }
+  }
+}
+
+function pickOne(xs, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = k;
+  switch ($sw.tag) {
+    case "Z": { return Some(MkPickedOne(x)); }
+    default: { let j = $sw.pred; {
+  const $sw = pickOne(rest, j);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPickedOne(o.b)); }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function pickTwo(xs, i, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = i;
+  switch ($sw.tag) {
+    case "Z": { {
+  const $sw = pickOne(rest, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPicked(x, o.b)); }
+  }
+} }
+    default: { let j = $sw.pred; {
+  const $sw = pickTwo(rest, j, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let t = $sw.value; return Some(MkPicked(t.a, t.b)); }
+  }
+} }
+  }
+} }
     }
   }
 }

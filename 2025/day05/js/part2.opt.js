@@ -39,14 +39,14 @@ const D7 = { tag: "D7" };
 const D8 = { tag: "D8" };
 const D9 = { tag: "D9" };
 
+const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
+
 const IEnd = { tag: "IEnd" };
 const INode = (a, b, left, right) => ({ tag: "INode", a, b, left, right });
 
 const MkBlock = (a, b) => ({ tag: "MkBlock", a, b });
 
 const MkDoc = (doc) => ({ tag: "MkDoc", doc });
-
-const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
 
 const MkRange = (from, to) => ({ tag: "MkRange", from, to });
 
@@ -592,7 +592,11 @@ function binLeBy($p0, $p1, $p2) {
   return true;
 } }
       case "B0": { let x = $v.h; let $v1 = b; switch ($v1.tag) {
-  case "BZ": { return false; }
+  case "BZ": { if (g) {
+  return false;
+} else {
+  return isZero(x);
+} }
   case "B0": { let y = $v1.h; $p0 = x; $p1 = y; $p2 = g; continue; }
   default: { let y = $v1.h; $p0 = x; $p1 = y; $p2 = false; continue; }
 } }

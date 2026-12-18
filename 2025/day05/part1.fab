@@ -46,7 +46,7 @@ import { natLeqTrans, leqLtAbsurd, upTo } from "../../lib/natprops.fab"
 import { tally, nth } from "../../lib/list.fab"
 import { Elem, Here, There, Listed, MkListed, listedAll, Whole } from "../../lib/elem.fab"
 import { Bin, BZ, toNat, binLeq, binLt, binLeqSound, binLtSound, binInt, binOfFuel } from "../../lib/bin.fab"
-import { Digit, D0, D1, D2, D3, D5, D7, D8, numeral, binNum, binFromSound, numeralOf, digitsText, digitsInt } from "../../lib/decimal.fab"
+import { Num, MkNum, Digit, D0, D1, D2, D3, D5, D7, D8, numeral, binNum, binFromSound, numeralOf, digitsText, digitsInt } from "../../lib/decimal.fab"
 import { Ivs, IEnd, INode, covers, member, memberOut, spanned, spannedIn, Block, MkBlock, ivsOf } from "../../lib/intervals.fab"
 import { Doc, MkDoc, readDoc, sameLines, exactLines, beforeBlank, afterBlank, word } from "../../lib/reading.fab"
 
@@ -56,8 +56,7 @@ import { Doc, MkDoc, readDoc, sameLines, exactLines, beforeBlank, afterBlank, wo
 
 // Challenge: "The database operates on ingredient IDs." An ID is its digits, at least
 // one (an empty line is not an ID). It carries the number in binary too, read once, with
-// the proof that it is the number the digits write (`binFromSound`, lib/decimal.fab).
-data Num { MkNum(first : Digit, more : List<Digit>, bin : Bin, erased binOk : Id<Nat>[toNat(bin), numeral(Cons(first, more))]) }
+// the proof that it is the number the digits write (`Num`, lib/decimal.fab).
 function digits(x : Num) -> List<Digit> = Cons(x.first, x.more)
 function idOf(d : Digit, more : List<Digit>) -> Num = MkNum(d, more, binNum(Cons(d, more)), binFromSound(BZ, Cons(d, more)))
 

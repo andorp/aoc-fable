@@ -579,7 +579,7 @@ function liveAt(b, o) {
   }
 }
 
-function apart(a, e, d) {
+function part1$m$apart(a, e, d) {
   return both($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(a, e) ? false : true, (((a) => (((b) => a ? b : false))($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(e, d) ? false : true)))($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(a, d) ? false : true));
 }
 
@@ -1002,7 +1002,7 @@ function twoAt(x, y, z) {
 }
 
 function twoOk(w) {
-  return part1$m$allDirs((a) => part1$m$allDirs((e) => part1$m$allDirs((d) => implies(apart(a, e, d), twoAt(side(w, a), side(w, e), side(w, d))))));
+  return part1$m$allDirs((a) => part1$m$allDirs((e) => part1$m$allDirs((d) => implies(part1$m$apart(a, e, d), twoAt(side(w, a), side(w, e), side(w, d))))));
 }
 
 function givenOk(w) {

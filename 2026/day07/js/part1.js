@@ -50,11 +50,28 @@ const Refl = { tag: "Refl" };
 const Certified = (p) => "Certified";
 const MkCertified = (value) => ({ tag: "MkCertified", value });
 
+const Or = (A, B) => "Or";
+
 const Done = { tag: "Done" };
+
+const NatTri = (a, b) => "NatTri";
+const NatTriLt = { tag: "NatTriLt" };
+const NatTriEq = { tag: "NatTriEq" };
+const NatTriGt = { tag: "NatTriGt" };
+
+const LtOr = (j, m) => "LtOr";
+const Below = (h) => ({ tag: "Below", h });
+const AtEnd = { tag: "AtEnd" };
+
+const LtCase = (j, m) => "LtCase";
+const IsBelow = (h) => ({ tag: "IsBelow", h });
+const IsEnd = (e) => ({ tag: "IsEnd", e });
 
 const Elem = (x, xs) => "Elem";
 
 const Distinct = (xs) => "Distinct";
+
+const $d$d$d$d$d$d$d$d$d$dlib$delem$m$From = (f, xs, y) => "..........lib.elem.From";
 
 const Counted = (xs, n) => "Counted";
 
@@ -62,6 +79,14 @@ const Suffix = (xs, t) => "Suffix";
 
 const Listed = (xs) => "Listed";
 const MkListed = (i) => ({ tag: "MkListed", i });
+
+const Sub = (ys, xs) => "Sub";
+
+const PickedOne = (xs) => "PickedOne";
+const MkPickedOne = (b) => ({ tag: "MkPickedOne", b });
+
+const Picked = (xs) => "Picked";
+const MkPicked = (a, b) => ({ tag: "MkPicked", a, b });
 
 const Bits = "Bits";
 const BE = { tag: "BE" };
@@ -81,7 +106,7 @@ const Down = (by) => ({ tag: "Down", by });
 
 const Instr = "Instr";
 const At = (n, p) => ({ tag: "At", n, p });
-const From = (n, dx, dy, m) => ({ tag: "From", n, dx, dy, m });
+const part1$m$From = (n, dx, dy, m) => ({ tag: "part1.From", n, dx, dy, m });
 const Between = (n, a, b) => ({ tag: "Between", n, a, b });
 
 const Located = (ins, n, p) => "Located";
@@ -2336,6 +2361,288 @@ function orElse(x, y) {
   }
 }
 
+function natEq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $v1 = b; switch ($v1.tag) {
+  case "Z": { return true; }
+  default: return false;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function minN($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let q = $v1.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function maxN($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { let $b = S(p); if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let q = $v1.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function succIf(b, n) {
+  return b ? S(n) : n;
+}
+
+function predN(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: return $sw.pred;
+    }
+  }
+}
+
+function $d$d$d$d$d$d$d$d$d$dlib$dnat$m$dbl(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: { let p = $sw.pred; return S(S($d$d$d$d$d$d$d$d$d$dlib$dnat$m$dbl(p))); }
+    }
+  }
+}
+
+function tri($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let m = $p0;
+    let $v = m;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let q = $v.pred; let $ap = S(q); while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = q; continue; }
+    }
+  }
+}
+
+function natToIntAcc($p0, $p1) {
+  while (true) {
+    let n = $p0;
+    let acc = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return acc; }
+      default: { let q = $v.pred; $p0 = q; $p1 = acc + 1n; continue; }
+    }
+  }
+}
+
+function $d$d$d$d$d$d$d$d$d$dlib$dnat$m$shift($p0, $p1) {
+  while (true) {
+    let k = $p0;
+    let a = $p1;
+    let $v = k;
+    switch ($v.tag) {
+      case "Z": { return a; }
+      default: { let j = $v.pred; $p0 = j; $p1 = S(a); continue; }
+    }
+  }
+}
+
+function below($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let n = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return true; }
+      default: { let k = $v.pred; if (g(k)) {
+  $p0 = g;
+  $p1 = k;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function $d$d$d$d$d$d$d$d$d$dlib$dnat$m$half($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let n = $p0;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let m = $v.pred; let $v1 = m; switch ($v1.tag) {
+  case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let j = $v1.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = j; continue; }
+} }
+    }
+  }
+}
+
+function apart($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return b; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return a; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function natEqId(a, b) {
+  {
+    const $sw = a;
+    switch ($sw.tag) {
+      case "Z": { {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Z": { return Some(Refl); }
+    default: return None;
+  }
+} }
+      default: { let p = $sw.pred; {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Z": { return None; }
+    default: { let q = $sw.pred; {
+  const $sw = natEqId(p, q);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let e = $sw.value; {
+  const $sw = e;
+  return Some(Refl);
+} }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function natTrichotomy(a, b) {
+  {
+    const $sw = a;
+    switch ($sw.tag) {
+      case "Z": { {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Z": { return NatTriEq; }
+    default: return NatTriLt;
+  }
+} }
+      default: { let p = $sw.pred; {
+  const $sw = b;
+  switch ($sw.tag) {
+    case "Z": { return NatTriGt; }
+    default: { let q = $sw.pred; {
+  const $sw = natTrichotomy(p, q);
+  switch ($sw.tag) {
+    case "NatTriLt": { return NatTriLt; }
+    case "NatTriEq": { return NatTriEq; }
+    default: return NatTriGt;
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
 function listedAll($p0, $p1) {
   while (true) {
     let t = $p0;
@@ -2344,6 +2651,56 @@ function listedAll($p0, $p1) {
     switch ($v.tag) {
       case "Nil": { return acc; }
       default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
+    }
+  }
+}
+
+function pickOne(xs, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = k;
+  switch ($sw.tag) {
+    case "Z": { return Some(MkPickedOne(x)); }
+    default: { let j = $sw.pred; {
+  const $sw = pickOne(rest, j);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPickedOne(o.b)); }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function pickTwo(xs, i, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = i;
+  switch ($sw.tag) {
+    case "Z": { {
+  const $sw = pickOne(rest, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPicked(x, o.b)); }
+  }
+} }
+    default: { let j = $sw.pred; {
+  const $sw = pickTwo(rest, j, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let t = $sw.value; return Some(MkPicked(t.a, t.b)); }
+  }
+} }
+  }
+} }
     }
   }
 }
@@ -2388,7 +2745,7 @@ function bitsEq($p0, $p1) {
   }
 }
 
-function dbl(r) {
+function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(r) {
   {
     const $sw = r;
     switch ($sw.tag) {
@@ -2488,7 +2845,7 @@ function add($p0, $p1, $p2) {
   $p2 = false;
   continue;
 } else {
-  let $b = dbl(add(x, y, false));
+  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, false));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2497,7 +2854,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   default: { let y = $v1.rest; if (c) {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2537,7 +2894,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   case "B0": { let y = $v1.rest; if (c) {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2570,7 +2927,7 @@ function add($p0, $p1, $p2) {
   $p2 = true;
   continue;
 } else {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2599,7 +2956,7 @@ function pred(a) {
     switch ($sw.tag) {
       case "BE": { return None; }
       case "B0": { let x = $sw.rest; return mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, pred(x)); }
-      default: { let x = $sw.rest; return Some(dbl(x)); }
+      default: { let x = $sw.rest; return Some($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(x)); }
     }
   }
 }
@@ -2613,23 +2970,23 @@ function sub(x, m, b) {
   const $sw = x;
   switch ($sw.tag) {
     case "BE": { return None; }
-    case "B0": { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false)); }
-    default: { let u = $sw.rest; return b ? mapB(dbl, sub(u, y, false)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, false)); }
+    case "B0": { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
+    default: { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, false)); }
   }
 } }
       default: { let y = $sw.rest; {
   const $sw = x;
   switch ($sw.tag) {
     case "BE": { return None; }
-    case "B0": { let u = $sw.rest; return b ? mapB(dbl, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)); }
-    default: { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false)); }
+    case "B0": { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)); }
+    default: { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
   }
 } }
     }
   }
 }
 
-function half(w) {
+function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(w) {
   {
     const $sw = w;
     switch ($sw.tag) {
@@ -2789,7 +3146,7 @@ function target(i) {
     const $sw = i;
     switch ($sw.tag) {
       case "At": { return $sw.n; }
-      case "From": { return $sw.n; }
+      case "part1.From": { return $sw.n; }
       default: return $sw.n;
     }
   }
@@ -2805,7 +3162,7 @@ function move(x, d) {
   }
 }
 
-function shift(q, dx, dy) {
+function part1$m$shift(q, dx, dy) {
   {
     const $sw = move(q.x, dx);
     switch ($sw.tag) {
@@ -2823,11 +3180,11 @@ function shift(q, dx, dy) {
 
 function halfway(a, b) {
   {
-    const $sw = half(add(a.x, b.x, false));
+    const $sw = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(add(a.x, b.x, false));
     switch ($sw.tag) {
       case "None": { return None; }
       default: { let x = $sw.value; {
-  const $sw = half(add(a.y, b.y, false));
+  const $sw = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(add(a.y, b.y, false));
   switch ($sw.tag) {
     case "None": { return None; }
     default: { let y = $sw.value; return Some(MkPos(x, y)); }
@@ -2874,7 +3231,7 @@ function sourcesIn(rel, i) {
     const $sw = i;
     switch ($sw.tag) {
       case "At": { return true; }
-      case "From": { let m = $sw.m; return rel(m); }
+      case "part1.From": { let m = $sw.m; return rel(m); }
       default: { let a = $sw.a; let b = $sw.b; return both(rel(a), rel(b)); }
     }
   }
@@ -2895,7 +3252,7 @@ function settlesFrom(on, om, dx, dy) {
     const $sw = om;
     switch ($sw.tag) {
       case "None": { return true; }
-      default: { let q = $sw.value; return settlesBy(on, shift(q, dx, dy)); }
+      default: { let q = $sw.value; return settlesBy(on, part1$m$shift(q, dx, dy)); }
     }
   }
 }
@@ -2921,7 +3278,7 @@ function settles(m, i) {
     const $sw = i;
     switch ($sw.tag) {
       case "At": { let n = $sw.n; let p = $sw.p; return holds(m(n), p); }
-      case "From": { let n = $sw.n; let dx = $sw.dx; let dy = $sw.dy; let k = $sw.m; return settlesFrom(m(n), m(k), dx, dy); }
+      case "part1.From": { let n = $sw.n; let dx = $sw.dx; let dy = $sw.dy; let k = $sw.m; return settlesFrom(m(n), m(k), dx, dy); }
       default: { let n = $sw.n; let a = $sw.a; let b = $sw.b; return settlesBetween(m(n), m(a), m(b)); }
     }
   }
@@ -3188,7 +3545,7 @@ function instrOf(r) {
   const $sw = offsetOf(dy);
   switch ($sw.tag) {
     case "None": { return None; }
-    default: { let oy = $sw.value; return Some(From(nn, ox, oy, mm)); }
+    default: { let oy = $sw.value; return Some(part1$m$From(nn, ox, oy, mm)); }
   }
 } }
   }
@@ -3506,10 +3863,10 @@ function expect(want, s) {
 
 function viaFrom(n, dx, dy, m, start) {
   {
-    const $sw = shift(start.p, dx, dy);
+    const $sw = part1$m$shift(start.p, dx, dy);
     switch ($sw.tag) {
       case "None": { return None; }
-      default: { let p = $sw.value; return whenTrue(holds(shift(start.p, dx, dy), p), (ok) => Some(MkDerived(n, p)), None); }
+      default: { let p = $sw.value; return whenTrue(holds(part1$m$shift(start.p, dx, dy), p), (ok) => Some(MkDerived(n, p)), None); }
     }
   }
 }
@@ -3569,7 +3926,7 @@ function deriveFrom(i, sa, sb) {
     const $sw = i;
     switch ($sw.tag) {
       case "At": { let n = $sw.n; let q = $sw.p; return Some(MkDerived(n, q)); }
-      case "From": { let n = $sw.n; let dx = $sw.dx; let dy = $sw.dy; let m = $sw.m; {
+      case "part1.From": { let n = $sw.n; let dx = $sw.dx; let dy = $sw.dy; let m = $sw.m; {
   const $sw = sa;
   switch ($sw.tag) {
     case "None": { return None; }

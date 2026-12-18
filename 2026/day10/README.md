@@ -806,7 +806,7 @@ with a comparison added there and proven:
 ```fable
 function binLeBy(a : Bin, b : Bin, g : Bool) -> Bool = switch a {
   BZ => g ? (isZero(b) ? false : true) : true;
-  B0(x) => switch b { BZ => false; B0(y) => binLeBy(x, y, g); B1(y) => binLeBy(x, y, false); };
+  B0(x) => switch b { BZ => g ? false : isZero(x); B0(y) => binLeBy(x, y, g); B1(y) => binLeBy(x, y, false); };
   B1(x) => switch b { BZ => false; B0(y) => binLeBy(x, y, true); B1(y) => binLeBy(x, y, g); };
 }
 erased function binLeqSound(a : Bin, b : Bin, h : IsTrue(binLeq(a, b))) -> Id<Bool>[natLeq(toNat(a), toNat(b)), true] = binLeBySound(a, b, false, h)
@@ -815,8 +815,9 @@ erased function binLeqSound(a : Bin, b : Bin, h : IsTrue(binLeq(a, b))) -> Id<Bo
 It reads the bits from the low end, and g says whether the low bits of a read so far exceed
 those of b. With a = 2^k·x + (low bits) and b likewise, a ≤ b is exactly x + [g] ≤ y, which
 is what `binLeBySound` proves: `natLeq(succIf(g, toNat(a)), toNat(b))`. The induction needs one
-new `Nat` fact, `dblMono` (2a ≤ 2b from a ≤ b). The function is sound, not complete: a
-non-canonical zero (`B0(BZ)`) against `BZ` is refused, which can only cause a refusal.
+new `Nat` fact, `dblMono` (2a ≤ 2b from a ≤ b). The function was sound, not complete: a
+non-canonical zero (`B0(BZ)`) against `BZ` was refused, which can only cause a refusal. 2025 Day 9 met
+such a refusal and changed that arm (`BZ => g ? false : isZero(x)`); completeness is still not proven.
 
 The potential keeps its meaning in `Nat` (`stored(t, st) = toNat(storedB(t, st))`). The entry
 test compares in binary first, and falls back to the letters and the heights on `toNat(v)` only

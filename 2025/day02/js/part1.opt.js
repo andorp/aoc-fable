@@ -672,7 +672,11 @@ function binLeBy($p0, $p1, $p2) {
   return true;
 } }
       case "B0": { let x = $v.h; let $v1 = b; switch ($v1.tag) {
-  case "BZ": { return false; }
+  case "BZ": { if (g) {
+  return false;
+} else {
+  return isZero(x);
+} }
   case "B0": { let y = $v1.h; $p0 = x; $p1 = y; $p2 = g; continue; }
   default: { let y = $v1.h; $p0 = x; $p1 = y; $p2 = false; continue; }
 } }

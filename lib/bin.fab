@@ -23,17 +23,24 @@
 // `binEq(add(a, b), c)` builds the sum first; `sumIsSound` gives the equation in `Nat`. `binInt` reads a
 // `Bin` out as an `Int`, to print it; `binIntOk` says that it is the `Int` of the `Nat` it stands for.
 //
+// `apartBin(a, b)` (2025 Day 9) is |a - b|, by subtraction with a borrow (`sub`), and is not proven: it is a
+// hint. `apartIs(a, b, d)` tests that d is how far apart a and b are, with `sumIs` one way or the other,
+// and `apartIsSound` gives `apart` (lib/nat.fab) in `Nat`. A wrong difference is a refusal.
+// `sub` leaves zeros above the top bit (`B0(BZ)`), and `mul` carries them on. Until 2025 Day 9, `binLeq`
+// took `B0(x)` for larger than `BZ` even when x was zero; it now asks `isZero(x)` (`zeroGe`).
+//
 // Compare lib/bits.fab (Day 7): canonical binary naturals whose meaning is an `Int`, with subtraction
 // and halving.
 
 import { Nat, Z, S, natAdd, natMul } from "fable:nat"
 import { List, Cons, Nil, lengthNat } from "fable:list"
 import { IsTrue, Absurd, trivial } from "fable:prop"
-import { both, andL, andR } from "./prop.fab"
+import { both, andL, andR, idIsTrue } from "./prop.fab"
 import { Id, Refl, cong, trans, sym } from "fable:id"
+import { transportT } from "./id.fab"
 import { natLeq, natToInt } from "fable:nat"
-import { dbl, succIf } from "./nat.fab"
-import { plusZero, plusSucc, dblAdd, mulDbl, dblInj, predEq, natLeqTrans, leqSucc, dblMono } from "./natprops.fab"
+import { dbl, succIf, apart } from "./nat.fab"
+import { plusZero, plusSucc, dblAdd, mulDbl, dblInj, predEq, natLeqTrans, leqSucc, dblMono, apartSym, apartPlus } from "./natprops.fab"
 
 // `binEq` is complete too (2025 Day 8): numbers with the same value are equal by it, so it is an equivalence
 // (`binEqSym`, `binEqTrans`), which a proof about marks that a program compares with `binEq` needs.
@@ -280,7 +287,7 @@ erased function sumIsSound(c : Bin, a : Bin, b : Bin, h : IsTrue(sumIs(c, a, b))
 // below 2^k, a <= b is exactly x + [la > lb] <= y.)
 function binLeBy(a : Bin, b : Bin, g : Bool) -> Bool = switch a {
   BZ => g ? (isZero(b) ? false : true) : true;
-  B0(x) => switch b { BZ => false; B0(y) => binLeBy(x, y, g); B1(y) => binLeBy(x, y, false); };
+  B0(x) => switch b { BZ => g ? false : isZero(x); B0(y) => binLeBy(x, y, g); B1(y) => binLeBy(x, y, false); };
   B1(x) => switch b { BZ => false; B0(y) => binLeBy(x, y, true); B1(y) => binLeBy(x, y, g); };
 }
 
@@ -321,10 +328,16 @@ erased function oddOdd(x : Nat, y : Nat, g : Bool, p : Id<Bool>[natLeq(succIf(g,
 }
 
 // what `binLeBy` says, in `Nat`
+// a numeral of zero bits, `B0(x)` against `BZ` (`sub` and `mul` leave such high zeros)
+erased function zeroGe(x : Bin, g : Bool, h : IsTrue(g ? false : isZero(x))) -> Id<Bool>[natLeq(succIf(g, dbl(toNat(x))), Z), true] {
+  if (g) { return switch h { }; }
+  return transportT((n : Nat) => Id<Bool>[natLeq(dbl(n), Z), true], sym(zeroSound(x, h)))(Refl);
+}
+
 erased function binLeBySound(a : Bin, b : Bin, g : Bool, h : IsTrue(binLeBy(a, b, g))) -> Id<Bool>[natLeq(succIf(g, toNat(a)), toNat(b)), true] = switch a {
   BZ => zeroLe(b, g, h);
   B0(x) => switch b {
-    BZ => switch h { };
+    BZ => zeroGe(x, g, h);
     B0(y) => evenEven(toNat(x), toNat(y), g, binLeBySound(x, y, g, h));
     B1(y) => evenOdd(toNat(x), toNat(y), g, binLeBySound(x, y, false, h));
   };
@@ -369,7 +382,42 @@ function binOfFuel(n : Int, fuel : Nat) -> Bin = switch fuel {
   S(f) => n <= 0 ? BZ : (n % 2 === 0 ? B0(binOfFuel(n / 2, f)) : B1(binOfFuel(n / 2, f)));
 }
 
-export { Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel,
+// a - b - (1 if g), bit by bit from the low end, the borrow in g. Right when a >= b + g; otherwise the
+// bits are garbage. Not proven: a hint, which `apartIs` tests (2025 Day 9)
+function subBy(a : Bin, b : Bin, g : Bool) -> Bin = switch a {
+  BZ => BZ;
+  B0(x) => switch b {
+    BZ => g ? B1(subBy(x, BZ, true)) : a;
+    B0(y) => g ? B1(subBy(x, y, true)) : B0(subBy(x, y, false));
+    B1(y) => g ? B0(subBy(x, y, true)) : B1(subBy(x, y, true));
+  };
+  B1(x) => switch b {
+    BZ => g ? B0(x) : a;
+    B0(y) => g ? B0(subBy(x, y, false)) : B1(subBy(x, y, false));
+    B1(y) => g ? B1(subBy(x, y, true)) : B0(subBy(x, y, false));
+  };
+}
+function sub(a : Bin, b : Bin) -> Bin = subBy(a, b, false)
+
+// |a - b|, the smaller taken from the larger (a hint)
+function apartBin(a : Bin, b : Bin) -> Bin = binLeq(b, a) ? sub(a, b) : sub(b, a)
+
+// d is how far apart a and b are: b = a + d, or a = b + d. One pass or two, and no number built
+function apartIs(a : Bin, b : Bin, d : Bin) -> Bool = sumIs(b, a, d) ? true : sumIs(a, b, d)
+
+erased function apartIsBy(a : Bin, b : Bin, d : Bin, s : Bool, e : Id<Bool>[sumIs(b, a, d), s])
+    -> (h : IsTrue(s ? true : sumIs(a, b, d))) -> Id<Nat>[apart(toNat(a), toNat(b)), toNat(d)] {
+  if (s) {
+    return (h) => trans(cong((z : Nat) => apart(toNat(a), z), sumIsSound(b, a, d, idIsTrue(sumIs(b, a, d), e))), apartPlus(toNat(a), toNat(d)));
+  }
+  return (h) => trans(apartSym(toNat(a), toNat(b)), trans(cong((z : Nat) => apart(toNat(b), z), sumIsSound(a, b, d, h)), apartPlus(toNat(b), toNat(d))));
+}
+// the test is sound: a and b are d apart
+erased function apartIsSound(a : Bin, b : Bin, d : Bin, h : IsTrue(apartIs(a, b, d))) -> Id<Nat>[apart(toNat(a), toNat(b)), toNat(d)] =
+  apartIsBy(a, b, d, sumIs(b, a, d), Refl)(h)
+
+export { subBy, sub, apartBin, apartIs, apartIsBy, apartIsSound,
+         Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel,
          binLeBy, binLeq, posSound, binLeBySound, binLeqSound, binLt, binLtSound,
          natBinOnto, natBin, natBinOntoSound, natBinSound, dblZero, zeroOf, evenOdd2, binComplete, binEqSym, binEqTrans,
          lowBit, highBits, sumIsBy, sumIs, sumIsBySound, sumIsSound, binInt, dblInt, binIntOk }

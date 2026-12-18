@@ -848,7 +848,7 @@ function spellB($p0, $p1, $p2, $p3) {
   }
 }
 
-function natBinOnto($p0, $p1) {
+function part2$m$natBinOnto($p0, $p1) {
   while (true) {
     let n = $p0;
     let b = $p1;
@@ -862,7 +862,7 @@ function natBinOnto($p0, $p1) {
 
 function wordTest(sd, od, n, p, e) {
   const a = binEq(inc(p), add(binFrom(BZ, sd), binFrom(BZ, od)));
-  const b = binEq(e, natBinOnto(n, p));
+  const b = binEq(e, part2$m$natBinOnto(n, p));
   return a ? b : false;
 }
 

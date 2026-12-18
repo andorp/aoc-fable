@@ -1,11 +1,11 @@
 // lib/nat.fab: `Nat` functions the release's `fable:nat` lacks.
 //
-//     import { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half } from "../../lib/nat.fab"
+//     import { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half, apart } from "../../lib/nat.fab"
 //
 // The development library has `natEq` in `fable:nat`, as the derived `eq`. Here it is the structural
 // test (same name, same meaning): a `switch` on both numbers, which a proof by induction unfolds one
 // `S` at a time. `minN`, `predN`, `dbl`, `tri` and `natToIntAcc` were written for Day 8, `maxN` and
-// `succIf` for Day 10 part 2, `below` and `half` for Day 12. All but `below` recurse on their first argument.
+// `succIf` for Day 10 part 2, `below` and `half` for Day 12, `apart` for 2025 Day 9. All but `below` recurse on their first argument.
 
 import { Nat, Z, S, natAdd } from "fable:nat"
 
@@ -55,4 +55,8 @@ function below(g : (Nat) -> Bool, n : Nat) -> Bool = switch n { Z => true; S(k) 
 // n / 2, rounded down: the middle of 0 .. n
 function half(n : Nat) -> Nat = switch n { Z => Z; S(m) => switch m { Z => Z; S(j) => S(half(j)); }; }
 
-export { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half }
+// how far apart a and b are, |a - b|: both numbers lose an `S` until one is 0, and the other is the
+// distance (2025 Day 9). One recursion over both, so its laws are plain inductions (lib/natprops.fab, N16)
+function apart(a : Nat, b : Nat) -> Nat = switch a { Z => b; S(p) => switch b { Z => a; S(q) => apart(p, q); }; }
+
+export { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half, apart }

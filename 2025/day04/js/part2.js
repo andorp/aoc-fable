@@ -68,6 +68,8 @@ const Elem = (x, xs) => "Elem";
 
 const Distinct = (xs) => "Distinct";
 
+const From = (f, xs, y) => "From";
+
 const Counted = (xs, n) => "Counted";
 
 const Suffix = (xs, t) => "Suffix";
@@ -76,6 +78,12 @@ const Listed = (xs) => "Listed";
 const MkListed = (i) => ({ tag: "MkListed", i });
 
 const Sub = (ys, xs) => "Sub";
+
+const PickedOne = (xs) => "PickedOne";
+const MkPickedOne = (b) => ({ tag: "MkPickedOne", b });
+
+const Picked = (xs) => "Picked";
+const MkPicked = (a, b) => ({ tag: "MkPicked", a, b });
 
 const Bin = "Bin";
 const BZ = { tag: "BZ" };
@@ -102,6 +110,8 @@ const MkHowMany = (xs, once, only, every, size) => ({ tag: "MkHowMany", xs, once
 
 const Without = (x, ys) => "Without";
 
+const Preimage = (P, f, y) => "Preimage";
+
 const Legal = (can, gone) => "Legal";
 
 const Removed = (can, n) => "Removed";
@@ -112,6 +122,9 @@ const MkRounds = (gone, legal, only, every) => ({ tag: "MkRounds", gone, legal, 
 
 const Read = (render, text) => "Read";
 const MkRead = (items) => ({ tag: "MkRead", items });
+
+const Doc = (write, text) => "Doc";
+const MkDoc = (doc) => ({ tag: "MkDoc", doc });
 
 const Spot = "Spot";
 const Floor = { tag: "Floor" };
@@ -2263,6 +2276,21 @@ function half($p0) {
   }
 }
 
+function apart($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return b; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return a; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -2702,6 +2730,39 @@ function tally(f, xs) {
   }
 }
 
+function numberFrom($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let k = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(MkPair(k, x), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = S(k); $p1 = rest; continue; }
+    }
+  }
+}
+
+function tagOpt(n, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let x = $sw.value; return Some(MkPair(n, x)); }
+    }
+  }
+}
+
 function listedAll($p0, $p1) {
   while (true) {
     let t = $p0;
@@ -2712,6 +2773,72 @@ function listedAll($p0, $p1) {
       default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
     }
   }
+}
+
+function pickOne(xs, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = k;
+  switch ($sw.tag) {
+    case "Z": { return Some(MkPickedOne(x)); }
+    default: { let j = $sw.pred; {
+  const $sw = pickOne(rest, j);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPickedOne(o.b)); }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function pickTwo(xs, i, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = i;
+  switch ($sw.tag) {
+    case "Z": { {
+  const $sw = pickOne(rest, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPicked(x, o.b)); }
+  }
+} }
+    default: { let j = $sw.pred; {
+  const $sw = pickTwo(rest, j, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let t = $sw.value; return Some(MkPicked(t.a, t.b)); }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function natBinOnto($p0, $p1) {
+  while (true) {
+    let n = $p0;
+    let acc = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return acc; }
+      default: { let p = $v.pred; $p0 = p; $p1 = inc(acc); continue; }
+    }
+  }
+}
+
+function natBin(n) {
+  return natBinOnto(n, BZ);
 }
 
 function toNat(b) {
@@ -3024,7 +3151,11 @@ function binLeBy($p0, $p1, $p2) {
   return true;
 } }
       case "B0": { let x = $v.h; let $v1 = b; switch ($v1.tag) {
-  case "BZ": { return false; }
+  case "BZ": { if (g) {
+  return false;
+} else {
+  return isZero(x);
+} }
   case "B0": { let y = $v1.h; $p0 = x; $p1 = y; $p2 = g; continue; }
   default: { let y = $v1.h; $p0 = x; $p1 = y; $p2 = false; continue; }
 } }
@@ -3115,6 +3246,179 @@ function binOfFuel($p0, $p1) {
 } }
     }
   }
+}
+
+function subBy($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let g = $p2;
+    let $v = a;
+    switch ($v.tag) {
+      case "BZ": { let $b = BZ; if ($t === undefined) {
+  return $b;
+} else {
+  $t.h = $b;
+  return $h;
+} }
+      case "B0": { let x = $v.h; let $v1 = b; switch ($v1.tag) {
+  case "BZ": { if (g) {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = BZ;
+  $p2 = true;
+  continue;
+} else {
+  let $b = a;
+  if ($t === undefined) {
+    return $b;
+  } else {
+    $t.h = $b;
+    return $h;
+  }
+} }
+  case "B0": { let y = $v1.h; if (g) {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = true;
+  continue;
+} else {
+  let $n = B0(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = false;
+  continue;
+} }
+  default: { let y = $v1.h; if (g) {
+  let $n = B0(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = true;
+  continue;
+} else {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = true;
+  continue;
+} }
+} }
+      default: { let x = $v.h; let $v1 = b; switch ($v1.tag) {
+  case "BZ": { if (g) {
+  let $b = B0(x);
+  if ($t === undefined) {
+    return $b;
+  } else {
+    $t.h = $b;
+    return $h;
+  }
+} else {
+  let $b = a;
+  if ($t === undefined) {
+    return $b;
+  } else {
+    $t.h = $b;
+    return $h;
+  }
+} }
+  case "B0": { let y = $v1.h; if (g) {
+  let $n = B0(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = false;
+  continue;
+} else {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = false;
+  continue;
+} }
+  default: { let y = $v1.h; if (g) {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = true;
+  continue;
+} else {
+  let $n = B0(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = false;
+  continue;
+} }
+} }
+    }
+  }
+}
+
+function sub(a, b) {
+  return subBy(a, b, false);
+}
+
+function apartBin(a, b) {
+  return binLeq(b, a) ? sub(a, b) : sub(b, a);
+}
+
+function apartIs(a, b, d) {
+  return sumIs(b, a, d) ? true : sumIs(a, b, d);
 }
 
 function $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
@@ -4066,8 +4370,48 @@ function samePrint(render, x, l) {
   }
 }
 
+function sameLines(xs, text) {
+  return printsAs((s) => s, xs, text);
+}
+
+function readDoc(write, guess, text) {
+  return keepDoc(write, text, guess(text));
+}
+
+function keepDoc(write, text, doc) {
+  return whenTrue(sameLines(write(doc), text), (ok) => Some(MkDoc(doc)), None);
+}
+
 function textLines(txt) {
   return filter((l) => !isEmptyStr(l), map(trim, stringSplit(txt, "\n")));
+}
+
+function charsOf(s) {
+  return charsFrom(s, 0n, intToNat(BigInt(s.length)));
+}
+
+function charsFrom($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let s = $p0;
+    let i = $p1;
+    let n = $p2;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let m = $v.pred; let $n = Cons(s.slice(Number(i), Number(i + 1n)), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = s; $p1 = i + 1n; $p2 = m; continue; }
+    }
+  }
 }
 
 function exactLines(txt) {
@@ -4092,6 +4436,44 @@ function dropEmpty($p0) {
 
 function noReturn(l) {
   return endsWith(l, "\r") ? l.slice(Number(0n), Number(BigInt(l.length) - 1n)) : l;
+}
+
+function beforeBlank(ls) {
+  return reverse(beforeOnto(ls, Nil));
+}
+
+function beforeOnto($p0, $p1) {
+  while (true) {
+    let ls = $p0;
+    let acc = $p1;
+    let $v = ls;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let l = $v.head; let rest = $v.tail; if (isEmptyStr(l)) {
+  return acc;
+} else {
+  $p0 = rest;
+  $p1 = Cons(l, acc);
+  continue;
+} }
+    }
+  }
+}
+
+function afterBlank($p0) {
+  while (true) {
+    let ls = $p0;
+    let $v = ls;
+    switch ($v.tag) {
+      case "Nil": { return Nil; }
+      default: { let l = $v.head; let rest = $v.tail; if (isEmptyStr(l)) {
+  return rest;
+} else {
+  $p0 = rest;
+  continue;
+} }
+    }
+  }
 }
 
 function word($p0, $p1) {

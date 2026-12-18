@@ -27,6 +27,10 @@
 // lists keeps the relation (`subReverse`), so a fact proven over the elements seen so far, newest first,
 // is a fact about the list. `subShorter` (part 2): ys is no longer than xs.
 //
+// `subHead` and `subTail` (2025 Day 9) take the first kept element out of a `Sub`: it is an element of xs, and
+// the others are still some elements of xs in their order. `pickTwo(xs, i, k)` takes the elements at i and
+// i + 1 + k, with the `Sub` that says they are two of xs in their order (`Picked`), or `None` if xs is too short.
+//
 // Membership in `appendList(xs, ys)` (2025 Day 4 part 2): `elemFst` and `elemSnd` put an element of either list into it, and
 // `elemSplit` says in which of the two an element of it is, as an `Or` (lib/prop.fab).
 //
@@ -34,7 +38,8 @@
 // the element of xs an element of it comes from (`From`).
 
 import { List, Cons, Nil, map, reverse, reverseOnto, lengthNat, appendList } from "fable:list"
-import { Nat, natLeq } from "fable:nat"
+import { Nat, Z, S, natLeq } from "fable:nat"
+import { Option, None, Some } from "fable:option"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, sym } from "fable:id"
 import { Or, InL, InR } from "./prop.fab"
@@ -148,5 +153,37 @@ erased function subRevOnto<A>(ys : List<A>, xs : List<A>, p : Sub<A>[ys, xs]) ->
 }
 erased function subReverse<A>(ys : List<A>, xs : List<A>, p : Sub<A>[ys, xs]) -> Sub<A>[reverse(ys), reverse(xs)] = subRevOnto(ys, xs, p)(Nil, Nil, SubNil)
 
-export { Elem, Here, There, elemCase, elemStep, elemHead, elemFst, elemSnd, elemSplit, elemMap, From, MkFrom, elemUnmap, fromThere, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll,
+// the first element kept is one of xs, and the others are some of xs too (2025 Day 9)
+erased function subHead<A>(x : A, ys : List<A>, xs : List<A>, p : Sub<A>[Cons(x, ys), xs]) -> Elem<A>[x, xs] = switch p {
+  Keep<x1, yt, xt>(rest) => Here;
+  Leave<x1, yt, xt>(rest) => There(subHead(x, ys, xt, rest));
+}
+erased function subTail<A>(x : A, ys : List<A>, xs : List<A>, p : Sub<A>[Cons(x, ys), xs]) -> Sub<A>[ys, xs] = switch p {
+  Keep<x1, yt, xt>(rest) => Leave(rest);
+  Leave<x1, yt, xt>(rest) => Leave(subTail(x, ys, xt, rest));
+}
+
+// one element of xs, or two in their order, with the `Sub` that says so
+data PickedOne<A>(xs : List<A>) { MkPickedOne(b : A, erased on : Sub<A>[Cons(b, Nil), xs]) }
+data Picked<A>(xs : List<A>) { MkPicked(a : A, b : A, erased on : Sub<A>[Cons(a, Cons(b, Nil)), xs]) }
+
+// the element at k
+function pickOne<A>(xs : List<A>, k : Nat) -> Option<PickedOne<A>(xs)> = switch xs {
+  Nil => None;
+  Cons(x, rest) => switch k {
+    Z => Some(MkPickedOne(Cons(x, rest), x, Keep(subNone(rest))));
+    S(j) => switch pickOne(rest, j) { None => None; Some(o) => Some(MkPickedOne(Cons(x, rest), o.b, Leave(o.on))); };
+  };
+}
+// the elements at i and i + 1 + k
+function pickTwo<A>(xs : List<A>, i : Nat, k : Nat) -> Option<Picked<A>(xs)> = switch xs {
+  Nil => None;
+  Cons(x, rest) => switch i {
+    Z => switch pickOne(rest, k) { None => None; Some(o) => Some(MkPicked(Cons(x, rest), x, o.b, Keep(o.on))); };
+    S(j) => switch pickTwo(rest, j, k) { None => None; Some(t) => Some(MkPicked(Cons(x, rest), t.a, t.b, Leave(t.on))); };
+  };
+}
+
+export { subHead, subTail, PickedOne, MkPickedOne, Picked, MkPicked, pickOne, pickTwo,
+  Elem, Here, There, elemCase, elemStep, elemHead, elemFst, elemSnd, elemSplit, elemMap, From, MkFrom, elemUnmap, fromThere, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll,
   Sub, SubNil, Keep, Leave, subNone, subShorter, subRevOnto, subReverse }

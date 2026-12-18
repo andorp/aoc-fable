@@ -134,6 +134,11 @@ positions that pass; `pairAt`/`pairsOf`, `countPairs` + `countPairsIs`: the same
 `noneHowMany`, `howManyIs`), `binComplete`, `binEqSym`, `binEqTrans` and `natBin` + `natBinSound` (`bin.fab`), `allIxSome` (`grid.fab`), `natToIntAccIs` (`natprops.fab` N15).
 From its part 2: `linkedMap` + `edgeOf` (`linked.fab`; a chain of one relation's edges is a chain of another's), `pairAtMono` (`pairs.fab`; a pair passing a test passes a weaker one),
 `numberFrom` + `numberAt` (`list.fab`; each element with its position), `notTrue` exported from `intorder.fab`.
+From 2025 Day 9: `largest.fab` (`Largest(P, n)`: n has the property `P : (Nat) -> Prop` and nothing larger has it; `oneLargest`), `apart` (`nat.fab`; |a − b| on `Nat`) with `natprops.fab` N16
+(`apartPlus`, `apartSym`, `apartInside`: numbers between two others are no further apart), `apartBin` (unproven) + `apartIs` + `apartIsSound` (`bin.fab`; a difference tested by adding it back),
+`Num` moved from 2025 Day 5 to `decimal.fab` (a numeral read once into binary, with the proof), `pickTwo` + `Picked`, `subHead`/`subTail` (`elem.fab`; two places of a list as a `Sub`),
+`pairs.fab` P7 (`allWithElem`, `allPairsSub`, `crossAll` + `crossAt`, `anyWith` + `Found` + `anyFound`: tests by element, and a search that gives its witness), and `binLeq` made complete for
+numerals with zeros above the top bit (`zeroGe`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -295,7 +300,8 @@ the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as
 "in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6), a stack that reads from the right in a pass from the left, and an order that no answer can see held by a pin (2025 Day 6 part 2), the least set closed under rules as an inductive relation, with marks proven exactly that set by a local test in two halves, closed (nothing missing) and a reason of lower rank for each mark (nothing made up) (2025 Day 7), the table of a dynamic program as the certificate, read back as counts of an inductive specification by
 singleton, one-to-one image and disjoint union, with an induction on the rows left (2025 Day 7 part 2), connected components as an equivalence closure, with labels
 proven to be exactly them by a closed test and a spanning forest of decreasing rank, and "the K closest" as a threshold with exactly K pairs below it (2025 Day 8), "the first threshold at which" as true just above and false at it, with a theorem that it
-has one answer, and the same tests run on both sides of it, a spanning tree above and a cut below (2025 Day 8 part 2).
+has one answer, and the same tests run on both sides of it, a spanning tree above and a cut below (2025 Day 8 part 2), a bound over every pair from a test of a few (every element dominated by an element of four short lists, and the
+pairs of opposite lists tested), the lists hints that need not even be elements, and a skip in the test proven never to skip a pair the theorem uses (2025 Day 9).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1285,6 +1291,23 @@ effect function main() -{IO}-> Unit {
 - **Kruskal's last merge is the minimum spanning tree's longest edge** (with distinct distances): Prim on the complete graph is O(n²) with no sort and no heap. Scan only the
   vertices still outside (an array, the last one moved into the chosen one's slot): n²/2 distances.
 - **Importing a part checks it again, pins included**, also here: 11.4 of part 2's 12.8 s of `fable check` are part 1 (2025 Day 7 part 2 measured the same).
+
+### The release, 0.48.0 (2025 Day 9)
+
+- **A test proven only sound can refuse a right answer, and nothing tells you.** `binLeq` took `B0(BZ)` (a zero above the top bit, which `sub` and `mul` leave) for larger
+  than `BZ`, so 56 spelled in seven bits was "larger" than 63 in six. The example and the input passed; a random sweep of 300 small inputs found it once. Fixed in `lib/bin.fab`
+  (`isZero(x)` in that arm, `zeroGe` in the proof). Let every sweep count refusals separately from wrong answers.
+- **Prove the case split, run the test without it.** The bound on every pair splits four ways on `natLeq` of the `Nat` columns and rows, in the proof only (`boundBy`). The
+  program never decides which case holds, so `binLeq` needs soundness only.
+- **A skip in a test is a promise to prove.** `(binLt(b.x, a.x) ? true : …) ? true : fits(…)` skips pairs the theorem never asks about: `held` reads a skip as b < a and
+  contradicts the order the theorem has (`leqLtAbsurd`). 246,017 pairs became 497 areas on an anti-diagonal.
+- **`[0, 1, 2]` is a tuple, not a list** (§10): `for (a of [0, 1, 2])` is ``type error: a `for (x of xs)` loop iterates a `List<A>` — … the iterable here is not a `List` ``,
+  which doesn't say what it is. Write `Cons(0, Cons(1, …))`.
+- **A nullary constructor in an arm of an inferred `switch`** is refused like the ternary's (Day 5): `const xs = switch o { Some(d) => d; None => Nil; };` is
+  `cannot unify List<Int> with <A> -> List<A>`, in either order of the arms. Write `Nil<Tile>`, or give the `const` a type.
+- **Write cases that make the input's luck visible.** Two real bugs (searching only one diagonal for the best pair, an area without the `+ 1`) gave the right answer on the example
+  and the input, whose best pair happens to be on the other diagonal, and whose first two tiles are not on a line. `best-up-right` and `one-row` (best pair not first) refuse them.
+- **`Found<A>(g, ys)` is a `data`**, so a proof ending in an `Id` can take the witness apart (2025 Day 2's rule for relations holds for witnesses too).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -44,6 +44,8 @@ const Refl = { tag: "Refl" };
 const Certified = (p) => "Certified";
 const MkCertified = (value) => ({ tag: "MkCertified", value });
 
+const Or = (A, B) => "Or";
+
 const NatTri = (a, b) => "NatTri";
 const NatTriLt = { tag: "NatTriLt" };
 const NatTriEq = { tag: "NatTriEq" };
@@ -64,6 +66,9 @@ const MkRun = (height, run) => ({ tag: "MkRun", height, run });
 
 const Read = (render, text) => "Read";
 const MkRead = (items) => ({ tag: "MkRead", items });
+
+const Doc = (write, text) => "Doc";
+const MkDoc = (doc) => ({ tag: "MkDoc", doc });
 
 const Op = "Op";
 const Add = (x) => ({ tag: "Add", x });
@@ -2118,6 +2123,21 @@ function half($p0) {
   }
 }
 
+function apart($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return b; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return a; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -2547,6 +2567,49 @@ function sumNat($p0, $p1) {
   }
 }
 
+function tally(f, xs) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return Z; }
+      default: { let x = $sw.head; let rest = $sw.tail; return succIf(f(x), tally(f, rest)); }
+    }
+  }
+}
+
+function numberFrom($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let k = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(MkPair(k, x), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = S(k); $p1 = rest; continue; }
+    }
+  }
+}
+
+function tagOpt(n, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let x = $sw.value; return Some(MkPair(n, x)); }
+    }
+  }
+}
+
 function printsAs($p0, $p1, $p2) {
   while (true) {
     let render = $p0;
@@ -2603,8 +2666,110 @@ function samePrint(render, x, l) {
   }
 }
 
+function sameLines(xs, text) {
+  return printsAs((s) => s, xs, text);
+}
+
+function readDoc(write, guess, text) {
+  return keepDoc(write, text, guess(text));
+}
+
+function keepDoc(write, text, doc) {
+  return whenTrue(sameLines(write(doc), text), (ok) => Some(MkDoc(doc)), None);
+}
+
 function textLines(txt) {
   return filter((l) => !isEmptyStr(l), map(trim, stringSplit(txt, "\n")));
+}
+
+function charsOf(s) {
+  return charsFrom(s, 0n, intToNat(BigInt(s.length)));
+}
+
+function charsFrom($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let s = $p0;
+    let i = $p1;
+    let n = $p2;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let m = $v.pred; let $n = Cons(s.slice(Number(i), Number(i + 1n)), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = s; $p1 = i + 1n; $p2 = m; continue; }
+    }
+  }
+}
+
+function exactLines(txt) {
+  return reverse(dropEmpty(reverse(map(noReturn, stringSplit(txt, "\n")))));
+}
+
+function dropEmpty($p0) {
+  while (true) {
+    let ls = $p0;
+    let $v = ls;
+    switch ($v.tag) {
+      case "Nil": { return Nil; }
+      default: { let l = $v.head; let rest = $v.tail; if (isEmptyStr(l)) {
+  $p0 = rest;
+  continue;
+} else {
+  return ls;
+} }
+    }
+  }
+}
+
+function noReturn(l) {
+  return endsWith(l, "\r") ? l.slice(Number(0n), Number(BigInt(l.length) - 1n)) : l;
+}
+
+function beforeBlank(ls) {
+  return reverse(beforeOnto(ls, Nil));
+}
+
+function beforeOnto($p0, $p1) {
+  while (true) {
+    let ls = $p0;
+    let acc = $p1;
+    let $v = ls;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let l = $v.head; let rest = $v.tail; if (isEmptyStr(l)) {
+  return acc;
+} else {
+  $p0 = rest;
+  $p1 = Cons(l, acc);
+  continue;
+} }
+    }
+  }
+}
+
+function afterBlank($p0) {
+  while (true) {
+    let ls = $p0;
+    let $v = ls;
+    switch ($v.tag) {
+      case "Nil": { return Nil; }
+      default: { let l = $v.head; let rest = $v.tail; if (isEmptyStr(l)) {
+  return rest;
+} else {
+  $p0 = rest;
+  continue;
+} }
+    }
+  }
 }
 
 function word($p0, $p1) {

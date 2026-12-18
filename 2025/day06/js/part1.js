@@ -95,6 +95,9 @@ const MkBumped = (carry, ds) => ({ tag: "MkBumped", carry, ds });
 const Next = (t, n, b) => "Next";
 const MkNext = (same, up) => ({ tag: "MkNext", same, up });
 
+const Num = "Num";
+const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
+
 const Read = (render, text) => "Read";
 const MkRead = (items) => ({ tag: "MkRead", items });
 
@@ -2520,6 +2523,21 @@ function half($p0) {
   }
 }
 
+function apart($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return b; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return a; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -2959,6 +2977,39 @@ function tally(f, xs) {
   }
 }
 
+function numberFrom($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let k = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(MkPair(k, x), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = S(k); $p1 = rest; continue; }
+    }
+  }
+}
+
+function tagOpt(n, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let x = $sw.value; return Some(MkPair(n, x)); }
+    }
+  }
+}
+
 function $d$d$d$d$d$d$d$d$d$dlib$dvec$m$last($p0) {
   while (true) {
     let xs = $p0;
@@ -3308,6 +3359,22 @@ function indexOfOpt(hay, needle) {
 
 const Finite = (A) => "{ all : () -> List<A> }";
 
+function natBinOnto($p0, $p1) {
+  while (true) {
+    let n = $p0;
+    let acc = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return acc; }
+      default: { let p = $v.pred; $p0 = p; $p1 = inc(acc); continue; }
+    }
+  }
+}
+
+function natBin(n) {
+  return natBinOnto(n, BZ);
+}
+
 function toNat(b) {
   {
     const $sw = b;
@@ -3618,7 +3685,11 @@ function binLeBy($p0, $p1, $p2) {
   return true;
 } }
       case "B0": { let x = $v.h; let $v1 = b; switch ($v1.tag) {
-  case "BZ": { return false; }
+  case "BZ": { if (g) {
+  return false;
+} else {
+  return isZero(x);
+} }
   case "B0": { let y = $v1.h; $p0 = x; $p1 = y; $p2 = g; continue; }
   default: { let y = $v1.h; $p0 = x; $p1 = y; $p2 = false; continue; }
 } }
@@ -3709,6 +3780,179 @@ function binOfFuel($p0, $p1) {
 } }
     }
   }
+}
+
+function subBy($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let g = $p2;
+    let $v = a;
+    switch ($v.tag) {
+      case "BZ": { let $b = BZ; if ($t === undefined) {
+  return $b;
+} else {
+  $t.h = $b;
+  return $h;
+} }
+      case "B0": { let x = $v.h; let $v1 = b; switch ($v1.tag) {
+  case "BZ": { if (g) {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = BZ;
+  $p2 = true;
+  continue;
+} else {
+  let $b = a;
+  if ($t === undefined) {
+    return $b;
+  } else {
+    $t.h = $b;
+    return $h;
+  }
+} }
+  case "B0": { let y = $v1.h; if (g) {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = true;
+  continue;
+} else {
+  let $n = B0(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = false;
+  continue;
+} }
+  default: { let y = $v1.h; if (g) {
+  let $n = B0(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = true;
+  continue;
+} else {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = true;
+  continue;
+} }
+} }
+      default: { let x = $v.h; let $v1 = b; switch ($v1.tag) {
+  case "BZ": { if (g) {
+  let $b = B0(x);
+  if ($t === undefined) {
+    return $b;
+  } else {
+    $t.h = $b;
+    return $h;
+  }
+} else {
+  let $b = a;
+  if ($t === undefined) {
+    return $b;
+  } else {
+    $t.h = $b;
+    return $h;
+  }
+} }
+  case "B0": { let y = $v1.h; if (g) {
+  let $n = B0(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = false;
+  continue;
+} else {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = false;
+  continue;
+} }
+  default: { let y = $v1.h; if (g) {
+  let $n = B1(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = true;
+  continue;
+} else {
+  let $n = B0(undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.h = $n;
+  }
+  $t = $n;
+  $p0 = x;
+  $p1 = y;
+  $p2 = false;
+  continue;
+} }
+} }
+    }
+  }
+}
+
+function sub(a, b) {
+  return subBy(a, b, false);
+}
+
+function apartBin(a, b) {
+  return binLeq(b, a) ? sub(a, b) : sub(b, a);
+}
+
+function apartIs(a, b, d) {
+  return sumIs(b, a, d) ? true : sumIs(a, b, d);
 }
 
 const Digit$whas$wFinite = { all: () => Cons(D0, Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Cons(D8, Cons(D9, Nil)))))))))) };
@@ -4010,6 +4254,38 @@ function digitsLeq($p0, $p1) {
     continue;
   }
 } }
+} }
+    }
+  }
+}
+
+function numDigits(x) {
+  return Cons(x.first, x.more);
+}
+
+function numValue(x) {
+  return numeral(numDigits(x));
+}
+
+function numOfDigits(d, more) {
+  return MkNum(d, more, binNum(Cons(d, more)));
+}
+
+function numText(x) {
+  return digitsText(numDigits(x));
+}
+
+function numGuess(s) {
+  {
+    const $sw = numeralOf(s);
+    switch ($sw.tag) {
+      case "None": { return numOfDigits(D0, Cons(D0, Nil)); }
+      default: { let ds = $sw.value; {
+  const $sw = ds;
+  switch ($sw.tag) {
+    case "Nil": { return numOfDigits(D0, Cons(D0, Nil)); }
+    default: { let d = $sw.head; let rest = $sw.tail; return numOfDigits(d, rest); }
+  }
 } }
     }
   }

@@ -16,7 +16,8 @@
 // `spannedIn`: then every number of [p, q] is covered.
 //
 // A hit of `member` is not proven: it would need `binLt` false to mean "not less", and `binLeq`/`binLt`
-// are only sound (lib/bin.fab: a zero spelled `B0(BZ)`). What a day needs from a hit it tests itself.
+// are only proven sound (lib/bin.fab; until 2025 Day 9 they also got a zero spelled `B0(BZ)` wrong). What a day needs
+// from a hit it tests itself.
 //
 // `ivsOf` (plain code, tested, not trusted) builds a balanced tree from intervals in ascending order,
 // checking at each node what the type asks; a list that isn't sorted, or overlaps, gives `None`.

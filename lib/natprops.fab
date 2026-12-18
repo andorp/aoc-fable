@@ -14,7 +14,8 @@
 // Sections N5 to N7, the arithmetic, were written for Days 7 to 9, N8, the order with addition, for
 // Day 10, N9, `maxN` with the order, for Day 10 part 2, and N10, the two tests `natEq` and `natLt`
 // against sums and products, for Day 12. N11, `natToInt` of a sum, is from 2025 Day 1 part 2, and N12,
-// multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2, and `succIfMono` (N9) from 2025 Day 4 part 2. `natAdd` and `natMul` recurse on their left argument, so
+// multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2, and `succIfMono` (N9) from 2025 Day 4 part 2.
+// N16, how far apart two numbers are (`apart`, lib/nat.fab), is from 2025 Day 9. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -25,7 +26,7 @@ import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt, natToInt } from "fabl
 import { IsTrue, IsFalse, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
-import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below, natToIntAcc } from "./nat.fab"
+import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below, natToIntAcc, apart } from "./nat.fab"
 import { andLI, andRI, isTrueId, idIsTrue, refute } from "./prop.fab"
 import { transport } from "./id.fab"
 
@@ -603,7 +604,60 @@ erased function natToIntAccIs(n : Nat, acc : Int) -> Id<Int>[natToIntAcc(n, acc)
   S(q) => natToIntAccIs(q, acc + 1);
 }
 
+// ---------------------------------------------------------------------------
+// N16. How far apart two numbers are (2025 Day 9)
+// ---------------------------------------------------------------------------
+
+// |a - b| = |b - a|
+erased function apartSym(a : Nat, b : Nat) -> Id<Nat>[apart(a, b), apart(b, a)] = switch a {
+  Z => switch b { Z => Refl; S(q) => Refl; };
+  S(p) => switch b { Z => Refl; S(q) => apartSym(p, q); };
+}
+// a and a + d are d apart
+erased function apartPlus(a : Nat, d : Nat) -> Id<Nat>[apart(a, natAdd(a, d)), d] = switch a {
+  Z => Refl;
+  S(p) => apartPlus(p, d);
+}
+// two numbers at most d are at most d apart
+erased function apartBelow(a : Nat, b : Nat, d : Nat, pa : Id<Bool>[natLeq(a, d), true], pb : Id<Bool>[natLeq(b, d), true])
+    -> Id<Bool>[natLeq(apart(a, b), d), true] = switch a {
+  Z => pb;
+  S(x) => switch d {
+    Z => impossible "S(x) <= 0";
+    S(y) => switch b {
+      Z => pa;
+      S(z) => natLeqTrans(apart(x, z), y, S(y), apartBelow(x, z, y, pa, pb), leqSucc(y));
+    };
+  };
+}
+// two numbers between c and d are at most as far apart as c and d
+erased function apartWithin(c : Nat, d : Nat, a : Nat, b : Nat, ca : Id<Bool>[natLeq(c, a), true], ad : Id<Bool>[natLeq(a, d), true],
+    cb : Id<Bool>[natLeq(c, b), true], bd : Id<Bool>[natLeq(b, d), true]) -> Id<Bool>[natLeq(apart(a, b), apart(c, d)), true] = switch c {
+  Z => apartBelow(a, b, d, ad, bd);
+  S(c1) => switch a {
+    Z => impossible "S(c1) <= 0";
+    S(a1) => switch b {
+      Z => impossible "S(c1) <= 0";
+      S(b1) => switch d {
+        Z => impossible "S(a1) <= 0";
+        S(d1) => apartWithin(c1, d1, a1, b1, ca, ad, cb, bd);
+      };
+    };
+  };
+}
+
+// a <= b with l <= a and b <= h: a and b are no further apart than l and h
+erased function apartInside(l : Nat, h : Nat, a : Nat, b : Nat, la : Id<Bool>[natLeq(l, a), true], ab : Id<Bool>[natLeq(a, b), true], bh : Id<Bool>[natLeq(b, h), true])
+    -> Id<Bool>[natLeq(apart(a, b), apart(l, h)), true] =
+  apartWithin(l, h, a, b, la, natLeqTrans(a, b, h, ab, bh), natLeqTrans(l, a, b, la, ab), bh)
+// a bound on how far apart a and b are, read the other way round, on either side
+erased function apartSymL(a : Nat, b : Nat, x : Nat, p : Id<Bool>[natLeq(apart(a, b), x), true]) -> Id<Bool>[natLeq(apart(b, a), x), true] =
+  natLeqTrans(apart(b, a), apart(a, b), x, leqOfEq(apart(b, a), apart(a, b), apartSym(b, a)), p)
+erased function apartSymR(x : Nat, a : Nat, b : Nat, p : Id<Bool>[natLeq(x, apart(a, b)), true]) -> Id<Bool>[natLeq(x, apart(b, a)), true] =
+  natLeqTrans(x, apart(a, b), apart(b, a), p, leqOfEq(apart(a, b), apart(b, a), apartSym(a, b)))
+
 export {
+  apartSym, apartPlus, apartBelow, apartWithin, apartInside, apartSymL, apartSymR,
   natToIntAccIs,
   NatTri, NatTriEq, NatTriGt, NatTriLt,
   cmpNatAnti, cmpNatLt, cmpNatRefl, cmpNatTrans, cmpNatZero, eqNatRefl, eqNatSound, ltOfLeNe, natEqId, natLeqAntisym,

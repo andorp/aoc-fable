@@ -22,6 +22,12 @@
 // from the front, and `digitsLeqIs` proves that this is the order of their numbers, in both directions. With the
 // same digit in front of both, the order stays (`frontSame`, part 2).
 //
+// A number from the input as it is written, carried with its value in binary, read once (`Num`; written for 2025
+// Day 5, moved here for 2025 Day 9): its digits (at least one), the `Bin`, and the erased proof that the `Bin` is
+// the number the digits write. A specification names `numValue(x)`, a program computes with `x.bin`, and
+// `numBinIs(x)` goes from one to the other. `numGuess` reads one from text, untrusted: anything that isn't
+// digits becomes 00, which prints differently.
+//
 // The checker evaluates Horner's rule at about x3 per digit (the accumulator is read more than once):
 // a 9-digit numeral in a compile-time example took 16 s. Keep examples to short numerals.
 
@@ -387,7 +393,21 @@ erased function frontSame(d : Digit, xs : List<Digit>, ys : List<Digit>, same : 
     trans(cong((z : Nat) => natLeq(natAdd(natMul(digitNat(d), tens(ys)), numeral(xs)), z), numSplit(digitNat(d), ys)),
       leqAdd(natMul(digitNat(d), tens(ys)), numeral(xs), numeral(ys))))
 
-export { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
+// a number as written, with its value in binary and the proof that it is the numeral's (2025 Day 5, Day 9)
+data Num { MkNum(first : Digit, more : List<Digit>, bin : Bin, erased binOk : Id<Nat>[toNat(bin), numeral(Cons(first, more))]) }
+function numDigits(x : Num) -> List<Digit> = Cons(x.first, x.more)
+// the number it is: only types mention it
+function numValue(x : Num) -> Nat = numeral(numDigits(x))
+function numOfDigits(d : Digit, more : List<Digit>) -> Num = MkNum(d, more, binNum(Cons(d, more)), binFromSound(BZ, Cons(d, more)))
+function numText(x : Num) -> String = digitsText(numDigits(x))
+function numGuess(s : String) -> Num = switch numeralOf(s) {
+  None => numOfDigits(D0, Cons(D0, Nil));
+  Some(ds) => switch ds { Nil => numOfDigits(D0, Cons(D0, Nil)); Cons(d, rest) => numOfDigits(d, rest); };
+}
+erased function numBinIs(x : Num) -> Id<Nat>[toNat(x.bin), numValue(x)] = x.binOk
+
+export { Num, MkNum, numDigits, numValue, numOfDigits, numText, numGuess, numBinIs,
+  Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
   binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit,
   write, digitIntIs, timesTenInt, writeInt, digitsIntIs,
   tens, numAppend, numSplit, numBelow, notZero, digitPos, leadBig, tensMono, tensPos, tensOfLeq, nextNumeral, nextNumeralIs,

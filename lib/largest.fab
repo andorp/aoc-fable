@@ -1,0 +1,24 @@
+// lib/largest.fab: "the largest number with a property", as a specification.
+//
+//     import { Largest, MkLargest, oneLargest } from "../../lib/largest.fab"
+//
+// Written here (2025 Day 9; 2025 Day 3 states the same for its own relation). `Largest(P, n)`: n has the
+// property P, and every number that has it is at most n. P is any family of propositions over `Nat`,
+// usually an inductive relation applied to its index, `(m : Nat) => Corners(tiles)[m]`. Nothing here runs:
+// a program returns a number with an erased `Largest` proof, and `oneLargest` says that the specification
+// allows one number only, so a read-out of that number is the specification's.
+
+import { Nat, natLeq } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id } from "fable:id"
+import { isTrueId } from "./prop.fab"
+import { natLeqAntisym } from "./natprops.fab"
+
+// n has the property, and no number that has it is larger
+data Largest(P : (Nat) -> Prop, n : Nat) { MkLargest(can : P(n), most : (m : Nat, h : P(m)) -> IsTrue(natLeq(m, n))) }
+
+// two largest numbers are the same: each is at most the other
+erased function oneLargest(P : (Nat) -> Prop, n : Nat, m : Nat, a : Largest(P, n), b : Largest(P, m)) -> Id<Nat>[n, m] =
+  natLeqAntisym(n, m, isTrueId(natLeq(n, m), b.most(n, a.can)), isTrueId(natLeq(m, n), a.most(m, b.can)))
+
+export { Largest, MkLargest, oneLargest }

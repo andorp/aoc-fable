@@ -52,6 +52,8 @@ const Refl = { tag: "Refl" };
 const Certified = (p) => "Certified";
 const MkCertified = (value) => ({ tag: "MkCertified", value });
 
+const Or = (A, B) => "Or";
+
 const NatTri = (a, b) => "NatTri";
 const NatTriLt = { tag: "NatTriLt" };
 const NatTriEq = { tag: "NatTriEq" };
@@ -69,6 +71,27 @@ const Done = { tag: "Done" };
 
 const Run = () => "Run";
 const MkRun = (height, run) => ({ tag: "MkRun", height, run });
+
+const Elem = (x, xs) => "Elem";
+
+const Distinct = (xs) => "Distinct";
+
+const From = (f, xs, y) => "From";
+
+const Counted = (xs, n) => "Counted";
+
+const Suffix = (xs, t) => "Suffix";
+
+const Listed = (xs) => "Listed";
+const MkListed = (i) => ({ tag: "MkListed", i });
+
+const Sub = (ys, xs) => "Sub";
+
+const PickedOne = (xs) => "PickedOne";
+const MkPickedOne = (b) => ({ tag: "MkPickedOne", b });
+
+const Picked = (xs) => "Picked";
+const MkPicked = (a, b) => ({ tag: "MkPicked", a, b });
 
 const $d$d$d$d$d$d$d$d$d$dlib$dgrid$m$Dir = "..........lib.grid.Dir";
 const Up = { tag: "Up" };
@@ -2660,6 +2683,21 @@ function half($p0) {
   }
 }
 
+function $d$d$d$d$d$d$d$d$d$dlib$dnat$m$apart($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return b; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return a; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -3089,6 +3127,49 @@ function sumNat($p0, $p1) {
   }
 }
 
+function tally(f, xs) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return Z; }
+      default: { let x = $sw.head; let rest = $sw.tail; return succIf(f(x), tally(f, rest)); }
+    }
+  }
+}
+
+function numberFrom($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let k = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(MkPair(k, x), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = S(k); $p1 = rest; continue; }
+    }
+  }
+}
+
+function tagOpt(n, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let x = $sw.value; return Some(MkPair(n, x)); }
+    }
+  }
+}
+
 function $d$d$d$d$d$d$d$d$d$dlib$dvec$m$last($p0) {
   while (true) {
     let xs = $p0;
@@ -3259,6 +3340,102 @@ function $d$d$d$d$d$d$d$d$d$dlib$dvec$m$drop($p0, $p1) {
       case "Z": { return xs; }
       default: { let j = $v.pred; let $v1 = xs; switch ($v1.tag) {
   default: { let t = $v1.tail; $p0 = j; $p1 = t; continue; }
+} }
+    }
+  }
+}
+
+function rowsAcross(h, cols) {
+  {
+    const $sw = cols;
+    switch ($sw.tag) {
+      case "Nil": { return fable$nvec$m$replicate(h, Nil); }
+      default: { let c = $sw.head; let more = $sw.tail; return fable$nvec$m$zipWith((x, row) => Cons(x, row), c, rowsAcross(h, more)); }
+    }
+  }
+}
+
+function rowsOnto($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let back = $p1;
+    let $v = back;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let c = $v.head; let more = $v.tail; $p0 = fable$nvec$m$zipWith((x, row) => Cons(x, row), c, acc); $p1 = more; continue; }
+    }
+  }
+}
+
+function rowsAcrossFast(h, cols) {
+  return rowsOnto(fable$nvec$m$replicate(h, Nil), reverse(cols));
+}
+
+function stepAll(step, acc, col) {
+  return fable$nvec$m$zipWith(step, acc, col);
+}
+
+function foldRows(step, init, rows) {
+  return fable$nvec$m$zipWith((s, row) => fable$nlist$m$foldl(step, s, row), init, rows);
+}
+
+function listedAll($p0, $p1) {
+  while (true) {
+    let t = $p0;
+    let acc = $p1;
+    let $v = t;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
+    }
+  }
+}
+
+function pickOne(xs, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = k;
+  switch ($sw.tag) {
+    case "Z": { return Some(MkPickedOne(x)); }
+    default: { let j = $sw.pred; {
+  const $sw = pickOne(rest, j);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPickedOne(o.b)); }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function pickTwo(xs, i, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = i;
+  switch ($sw.tag) {
+    case "Z": { {
+  const $sw = pickOne(rest, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPicked(x, o.b)); }
+  }
+} }
+    default: { let j = $sw.pred; {
+  const $sw = pickTwo(rest, j, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let t = $sw.value; return Some(MkPicked(t.a, t.b)); }
+  }
+} }
+  }
 } }
     }
   }
@@ -3679,6 +3856,24 @@ function sidePos(d, m, i) {
   }
 }
 
+function posIn($p0, $p1) {
+  while (true) {
+    let p = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return false; }
+      default: { let q = $v.head; let rest = $v.tail; if (posEq(p, q)) {
+  return true;
+} else {
+  $p0 = p;
+  $p1 = rest;
+  continue;
+} }
+    }
+  }
+}
+
 function pick(d, f) {
   {
     const $sw = f;
@@ -3836,7 +4031,7 @@ function liveAt(b, o) {
   }
 }
 
-function apart(a, e, d) {
+function part1$m$apart(a, e, d) {
   return both(not($d$d$d$d$d$d$d$d$d$dlib$dgrid$m$Dir$whas$wEq.eq(a, e)), both(not($d$d$d$d$d$d$d$d$d$dlib$dgrid$m$Dir$whas$wEq.eq(a, d)), not($d$d$d$d$d$d$d$d$d$dlib$dgrid$m$Dir$whas$wEq.eq(e, d))));
 }
 
@@ -4373,7 +4568,7 @@ function twoAt(x, y, z) {
 }
 
 function twoOk(w) {
-  return part1$m$allDirs((a) => part1$m$allDirs((e) => part1$m$allDirs((d) => implies(apart(a, e, d), twoAt(side(w, a), side(w, e), side(w, d))))));
+  return part1$m$allDirs((a) => part1$m$allDirs((e) => part1$m$allDirs((d) => implies(part1$m$apart(a, e, d), twoAt(side(w, a), side(w, e), side(w, d))))));
 }
 
 function givenOk(w) {

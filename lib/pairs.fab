@@ -17,6 +17,11 @@
 //   - `allPairs(g, xs)`: every pair passes g, one pass over each tail (two loops); `allPairsAt` says what it
 //     gives at a pair (i, j), i < j.
 //
+//   - (2025 Day 9) `allWithElem`: what `allWith` tests holds at every element; `allPairsSub`: what `allPairs`
+//     tests holds at every two elements in their order (`Sub`, lib/elem.fab); `crossAll(g, xs, ys)`: every x of xs
+//     and y of ys pass g together, and `crossAt` says so at two elements; `anyWith(g, ys)`: some element passes g,
+//     and `anyFound` gives it, as a `Found` (the element, where it is, and that it passes).
+//
 // `tally` and `countPairs` recurse as deep as the list is long. `tallyAcc` and `countPairsAcc` are the same
 // counts as loops, for long lists (`tallyAccIs`, `countPairsAccIs`).
 // `noneHowMany` (nothing has the property: none) and `howManyIs` (the number written another way) are small
@@ -29,11 +34,11 @@ import { Pair, MkPair, fst, snd } from "fable:pair"
 import { Nat, Z, S, natAdd, natLt, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Or, InL, InR, andL, andR } from "./prop.fab"
+import { Or, InL, InR, andL, andR, idIsTrueI } from "./prop.fab"
 import { succIf, predN } from "./nat.fab"
 import { plusZero, plusSucc, plusSwap, plusAssoc, plusInt, predEq } from "./natprops.fab"
 import { nth, tally } from "./list.fab"
-import { Elem, Here, Distinct, DNil } from "./elem.fab"
+import { Elem, Here, There, Distinct, DNil, Sub, Keep, Leave, subHead } from "./elem.fab"
 import { HowMany, MkHowMany, singleHowMany, mapHowMany, addHowMany, Preimage, MkPreimage, notInNil } from "./howmany.fab"
 
 // ---------------------------------------------------------------------------
@@ -323,7 +328,62 @@ erased function pairAtMono<A>(f : (A, A) -> Bool, g : (A, A) -> Bool, mono : (x 
   MkPair(i, j) => pairIfMono<A>(f, g, mono, natLt(i, j), nth<A>(xs, i), nth<A>(xs, j));
 }
 
+// ---------------------------------------------------------------------------
+// P7. At every element, every two, every cross pair; and an element that passes (2025 Day 9)
+// ---------------------------------------------------------------------------
+
+// `allWith` holds at each element
+erased function allHead<A>(g : (A) -> Bool, y : A, t : List<A>) -> (h : IsTrue(allWith<A>(g, Cons(y, t)))) -> IsTrue(g(y)) = (h) => andL(g(y), allWith<A>(g, t), h)
+erased function allRest<A>(g : (A) -> Bool, y : A, t : List<A>) -> (h : IsTrue(allWith<A>(g, Cons(y, t)))) -> IsTrue(allWith<A>(g, t)) = (h) => andR(g(y), allWith<A>(g, t), h)
+erased function allWithElem<A>(g : (A) -> Bool, ys : List<A>, y : A, m : Elem<A>[y, ys]) -> (h : IsTrue(allWith<A>(g, ys))) -> IsTrue(g(y)) = switch m {
+  Here<y1, t> => allHead<A>(g, y, t);
+  There<y1, z, t>(later) => (h) => allWithElem<A>(g, t, y, later)(allRest<A>(g, z, t)(h));
+}
+
+// `allPairs` holds at every two elements in their order
+erased function allPairsSub<A>(g : (A, A) -> Bool, xs : List<A>, x : A, y : A, on : Sub<A>[Cons(x, Cons(y, Nil<A>)), xs])
+    -> (h : IsTrue(allPairs<A>(g, xs))) -> IsTrue(g(x, y)) = switch on {
+  Keep<x1, yt, xt>(rest) => (h) => allWithElem<A>((z : A) => g(x, z), xt, y, subHead<A>(y, Nil<A>, xt, rest))(andL(allWith<A>((z : A) => g(x, z), xt), allPairs<A>(g, xt), h));
+  Leave<x1, yt, xt>(rest) => (h) => allPairsSub<A>(g, xt, x, y, rest)(andR(allWith<A>((z : A) => g(x1, z), xt), allPairs<A>(g, xt), h));
+}
+
+// every x of xs and y of ys pass g together: a loop over xs, a loop over ys inside
+function crossAll<A, B>(g : (A, B) -> Bool, xs : List<A>, ys : List<B>) -> Bool = switch xs {
+  Nil => true;
+  Cons(x, rest) => allWith<B>((y : B) => g(x, y), ys) ? crossAll(g, rest, ys) : false;
+}
+erased function crossHead<A, B>(g : (A, B) -> Bool, x : A, t : List<A>, ys : List<B>)
+    -> (h : IsTrue(crossAll<A, B>(g, Cons(x, t), ys))) -> IsTrue(allWith<B>((y : B) => g(x, y), ys)) = (h) => andL(allWith<B>((y : B) => g(x, y), ys), crossAll<A, B>(g, t, ys), h)
+erased function crossRest<A, B>(g : (A, B) -> Bool, x : A, t : List<A>, ys : List<B>)
+    -> (h : IsTrue(crossAll<A, B>(g, Cons(x, t), ys))) -> IsTrue(crossAll<A, B>(g, t, ys)) = (h) => andR(allWith<B>((y : B) => g(x, y), ys), crossAll<A, B>(g, t, ys), h)
+// THE TEST AT A CROSS PAIR
+erased function crossAt<A, B>(g : (A, B) -> Bool, xs : List<A>, ys : List<B>, x : A, y : B, mx : Elem<A>[x, xs], my : Elem<B>[y, ys])
+    -> (h : IsTrue(crossAll<A, B>(g, xs, ys))) -> IsTrue(g(x, y)) = switch mx {
+  Here<x1, t> => (h) => allWithElem<B>((z : B) => g(x, z), ys, y, my)(crossHead<A, B>(g, x, t, ys)(h));
+  There<x1, w, t>(later) => (h) => crossAt<A, B>(g, t, ys, x, y, later, my)(crossRest<A, B>(g, w, t, ys)(h));
+}
+
+// some element of ys passes g: a loop that stops at the first
+function anyWith<A>(g : (A) -> Bool, ys : List<A>) -> Bool = switch ys { Nil => false; Cons(y, rest) => g(y) ? true : anyWith(g, rest); }
+
+// an element of ys that passes g (a `data`, so that a proof that takes it apart may end in an `Id`)
+data Found<A>(g : (A) -> Bool, ys : List<A>) { MkFound(y : A, m : Elem<A>[y, ys], ok : IsTrue(g(y))) }
+erased function foundHere<A>(g : (A) -> Bool, y : A, rest : List<A>, ok : IsTrue(g(y))) -> Found<A>(g, Cons(y, rest)) = MkFound(g, Cons(y, rest), y, Here, ok)
+erased function foundLater<A>(g : (A) -> Bool, y : A, rest : List<A>, f : Found<A>(g, rest)) -> Found<A>(g, Cons(y, rest)) = switch f {
+  MkFound(z, m, ok) => MkFound(g, Cons(y, rest), z, There(m), ok);
+}
+// THE ELEMENT THE SEARCH FOUND
+erased function anyFound<A>(g : (A) -> Bool, ys : List<A>) -> (h : IsTrue(anyWith<A>(g, ys))) -> Found<A>(g, ys) = switch ys {
+  Nil => (h) => switch h { };
+  Cons(y, rest) => (h) => anyCons<A>(g, y, rest, g(y), Refl, h);
+}
+erased function anyCons<A>(g : (A) -> Bool, y : A, rest : List<A>, s : Bool, e : Id<Bool>[g(y), s], h : IsTrue(s ? true : anyWith<A>(g, rest))) -> Found<A>(g, Cons(y, rest)) {
+  if (s) { return foundHere<A>(g, y, rest, idIsTrueI<g(y)>(e)); }
+  return foundLater<A>(g, y, rest, anyFound<A>(g, rest)(h));
+}
+
 export {
+  allHead, allRest, allWithElem, allPairsSub, crossAll, crossHead, crossRest, crossAt, anyWith, Found, MkFound, foundHere, foundLater, anyFound, anyCons,
   noneHowMany, noneElem, howManyIs,
   passesOpt, atPasses, passing, firstIf, laterAt, firstHowMany, tallyIs, tallyAcc, tallyAccIs,
   pairOpt, pairAt, pairsOf, countPairs, headPair, tailPair, headOf, onward, countPairsIs, countPairsAcc, countPairsAccIs,

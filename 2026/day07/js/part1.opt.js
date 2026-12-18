@@ -43,7 +43,7 @@ const Down = (by) => ({ tag: "Down", by });
 
 const Instr = "Instr";
 const At = (n, p) => ({ tag: "At", n, p });
-const From = (n, dx, dy, m) => ({ tag: "From", n, dx, dy, m });
+const part1$m$From = (n, dx, dy, m) => ({ tag: "part1.From", n, dx, dy, m });
 const Between = (n, a, b) => ({ tag: "Between", n, a, b });
 
 const MkAnswer = (p) => ({ tag: "MkAnswer", p });
@@ -550,7 +550,7 @@ function bitsEq($p0, $p1) {
   }
 }
 
-function dbl(r) {
+function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(r) {
   const $s = r;
   switch ($s.tag) {
     case "BE": { return BE; }
@@ -648,7 +648,7 @@ function add($p0, $p1, $p2) {
   $p2 = false;
   continue;
 } else {
-  let $b = dbl(add(x, y, false));
+  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, false));
   if ($t === undefined) {
     return $b;
   } else {
@@ -657,7 +657,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   default: { let y = $v1.rest; if (c) {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -697,7 +697,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   case "B0": { let y = $v1.rest; if (c) {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -730,7 +730,7 @@ function add($p0, $p1, $p2) {
   $p2 = true;
   continue;
 } else {
-  let $b = dbl(add(x, y, true));
+  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -756,7 +756,7 @@ function pred(a) {
   switch ($s.tag) {
     case "BE": { return None; }
     case "B0": { return mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, pred($s.rest)); }
-    default: return Some(dbl($s.rest));
+    default: return Some($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl($s.rest));
   }
 }
 
@@ -766,18 +766,18 @@ function sub(x, m, b) {
     case "BE": { return b ? pred(x) : Some(x); }
     case "B0": { let y = $s.rest; const $s$1 = x; switch ($s$1.tag) {
   case "BE": { return None; }
-  case "B0": { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false)); }
-  default: { let u = $s$1.rest; return b ? mapB(dbl, sub(u, y, false)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, false)); }
+  case "B0": { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
+  default: { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, false)); }
 } }
     default: { let y = $s.rest; const $s$1 = x; switch ($s$1.tag) {
   case "BE": { return None; }
-  case "B0": { let u = $s$1.rest; return b ? mapB(dbl, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)); }
-  default: { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB(dbl, sub(u, y, false)); }
+  case "B0": { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)); }
+  default: { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
 } }
   }
 }
 
-function half(w) {
+function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(w) {
   const $s = w;
   switch ($s.tag) {
     case "BE": { return Some(BE); }
@@ -907,7 +907,7 @@ function move(x, d) {
   }
 }
 
-function shift(q, dx, dy) {
+function part1$m$shift(q, dx, dy) {
   const $s = move(q.x, dx);
   switch ($s.tag) {
     case "None": { return None; }
@@ -919,10 +919,10 @@ function shift(q, dx, dy) {
 }
 
 function halfway(a, b) {
-  const $s = half(add(a.x, b.x, false));
+  const $s = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(add(a.x, b.x, false));
   switch ($s.tag) {
     case "None": { return None; }
-    default: { const $s$1 = half(add(a.y, b.y, false)); switch ($s$1.tag) {
+    default: { const $s$1 = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(add(a.y, b.y, false)); switch ($s$1.tag) {
   case "None": { return None; }
   default: return Some(MkPos($s.value, $s$1.value));
 } }
@@ -955,7 +955,7 @@ function sourcesIn(rel, i) {
   const $s = i;
   switch ($s.tag) {
     case "At": { return true; }
-    case "From": { return rel($s.m); }
+    case "part1.From": { return rel($s.m); }
     default: { let a = $s.a; const a$1 = rel(a); const b$1 = rel($s.b); return a$1 ? b$1 : false; }
   }
 }
@@ -972,7 +972,7 @@ function settlesFrom(on, om, dx, dy) {
   const $s = om;
   switch ($s.tag) {
     case "None": { return true; }
-    default: return settlesBy(on, shift($s.value, dx, dy));
+    default: return settlesBy(on, part1$m$shift($s.value, dx, dy));
   }
 }
 
@@ -991,7 +991,7 @@ function settles(m, i) {
   const $s = i;
   switch ($s.tag) {
     case "At": { return holds(m($s.n), $s.p); }
-    case "From": { return settlesFrom(m($s.n), m($s.m), $s.dx, $s.dy); }
+    case "part1.From": { return settlesFrom(m($s.n), m($s.m), $s.dx, $s.dy); }
     default: return settlesBetween(m($s.n), m($s.a), m($s.b));
   }
 }
@@ -1216,7 +1216,7 @@ function instrOf(r) {
   case "None": { return None; }
   default: { const $s$4 = offsetOf(dy); switch ($s$4.tag) {
   case "None": { return None; }
-  default: return Some(From($s$1.value, $s$3.value, $s$4.value, $s$2.value));
+  default: return Some(part1$m$From($s$1.value, $s$3.value, $s$4.value, $s$2.value));
 } }
 } }
 } }
@@ -1601,10 +1601,10 @@ function expect(want, s) {
 }
 
 function viaFrom(n, dx, dy, m, start) {
-  const $s = shift(start.p, dx, dy);
+  const $s = part1$m$shift(start.p, dx, dy);
   switch ($s.tag) {
     case "None": { return None; }
-    default: { let p = $s.value; return whenTrue(holds(shift(start.p, dx, dy), p), (ok) => Some(MkDerived(n, p)), None); }
+    default: { let p = $s.value; return whenTrue(holds(part1$m$shift(start.p, dx, dy), p), (ok) => Some(MkDerived(n, p)), None); }
   }
 }
 
@@ -1666,7 +1666,7 @@ function deriveFrom(i, sa, sb) {
   const $s = i;
   switch ($s.tag) {
     case "At": { return Some(MkDerived($s.n, $s.p)); }
-    case "From": { let n = $s.n; let dx = $s.dx; let dy = $s.dy; let m = $s.m; const $s$1 = sa; switch ($s$1.tag) {
+    case "part1.From": { let n = $s.n; let dx = $s.dx; let dy = $s.dy; let m = $s.m; const $s$1 = sa; switch ($s$1.tag) {
   case "None": { return None; }
   default: { const $s$2 = expect(m, $s$1.value); switch ($s$2.tag) {
   case "None": { return None; }
