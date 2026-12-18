@@ -132,6 +132,8 @@ From 2025 Day 8: `linked.fab` (`Linked<A>(edge)[a, b]`, the equivalence closure 
 keeps; `Parent` + `linkedRoot`/`linkedIn`: marks that each have a marked parent of lower rank are all linked to the root), `pairs.fab` (`tallyIs`: `tally` is a `HowMany` of the
 positions that pass; `pairAt`/`pairsOf`, `countPairs` + `countPairsIs`: the same for pairs i < j; `tallyAcc`, `countPairsAcc` as loops; `allWith`/`allPairs` with `allWithAt`/`allPairsAt`;
 `noneHowMany`, `howManyIs`), `binComplete`, `binEqSym`, `binEqTrans` and `natBin` + `natBinSound` (`bin.fab`), `allIxSome` (`grid.fab`), `natToIntAccIs` (`natprops.fab` N15).
+From its part 2: `linkedMap` + `edgeOf` (`linked.fab`; a chain of one relation's edges is a chain of another's), `pairAtMono` (`pairs.fab`; a pair passing a test passes a weaker one),
+`numberFrom` + `numberAt` (`list.fab`; each element with its position), `notTrue` exported from `intorder.fab`.
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -292,7 +294,8 @@ the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as
 "the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2),
 "in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6), a stack that reads from the right in a pass from the left, and an order that no answer can see held by a pin (2025 Day 6 part 2), the least set closed under rules as an inductive relation, with marks proven exactly that set by a local test in two halves, closed (nothing missing) and a reason of lower rank for each mark (nothing made up) (2025 Day 7), the table of a dynamic program as the certificate, read back as counts of an inductive specification by
 singleton, one-to-one image and disjoint union, with an induction on the rows left (2025 Day 7 part 2), connected components as an equivalence closure, with labels
-proven to be exactly them by a closed test and a spanning forest of decreasing rank, and "the K closest" as a threshold with exactly K pairs below it (2025 Day 8).
+proven to be exactly them by a closed test and a spanning forest of decreasing rank, and "the K closest" as a threshold with exactly K pairs below it (2025 Day 8), "the first threshold at which" as true just above and false at it, with a theorem that it
+has one answer, and the same tests run on both sides of it, a spanning tree above and a cut below (2025 Day 8 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1268,6 +1271,20 @@ effect function main() -{IO}-> Unit {
 - **Union-find has no certificate of its own**: it knows that a box and its root are joined, not by which pairs. Keep the pairs as neighbour lists and run a breadth-first
   search from each root: the parent and depth are the hint that `linkedRoot` reads.
 - **A failing pin hides a proof error again** (Days 8, 9): dropping the rank test from `parentOk` was reported only at the pin `smallMerged`; without it, at `parentAt`.
+
+### The release, 0.48.0 (2025 Day 8 part 2)
+
+- **"The first time P holds", for P monotone in a threshold: true just above, false at it** (`after : OneCircuit(pts, d + 1)`, `before : OneCircuit(pts, d) -> Absurd`), and
+  prove that this has one answer (`oneLast`). The proof is the test of the specification: with `before` deleted, 161 of the example's 190 pairs would qualify, and only the
+  proof notices (`scope error: unbound variable: before`), not the program's own certificate. Carrying `after` up to a larger threshold took two monotonicity lemmas
+  (`pairAtMono`, `linkedMap`) and the `IntOrder` hypothesis.
+- **Write tests for any threshold, and a later part runs them twice**: part 1's `forestOk` and `sameIfNear`, exported, certify part 2's spanning tree at d + 1 and its cut at d.
+  Part 2 needed no new lemma about circuits.
+- **A pair walk that must know positions**: `allPairs` sees elements only. Walk `numberFrom(Z, xs)` (each element with its position) and get the element back with
+  `numberAt` (stated with `shift`). Compare the unary positions only under the expensive condition (`dist(p, q) === d ? both(natEq(a, i), natEq(b, j)) : true`): they cost nothing.
+- **Kruskal's last merge is the minimum spanning tree's longest edge** (with distinct distances): Prim on the complete graph is O(n²) with no sort and no heap. Scan only the
+  vertices still outside (an array, the last one moved into the chosen one's slot): n²/2 distances.
+- **Importing a part checks it again, pins included**, also here: 11.4 of part 2's 12.8 s of `fable check` are part 1 (2025 Day 7 part 2 measured the same).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -303,9 +303,30 @@ erased function allPairsAt<A>(g : (A, A) -> Bool, xs : List<A>, i : Nat, j : Nat
   };
 }
 
+// ---------------------------------------------------------------------------
+// P6. A weaker test (2025 Day 8 part 2)
+// ---------------------------------------------------------------------------
+
+// a pair that passes f passes g, if every two elements that pass f pass g
+erased function pairOptMono<A>(f : (A, A) -> Bool, g : (A, A) -> Bool, mono : (x : A, y : A, h : IsTrue(f(x, y))) -> IsTrue(g(x, y)), o : Option<A>, q : Option<A>)
+    -> (h : IsTrue(pairOpt<A>(f, o, q))) -> IsTrue(pairOpt<A>(g, o, q)) = switch o {
+  None => (h) => switch h { };
+  Some(x) => switch q { None => (h) => switch h { }; Some(y) => (h) => mono(x, y, h); };
+}
+erased function pairIfMono<A>(f : (A, A) -> Bool, g : (A, A) -> Bool, mono : (x : A, y : A, h : IsTrue(f(x, y))) -> IsTrue(g(x, y)), b : Bool, o : Option<A>, q : Option<A>)
+    -> (h : IsTrue(b ? pairOpt<A>(f, o, q) : false)) -> IsTrue(b ? pairOpt<A>(g, o, q) : false) {
+  if (b) { return pairOptMono<A>(f, g, mono, o, q); }
+  return (h) => h;
+}
+erased function pairAtMono<A>(f : (A, A) -> Bool, g : (A, A) -> Bool, mono : (x : A, y : A, h : IsTrue(f(x, y))) -> IsTrue(g(x, y)), xs : List<A>, p : Pair<Nat, Nat>)
+    -> (h : IsTrue(pairAt<A>(f, xs, p))) -> IsTrue(pairAt<A>(g, xs, p)) = switch p {
+  MkPair(i, j) => pairIfMono<A>(f, g, mono, natLt(i, j), nth<A>(xs, i), nth<A>(xs, j));
+}
+
 export {
   noneHowMany, noneElem, howManyIs,
   passesOpt, atPasses, passing, firstIf, laterAt, firstHowMany, tallyIs, tallyAcc, tallyAccIs,
   pairOpt, pairAt, pairsOf, countPairs, headPair, tailPair, headOf, onward, countPairsIs, countPairsAcc, countPairsAccIs,
-  okOpt, pairOk, allWith, allPairs, allWithAt, allPairsAt
+  okOpt, pairOk, allWith, allPairs, allWithAt, allPairsAt,
+  pairOptMono, pairIfMono, pairAtMono
 }

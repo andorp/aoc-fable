@@ -34,6 +34,7 @@ const BZ = { tag: "BZ" };
 const B0 = (h) => ({ tag: "B0", h });
 const B1 = (h) => ({ tag: "B1", h });
 
+const Labelled = () => "Labelled";
 const MkLabelled = (item, label) => ({ tag: "MkLabelled", item, label });
 
 const MkRead = (items) => ({ tag: "MkRead", items });
@@ -45,6 +46,7 @@ const MkPoint = (x, y, z) => ({ tag: "MkPoint", x, y, z });
 
 const MkAnswer = (t, a, b, c, sa, sb, sc) => ({ tag: "MkAnswer", t, a, b, c, sa, sb, sc });
 
+const Hint = "Hint";
 const MkHint = (label, rank, parent) => ({ tag: "MkHint", label, rank, parent });
 
 const part1$m$Certified = (answer) => ({ tag: "part1.Certified", answer });
@@ -802,6 +804,14 @@ function passesOpt(f, o) {
   }
 }
 
+function atPasses(f, xs, i) {
+  return passesOpt(f, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, i));
+}
+
+function passing(f, xs) {
+  return (i) => atPasses(f, xs, i) ? Truth : Absurd;
+}
+
 function tallyAcc($p0, $p1, $p2) {
   while (true) {
     let f = $p0;
@@ -960,6 +970,12 @@ function part1$m$product(answer) {
   return product3(answer.sa, answer.sb, answer.sc);
 }
 
+const JBox = Labelled;
+
+function boxesOf(pts, hs) {
+  return labelRow(pts, hs);
+}
+
 function labelIs(l) {
   return (u) => ((($sw) => {
   switch ($sw.tag) {
@@ -986,6 +1002,10 @@ function labelOfBox(o) {
   default: return Some($s$1.value.label);
 } }
   }
+}
+
+function Marked(boxes, l) {
+  return passing(labelIs(l), boxes);
 }
 
 function sameIfNear(t) {

@@ -3097,6 +3097,39 @@ function tally(f, xs) {
   }
 }
 
+function numberFrom($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let k = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $n = Cons(MkPair(k, x), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = S(k); $p1 = rest; continue; }
+    }
+  }
+}
+
+function tagOpt(n, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let x = $sw.value; return Some(MkPair(n, x)); }
+    }
+  }
+}
+
 function natBinOnto($p0, $p1) {
   while (true) {
     let n = $p0;

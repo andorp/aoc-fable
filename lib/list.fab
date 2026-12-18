@@ -24,6 +24,7 @@
 
 import { List, Cons, Nil, map, appendList, reverse, reverseOnto, lengthNat, foldl } from "fable:list"
 import { Option, None, Some } from "fable:option"
+import { Pair, MkPair } from "fable:pair"
 import { Nat, Z, S, natAdd, natSub, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue } from "fable:prop"
@@ -399,6 +400,24 @@ erased function nthPast<A>(xs : List<A>, r : Nat) -> Id<Option<A>>[nth<A>(xs, sh
   Cons(x, t) => transportT<Nat>((z : Nat) => Id<Option<A>>[nth<A>(Cons(x, t), z), None], sym(shiftS(lengthNat(t), r)))(nthPast<A>(t, r));
 }
 
+// ---------------------------------------------------------------------------
+// Numbered elements (2025 Day 8 part 2)
+// ---------------------------------------------------------------------------
+
+// each element with its position, counted from k: a walk over the result knows where it is
+function numberFrom<A>(k : Nat, xs : List<A>) -> List<Pair<Nat, A>> = switch xs {
+  Nil => Nil;
+  Cons(x, rest) => Cons(MkPair(k, x), numberFrom(S(k), rest));
+}
+function tagOpt<A>(n : Nat, o : Option<A>) -> Option<Pair<Nat, A>> = switch o { None => None; Some(x) => Some(MkPair(n, x)); }
+
+// what is at position i: the element at i, numbered i places after k (`shiftZ`: from Z, i itself)
+erased function numberAt<A>(k : Nat, xs : List<A>, i : Nat)
+    -> Id<Option<Pair<Nat, A>>>[nth<Pair<Nat, A>>(numberFrom<A>(k, xs), i), tagOpt<A>(shift(i, k), nth<A>(xs, i))] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => switch i { Z => Refl; S(q) => numberAt<A>(S(k), rest, q); };
+}
+
 export {
   nth, headOf, tailOf, allSome, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
@@ -408,5 +427,6 @@ export {
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy,
   setNth, sumNat, sumSet, tally, tallyLeq,
-  appendAssoc, foldlAppend, foldlPush, mapCong, lenMap, nthPast
+  appendAssoc, foldlAppend, foldlPush, mapCong, lenMap, nthPast,
+  numberFrom, tagOpt, numberAt
 }

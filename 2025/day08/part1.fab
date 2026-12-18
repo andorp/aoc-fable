@@ -725,4 +725,5 @@ effect function main() -{IO}-> Unit {
   }
 }
 
-export { Point, MkPoint, render, guess, dist, nearer, Wired, wire, Circuit, isBox, boxAt, examplePts, Cand, MkCand, candD, candI, candJ, find }
+export { Point, MkPoint, render, guess, dist, nearer, Wired, wire, Circuit, isBox, boxAt, examplePts, smallPts, Cand, MkCand, candD, candI, candJ, find,
+  Hint, MkHint, JBox, boxesOf, labelIs, labelOfBox, Marked, sameIfNear, joined, forestOk, itemAt, apartOf, joinedMarks, labelMarks }

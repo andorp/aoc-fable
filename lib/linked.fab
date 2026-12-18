@@ -1,6 +1,6 @@
 // lib/linked.fab: things joined by a chain of edges, either way round: the equivalence closure of a relation.
 //
-//     import { Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, linkedRoot, linkedIn } from "../../lib/linked.fab"
+//     import { Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, linkedRoot, linkedIn, edgeOf, linkedMap } from "../../lib/linked.fab"
 //
 // Written here (2025 Day 8). `Linked<A>(edge)[a, b]`: a and b are joined, by a chain of edges `edge : (A, A) -> Prop`,
 // each of which may be crossed either way. The smallest relation that holds along the edges and is reflexive (`Same`),
@@ -100,4 +100,18 @@ erased function linkedIn<A>(edge : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -
     x : A, y : A, mx : M(x), my : M(y)) -> Linked<A>(edge)[x, y] =
   thenOf<A>(edge, x, r, y, linkedRoot<A>(edge, M, rank, r, why, x, mx), backOf<A>(edge, y, r, linkedRoot<A>(edge, M, rank, r, why, y, my)))
 
-export { Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, rootBelow, fromUp, noneUp, linkedRoot, linkedIn }
+// ---------------------------------------------------------------------------
+// K4. More edges, more chains (2025 Day 8 part 2)
+// ---------------------------------------------------------------------------
+
+erased function edgeOf<A>(edge : (A, A) -> Prop, a : A, b : A, e : edge(a, b)) -> Linked<A>(edge)[a, b] = Edge(edge, e)
+
+// a chain of one relation's edges is a chain of another's, if every edge of the first is one of the second
+erased function linkedMap<A>(edge : (A, A) -> Prop, edge2 : (A, A) -> Prop, f : (a : A, b : A, e : edge(a, b)) -> edge2(a, b),
+    a : A, b : A, l : Linked<A>(edge)[a, b]) -> Linked<A>(edge2)[a, b] =
+  keepTo<A>(edge, (x : A) => Linked<A>(edge2)[a, x],
+    (x : A, y : A, e : edge(x, y), m : Linked<A>(edge2)[a, x]) => thenOf<A>(edge2, a, x, y, m, edgeOf<A>(edge2, x, y, f(x, y, e))),
+    (x : A, y : A, e : edge(x, y), m : Linked<A>(edge2)[a, y]) => thenOf<A>(edge2, a, y, x, m, backOf<A>(edge2, x, y, edgeOf<A>(edge2, x, y, f(x, y, e)))),
+    a, b, l)(Same(edge2))
+
+export { Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, rootBelow, fromUp, noneUp, linkedRoot, linkedIn, edgeOf, linkedMap }

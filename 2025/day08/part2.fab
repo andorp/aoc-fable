@@ -1,0 +1,403 @@
+// 2025 Day 8, part 2: keep connecting the closest pairs of junction boxes until they are all in one
+// circuit, and multiply the X coordinates of the last two boxes connected.
+//
+//   fable run 2025/day08/part2.fab -- 2025/day08/example   # 25272
+//   fable run 2025/day08/part2.fab 2025/day08/input        # our input
+//
+// The tutorial is 2025/day08/README.md ("Part 2"). Each definition below has a "Challenge:" note
+// quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day08/part2.md)
+// ===========================================================================
+//
+//   (a) "keep connecting junction boxes together until they're all in one large circuit",
+//       "Continue connecting the closest unconnected pairs of junction boxes"
+//                              -> the pairs closer than a threshold t are connected (part 1's
+//                                 `wire`), and `OneCircuit(pts, t)`: every two boxes are
+//                                 linked by them                                     (section 1)
+//   (b) "the first connection which causes all of the junction boxes to form a single circuit"
+//                              -> `Last`: a pair at distance d, with every box in one circuit
+//                                 once the pairs up to d are connected (`after`), not while
+//                                 only the closer ones are (`before`), and no other pair at
+//                                 distance d (`alone`); `oneLast`: two such pairs are the same
+//                                                                                      (section 1)
+//   (c) "multiply together the X coordinates of the last two junction boxes you need to connect"
+//                              -> `xProduct`, of the two boxes `Last` holds          (section 1)
+//
+// Assumptions the program checks instead of trusting:
+//   - the puzzle doesn't say which of two pairs at the same distance is connected first. If another
+//     pair is as far apart as the last one, "the last connection" may be either: a refusal.
+//   - there are two boxes at least: with one, no connection is needed.
+//
+// The specification is never run: `Linked` (lib/linked.fab) is an inductive relation. The program
+// runs Prim's algorithm on the complete graph, O(n²), and the longest edge of the tree it grows is the
+// last connection. It hands over two lists of hints in part 1's form: the tree, with one label for every
+// box (part 1's TEST 2 at d + 1 makes it one circuit), and the two sides the tree falls into without
+// its longest edge (part 1's TEST 1 at d makes the pair's boxes two circuits). A third test finds no
+// other pair at distance d. A bug in the program is a refusal, never a wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Pair, MkPair } from "fable:pair"
+import { Nat, Z, S, natLt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFromList, arrayLength, arrayGetOr, arraySet, arrayFill } from "fable:array"
+import { both, not, andL, andR, andI, mp, isTrueId, idIsTrue } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { natEq } from "../../lib/nat.fab"
+import { natSound, shiftZ } from "../../lib/natprops.fab"
+import { nth, numberFrom, tagOpt, numberAt } from "../../lib/list.fab"
+import { someInj } from "../../lib/option.fab"
+import { Bin, binEq, binOfFuel, natBin } from "../../lib/bin.fab"
+import { itemOf, allIx } from "../../lib/grid.fab"
+import { IntOrder, notTrue, gap, leqLess } from "../../lib/intorder.fab"
+import { readBack, textLines } from "../../lib/reading.fab"
+import { passesOpt, pairOpt, pairAt, pairsOf, okOpt, pairOk, allWith, allPairs, allWithAt, allPairsAt, pairAtMono } from "../../lib/pairs.fab"
+import { Linked, linkedMap } from "../../lib/linked.fab"
+import { Point, MkPoint, render, guess, dist, nearer, wire, isBox, boxAt, examplePts, smallPts,
+         Hint, MkHint, JBox, boxesOf, labelIs, labelOfBox, Marked, sameIfNear, forestOk, itemAt, apartOf, joinedMarks, labelMarks } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "until they're all in the same circuit". With the pairs closer than t connected
+// (part 1's `wire`), every two boxes are linked.
+function OneCircuit(pts : List<Point>, t : Int) -> Prop =
+  (x : Nat, y : Nat, bx : IsTrue(boxAt(pts, x)), bz : IsTrue(boxAt(pts, y))) -> Linked<Nat>(wire(pts, t))[x, y]
+
+// Helper: two boxes d apart
+function sameDist(d : Int) -> (Point, Point) -> Bool = (p : Point, q : Point) => dist(p, q) === d
+
+// Challenge: "the first connection which causes all of the junction boxes to form a single circuit".
+// The pair (i, j), i < j, of boxes p and q, d = dist(p, q) apart. "Continue connecting the closest
+// unconnected pairs": when it is connected, the pairs closer than d are, and no other. With it (the
+// pairs closer than d + 1) every box is in one circuit, without it not. And it is the only pair at
+// distance d: the puzzle gives no order between two pairs equally far apart.
+data Last(pts : List<Point>) {
+  MkLast(i : Nat, j : Nat, p : Point, q : Point,
+    erased ei : Id<Option<Point>>[nth<Point>(pts, i), Some(p)],
+    erased ej : Id<Option<Point>>[nth<Point>(pts, j), Some(q)],
+    erased lt : IsTrue(natLt(i, j)),
+    erased after : OneCircuit(pts, dist(p, q) + 1),
+    erased before : (all : OneCircuit(pts, dist(p, q))) -> Absurd,
+    erased alone : (i2 : Nat, j2 : Nat, w : pairsOf<Point>(sameDist(dist(p, q)), pts)(MkPair(i2, j2))) -> IsTrue(both(natEq(i2, i), natEq(j2, j))))
+}
+
+// Challenge: "multiplying the X coordinates of those two junction boxes (216 and 117) produces 25272".
+// (The Y coordinates would give 24528.)
+function xOf(p : Point) -> Int = switch p { MkPoint(x, y, z) => x; }
+function xProduct(p : Point, q : Point) -> Int = xOf(p) * xOf(q)
+const exampleProduct : Id<Int>[xProduct(MkPoint(216, 146, 977), MkPoint(117, 168, 530)), 25272] = Refl;
+function answerOf(erased pts : List<Point>, last : Last(pts)) -> Int = xProduct(last.p, last.q)
+
+// ---------------------------------------------------------------------------
+// 2. The specification has one answer
+// ---------------------------------------------------------------------------
+
+// Helper (a test of the specification, not of the program): two pairs that are both `Last` are the
+// same pair. If one were closer, d < d2, the pairs up to d would already join everything below d2,
+// which the farther one's `before` rules out; so d = d2, and `alone` says the pairs are one. Like
+// part 1's `closest`, it needs the order of `Int`, as lib/intorder.fab's `IntOrder` hypothesis.
+
+// d < d2: every distance below d + 1 is below d2 (`gap`: d2 is not below d + 1)
+erased function notBelow(b : Bool, e : Id<Bool>[true, not(b)]) -> Id<Bool>[b, false] {
+  if (b) { return switch idIsTrue(not(b), sym(e)) { }; }
+  return Refl;
+}
+erased function upTo2(o : IntOrder, d : Int, d2 : Int, e : Id<Bool>[d < d2, true], x : Int, h : IsTrue(x < d + 1)) -> IsTrue(x < d2) =
+  idIsTrue(x < d2, leqLess(o, x, d + 1, d2, isTrueId(x < d + 1, h), notBelow(d2 < d + 1, trans(sym(e), gap(o, d, d2)))))
+// so the pairs up to d are wired below d2, and one circuit stays one circuit
+erased function wireUp(o : IntOrder, pts : List<Point>, d : Int, d2 : Int, e : Id<Bool>[d < d2, true], a : Nat, b : Nat, w : wire(pts, d + 1)(a, b))
+    -> wire(pts, d2)(a, b) =
+  pairAtMono<Point>(nearer(d + 1), nearer(d2), (p : Point, q : Point, h : IsTrue(dist(p, q) < d + 1)) => upTo2(o, d, d2, e, dist(p, q), h), pts, MkPair(a, b))(w)
+erased function oneUp(o : IntOrder, pts : List<Point>, d : Int, d2 : Int, e : Id<Bool>[d < d2, true], all : OneCircuit(pts, d + 1)) -> OneCircuit(pts, d2) =
+  (x : Nat, y : Nat, bx : IsTrue(boxAt(pts, x)), bz : IsTrue(boxAt(pts, y))) =>
+    linkedMap<Nat>(wire(pts, d + 1), wire(pts, d2), (a : Nat, b : Nat, w : wire(pts, d + 1)(a, b)) => wireUp(o, pts, d, d2, e, a, b, w), x, y, all(x, y, bx, bz))
+
+// a pair of boxes d apart is a pair at distance d
+erased function atDist(pts : List<Point>, d : Int, i2 : Nat, j2 : Nat, p2 : Point, q2 : Point,
+    ei2 : Id<Option<Point>>[nth<Point>(pts, i2), Some(p2)], ej2 : Id<Option<Point>>[nth<Point>(pts, j2), Some(q2)], lt2 : IsTrue(natLt(i2, j2)),
+    same : IsTrue(dist(p2, q2) === d)) -> pairsOf<Point>(sameDist(d), pts)(MkPair(i2, j2)) =
+  andI(natLt(i2, j2), pairOpt<Point>(sameDist(d), nth<Point>(pts, i2), nth<Point>(pts, j2)), lt2,
+    transport((v : Option<Point>) => IsTrue(pairOpt<Point>(sameDist(d), v, nth<Point>(pts, j2))), sym(ei2))(
+      transport((v : Option<Point>) => IsTrue(pairOpt<Point>(sameDist(d), Some(p2), v)), sym(ej2))(same)))
+
+// the three cases: d < d2, d2 < d, and neither
+erased function lastCases(o : IntOrder, pts : List<Point>, i : Nat, j : Nat, p : Point, q : Point,
+    after : OneCircuit(pts, dist(p, q) + 1), before : (all : OneCircuit(pts, dist(p, q))) -> Absurd,
+    alone : (i2 : Nat, j2 : Nat, w : pairsOf<Point>(sameDist(dist(p, q)), pts)(MkPair(i2, j2))) -> IsTrue(both(natEq(i2, i), natEq(j2, j))),
+    i2 : Nat, j2 : Nat, p2 : Point, q2 : Point,
+    ei2 : Id<Option<Point>>[nth<Point>(pts, i2), Some(p2)], ej2 : Id<Option<Point>>[nth<Point>(pts, j2), Some(q2)], lt2 : IsTrue(natLt(i2, j2)),
+    after2 : OneCircuit(pts, dist(p2, q2) + 1), before2 : (all : OneCircuit(pts, dist(p2, q2))) -> Absurd,
+    s1 : Bool, e1 : Id<Bool>[dist(p, q) < dist(p2, q2), s1], s2 : Bool, e2 : Id<Bool>[dist(p2, q2) < dist(p, q), s2]) -> IsTrue(both(natEq(i2, i), natEq(j2, j))) {
+  if (s1) { return switch before2(oneUp(o, pts, dist(p, q), dist(p2, q2), e1, after)) { }; }
+  if (s2) { return switch before(oneUp(o, pts, dist(p2, q2), dist(p, q), e2, after2)) { }; }
+  return alone(i2, j2, atDist(pts, dist(p, q), i2, j2, p2, q2, ei2, ej2, lt2,
+    mp(both(not(dist(p2, q2) < dist(p, q)), not(dist(p, q) < dist(p2, q2))), dist(p2, q2) === dist(p, q), o.ties(dist(p2, q2), dist(p, q)),
+      andI(not(dist(p2, q2) < dist(p, q)), not(dist(p, q) < dist(p2, q2)), notTrue(dist(p2, q2) < dist(p, q), e2), notTrue(dist(p, q) < dist(p2, q2), e1)))));
+}
+
+// THE ANSWER IS ONE: two `Last`s name the same pair, and so the same product
+erased function samePoint(pts : List<Point>, i : Nat, i2 : Nat, p : Point, p2 : Point,
+    ei : Id<Option<Point>>[nth<Point>(pts, i), Some(p)], ei2 : Id<Option<Point>>[nth<Point>(pts, i2), Some(p2)], s : Id<Nat>[i2, i]) -> Id<Point>[p2, p] =
+  someInj<Point>(p2, p, trans(sym(ei2), trans(cong((k : Nat) => nth<Point>(pts, k), s), ei)))
+erased function oneLast(o : IntOrder, pts : List<Point>, a : Last(pts), b : Last(pts)) -> Id<Int>[answerOf(pts, b), answerOf(pts, a)] = switch a {
+  MkLast(i, j, p, q, ei, ej, lt, after, before, alone) => switch b {
+    MkLast(i2, j2, p2, q2, ei2, ej2, lt2, after2, before2, alone2) =>
+      sameProduct(pts, i, j, p, q, ei, ej, i2, j2, p2, q2, ei2, ej2,
+        lastCases(o, pts, i, j, p, q, after, before, alone, i2, j2, p2, q2, ei2, ej2, lt2, after2, before2,
+          dist(p, q) < dist(p2, q2), Refl, dist(p2, q2) < dist(p, q), Refl));
+  };
+}
+erased function sameProduct(pts : List<Point>, i : Nat, j : Nat, p : Point, q : Point,
+    ei : Id<Option<Point>>[nth<Point>(pts, i), Some(p)], ej : Id<Option<Point>>[nth<Point>(pts, j), Some(q)],
+    i2 : Nat, j2 : Nat, p2 : Point, q2 : Point,
+    ei2 : Id<Option<Point>>[nth<Point>(pts, i2), Some(p2)], ej2 : Id<Option<Point>>[nth<Point>(pts, j2), Some(q2)],
+    h : IsTrue(both(natEq(i2, i), natEq(j2, j)))) -> Id<Int>[xProduct(p2, q2), xProduct(p, q)] =
+  trans(cong((z : Point) => xProduct(z, q2), samePoint(pts, i, i2, p, p2, ei, ei2, natSound(i2, i, andL(natEq(i2, i), natEq(j2, j), h)))),
+    cong((z : Point) => xProduct(p, z), samePoint(pts, j, j2, q, q2, ej, ej2, natSound(j2, j, andR(natEq(i2, i), natEq(j2, j), h)))))
+
+// ---------------------------------------------------------------------------
+// 3. The certificate: part 1's tests, at d + 1 and at d, and the pair alone
+// ---------------------------------------------------------------------------
+
+// AFTER: a spanning tree of the pairs closer than d + 1 (part 1's TEST 2, `forestOk`), whose boxes
+// all have one label. Part 1's `joinedMarks` links any two boxes with that label.
+erased function markedBy(l : Bin, o : Option<JBox>)
+    -> (b : IsTrue(isBox(itemOf<Point, Hint>(o)))) -> (k : IsTrue(okOpt<JBox>(labelIs(l), o))) -> IsTrue(passesOpt<JBox>(labelIs(l), o)) = switch o {
+  None => (b) => (k) => switch b { };
+  Some(u) => (b) => (k) => k;
+}
+erased function markedAll(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], l : Bin,
+    one : IsTrue(allWith<JBox>(labelIs(l), boxes)), x : Nat, bx : IsTrue(boxAt(pts, x))) -> Marked(boxes, l)(x) =
+  markedBy(l, nth<JBox>(boxes, x))(transport((v : Option<Point>) => IsTrue(isBox(v)), sym(itemAt(pts, hs, boxes, eb, x)))(bx))(allWithAt<JBox>(labelIs(l), boxes, x)(one))
+erased function oneTree(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], t : Int, l : Bin,
+    test2 : IsTrue(allIx<JBox>(forestOk(t, pts, boxes), Z, boxes)), one : IsTrue(allWith<JBox>(labelIs(l), boxes))) -> OneCircuit(pts, t) =
+  (x : Nat, y : Nat, bx : IsTrue(boxAt(pts, x)), bz : IsTrue(boxAt(pts, y))) =>
+    joinedMarks(pts, hs, boxes, t, l, test2, x, y, markedAll(pts, hs, boxes, eb, l, one, x, bx), markedAll(pts, hs, boxes, eb, l, one, y, bz))
+
+// BEFORE: two sides that no pair closer than d crosses (part 1's TEST 1, `sameIfNear`), with i and j
+// on different sides. Part 1's `apartOf`: then i and j are not linked, so not every box is.
+erased function notBoth(b : Bool, n : IsTrue(not(b)), h : IsTrue(b)) -> Absurd {
+  if (b) { return switch n { }; }
+  return switch h { };
+}
+erased function boxOfAt(pts : List<Point>, i : Nat, p : Point, ei : Id<Option<Point>>[nth<Point>(pts, i), Some(p)]) -> IsTrue(boxAt(pts, i)) =
+  transport((v : Option<Point>) => IsTrue(isBox(v)), sym(ei))(trivial)
+erased function cutApart(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, eb : Id<List<JBox>>[boxesOf(pts, hs), boxes], t : Int, li : Bin, lj : Bin,
+    test1 : IsTrue(allPairs<JBox>(sameIfNear(t), boxes)), i : Nat, j : Nat, p : Point, q : Point,
+    ei : Id<Option<Point>>[nth<Point>(pts, i), Some(p)], ej : Id<Option<Point>>[nth<Point>(pts, j), Some(q)],
+    ea : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, i)), Some(li)], ea2 : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, j)), Some(lj)],
+    ne : IsTrue(not(binEq(li, lj)))) -> (all : OneCircuit(pts, t)) -> Absurd =
+  (all) => apartOf(pts, hs, boxes, eb, t, li, lj, test1, i, j, labelMarks(li, nth<JBox>(boxes, i))(ea), labelMarks(lj, nth<JBox>(boxes, j))(ea2),
+    (h : IsTrue(binEq(li, lj))) => notBoth(binEq(li, lj), ne, h))(all(i, j, boxOfAt(pts, i, p, ei), boxOfAt(pts, j, q, ej)))
+
+// ALONE: every pair at distance d is (i, j). A pair walk over the boxes numbered by their positions
+// (lib/list.fab's `numberFrom`), so the test knows where it is. O(n²).
+function onlyAt(d : Int, i : Nat, j : Nat) -> (Pair<Nat, Point>, Pair<Nat, Point>) -> Bool = (u : Pair<Nat, Point>, v : Pair<Nat, Point>) => switch u {
+  MkPair(a, p) => switch v { MkPair(b, q) => dist(p, q) === d ? both(natEq(a, i), natEq(b, j)) : true; };
+}
+erased function onlyOf(d : Int, i : Nat, j : Nat, i2 : Nat, j2 : Nat, o1 : Option<Point>, o2 : Option<Point>)
+    -> (w : IsTrue(pairOpt<Point>(sameDist(d), o1, o2)))
+    -> (ok : IsTrue(pairOk<Pair<Nat, Point>>(onlyAt(d, i, j), tagOpt<Point>(i2, o1), tagOpt<Point>(j2, o2)))) -> IsTrue(both(natEq(i2, i), natEq(j2, j))) = switch o1 {
+  None => (w) => (ok) => switch w { };
+  Some(a) => switch o2 {
+    None => (w) => (ok) => switch w { };
+    Some(b) => (w) => (ok) => mp(dist(a, b) === d, both(natEq(i2, i), natEq(j2, j)), ok, w);
+  };
+}
+erased function numbered(pts : List<Point>, k : Nat) -> Id<Option<Pair<Nat, Point>>>[nth<Pair<Nat, Point>>(numberFrom<Point>(Z, pts), k), tagOpt<Point>(k, nth<Point>(pts, k))] =
+  trans(numberAt<Point>(Z, pts, k), cong((m : Nat) => tagOpt<Point>(m, nth<Point>(pts, k)), shiftZ(k)))
+erased function aloneOf(pts : List<Point>, d : Int, i : Nat, j : Nat, test3 : IsTrue(allPairs<Pair<Nat, Point>>(onlyAt(d, i, j), numberFrom<Point>(Z, pts))),
+    i2 : Nat, j2 : Nat, w : pairsOf<Point>(sameDist(d), pts)(MkPair(i2, j2))) -> IsTrue(both(natEq(i2, i), natEq(j2, j))) =
+  onlyOf(d, i, j, i2, j2, nth<Point>(pts, i2), nth<Point>(pts, j2))(andR(natLt(i2, j2), pairOpt<Point>(sameDist(d), nth<Point>(pts, i2), nth<Point>(pts, j2)), w))(
+    transport((u : Option<Pair<Nat, Point>>) => IsTrue(pairOk<Pair<Nat, Point>>(onlyAt(d, i, j), tagOpt<Point>(i2, nth<Point>(pts, i2)), u)), numbered(pts, j2))(
+      transport((u : Option<Pair<Nat, Point>>) => IsTrue(pairOk<Pair<Nat, Point>>(onlyAt(d, i, j), u, nth<Pair<Nat, Point>>(numberFrom<Point>(Z, pts), j2))), numbered(pts, i2))(
+        allPairsAt<Pair<Nat, Point>>(onlyAt(d, i, j), numberFrom<Point>(Z, pts), i2, j2)(andL(natLt(i2, j2), pairOpt<Point>(sameDist(d), nth<Point>(pts, i2), nth<Point>(pts, j2)), w))(test3))))
+
+// THE CERTIFICATE: the program's pair, its tree and its cut, tested. A refusal says which test failed.
+data Checked(pts : List<Point>) { Certified(last : Last(pts)) | Refused(why : String) }
+
+function certify(pts : List<Point>, i : Nat, j : Nat, tree : List<Hint>, cut : List<Hint>) -> Checked(pts) =
+  pointsOf(pts, i, j, tree, cut, nth<Point>(pts, i), Refl, nth<Point>(pts, j), Refl)
+function pointsOf(pts : List<Point>, i : Nat, j : Nat, tree : List<Hint>, cut : List<Hint>,
+    oi : Option<Point>, erased ei : Id<Option<Point>>[nth<Point>(pts, i), oi], oj : Option<Point>, erased ej : Id<Option<Point>>[nth<Point>(pts, j), oj]) -> Checked(pts) = switch oi {
+  None => Refused(pts, "refused: the pair is not two boxes");
+  Some(p) => switch oj {
+    None => Refused(pts, "refused: the pair is not two boxes");
+    Some(q) => certifyAt(pts, i, j, p, q, ei, ej, tree, boxesOf(pts, tree), Refl, cut, boxesOf(pts, cut), Refl);
+  };
+}
+function certifyAt(pts : List<Point>, i : Nat, j : Nat, p : Point, q : Point,
+    erased ei : Id<Option<Point>>[nth<Point>(pts, i), Some(p)], erased ej : Id<Option<Point>>[nth<Point>(pts, j), Some(q)],
+    erased tree : List<Hint>, bt : List<JBox>, erased et : Id<List<JBox>>[boxesOf(pts, tree), bt],
+    erased cut : List<Hint>, bc : List<JBox>, erased ec : Id<List<JBox>>[boxesOf(pts, cut), bc]) -> Checked(pts) =
+  whenTrue(natLt(i, j), (lt) =>
+  whenTrue(allIx<JBox>(forestOk(dist(p, q) + 1, pts, bt), Z, bt), (test2) =>
+  whenTrue(allPairs<JBox>(sameIfNear(dist(p, q)), bc), (test1) =>
+  whenTrue(allPairs<Pair<Nat, Point>>(onlyAt(dist(p, q), i, j), numberFrom<Point>(Z, pts)), (test3) =>
+    labelsOf(pts, i, j, p, q, ei, ej, lt, tree, bt, et, test2, cut, bc, ec, test1, test3,
+      labelOfBox(nth<JBox>(bt, i)), Refl, labelOfBox(nth<JBox>(bc, i)), Refl, labelOfBox(nth<JBox>(bc, j)), Refl),
+    Refused(pts, "refused: another pair is as far apart as the last one")),
+    Refused(pts, "refused: a pair closer than the last one crosses the cut")),
+    Refused(pts, "refused: a box is not joined to the tree by pairs up to the last one")),
+    Refused(pts, "refused: the pair is not in order"))
+function labelsOf(pts : List<Point>, i : Nat, j : Nat, p : Point, q : Point,
+    erased ei : Id<Option<Point>>[nth<Point>(pts, i), Some(p)], erased ej : Id<Option<Point>>[nth<Point>(pts, j), Some(q)], erased lt : IsTrue(natLt(i, j)),
+    erased tree : List<Hint>, bt : List<JBox>, erased et : Id<List<JBox>>[boxesOf(pts, tree), bt], erased test2 : IsTrue(allIx<JBox>(forestOk(dist(p, q) + 1, pts, bt), Z, bt)),
+    erased cut : List<Hint>, bc : List<JBox>, erased ec : Id<List<JBox>>[boxesOf(pts, cut), bc], erased test1 : IsTrue(allPairs<JBox>(sameIfNear(dist(p, q)), bc)),
+    erased test3 : IsTrue(allPairs<Pair<Nat, Point>>(onlyAt(dist(p, q), i, j), numberFrom<Point>(Z, pts))),
+    ot : Option<Bin>, erased eot : Id<Option<Bin>>[labelOfBox(nth<JBox>(bt, i)), ot],
+    oa : Option<Bin>, erased eoa : Id<Option<Bin>>[labelOfBox(nth<JBox>(bc, i)), oa],
+    ob : Option<Bin>, erased eob : Id<Option<Bin>>[labelOfBox(nth<JBox>(bc, j)), ob]) -> Checked(pts) = switch ot {
+  None => Refused(pts, "refused: a box without a label");
+  Some(l) => switch oa {
+    None => Refused(pts, "refused: a box without a label");
+    Some(li) => switch ob {
+      None => Refused(pts, "refused: a box without a label");
+      Some(lj) =>
+        whenTrue(allWith<JBox>(labelIs(l), bt), (one) =>
+        whenTrue(not(binEq(li, lj)), (ne) =>
+          Certified(pts, MkLast(pts, i, j, p, q, ei, ej, lt,
+            oneTree(pts, tree, bt, et, dist(p, q) + 1, l, test2, one),
+            cutApart(pts, cut, bc, ec, dist(p, q), li, lj, test1, i, j, p, q, ei, ej, eoa, eob, ne),
+            (i2 : Nat, j2 : Nat, w : pairsOf<Point>(sameDist(dist(p, q)), pts)(MkPair(i2, j2))) => aloneOf(pts, dist(p, q), i, j, test3, i2, j2, w))),
+          Refused(pts, "refused: the cut doesn't separate the pair")),
+          Refused(pts, "refused: the tree has two labels"));
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 4. The program: Prim's algorithm on the complete graph
+// ---------------------------------------------------------------------------
+
+// Helper (the algorithm, not trusted): the last pair, the tree and the cut
+data Plan { MkPlan(i : Nat, j : Nat, tree : List<Hint>, cut : List<Hint>) | FewBoxes }
+
+// Prim, O(n²): grow a tree from box 0, adding the box nearest to it each time. With all distances
+// different, its edges are those that "connecting the closest unconnected pairs" merges with, and
+// the longest is the last. Without that edge the tree falls into two sides: the cut.
+// The scan visits only the boxes left (the chosen one is swapped out): n²/2 distances, no sort.
+// The certificate is O(n²) too (two pair walks, part 1's tree test). Both bundles: 0.28 s on our input.
+effect function solve(pts : List<Point>) -{IO}-> Plan {
+  const ps = arrayFromList(pts)!;
+  const n = arrayLength(ps)!;
+  if (n < 2) { return FewBoxes; }
+  const origin = MkPoint(0, 0, 0);
+  const best = arrayFill(n, 0 - 1)!;    // the distance to the tree, -1 if none yet
+  const via = arrayFill(n, 0 - 1)!;     // the box of the tree at that distance: the parent
+  const rank = arrayFill(n, 0)!;        // when the box joined the tree
+  const order = arrayFill(n, 0)!;       // the boxes in the order they joined
+  const left = arrayFill(n - 1, 0)!;    // the boxes not in the tree yet: left[0 .. m)
+  for (let v = 1; v < n; v = v + 1) { arraySet(left, v - 1, v)!; }
+  let m = n - 1;
+  let cur = 0;
+  let top = 0 - 1;
+  let ti = 0;
+  let tj = 0;
+  for (let step = 1; step < n; step = step + 1) {
+    const p = arrayGetOr(ps, cur, origin)!;
+    let at = 0 - 1;
+    let nb = 0;
+    for (let k = 0; k < m; k = k + 1) {
+      const v = arrayGetOr(left, k, 0)!;
+      const d = dist(p, arrayGetOr(ps, v, origin)!);
+      let b = arrayGetOr(best, v, 0)!;
+      if (b < 0 || d < b) { arraySet(best, v, d)!; arraySet(via, v, cur)!; b = d; }
+      if (at < 0 || b < nb) { at = k; nb = b; }
+    }
+    const next = arrayGetOr(left, at, 0)!;
+    arraySet(left, at, arrayGetOr(left, m - 1, 0)!)!;
+    m = m - 1;
+    arraySet(rank, next, step)!;
+    arraySet(order, step, next)!;
+    if (nb > top) { top = nb; ti = next; tj = arrayGetOr(via, next, 0)!; }
+    cur = next;
+  }
+  // the side of ti: the boxes below it in the tree (a parent joined before its child)
+  const side = arrayFill(n, false)!;
+  for (let s = 1; s < n; s = s + 1) {
+    const v = arrayGetOr(order, s, 0)!;
+    const up = arrayGetOr(side, arrayGetOr(via, v, 0)!, false)!;
+    arraySet(side, v, v === ti ? true : up)!;
+  }
+  const fuel = intToNat(64);
+  const zero = binOfFuel(0, fuel);
+  const one = binOfFuel(1, fuel);
+  let tree : List<Hint> = Nil;
+  let cut : List<Hint> = Nil;
+  for (let v = n - 1; v >= 0; v = v - 1) {
+    const pv = arrayGetOr(via, v, 0 - 1)!;
+    const sv = arrayGetOr(side, v, false)!;
+    tree = Cons(MkHint(zero, intToNat(arrayGetOr(rank, v, 0)!), pv < 0 ? None<Nat> : Some(intToNat(pv))), tree);
+    cut = Cons(MkHint(sv ? one : zero, Z, None<Nat>), cut);
+  }
+  return MkPlan(intToNat(ti < tj ? ti : tj), intToNat(ti < tj ? tj : ti), tree, cut);
+}
+
+// ---------------------------------------------------------------------------
+// 5. Pins: the example, and part 1's small instance
+// ---------------------------------------------------------------------------
+
+// Challenge: "the first connection which causes all of the junction boxes to form a single circuit is
+// between the junction boxes at 216,146,977 and 117,168,530": boxes 10 and 12 of the example, 210094
+// apart, and no other pair is.
+const exampleBoxes : IsTrue(both(pairAt<Point>(sameDist(210094), examplePts, MkPair(intToNat(10), intToNat(12))),
+  allPairs<Pair<Nat, Point>>(onlyAt(210094, intToNat(10), intToNat(12)), numberFrom<Point>(Z, examplePts)))) = trivial;
+
+// Part 1's six boxes on a line (x = 0, 2, 5, 50, 51, 200). Prim from box 0 adds them in order; the
+// longest edge is (4, 5), 149² = 22201 apart, and the cut leaves box 5 alone.
+function treeHints(r5 : Nat, p5 : Nat) -> List<Hint> = Cons(MkHint(natBin(Z), Z, None<Nat>), Cons(MkHint(natBin(Z), intToNat(1), Some(Z)),
+  Cons(MkHint(natBin(Z), intToNat(2), Some(intToNat(1))), Cons(MkHint(natBin(Z), intToNat(3), Some(intToNat(2))),
+  Cons(MkHint(natBin(Z), intToNat(4), Some(intToNat(3))), Cons(MkHint(natBin(Z), r5, Some(p5)), Nil))))))
+function cutHints(k : Nat) -> List<Hint> = switch k {
+  Z => Nil;
+  S(m) => Cons(MkHint(natBin(natEq(m, Z) ? S(Z) : Z), Z, None<Nat>), cutHints(m));
+}
+// the three tests at d = dist of the pair, for a pair (i, j) and hints
+function smallTests(d : Int, i : Nat, j : Nat, tree : List<Hint>, cut : List<Hint>) -> Bool =
+  both(allIx<JBox>(forestOk(d + 1, smallPts, boxesOf(smallPts, tree)), Z, boxesOf(smallPts, tree)),
+    both(allPairs<JBox>(sameIfNear(d), boxesOf(smallPts, cut)), allPairs<Pair<Nat, Point>>(onlyAt(d, i, j), numberFrom<Point>(Z, smallPts))))
+// the program's hints pass
+const smallPasses : IsTrue(smallTests(22201, intToNat(4), intToNat(5), treeHints(intToNat(5), intToNat(4)), cutHints(intToNat(6)))) = trivial;
+// the second-longest edge (2, 3), 45² = 2025 apart: the tree at 2026 lacks (4, 5)
+const smallSecond : IsTrue(not(allIx<JBox>(forestOk(2026, smallPts, boxesOf(smallPts, treeHints(intToNat(5), intToNat(4)))), Z,
+  boxesOf(smallPts, treeHints(intToNat(5), intToNat(4)))))) = trivial;
+// a pair across the cut that is not the last: (0, 5), 40000 apart. The tree passes, but (4, 5) is closer
+// and crosses the cut.
+const smallFar : IsTrue(not(allPairs<JBox>(sameIfNear(40000), boxesOf(smallPts, cutHints(intToNat(6)))))) = trivial;
+// a tree that hangs box 5 from box 0 directly: 200² = 40000 is not below 22202
+const smallShortcut : IsTrue(not(allIx<JBox>(forestOk(22202, smallPts, boxesOf(smallPts, treeHints(intToNat(1), Z))), Z,
+  boxesOf(smallPts, treeHints(intToNat(1), Z))))) = trivial;
+
+// ---------------------------------------------------------------------------
+// 6. Running it
+// ---------------------------------------------------------------------------
+
+function shown(erased pts : List<Point>, ch : Checked(pts)) -> String = switch ch {
+  Refused(why) => why;
+  Certified(last) => showInt(answerOf(pts, last));
+}
+
+effect function report(lines : List<String>) -{IO}-> String = switch readBack<Point>(render, guess, lines) {
+  None => "refused: a line is not X,Y,Z";
+  Some(rd) => switch solve(rd.items)! {
+    FewBoxes => "refused: fewer than two boxes";
+    MkPlan(i, j, tree, cut) => shown(rd.items, certify(rd.items, i, j, tree, cut));
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day08/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(textLines(switch txt { Some(s) => s; None => ""; }))!);
+  return {};
+}

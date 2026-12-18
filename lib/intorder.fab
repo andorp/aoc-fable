@@ -92,4 +92,4 @@ function lawsOnGrid(xs : List<Int>, ys : List<Int>, zs : List<Int>, all : List<I
 const around : List<Int> = Cons(0 - 3, Cons(0 - 2, Cons(0 - 1, Cons(0, Cons(1, Cons(2, Cons(3, Nil)))))));
 const gridChecks : IsTrue(lawsOnGrid(around, around, around, around)) = trivial;
 
-export { IntOrder, MkIntOrder, slideLaw, chainLaw, tieLaw, gapLaw, turnLaw, slide, chain, tie, gap, turn, leqLess, lawsAt, lawsOnGrid }
+export { IntOrder, MkIntOrder, notTrue, slideLaw, chainLaw, tieLaw, gapLaw, turnLaw, slide, chain, tie, gap, turn, leqLess, lawsAt, lawsOnGrid }

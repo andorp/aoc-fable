@@ -7,12 +7,13 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5139 lines, `js/part1.opt.js`: 1495 lines.
+`js/part1.js`: 5172 lines, `js/part1.opt.js`: 1515 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example 10` | `40` | same | same |
 | `input` | `135169` | same | same |
+| `cases/all-one-place 0` | `1` | same | same |
 | `cases/empty 0` | `refused: fewer than three circuits` | same | same |
 | `cases/example-twice 10` | `refused: not exactly K pairs are closer than the threshold` | same | same |
 | `cases/four-coordinates 0` | `refused: a line is not X,Y,Z` | same | same |
@@ -20,12 +21,46 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/k-not-a-number 10x` | `refused: K is not a number` | same | same |
 | `cases/k-zero 0` | `1` | same | same |
 | `cases/leading-zero 0` | `refused: a line is not X,Y,Z` | same | same |
+| `cases/long-line 0` | `1` | same | same |
 | `cases/negative 10` | `40` | same | same |
 | `cases/on-a-line 3` | `6` | same | same |
+| `cases/one-box 0` | `refused: fewer than three circuits` | same | same |
 | `cases/same-place 1` | `2` | same | same |
 | `cases/tie-at-k 1` | `refused: not exactly K pairs are closer than the threshold` | same | same |
+| `cases/tie-at-last 0` | `1` | same | same |
 | `cases/too-many-pairs 191` | `refused: fewer than K pairs` | same | same |
+| `cases/two-at-one-place 0` | `refused: fewer than three circuits` | same | same |
+| `cases/two-boxes 0` | `refused: fewer than three circuits` | same | same |
 | `cases/two-circuits 2` | `refused: fewer than three circuits` | same | same |
+| `cases/two-coordinates 0` | `refused: a line is not X,Y,Z` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5494 lines, `js/part2.opt.js`: 1088 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example 10` | `25272` | same | same |
+| `input` | `302133440` | same | same |
+| `cases/all-one-place 0` | `refused: another pair is as far apart as the last one` | same | same |
+| `cases/empty 0` | `refused: fewer than two boxes` | same | same |
+| `cases/example-twice 10` | `refused: another pair is as far apart as the last one` | same | same |
+| `cases/four-coordinates 0` | `refused: a line is not X,Y,Z` | same | same |
+| `cases/inner-space 0` | `refused: a line is not X,Y,Z` | same | same |
+| `cases/k-not-a-number 10x` | `25272` | same | same |
+| `cases/k-zero 0` | `25272` | same | same |
+| `cases/leading-zero 0` | `refused: a line is not X,Y,Z` | same | same |
+| `cases/long-line 0` | `12488079808001` | same | same |
+| `cases/negative 10` | `25272` | same | same |
+| `cases/on-a-line 3` | `10200` | same | same |
+| `cases/one-box 0` | `refused: fewer than two boxes` | same | same |
+| `cases/same-place 1` | `450` | same | same |
+| `cases/tie-at-k 1` | `refused: another pair is as far apart as the last one` | same | same |
+| `cases/tie-at-last 0` | `refused: another pair is as far apart as the last one` | same | same |
+| `cases/too-many-pairs 191` | `25272` | same | same |
+| `cases/two-at-one-place 0` | `16` | same | same |
+| `cases/two-boxes 0` | `15` | same | same |
+| `cases/two-circuits 2` | `10` | same | same |
 | `cases/two-coordinates 0` | `refused: a line is not X,Y,Z` | same | same |
 
 **All builds agree with `fable run`.**
