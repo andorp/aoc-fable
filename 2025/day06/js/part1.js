@@ -119,6 +119,9 @@ const MkColumn = (slots, mark) => ({ tag: "MkColumn", slots, mark });
 const Sheet = "Sheet";
 const MkSheet = (k, cols) => ({ tag: "MkSheet", k, cols });
 
+const Cut = "Cut";
+const MkCut = (heads, tails) => ({ tag: "MkCut", heads, tails });
+
 const Reading = "Reading";
 const Before = { tag: "Before" };
 const In = (v) => ({ tag: "In", v });
@@ -4446,21 +4449,38 @@ function columnsFrom($p0, $p1, $p2, $p3) {
     let $v = bottom;
     switch ($v.tag) {
       case "Nil": { return reverse(acc); }
-      default: { let b = $v.head; let more = $v.tail; let $v1 = fromListExact(S(k), fable$nlist$m$map(slotOf, fable$nlist$m$map(firstChar, rows))); switch ($v1.tag) {
+      default: { let b = $v.head; let more = $v.tail; let $v1 = cut(rows); switch ($v1.tag) {
+  default: { let hs = $v1.heads; let ts = $v1.tails; let $v2 = fromListExact(S(k), fable$nlist$m$map(slotOf, hs)); switch ($v2.tag) {
   case "None": { return Nil; }
-  default: { let v = $v1.value; $p0 = k; $p1 = fable$nlist$m$map(tailOf, rows); $p2 = more; $p3 = Cons(MkColumn(v, markOf(b)), acc); continue; }
+  default: { let v = $v2.value; $p0 = k; $p1 = ts; $p2 = more; $p3 = Cons(MkColumn(v, markOf(b)), acc); continue; }
+} }
 } }
     }
   }
 }
 
-function firstChar(cs) {
+function cut(rows) {
   {
-    const $sw = cs;
+    const $sw = rows;
     switch ($sw.tag) {
-      case "Nil": { return "?"; }
-      default: return $sw.head;
+      case "Nil": { return MkCut(Nil, Nil); }
+      default: { let r = $sw.head; let more = $sw.tail; {
+  const $sw = r;
+  switch ($sw.tag) {
+    case "Nil": { return consCut("?", Nil, cut(more)); }
+    default: { let c = $sw.head; let cs = $sw.tail; return consCut(c, cs, cut(more)); }
+  }
+} }
     }
+  }
+}
+
+function consCut(c, cs, k) {
+  {
+    const $sw = k;
+    let hs = $sw.heads;
+    let ts = $sw.tails;
+    return MkCut(Cons(c, hs), Cons(cs, ts));
   }
 }
 

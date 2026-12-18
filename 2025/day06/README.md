@@ -156,7 +156,7 @@ function runPieces<A, S, T>(sep : (A) -> Bool, step : (S, A) -> S, start : S, cl
 }
 ```
 
-`fast(sheet)` calls it with `blankColumn`, `colStep`, all rows `Before` and no sign, and a `close` that finishes the problem and adds its answer. O(H · W): 63 ms in node on our input, start-up included.
+`fast(sheet)` calls it with `blankColumn`, `colStep`, all rows `Before` and no sign, and a `close` that finishes the problem and adds its answer. O(H · W): 80 ms in node on our input, start-up included.
 
 ## 4. The theorem
 
@@ -211,7 +211,7 @@ erased function inIs(v : Int, ss : List<Slot>) -> Id<Option<Int>>[readEnd(foldl(
 ```
 
 `problemIs` joins them for one problem (the state of a problem folded is the rows folded and the signs folded, `splitFold`; then `foldAcross`; then the rows one by one, `endsAre`), `closeAllIs` for the list of
-problems, and `fastIs` is `runPiecesFrom` followed by `closeAllIs`. The whole file checks in 6.3 s, 5.5 s of them without the pins.
+problems, and `fastIs` is `runPiecesFrom` followed by `closeAllIs`. The whole file checks in 6.4 s, 5.6 s of them without the pins.
 
 The answer carries the equation, and the text printed is proven to be the specification's:
 
@@ -247,9 +247,11 @@ The first says the sheet is the one `readDoc` keeps for the example's lines, the
 `Refl` on `Id<List<String>>`, and checks in 0.15 s with the `Bool` test. Evaluating a test forces each cell once, in order. Deciding the equation of the two lists seems to evaluate the unevaluated
 transposition again and again. Write such pins as tests with `trivial`.
 
-The first pins went through `guess`, which is plain code: `exampleTotal` that way took 30 s, `exampleAnswers` ran out of memory, and `examplePrints` 261 s. `columnsFrom` hands `map(tailOf, rows)` to the next
-column unevaluated, and the checker doesn't share it (the same trouble as 2025 Day 4's unevaluated tails). The guess isn't trusted, so it needn't be pinned: the example sheet is written by hand, and the
-printer pin ties it to the text.
+The first pins on the example went through `guess`, and its first version made them unaffordable. We timed one pin through `guess` alone, on sheets of growing width: +0.3 s at 3 columns,
++1.8 s at 11, +18 s at 15, +233 s at 19. `columnsFrom` read the lines twice per column, `map(firstChar, rows)` for the column and `map(tailOf, rows)` for the rest, and `rows` was itself the unevaluated
+`map(tailOf, …)` of the column before: without sharing, each column doubles the work. Taking the lines apart once per column fixed it (`cut`, one walk that gives the first characters and the rests):
++0.5 s at 15 columns, +0.8 s at 19. In node it costs a little (0.08 s instead of 0.07 s on our input, from one more record per column). The example pins still use the sheet written out column by column:
+they pin the specification, and `examplePrints` ties that sheet to the text. The small pins (`wordsAreNotColumns`, `gapsAccepted`) go through `guess`.
 
 ## 6. Try breaking it
 
@@ -260,14 +262,15 @@ Each variant was checked with `fable check`. None compiled.
 | a second number in a row joins the first (`After(v)` and a digit gives `In(…)`) | `afterIs` | `cannot unify Id<Option<Int>>[readEnd(foldl<Slot, Reading>(readStep, Broken, more)), None<Int>] with Id<Option<Int>>[readEnd(foldl<Slot, Reading>(readStep, After(v), Cons<Slot>(Dig(d), more))), None<Int>]` |
 | spaces inside a number are skipped (`In(v)` and a space stays `In(v)`) | `inIs` | `cannot unify Id<Option<Int>>[readEnd(foldl<Slot, Reading>(readStep, After(v), more)), onlyGaps(more) ? Some<Int>(v) : None<Int>] with Id<Option<Int>>[readEnd(foldl<Slot, Reading>(readStep, In(v), Cons<Slot>(Gap, more))), digitsThen(v, Cons<Slot>(Gap, more))]` |
 | a second sign is ignored (`One(o)` stays `One(o)`) | `oneIs` | `cannot unify Id<Option<Op>>[seenOp(foldl<Mark, Seen>(see, Clash, more)), None<Op>] with Id<Option<Op>>[seenOp(foldl<Mark, Seen>(see, One(op), Cons<Mark>(Sign(o), more))), None<Op>]` |
-| the total starts at 1 | `fastIs` | `cannot unify Id<Option<Int>>[runPieces<…>(…, Some<Int>(0), opened(k), false, cols), …]` with the program's `Some(1)` |
-| the columns walked right to left (`reverse(cols)`) | `fastIs` | the same message |
+| the total starts at 1 | `fastIs` | `cannot unify Id<Option<Int>>[runPieces<Column(S(k)), Open(S(k)), Option<Int>>((c : Column(S(k))) => blankColumn<S(k)>(c), …, Some<Int>(0), opened(k), false, cols), addUp(Some<Int>(0), answers(k, problems(k, cols)))] with Id<Option<Int>>[fast(MkSheet(k, cols)), grandTotal(MkSheet(k, cols))]` |
+| the columns walked right to left (`reverse(cols)`) | `fastIs` | the same message, word for word |
 | the pass forgets the last problem (`Nil => t` in `runPieces`) | `runPiecesIs` | `cannot unify Id<T>[isCons<A>(p) ? close(t, foldl<A, S>(step, start, p)) : t, closeAll<A, S, T>(…)] with Id<T>[runPieces<A, S, T>(…), …]` |
 | one more printed | `printedIs` | `cannot unify Id<String>[report(fast(sheet)), report(grandTotal(sheet))] with Id<String>[printed(sheet), report(grandTotal(sheet))]` |
 | `+` and `*` swapped in `apply` | `exampleAnswers` | `cannot unify Id<List<Option<Int>>>[answers(S(S(Z)), problems(…)), …]` |
 | a blank column ignores the sign row | `gapsAccepted` | `cannot unify Id<Option<Int>>[grandTotal(guess(…)), …]` |
 
-The last two change what the program and the specification share, so the theorem still holds and only a pin sees them. `apply` swapped would print a wrong total for the input; the second variant gives the right one,
+The two `fastIs` messages show what the proof is about (the pass from `Some(0)` over `cols`) against the goal, with `fast` left unfolded: they say that the program
+is no longer the one proven, not what changed. The last two change what the program and the specification share, so the theorem still holds and only a pin sees them. `apply` swapped would print a wrong total for the input; the second variant gives the right one,
 since no sign of our input stands over a blank column above it. Before `printedIs`, "one more printed" compiled and printed 4277557.
 
 ## 7. Running it
@@ -280,18 +283,18 @@ python3 2025/day06/reference/part1.py 2025/day06/input
 python3 2025/day06/reference/sweep.py 300             # random sheets, half of them with a defect
 ```
 
-Times in node, start-up included:
+Times in node, start-up included, the best of five runs:
 
 | Input | plain | optimized | Python reference |
 |---|---|---|---|
-| ours, 5 × 3,768 | 63 ms | 70 ms | 28 ms |
-| three times as wide | 0.10 s | 0.10 s | |
-| ten times as wide (37,690 columns) | 0.35 s | 0.41 s | |
+| ours, 5 × 3,768 | 0.08 s | 0.08 s | 0.03 s |
+| three times as wide | 0.15 s | 0.15 s | |
+| ten times as wide (37,690 columns) | 0.41 s | 0.43 s | |
 
 The larger inputs are ours joined side by side (`paste -d' '`), so that they are still one sheet: stacking copies would put sign rows among the numbers. At ten times the width every walk over the columns
 has to be a loop, and is: `runPieces`, `columnsFrom`, `rowsAcrossFast`, `slotsOf`.
 
-[`results.md`](results.md) has every case three ways: all agree with the reference. The sweep ([`reference/sweep.py`](reference/sweep.py)) compared 300 and then 500 random sheets with seeds 1 and 2, about half with a defect
+[`results.md`](results.md) has every case three ways, and the bundles agree with `fable run`; each answer is also the reference's (the `cases/` table above came from it). The sweep ([`reference/sweep.py`](reference/sweep.py)) compared 300 and then 500 random sheets with seeds 1 and 2, about half with a defect
 (a second sign, no sign, an empty cell, two numbers in a cell, a digit among the signs, a sign among the digits, a ragged line, a stray character): 356 refused, 444 answered, no difference.
 
 ## What is *not* proven

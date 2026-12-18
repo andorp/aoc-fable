@@ -1174,8 +1174,9 @@ effect function main() -{IO}-> Unit {
   `isCons(p)`), so the induction can go on from the middle of a piece; "x joins p" is `p ++ [x]`, one more step by `foldlAppend`.
 - **Make both recursive calls before splitting on an applied function** (`sep(x)`): pass the test to a helper as a `Bool` variable b, with the
   goal written as `b ? … : …` on both sides; the caller passes `sep(x)` and both sides unfold to that conditional, with no equation needed (`runCase`).
-- **A guess in plain code is no way into a pin**: `columnsFrom` hands `map(tailOf, rows)` on unevaluated, and a pin through it took 261 s or ran out of
-  memory. Write the example's value out (`col3`) and pin the printer on it instead; the guess isn't trusted anyway.
+- **Walking several lists in step: take them apart once per step.** A transposition that reads `rows` twice per column (`map(firstChar, rows)` for the
+  column, `map(tailOf, rows)` handed on) made one pin through it cost +1.8 s at 11 columns, +18 s at 15, +233 s at 19 (one check at a time). One walk that
+  returns both (`cut`, a `MkCut(heads, tails)`) costs +0.5 s at 15 and +0.8 s at 19, and 0.01 s more in node.
 - Joining a puzzle input side by side (`paste -d' ' input input …`) makes a valid larger sheet where stacking copies wouldn't.
 
 ### Our library, `lib/` (Days 7–9 refactor)

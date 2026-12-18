@@ -50,7 +50,6 @@ import { Vec, VNil, VCons, toList, replicate, zipWith } from "fable:vec"
 import { IsTrue, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { not } from "../../lib/prop.fab"
-import { tailOf } from "../../lib/list.fab"
 import { fromListExact, rowsAcross, rowsAcrossFast, stepAll, foldRows, foldAcross } from "../../lib/vec.fab"
 import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitOf } from "../../lib/decimal.fab"
 import { pieces, nonEmpty, closeAll, runPieces, runPiecesFrom } from "../../lib/pieces.fab"
@@ -118,12 +117,22 @@ function guess(lines : List<String>) -> Sheet = switch reverse(lines) {
 const noSheet : Sheet = MkSheet(Z, Nil);
 function columnsFrom(k : Nat, rows : List<List<String>>, bottom : List<String>, acc : List<Column(S(k))>) -> List<Column(S(k))> = switch bottom {
   Nil => reverse(acc);
-  Cons(b, more) => switch fromListExact(S(k), map(slotOf, map(firstChar, rows))) {
-    None => Nil;
-    Some(v) => columnsFrom(k, map(tailOf, rows), more, Cons(MkColumn(S(k), v, markOf(b)), acc));
+  Cons(b, more) => switch cut(rows) {
+    MkCut(hs, ts) => switch fromListExact(S(k), map(slotOf, hs)) {
+      None => Nil;
+      Some(v) => columnsFrom(k, ts, more, Cons(MkColumn(S(k), v, markOf(b)), acc));
+    };
   };
 }
-function firstChar(cs : List<String>) -> String = switch cs { Nil => "?"; Cons(c, more) => c; }
+// the first character of every line, and the rest of every line, in one walk over the lines. Reading
+// `rows` twice per column (`map(firstChar, rows)`, `map(tailOf, rows)`) made a pin through `guess` take
+// the checker +18 s at 15 columns and +233 s at 19; this way +0.5 s and +0.8 s. node doesn't mind
+data Cut { MkCut(heads : List<String>, tails : List<List<String>>) }
+function cut(rows : List<List<String>>) -> Cut = switch rows {
+  Nil => MkCut(Nil, Nil);
+  Cons(r, more) => switch r { Nil => consCut("?", Nil, cut(more)); Cons(c, cs) => consCut(c, cs, cut(more)); };
+}
+function consCut(c : String, cs : List<String>, k : Cut) -> Cut = switch k { MkCut(hs, ts) => MkCut(Cons(c, hs), Cons(cs, ts)); }
 function slotOf(c : String) -> Slot = switch digitOf(c) { None => Gap; Some(d) => Dig(d); }
 function markOf(c : String) -> Mark = eq(c, "+") ? Sign(Plus) : eq(c, "*") ? Sign(Times) : Blank
 // the characters of a string; `substr` and `strlen` compute in types, `stringSplit` doesn't
@@ -363,8 +372,8 @@ function total(sheet : Sheet) -> Total(sheet) = MkTotal(sheet, fast(sheet), fast
 // 5. Pins: the puzzle's example, and what the reading refuses
 // ---------------------------------------------------------------------------
 
-// Challenge: the example worksheet, line by line, and the same sheet written column by column (the
-// guess is plain code, too slow for the checker on 15 columns)
+// Challenge: the example worksheet, line by line, and the same sheet written column by column. The
+// guess isn't trusted, so the pins don't go through it: `examplePrints` ties the sheet to the lines
 const exampleLines : List<String> = Cons("123 328  51 64 ", Cons(" 45 64  387 23 ", Cons("  6 98  215 314", Cons("*   +   *   +  ", Nil))));
 function col3(a : Slot, b : Slot, c : Slot, m : Mark) -> Column(S(S(S(Z)))) = MkColumn(S(S(S(Z))), VCons(a, VCons(b, VCons(c, VNil))), m)
 const exampleSheet : Sheet = MkSheet(S(S(Z)), Cons(col3(Dig(D1), Gap, Gap, Sign(Times)), Cons(col3(Dig(D2), Dig(D4), Gap, Blank), Cons(col3(Dig(D3), Dig(D5), Dig(D6), Blank),
@@ -424,6 +433,6 @@ effect function main() -{IO}-> Unit {
 }
 
 export { Op, Plus, Times, Slot, Gap, Dig, Mark, Blank, Sign, Column, MkColumn, Sheet, MkSheet, slotsOf, marksOf,
-  slotText, markText, rowText, write, vmapRows, guess, noSheet, columnsFrom, firstChar, slotOf, markOf, charsOf, charsFrom,
+  slotText, markText, rowText, write, vmapRows, guess, noSheet, columnsFrom, Cut, MkCut, cut, consCut, slotOf, markOf, charsOf, charsFrom,
   blankColumn, onlyGaps, isBlank, problems, readNumber, digitsThen, opOf, noSigns, apply, evaluate, combine, readNumbers,
   answer, plus, addUp, answers, grandTotal, exampleLines, col3, exampleSheet }

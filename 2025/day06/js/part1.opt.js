@@ -60,6 +60,9 @@ const MkColumn = (slots, mark) => ({ tag: "MkColumn", slots, mark });
 const Sheet = "Sheet";
 const MkSheet = (k, cols) => ({ tag: "MkSheet", k, cols });
 
+const Cut = "Cut";
+const MkCut = (heads, tails) => ({ tag: "MkCut", heads, tails });
+
 const Before = { tag: "Before" };
 const In = (v) => ({ tag: "In", v });
 const After = (v) => ({ tag: "After", v });
@@ -350,14 +353,6 @@ function fable$nvec$m$zipWith($p0, $p1, $p2) {
 
 function whenTrue(b, k, no) {
   return b ? k($irr) : no;
-}
-
-function tailOf(xs) {
-  const $s = xs;
-  switch ($s.tag) {
-    case "Nil": { return Nil; }
-    default: return $s.tail;
-  }
 }
 
 function fromListExact(n, xs) {
@@ -748,20 +743,32 @@ function columnsFrom($p0, $p1, $p2, $p3) {
     let $v = bottom;
     switch ($v.tag) {
       case "Nil": { return reverseOnto(acc, Nil); }
-      default: { let b = $v.head; let more = $v.tail; let $v1 = fromListExact(S(k), fable$nlist$m$map(slotOf, fable$nlist$m$map(firstChar, rows))); switch ($v1.tag) {
-  case "None": { return Nil; }
-  default: { let v = $v1.value; $p0 = k; $p1 = fable$nlist$m$map(tailOf, rows); $p2 = more; $p3 = Cons(MkColumn(v, markOf(b)), acc); continue; }
+      default: { let b = $v.head; let more = $v.tail; let $v1 = cut(rows); {
+  let hs = $v1.heads;
+  let ts = $v1.tails;
+  let $v2 = fromListExact(S(k), fable$nlist$m$map(slotOf, hs));
+  switch ($v2.tag) {
+    case "None": { return Nil; }
+    default: { let v = $v2.value; $p0 = k; $p1 = ts; $p2 = more; $p3 = Cons(MkColumn(v, markOf(b)), acc); continue; }
+  }
 } }
     }
   }
 }
 
-function firstChar(cs) {
-  const $s = cs;
+function cut(rows) {
+  const $s = rows;
   switch ($s.tag) {
-    case "Nil": { return "?"; }
-    default: return $s.head;
+    case "Nil": { return MkCut(Nil, Nil); }
+    default: { let r = $s.head; let more = $s.tail; const $s$1 = r; switch ($s$1.tag) {
+  case "Nil": { return consCut("?", Nil, cut(more)); }
+  default: return consCut($s$1.head, $s$1.tail, cut(more));
+} }
   }
+}
+
+function consCut(c, cs, k) {
+  return MkCut(Cons(c, k.heads), Cons(cs, k.tails));
 }
 
 function slotOf(c) {
