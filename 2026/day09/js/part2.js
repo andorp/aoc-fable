@@ -2587,6 +2587,10 @@ function eqB(u, v) {
   return u ? v : not(v);
 }
 
+function xor(a, b) {
+  return a ? not(b) : b;
+}
+
 function natEq($p0, $p1) {
   while (true) {
     let a = $p0;

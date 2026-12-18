@@ -1,0 +1,430 @@
+// 2025 Day 9, part 2: the largest rectangle with two red tiles as opposite corners that holds
+// only red or green tiles.
+//
+//   fable run 2025/day09/part2.fab 2025/day09/example            # 24
+//   fable run 2025/day09/part2.fab 2025/day09/input
+//
+// The tutorial is 2025/day09/README.md ("Part 2"). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day09/part2.md)
+// ===========================================================================
+//
+//   (a) "every red tile is connected to the red tile before and after it by a straight
+//        line of green tiles. The list wraps"
+//                              -> the loop through the tiles' points (`loopOf`), its lines
+//                                 the pairs of neighbours and the last back to the first
+//                                 (lib/cycle.fab); a tile on one is `onLoop`  (section 1)
+//   (b) "all of the tiles inside this loop of red and green tiles are also green"
+//                              -> `inside`: a ray to the right crosses the loop an odd
+//                                 number of times (lib/rectilinear.fab)     (section 1)
+//   (c) "The remaining tiles are never red nor green"
+//                              -> `enclosed` is exactly "on or inside"       (section 1)
+//   (d) "your rectangle can only include red or green tiles", "still must have red tiles
+//        in opposite corners"  -> `Rect`: two tiles of the list (`Sub`), and every tile of
+//                                 their box enclosed (`Filled`)              (section 1)
+//   (e) "what is the largest area of any rectangle you can make using only red and green
+//        tiles?"               -> `Largest(Rects(tiles), n)` (lib/largest.fab) (section 3)
+//
+// Assumed by the puzzle, checked here: at least two tiles, each line "column,row" in digits
+// (as in part 1), and "Tiles that are adjacent in your list will always be on either the same
+// row or the same column" (refused otherwise). The specification doesn't need the promise: it
+// reads a line as the box of its two ends, which for a line along a row or a column is the line.
+// Not checked: that the loop doesn't touch itself, or run along itself with no tile between
+// two lines. `inside` is the even-odd rule, the geometric inside of the loop; a flood fill over
+// the tiles agrees with it unless two parallel lines are neighbours (cases/pocket, README).
+//
+// The certificate is two halves. A pair the program names is filled: lib/rectilinear.fab's
+// theorem, from a few O(n) tests. No pair makes more: each pair either fits under the answer
+// (part 1's test) or has a tile in its box that is not enclosed, from a small pool of such
+// tiles, each tested once. The program finds the pair and the pool with a flood fill over
+// compressed coordinates (section 4).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, reverse } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLeq, intToNat, natToInt } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFill, arrayFromList, arrayLength, arrayGetOr, arraySet, arrayPush, arrayPop, arraySort, arrayNew } from "fable:array"
+import { not, idIsTrue } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { Sub, Keep, Leave, SubNil, Picked, pickTwo } from "../../lib/elem.fab"
+import { hintedPairs, Hinted, MkHinted, hintedSub } from "../../lib/pairs.fab"
+import { Bin, BZ, B0, B1, toNat, binInt, binIntOk, binOfFuel, apartBin } from "../../lib/bin.fab"
+import { Read, readBack, exactLines, charsOf } from "../../lib/reading.fab"
+import { Largest, MkLargest, oneLargest } from "../../lib/largest.fab"
+import { loopAll } from "../../lib/cycle.fab"
+import { Pt, MkPt, onLoop, inside, enclosed, Filled, inBoxB, enclosedB, alignedB, fillsBox, fillsBoxSound, notFilled } from "../../lib/rectilinear.fab"
+import { Tile, MkTile, area, render, guess, twoOrMore, known, areaFrom, areaIs, fits, fitsSound,
+  t7_1, t11_1, t11_7, t9_7, t9_5, t2_5, t2_3, t7_3, exampleTiles, exampleLines } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "every red tile is connected to the red tile before and after it by a straight
+// line of green tiles. The list wraps". The loop through the tiles, in the list's order, as
+// points of lib/rectilinear.fab (the same column and row, in binary; what they mean is
+// `toNat`, which is the tile's numeral: `numBinIs`, lib/decimal.fab).
+function pointOf(t : Tile) -> Pt = MkPt(t.x.bin, t.y.bin)
+function loopOf(tiles : List<Tile>) -> List<Pt> = map(pointOf, tiles)
+
+// Challenge: "The rectangle you choose still must have red tiles in opposite corners, but any
+// other tiles it includes must now be red or green." Two tiles of the list (in their order),
+// and every tile of their box on the loop or inside it (`Filled`, lib/rectilinear.fab).
+prop Rect(tiles : List<Tile>)[n : Nat] {
+  Fill<p : Tile, q : Tile>(on : Sub<Tile>[Cons(p, Cons(q, Nil)), tiles], ok : Filled(loopOf(tiles), pointOf(p), pointOf(q))) -> Rect(tiles)[area(p, q)]
+}
+function Rects(tiles : List<Tile>) -> (Nat) -> Prop = (n : Nat) => Rect(tiles)[n]
+
+// ---------------------------------------------------------------------------
+// 2. No pair makes more: a fit, or a tile in the box that is not enclosed
+// ---------------------------------------------------------------------------
+
+// Helper: a tile that is neither on the loop nor inside it, tested once (O(n)) and then used as
+// a witness against every box it lies in. The test is the binary twin of `enclosed`
+// (`enclosedIs`, lib/rectilinear.fab).
+data Outside(l : List<Pt>) { MkOutside(w : Pt, erased out : Id<Bool>[enclosedB(l, w.x, w.y), false]) }
+function outsideOf(l : List<Pt>, w : Pt) -> Option<Outside(l)> = outsideBy(l, w, enclosedB(l, w.x, w.y), Refl)
+function outsideBy(l : List<Pt>, w : Pt, b : Bool, erased e : Id<Bool>[enclosedB(l, w.x, w.y), b]) -> Option<Outside(l)> {
+  if (b) { return None; }
+  return Some(MkOutside(l, w, e));
+}
+
+// Helper: the test of one pair with its hint: no hint, and the pair fits under best (part 1's
+// `fits`); or a tile outside the loop that lies in the pair's box.
+function pairOk(best : Bin, l : List<Pt>) -> (Option<Outside(l)>, Tile, Tile) -> Bool = (h : Option<Outside(l)>, p : Tile, q : Tile) => okWith(best, l, h, p, q)
+function okWith(best : Bin, l : List<Pt>, h : Option<Outside(l)>, p : Tile, q : Tile) -> Bool = switch h {
+  None => fits(best, p, q);
+  Some(o) => witnessIn(l, o, p, q);
+}
+function witnessIn(l : List<Pt>, o : Outside(l), p : Tile, q : Tile) -> Bool = switch o { MkOutside(w, out) => inBoxB(pointOf(p), pointOf(q), w.x, w.y); }
+
+// a pair whose hint passes: its box is not filled, or its area is at most best
+erased function hintCase(best : Bin, tiles : List<Tile>, l : List<Pt>, el : Id<List<Pt>>[l, loopOf(tiles)], p : Tile, q : Tile,
+    filled : Filled(loopOf(tiles), pointOf(p), pointOf(q)), h : Option<Outside(l)>)
+    -> (hok : IsTrue(okWith(best, l, h, p, q))) -> IsTrue(natLeq(area(p, q), toNat(best))) = switch h {
+  None => (hok) => idIsTrue(natLeq(area(p, q), toNat(best)), fitsSound(best, p, q, hok));
+  Some(o) => switch o {
+    MkOutside(w, out) => (hok) => switch notFilled(l, pointOf(p), pointOf(q), w, hok, out,
+      transport((z : List<Pt>) => Filled(z, pointOf(p), pointOf(q)), sym(el))(filled)) { };
+  };
+}
+erased function hintBound(best : Bin, tiles : List<Tile>, l : List<Pt>, el : Id<List<Pt>>[l, loopOf(tiles)], p : Tile, q : Tile,
+    filled : Filled(loopOf(tiles), pointOf(p), pointOf(q)), k : Hinted<Tile, Option<Outside(l)>>(pairOk(best, l), p, q))
+    -> IsTrue(natLeq(area(p, q), toNat(best))) = switch k {
+  MkHinted(h, hok) => hintCase(best, tiles, l, el, p, q, filled, h)(hok);
+}
+// and so every rectangle of red or green tiles is at most best
+erased function pairBound(best : Bin, tiles : List<Tile>, l : List<Pt>, el : Id<List<Pt>>[l, loopOf(tiles)], hss : List<List<Option<Outside(l)>>>,
+    ok : IsTrue(hintedPairs<Tile, Option<Outside(l)>>(pairOk(best, l), tiles, hss)), m : Nat, h : Rect(tiles)[m]) -> IsTrue(natLeq(m, toNat(best))) = switch h {
+  Fill<p, q>(on, filled) => hintBound(best, tiles, l, el, p, q, filled, hintedSub<Tile, Option<Outside(l)>>(pairOk(best, l), tiles, hss, p, q, on)(ok));
+}
+
+// ---------------------------------------------------------------------------
+// 3. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "what is the largest area of any rectangle you can make using only red and green
+// tiles?" The area in binary, with the proof that it is the largest.
+data Answer(tiles : List<Tile>) { MkAnswer(n : Bin, erased largest : Largest(Rects(tiles), toNat(n))) }
+
+// Helper: what the program hands to the certificate. The best pair at places i and i + 1 + k,
+// and a hint for every pair (one list per tile, for the tiles after it).
+data Plan(l : List<Pt>) { MkPlan(i : Nat, k : Nat, hints : List<List<Option<Outside(l)>>>) }
+
+// Helper: a certified answer, or which test refused.
+data Verdict(tiles : List<Tile>) { Certified(answer : Answer(tiles)) | Refused(why : String) }
+
+// the pair makes a rectangle of red or green tiles, of the binary area
+erased function canOf(tiles : List<Tile>, l : List<Pt>, el : Id<List<Pt>>[l, loopOf(tiles)], two : Picked<Tile>(tiles), dx : Bin, dy : Bin, best : Bin,
+    eb : Id<Bin>[areaFrom(dx, dy), best], kn : IsTrue(known(two.a, two.b, dx, dy)), fb : IsTrue(fillsBox(l, pointOf(two.a), pointOf(two.b)))) -> Rect(tiles)[toNat(best)] =
+  transport((z : Nat) => Rect(tiles)[z], trans(sym(areaIs(two.a, two.b, dx, dy, kn)), cong((z : Bin) => toNat(z), eb)))(
+    Fill(tiles, two.on, transport((z : List<Pt>) => Filled(z, pointOf(two.a), pointOf(two.b)), el)(fillsBoxSound(l, pointOf(two.a), pointOf(two.b), fb))))
+
+// Challenge: "the largest area of any rectangle you can make using only red and green tiles".
+// The hinted pair: its differences tested (part 1), every pair bounded by its area, and its box
+// shown filled. Any plan that passes gives a proven `Largest`.
+function certify(tiles : List<Tile>, l : List<Pt>, erased el : Id<List<Pt>>[l, loopOf(tiles)], plan : Plan(l)) -> Verdict(tiles) =
+  switch pickTwo<Tile>(tiles, plan.i, plan.k) {
+    None => Refused(tiles, "no two tiles at the hinted places");
+    Some(two) => withPair(tiles, l, el, plan, two, apartBin(two.a.x.bin, two.b.x.bin), apartBin(two.a.y.bin, two.b.y.bin));
+  }
+// Helper: the pair's area, once its differences pass `known`
+function withPair(tiles : List<Tile>, l : List<Pt>, erased el : Id<List<Pt>>[l, loopOf(tiles)], plan : Plan(l), two : Picked<Tile>(tiles), dx : Bin, dy : Bin) -> Verdict(tiles) =
+  whenTrue(known(two.a, two.b, dx, dy), (kn) => bounded(tiles, l, el, plan, two, dx, dy, areaFrom(dx, dy), Refl, kn),
+    Refused(tiles, "the hinted pair's differences are wrong"))
+// Helper: no pair makes more
+function bounded(tiles : List<Tile>, l : List<Pt>, erased el : Id<List<Pt>>[l, loopOf(tiles)], plan : Plan(l), two : Picked<Tile>(tiles), erased dx : Bin, erased dy : Bin,
+    best : Bin, erased eb : Id<Bin>[areaFrom(dx, dy), best], erased kn : IsTrue(known(two.a, two.b, dx, dy))) -> Verdict(tiles) =
+  whenTrue(hintedPairs<Tile, Option<Outside(l)>>(pairOk(best, l), tiles, plan.hints), (ok) => filledPair(tiles, l, el, plan, two, dx, dy, best, eb, kn, ok),
+    Refused(tiles, "a pair of tiles makes a larger rectangle with no hinted tile outside the loop in it"))
+// Helper: the pair's box holds only red or green tiles (lib/rectilinear.fab's test)
+function filledPair(tiles : List<Tile>, l : List<Pt>, erased el : Id<List<Pt>>[l, loopOf(tiles)], plan : Plan(l), two : Picked<Tile>(tiles), erased dx : Bin, erased dy : Bin,
+    best : Bin, erased eb : Id<Bin>[areaFrom(dx, dy), best], erased kn : IsTrue(known(two.a, two.b, dx, dy)),
+    erased ok : IsTrue(hintedPairs<Tile, Option<Outside(l)>>(pairOk(best, l), tiles, plan.hints))) -> Verdict(tiles) =
+  whenTrue(fillsBox(l, pointOf(two.a), pointOf(two.b)),
+    (fb) => Certified(tiles, MkAnswer(tiles, best, MkLargest(Rects(tiles), toNat(best), canOf(tiles, l, el, two, dx, dy, best, eb, kn, fb),
+      (m, h) => pairBound(best, tiles, l, el, plan.hints, ok, m, h)))),
+    Refused(tiles, "the hinted pair's rectangle is not shown to hold only red or green tiles"))
+
+// Helper: the number, as text. Whatever the specification's answer is, that is what gets
+// printed: `printed` proves it for every answer.
+function shown(erased tiles : List<Tile>, answer : Answer(tiles)) -> String = showInt(binInt(answer.n))
+erased function printed(tiles : List<Tile>, answer : Answer(tiles), s : Nat, spec : Largest(Rects(tiles), s)) -> Id<String>[shown(tiles, answer), showInt(natToInt(s))] =
+  trans(cong((z : Int) => showInt(z), binIntOk(answer.n)),
+    cong((z : Nat) => showInt(natToInt(z)), oneLargest(Rects(tiles), toNat(answer.n), s, answer.largest, spec)))
+
+// ---------------------------------------------------------------------------
+// 4. The program: compressed coordinates and a flood fill (not trusted)
+// ---------------------------------------------------------------------------
+//
+// The distinct columns cut the plane into classes: each column alone, and the gap between two
+// neighbouring columns when it holds any (a gap of width 0 is no class: a flood through it would
+// pass between two lines that touch). Rows likewise. No line of the loop starts, turns or ends
+// inside a class cell, so its tiles are alike. Mark the cells the loop's lines cover, flood from
+// the outer frame, and count outside cells with 2D prefix sums: a pair's box is good when it
+// covers none, O(1) per pair after O(n² + C) for C class cells. Then a hint for every pair: none
+// for a good pair, else the previous pair's witness if it lies in the box, else the box's first
+// outside cell (row by row), by binary search over the prefix sums: O(log C). Each cell is tested
+// once, O(n), and becomes the witness of every box that finds it: 482 witnesses on the input, and
+// 94 % of the pairs that need one reuse the previous pair's.
+
+// Helper: the classes of one coordinate, as the first value of each (the outer gaps from
+// lowest - 1 and highest + 1), and a value's class by binary search.
+effect function classesOf(vs : Array<Int>) -{IO}-> Array<Int> {
+  arraySort(vs)!;
+  const cs = arrayNew()!;
+  const m = arrayLength(vs)!;
+  arrayPush(cs, arrayGetOr(vs, 0, 0)! - 1)!;
+  let last = 0 - 2;
+  for (let i = 0; i < m; i = i + 1) {
+    const v = arrayGetOr(vs, i, 0)!;
+    if (i === 0 || v !== last) {
+      if (i > 0 && v > last + 1) { arrayPush(cs, last + 1)!; }
+      arrayPush(cs, v)!;
+      last = v;
+    }
+  }
+  arrayPush(cs, last + 1)!;
+  return cs;
+}
+// Helper: the class of v, the last class whose first value is at most v
+effect function classOf(cs : Array<Int>, v : Int) -{IO}-> Int {
+  let lo = 0;
+  let hi = arrayLength(cs)! - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) / 2;
+    if (arrayGetOr(cs, mid, 0)! <= v) { lo = mid; } else { hi = mid - 1; }
+  }
+  return lo;
+}
+
+// Helper (the algorithm, not trusted): the best pair and a hint for every pair. A witness is the
+// first tile of its class cell; the outer classes (from lowest - 1) are never in a box of two
+// tiles, so a witness is never negative.
+effect function solve(tiles : List<Tile>, l : List<Pt>) -{IO}-> Plan(l) {
+  const xs = arrayFromList(map((t : Tile) => binInt(t.x.bin), tiles))!;
+  const ys = arrayFromList(map((t : Tile) => binInt(t.y.bin), tiles))!;
+  const n = arrayLength(xs)!;
+  const cx = classesOf(arrayFromList(map((t : Tile) => binInt(t.x.bin), tiles))!)!;
+  const cy = classesOf(arrayFromList(map((t : Tile) => binInt(t.y.bin), tiles))!)!;
+  const w = arrayLength(cx)!;
+  const h = arrayLength(cy)!;
+  const kx = arrayFill(n, 0)!;
+  const ky = arrayFill(n, 0)!;
+  for (let i = 0; i < n; i = i + 1) {
+    arraySet(kx, i, classOf(cx, arrayGetOr(xs, i, 0)!)!)!;
+    arraySet(ky, i, classOf(cy, arrayGetOr(ys, i, 0)!)!)!;
+  }
+  // the loop's lines, on the class cells
+  const wall = arrayFill(w * h, false)!;
+  for (let i = 0; i < n; i = i + 1) {
+    const j = i + 1 < n ? i + 1 : 0;
+    const a1 = arrayGetOr(kx, i, 0)!; const a2 = arrayGetOr(kx, j, 0)!;
+    const b1 = arrayGetOr(ky, i, 0)!; const b2 = arrayGetOr(ky, j, 0)!;
+    const c1 = a1 < a2 ? a1 : a2; const c2 = a1 < a2 ? a2 : a1;
+    const r1 = b1 < b2 ? b1 : b2; const r2 = b1 < b2 ? b2 : b1;
+    for (let r = r1; r <= r2; r = r + 1) {
+      for (let c = c1; c <= c2; c = c + 1) { arraySet(wall, r * w + c, true)!; }
+    }
+  }
+  // flood from the corner cell, which is outside every line
+  const out = arrayFill(w * h, false)!;
+  const stack = arrayNew()!;
+  arraySet(out, 0, true)!;
+  arrayPush(stack, 0)!;
+  let more = true;
+  while (more) {
+    switch (arrayPop(stack)!) {
+      None => { more = false; }
+      Some(k) => {
+        const r = k / w; const c = k - r * w;
+        for (d of Cons(0 - 1, Cons(1, Cons(0 - w, Cons(w, Nil))))) {
+          const ok = d === 0 - 1 ? c > 0 : (d === 1 ? c + 1 < w : (d === 0 - w ? r > 0 : r + 1 < h));
+          if (ok && !arrayGetOr(out, k + d, true)! && !arrayGetOr(wall, k + d, true)!) {
+            arraySet(out, k + d, true)!;
+            arrayPush(stack, k + d)!;
+          }
+        }
+      }
+    }
+  }
+  // prefix sums of outside cells
+  const pre = arrayFill((w + 1) * (h + 1), 0)!;
+  for (let r = 0; r < h; r = r + 1) {
+    for (let c = 0; c < w; c = c + 1) {
+      const here = arrayGetOr(out, r * w + c, false)! ? 1 : 0;
+      arraySet(pre, (r + 1) * (w + 1) + c + 1, arrayGetOr(pre, r * (w + 1) + c + 1, 0)! + arrayGetOr(pre, (r + 1) * (w + 1) + c, 0)! - arrayGetOr(pre, r * (w + 1) + c, 0)! + here)!;
+    }
+  }
+  // the best good pair, and a hint for every pair, each list built from its last pair back: no
+  // hint for a good pair, and an outside tile in the box of every other pair
+  let best = 0;
+  let ties = arrayNew()!;
+  const pts = arrayFromList(l)!;
+  let top = 0;
+  for (let i = 0; i < n; i = i + 1) { top = maxI(top, maxI(arrayGetOr(xs, i, 0)!, arrayGetOr(ys, i, 0)!)); }
+  const fuel = intToNat(4 * strlen(showInt(top)) + 1);
+  const pool = arrayNew()!;
+  const cellWitness = arrayFill(w * h, 0 - 1)!;
+  let hints : List<List<Option<Outside(l)>>> = Nil;
+  for (let i = n - 1; i >= 0; i = i - 1) {
+    let row : List<Option<Outside(l)>> = Nil;
+    let lr = 0 - 1; let lc = 0 - 1; let lk = 0 - 1;
+    for (let j = n - 1; j > i; j = j - 1) {
+      const a1 = arrayGetOr(kx, i, 0)!; const a2 = arrayGetOr(kx, j, 0)!;
+      const b1 = arrayGetOr(ky, i, 0)!; const b2 = arrayGetOr(ky, j, 0)!;
+      const c1 = minI(a1, a2); const c2 = maxI(a1, a2); const r1 = minI(b1, b2); const r2 = maxI(b1, b2);
+      if (count(pre, w, r1, r2, c1, c2)! === 0) {
+        const area = areaOf(xs, ys, i, j)!;
+        if (area > best) { best = area; ties = arrayNew()!; }
+        if (area === best) { arrayPush(ties, i * n + j)!; }
+        row = Cons(None, row);
+      } else {
+        // the previous pair's witness, if it lies in this box; else the first outside cell, row by
+        // row, found by binary search over the prefix sums, and tested once
+        if (!(r1 <= lr && lr <= r2 && c1 <= lc && lc <= c2)) {
+          let lo = r1; let hi = r2;
+          while (lo < hi) { const mid = (lo + hi) / 2; if (count(pre, w, r1, mid, c1, c2)! > 0) { hi = mid; } else { lo = mid + 1; } }
+          lr = lo; lo = c1; hi = c2;
+          while (lo < hi) { const mid = (lo + hi) / 2; if (count(pre, w, lr, lr, c1, mid)! > 0) { hi = mid; } else { lo = mid + 1; } }
+          lc = lo;
+          lk = arrayGetOr(cellWitness, lr * w + lc, 0 - 1)!;
+          if (lk < 0) {
+            lk = arrayLength(pool)!;
+            arrayPush(pool, outsideOf(l, MkPt(binOfFuel(arrayGetOr(cx, lc, 0)!, fuel), binOfFuel(arrayGetOr(cy, lr, 0)!, fuel))))!;
+            arraySet(cellWitness, lr * w + lc, lk)!;
+          }
+        }
+        row = Cons(arrayGetOr(pool, lk, None)!, row);
+      }
+    }
+    hints = Cons(row, hints);
+  }
+  // of the good pairs of the largest area, the first the rectangle test passes (else the first)
+  let bi = 0; let bj = 0; let shown = false;
+  const m = arrayLength(ties)!;
+  for (let t = 0; t < m && !shown; t = t + 1) {
+    const ij = arrayGetOr(ties, t, 0)!;
+    const i = ij / n; const j = ij - i * n;
+    shown = fillsBox(l, arrayGetOr(pts, i, MkPt(BZ, BZ))!, arrayGetOr(pts, j, MkPt(BZ, BZ))!);
+    if (t === 0 || shown) { bi = i; bj = j; }
+  }
+  return MkPlan(l, intToNat(bi), intToNat(bj - bi - 1), hints);
+}
+// Helpers: the smaller, the larger, and the area of tiles i and j in plain `Int`
+function minI(a : Int, b : Int) -> Int = a < b ? a : b
+function maxI(a : Int, b : Int) -> Int = a < b ? b : a
+effect function areaOf(xs : Array<Int>, ys : Array<Int>, i : Int, j : Int) -{IO}-> Int {
+  const dx = arrayGetOr(xs, i, 0)! - arrayGetOr(xs, j, 0)!;
+  const dy = arrayGetOr(ys, i, 0)! - arrayGetOr(ys, j, 0)!;
+  return ((dx < 0 ? 0 - dx : dx) + 1) * ((dy < 0 ? 0 - dy : dy) + 1);
+}
+// Helper: the outside cells in rows r1..r2 and columns c1..c2 of the class grid, from the prefix sums
+effect function count(pre : Array<Int>, w : Int, r1 : Int, r2 : Int, c1 : Int, c2 : Int) -{IO}-> Int =
+  arrayGetOr(pre, (r2 + 1) * (w + 1) + c2 + 1, 0)! - arrayGetOr(pre, r1 * (w + 1) + c2 + 1, 0)! - arrayGetOr(pre, (r2 + 1) * (w + 1) + c1, 0)! + arrayGetOr(pre, r1 * (w + 1) + c1, 0)!
+
+// ---------------------------------------------------------------------------
+// 5. Reading the tiles, and the report
+// ---------------------------------------------------------------------------
+
+// Helper: the line printed, for the lines of the input (read as in part 1)
+effect function report(text : List<String>) -{IO}-> String {
+  if (!twoOrMore(text)) { return "refused: fewer than two tiles"; }
+  return switch readBack<Tile>(render, guess, text) {
+    None => "refused: not a list of tiles (column,row in digits on each line)";
+    Some(doc) => reportOn(doc.items, loopOf(doc.items), Refl)!;
+  };
+}
+// Helper: the puzzle's promise that neighbours share a row or a column, then the certificate. The loop
+// is computed once, with the equation that says what it is.
+effect function reportOn(tiles : List<Tile>, l : List<Pt>, erased el : Id<List<Pt>>[l, loopOf(tiles)]) -{IO}-> String {
+  if (!loopAll<Pt>((a : Pt, b : Pt) => alignedB(a, b), l)) { return "refused: two tiles in a row of the list are not on one row or column"; }
+  return verdictText(tiles, certify(tiles, l, el, solve(tiles, l)!));
+}
+// Helper: the verdict as text
+function verdictText(erased tiles : List<Tile>, v : Verdict(tiles)) -> String = switch v {
+  Certified(answer) => shown(tiles, answer);
+  Refused(why) => strcat("refused: ", why);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification: `onLoop`, `inside` and `enclosed` (lib/rectilinear.fab),
+// `Rect` and `Largest`. The checker evaluates it on the puzzle's drawing of the green tiles, tile
+// by tile, applies the theorem to the three rectangles the puzzle names, and refuses part 1's.
+
+// Helper: a drawing agrees with a test of the tiles: "." where it fails, anything else where it holds
+function rowDrawn(test : (Nat, Nat) -> Bool, cs : List<String>, x : Nat, y : Nat) -> Bool = switch cs {
+  Nil => true;
+  Cons(c, rest) => (test(x, y) ? not(eq(c, ".")) : eq(c, ".")) ? rowDrawn(test, rest, S(x), y) : false;
+}
+function drawn(test : (Nat, Nat) -> Bool, rows : List<String>, y : Nat) -> Bool = switch rows {
+  Nil => true;
+  Cons(r, rest) => rowDrawn(test, charsOf(r), Z, y) ? drawn(test, rest, S(y)) : false;
+}
+
+// Challenge: "Using the same example as before": the example's loop, its points written out in
+// binary (low bit first). Read once from the tiles, by computation: the checker re-evaluates the
+// numerals at every use: one row of the drawing below costs +5.4 s over `loopOf(exampleTiles)`,
+// +2.8 s over this.
+const exampleLoop : List<Pt> =
+  Cons(MkPt(B1(B1(B1(BZ))), B1(BZ)), Cons(MkPt(B1(B1(B0(B1(BZ)))), B1(BZ)), Cons(MkPt(B1(B1(B0(B1(BZ)))), B1(B1(B1(BZ)))),
+  Cons(MkPt(B1(B0(B0(B1(BZ)))), B1(B1(B1(BZ)))), Cons(MkPt(B1(B0(B0(B1(BZ)))), B1(B0(B1(BZ)))), Cons(MkPt(B0(B1(BZ)), B1(B0(B1(BZ)))),
+  Cons(MkPt(B0(B1(BZ)), B1(B1(BZ))), Cons(MkPt(B1(B1(B1(BZ))), B1(B1(BZ))), Nil))))))));
+const exampleLoopIs : Id<List<Pt>>[loopOf(exampleTiles), exampleLoop] = Refl;
+// Challenge: "all of the tiles inside this loop of red and green tiles are also green": the puzzle's
+// second drawing, tile by tile. `enclosed` is all the specification reads of the loop.
+const greenDrawing : List<String> = Cons("..............", Cons(".......#XXX#..", Cons(".......XXXXX..", Cons("..#XXXX#XXXX..", Cons("..XXXXXXXXXX..",
+  Cons("..#XXXXXX#XX..", Cons(".........XXX..", Cons(".........#X#..", Cons("..............", Nil)))))))));
+const greenPinned : IsTrue(drawn((x : Nat, y : Nat) => enclosed(exampleLoop, x, y), greenDrawing, Z)) = trivial;
+
+// Challenge: "an area of 15 between 7,3 and 11,1", "a thin rectangle with an area of 3 between
+// 9,7 and 9,5", "area 24. One way to do this is between 9,5 and 2,3". The test passes on each
+// pair (the thin one along a line of the loop), and the theorem makes each a `Rect`.
+erased function fifteen() -> Rect(exampleTiles)[intToNat(15)] =
+  Fill(exampleTiles, Leave(Keep(Leave(Leave(Leave(Leave(Leave(Keep(SubNil)))))))), fillsBoxSound(loopOf(exampleTiles), pointOf(t11_1), pointOf(t7_3), trivial))
+erased function three() -> Rect(exampleTiles)[intToNat(3)] =
+  Fill(exampleTiles, Leave(Leave(Leave(Keep(Keep(Leave(Leave(Leave(SubNil)))))))), fillsBoxSound(loopOf(exampleTiles), pointOf(t9_7), pointOf(t9_5), trivial))
+erased function twentyFour() -> Rect(exampleTiles)[intToNat(24)] =
+  Fill(exampleTiles, Leave(Leave(Leave(Leave(Keep(Leave(Keep(Leave(SubNil)))))))), fillsBoxSound(loopOf(exampleTiles), pointOf(t9_5), pointOf(t2_3), trivial))
+// and part 1's 50, between 2,5 and 11,1, is no such rectangle: the tile 2,1 is in it, and neither
+// on the loop nor inside
+erased function notFifty(f : Filled(loopOf(exampleTiles), pointOf(t11_1), pointOf(t2_5))) -> IsTrue(false) =
+  notFilled(loopOf(exampleTiles), pointOf(t11_1), pointOf(t2_5), MkPt(t2_5.x.bin, t7_1.y.bin), trivial, Refl, f)
+
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(p, rest) => p; Nil => "2025/day09/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; }))!);
+  return {};
+}

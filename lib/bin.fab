@@ -14,8 +14,9 @@
 // `binSound`.
 //
 // `binLeq` (Day 10 part 2) compares two numbers in O(bits), against O(value) for `natLeq` on their
-// `Nat`s, and `binLeqSound` gives the `natLeq` fact. It is sound, not complete: a non-canonical zero
-// against `BZ` is refused (a certificate refuses rather than certify wrongly).
+// `Nat`s, and `binLeqSound` gives the `natLeq` fact. Since 2025 Day 9 part 2 it is also complete:
+// `binLeqIs`, `binLtIs` and `binEqIs` prove the binary tests *equal* to `natLeq`, `natLt` and `natEq`
+// of the meanings, so a `Bool` that a specification computes in `Nat` can run in binary, both ways.
 //
 // `binLt` (2025 Day 4 part 2) is the strict order, from the same pass, with `binLtSound`.
 //
@@ -27,7 +28,10 @@
 // hint. `apartIs(a, b, d)` tests that d is how far apart a and b are, with `sumIs` one way or the other,
 // and `apartIsSound` gives `apart` (lib/nat.fab) in `Nat`. A wrong difference is a refusal.
 // `sub` leaves zeros above the top bit (`B0(BZ)`), and `mul` carries them on. Until 2025 Day 9, `binLeq`
-// took `B0(x)` for larger than `BZ` even when x was zero; it now asks `isZero(x)` (`zeroGe`).
+// took `B0(x)` for larger than `BZ` even when x was zero (sound, not complete); it now asks `isZero(x)`
+// (`zeroGe`), which made the completeness lemmas of part 2 possible.
+//
+// `binOfFuel(n, fuel)` reads an `Int` into binary, at most `fuel` bits, and is not proven: a hint.
 //
 // Compare lib/bits.fab (Day 7): canonical binary naturals whose meaning is an `Int`, with subtraction
 // and halving.
@@ -35,12 +39,12 @@
 import { Nat, Z, S, natAdd, natMul } from "fable:nat"
 import { List, Cons, Nil, lengthNat } from "fable:list"
 import { IsTrue, Absurd, trivial } from "fable:prop"
-import { both, andL, andR, idIsTrue } from "./prop.fab"
+import { both, andL, andR, idIsTrue, isTrueId, sameBy } from "./prop.fab"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { transportT } from "./id.fab"
 import { natLeq, natToInt } from "fable:nat"
-import { dbl, succIf, apart } from "./nat.fab"
-import { plusZero, plusSucc, dblAdd, mulDbl, dblInj, predEq, natLeqTrans, leqSucc, dblMono, apartSym, apartPlus } from "./natprops.fab"
+import { natEq, dbl, succIf, apart } from "./nat.fab"
+import { plusZero, plusSucc, dblAdd, mulDbl, dblInj, predEq, natLeqTrans, leqSucc, dblMono, apartSym, apartPlus, halfLeq, halfLt, natSound, natEqOf } from "./natprops.fab"
 
 // `binEq` is complete too (2025 Day 8): numbers with the same value are equal by it, so it is an equivalence
 // (`binEqSym`, `binEqTrans`), which a proof about marks that a program compares with `binEq` needs.
@@ -416,7 +420,76 @@ erased function apartIsBy(a : Bin, b : Bin, d : Bin, s : Bool, e : Id<Bool>[sumI
 erased function apartIsSound(a : Bin, b : Bin, d : Bin, h : IsTrue(apartIs(a, b, d))) -> Id<Nat>[apart(toNat(a), toNat(b)), toNat(d)] =
   apartIsBy(a, b, d, sumIs(b, a, d), Refl)(h)
 
-export { subBy, sub, apartBin, apartIs, apartIsBy, apartIsSound,
+// ---------------------------------------------------------------------------
+// The order is complete too (2025 Day 9 part 2): `binLeBy` says exactly what `natLeq` says
+// ---------------------------------------------------------------------------
+// The converse of `binLeBySound`, case by case: what the `Nat`s say of the whole numbers, `halfLeq`/`halfLt`
+// (lib/natprops.fab N17) say of their high bits. With both directions, `binLeqIs`, `binLtIs` and `binEqIs` are
+// equations, so a test built from them equals the same test built from `natLeq`/`natEq` (by `cong`), in both
+// directions: a parity, which needs every comparison exact, can then be computed in binary.
+
+// not zero, so not `isZero`
+erased function notZero(b : Bin, z : Bool, ez : Id<Bool>[isZero(b), z], e : Id<Bool>[natLeq(S(Z), toNat(b)), true]) -> IsTrue(z ? false : true) {
+  if (z) {
+    return switch transportT((n : Nat) => Id<Bool>[natLeq(S(Z), n), true], zeroSound(b, idIsTrue(isZero(b), ez)))(e) { };
+  }
+  return trivial;
+}
+erased function zeroLeC(b : Bin, g : Bool, e : Id<Bool>[natLeq(succIf(g, Z), toNat(b)), true]) -> IsTrue(g ? (isZero(b) ? false : true) : true) {
+  if (g) { return notZero(b, isZero(b), Refl, e); }
+  return trivial;
+}
+erased function zeroGeC(x : Bin, g : Bool, e : Id<Bool>[natLeq(succIf(g, dbl(toNat(x))), Z), true]) -> IsTrue(g ? false : isZero(x)) {
+  if (g) { return switch e { }; }
+  return zeroOf(x)(dblZero(toNat(x), natLeqZero(dbl(toNat(x)), e)));
+}
+erased function natLeqZero(n : Nat, e : Id<Bool>[natLeq(n, Z), true]) -> Id<Nat>[n, Z] = switch n { Z => Refl; S(p) => impossible "p + 1 <= 0"; }
+erased function oddZero(x : Nat, g : Bool, e : Id<Bool>[natLeq(succIf(g, S(dbl(x))), Z), true]) -> Absurd {
+  if (g) { return switch e { }; }
+  return switch e { };
+}
+erased function evenEvenC(x : Nat, y : Nat, g : Bool, p : Id<Bool>[natLeq(succIf(g, dbl(x)), dbl(y)), true]) -> Id<Bool>[natLeq(succIf(g, x), y), true] {
+  if (g) { return halfLt(x, y, p); }
+  return halfLeq(x, y, natLeqTrans(dbl(x), dbl(y), S(dbl(y)), p, leqSucc(dbl(y))));
+}
+erased function evenOddC(x : Nat, y : Nat, g : Bool, p : Id<Bool>[natLeq(succIf(g, dbl(x)), S(dbl(y))), true]) -> Id<Bool>[natLeq(x, y), true] {
+  if (g) { return halfLeq(x, y, natLeqTrans(dbl(x), dbl(y), S(dbl(y)), p, leqSucc(dbl(y)))); }
+  return halfLeq(x, y, p);
+}
+erased function oddEvenC(x : Nat, y : Nat, g : Bool, p : Id<Bool>[natLeq(succIf(g, S(dbl(x))), dbl(y)), true]) -> Id<Bool>[natLeq(S(x), y), true] {
+  if (g) { return halfLt(x, y, natLeqTrans(S(dbl(x)), S(S(dbl(x))), dbl(y), leqSucc(S(dbl(x))), p)); }
+  return halfLt(x, y, p);
+}
+erased function oddOddC(x : Nat, y : Nat, g : Bool, p : Id<Bool>[natLeq(succIf(g, S(dbl(x))), S(dbl(y))), true]) -> Id<Bool>[natLeq(succIf(g, x), y), true] {
+  if (g) { return halfLt(x, y, p); }
+  return halfLeq(x, y, natLeqTrans(dbl(x), dbl(y), S(dbl(y)), p, leqSucc(dbl(y))));
+}
+
+// what `natLeq` says, `binLeBy` says
+erased function binLeByComplete(a : Bin, b : Bin, g : Bool) -> (e : Id<Bool>[natLeq(succIf(g, toNat(a)), toNat(b)), true]) -> IsTrue(binLeBy(a, b, g)) = switch a {
+  BZ => (e) => zeroLeC(b, g, e);
+  B0(x) => switch b {
+    BZ => (e) => zeroGeC(x, g, e);
+    B0(y) => (e) => binLeByComplete(x, y, g)(evenEvenC(toNat(x), toNat(y), g, e));
+    B1(y) => (e) => binLeByComplete(x, y, false)(evenOddC(toNat(x), toNat(y), g, e));
+  };
+  B1(x) => switch b {
+    BZ => (e) => switch oddZero(toNat(x), g, e) { };
+    B0(y) => (e) => binLeByComplete(x, y, true)(oddEvenC(toNat(x), toNat(y), g, e));
+    B1(y) => (e) => binLeByComplete(x, y, g)(oddOddC(toNat(x), toNat(y), g, e));
+  };
+}
+
+// the three comparisons are exactly their `Nat` counterparts
+erased function binLeqIs(a : Bin, b : Bin) -> Id<Bool>[binLeq(a, b), natLeq(toNat(a), toNat(b))] =
+  sameBy(binLeq(a, b), natLeq(toNat(a), toNat(b)), (h) => binLeqSound(a, b, h), (e) => binLeByComplete(a, b, false)(e))
+erased function binLtIs(a : Bin, b : Bin) -> Id<Bool>[binLt(a, b), natLeq(S(toNat(a)), toNat(b))] =
+  sameBy(binLt(a, b), natLeq(S(toNat(a)), toNat(b)), (h) => binLtSound(a, b, h), (e) => binLeByComplete(a, b, true)(e))
+erased function binEqIs(a : Bin, b : Bin) -> Id<Bool>[binEq(a, b), natEq(toNat(a), toNat(b))] =
+  sameBy(binEq(a, b), natEq(toNat(a), toNat(b)), (h) => isTrueId(natEq(toNat(a), toNat(b)), natEqOf(toNat(a), toNat(b), binSound(a, b, h))),
+    (e) => binComplete(a, b)(natSound(toNat(a), toNat(b), idIsTrue(natEq(toNat(a), toNat(b)), e))))
+
+export { binLeByComplete, binLeqIs, binLtIs, binEqIs, natLeqZero, subBy, sub, apartBin, apartIs, apartIsBy, apartIsSound,
          Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel,
          binLeBy, binLeq, posSound, binLeBySound, binLeqSound, binLt, binLtSound,
          natBinOnto, natBin, natBinOntoSound, natBinSound, dblZero, zeroOf, evenOdd2, binComplete, binEqSym, binEqTrans,

@@ -1,0 +1,152 @@
+// lib/cycle.fab: a list read as a closed loop, and tests over its edges.
+//
+//     import { cycAll, cycAny, cycXor, loopAll, loopAny, loopXor, cycXorPair, cycXorCong, cycAnyCong, cycAllCong } from "../../lib/cycle.fab"
+//
+// Written for 2025 Day 9 part 2. The list [a0, a1, …, ak] is the loop a0 → a1 → … → ak → a0: its edges are
+// the pairs of neighbours and the pair from the last element back to the first. Three walks test a function
+// of an edge on every edge: `cycAll` (all hold), `cycAny` (some holds) and `cycXor` (an odd number hold). They
+// carry the first element along, so the closing edge needs no `last` and no `appendList`: `cycAll(p, first, a,
+// rest)` is about the path from a through rest and back to first, and `loopAll(p, xs)` starts it at xs' head.
+// `cycAll` and `cycAny` stop at the first edge that decides (a loop); `cycXor` reads every edge.
+//
+// The lemma is the "handshake" of a closed walk (`cycXorPair`). If, edge by edge, f1 and f2 differ by
+// g(a) ^ g(b) for a function g of the corners, then over the whole walk they differ by g(a) ^ g(first): each
+// inner corner is counted twice and cancels, and on a loop (a = first) nothing is left. That is the step of a
+// crossing count from one row to the next: a vertical line of the loop is crossed at one row and not at the
+// next exactly when one of its ends lies between them. The edge-by-edge fact may need a premise (`ok`, tested
+// on every edge) and may fail where an edge does something else (`on`, which must then hold for no edge).
+// `cycXorCong`, `cycAnyCong` and `cycAllCong`: walks of two functions that agree on every pair are equal, for
+// a test written twice (in `Nat` for the specification, in binary for the run).
+
+import { List, Cons, Nil } from "fable:list"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR, orL, orR, xor, xorSelf, xorSwap, xorCancel, xorCong, eitherFalseL, eitherFalseR } from "./prop.fab"
+
+// every edge of the walk from a through rest, back to first, passes p
+function cycAll<A>(p : (A, A) -> Bool, first : A, a : A, rest : List<A>) -> Bool = switch rest {
+  Nil => p(a, first);
+  Cons(b, r) => p(a, b) ? cycAll(p, first, b, r) : false;
+}
+// some edge passes p
+function cycAny<A>(p : (A, A) -> Bool, first : A, a : A, rest : List<A>) -> Bool = switch rest {
+  Nil => p(a, first);
+  Cons(b, r) => p(a, b) ? true : cycAny(p, first, b, r);
+}
+// an odd number of edges pass f
+function cycXor<A>(f : (A, A) -> Bool, first : A, a : A, rest : List<A>) -> Bool = switch rest {
+  Nil => f(a, first);
+  Cons(b, r) => xor(f(a, b), cycXor(f, first, b, r));
+}
+
+// the same on the loop through a list (no element, no edge)
+function loopAll<A>(p : (A, A) -> Bool, xs : List<A>) -> Bool = switch xs { Nil => true; Cons(a, r) => cycAll(p, a, a, r); }
+function loopAny<A>(p : (A, A) -> Bool, xs : List<A>) -> Bool = switch xs { Nil => false; Cons(a, r) => cycAny(p, a, a, r); }
+function loopXor<A>(f : (A, A) -> Bool, xs : List<A>) -> Bool = switch xs { Nil => false; Cons(a, r) => cycXor(f, a, a, r); }
+
+// The handshake: edge by edge f1 ^ f2 = g(a) ^ g(b) where ok holds and on doesn't; ok holds on every edge and
+// on on none: then over the walk f1 ^ f2 = g(a) ^ g(first).
+erased function cycXorPair<A>(f1 : (A, A) -> Bool, f2 : (A, A) -> Bool, g : (A) -> Bool, ok : (A, A) -> Bool, on : (A, A) -> Bool,
+    imp : (a : A, b : A, h : IsTrue(ok(a, b)), n : Id<Bool>[on(a, b), false]) -> Id<Bool>[xor(f1(a, b), f2(a, b)), xor(g(a), g(b))],
+    first : A, a : A, rest : List<A>)
+    -> (h : IsTrue(cycAll<A>(ok, first, a, rest))) -> (n : Id<Bool>[cycAny<A>(on, first, a, rest), false])
+    -> Id<Bool>[xor(cycXor<A>(f1, first, a, rest), cycXor<A>(f2, first, a, rest)), xor(g(a), g(first))] = switch rest {
+  Nil => (h) => (n) => imp(a, first, h, n);
+  Cons(b, r) => (h) => (n) =>
+    pairStep(f1(a, b), cycXor<A>(f1, first, b, r), f2(a, b), cycXor<A>(f2, first, b, r), g(a), g(b), g(first),
+      imp(a, b, andL(ok(a, b), cycAll<A>(ok, first, b, r), h), eitherFalseL(on(a, b), cycAny<A>(on, first, b, r), n)),
+      cycXorPair<A>(f1, f2, g, ok, on, imp, first, b, r)(andR(ok(a, b), cycAll<A>(ok, first, b, r), h))(eitherFalseR(on(a, b), cycAny<A>(on, first, b, r), n)));
+}
+// one edge and the rest of the walk: (e1 ^ x1) ^ (e2 ^ x2) = ga ^ gf, from e1 ^ e2 = ga ^ gb and x1 ^ x2 = gb ^ gf
+erased function pairStep(e1 : Bool, x1 : Bool, e2 : Bool, x2 : Bool, ga : Bool, gb : Bool, gf : Bool,
+    he : Id<Bool>[xor(e1, e2), xor(ga, gb)], hx : Id<Bool>[xor(x1, x2), xor(gb, gf)]) -> Id<Bool>[xor(xor(e1, x1), xor(e2, x2)), xor(ga, gf)] =
+  trans(xorSwap(e1, x1, e2, x2), trans(xorCong(xor(e1, e2), xor(ga, gb), xor(x1, x2), xor(gb, gf), he, hx), xorCancel(ga, gb, gf)))
+
+// on a loop the corners cancel: f1 and f2 have the same parity
+erased function loopXorPair<A>(f1 : (A, A) -> Bool, f2 : (A, A) -> Bool, g : (A) -> Bool, ok : (A, A) -> Bool, on : (A, A) -> Bool,
+    imp : (a : A, b : A, h : IsTrue(ok(a, b)), n : Id<Bool>[on(a, b), false]) -> Id<Bool>[xor(f1(a, b), f2(a, b)), xor(g(a), g(b))],
+    xs : List<A>) -> (h : IsTrue(loopAll<A>(ok, xs))) -> (n : Id<Bool>[loopAny<A>(on, xs), false])
+    -> Id<Bool>[xor(loopXor<A>(f1, xs), loopXor<A>(f2, xs)), false] = switch xs {
+  Nil => (h) => (n) => Refl;
+  Cons(a, r) => (h) => (n) => trans(cycXorPair<A>(f1, f2, g, ok, on, imp, a, a, r)(h)(n), xorSelf(g(a)));
+}
+
+// two functions that agree on every pair have the same walks
+erased function cycXorCong<A>(f : (A, A) -> Bool, k : (A, A) -> Bool, e : (a : A, b : A) -> Id<Bool>[f(a, b), k(a, b)], first : A, a : A, rest : List<A>)
+    -> Id<Bool>[cycXor<A>(f, first, a, rest), cycXor<A>(k, first, a, rest)] = switch rest {
+  Nil => e(a, first);
+  Cons(b, r) => xorCong(f(a, b), k(a, b), cycXor<A>(f, first, b, r), cycXor<A>(k, first, b, r), e(a, b), cycXorCong<A>(f, k, e, first, b, r));
+}
+erased function cycAnyCong<A>(f : (A, A) -> Bool, k : (A, A) -> Bool, e : (a : A, b : A) -> Id<Bool>[f(a, b), k(a, b)], first : A, a : A, rest : List<A>)
+    -> Id<Bool>[cycAny<A>(f, first, a, rest), cycAny<A>(k, first, a, rest)] = switch rest {
+  Nil => e(a, first);
+  Cons(b, r) => orCong(f(a, b), k(a, b), cycAny<A>(f, first, b, r), cycAny<A>(k, first, b, r), e(a, b), cycAnyCong<A>(f, k, e, first, b, r));
+}
+erased function cycAllCong<A>(f : (A, A) -> Bool, k : (A, A) -> Bool, e : (a : A, b : A) -> Id<Bool>[f(a, b), k(a, b)], first : A, a : A, rest : List<A>)
+    -> Id<Bool>[cycAll<A>(f, first, a, rest), cycAll<A>(k, first, a, rest)] = switch rest {
+  Nil => e(a, first);
+  Cons(b, r) => andCong(f(a, b), k(a, b), cycAll<A>(f, first, b, r), cycAll<A>(k, first, b, r), e(a, b), cycAllCong<A>(f, k, e, first, b, r));
+}
+erased function orCong(a : Bool, b : Bool, c : Bool, d : Bool, e1 : Id<Bool>[a, b], e2 : Id<Bool>[c, d]) -> Id<Bool>[a ? true : c, b ? true : d] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+erased function andCong(a : Bool, b : Bool, c : Bool, d : Bool, e1 : Id<Bool>[a, b], e2 : Id<Bool>[c, d]) -> Id<Bool>[a ? c : false, b ? d : false] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+erased function loopXorCong<A>(f : (A, A) -> Bool, k : (A, A) -> Bool, e : (a : A, b : A) -> Id<Bool>[f(a, b), k(a, b)], xs : List<A>)
+    -> Id<Bool>[loopXor<A>(f, xs), loopXor<A>(k, xs)] = switch xs { Nil => Refl; Cons(a, r) => cycXorCong<A>(f, k, e, a, a, r); }
+erased function loopAnyCong<A>(f : (A, A) -> Bool, k : (A, A) -> Bool, e : (a : A, b : A) -> Id<Bool>[f(a, b), k(a, b)], xs : List<A>)
+    -> Id<Bool>[loopAny<A>(f, xs), loopAny<A>(k, xs)] = switch xs { Nil => Refl; Cons(a, r) => cycAnyCong<A>(f, k, e, a, a, r); }
+erased function loopAllCong<A>(f : (A, A) -> Bool, k : (A, A) -> Bool, e : (a : A, b : A) -> Id<Bool>[f(a, b), k(a, b)], xs : List<A>)
+    -> Id<Bool>[loopAll<A>(f, xs), loopAll<A>(k, xs)] = switch xs { Nil => Refl; Cons(a, r) => cycAllCong<A>(f, k, e, a, a, r); }
+
+// What an edge passing ok can't do, no edge does (`cycNone`); what it does where on holds, some edge does where on
+// holds for some edge (`cycSome`); a test implied edge by edge (`cycAnyBy`).
+erased function cycNone<A>(ok : (A, A) -> Bool, on : (A, A) -> Bool, r : (a : A, b : A, h : IsTrue(ok(a, b)), s : IsTrue(on(a, b))) -> IsTrue(false),
+    first : A, a : A, rest : List<A>) -> (h : IsTrue(cycAll<A>(ok, first, a, rest))) -> Id<Bool>[cycAny<A>(on, first, a, rest), false] = switch rest {
+  Nil => (h) => falseOf(on(a, first), (s) => r(a, first, h, s));
+  Cons(b, t) => (h) => orFalseBy(on(a, b), cycAny<A>(on, first, b, t), (s) => r(a, b, andL(ok(a, b), cycAll<A>(ok, first, b, t), h), s),
+    cycNone<A>(ok, on, r, first, b, t)(andR(ok(a, b), cycAll<A>(ok, first, b, t), h)));
+}
+erased function cycSome<A>(ok : (A, A) -> Bool, on : (A, A) -> Bool, q : (A, A) -> Bool, r : (a : A, b : A, h : IsTrue(ok(a, b)), s : IsTrue(on(a, b))) -> IsTrue(q(a, b)),
+    first : A, a : A, rest : List<A>) -> (h : IsTrue(cycAll<A>(ok, first, a, rest))) -> (s : IsTrue(cycAny<A>(on, first, a, rest))) -> IsTrue(cycAny<A>(q, first, a, rest)) = switch rest {
+  Nil => (h) => (s) => r(a, first, h, s);
+  Cons(b, t) => (h) => (s) => orBy(on(a, b), cycAny<A>(on, first, b, t), q(a, b), cycAny<A>(q, first, b, t),
+    (u) => r(a, b, andL(ok(a, b), cycAll<A>(ok, first, b, t), h), u),
+    (u) => cycSome<A>(ok, on, q, r, first, b, t)(andR(ok(a, b), cycAll<A>(ok, first, b, t), h))(u), s);
+}
+erased function cycAnyBy<A>(on : (A, A) -> Bool, q : (A, A) -> Bool, r : (a : A, b : A, s : IsTrue(on(a, b))) -> IsTrue(q(a, b)),
+    first : A, a : A, rest : List<A>) -> (s : IsTrue(cycAny<A>(on, first, a, rest))) -> IsTrue(cycAny<A>(q, first, a, rest)) = switch rest {
+  Nil => (s) => r(a, first, s);
+  Cons(b, t) => (s) => orBy(on(a, b), cycAny<A>(on, first, b, t), q(a, b), cycAny<A>(q, first, b, t),
+    (u) => r(a, b, u), (u) => cycAnyBy<A>(on, q, r, first, b, t)(u), s);
+}
+erased function falseOf(c : Bool, f : (s : IsTrue(c)) -> IsTrue(false)) -> Id<Bool>[c, false] {
+  if (c) { return switch f(trivial) { }; }
+  return Refl;
+}
+erased function orFalseBy(c : Bool, d : Bool, f : (s : IsTrue(c)) -> IsTrue(false), e : Id<Bool>[d, false]) -> Id<Bool>[c ? true : d, false] {
+  if (c) { return switch f(trivial) { }; }
+  return e;
+}
+erased function orBy(c : Bool, d : Bool, c2 : Bool, d2 : Bool, f : (u : IsTrue(c)) -> IsTrue(c2), g : (u : IsTrue(d)) -> IsTrue(d2), s : IsTrue(c ? true : d))
+    -> IsTrue(c2 ? true : d2) {
+  if (c) { return orL(c2, d2, f(trivial)); }
+  return orR(c2, d2, g(s));
+}
+erased function loopNone<A>(ok : (A, A) -> Bool, on : (A, A) -> Bool, r : (a : A, b : A, h : IsTrue(ok(a, b)), s : IsTrue(on(a, b))) -> IsTrue(false), xs : List<A>)
+    -> (h : IsTrue(loopAll<A>(ok, xs))) -> Id<Bool>[loopAny<A>(on, xs), false] = switch xs {
+  Nil => (h) => Refl;
+  Cons(a, t) => (h) => cycNone<A>(ok, on, r, a, a, t)(h);
+}
+erased function loopSome<A>(ok : (A, A) -> Bool, on : (A, A) -> Bool, q : (A, A) -> Bool, r : (a : A, b : A, h : IsTrue(ok(a, b)), s : IsTrue(on(a, b))) -> IsTrue(q(a, b)), xs : List<A>)
+    -> (h : IsTrue(loopAll<A>(ok, xs))) -> (s : IsTrue(loopAny<A>(on, xs))) -> IsTrue(loopAny<A>(q, xs)) = switch xs {
+  Nil => (h) => (s) => switch s { };
+  Cons(a, t) => (h) => (s) => cycSome<A>(ok, on, q, r, a, a, t)(h)(s);
+}
+erased function loopAnyBy<A>(on : (A, A) -> Bool, q : (A, A) -> Bool, r : (a : A, b : A, s : IsTrue(on(a, b))) -> IsTrue(q(a, b)), xs : List<A>)
+    -> (s : IsTrue(loopAny<A>(on, xs))) -> IsTrue(loopAny<A>(q, xs)) = switch xs {
+  Nil => (s) => switch s { };
+  Cons(a, t) => (s) => cycAnyBy<A>(on, q, r, a, a, t)(s);
+}
+
+export { cycAll, cycAny, cycXor, loopAll, loopAny, loopXor, cycXorPair, pairStep, loopXorPair, cycXorCong, cycAnyCong, cycAllCong, orCong, andCong,
+         loopXorCong, loopAnyCong, loopAllCong, cycNone, cycSome, cycAnyBy, falseOf, orFalseBy, orBy, loopNone, loopSome, loopAnyBy }

@@ -864,7 +864,7 @@ function digitsInt($p0, $p1) {
   }
 }
 
-function notZero(d) {
+function $d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d) {
   const $s = d;
   switch ($s.tag) {
     case "D0": { return false; }
@@ -996,7 +996,7 @@ function SumOf(bad, r, s) {
 }
 
 function inRange(d, at, g, hi) {
-  const a = notZero(d);
+  const a = $d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d);
   const b = (((a) => (((b) => a ? b : false))(binLeBy(g, hi, false))))(binLeBy(at, g, false));
   return a ? b : false;
 }
@@ -1018,7 +1018,7 @@ function finish(r, hi, st) {
 }
 
 function finishHalf(r, hi, st, q) {
-  return whenTrue((((a) => (((b) => a ? b : false))(binLeBy(hi, binFrom(BZ, appendList(q, q)), true))))(notZero(q.head)), (ok) => Some(MkRangeSum(st.sum)), None);
+  return whenTrue((((a) => (((b) => a ? b : false))(binLeBy(hi, binFrom(BZ, appendList(q, q)), true))))($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(q.head)), (ok) => Some(MkRangeSum(st.sum)), None);
 }
 
 function search($p0, $p1, $p2, $p3) {
@@ -1066,7 +1066,7 @@ function borrow($p0) {
   $t.tail = $b;
   return $h;
 } }
-      default: { let d = $v.head; let rest = $v.tail; if (notZero(d)) {
+      default: { let d = $v.head; let rest = $v.tail; if ($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d)) {
   let $b = Cons(prevDigit(d), rest);
   if ($t === undefined) {
     return $b;
@@ -1220,7 +1220,7 @@ function idOf(s) {
     case "None": { return one; }
     default: { const $s$1 = $s.value; switch ($s$1.tag) {
   case "Nil": { return one; }
-  default: { let d = $s$1.head; return whenTrue(notZero(d), (lead) => MkId(d, $s$1.tail), one); }
+  default: { let d = $s$1.head; return whenTrue($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d), (lead) => MkId(d, $s$1.tail), one); }
 } }
   }
 }

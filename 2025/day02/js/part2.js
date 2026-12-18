@@ -1867,6 +1867,10 @@ function eqB(u, v) {
   return u ? v : not(v);
 }
 
+function xor(a, b) {
+  return a ? not(b) : b;
+}
+
 function natEq($p0, $p1) {
   while (true) {
     let a = $p0;
@@ -3496,7 +3500,7 @@ function tens(ds) {
   }
 }
 
-function notZero(d) {
+function $d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d) {
   {
     const $sw = d;
     switch ($sw.tag) {
@@ -3900,7 +3904,7 @@ function SumOf(bad, r, s) {
 }
 
 function part1$m$inRange(d, at, g, hi) {
-  return both(notZero(d), both(binLeq(at, g), binLeq(g, hi)));
+  return both($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d), both(binLeq(at, g), binLeq(g, hi)));
 }
 
 function part1$m$addNext(r, hi, st) {
@@ -3928,7 +3932,7 @@ function finishHalf(r, hi, st, q) {
   {
     const $sw = q;
     let d = $sw.head;
-    return whenTrue(both(notZero(d), binLeBy(hi, binNum(appendList(q, q)), true)), (ok) => Some(MkRangeSum(st.sum)), None);
+    return whenTrue(both($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d), binLeBy(hi, binNum(appendList(q, q)), true)), (ok) => Some(MkRangeSum(st.sum)), None);
   }
 }
 
@@ -3974,7 +3978,7 @@ function borrow($p0) {
   $t.tail = $b;
   return $h;
 } }
-      default: { let d = $v.head; let rest = $v.tail; if (notZero(d)) {
+      default: { let d = $v.head; let rest = $v.tail; if ($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d)) {
   let $b = Cons(prevDigit(d), rest);
   if ($t === undefined) {
     return $b;
@@ -4137,7 +4141,7 @@ function idOf(s) {
   const $sw = ds;
   switch ($sw.tag) {
     case "Nil": { return one; }
-    default: { let d = $sw.head; let rest = $sw.tail; return whenTrue(notZero(d), (lead) => MkId(d, rest), one); }
+    default: { let d = $sw.head; let rest = $sw.tail; return whenTrue($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d), (lead) => MkId(d, rest), one); }
   }
 } }
     }
@@ -4432,7 +4436,7 @@ function firstBy(lo, k, p, q, rest) {
     const $sw = q;
     let d = $sw.head;
     let more = $sw.tail;
-    return whenTrue(both(notZero(d), binLeBy(binNum(copies(k, p)), lo, true)), (t) => Some(trackFrom(k, MkId(d, more), rest)), None);
+    return whenTrue(both($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d), binLeBy(binNum(copies(k, p)), lo, true)), (t) => Some(trackFrom(k, MkId(d, more), rest)), None);
   }
 }
 

@@ -2078,6 +2078,10 @@ function eqB(u, v) {
   return u ? v : not(v);
 }
 
+function xor(a, b) {
+  return a ? not(b) : b;
+}
+
 function natEq($p0, $p1) {
   while (true) {
     let a = $p0;
@@ -3357,7 +3361,7 @@ function tens(ds) {
   }
 }
 
-function notZero(d) {
+function $d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d) {
   {
     const $sw = d;
     switch ($sw.tag) {

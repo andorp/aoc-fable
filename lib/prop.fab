@@ -23,6 +23,7 @@
 // `a ? true : b`, the "or" that a loop writes so that it stops at the first true test (2025 Day 5). From its part 2:
 // `trueBy` (`falseBy` the other way round), `oneOf2`/`oneOf3` (which test of such an "or" holds, as an `Or`),
 // `pickTrue`/`pickFalse` (`s ? x : y` when s is known).
+// `xor` and its laws (2025 Day 9 part 2): a crossing count modulo 2, and `eitherFalseL`/`eitherFalseR` for an "or" that is false.
 
 import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
 import { Option, Some, None } from "fable:option"
@@ -233,11 +234,69 @@ erased function oneOf3(x : Bool, y : Bool, z : Bool, h : IsTrue(x ? true : (y ? 
 erased function pickTrue<A>(s : Bool, x : A, y : A, e : Id<Bool>[s, true]) -> Id<A>[s ? x : y, x] = switch e { Refl => Refl; }
 erased function pickFalse<A>(s : Bool, x : A, y : A, e : Id<Bool>[s, false]) -> Id<A>[s ? x : y, y] = switch e { Refl => Refl; }
 
+// ---------------------------------------------------------------------------
+// Exclusive or (2025 Day 9 part 2)
+// ---------------------------------------------------------------------------
+// `xor` counts modulo 2: an xor over a list says whether an odd number of its tests hold (the even-odd rule of a
+// crossing count). The laws are proven by splitting every variable: each case computes.
+
+// exactly one of a and b
+function xor(a : Bool, b : Bool) -> Bool = a ? not(b) : b
+
+// a thing xored with itself is nothing, and nothing changes nothing
+erased function xorSelf(a : Bool) -> Id<Bool>[xor(a, a), false] {
+  if (a) { return Refl; } return Refl;
+}
+erased function xorFalse(a : Bool) -> Id<Bool>[xor(a, false), a] {
+  if (a) { return Refl; } return Refl;
+}
+// xor is symmetric
+erased function xorSym(a : Bool, b : Bool) -> Id<Bool>[xor(a, b), xor(b, a)] {
+  if (a) { if (b) { return Refl; } return Refl; } if (b) { return Refl; } return Refl;
+}
+// two xors of xors, regrouped: (a ^ b) ^ (c ^ d) = (a ^ c) ^ (b ^ d)
+erased function xorSwap(a : Bool, b : Bool, c : Bool, d : Bool) -> Id<Bool>[xor(xor(a, b), xor(c, d)), xor(xor(a, c), xor(b, d))] {
+  if (a) { if (b) { if (c) { if (d) { return Refl; } return Refl; } if (d) { return Refl; } return Refl; } if (c) { if (d) { return Refl; } return Refl; } if (d) { return Refl; } return Refl; } if (b) { if (c) { if (d) { return Refl; } return Refl; } if (d) { return Refl; } return Refl; } if (c) { if (d) { return Refl; } return Refl; } if (d) { return Refl; } return Refl;
+}
+// a shared middle cancels: (a ^ b) ^ (b ^ c) = a ^ c
+erased function xorCancel(a : Bool, b : Bool, c : Bool) -> Id<Bool>[xor(xor(a, b), xor(b, c)), xor(a, c)] {
+  if (a) { if (b) { if (c) { return Refl; } return Refl; } if (c) { return Refl; } return Refl; } if (b) { if (c) { return Refl; } return Refl; } if (c) { return Refl; } return Refl;
+}
+// a ^ b is false only when a and b are equal
+erased function xorSame(a : Bool, b : Bool, e : Id<Bool>[xor(a, b), false]) -> Id<Bool>[a, b] {
+  if (a) { if (b) { return Refl; } return switch e { }; }
+  if (b) { return switch e { }; }
+  return Refl;
+}
+// a test that is sound and complete for n is n (2025 Day 9 part 2): from "t gives n" and "n gives t"
+erased function sameBy(t : Bool, n : Bool, sound : (h : IsTrue(t)) -> Id<Bool>[n, true], complete : (e : Id<Bool>[n, true]) -> IsTrue(t)) -> Id<Bool>[t, n] {
+  if (t) {
+    if (n) { return Refl; }
+    return switch sound(trivial) { };
+  }
+  if (n) { return switch complete(Refl) { }; }
+  return Refl;
+}
+// rewriting both sides of an xor
+erased function xorCong(a : Bool, b : Bool, c : Bool, d : Bool, e1 : Id<Bool>[a, b], e2 : Id<Bool>[c, d]) -> Id<Bool>[xor(a, c), xor(b, d)] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+
+// an "or" written `a ? true : b` that is false: so are its two tests
+erased function eitherFalseL(a : Bool, b : Bool, e : Id<Bool>[a ? true : b, false]) -> Id<Bool>[a, false] {
+  if (a) { return switch e { }; }
+  return Refl;
+}
+erased function eitherFalseR(a : Bool, b : Bool, e : Id<Bool>[a ? true : b, false]) -> Id<Bool>[b, false] {
+  if (a) { return switch e { }; }
+  return e;
+}
+
 export {
   Or, InL, InR, orCase,
   Certified, MkCertified, certify,
   both, either, implies, not,
   andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,
   eqB, boolSame, eqTrans, eqSymm, eqRefl,
+  xor, xorSelf, xorFalse, xorSym, xorSwap, xorCancel, xorSame, xorCong, sameBy, eitherFalseL, eitherFalseR,
   firstTrue, laterTrue, neither, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR, falseBy, trueBy, oneOf2, oneOf3, pickTrue, pickFalse
 }

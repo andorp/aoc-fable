@@ -504,5 +504,6 @@ effect function main() -{IO}-> Unit {
   return {};
 }
 
-// for part 2: the tiles, their reading, and the specification of one rectangle
-export { Tile, MkTile, column, row, area, Corners, Two, render, guess }
+// for part 2: the tiles, their reading, the specification of one rectangle, the test of a pair's area, and the example
+export { Tile, MkTile, column, row, area, Corners, Two, render, guess, twoOrMore, known, areaFrom, areaIs, fits, fitsSound,
+  t7_1, t11_1, t11_7, t9_7, t9_5, t2_5, t2_3, t7_3, exampleTiles, exampleLines, exampleRead }

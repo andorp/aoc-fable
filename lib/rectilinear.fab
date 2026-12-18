@@ -1,0 +1,609 @@
+// lib/rectilinear.fab: a closed loop of points joined by lines along rows and columns, the tiles on it and inside
+// it, and a test, proven sound, that every tile of a rectangle is one of them.
+//
+//     import { Pt, MkPt, ptX, ptY, between, inBox, crossing, onLoop, inside, enclosed, Filled, fillsBox, fillsBoxSound,
+//              inBoxB, enclosedB, inBoxIs, enclosedIs } from "../../lib/rectilinear.fab"
+//
+// Written for 2025 Day 9 part 2. A loop is a list of points [p0, …, pk], each joined to the next and the last to
+// the first (lib/cycle.fab), the coordinates in binary (`Bin`, lib/bin.fab) with their meaning in `Nat`.
+//
+// The specification. A tile (x, y) is on the loop if it lies in the box of one of its lines (`inBox`: between the
+// two ends in each coordinate; for a line along a row or a column, the line itself). It is inside if a ray from it
+// to the right crosses the loop an odd number of times (`inside`, the even-odd rule): a crossing is a line along a
+// column, right of x, with one end at or above row y and the other below (`crossing`; counting the ends so, a ray
+// through a corner is counted once or not at all, as it should be). `enclosed` is "on or inside".
+//
+// The theorem (`boxFilled`). Take a rectangle [x1, x2] × [y1, y2] with at least one column and one row strictly
+// inside it (x1 + 2 <= x2, y1 + 2 <= y2), every line of the loop along a row or a column, none entering the open
+// rectangle (`clear`: each line lies on or beyond one of its four sides), and the tile (x1 + 1, y1 + 1) inside.
+// Then every tile of the rectangle is enclosed. The proof walks the parity of the crossing count:
+//   - one step right, from (u, v) to (u + 1, v), changes it only if a line along column u + 1 crosses row v
+//     (`hBlocked`); one step down only if a line along row v + 1 crosses column u (`vBlocked`): that is the
+//     handshake of lib/cycle.fab, where each corner of the loop is counted twice and cancels;
+//   - inside the rectangle no line does either, so the parity is the same on [x1, x2) × [y1, y2) (`insideAll`);
+//   - a last step onto the right or the bottom side is either not blocked, or blocked by a line that the tile is
+//     on (`hFinal`, `vFinal`), and the corner takes a step right and then one down.
+// A rectangle along one line of the loop (one tile wide) is enclosed when one line's box holds both its corners.
+//
+// The run-time tests (`fillsBox` for two corner points, `fillsRect` for a rectangle) are written in binary and
+// proven equal to the specification's tests (`binLeqIs`, `binEqIs`, `binLtIs`, lib/bin.fab), so that a test
+// passed is the theorem's hypothesis. They cost O(n) for a loop of n points.
+//
+// The theorem is sound, not complete. It refuses a filled rectangle that a line of the loop enters (two lines on
+// neighbouring columns or rows, a slit with no tile between them), one two tiles thick that no single line holds, and
+// one whose tile (x1 + 1, y1 + 1) is on the loop. All three need corners on neighbouring columns or rows: on random
+// loops without them (2025 Day 9's sweep2.py, steps of 2 or more) none of 300 was refused; with them, 84 of 300.
+// That is measured, not proven.
+
+import { List, Cons, Nil } from "fable:list"
+import { Nat, Z, S, natLeq, natAdd, natSub } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, not, andL, andR, andI, orL, orR, isTrueId, idIsTrue, xor, xorSame, xorCong } from "./prop.fab"
+import { transport, transportT } from "./id.fab"
+import { natEq } from "./nat.fab"
+import { natLeqTrans, natLeqAntisym, natLeqRefl, natSound, leqSucc, leqFalse, ltNotLeq, leqLtAbsurd, leqPlusSelf, subBack, otherWay } from "./natprops.fab"
+import { Bin, toNat, inc, binLeq, binLt, binEq, incSound, binLeqIs, binLtIs, binEqIs } from "./bin.fab"
+import { loopAll, loopAny, loopXor, loopXorPair, loopXorCong, loopAnyCong, loopAllCong, loopNone, loopSome, loopAnyBy, orCong, andCong } from "./cycle.fab"
+
+// ---------------------------------------------------------------------------
+// R1. The specification
+// ---------------------------------------------------------------------------
+
+// a point: a column x and a row y, in binary; what they mean
+data Pt { MkPt(x : Bin, y : Bin) }
+function ptX(p : Pt) -> Nat = toNat(p.x)
+function ptY(p : Pt) -> Nat = toNat(p.y)
+
+// t lies between a and b, either way round
+function between(a : Nat, b : Nat, t : Nat) -> Bool = (natLeq(a, t) ? natLeq(t, b) : false) ? true : (natLeq(b, t) ? natLeq(t, a) : false)
+// the tile (x, y) lies in the box with corners a and b
+function inBox(a : Pt, b : Pt, x : Nat, y : Nat) -> Bool = both(between(ptX(a), ptX(b), x), between(ptY(a), ptY(b), y))
+// the line from a to b runs along a column right of x, with one end at or above row y and the other below it
+function crossing(a : Pt, b : Pt, x : Nat, y : Nat) -> Bool = both(natEq(ptX(a), ptX(b)), both(natLeq(S(x), ptX(a)), xor(natLeq(ptY(a), y), natLeq(ptY(b), y))))
+function boxAt(x : Nat, y : Nat) -> (Pt, Pt) -> Bool = (a : Pt, b : Pt) => inBox(a, b, x, y)
+function crossAt(x : Nat, y : Nat) -> (Pt, Pt) -> Bool = (a : Pt, b : Pt) => crossing(a, b, x, y)
+
+// on a line of the loop; inside it (an odd number of crossings to the right); either
+function onLoop(l : List<Pt>, x : Nat, y : Nat) -> Bool = loopAny<Pt>(boxAt(x, y), l)
+function inside(l : List<Pt>, x : Nat, y : Nat) -> Bool = loopXor<Pt>(crossAt(x, y), l)
+function enclosed(l : List<Pt>, x : Nat, y : Nat) -> Bool = onLoop(l, x, y) ? true : inside(l, x, y)
+
+// every tile of the box with corners p and q is enclosed by the loop
+function Filled(l : List<Pt>, p : Pt, q : Pt) -> Prop = (x : Nat, y : Nat, h : IsTrue(inBox(p, q, x, y))) -> IsTrue(enclosed(l, x, y))
+
+// ---------------------------------------------------------------------------
+// R2. Small facts: the order, `between`, and case splits on tests
+// ---------------------------------------------------------------------------
+
+// a + 1 <= b gives a <= b
+erased function leqOfLt(a : Nat, b : Nat, p : Id<Bool>[natLeq(S(a), b), true]) -> Id<Bool>[natLeq(a, b), true] = natLeqTrans(a, S(a), b, leqSucc(a), p)
+// a test that would give a contradiction is false
+erased function falseOfId(b : Bool, f : (e : Id<Bool>[b, true]) -> Absurd) -> Id<Bool>[b, false] {
+  if (b) { return switch f(Refl) { }; }
+  return Refl;
+}
+// c <= x1 <= u: c is not right of u
+erased function notAbove(c : Nat, x1 : Nat, u : Nat, p : Id<Bool>[natLeq(c, x1), true], q : Id<Bool>[natLeq(x1, u), true]) -> Id<Bool>[natLeq(S(u), c), false] =
+  falseOfId(natLeq(S(u), c), (e) => leqLtAbsurd(c, u, natLeqTrans(c, x1, u, p, q), e))
+erased function xorTT(p : Bool, q : Bool, ep : Id<Bool>[p, true], eq : Id<Bool>[q, true]) -> Id<Bool>[xor(p, q), false] {
+  if (p) { if (q) { return Refl; } return switch eq { }; }
+  return switch ep { };
+}
+erased function xorFF(p : Bool, q : Bool, ep : Id<Bool>[p, false], eq : Id<Bool>[q, false]) -> Id<Bool>[xor(p, q), false] {
+  if (p) { return switch ep { }; }
+  if (q) { return switch eq { }; }
+  return Refl;
+}
+erased function falseIs(c : Bool, h : IsTrue(not(c))) -> Id<Bool>[c, false] {
+  if (c) { return switch h { }; }
+  return Refl;
+}
+erased function orRightOf(c : Bool, d : Bool, h : IsTrue(c ? true : d), e : Id<Bool>[c, false]) -> IsTrue(d) {
+  if (c) { return switch e { }; }
+  return h;
+}
+// exactly one of A and B: which one
+erased function xorCases(A : Bool, B : Bool, r : Bool, h : IsTrue(xor(A, B)),
+    f1 : (p : Id<Bool>[A, true], q : Id<Bool>[B, false]) -> IsTrue(r), f2 : (p : Id<Bool>[A, false], q : Id<Bool>[B, true]) -> IsTrue(r)) -> IsTrue(r) {
+  if (A) { if (B) { return switch h { }; } return f1(Refl, Refl); }
+  if (B) { return f2(Refl, Refl); }
+  return switch h { };
+}
+// exactly one of A1 and A2, where A1 gives A2: A2 and not A1
+erased function xorUpL(A1 : Bool, A2 : Bool, imp : (e : Id<Bool>[A1, true]) -> Id<Bool>[A2, true], h : IsTrue(xor(A1, A2))) -> Id<Bool>[A1, false] {
+  if (A1) { if (A2) { return switch h { }; } return switch imp(Refl) { }; }
+  return Refl;
+}
+erased function xorUpR(A1 : Bool, A2 : Bool, imp : (e : Id<Bool>[A1, true]) -> Id<Bool>[A2, true], h : IsTrue(xor(A1, A2))) -> Id<Bool>[A2, true] {
+  if (A2) { return Refl; }
+  if (A1) { return switch imp(Refl) { }; }
+  return switch h { };
+}
+// t is between a and b, one way round or the other
+erased function betweenFst(a : Nat, b : Nat, t : Nat, p : Id<Bool>[natLeq(a, t), true], q : Id<Bool>[natLeq(t, b), true]) -> IsTrue(between(a, b, t)) =
+  orL(natLeq(a, t) ? natLeq(t, b) : false, natLeq(b, t) ? natLeq(t, a) : false, andI(natLeq(a, t), natLeq(t, b), idIsTrue(natLeq(a, t), p), idIsTrue(natLeq(t, b), q)))
+erased function betweenSnd(a : Nat, b : Nat, t : Nat, p : Id<Bool>[natLeq(b, t), true], q : Id<Bool>[natLeq(t, a), true]) -> IsTrue(between(a, b, t)) =
+  orR(natLeq(a, t) ? natLeq(t, b) : false, natLeq(b, t) ? natLeq(t, a) : false, andI(natLeq(b, t), natLeq(t, a), idIsTrue(natLeq(b, t), p), idIsTrue(natLeq(t, a), q)))
+erased function betweenCasesB(A : Bool, B : Bool, C : Bool, D : Bool, r : Bool, h : IsTrue((A ? B : false) ? true : (C ? D : false)),
+    f1 : (p : Id<Bool>[A, true], q : Id<Bool>[B, true]) -> IsTrue(r), f2 : (p : Id<Bool>[C, true], q : Id<Bool>[D, true]) -> IsTrue(r)) -> IsTrue(r) {
+  if (A) {
+    if (B) { return f1(Refl, Refl); }
+    if (C) { if (D) { return f2(Refl, Refl); } return switch h { }; }
+    return switch h { };
+  }
+  if (C) { if (D) { return f2(Refl, Refl); } return switch h { }; }
+  return switch h { };
+}
+erased function betweenCases(a : Nat, b : Nat, t : Nat, r : Bool, h : IsTrue(between(a, b, t)),
+    f1 : (p : Id<Bool>[natLeq(a, t), true], q : Id<Bool>[natLeq(t, b), true]) -> IsTrue(r),
+    f2 : (p : Id<Bool>[natLeq(b, t), true], q : Id<Bool>[natLeq(t, a), true]) -> IsTrue(r)) -> IsTrue(r) =
+  betweenCasesB(natLeq(a, t), natLeq(t, b), natLeq(b, t), natLeq(t, a), r, h, f1, f2)
+// the two ways round, swapped
+erased function betweenSwap(A : Bool, B : Bool, C : Bool, D : Bool) -> Id<Bool>[(A ? B : false) ? true : (C ? D : false), (C ? D : false) ? true : (A ? B : false)] {
+  if (A) { if (B) { if (C) { if (D) { return Refl; } return Refl; } if (D) { return Refl; } return Refl; } if (C) { if (D) { return Refl; } return Refl; } if (D) { return Refl; } return Refl; } if (B) { if (C) { if (D) { return Refl; } return Refl; } if (D) { return Refl; } return Refl; } if (C) { if (D) { return Refl; } return Refl; } if (D) { return Refl; } return Refl;
+}
+
+erased function betweenSym(a : Nat, b : Nat, t : Nat) -> Id<Bool>[between(a, b, t), between(b, a, t)] = betweenSwap(natLeq(a, t), natLeq(t, b), natLeq(b, t), natLeq(t, a))
+// with a <= b, between means a <= t <= b
+erased function betweenLo(a : Nat, b : Nat, t : Nat, ab : Id<Bool>[natLeq(a, b), true], h : IsTrue(between(a, b, t))) -> Id<Bool>[natLeq(a, t), true] =
+  isTrueId(natLeq(a, t), betweenCases(a, b, t, natLeq(a, t), h, (p, q) => idIsTrue(natLeq(a, t), p), (p, q) => idIsTrue(natLeq(a, t), natLeqTrans(a, b, t, ab, p))))
+erased function betweenHi(a : Nat, b : Nat, t : Nat, ab : Id<Bool>[natLeq(a, b), true], h : IsTrue(between(a, b, t))) -> Id<Bool>[natLeq(t, b), true] =
+  isTrueId(natLeq(t, b), betweenCases(a, b, t, natLeq(t, b), h, (p, q) => idIsTrue(natLeq(t, b), q), (p, q) => idIsTrue(natLeq(t, b), natLeqTrans(t, a, b, q, ab))))
+// between two numbers that are between a and b: between a and b too
+erased function betweenInOrd(a : Nat, b : Nat, s : Nat, t : Nat, x : Nat, ab : Id<Bool>[natLeq(a, b), true],
+    h1 : IsTrue(between(a, b, s)), h2 : IsTrue(between(a, b, t)), hx : IsTrue(between(s, t, x))) -> IsTrue(between(a, b, x)) =
+  betweenCases(s, t, x, between(a, b, x), hx,
+    (p, q) => betweenFst(a, b, x, natLeqTrans(a, s, x, betweenLo(a, b, s, ab, h1), p), natLeqTrans(x, t, b, q, betweenHi(a, b, t, ab, h2))),
+    (p, q) => betweenFst(a, b, x, natLeqTrans(a, t, x, betweenLo(a, b, t, ab, h2), p), natLeqTrans(x, s, b, q, betweenHi(a, b, s, ab, h1))))
+erased function betweenInBy(a : Nat, b : Nat, s : Nat, t : Nat, x : Nat, o : Bool, e : Id<Bool>[natLeq(a, b), o],
+    h1 : IsTrue(between(a, b, s)), h2 : IsTrue(between(a, b, t)), hx : IsTrue(between(s, t, x))) -> IsTrue(between(a, b, x)) {
+  if (o) { return betweenInOrd(a, b, s, t, x, e, h1, h2, hx); }
+  const flip = (u : Nat) => betweenSym(a, b, u);
+  return transport((z : Bool) => IsTrue(z), sym(flip(x)))(
+    betweenInOrd(b, a, s, t, x, otherWay(a, b, e), transport((z : Bool) => IsTrue(z), flip(s))(h1), transport((z : Bool) => IsTrue(z), flip(t))(h2), hx));
+}
+erased function betweenIn(a : Nat, b : Nat, s : Nat, t : Nat, x : Nat, h1 : IsTrue(between(a, b, s)), h2 : IsTrue(between(a, b, t)), hx : IsTrue(between(s, t, x)))
+    -> IsTrue(between(a, b, x)) = betweenInBy(a, b, s, t, x, natLeq(a, b), Refl, h1, h2, hx)
+
+// ---------------------------------------------------------------------------
+// R3. One line of the loop, one step: case splits on its tests
+// ---------------------------------------------------------------------------
+//
+// Each lemma is about Bool variables standing for the tests of one line (E: it runs along a column; C: it is
+// right of the step; X, Y: it crosses the row), split every way. Where the variables can't all be so, a
+// hypothesis says why (an implication between them, or a test known), and the case is refused with it.
+erased function hBool(E : Bool, C1 : Bool, C2 : Bool, X : Bool, imp : (e : Id<Bool>[C2, true]) -> Id<Bool>[C1, true], n : Id<Bool>[both(E, both(C1, both(not(C2), X))), false])
+    -> Id<Bool>[xor(both(E, both(C1, X)), both(E, both(C2, X))), false] {
+  if (E) { if (C1) { if (C2) { if (X) { return Refl; } return Refl; } if (X) { return switch n { }; } return Refl; } if (C2) { if (X) { return switch imp(Refl) { }; } return Refl; } if (X) { return Refl; } return Refl; } if (C1) { if (C2) { if (X) { return Refl; } return Refl; } if (X) { return Refl; } return Refl; } if (C2) { if (X) { return Refl; } return Refl; } if (X) { return Refl; } return Refl;
+}
+erased function vBool(E : Bool, Ca : Bool, Cb : Bool, A1 : Bool, B1 : Bool, A2 : Bool, B2 : Bool, same : (e : Id<Bool>[E, true]) -> Id<Bool>[Ca, Cb],
+    n : Id<Bool>[both(not(E), xor(both(Ca, xor(A1, A2)), both(Cb, xor(B1, B2)))), false])
+    -> Id<Bool>[xor(both(E, both(Ca, xor(A1, B1))), both(E, both(Ca, xor(A2, B2)))), xor(both(Ca, xor(A1, A2)), both(Cb, xor(B1, B2)))] {
+  if (E) { if (Ca) { if (Cb) { if (A1) { if (B1) { if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (B1) { if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (A1) { if (B1) { if (A2) { if (B2) { return Refl; } return switch same(Refl) { }; } if (B2) { return Refl; } return switch same(Refl) { }; } if (A2) { if (B2) { return switch same(Refl) { }; } return Refl; } if (B2) { return switch same(Refl) { }; } return Refl; } if (B1) { if (A2) { if (B2) { return Refl; } return switch same(Refl) { }; } if (B2) { return Refl; } return switch same(Refl) { }; } if (A2) { if (B2) { return switch same(Refl) { }; } return Refl; } if (B2) { return switch same(Refl) { }; } return Refl; } if (Cb) { if (A1) { if (B1) { if (A2) { if (B2) { return Refl; } return switch same(Refl) { }; } if (B2) { return Refl; } return switch same(Refl) { }; } if (A2) { if (B2) { return switch same(Refl) { }; } return Refl; } if (B2) { return switch same(Refl) { }; } return Refl; } if (B1) { if (A2) { if (B2) { return Refl; } return switch same(Refl) { }; } if (B2) { return Refl; } return switch same(Refl) { }; } if (A2) { if (B2) { return switch same(Refl) { }; } return Refl; } if (B2) { return switch same(Refl) { }; } return Refl; } if (A1) { if (B1) { if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (B1) { if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (Ca) { if (Cb) { if (A1) { if (B1) { if (A2) { if (B2) { return Refl; } return switch n { }; } if (B2) { return switch n { }; } return Refl; } if (A2) { if (B2) { return switch n { }; } return Refl; } if (B2) { return Refl; } return switch n { }; } if (B1) { if (A2) { if (B2) { return switch n { }; } return Refl; } if (B2) { return Refl; } return switch n { }; } if (A2) { if (B2) { return Refl; } return switch n { }; } if (B2) { return switch n { }; } return Refl; } if (A1) { if (B1) { if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return switch n { }; } return switch n { }; } if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return switch n { }; } return switch n { }; } if (B1) { if (A2) { if (B2) { return switch n { }; } return switch n { }; } if (B2) { return Refl; } return Refl; } if (A2) { if (B2) { return switch n { }; } return switch n { }; } if (B2) { return Refl; } return Refl; } if (Cb) { if (A1) { if (B1) { if (A2) { if (B2) { return Refl; } return switch n { }; } if (B2) { return Refl; } return switch n { }; } if (A2) { if (B2) { return switch n { }; } return Refl; } if (B2) { return switch n { }; } return Refl; } if (B1) { if (A2) { if (B2) { return Refl; } return switch n { }; } if (B2) { return Refl; } return switch n { }; } if (A2) { if (B2) { return switch n { }; } return Refl; } if (B2) { return switch n { }; } return Refl; } if (A1) { if (B1) { if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (B1) { if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl; } if (A2) { if (B2) { return Refl; } return Refl; } if (B2) { return Refl; } return Refl;
+}
+erased function hOffC1(E : Bool, C1 : Bool, C2 : Bool, X : Bool, e : Id<Bool>[C1, false], s : IsTrue(both(E, both(C1, both(not(C2), X))))) -> IsTrue(false) {
+  if (E) { if (C1) { if (C2) { if (X) { return s; } return s; } if (X) { return switch e { }; } return s; } if (C2) { if (X) { return s; } return s; } if (X) { return s; } return s; } if (C1) { if (C2) { if (X) { return s; } return s; } if (X) { return s; } return s; } if (C2) { if (X) { return s; } return s; } if (X) { return s; } return s;
+}
+erased function hOffC2(E : Bool, C1 : Bool, C2 : Bool, X : Bool, e : Id<Bool>[C2, true], s : IsTrue(both(E, both(C1, both(not(C2), X))))) -> IsTrue(false) {
+  if (E) { if (C1) { if (C2) { if (X) { return s; } return s; } if (X) { return switch e { }; } return s; } if (C2) { if (X) { return s; } return s; } if (X) { return s; } return s; } if (C1) { if (C2) { if (X) { return s; } return s; } if (X) { return s; } return s; } if (C2) { if (X) { return s; } return s; } if (X) { return s; } return s;
+}
+erased function hOffX(E : Bool, C1 : Bool, C2 : Bool, X : Bool, e : Id<Bool>[X, false], s : IsTrue(both(E, both(C1, both(not(C2), X))))) -> IsTrue(false) {
+  if (E) { if (C1) { if (C2) { if (X) { return s; } return s; } if (X) { return switch e { }; } return s; } if (C2) { if (X) { return s; } return s; } if (X) { return s; } return s; } if (C1) { if (C2) { if (X) { return s; } return s; } if (X) { return s; } return s; } if (C2) { if (X) { return s; } return s; } if (X) { return s; } return s;
+}
+erased function vOffC(E : Bool, Ca : Bool, Cb : Bool, Ya : Bool, Yb : Bool, ea : Id<Bool>[Ca, false], eb : Id<Bool>[Cb, false], s : IsTrue(both(not(E), xor(both(Ca, Ya), both(Cb, Yb))))) -> IsTrue(false) {
+  if (E) { if (Ca) { if (Cb) { if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Cb) { if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Ca) { if (Cb) { if (Ya) { if (Yb) { return s; } return switch ea { }; } if (Yb) { return switch ea { }; } return s; } if (Ya) { if (Yb) { return switch ea { }; } return switch ea { }; } if (Yb) { return s; } return s; } if (Cb) { if (Ya) { if (Yb) { return switch eb { }; } return s; } if (Yb) { return switch eb { }; } return s; } if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s;
+}
+erased function vOffR(E : Bool, Ca : Bool, Cb : Bool, Ya : Bool, Yb : Bool, ea : Id<Bool>[Ca, true], eb : Id<Bool>[Cb, true], ey : (e : Id<Bool>[E, false]) -> Id<Bool>[Ya, Yb],
+    s : IsTrue(both(not(E), xor(both(Ca, Ya), both(Cb, Yb))))) -> IsTrue(false) {
+  if (E) { if (Ca) { if (Cb) { if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Cb) { if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Ca) { if (Cb) { if (Ya) { if (Yb) { return s; } return switch ey(Refl) { }; } if (Yb) { return switch ey(Refl) { }; } return s; } if (Ya) { if (Yb) { return switch eb { }; } return switch eb { }; } if (Yb) { return s; } return s; } if (Cb) { if (Ya) { if (Yb) { return switch ea { }; } return s; } if (Yb) { return switch ea { }; } return s; } if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s;
+}
+erased function vOffY(E : Bool, Ca : Bool, Cb : Bool, Ya : Bool, Yb : Bool, ea : Id<Bool>[Ya, false], eb : Id<Bool>[Yb, false], s : IsTrue(both(not(E), xor(both(Ca, Ya), both(Cb, Yb))))) -> IsTrue(false) {
+  if (E) { if (Ca) { if (Cb) { if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Cb) { if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s; } if (Ca) { if (Cb) { if (Ya) { if (Yb) { return s; } return switch ea { }; } if (Yb) { return switch eb { }; } return s; } if (Ya) { if (Yb) { return switch ea { }; } return switch ea { }; } if (Yb) { return s; } return s; } if (Cb) { if (Ya) { if (Yb) { return switch ea { }; } return s; } if (Yb) { return switch eb { }; } return s; } if (Ya) { if (Yb) { return s; } return s; } if (Yb) { return s; } return s;
+}
+erased function blockedY(Ca : Bool, Cb : Bool, Ya : Bool, Yb : Bool, ey : Id<Bool>[Ya, Yb], s : IsTrue(xor(both(Ca, Ya), both(Cb, Yb)))) -> IsTrue(Ya) {
+  if (Ca) { if (Cb) { if (Ya) { if (Yb) { return trivial; } return trivial; } if (Yb) { return switch ey { }; } return switch s { }; } if (Ya) { if (Yb) { return trivial; } return trivial; } if (Yb) { return switch ey { }; } return switch s { }; } if (Cb) { if (Ya) { if (Yb) { return trivial; } return trivial; } if (Yb) { return switch ey { }; } return switch s { }; } if (Ya) { if (Yb) { return trivial; } return trivial; } if (Yb) { return switch ey { }; } return switch s { };
+}
+erased function blockedC(Ca : Bool, Cb : Bool, Ya : Bool, Yb : Bool, ey : Id<Bool>[Ya, Yb], s : IsTrue(xor(both(Ca, Ya), both(Cb, Yb)))) -> IsTrue(xor(Ca, Cb)) {
+  if (Ca) { if (Cb) { if (Ya) { if (Yb) { return switch s { }; } return switch ey { }; } if (Yb) { return switch ey { }; } return switch s { }; } if (Ya) { if (Yb) { return trivial; } return trivial; } if (Yb) { return trivial; } return trivial; } if (Cb) { if (Ya) { if (Yb) { return trivial; } return trivial; } if (Yb) { return trivial; } return trivial; } if (Ya) { if (Yb) { return switch s { }; } return switch ey { }; } if (Yb) { return switch ey { }; } return switch s { };
+}
+
+// ---------------------------------------------------------------------------
+// R4. One step of the parity
+// ---------------------------------------------------------------------------
+
+// a step right from (u, v) is blocked by a line along column u + 1 that crosses row v
+function hBlocked(a : Pt, b : Pt, u : Nat, v : Nat) -> Bool =
+  both(natEq(ptX(a), ptX(b)), both(natLeq(S(u), ptX(a)), both(not(natLeq(S(S(u)), ptX(a))), xor(natLeq(ptY(a), v), natLeq(ptY(b), v)))))
+function hBlockedAt(u : Nat, v : Nat) -> (Pt, Pt) -> Bool = (a : Pt, b : Pt) => hBlocked(a, b, u, v)
+// a step down from (u, v) is blocked by a line that isn't along a column with exactly one end right of u on row v + 1
+function vSide(c : Pt, u : Nat, v : Nat) -> Bool = both(natLeq(S(u), ptX(c)), xor(natLeq(ptY(c), v), natLeq(ptY(c), S(v))))
+function vBlocked(a : Pt, b : Pt, u : Nat, v : Nat) -> Bool = both(not(natEq(ptX(a), ptX(b))), xor(vSide(a, u, v), vSide(b, u, v)))
+function vBlockedAt(u : Nat, v : Nat) -> (Pt, Pt) -> Bool = (a : Pt, b : Pt) => vBlocked(a, b, u, v)
+
+// one line: a step right changes its crossing only where it blocks the step
+erased function hEdge(a : Pt, b : Pt, u : Nat, v : Nat, n : Id<Bool>[hBlocked(a, b, u, v), false])
+    -> Id<Bool>[xor(crossing(a, b, u, v), crossing(a, b, S(u), v)), false] =
+  hBool(natEq(ptX(a), ptX(b)), natLeq(S(u), ptX(a)), natLeq(S(S(u)), ptX(a)), xor(natLeq(ptY(a), v), natLeq(ptY(b), v)), (e) => leqOfLt(S(u), ptX(a), e), n)
+// one line: a step down changes its crossing as its two ends' sides do, unless it blocks the step
+erased function vEdge(a : Pt, b : Pt, u : Nat, v : Nat, n : Id<Bool>[vBlocked(a, b, u, v), false])
+    -> Id<Bool>[xor(crossing(a, b, u, v), crossing(a, b, u, S(v))), xor(vSide(a, u, v), vSide(b, u, v))] =
+  vBool(natEq(ptX(a), ptX(b)), natLeq(S(u), ptX(a)), natLeq(S(u), ptX(b)), natLeq(ptY(a), v), natLeq(ptY(b), v), natLeq(ptY(a), S(v)), natLeq(ptY(b), S(v)),
+    (e) => cong((z : Nat) => natLeq(S(u), z), natSound(ptX(a), ptX(b), idIsTrue(natEq(ptX(a), ptX(b)), e))), n)
+
+// the whole loop: a step that no line blocks keeps the parity (each corner's side counted twice, lib/cycle.fab)
+erased function hStep(l : List<Pt>, ok : (Pt, Pt) -> Bool, h : IsTrue(loopAll<Pt>(ok, l)), u : Nat, v : Nat, n : Id<Bool>[loopAny<Pt>(hBlockedAt(u, v), l), false])
+    -> Id<Bool>[inside(l, u, v), inside(l, S(u), v)] =
+  xorSame(inside(l, u, v), inside(l, S(u), v),
+    loopXorPair<Pt>(crossAt(u, v), crossAt(S(u), v), (c : Pt) => false, ok, hBlockedAt(u, v), (a, b, hab, nab) => hEdge(a, b, u, v, nab), l)(h)(n))
+erased function vStep(l : List<Pt>, ok : (Pt, Pt) -> Bool, h : IsTrue(loopAll<Pt>(ok, l)), u : Nat, v : Nat, n : Id<Bool>[loopAny<Pt>(vBlockedAt(u, v), l), false])
+    -> Id<Bool>[inside(l, u, v), inside(l, u, S(v))] =
+  xorSame(inside(l, u, v), inside(l, u, S(v)),
+    loopXorPair<Pt>(crossAt(u, v), crossAt(u, S(v)), (c : Pt) => vSide(c, u, v), ok, vBlockedAt(u, v), (a, b, hab, nab) => vEdge(a, b, u, v, nab), l)(h)(n))
+
+// ---------------------------------------------------------------------------
+// R5. A rectangle that no line enters
+// ---------------------------------------------------------------------------
+
+// the line from a to b stays out of the open rectangle x1 < x < x2, y1 < y < y2: both ends on or beyond one side
+function clear(x1 : Nat, y1 : Nat, x2 : Nat, y2 : Nat, a : Pt, b : Pt) -> Bool =
+  (natLeq(ptX(a), x1) ? natLeq(ptX(b), x1) : false) ? true : ((natLeq(x2, ptX(a)) ? natLeq(x2, ptX(b)) : false) ? true :
+  ((natLeq(ptY(a), y1) ? natLeq(ptY(b), y1) : false) ? true : (natLeq(y2, ptY(a)) ? natLeq(y2, ptY(b)) : false)))
+// the line runs along a column or a row
+function aligned(a : Pt, b : Pt) -> Bool = natEq(ptX(a), ptX(b)) ? true : natEq(ptY(a), ptY(b))
+function okIn(x1 : Nat, y1 : Nat, x2 : Nat, y2 : Nat) -> (Pt, Pt) -> Bool = (a : Pt, b : Pt) => both(clear(x1, y1, x2, y2, a, b), aligned(a, b))
+
+// which side the line is beyond
+erased function sideCases(L : Bool, R : Bool, D : Bool, U : Bool, r : Bool, h : IsTrue(L ? true : (R ? true : (D ? true : U))),
+    fl : (e : IsTrue(L)) -> IsTrue(r), fr : (e : IsTrue(R)) -> IsTrue(r), fd : (e : IsTrue(D)) -> IsTrue(r), fu : (e : IsTrue(U)) -> IsTrue(r)) -> IsTrue(r) {
+  if (L) { return fl(trivial); }
+  if (R) { return fr(trivial); }
+  if (D) { return fd(trivial); }
+  return fu(h);
+}
+erased function fstLeq(a : Nat, b : Nat, c : Nat, d : Nat, h : IsTrue(natLeq(a, b) ? natLeq(c, d) : false)) -> Id<Bool>[natLeq(a, b), true] =
+  isTrueId(natLeq(a, b), andL(natLeq(a, b), natLeq(c, d), h))
+erased function sndLeq(a : Nat, b : Nat, c : Nat, d : Nat, h : IsTrue(natLeq(a, b) ? natLeq(c, d) : false)) -> Id<Bool>[natLeq(c, d), true] =
+  isTrueId(natLeq(c, d), andR(natLeq(a, b), natLeq(c, d), h))
+
+// a step right inside the rectangle, from x1 <= u to u + 1 < x2 in a row y1 <= v < y2, is blocked by no line that is clear
+erased function hInner(x1 : Nat, y1 : Nat, x2 : Nat, y2 : Nat, u : Nat, v : Nat, hx1 : Id<Bool>[natLeq(x1, u), true], hx2 : Id<Bool>[natLeq(S(S(u)), x2), true],
+    hy1 : Id<Bool>[natLeq(y1, v), true], hy2 : Id<Bool>[natLeq(S(v), y2), true], a : Pt, b : Pt, h : IsTrue(okIn(x1, y1, x2, y2)(a, b)), s : IsTrue(hBlocked(a, b, u, v)))
+    -> IsTrue(false) {
+  const ax = ptX(a); const bx = ptX(b); const ay = ptY(a); const by = ptY(b);
+  const E = natEq(ax, bx); const C1 = natLeq(S(u), ax); const C2 = natLeq(S(S(u)), ax); const X = xor(natLeq(ay, v), natLeq(by, v));
+  return sideCases(natLeq(ax, x1) ? natLeq(bx, x1) : false, natLeq(x2, ax) ? natLeq(x2, bx) : false, natLeq(ay, y1) ? natLeq(by, y1) : false,
+    natLeq(y2, ay) ? natLeq(y2, by) : false, false, andL(clear(x1, y1, x2, y2, a, b), aligned(a, b), h),
+    (e) => hOffC1(E, C1, C2, X, notAbove(ax, x1, u, fstLeq(ax, x1, bx, x1, e), hx1), s),
+    (e) => hOffC2(E, C1, C2, X, natLeqTrans(S(S(u)), x2, ax, hx2, fstLeq(x2, ax, x2, bx, e)), s),
+    (e) => hOffX(E, C1, C2, X, xorTT(natLeq(ay, v), natLeq(by, v), natLeqTrans(ay, y1, v, fstLeq(ay, y1, by, y1, e), hy1),
+      natLeqTrans(by, y1, v, sndLeq(ay, y1, by, y1, e), hy1)), s),
+    (e) => hOffX(E, C1, C2, X, xorFF(natLeq(ay, v), natLeq(by, v), ltNotLeq(ay, v, natLeqTrans(S(v), y2, ay, hy2, fstLeq(y2, ay, y2, by, e))),
+      ltNotLeq(by, v, natLeqTrans(S(v), y2, by, hy2, sndLeq(y2, ay, y2, by, e)))), s));
+}
+
+// a line along a row: its two ends are on one side of a step down or the other together
+erased function sameSide(a : Pt, b : Pt, v : Nat, e : Id<Bool>[natEq(ptX(a), ptX(b)), false], al : IsTrue(aligned(a, b)))
+    -> Id<Bool>[xor(natLeq(ptY(a), v), natLeq(ptY(a), S(v))), xor(natLeq(ptY(b), v), natLeq(ptY(b), S(v)))] =
+  cong((z : Nat) => xor(natLeq(z, v), natLeq(z, S(v))), natSound(ptY(a), ptY(b), orRightOf(natEq(ptX(a), ptX(b)), natEq(ptY(a), ptY(b)), al, e)))
+
+// a step down inside the rectangle, in a column x1 <= u < x2 from y1 <= v to v + 1 < y2, is blocked by no line that is clear
+erased function vInner(x1 : Nat, y1 : Nat, x2 : Nat, y2 : Nat, u : Nat, v : Nat, hx1 : Id<Bool>[natLeq(x1, u), true], hx2 : Id<Bool>[natLeq(S(u), x2), true],
+    hy1 : Id<Bool>[natLeq(y1, v), true], hy2 : Id<Bool>[natLeq(S(S(v)), y2), true], a : Pt, b : Pt, h : IsTrue(okIn(x1, y1, x2, y2)(a, b)), s : IsTrue(vBlocked(a, b, u, v)))
+    -> IsTrue(false) {
+  const ax = ptX(a); const bx = ptX(b); const ay = ptY(a); const by = ptY(b);
+  const E = natEq(ax, bx); const Ca = natLeq(S(u), ax); const Cb = natLeq(S(u), bx);
+  const Ya = xor(natLeq(ay, v), natLeq(ay, S(v))); const Yb = xor(natLeq(by, v), natLeq(by, S(v)));
+  return sideCases(natLeq(ax, x1) ? natLeq(bx, x1) : false, natLeq(x2, ax) ? natLeq(x2, bx) : false, natLeq(ay, y1) ? natLeq(by, y1) : false,
+    natLeq(y2, ay) ? natLeq(y2, by) : false, false, andL(clear(x1, y1, x2, y2, a, b), aligned(a, b), h),
+    (e) => vOffC(E, Ca, Cb, Ya, Yb, notAbove(ax, x1, u, fstLeq(ax, x1, bx, x1, e), hx1), notAbove(bx, x1, u, sndLeq(ax, x1, bx, x1, e), hx1), s),
+    (e) => vOffR(E, Ca, Cb, Ya, Yb, natLeqTrans(S(u), x2, ax, hx2, fstLeq(x2, ax, x2, bx, e)), natLeqTrans(S(u), x2, bx, hx2, sndLeq(x2, ax, x2, bx, e)),
+      (ne) => sameSide(a, b, v, ne, andR(clear(x1, y1, x2, y2, a, b), aligned(a, b), h)), s),
+    (e) => vOffY(E, Ca, Cb, Ya, Yb,
+      xorTT(natLeq(ay, v), natLeq(ay, S(v)), natLeqTrans(ay, y1, v, fstLeq(ay, y1, by, y1, e), hy1),
+        natLeqTrans(ay, v, S(v), natLeqTrans(ay, y1, v, fstLeq(ay, y1, by, y1, e), hy1), leqSucc(v))),
+      xorTT(natLeq(by, v), natLeq(by, S(v)), natLeqTrans(by, y1, v, sndLeq(ay, y1, by, y1, e), hy1),
+        natLeqTrans(by, v, S(v), natLeqTrans(by, y1, v, sndLeq(ay, y1, by, y1, e), hy1), leqSucc(v))), s),
+    (e) => vOffY(E, Ca, Cb, Ya, Yb,
+      xorFF(natLeq(ay, v), natLeq(ay, S(v)), ltNotLeq(ay, v, leqOfLt(S(v), ay, natLeqTrans(S(S(v)), y2, ay, hy2, fstLeq(y2, ay, y2, by, e)))),
+        ltNotLeq(ay, S(v), natLeqTrans(S(S(v)), y2, ay, hy2, fstLeq(y2, ay, y2, by, e)))),
+      xorFF(natLeq(by, v), natLeq(by, S(v)), ltNotLeq(by, v, leqOfLt(S(v), by, natLeqTrans(S(S(v)), y2, by, hy2, sndLeq(y2, ay, y2, by, e)))),
+        ltNotLeq(by, S(v), natLeqTrans(S(S(v)), y2, by, hy2, sndLeq(y2, ay, y2, by, e)))), s));
+}
+
+// a step right that a line blocks: the tile reached, or the one below it, is on that line
+erased function hFinal(u : Nat, v : Nat, ty : Nat, hv : Id<Bool>[natLeq(v, ty), true], ht : Id<Bool>[natLeq(ty, S(v)), true], a : Pt, b : Pt,
+    s : IsTrue(hBlocked(a, b, u, v))) -> IsTrue(inBox(a, b, S(u), ty)) {
+  const ax = ptX(a); const bx = ptX(b); const ay = ptY(a); const by = ptY(b);
+  const C1 = natLeq(S(u), ax); const C2 = natLeq(S(S(u)), ax); const X = xor(natLeq(ay, v), natLeq(by, v));
+  const s1 = andR(natEq(ax, bx), both(C1, both(not(C2), X)), s);
+  const s2 = andR(C1, both(not(C2), X), s1);
+  const c1 = isTrueId(C1, andL(C1, both(not(C2), X), s1));
+  const xa = leqFalse(S(S(u)), ax, falseIs(C2, andL(not(C2), X, s2)));
+  const bxs = transportT((z : Nat) => Id<Bool>[natLeq(S(u), z), true], natSound(ax, bx, andL(natEq(ax, bx), both(C1, both(not(C2), X)), s)))(c1);
+  return andI(between(ax, bx, S(u)), between(ay, by, ty), betweenFst(ax, bx, S(u), xa, bxs),
+    xorCases(natLeq(ay, v), natLeq(by, v), between(ay, by, ty), andR(not(C2), X, s2),
+      (p, q) => betweenFst(ay, by, ty, natLeqTrans(ay, v, ty, p, hv), natLeqTrans(ty, S(v), by, ht, leqFalse(by, v, q))),
+      (p, q) => betweenSnd(ay, by, ty, natLeqTrans(by, v, ty, q, hv), natLeqTrans(ty, S(v), ay, ht, leqFalse(ay, v, p)))));
+}
+
+// a step down that a line along a row blocks: the tile reached is on that line
+erased function vFinal(u : Nat, v : Nat, a : Pt, b : Pt, al : IsTrue(aligned(a, b)), s : IsTrue(vBlocked(a, b, u, v))) -> IsTrue(inBox(a, b, u, S(v))) {
+  const ax = ptX(a); const bx = ptX(b); const ay = ptY(a); const by = ptY(b);
+  const Ca = natLeq(S(u), ax); const Cb = natLeq(S(u), bx);
+  const Ya = xor(natLeq(ay, v), natLeq(ay, S(v))); const Yb = xor(natLeq(by, v), natLeq(by, S(v)));
+  const sx = andR(not(natEq(ax, bx)), xor(both(Ca, Ya), both(Cb, Yb)), s);
+  const ne = falseIs(natEq(ax, bx), andL(not(natEq(ax, bx)), xor(both(Ca, Ya), both(Cb, Yb)), s));
+  const eyN = natSound(ay, by, orRightOf(natEq(ax, bx), natEq(ay, by), al, ne));
+  const ey = cong((z : Nat) => xor(natLeq(z, v), natLeq(z, S(v))), eyN);
+  const ya = blockedY(Ca, Cb, Ya, Yb, ey, sx);
+  const up = xorUpR(natLeq(ay, v), natLeq(ay, S(v)), (e) => natLeqTrans(ay, v, S(v), e, leqSucc(v)), ya);
+  const sva = leqFalse(ay, v, xorUpL(natLeq(ay, v), natLeq(ay, S(v)), (e) => natLeqTrans(ay, v, S(v), e, leqSucc(v)), ya));
+  const svb = transportT((z : Nat) => Id<Bool>[natLeq(S(v), z), true], eyN)(sva);
+  return andI(between(ax, bx, u), between(ay, by, S(v)),
+    xorCases(Ca, Cb, between(ax, bx, u), blockedC(Ca, Cb, Ya, Yb, ey, sx),
+      (p, q) => betweenSnd(ax, bx, u, leqFalse(S(u), bx, q), leqOfLt(u, ax, p)),
+      (p, q) => betweenFst(ax, bx, u, leqFalse(S(u), ax, p), leqOfLt(u, bx, q))),
+    betweenFst(ay, by, S(v), up, svb));
+}
+
+// ---------------------------------------------------------------------------
+// R6. Walks, and the theorem
+// ---------------------------------------------------------------------------
+
+// along a row y1 <= v < y2: the parity at x1 + k, for x1 + k < x2, is the parity at x1
+erased function rowWalk(l : List<Pt>, x1 : Nat, y1 : Nat, x2 : Nat, y2 : Nat, hl : IsTrue(loopAll<Pt>(okIn(x1, y1, x2, y2), l)), v : Nat,
+    hy1 : Id<Bool>[natLeq(y1, v), true], hy2 : Id<Bool>[natLeq(S(v), y2), true], k : Nat, hk : Id<Bool>[natLeq(S(natAdd(k, x1)), x2), true])
+    -> Id<Bool>[inside(l, natAdd(k, x1), v), inside(l, x1, v)] = switch k {
+  Z => Refl;
+  S(j) => trans(sym(hStep(l, okIn(x1, y1, x2, y2), hl, natAdd(j, x1), v,
+      loopNone<Pt>(okIn(x1, y1, x2, y2), hBlockedAt(natAdd(j, x1), v),
+        (a, b, h, s) => hInner(x1, y1, x2, y2, natAdd(j, x1), v, leqPlusSelf(j, x1), hk, hy1, hy2, a, b, h, s), l)(hl))),
+    rowWalk(l, x1, y1, x2, y2, hl, v, hy1, hy2, j, leqOfLt(S(natAdd(j, x1)), x2, hk)));
+}
+// down a column x1 <= u < x2: the parity at y1 + k, for y1 + k < y2, is the parity at y1
+erased function colWalk(l : List<Pt>, x1 : Nat, y1 : Nat, x2 : Nat, y2 : Nat, hl : IsTrue(loopAll<Pt>(okIn(x1, y1, x2, y2), l)), u : Nat,
+    hx1 : Id<Bool>[natLeq(x1, u), true], hx2 : Id<Bool>[natLeq(S(u), x2), true], k : Nat, hk : Id<Bool>[natLeq(S(natAdd(k, y1)), y2), true])
+    -> Id<Bool>[inside(l, u, natAdd(k, y1)), inside(l, u, y1)] = switch k {
+  Z => Refl;
+  S(j) => trans(sym(vStep(l, okIn(x1, y1, x2, y2), hl, u, natAdd(j, y1),
+      loopNone<Pt>(okIn(x1, y1, x2, y2), vBlockedAt(u, natAdd(j, y1)),
+        (a, b, h, s) => vInner(x1, y1, x2, y2, u, natAdd(j, y1), hx1, hx2, leqPlusSelf(j, y1), hk, a, b, h, s), l)(hl))),
+    colWalk(l, x1, y1, x2, y2, hl, u, hx1, hx2, j, leqOfLt(S(natAdd(j, y1)), y2, hk)));
+}
+
+// every tile of [x1, x2) × [y1, y2) is inside: a walk up its column, along row y1, and back to (x1 + 1, y1 + 1)
+erased function insideAll(l : List<Pt>, x1 : Nat, y1 : Nat, x2 : Nat, y2 : Nat, hl : IsTrue(loopAll<Pt>(okIn(x1, y1, x2, y2), l)),
+    fx : Id<Bool>[natLeq(S(S(x1)), x2), true], fy : Id<Bool>[natLeq(S(S(y1)), y2), true], start : IsTrue(inside(l, S(x1), S(y1))),
+    x : Nat, y : Nat, hx1 : Id<Bool>[natLeq(x1, x), true], hx2 : Id<Bool>[natLeq(S(x), x2), true], hy1 : Id<Bool>[natLeq(y1, y), true],
+    hy2 : Id<Bool>[natLeq(S(y), y2), true]) -> IsTrue(inside(l, x, y)) {
+  const ey = subBack(y1, y, hy1);
+  const ex = subBack(x1, x, hx1);
+  const y1ok = leqOfLt(S(y1), y2, fy);
+  const c1 = transportT((z : Nat) => Id<Bool>[inside(l, x, z), inside(l, x, y1)], ey)(
+    colWalk(l, x1, y1, x2, y2, hl, x, hx1, hx2, natSub(y, y1), transportT((z : Nat) => Id<Bool>[natLeq(S(z), y2), true], sym(ey))(hy2)));
+  const r1 = transportT((z : Nat) => Id<Bool>[inside(l, z, y1), inside(l, x1, y1)], ex)(
+    rowWalk(l, x1, y1, x2, y2, hl, y1, natLeqRefl(y1), y1ok, natSub(x, x1), transportT((z : Nat) => Id<Bool>[natLeq(S(z), x2), true], sym(ex))(hx2)));
+  const r2 = rowWalk(l, x1, y1, x2, y2, hl, y1, natLeqRefl(y1), y1ok, S(Z), fx);
+  const c2 = colWalk(l, x1, y1, x2, y2, hl, S(x1), leqSucc(x1), fx, S(Z), fy);
+  return transport((z : Bool) => IsTrue(z), sym(trans(c1, trans(r1, trans(sym(r2), sym(c2))))))(start);
+}
+
+// a step right from an inside tile: blocked, and the tile reached (or the one below) is on the loop; or the parity is kept
+erased function hSplit(l : List<Pt>, ok : (Pt, Pt) -> Bool, hl : IsTrue(loopAll<Pt>(ok, l)), u : Nat, v : Nat, ty : Nat,
+    hv : Id<Bool>[natLeq(v, ty), true], ht : Id<Bool>[natLeq(ty, S(v)), true], r : Bool, b : Bool, e : Id<Bool>[loopAny<Pt>(hBlockedAt(u, v), l), b],
+    fOn : (h : IsTrue(onLoop(l, S(u), ty))) -> IsTrue(r), fIn : (h : Id<Bool>[inside(l, u, v), inside(l, S(u), v)]) -> IsTrue(r)) -> IsTrue(r) {
+  if (b) {
+    return fOn(loopAnyBy<Pt>(hBlockedAt(u, v), boxAt(S(u), ty), (a, c, s) => hFinal(u, v, ty, hv, ht, a, c, s), l)(idIsTrue(loopAny<Pt>(hBlockedAt(u, v), l), e)));
+  }
+  return fIn(hStep(l, ok, hl, u, v, e));
+}
+// a step down: blocked, and the tile reached is on the loop; or the parity is kept
+erased function vSplit(l : List<Pt>, x1 : Nat, y1 : Nat, x2 : Nat, y2 : Nat, hl : IsTrue(loopAll<Pt>(okIn(x1, y1, x2, y2), l)), u : Nat, v : Nat,
+    r : Bool, b : Bool, e : Id<Bool>[loopAny<Pt>(vBlockedAt(u, v), l), b],
+    fOn : (h : IsTrue(onLoop(l, u, S(v)))) -> IsTrue(r), fIn : (h : Id<Bool>[inside(l, u, v), inside(l, u, S(v))]) -> IsTrue(r)) -> IsTrue(r) {
+  if (b) {
+    return fOn(loopSome<Pt>(okIn(x1, y1, x2, y2), vBlockedAt(u, v), boxAt(u, S(v)),
+      (a, c, h, s) => vFinal(u, v, a, c, andR(clear(x1, y1, x2, y2, a, c), aligned(a, c), h), s), l)(hl)(idIsTrue(loopAny<Pt>(vBlockedAt(u, v), l), e)));
+  }
+  return fIn(vStep(l, okIn(x1, y1, x2, y2), hl, u, v, e));
+}
+
+erased function onOf(l : List<Pt>, x : Nat, y : Nat, h : IsTrue(onLoop(l, x, y))) -> IsTrue(enclosed(l, x, y)) = orL(onLoop(l, x, y), inside(l, x, y), h)
+erased function inOf(l : List<Pt>, x : Nat, y : Nat, h : IsTrue(inside(l, x, y))) -> IsTrue(enclosed(l, x, y)) = orR(onLoop(l, x, y), inside(l, x, y), h)
+erased function keep(a : Bool, b : Bool, e : Id<Bool>[a, b], h : IsTrue(a)) -> IsTrue(b) = transport((z : Bool) => IsTrue(z), e)(h)
+
+// the right side, x = xm + 1, at a row y1 <= y < y2
+erased function rightSide(l : List<Pt>, x1 : Nat, y1 : Nat, xm : Nat, y2 : Nat, hl : IsTrue(loopAll<Pt>(okIn(x1, y1, S(xm), y2), l)),
+    fx : Id<Bool>[natLeq(S(S(x1)), S(xm)), true], fy : Id<Bool>[natLeq(S(S(y1)), y2), true], start : IsTrue(inside(l, S(x1), S(y1))),
+    y : Nat, hy1 : Id<Bool>[natLeq(y1, y), true], hy2 : Id<Bool>[natLeq(S(y), y2), true]) -> IsTrue(enclosed(l, S(xm), y)) {
+  const at = insideAll(l, x1, y1, S(xm), y2, hl, fx, fy, start, xm, y, leqOfLt(x1, xm, fx), natLeqRefl(S(xm)), hy1, hy2);
+  return hSplit(l, okIn(x1, y1, S(xm), y2), hl, xm, y, y, natLeqRefl(y), leqSucc(y), enclosed(l, S(xm), y), loopAny<Pt>(hBlockedAt(xm, y), l), Refl,
+    (h) => onOf(l, S(xm), y, h), (h) => inOf(l, S(xm), y, keep(inside(l, xm, y), inside(l, S(xm), y), h, at)));
+}
+// the bottom side, y = ym + 1, at a column x1 <= x < x2
+erased function bottomSide(l : List<Pt>, x1 : Nat, y1 : Nat, x2 : Nat, ym : Nat, hl : IsTrue(loopAll<Pt>(okIn(x1, y1, x2, S(ym)), l)),
+    fx : Id<Bool>[natLeq(S(S(x1)), x2), true], fy : Id<Bool>[natLeq(S(S(y1)), S(ym)), true], start : IsTrue(inside(l, S(x1), S(y1))),
+    x : Nat, hx1 : Id<Bool>[natLeq(x1, x), true], hx2 : Id<Bool>[natLeq(S(x), x2), true]) -> IsTrue(enclosed(l, x, S(ym))) {
+  const at = insideAll(l, x1, y1, x2, S(ym), hl, fx, fy, start, x, ym, hx1, hx2, leqOfLt(y1, ym, fy), natLeqRefl(S(ym)));
+  return vSplit(l, x1, y1, x2, S(ym), hl, x, ym, enclosed(l, x, S(ym)), loopAny<Pt>(vBlockedAt(x, ym), l), Refl,
+    (h) => onOf(l, x, S(ym), h), (h) => inOf(l, x, S(ym), keep(inside(l, x, ym), inside(l, x, S(ym)), h, at)));
+}
+// the corner (xm + 1, ym + 1): a step right from (xm, ym), then one down
+erased function corner(l : List<Pt>, x1 : Nat, y1 : Nat, xm : Nat, ym : Nat, hl : IsTrue(loopAll<Pt>(okIn(x1, y1, S(xm), S(ym)), l)),
+    fx : Id<Bool>[natLeq(S(S(x1)), S(xm)), true], fy : Id<Bool>[natLeq(S(S(y1)), S(ym)), true], start : IsTrue(inside(l, S(x1), S(y1))))
+    -> IsTrue(enclosed(l, S(xm), S(ym))) {
+  const at = insideAll(l, x1, y1, S(xm), S(ym), hl, fx, fy, start, xm, ym, leqOfLt(x1, xm, fx), natLeqRefl(S(xm)), leqOfLt(y1, ym, fy), natLeqRefl(S(ym)));
+  return hSplit(l, okIn(x1, y1, S(xm), S(ym)), hl, xm, ym, S(ym), leqSucc(ym), natLeqRefl(S(ym)), enclosed(l, S(xm), S(ym)), loopAny<Pt>(hBlockedAt(xm, ym), l), Refl,
+    (h) => onOf(l, S(xm), S(ym), h),
+    (h) => vSplit(l, x1, y1, S(xm), S(ym), hl, S(xm), ym, enclosed(l, S(xm), S(ym)), loopAny<Pt>(vBlockedAt(S(xm), ym), l), Refl,
+      (h2) => onOf(l, S(xm), S(ym), h2),
+      (h2) => inOf(l, S(xm), S(ym), keep(inside(l, S(xm), ym), inside(l, S(xm), S(ym)), h2, keep(inside(l, xm, ym), inside(l, S(xm), ym), h, at)))));
+}
+
+// x <= x2 and not x < x2: x is x2
+erased function atEnd(x : Nat, x2 : Nat, hx : Id<Bool>[natLeq(x, x2), true], e : Id<Bool>[natLeq(S(x), x2), false]) -> Id<Nat>[x, x2] =
+  natLeqAntisym(x, x2, hx, leqFalse(S(x), x2, e))
+// the four places of a tile: inside, on the right side, on the bottom side, the corner
+erased function placeCases(l : List<Pt>, x1 : Nat, y1 : Nat, xm : Nat, ym : Nat, hl : IsTrue(loopAll<Pt>(okIn(x1, y1, S(xm), S(ym)), l)),
+    fx : Id<Bool>[natLeq(S(S(x1)), S(xm)), true], fy : Id<Bool>[natLeq(S(S(y1)), S(ym)), true], start : IsTrue(inside(l, S(x1), S(y1))),
+    x : Nat, y : Nat, hx1 : Id<Bool>[natLeq(x1, x), true], hx2 : Id<Bool>[natLeq(x, S(xm)), true], hy1 : Id<Bool>[natLeq(y1, y), true],
+    hy2 : Id<Bool>[natLeq(y, S(ym)), true], sx : Bool, ex : Id<Bool>[natLeq(S(x), S(xm)), sx], sy : Bool, ey : Id<Bool>[natLeq(S(y), S(ym)), sy])
+    -> IsTrue(enclosed(l, x, y)) {
+  if (sx) {
+    if (sy) { return inOf(l, x, y, insideAll(l, x1, y1, S(xm), S(ym), hl, fx, fy, start, x, y, hx1, ex, hy1, ey)); }
+    return transport((z : Nat) => IsTrue(enclosed(l, x, z)), sym(atEnd(y, S(ym), hy2, ey)))(bottomSide(l, x1, y1, S(xm), ym, hl, fx, fy, start, x, hx1, ex));
+  }
+  if (sy) {
+    return transport((z : Nat) => IsTrue(enclosed(l, z, y)), sym(atEnd(x, S(xm), hx2, ex)))(rightSide(l, x1, y1, xm, S(ym), hl, fx, fy, start, y, hy1, ey));
+  }
+  return transport((z : Nat) => IsTrue(enclosed(l, z, y)), sym(atEnd(x, S(xm), hx2, ex)))(
+    transport((z : Nat) => IsTrue(enclosed(l, S(xm), z)), sym(atEnd(y, S(ym), hy2, ey)))(corner(l, x1, y1, xm, ym, hl, fx, fy, start)));
+}
+erased function fatLeq(x1 : Nat, x2 : Nat, fx : Id<Bool>[natLeq(S(S(x1)), x2), true]) -> Id<Bool>[natLeq(x1, x2), true] =
+  leqOfLt(x1, x2, leqOfLt(S(x1), x2, fx))
+
+// The theorem: a rectangle with a column and a row strictly inside, no line entering it, every line along a row or a
+// column, and the tile (x1 + 1, y1 + 1) inside, holds only enclosed tiles.
+erased function boxFilled(l : List<Pt>, x1 : Nat, y1 : Nat, x2 : Nat, y2 : Nat, hl : IsTrue(loopAll<Pt>(okIn(x1, y1, x2, y2), l)),
+    fx : Id<Bool>[natLeq(S(S(x1)), x2), true], fy : Id<Bool>[natLeq(S(S(y1)), y2), true], start : IsTrue(inside(l, S(x1), S(y1))))
+    -> (x : Nat, y : Nat, bx : IsTrue(between(x1, x2, x)), by : IsTrue(between(y1, y2, y))) -> IsTrue(enclosed(l, x, y)) = switch x2 {
+  Z => impossible "x1 + 2 <= 0";
+  S(xm) => switch y2 {
+    Z => impossible "y1 + 2 <= 0";
+    S(ym) => (x, y, bx, by) => placeCases(l, x1, y1, xm, ym, hl, fx, fy, start, x, y,
+      betweenLo(x1, S(xm), x, fatLeq(x1, S(xm), fx), bx), betweenHi(x1, S(xm), x, fatLeq(x1, S(xm), fx), bx),
+      betweenLo(y1, S(ym), y, fatLeq(y1, S(ym), fy), by), betweenHi(y1, S(ym), y, fatLeq(y1, S(ym), fy), by),
+      natLeq(S(x), S(xm)), Refl, natLeq(S(y), S(ym)), Refl);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// R7. The same tests in binary, proven equal
+// ---------------------------------------------------------------------------
+
+function betweenB(a : Bin, b : Bin, t : Bin) -> Bool = (binLeq(a, t) ? binLeq(t, b) : false) ? true : (binLeq(b, t) ? binLeq(t, a) : false)
+function inBoxB(a : Pt, b : Pt, x : Bin, y : Bin) -> Bool = betweenB(a.x, b.x, x) ? betweenB(a.y, b.y, y) : false
+function crossingB(a : Pt, b : Pt, x : Bin, y : Bin) -> Bool = binEq(a.x, b.x) ? (binLt(x, a.x) ? xor(binLeq(a.y, y), binLeq(b.y, y)) : false) : false
+function boxAtB(x : Bin, y : Bin) -> (Pt, Pt) -> Bool = (a : Pt, b : Pt) => inBoxB(a, b, x, y)
+function crossAtB(x : Bin, y : Bin) -> (Pt, Pt) -> Bool = (a : Pt, b : Pt) => crossingB(a, b, x, y)
+function onLoopB(l : List<Pt>, x : Bin, y : Bin) -> Bool = loopAny<Pt>(boxAtB(x, y), l)
+function insideB(l : List<Pt>, x : Bin, y : Bin) -> Bool = loopXor<Pt>(crossAtB(x, y), l)
+function enclosedB(l : List<Pt>, x : Bin, y : Bin) -> Bool = onLoopB(l, x, y) ? true : insideB(l, x, y)
+function clearB(x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin, a : Pt, b : Pt) -> Bool =
+  (binLeq(a.x, x1) ? binLeq(b.x, x1) : false) ? true : ((binLeq(x2, a.x) ? binLeq(x2, b.x) : false) ? true :
+  ((binLeq(a.y, y1) ? binLeq(b.y, y1) : false) ? true : (binLeq(y2, a.y) ? binLeq(y2, b.y) : false)))
+function alignedB(a : Pt, b : Pt) -> Bool = binEq(a.x, b.x) ? true : binEq(a.y, b.y)
+function okInB(x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin) -> (Pt, Pt) -> Bool = (a : Pt, b : Pt) => clearB(x1, y1, x2, y2, a, b) ? alignedB(a, b) : false
+
+erased function leqIs2(a : Bin, b : Bin, c : Bin, d : Bin)
+    -> Id<Bool>[binLeq(a, b) ? binLeq(c, d) : false, natLeq(toNat(a), toNat(b)) ? natLeq(toNat(c), toNat(d)) : false] =
+  andCong(binLeq(a, b), natLeq(toNat(a), toNat(b)), binLeq(c, d), natLeq(toNat(c), toNat(d)), binLeqIs(a, b), binLeqIs(c, d))
+erased function betweenIs(a : Bin, b : Bin, t : Bin) -> Id<Bool>[betweenB(a, b, t), between(toNat(a), toNat(b), toNat(t))] =
+  orCong(binLeq(a, t) ? binLeq(t, b) : false, natLeq(toNat(a), toNat(t)) ? natLeq(toNat(t), toNat(b)) : false,
+    binLeq(b, t) ? binLeq(t, a) : false, natLeq(toNat(b), toNat(t)) ? natLeq(toNat(t), toNat(a)) : false, leqIs2(a, t, t, b), leqIs2(b, t, t, a))
+erased function inBoxIs(a : Pt, b : Pt, x : Bin, y : Bin) -> Id<Bool>[inBoxB(a, b, x, y), inBox(a, b, toNat(x), toNat(y))] =
+  andCong(betweenB(a.x, b.x, x), between(ptX(a), ptX(b), toNat(x)), betweenB(a.y, b.y, y), between(ptY(a), ptY(b), toNat(y)), betweenIs(a.x, b.x, x), betweenIs(a.y, b.y, y))
+erased function crossingIs(a : Pt, b : Pt, x : Bin, y : Bin) -> Id<Bool>[crossingB(a, b, x, y), crossing(a, b, toNat(x), toNat(y))] =
+  andCong(binEq(a.x, b.x), natEq(ptX(a), ptX(b)), binLt(x, a.x) ? xor(binLeq(a.y, y), binLeq(b.y, y)) : false,
+    both(natLeq(S(toNat(x)), ptX(a)), xor(natLeq(ptY(a), toNat(y)), natLeq(ptY(b), toNat(y)))), binEqIs(a.x, b.x),
+    andCong(binLt(x, a.x), natLeq(S(toNat(x)), ptX(a)), xor(binLeq(a.y, y), binLeq(b.y, y)), xor(natLeq(ptY(a), toNat(y)), natLeq(ptY(b), toNat(y))), binLtIs(x, a.x),
+      xorCong(binLeq(a.y, y), natLeq(ptY(a), toNat(y)), binLeq(b.y, y), natLeq(ptY(b), toNat(y)), binLeqIs(a.y, y), binLeqIs(b.y, y))))
+erased function onLoopIs(l : List<Pt>, x : Bin, y : Bin) -> Id<Bool>[onLoopB(l, x, y), onLoop(l, toNat(x), toNat(y))] =
+  loopAnyCong<Pt>(boxAtB(x, y), boxAt(toNat(x), toNat(y)), (a, b) => inBoxIs(a, b, x, y), l)
+erased function insideIs(l : List<Pt>, x : Bin, y : Bin) -> Id<Bool>[insideB(l, x, y), inside(l, toNat(x), toNat(y))] =
+  loopXorCong<Pt>(crossAtB(x, y), crossAt(toNat(x), toNat(y)), (a, b) => crossingIs(a, b, x, y), l)
+erased function enclosedIs(l : List<Pt>, x : Bin, y : Bin) -> Id<Bool>[enclosedB(l, x, y), enclosed(l, toNat(x), toNat(y))] =
+  orCong(onLoopB(l, x, y), onLoop(l, toNat(x), toNat(y)), insideB(l, x, y), inside(l, toNat(x), toNat(y)), onLoopIs(l, x, y), insideIs(l, x, y))
+erased function clearIs(x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin, a : Pt, b : Pt) -> Id<Bool>[clearB(x1, y1, x2, y2, a, b), clear(toNat(x1), toNat(y1), toNat(x2), toNat(y2), a, b)] =
+  orCong(binLeq(a.x, x1) ? binLeq(b.x, x1) : false, natLeq(ptX(a), toNat(x1)) ? natLeq(ptX(b), toNat(x1)) : false, (binLeq(x2, a.x) ? binLeq(x2, b.x) : false) ? true : ((binLeq(a.y, y1) ? binLeq(b.y, y1) : false) ? true : (binLeq(y2, a.y) ? binLeq(y2, b.y) : false)), (natLeq(toNat(x2), ptX(a)) ? natLeq(toNat(x2), ptX(b)) : false) ? true : ((natLeq(ptY(a), toNat(y1)) ? natLeq(ptY(b), toNat(y1)) : false) ? true : (natLeq(toNat(y2), ptY(a)) ? natLeq(toNat(y2), ptY(b)) : false)), leqIs2(a.x, x1, b.x, x1), orCong(binLeq(x2, a.x) ? binLeq(x2, b.x) : false, natLeq(toNat(x2), ptX(a)) ? natLeq(toNat(x2), ptX(b)) : false, (binLeq(a.y, y1) ? binLeq(b.y, y1) : false) ? true : (binLeq(y2, a.y) ? binLeq(y2, b.y) : false), (natLeq(ptY(a), toNat(y1)) ? natLeq(ptY(b), toNat(y1)) : false) ? true : (natLeq(toNat(y2), ptY(a)) ? natLeq(toNat(y2), ptY(b)) : false), leqIs2(x2, a.x, x2, b.x), orCong(binLeq(a.y, y1) ? binLeq(b.y, y1) : false, natLeq(ptY(a), toNat(y1)) ? natLeq(ptY(b), toNat(y1)) : false, binLeq(y2, a.y) ? binLeq(y2, b.y) : false, natLeq(toNat(y2), ptY(a)) ? natLeq(toNat(y2), ptY(b)) : false, leqIs2(a.y, y1, b.y, y1), leqIs2(y2, a.y, y2, b.y))))
+erased function okInIs(x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin, a : Pt, b : Pt) -> Id<Bool>[okInB(x1, y1, x2, y2)(a, b), okIn(toNat(x1), toNat(y1), toNat(x2), toNat(y2))(a, b)] =
+  andCong(clearB(x1, y1, x2, y2, a, b), clear(toNat(x1), toNat(y1), toNat(x2), toNat(y2), a, b), alignedB(a, b), aligned(a, b), clearIs(x1, y1, x2, y2, a, b),
+    orCong(binEq(a.x, b.x), natEq(ptX(a), ptX(b)), binEq(a.y, b.y), natEq(ptY(a), ptY(b)), binEqIs(a.x, b.x), binEqIs(a.y, b.y)))
+
+// ---------------------------------------------------------------------------
+// R8. The test of a rectangle and of two corners, and what it proves
+// ---------------------------------------------------------------------------
+
+// the theorem's hypotheses: a column and a row strictly inside, (x1 + 1, y1 + 1) inside, every line clear and aligned
+function fillsFat(l : List<Pt>, x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin) -> Bool =
+  binLeq(inc(inc(x1)), x2) ? (binLeq(inc(inc(y1)), y2) ? (insideB(l, inc(x1), inc(y1)) ? loopAll<Pt>(okInB(x1, y1, x2, y2), l) : false) : false) : false
+// or: one line's box holds both corners (a rectangle along a line)
+function holdsB(x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin) -> (Pt, Pt) -> Bool = (a : Pt, b : Pt) => inBoxB(a, b, x1, y1) ? inBoxB(a, b, x2, y2) : false
+function fillsRect(l : List<Pt>, x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin) -> Bool = fillsFat(l, x1, y1, x2, y2) ? true : loopAny<Pt>(holdsB(x1, y1, x2, y2), l)
+// the box of two corners, whichever way round they are
+function fillsBox(l : List<Pt>, p : Pt, q : Pt) -> Bool = fillsX(l, binLeq(p.x, q.x), p, q)
+function fillsX(l : List<Pt>, o : Bool, p : Pt, q : Pt) -> Bool = o ? fillsY(l, p.x, q.x, binLeq(p.y, q.y), p, q) : fillsY(l, q.x, p.x, binLeq(p.y, q.y), p, q)
+function fillsY(l : List<Pt>, x1 : Bin, x2 : Bin, o : Bool, p : Pt, q : Pt) -> Bool = o ? fillsRect(l, x1, p.y, x2, q.y) : fillsRect(l, x1, q.y, x2, p.y)
+
+erased function leqBin(a : Bin, b : Bin, h : IsTrue(binLeq(a, b))) -> Id<Bool>[natLeq(toNat(a), toNat(b)), true] = trans(sym(binLeqIs(a, b)), isTrueId(binLeq(a, b), h))
+erased function fatOf(a : Bin, b : Bin, h : IsTrue(binLeq(inc(inc(a)), b))) -> Id<Bool>[natLeq(S(S(toNat(a))), toNat(b)), true] =
+  transportT((z : Nat) => Id<Bool>[natLeq(z, toNat(b)), true], trans(incSound(inc(a)), cong((z : Nat) => S(z), incSound(a))))(leqBin(inc(inc(a)), b, h))
+erased function startOf(l : List<Pt>, x1 : Bin, y1 : Bin, h : IsTrue(insideB(l, inc(x1), inc(y1)))) -> IsTrue(inside(l, S(toNat(x1)), S(toNat(y1)))) =
+  transport((z : Nat) => IsTrue(inside(l, S(toNat(x1)), z)), incSound(y1))(
+    transport((z : Nat) => IsTrue(inside(l, z, toNat(inc(y1)))), incSound(x1))(
+      keep(insideB(l, inc(x1), inc(y1)), inside(l, toNat(inc(x1)), toNat(inc(y1))), insideIs(l, inc(x1), inc(y1)), h)))
+erased function allOf(l : List<Pt>, x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin, h : IsTrue(loopAll<Pt>(okInB(x1, y1, x2, y2), l)))
+    -> IsTrue(loopAll<Pt>(okIn(toNat(x1), toNat(y1), toNat(x2), toNat(y2)), l)) =
+  keep(loopAll<Pt>(okInB(x1, y1, x2, y2), l), loopAll<Pt>(okIn(toNat(x1), toNat(y1), toNat(x2), toNat(y2)), l),
+    loopAllCong<Pt>(okInB(x1, y1, x2, y2), okIn(toNat(x1), toNat(y1), toNat(x2), toNat(y2)), (a, b) => okInIs(x1, y1, x2, y2, a, b), l), h)
+
+erased function fillsFatSound(l : List<Pt>, x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin, h : IsTrue(fillsFat(l, x1, y1, x2, y2)))
+    -> (x : Nat, y : Nat, bx : IsTrue(between(toNat(x1), toNat(x2), x)), by : IsTrue(between(toNat(y1), toNat(y2), y))) -> IsTrue(enclosed(l, x, y)) {
+  const A = binLeq(inc(inc(x1)), x2); const B = binLeq(inc(inc(y1)), y2); const C = insideB(l, inc(x1), inc(y1)); const D = loopAll<Pt>(okInB(x1, y1, x2, y2), l);
+  const hb = andR(A, both(B, both(C, D)), h);
+  const hc = andR(B, both(C, D), hb);
+  return boxFilled(l, toNat(x1), toNat(y1), toNat(x2), toNat(y2), allOf(l, x1, y1, x2, y2, andR(C, D, hc)),
+    fatOf(x1, x2, andL(A, both(B, both(C, D)), h)), fatOf(y1, y2, andL(B, both(C, D), hb)), startOf(l, x1, y1, andL(C, D, hc)));
+}
+// a box that holds both corners holds the rectangle between them
+erased function holdsIn(a : Pt, b : Pt, x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin, x : Nat, y : Nat, bx : IsTrue(between(toNat(x1), toNat(x2), x)),
+    by : IsTrue(between(toNat(y1), toNat(y2), y)), s : IsTrue(holdsB(x1, y1, x2, y2)(a, b))) -> IsTrue(inBox(a, b, x, y)) {
+  const h1 = keep(inBoxB(a, b, x1, y1), inBox(a, b, toNat(x1), toNat(y1)), inBoxIs(a, b, x1, y1), andL(inBoxB(a, b, x1, y1), inBoxB(a, b, x2, y2), s));
+  const h2 = keep(inBoxB(a, b, x2, y2), inBox(a, b, toNat(x2), toNat(y2)), inBoxIs(a, b, x2, y2), andR(inBoxB(a, b, x1, y1), inBoxB(a, b, x2, y2), s));
+  return andI(between(ptX(a), ptX(b), x), between(ptY(a), ptY(b), y),
+    betweenIn(ptX(a), ptX(b), toNat(x1), toNat(x2), x, andL(between(ptX(a), ptX(b), toNat(x1)), between(ptY(a), ptY(b), toNat(y1)), h1),
+      andL(between(ptX(a), ptX(b), toNat(x2)), between(ptY(a), ptY(b), toNat(y2)), h2), bx),
+    betweenIn(ptY(a), ptY(b), toNat(y1), toNat(y2), y, andR(between(ptX(a), ptX(b), toNat(x1)), between(ptY(a), ptY(b), toNat(y1)), h1),
+      andR(between(ptX(a), ptX(b), toNat(x2)), between(ptY(a), ptY(b), toNat(y2)), h2), by));
+}
+erased function rectBy(l : List<Pt>, x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin, f : Bool, ef : Id<Bool>[fillsFat(l, x1, y1, x2, y2), f],
+    h : IsTrue(f ? true : loopAny<Pt>(holdsB(x1, y1, x2, y2), l)))
+    -> (x : Nat, y : Nat, bx : IsTrue(between(toNat(x1), toNat(x2), x)), by : IsTrue(between(toNat(y1), toNat(y2), y))) -> IsTrue(enclosed(l, x, y)) {
+  if (f) { return fillsFatSound(l, x1, y1, x2, y2, idIsTrue(fillsFat(l, x1, y1, x2, y2), ef)); }
+  return (x, y, bx, by) => onOf(l, x, y, loopAnyBy<Pt>(holdsB(x1, y1, x2, y2), boxAt(x, y), (a, b, s) => holdsIn(a, b, x1, y1, x2, y2, x, y, bx, by, s), l)(h));
+}
+erased function fillsRectSound(l : List<Pt>, x1 : Bin, y1 : Bin, x2 : Bin, y2 : Bin, h : IsTrue(fillsRect(l, x1, y1, x2, y2)))
+    -> (x : Nat, y : Nat, bx : IsTrue(between(toNat(x1), toNat(x2), x)), by : IsTrue(between(toNat(y1), toNat(y2), y))) -> IsTrue(enclosed(l, x, y)) =
+  rectBy(l, x1, y1, x2, y2, fillsFat(l, x1, y1, x2, y2), Refl, h)
+erased function fillsYSound(l : List<Pt>, x1 : Bin, x2 : Bin, o : Bool, p : Pt, q : Pt, h : IsTrue(fillsY(l, x1, x2, o, p, q)))
+    -> (x : Nat, y : Nat, bx : IsTrue(between(toNat(x1), toNat(x2), x)), by : IsTrue(between(ptY(p), ptY(q), y))) -> IsTrue(enclosed(l, x, y)) {
+  if (o) { return fillsRectSound(l, x1, p.y, x2, q.y, h); }
+  return (x, y, bx, by) => fillsRectSound(l, x1, q.y, x2, p.y, h)(x, y, bx, keep(between(ptY(p), ptY(q), y), between(ptY(q), ptY(p), y), betweenSym(ptY(p), ptY(q), y), by));
+}
+erased function fillsXSound(l : List<Pt>, o : Bool, p : Pt, q : Pt, h : IsTrue(fillsX(l, o, p, q))) -> Filled(l, p, q) {
+  if (o) {
+    return (x, y, hb) => fillsYSound(l, p.x, q.x, binLeq(p.y, q.y), p, q, h)(x, y,
+      andL(between(ptX(p), ptX(q), x), between(ptY(p), ptY(q), y), hb), andR(between(ptX(p), ptX(q), x), between(ptY(p), ptY(q), y), hb));
+  }
+  return (x, y, hb) => fillsYSound(l, q.x, p.x, binLeq(p.y, q.y), p, q, h)(x, y,
+    keep(between(ptX(p), ptX(q), x), between(ptX(q), ptX(p), x), betweenSym(ptX(p), ptX(q), x), andL(between(ptX(p), ptX(q), x), between(ptY(p), ptY(q), y), hb)),
+    andR(between(ptX(p), ptX(q), x), between(ptY(p), ptY(q), y), hb));
+}
+// The test of two corners, proven: every tile of their box is enclosed.
+erased function fillsBoxSound(l : List<Pt>, p : Pt, q : Pt, h : IsTrue(fillsBox(l, p, q))) -> Filled(l, p, q) = fillsXSound(l, binLeq(p.x, q.x), p, q, h)
+
+// A tile w of the box that is not enclosed: the box is not filled.
+erased function notFilled(l : List<Pt>, p : Pt, q : Pt, w : Pt, hin : IsTrue(inBoxB(p, q, w.x, w.y)), out : Id<Bool>[enclosedB(l, w.x, w.y), false], f : Filled(l, p, q))
+    -> IsTrue(false) =
+  keep(enclosed(l, ptX(w), ptY(w)), false, trans(sym(enclosedIs(l, w.x, w.y)), out),
+    f(ptX(w), ptY(w), keep(inBoxB(p, q, w.x, w.y), inBox(p, q, ptX(w), ptY(w)), inBoxIs(p, q, w.x, w.y), hin)))
+
+export {
+  Pt, MkPt, ptX, ptY, between, inBox, crossing, boxAt, crossAt, onLoop, inside, enclosed, Filled,
+  betweenFst, betweenSnd, betweenCases, betweenSym, betweenLo, betweenHi, betweenIn,
+  hBlocked, hBlockedAt, vSide, vBlocked, vBlockedAt, hStep, vStep, clear, aligned, okIn, boxFilled,
+  betweenB, inBoxB, crossingB, boxAtB, crossAtB, onLoopB, insideB, enclosedB, clearB, alignedB, okInB,
+  betweenIs, inBoxIs, crossingIs, onLoopIs, insideIs, enclosedIs, clearIs, okInIs,
+  fillsFat, holdsB, fillsRect, fillsBox, fillsX, fillsY, fillsFatSound, fillsRectSound, fillsBoxSound, notFilled
+}

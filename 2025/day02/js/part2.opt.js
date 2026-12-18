@@ -766,7 +766,7 @@ function digitsInt($p0, $p1) {
   }
 }
 
-function notZero(d) {
+function $d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d) {
   const $s = d;
   switch ($s.tag) {
     case "D0": { return false; }
@@ -892,7 +892,7 @@ function borrow($p0) {
   $t.tail = $b;
   return $h;
 } }
-      default: { let d = $v.head; let rest = $v.tail; if (notZero(d)) {
+      default: { let d = $v.head; let rest = $v.tail; if ($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d)) {
   let $b = Cons(prevDigit(d), rest);
   if ($t === undefined) {
     return $b;
@@ -1020,7 +1020,7 @@ function idOf(s) {
     case "None": { return one; }
     default: { const $s$1 = $s.value; switch ($s$1.tag) {
   case "Nil": { return one; }
-  default: { let d = $s$1.head; return whenTrue(notZero(d), (lead) => MkId(d, $s$1.tail), one); }
+  default: { let d = $s$1.head; return whenTrue($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d), (lead) => MkId(d, $s$1.tail), one); }
 } }
   }
 }
@@ -1211,7 +1211,7 @@ function firstTrack(lo, k, p, rest) {
 
 function firstBy(lo, k, p, q, rest) {
   const d = q.head;
-  return whenTrue((((a) => (((b) => a ? b : false))(binLeBy(binFrom(BZ, concat(replicate(k, p))), lo, true))))(notZero(d)), (t) => Some(trackFrom(k, MkId(d, q.tail), rest)), None);
+  return whenTrue((((a) => (((b) => a ? b : false))(binLeBy(binFrom(BZ, concat(replicate(k, p))), lo, true))))($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d)), (t) => Some(trackFrom(k, MkId(d, q.tail), rest)), None);
 }
 
 function enough($p0, $p1, $p2, $p3, $p4, $p5, $p6) {

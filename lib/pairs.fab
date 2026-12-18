@@ -21,6 +21,8 @@
 //     tests holds at every two elements in their order (`Sub`, lib/elem.fab); `crossAll(g, xs, ys)`: every x of xs
 //     and y of ys pass g together, and `crossAt` says so at two elements; `anyWith(g, ys)`: some element passes g,
 //     and `anyFound` gives it, as a `Found` (the element, where it is, and that it passes).
+//   - (2025 Day 9 part 2) `hintedPairs(t, xs, hss)`: every two elements pass t with a hint of their own, one
+//     check per pair; `hintedSub` gives the hint that passed at two elements in their order, as a `Hinted`.
 //
 // `tally` and `countPairs` recurse as deep as the list is long. `tallyAcc` and `countPairsAcc` are the same
 // counts as loops, for long lists (`tallyAccIs`, `countPairsAccIs`).
@@ -382,7 +384,53 @@ erased function anyCons<A>(g : (A) -> Bool, y : A, rest : List<A>, s : Bool, e :
   return foundLater<A>(g, y, rest, anyFound<A>(g, rest)(h));
 }
 
+// ---------------------------------------------------------------------------
+// P8. Every pair, each with a hint of its own (2025 Day 9 part 2)
+// ---------------------------------------------------------------------------
+//
+// `hintedPairs(t, xs, hss)` tests t(h, x, y) for every two elements x before y of xs, where h is the pair's own
+// hint: hss has a list for each x, with one hint for each later y, in order. A test that needs a witness (a point
+// inside a rectangle, a divisor) then costs one check per pair instead of a search. Too few hints is a failed test.
+// `hintedSub`: at every two elements in their order (`Sub`, lib/elem.fab), some hint passes (`Hinted`, a
+// proposition: which hint it was is only known inside a proof).
+function hintedWith<A, H>(t : (H, A, A) -> Bool, x : A, ys : List<A>, hs : List<H>) -> Bool = switch ys {
+  Nil => true;
+  Cons(y, rest) => switch hs { Nil => false; Cons(h, hr) => t(h, x, y) ? hintedWith(t, x, rest, hr) : false; };
+}
+function hintedPairs<A, H>(t : (H, A, A) -> Bool, xs : List<A>, hss : List<List<H>>) -> Bool = switch xs {
+  Nil => true;
+  Cons(x, rest) => switch hss { Nil => false; Cons(hs, hr) => hintedWith<A, H>(t, x, rest, hs) ? hintedPairs(t, rest, hr) : false; };
+}
+prop Hinted<A, H>(t : (H, A, A) -> Bool, x : A, y : A) { MkHinted(h : H, ok : IsTrue(t(h, x, y))) }
+erased function hintedOf<A, H>(t : (H, A, A) -> Bool, x : A, y : A, h : H, ok : IsTrue(t(h, x, y))) -> Hinted<A, H>(t, x, y) = MkHinted(t, x, y, h, ok)
+
+erased function hintedHere<A, H>(t : (H, A, A) -> Bool, x : A, y : A, yt : List<A>, hs : List<H>)
+    -> (k : IsTrue(hintedWith<A, H>(t, x, Cons(y, yt), hs))) -> Hinted<A, H>(t, x, y) = switch hs {
+  Nil => (k) => switch k { };
+  Cons(h, hr) => (k) => hintedOf<A, H>(t, x, y, h, andL(t(h, x, y), hintedWith<A, H>(t, x, yt, hr), k));
+}
+erased function hintedWithElem<A, H>(t : (H, A, A) -> Bool, x : A, ys : List<A>, hs : List<H>, y : A, m : Elem<A>[y, ys])
+    -> (k : IsTrue(hintedWith<A, H>(t, x, ys, hs))) -> Hinted<A, H>(t, x, y) = switch m {
+  Here<y1, yt> => hintedHere<A, H>(t, x, y, yt, hs);
+  There<y1, z, yt>(later) => switch hs {
+    Nil => (k) => switch k { };
+    Cons(h, hr) => (k) => hintedWithElem<A, H>(t, x, yt, hr, y, later)(andR(t(h, x, z), hintedWith<A, H>(t, x, yt, hr), k));
+  };
+}
+erased function hintedSub<A, H>(t : (H, A, A) -> Bool, xs : List<A>, hss : List<List<H>>, x : A, y : A, on : Sub<A>[Cons(x, Cons(y, Nil<A>)), xs])
+    -> (k : IsTrue(hintedPairs<A, H>(t, xs, hss))) -> Hinted<A, H>(t, x, y) = switch on {
+  Keep<x1, yt, xt>(rest) => switch hss {
+    Nil => (k) => switch k { };
+    Cons(hs, hr) => (k) => hintedWithElem<A, H>(t, x, xt, hs, y, subHead<A>(y, Nil<A>, xt, rest))(andL(hintedWith<A, H>(t, x, xt, hs), hintedPairs<A, H>(t, xt, hr), k));
+  };
+  Leave<x1, yt, xt>(rest) => switch hss {
+    Nil => (k) => switch k { };
+    Cons(hs, hr) => (k) => hintedSub<A, H>(t, xt, hr, x, y, rest)(andR(hintedWith<A, H>(t, x1, xt, hs), hintedPairs<A, H>(t, xt, hr), k));
+  };
+}
+
 export {
+  hintedWith, hintedPairs, Hinted, MkHinted, hintedOf, hintedHere, hintedWithElem, hintedSub,
   allHead, allRest, allWithElem, allPairsSub, crossAll, crossHead, crossRest, crossAt, anyWith, Found, MkFound, foundHere, foundLater, anyFound, anyCons,
   noneHowMany, noneElem, howManyIs,
   passesOpt, atPasses, passing, firstIf, laterAt, firstHowMany, tallyIs, tallyAcc, tallyAccIs,

@@ -127,6 +127,8 @@ const MkDoc = (doc) => ({ tag: "MkDoc", doc });
 const Found = (g, ys) => "Found";
 const MkFound = (y, m, ok) => ({ tag: "MkFound", y, m, ok });
 
+const Hinted = (t, x, y) => "Hinted";
+
 const Reach = (start, step, x) => "Reach";
 
 const Before = (step, M, rank, x) => "Before";
@@ -2460,6 +2462,10 @@ function eqB(u, v) {
   return u ? v : not(v);
 }
 
+function xor(a, b) {
+  return a ? not(b) : b;
+}
+
 function natEq($p0, $p1) {
   while (true) {
     let a = $p0;
@@ -4763,6 +4769,54 @@ function anyWith($p0, $p1) {
   $p0 = g;
   $p1 = rest;
   continue;
+} }
+    }
+  }
+}
+
+function hintedWith($p0, $p1, $p2, $p3) {
+  while (true) {
+    let t = $p0;
+    let x = $p1;
+    let ys = $p2;
+    let hs = $p3;
+    let $v = ys;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let y = $v.head; let rest = $v.tail; let $v1 = hs; switch ($v1.tag) {
+  case "Nil": { return false; }
+  default: { let h = $v1.head; let hr = $v1.tail; if (t(h, x, y)) {
+  $p0 = t;
+  $p1 = x;
+  $p2 = rest;
+  $p3 = hr;
+  continue;
+} else {
+  return false;
+} }
+} }
+    }
+  }
+}
+
+function hintedPairs($p0, $p1, $p2) {
+  while (true) {
+    let t = $p0;
+    let xs = $p1;
+    let hss = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; let $v1 = hss; switch ($v1.tag) {
+  case "Nil": { return false; }
+  default: { let hs = $v1.head; let hr = $v1.tail; if (hintedWith(t, x, rest, hs)) {
+  $p0 = t;
+  $p1 = rest;
+  $p2 = hr;
+  continue;
+} else {
+  return false;
+} }
 } }
     }
   }

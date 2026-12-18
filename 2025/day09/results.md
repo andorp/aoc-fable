@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4471 lines, `js/part1.opt.js`: 1508 lines.
+`js/part1.js`: 4525 lines, `js/part1.opt.js`: 1508 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -19,19 +19,60 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/best-up-right` | `100` | same | same |
 | `cases/big-numbers` | `121932631136092059019128` | same | same |
 | `cases/blank-line` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
+| `cases/collinear` | `55` | same | same |
 | `cases/empty` | `refused: fewer than two tiles` | same | same |
 | `cases/example-every every` | `50` | same | same |
 | `cases/high-zero-bits` | `63` | same | same |
+| `cases/huge` | `3600000000000000000000000130000000000000000000000001` | same | same |
 | `cases/leading-space` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
 | `cases/leading-zero` | `35` | same | same |
 | `cases/minus` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
+| `cases/neighbours` | `231` | same | same |
 | `cases/not-a-tile` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
 | `cases/one-column` | `9` | same | same |
 | `cases/one-row` | `9` | same | same |
 | `cases/one-tile` | `refused: fewer than two tiles` | same | same |
+| `cases/pocket` | `475` | same | same |
 | `cases/random-300` | `8717647878` | same | same |
 | `cases/random-300-every every` | `8717647878` | same | same |
 | `cases/same-twice` | `1` | same | same |
+| `cases/slit` | `121` | same | same |
 | `cases/three-numbers` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
+| `cases/two-thick` | `22` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5550 lines, `js/part2.opt.js`: 2048 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `24` | same | same |
+| `input` | `1574717268` | same | same |
+| `cases/all-alike` | `1` | same | same |
+| `cases/anti-diagonal` | `refused: two tiles in a row of the list are not on one row or column` | same | same |
+| `cases/best-down-right` | `refused: two tiles in a row of the list are not on one row or column` | same | same |
+| `cases/best-up-right` | `refused: two tiles in a row of the list are not on one row or column` | same | same |
+| `cases/big-numbers` | `refused: two tiles in a row of the list are not on one row or column` | same | same |
+| `cases/blank-line` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
+| `cases/collinear` | `55` | same | same |
+| `cases/empty` | `refused: fewer than two tiles` | same | same |
+| `cases/example-every every` | `24` | same | same |
+| `cases/high-zero-bits` | `refused: two tiles in a row of the list are not on one row or column` | same | same |
+| `cases/huge` | `1400000000000000000000000090000000000000000000000001` | same | same |
+| `cases/leading-space` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
+| `cases/leading-zero` | `refused: two tiles in a row of the list are not on one row or column` | same | same |
+| `cases/minus` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
+| `cases/neighbours` | `120` | same | same |
+| `cases/not-a-tile` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
+| `cases/one-column` | `9` | same | same |
+| `cases/one-row` | `9` | same | same |
+| `cases/one-tile` | `refused: fewer than two tiles` | same | same |
+| `cases/pocket` | `refused: the hinted pair's rectangle is not shown to hold only red or green tiles` | same | same |
+| `cases/random-300` | `refused: two tiles in a row of the list are not on one row or column` | same | same |
+| `cases/random-300-every every` | `refused: two tiles in a row of the list are not on one row or column` | same | same |
+| `cases/same-twice` | `1` | same | same |
+| `cases/slit` | `refused: the hinted pair's rectangle is not shown to hold only red or green tiles` | same | same |
+| `cases/three-numbers` | `refused: not a list of tiles (column,row in digits on each line)` | same | same |
+| `cases/two-thick` | `refused: the hinted pair's rectangle is not shown to hold only red or green tiles` | same | same |
 
 **All builds agree with `fable run`.**

@@ -2729,6 +2729,10 @@ function eqB(u, v) {
   return u ? v : not(v);
 }
 
+function xor(a, b) {
+  return a ? not(b) : b;
+}
+
 function Settles(o, c) {
   {
     const $sw = o;
