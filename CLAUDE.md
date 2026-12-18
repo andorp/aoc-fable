@@ -1187,12 +1187,16 @@ effect function main() -{IO}-> Unit {
 - **An order that no answer can see is held only by a pin.** With `+` and `*` the totals don't depend on the order of the numbers. A variant that reads
   left to right *consistently* (specification, program and proofs changed together) checks, and prints the right answer. Pin the list itself in the
   puzzle's order (`exampleNumbers`). Reading in the puzzle's order also spared us commutativity of `*` on `Int`, which the release can't prove.
-- **A failing example hides a failing plain lemma too**, not only a constructor argument (Day 8) or a `Refl` (Day 9): `numbers` without `reverse` broke
-  `stackIs`, and only the example 50 lines below was reported.
+- **A failing example hides an error a change to the specification causes far away.** Dropping `reverse` from `numbers` broke the `trans` chain of
+  `stackIs`, and only `exampleNumbers`, 50 lines below, was reported: the message suggests the specification is wrong, not that a theorem stopped
+  holding (the same mechanism as Days 8 and 9). Delete the examples and check again.
 - `mapCong<A, B>(f, g, e : (x : A) -> Id<B>[f(x), g(x)], xs)` checks with `e(x)` inside `cong`'s argument, and the day passes a lemma as `e`:
   `(c : Column(S(k))) => columnIs<S(k)>(c)`.
-- **A random sweep must produce inputs each part answers.** Part 1's sheets (a number per row) put gaps inside columns, and part 2 refused almost all
-  of them. Lay out half of the sheets by columns, give every sheet to both parts, and count each part's refusals.
+- **A random sweep must produce inputs each part answers.** Part 1's sheets (a number per row) put gaps inside columns: part 2 refused 96 of 174 of
+  them without a defect. Lay out half of the sheets by columns (part 2 refused none of 226), give every sheet to both parts, and count each part's
+  refusals per layout.
+- **`*` on `Int` has no laws in the release, `+` has them by conversion**: `Id<Int>[a + b, b + a] = Refl` checks, `Id<Int>[a * b, b * a] = Refl` doesn't,
+  nor does associativity, whose refusal prints both sides as `a*b*c` (the printer drops the parentheses of `a*(b*c)`; `a-(b-c)` and `a*(b+c)` keep theirs).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

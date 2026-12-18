@@ -296,7 +296,7 @@ has to be a loop, and is: `runPieces`, `columnsFrom`, `rowsAcrossFast`, `slotsOf
 
 [`results.md`](results.md) has every case three ways, and the bundles agree with `fable run`; each answer is also the reference's. The sweep ([`reference/sweep.py`](reference/sweep.py)) compared 300 and then 500 random sheets with seeds 1 and 2, about half with a defect
 (a second sign, no sign, an empty cell, two numbers in a cell, a digit among the signs, a sign among the digits, a ragged line, a stray character): no difference. Since part 2 it also lays out half of the sheets
-by columns, which part 1 mostly refuses (488 of the 800); section 12 has both parts' numbers.
+by columns, one number per column; section 12 has both parts' numbers.
 
 ## What is *not* proven
 
@@ -375,8 +375,16 @@ function finish2(o : Stack) -> Option<Int> = switch o { MkStack(ns, sn) => evalu
 `readColumn` runs part 1's row automaton (`readStep`) down the column, and `see` is part 1's sign automaton. `finish2` combines the stack as it is: its top is the rightmost column.
 
 Why not combine as we go, which would need no stack? Because the sign may stand under any column of its problem, so the operator may not be known until the last column. And combining left to right would
-compute (623 + 431) + 4 where the specification says (4 + 431) + 623: equal, but only by commutativity and associativity, which the release can't prove for `*` on `Int` (no ring laws for products of unknowns).
-The stack keeps the puzzle's order, so the proof needs neither.
+compute (623 + 431) + 4 where the specification says (4 + 431) + 623: equal, but only by commutativity and associativity. For `+` the checker's normalizer knows them (`Id<Int>[a + b, b + a] = Refl`
+checks); for `*` it doesn't, and the release has no lemma for it:
+
+```
+erased function t(a : Int, b : Int, c : Int) -> Id<Int>[a * b, b * a] = Refl
+type error: cannot unify Id<Int>[a*b, a*b] with Id<Int>[a*b, b*a]
+```
+
+(Associativity, `(a * b) * c` against `a * (b * c)`, is refused too, with both sides printed as `a*b*c`: the printer drops the parentheses of `a*(b*c)`, and only the clause "these print alike, but they part
+at `a*b` against `a`" tells them apart.) The stack keeps the puzzle's order, so the proof needs neither law.
 
 The pass is part 1's `runPieces` with `pushStep`, `finish2` and the same `blankColumn`. It is faster than part 1: one push per column instead of one step in every row. Our input takes 0.05 s in node.
 
@@ -434,6 +442,12 @@ erased function fastIs2(sheet : Sheet) -> Id<Option<Int>>[fast2(sheet), grandTot
 
 The answer carries the equation (`Total2`), and `printedIs2` proves the read-out, as in part 1. The file checks in 6.7 s, 6.4 s of them without the pins; it checked at the first try.
 
+`answers2`, `grandTotal2` and `closeAllIs2` repeat part 1's `answers`, `grandTotal` and `closeAllIs` with `answer2` in place of `answer`: ten lines each. Making the problem's reading a parameter of part 1's
+would have meant restating part 1's specification as a fold over a `map`; the part that is really shared, cutting at blank columns in one pass, already is a parameterized library piece (`runPiecesFrom`).
+
+**What the specification shares with the program**: part 1's cells and `blankColumn`, `see`/`seenOp` against `opOf` (proven equal by part 1's `noSignIs`), and `evaluateList` with `combineList` and `apply`,
+which both sides call. A bug in those is invisible to the theorem; the pins below see it.
+
 ## 11. Pins, and an order that only a pin sees
 
 ```fable
@@ -465,6 +479,8 @@ Without it, everything checks and the input still gives 11052310600986. A theore
 | `numbers` without `reverse` | `stackIs` (with the pins removed) | `cannot unify Id<List<Option<Int>>>[foldl<…>(…, Nil<Option<Int>>, p), reverseOnto<Option<Int>>(map<…>(…, p), Nil<Option<Int>>)] with Id<List<Option<Int>>>[foldl<…>(…, Nil<Option<Int>>, p), numbers(k, p)]` |
 | both read bottom to top (`columnNumber` and `readColumn`) | `exampleNumbers` | `… (that is, Id<List<Option<Int>>>[Cons<Option<Int>>(Some<Int>(4), Cons<Option<Int>>(Some<Int>(134), Cons<Option<Int>>(Some<Int>(326), …` |
 | one more printed | `printedIs2` | `cannot unify Id<String>[report2(fast2(sheet)), report2(grandTotal2(sheet))] with Id<String>[printed2(sheet), report2(grandTotal2(sheet))]` |
+| `combineList` skips a number (shared by both sides) | `exampleAnswers2` | `cannot unify Id<List<Option<Int>>>[answers2(S(S(Z)), problems(S(S(Z)), …)), …]` |
+| `evaluateList` starts from 0 instead of the first number (shared) | `exampleAnswers2` | the same message: every product is 0 |
 
 With the pins in place, "`numbers` without `reverse`" is reported only at `exampleNumbers`, 50 lines below the lemma that no longer holds. A failing compile-time example hides earlier errors, as on 2026 Days 8 and 9;
 here the hidden one is a plain lemma. When an example fails and the specification looks right, delete the examples and check again.
@@ -489,7 +505,9 @@ Times in node, start-up included, the best of five runs:
 
 New cases: `sign-only-column` and `gap-in-column` (refused), and `thirty-rows` (30 rows of digits, so every column is a 30-digit number; `Int` is exact). Every case runs through both parts in
 [`results.md`](results.md), and each part's answers are its reference's. The sweep now lays out half of its sheets by columns, one number per column padded above and below, and gives every sheet to both
-parts: with seeds 1 and 2, 800 sheets, part 1 refused 488 and part 2 436, with no difference from either reference.
+parts: with seeds 1 and 2, 800 sheets, part 1 refused 488 and part 2 436, with no difference from either reference. Among the sheets without a defect, part 2 refused 96 of the 174 laid out by
+rows (a short number in a row leaves a gap in a column) and none of the 226 laid out by columns; part 1 refused 141 of the 226 laid out by columns and 9 of the 174 by rows (a row of short numbers,
+all padded the same way, can leave a blank column inside a problem). Before the column layout, part 2's sweep would have tested refusals far more than answers.
 
 ## What is *not* proven, for part 2
 
