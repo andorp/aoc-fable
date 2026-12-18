@@ -46,10 +46,13 @@ const MkBlock = (a, b) => ({ tag: "MkBlock", a, b });
 
 const MkDoc = (doc) => ({ tag: "MkDoc", doc });
 
+const Num = "Num";
 const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
 
+const Range = "Range";
 const MkRange = (from, to) => ({ tag: "MkRange", from, to });
 
+const Database = "Database";
 const MkDb = (ranges, ids) => ({ tag: "MkDb", ranges, ids });
 
 const MkVerdict = (v) => ({ tag: "MkVerdict", v });
@@ -58,6 +61,7 @@ const MkCount = (n) => ({ tag: "MkCount", n });
 
 const MkAnswer = (db, n) => ({ tag: "MkAnswer", db, n });
 
+const Entry = "Entry";
 const MkEntry = (lo, hi, loB, hiB, at) => ({ tag: "MkEntry", lo, hi, loB, hiB, at });
 
 const MkPlan = (blocks, hints) => ({ tag: "MkPlan", blocks, hints });
@@ -81,6 +85,76 @@ function idiv(n, d) {
 
 function digit(d) {
   return "0123456789".slice(Number(d), Number(d + 1n));
+}
+
+function natAdd($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natMul($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $ap = b; while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natLeq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return true; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
 }
 
 function intToNat($p0) {
@@ -729,6 +803,18 @@ function digitBin(d) {
   }
 }
 
+function numFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), intToNat(digitInt(d))); $p1 = rest; continue; }
+    }
+  }
+}
+
 const tenBin = B0(B1(B0(B1(BZ))));
 
 function binFrom($p0, $p1) {
@@ -876,7 +962,7 @@ function underBin(b, h) {
   }
 }
 
-function fits(l, h, a, b) {
+function $d$d$d$d$d$d$d$d$d$dlib$dintervals$m$fits(l, h, a, b) {
   return both(binLeq(l, a), (((a) => (((b) => a ? b : false))(underBin(b, h))))(binLeBy(a, b, false)));
 }
 
@@ -886,7 +972,7 @@ function nodeOf(l, h, a, b, left, right) {
     case "None": { return None; }
     default: { const $s$1 = right; switch ($s$1.tag) {
   case "None": { return None; }
-  default: return whenTrue(fits(l, h, a, b), (ok) => Some(INode(a, b, $s.value, $s$1.value)), None);
+  default: return whenTrue($d$d$d$d$d$d$d$d$d$dlib$dintervals$m$fits(l, h, a, b), (ok) => Some(INode(a, b, $s.value, $s$1.value)), None);
 } }
   }
 }
@@ -1037,6 +1123,11 @@ function idOf(d, more) {
   return MkNum(d, more, binFrom(BZ, Cons(d, more)));
 }
 
+function number(x) {
+  const ds = digits(x);
+  return numFrom(Z, ds);
+}
+
 function showNum(x) {
   return digitsText(digits(x));
 }
@@ -1068,10 +1159,46 @@ function guess(ls) {
   return MkDb(map(rangeOf, reverseOnto(beforeOnto(ls, Nil), Nil)), map(numOf, afterBlank(ls)));
 }
 
+function inRange(r, y) {
+  const a = natLeq(numFrom(Z, digits(r.from)), y);
+  const b = natLeq(y, numFrom(Z, digits(r.to)));
+  return a ? b : false;
+}
+
+function fresh($p0, $p1) {
+  while (true) {
+    let rs = $p0;
+    let y = $p1;
+    let $v = rs;
+    switch ($v.tag) {
+      case "Nil": { return false; }
+      default: { let r = $v.head; let rest = $v.tail; if (inRange(r, y)) {
+  return true;
+} else {
+  $p0 = rest;
+  $p1 = y;
+  continue;
+} }
+    }
+  }
+}
+
+function isFresh(rs) {
+  return (x) => fresh(rs, numFrom(Z, digits(x)));
+}
+
 function holds(k, y) {
   const a = binLeBy(k.i.from.bin, y, false);
   const b = binLeBy(y, k.i.to.bin, false);
   return a ? b : false;
+}
+
+function loOf(r) {
+  return r.from.bin;
+}
+
+function hiOf(r) {
+  return r.to.bin;
 }
 
 function covered(t, r) {
@@ -1311,6 +1438,10 @@ function solve(text, db) {
   return report(text, db, ivsOf(p.blocks), p.hints);
 }
 
+function id1(d) {
+  return idOf(d, Nil);
+}
+
 function id2(a, b) {
   return idOf(a, Cons(b, Nil));
 }
@@ -1329,6 +1460,10 @@ const exampleDb = MkDb(Cons(range3, Cons(range10, Cons(range16, Cons(range12, Ni
 
 const endsDb = MkDb(Cons(range3, Nil), Cons(idOf(D2, Nil), Cons(idOf(D3, Nil), Cons(idOf(D5, Nil), Cons(idOf(D5, Nil), Cons(idOf(D7, Nil), Nil))))));
 
+function bin(d) {
+  return binFrom(BZ, Cons(d, Nil));
+}
+
 function bin2(a, b) {
   return binFrom(BZ, Cons(a, Cons(b, Nil)));
 }
@@ -1336,6 +1471,10 @@ function bin2(a, b) {
 const exampleDoc = MkDoc(exampleDb);
 
 const exampleKnown = listedAll(exampleDb.ranges, Nil);
+
+function knownAt(i) {
+  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(exampleKnown, intToNat(i));
+}
 
 const nothing = None;
 

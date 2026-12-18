@@ -13,16 +13,19 @@
 //
 // `sameHowMany` (part 2): two properties that imply each other hold of equally many things.
 //
+// `distinctAppend` (2025 Day 5 part 2): two lists without repetition and with no element in common append to one;
+// `dconsOf` is `DCons` as a lemma, for a hypothesis applied in its field.
+//
 // The number is an `Int`, since a program counts with `Int`: `fable:nat`'s `natToInt` is only in the proof.
 
-import { List, Cons, Nil, lengthNat } from "fable:list"
+import { List, Cons, Nil, lengthNat, appendList } from "fable:list"
 import { Nat, Z, S, natLeq, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { isTrueId } from "./prop.fab"
+import { isTrueId, orCase } from "./prop.fab"
 import { transport } from "./id.fab"
 import { natLeqAntisym, upTo, leqSelf } from "./natprops.fab"
-import { Elem, Here, There, elemCase, Distinct, DNil, DCons } from "./elem.fab"
+import { Elem, Here, There, elemCase, elemSplit, Distinct, DNil, DCons } from "./elem.fab"
 
 // ---------------------------------------------------------------------------
 // M1. The specification
@@ -76,6 +79,16 @@ erased function twice<A>(x : A, t : List<A>, once : Distinct<A>[Cons(x, t)], y :
   freshOf(x, t, once)(transport((z : A) => Elem<A>[z, t], s)(m))
 
 // two lists of the things with P: each fits into the other
+// two lists without repetition, with nothing in both: their concatenation has none either (2025 Day 5 part 2)
+erased function distinctAppend<A>(xs : List<A>, ys : List<A>, dx : Distinct<A>[xs], dy : Distinct<A>[ys],
+    apart : (x : A, ex : Elem<A>[x, xs], ey : Elem<A>[x, ys]) -> Absurd) -> Distinct<A>[appendList(xs, ys)] = switch xs {
+  Nil => dy;
+  Cons(x, t) => dconsOf<A>(x, appendList(t, ys),
+    (e) => orCase(elemSplit(x, t, ys, e))((e1) => freshOf(x, t, dx)(e1))((e2) => apart(x, Here, e2)),
+    distinctAppend(t, ys, restOf(x, t, dx), dy, (z, ez, ey) => apart(z, There(ez), ey)));
+}
+erased function dconsOf<A>(x : A, t : List<A>, fresh : (e : Elem<A>[x, t]) -> Absurd, rest : Distinct<A>[t]) -> Distinct<A>[Cons(x, t)] = DCons(fresh, rest)
+
 erased function sameLength<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(P, n), b : HowMany<A>(P, m)) -> Id<Nat>[lengthNat(a.xs), lengthNat(b.xs)] =
   natLeqAntisym(lengthNat(a.xs), lengthNat(b.xs),
     isTrueId(natLeq(lengthNat(a.xs), lengthNat(b.xs)), fits(a.xs, b.xs, a.once, (x, e) => b.every(x, a.only(x, e)))),
@@ -87,4 +100,4 @@ erased function oneHowMany<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(
 erased function sameHowMany<A>(P : (A) -> Prop, Q : (A) -> Prop, n : Int, a : HowMany<A>(P, n), pq : (x : A, h : P(x)) -> Q(x), qp : (x : A, h : Q(x)) -> P(x)) -> HowMany<A>(Q, n) =
   MkHowMany(Q, n, a.xs, a.once, (x, e) => pq(x, a.only(x, e)), (x, h) => a.every(x, qp(x, h)), a.size)
 
-export { HowMany, MkHowMany, sameHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }
+export { HowMany, MkHowMany, distinctAppend, dconsOf, sameHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }

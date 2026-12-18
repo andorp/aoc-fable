@@ -269,7 +269,7 @@ the result (`guess(text)` written twice). Taking the guess once, in `keepDoc`, c
 Multiplying ten by the number so far, instead of the number by ten, made the large input 10–20% faster, but took the check of 2025 Day 2 part 2 from 18 s to 31 s for a reason we haven't found
 (see [`lib/README.md`](../../lib/README.md)), so `lib/decimal.fab` keeps the old order.
 
-[`results.md`](results.md) has every case three ways: all agree. The sweep compared 400 small databases and 100 with 15-digit numbers with the reference: 1,916 IDs at or next to an end of a range, no refusal, no difference.
+[`results.md`](results.md) has every case three ways: all agree. The sweep compared 400 small databases and 100 with 15-digit numbers with the reference: 2,092 IDs at or next to an end of a range, no refusal, no difference.
 
 ## What is *not* proven
 
@@ -280,3 +280,259 @@ Multiplying ten by the number so far, instead of the number by ten, made the lar
 - **That the program answers at all.** The certificate is sound, not complete: a bug in the hints, or a number with a zero spelled `B0(BZ)`, would give a refusal. `binNum` spells every number with no leading zero bit
   (checked on `0`, `00`, `007`, `10`, `100`, `8`), and the sweep had no refusal.
 - **The compiler** and node.
+
+# Part 2: every fresh ID
+
+**Puzzle.** The available IDs no longer matter. How many IDs do the ranges consider fresh, all of them, that is how many numbers lie in at least one range? In the example it is **14** (3, 4, 5 and
+10 to 20), and for our input **338258295736104**.
+
+That number is the plan's first constraint: a list of 3 · 10¹⁴ numbers can't be built, not even in the checker. Day 4 had the tool for "how many" ([`lib/howmany.fab`](../../lib/howmany.fab)'s
+`HowMany`: a list of exactly the things with a property, with its length), and there the list was only in the proof. Here it has to be: the list is a function of a tree that nobody runs.
+
+**Plan.**
+
+1. The specification: n numbers are fresh, as part 1's `fresh` and a `HowMany`.
+2. The algorithm: sort the ranges, merge them into intervals, add up the widths. Part 1 already merges.
+3. The list of every number of the intervals, as a function of part 1's tree, never built: its length is the sum of the widths, and it has no number twice because the tree's type keeps it sorted.
+4. Every fresh number is in it: that is part 1's test, read the other way round.
+5. Only fresh numbers are in it: a new test, a chain of ranges across each interval.
+
+Today's ideas:
+
+- **Exactly the ones with a property, in two halves.** "Nothing fresh is missing" and "nothing in it is spoiled" need different evidence. The first is part 1's cover test; the second is a chain of ranges that overlap or touch.
+- **A list as a function of a structure, with its length.** `listOf(t)` is the numbers of a tree, `sizeOf(t)` the sum of its widths, and `sizeIs` proves them equal. The program computes `sizeOf` and nothing else.
+- **A chain as a certificate**: one pass checks that links meet. A gap of one is the bug it has to catch, and our input has such gaps.
+
+## 11. The specification
+
+```fable
+function Fresh(rs : List<Range>) -> (Nat) -> Prop = (y : Nat) => IsTrue(fresh(rs, y))
+data Answer(text : List<String>) { MkAnswer(db : Doc<Database>(write, text), n : Int, erased ok : HowMany<Nat>(Fresh(db.doc.ranges), n)) }
+```
+
+`fresh` is part 1's, now asked of every number instead of the listed IDs. `HowMany<Nat>(Fresh(rs), n)` holds a list `xs` with no number twice (`once`), only fresh numbers in it (`only`), every
+fresh number in it (`every`), and n elements (`size`). Day 4 proved that it allows one n (`oneHowMany`), so `printed` says that whatever list there is, its length is what gets printed:
+
+```fable
+erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : HowMany<Nat>(Fresh(answer.db.doc.ranges), n)) -> Id<String>[shown(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<Nat>(Fresh(answer.db.doc.ranges), answer.n, n, answer.ok, spec))
+```
+
+## 12. The algorithm: sort, merge, add the widths
+
+Testing every number is out of the question (3 · 10¹⁴). Adding up the widths of the ranges counts overlaps twice. Two standard ways out:
+
+- **Coordinate compression** ([`reference/part2.py`](reference/part2.py)): cut the number line at every start a and every end plus one, b + 1. Each piece between two cuts lies wholly inside a range or wholly
+  outside every range, so test each piece against every range: O(r²), 354 pieces times 177 ranges here. It shares nothing with the FableScript program, which is why the reference uses it.
+- **Sort and sweep**: sort by start, and walk once. A range that starts at most one after the current interval ends extends it, else it starts the next interval. The answer is the sum of b + 1 − a over the intervals.
+  O(r log r). Part 1's `plan` does exactly this already.
+
+The pitfall is in "at most one after": `3-5` and `6-8` touch and make one interval of six numbers, and `3-5` and `7-8` leave 6 out. Merging across a gap of one (`e.lo <= bEnd + 2`) gave the right answer for part 1 on our
+input, since no ID lies in such a gap. For part 2 it would count the gaps, and our input has some: that variant is refused on it (section 17). `Int` is exact, so the widths add up without overflow.
+
+The FableScript plan is part 1's merge, with one more output: the **chain** of each interval, the ranges that start it or move its end.
+
+```fable
+        if (j > 0 && e.lo <= bEnd + 1) {
+          if (e.hi > bEnd) {
+            b = e.hiB; bEnd = e.hi;
+            chain = switch link { None => chain; Some(k) => Cons(k, chain); };
+          }
+```
+
+Each link starts at most one after the previous link ends (that is why it was merged), and the last link of an interval reaches its end. Nothing in the program trusts this: section 14 tests it.
+
+## 13. The numbers of a tree, as a list
+
+Part 1's tree `Ivs[l, h]` holds intervals in ascending order, and the order is in the type: a node's right subtree starts after b, its left subtree ends before a. In
+[`lib/intervals.fab`](../../lib/intervals.fab) the numbers of an interval and of a tree are a list:
+
+```fable
+function span(a : Nat, b : Nat) -> List<Nat> = switch b {
+  Z => natLeq(a, Z) ? Cons(Z, Nil<Nat>) : Nil<Nat>;
+  S(c) => natLeq(a, S(c)) ? appendList(span(a, c), Cons(S(c), Nil<Nat>)) : Nil<Nat>;
+}
+function listOf<l : Nat, h : Option<Nat>>(t : Ivs[l, h]) -> List<Nat> = switch t {
+  IEnd => Nil<Nat>;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) =>
+    appendList(listOf<l1, Some(toNat(a))>(left), appendList(span(toNat(a), toNat(b)), listOf<m, h1>(right)));
+}
+```
+
+Neither is ever run: they only appear in the types of the proofs, so it doesn't matter that `span` of our input would have 8 · 10¹² elements. `span` recurses on the upper end, so that its lemmas are
+inductions on b: what is in it lies between a and b (`spanIn`), what lies between a and b is in it (`inSpan`), no number is in it twice (`spanDistinct`), and it has b + 1 − a numbers when a ≤ b (`spanCount`).
+
+What the program computes is the sum of the widths, and one lemma ties it to the list:
+
+```fable
+function sizeOf<l : Nat, h : Option<Nat>>(t : Ivs[l, h]) -> Int = switch t {
+  IEnd => 0;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => sizeOf<l1, Some(toNat(a))>(left) + (binInt(b) + 1 - binInt(a)) + sizeOf<m, h1>(right);
+}
+erased function sizeIs<l : Nat, h : Option<Nat>>(t : Ivs[l, h]) -> Id<Int>[sizeOf<l, h>(t), natToInt(lengthNat(listOf<l, h>(t)))] = switch t {
+```
+
+The step is linear arithmetic on six `Int`s, which the release normalizes by itself once the equations are variables (`sizeStep`: five `switch … { Refl => … }`, then `Refl`). `binIntOk`
+(2026 Day 12) says that `binInt` of a binary number is the `Int` of its `Nat`.
+
+"No number twice" (`listDistinct`) is where the tree's type pays. The three parts of a node are pairwise apart, because the indices bound them: everything in the left list is below a (`listHigh`),
+everything in the right one at or above m, and m is past b (`listLow`). `distinctAppend`, new in [`lib/howmany.fab`](../../lib/howmany.fab), puts two lists with no common element together. Nothing is tested at run time for this.
+
+## 14. Only fresh ones: a chain of ranges
+
+"Every number of every interval is in some range" is the new claim. Testing it number by number is the brute force we can't afford, and the intervals came out of the untrusted merge. The chain makes it a
+test of one pass, generic over what the links are (here the known ranges, `Listed<Range>(rs)`, which carry their place in the database):
+
+```fable
+function linkFrom<A>(lo : (A) -> Bin, hi : (A) -> Bin, bs : List<Block>, p : Option<Bin>, cs : List<A>) -> Bool = switch bs {
+  Nil => true;
+  Cons(blk, rest) => switch cs {
+    Nil => false;
+    Cons(x, more) => binLeq(lo(x), startOf(p, blk)) ? (binLeq(blk.b, hi(x)) ? linkFrom<A>(lo, hi, rest, None<Bin>, more) : linkFrom<A>(lo, hi, bs, Some(inc(hi(x))), more)) : false;
+  };
+}
+```
+
+p is where the current interval still has to be covered from: its start, or one past the last link. A link must start at or before p. If it reaches the interval's end, the next interval begins,
+else p moves to one past the link's end. Every recursive call is in tail position of a ternary, so it compiles to a `while (true)` loop, O(k + c) for k intervals and c links. What it proves:
+
+```fable
+function Covered<A>(lo : (A) -> Bin, hi : (A) -> Bin, bs : List<Block>, cs : List<A>) -> Prop =
+  (a : Bin, b : Bin, e : Elem<Block>[MkBlock(a, b), bs], y : Nat, ay : IsTrue(natLeq(toNat(a), y)), yb : IsTrue(natLeq(y, toNat(b)))) -> Within<A>(lo, hi, cs, y)
+erased function linkedIn<A>(lo : (A) -> Bin, hi : (A) -> Bin, bs : List<Block>, cs : List<A>, ok : IsTrue(linked<A>(lo, hi, bs, cs))) -> Covered<A>(lo, hi, bs, cs) =
+```
+
+`Within<A>(lo, hi, cs, y)` is a `prop`: a link x, its membership in cs, and lo(x) ≤ y ≤ hi(x). The induction follows the loop, so its claim must speak of the loop's state: the blocks still pending,
+the current one from p on (`pending(bs, p)`). When the link doesn't reach the end, y is either at most hi(x), and within x, or past it, and then at or after `inc(hi(x))`, where the next step starts:
+
+```fable
+  return switch q { Refl => withinMore<A>(lo, hi, x, more, y, ih(inc(hi(x)), b, Here, y,
+    transport((z : Nat) => IsTrue(natLeq(z, y)), sym(incSound(hi(x))))(idIsTrue(natLeq(S(toNat(hi(x))), y), leqFalse(y, toNat(hi(x)), ev))), yb)); };
+```
+
+`leqFalse` turns "not y ≤ hi(x)" into hi(x) + 1 ≤ y, and `incSound` (2026 Day 8) says that `inc` adds one. This line is where a chain that allows a gap of one is refused (section 17).
+
+Two refusals on the way, both from 2026 Day 12's family of "not a named definition" errors. A `prop`'s constructor doesn't take an argument that applies a function parameter:
+
+```
+lib/intervals.fab:491:5: totality error: `lo` is applied in an `erased` argument but is not a named definition (it is a parameter or a projected local), so the checker cannot prove it total: …
+    upTo(toNat(lo(x)), toNat(start), y, idIsTrue(natLeq(toNat(lo(x)), toNat(start)), binLeqSound(lo(x), start, idIsTrue(binLeq(lo(x), start), ls))), isTrueId(natLeq(toNat(start), y), ay)), yx)
+```
+
+The cure is Day 4 part 2's: the constructor as a lemma, `withinOf(…) = MkWithin(…)`. And a lemma that returns a function can't be returned as it is when its arguments apply `lo`
+(`` `lo` is applied inside a value handed at `(IsTrue(linkFrom<A>(…))) -> (a : Bin, …) -> Within<A>(…)` but is not a named definition ``): write its last arguments out,
+`(ok) => (a, b, e, y, ay, yb) => linkStep<A>(…)(ok)(a, b, e, y, ay, yb)`.
+
+## 15. The theorem
+
+```fable
+erased function counted(rs : List<Range>, t : Ivs[Z, None], cov : IsTrue(coverAll(t, rs)), cs : List<Listed<Range>(rs)>,
+    chain : IsTrue(linked<Listed<Range>(rs)>(startK(rs), endK(rs), blocksOf<Z, None>(t), cs))) -> HowMany<Nat>(Fresh(rs), sizeOf<Z, None>(t)) =
+  MkHowMany(Fresh(rs), sizeOf<Z, None>(t), listOf<Z, None>(t), listDistinct<Z, None>(t),
+    (y, e) => freshIn(rs, cs, blocksOf<Z, None>(t), chain, y, blocksIn<Z, None>(t, Nil<Block>, y)(e)),
+    (y, h) => coversElem<Z, None>(t, y)(trueBy(fresh(rs, y), covers<Z, None>(t, y), (out) => spoiledBy(t, rs, y, out)(cov), h)),
+    sym(sizeIs<Z, None>(t)))
+```
+
+The four fields of `HowMany`, in order:
+
+- **the list**: `listOf(t)`, never built;
+- **once**: section 13;
+- **only fresh**: a number of the list lies in one of the tree's intervals (`blocksIn`), the chain puts it within a link (`linkedIn`), and a link is a range of the database that holds it (`freshIn`, with part 1's `freshBy`);
+- **every fresh number**: part 1's key lemma, `spoiledBy`, says "not covered by the tree, so not fresh". `trueBy` (new in [`lib/prop.fab`](../../lib/prop.fab)) reads it the other way: fresh, so covered.
+  `coversElem` turns "covered" into "in the list";
+- **the size**: `sizeIs`.
+
+Part 1's cover test does double duty: there it made a miss of the search sound, here it makes the list complete. `blocksOf(t)` lists the tree's intervals onto an accumulator
+(`blocksOnto`), so that the run-time walk goes as deep as the tree, not as long as the list; `listOf` can use `appendList`, since it never runs.
+
+The answer runs both tests and computes `sizeOf(t)`; in the JavaScript that is all that is left of it:
+
+```fable
+function answerOf(text : List<String>, db : Doc<Database>(write, text), t : Ivs[Z, None], cs : List<Listed<Range>(db.doc.ranges)>) -> Option<Answer(text)> =
+  whenTrue(coverAll(t, db.doc.ranges), (cov) =>
+    whenTrue(linked<Listed<Range>(db.doc.ranges)>(startK(db.doc.ranges), endK(db.doc.ranges), blocksOf<Z, None>(t), cs), (chain) =>
+      Some(MkAnswer(text, db, sizeOf<Z, None>(t), counted(db.doc.ranges, t, cov, cs, chain))), None), None)
+```
+
+```
+function part2$m$answerOf(text, db, t, cs) {
+  return whenTrue(coverAll(t, db.doc.ranges), (cov) => whenTrue(linked(startK(), endK(), blocksOnto(t, Nil), cs), (chain) => Some(part2$m$MkAnswer(db, sizeOf(t))), None), None);
+```
+
+## 16. Pinning the specification
+
+The puzzle lists the fresh IDs of the example, and the checker computes them from `fresh`:
+
+```fable
+function freshFrom(rs : List<Range>, y : Nat, left : Nat) -> List<Nat> = switch left {
+  Z => Nil;
+  S(k) => fresh(rs, y) ? Cons(y, freshFrom(rs, S(y), k)) : freshFrom(rs, S(y), k);
+}
+const exampleFresh : Id<String>[shownAll(freshFrom(exampleDb.ranges, Z, intToNat(26))), "3 4 5 10 11 12 13 14 15 16 17 18 19 20"] = Refl;
+```
+
+The first version was `filter` over `span(Z, 25)`, which reads better and didn't check in four minutes (the whole file took 4 min 46 s). `span` puts each number at the end of the list so far,
+with `appendList`, and that is what the checker can't do: `lengthNat` of a list built that way up to 20 runs out of node's 4 GB heap, with the memory doubling every two numbers (1.5 GB at 16,
+3.0 GB at 18), while the same list built front first takes 1.6 s. It is not `filter`, and not the test in `span`: the bare `appendList` does it. Walking up one number at a time takes 7 s.
+`span` keeps its form, since no type evaluates it on a known number: its lemmas are inductions.
+
+The program runs on the example with the intervals 3-5 and 10-20 and the chain 3-5, 10-14, 12-18, 16-20 (`exampleRun`, `"14"`), and refuses a chain without 12-18 (15 is in no link), the chain out of
+order, and one interval 3-20, which covers every range but also 6 to 9. `fable check` takes 26 s, of which 18 s are part 1's, imported.
+
+## 17. Try breaking it
+
+Each variant was checked with `fable check`. None compiled.
+
+| Change | Result |
+|---|---|
+| skip the chain test (`trivial` for `chain`) | `cannot unify Truth with IsTrue(linked<Listed<Range>(db.doc.ranges)>(startK(db.doc.ranges), endK(db.doc.ranges), blocksOf<Z, None<Nat>>(t), cs))` |
+| skip the cover test | `cannot unify Truth with IsTrue(coverAll(t, db.doc.ranges))` |
+| print one more (`sizeOf(t) + 1`) | `cannot unify HowMany<Nat>(Fresh(db.doc.ranges), sizeOf<Z, None<Nat>>(t)) with HowMany<Nat>(Fresh(db.doc.ranges), sizeOf<Z, None<Nat>>(t)+1)` |
+| a width of b − a | `cannot unify Id<Int>[sizeOf<…>(left)+binInt(b)+1-binInt(a)+sizeOf<…>(right), …] with Id<Int>[sizeOf<l, h>(INode<…>(…)), …]`, in `sizeIs` |
+| `span` without its upper end | `cannot unify (Elem<Nat>[y, natLeq(a, S(c)) ? appendList<Nat>(span(a, c), Cons<Nat>(S(c), Nil<Nat>)) : Nil<Nat>]) -> … with (Elem<Nat>[y, span(a, S(c))]) -> …`, in `spanIn` |
+| a chain may leave a gap of one (`inc(inc(hi(x)))` in `linkFrom` and its proof) | `cannot unify IsTrue(natLeq(toNat(inc(hi(x))), y)) with IsTrue(natLeq(toNat(inc(inc(hi(x)))), y))`, in `headOn` |
+| a chain that runs out covers the rest (`Nil => true`) | `coverage error: switch is not exhaustive: missing case trivial`, in `linkIn` |
+
+The last four are changes to `lib/intervals.fab`. Two bugs in the plain code compile, as they should, and are refused at run time:
+
+| Change to `plan` | example | `cases/gap-of-one` | input |
+|---|---|---|---|
+| merge across a gap of one (`bEnd + 2`) | `14` | refused | refused |
+| keep only the first range of each interval in the chain | refused | `4` | refused |
+
+The second gives the right answer on `gap-of-one`, whose intervals are single ranges. Neither gives a wrong number anywhere.
+
+## 18. Running it
+
+```
+fable run 2025/day05/part2.fab 2025/day05/example      # 14
+fable run 2025/day05/part2.fab 2025/day05/input        # 338258295736104
+scripts/run.sh 2025 5 2                                # both JavaScript builds, timed
+python3 2025/day05/reference/part2.py 2025/day05/input --trace
+python3 2025/day05/reference/sweep.py 400 --part2      # random databases, every number counted one by one
+python3 2025/day05/reference/sweep.py 100 --part2 --big
+```
+
+Times in node, start-up included, the best of three runs:
+
+| Input | plain | optimized | Python, coordinate compression |
+|---|---|---|---|
+| ours, 177 ranges, 74 intervals | 0.10 s | 0.09 s | 0.02 s |
+| three times ours | 0.20 s | 0.21 s | 0.03 s |
+| ten times ours | 0.67 s | 0.63 s | 0.04 s |
+| 22,000 ranges, 20,000 intervals, 20,000 IDs | 4.1 s | 3.7 s | 44 s |
+| 20,000 disjoint ranges | 0.98 s | 1.0 s | 31 s |
+| 20,000 ranges, one interval | 0.67 s | 0.62 s | 18 s |
+
+Repeating our input adds no interval, so ×10 mostly costs reading (and part 1's cover test). The generated inputs are what the chain test is about: 20,000 intervals in a row, and one interval
+with a chain of 20,000 links. A profile of the disjoint one has the cover test (`coverAll`, `binLeBy`) at a third of the time, and `linkFrom` at 4%.
+
+[`results.md`](results.md) has every case three ways, all agreeing, and they match the reference; [`cases/links`](cases/links) has a chain that skips nested ranges and equal starts. The sweep compared 400 small
+databases (783 pairs of ranges touching or one apart) with a count of every number, one by one, and 100 with 15-digit numbers with `part2.py`: no refusal, no difference.
+
+## What is *not* proven, for part 2
+
+- **The specification**: part 1's `fresh` and `write`, and `HowMany`. Pinned on the puzzle's list of fresh IDs.
+- **That the program answers at all.** The certificate is sound, not complete: a bug in the merge or in the chain gives a refusal (section 17). The sweep had none.
+- Part 1's other entries: getting to the lines, that `write` is unambiguous, the compiler and node.

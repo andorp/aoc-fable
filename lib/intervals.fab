@@ -20,18 +20,29 @@
 //
 // `ivsOf` (plain code, tested, not trusted) builds a balanced tree from intervals in ascending order,
 // checking at each node what the type asks; a list that isn't sorted, or overlaps, gives `None`.
+//
+// From 2025 Day 5 part 2, the size of the set:
+// I6. `listOf(t)`: every number of the tree in ascending order, a list that only proofs name (`span(a, b)` per
+// interval). `listDistinct`: no number twice, from the indices alone; `coversElem`: covered means in the list;
+// `blocksIn`: a number of the list lies in one of the intervals (`blocksOf`, onto an accumulator so that a program
+// goes no deeper than the tree). `sizeOf(t)`, the sum of the widths b + 1 - a, is the list's length (`sizeIs`).
+// I7. A chain: things with an interval each (`lo`, `hi`, any type A) that cover a list of blocks from end to end,
+// each starting at most one past where the last ended. `linked` tests it in one pass (a loop); `linkedIn`: then
+// every number of every block is `Within` one of them.
 
-import { List, Cons, Nil, lengthNat } from "fable:list"
+import { List, Cons, Nil, lengthNat, appendList } from "fable:list"
 import { Option, None, Some } from "fable:option"
-import { Nat, Z, S, natLeq, natLt } from "fable:nat"
+import { Nat, Z, S, natLeq, natLt, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
-import { Id, Refl, sym } from "fable:id"
-import { both, not, andL, andR, andI, isTrueId, idIsTrue, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR } from "./prop.fab"
+import { Id, Refl, sym, trans, cong } from "fable:id"
+import { both, not, andL, andR, andI, isTrueId, idIsTrue, refute, orCase, oneOf3, pickFalse, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR } from "./prop.fab"
 import { transport } from "./id.fab"
 import { half } from "./nat.fab"
-import { natLeqTrans, leqOfEq, leqSucc, leqFalse, ltNotLeq, upTo } from "./natprops.fab"
-import { takeNat, dropNat } from "./list.fab"
-import { Bin, BZ, toNat, inc, incSound, binLeq, binLt, binLeqSound, binLtSound } from "./bin.fab"
+import { natLeqTrans, natLeqAntisym, leqOfEq, leqSucc, leqFalse, ltNotLeq, upTo, leqSelf, leqNotLt, plusInt } from "./natprops.fab"
+import { takeNat, dropNat, lenAppend } from "./list.fab"
+import { Elem, Here, There, elemCase, elemHead, elemFst, elemSnd, elemSplit, Distinct, DNil } from "./elem.fab"
+import { distinctAppend, dconsOf } from "./howmany.fab"
+import { Bin, BZ, toNat, inc, incSound, binLeq, binLt, binLeqSound, binLtSound, binInt, binIntOk } from "./bin.fab"
 
 // ---------------------------------------------------------------------------
 // I1. The tree, and what it covers
@@ -219,5 +230,332 @@ function splitAt(f : Nat, bs : List<Block>, k : Nat, l : Bin, h : Option<Bin>) -
 // intervals in ascending order, each ending before the next one starts, as a tree of all numbers
 function ivsOf(bs : List<Block>) -> Option<Ivs[Z, None]> = ivsFrom(lengthNat(bs), bs, BZ, None)
 
+// ---------------------------------------------------------------------------
+// I6. Every number of a tree, as a list that is never built (2025 Day 5 part 2)
+// ---------------------------------------------------------------------------
+
+// the numbers from a to b, in ascending order (none if b < a)
+function span(a : Nat, b : Nat) -> List<Nat> = switch b {
+  Z => natLeq(a, Z) ? Cons(Z, Nil<Nat>) : Nil<Nat>;
+  S(c) => natLeq(a, S(c)) ? appendList(span(a, c), Cons(S(c), Nil<Nat>)) : Nil<Nat>;
+}
+
+// helpers: nothing is in an empty list; y = c with a <= c puts y in [a, c]
+erased function noElem<A>(y : A, e : Elem<A>[y, Nil<A>]) -> Absurd = switch e { }
+erased function atEnd(a : Nat, y : Nat, c : Nat, q : Id<Nat>[y, c], ac : Id<Bool>[natLeq(a, c), true]) -> IsTrue(both(natLeq(a, y), natLeq(y, c))) = switch q {
+  Refl => andI(natLeq(a, y), natLeq(y, y), idIsTrue(natLeq(a, y), ac), leqSelf(y));
+}
+erased function widenTop(a : Nat, y : Nat, c : Nat, h : IsTrue(both(natLeq(a, y), natLeq(y, c)))) -> IsTrue(both(natLeq(a, y), natLeq(y, S(c)))) =
+  andI(natLeq(a, y), natLeq(y, S(c)), andL(natLeq(a, y), natLeq(y, c), h), upTo(y, c, S(c), andR(natLeq(a, y), natLeq(y, c), h), leqSucc(c)))
+
+// what is in [a, b] is between a and b
+erased function spanIn(a : Nat, b : Nat, y : Nat) -> (e : Elem<Nat>[y, span(a, b)]) -> IsTrue(both(natLeq(a, y), natLeq(y, b))) = switch b {
+  Z => spanInZ(a, y, natLeq(a, Z), Refl);
+  S(c) => spanInS(a, c, y, natLeq(a, S(c)), Refl, (e1) => spanIn(a, c, y)(e1));
+}
+erased function spanInZ(a : Nat, y : Nat, s : Bool, es : Id<Bool>[natLeq(a, Z), s])
+    -> (e : Elem<Nat>[y, s ? Cons(Z, Nil<Nat>) : Nil<Nat>]) -> IsTrue(both(natLeq(a, y), natLeq(y, Z))) {
+  if (s) {
+    return (e) => elemCase<Nat, IsTrue(both(natLeq(a, y), natLeq(y, Z)))>(y, Z, Nil<Nat>, e)((q) => atEnd(a, y, Z, q, es))((later) => switch noElem<Nat>(y, later) { });
+  }
+  return (e) => switch noElem<Nat>(y, e) { };
+}
+erased function spanInS(a : Nat, c : Nat, y : Nat, s : Bool, es : Id<Bool>[natLeq(a, S(c)), s],
+    ih : (e : Elem<Nat>[y, span(a, c)]) -> IsTrue(both(natLeq(a, y), natLeq(y, c))))
+    -> (e : Elem<Nat>[y, s ? appendList(span(a, c), Cons(S(c), Nil<Nat>)) : Nil<Nat>]) -> IsTrue(both(natLeq(a, y), natLeq(y, S(c)))) {
+  if (s) {
+    return (e) => orCase(elemSplit(y, span(a, c), Cons(S(c), Nil<Nat>), e))((e1) => widenTop(a, y, c, ih(e1)))(
+      (e2) => elemCase<Nat, IsTrue(both(natLeq(a, y), natLeq(y, S(c))))>(y, S(c), Nil<Nat>, e2)((q) => atEnd(a, y, S(c), q, es))((later) => switch noElem<Nat>(y, later) { }));
+  }
+  return (e) => switch noElem<Nat>(y, e) { };
+}
+
+// what is between a and b is in [a, b]
+erased function inSpan(a : Nat, b : Nat, y : Nat, ay : IsTrue(natLeq(a, y)), yb : IsTrue(natLeq(y, b))) -> Elem<Nat>[y, span(a, b)] = switch b {
+  Z => inSpanZ(a, y, ay, yb);
+  S(c) => inSpanS(a, c, y, ay, yb, natLeq(a, S(c)), Refl, natLeq(y, c), Refl, (yc) => inSpan(a, c, y, ay, yc));
+}
+erased function inSpanZ(a : Nat, y : Nat, ay : IsTrue(natLeq(a, y)), yb : IsTrue(natLeq(y, Z))) -> Elem<Nat>[y, span(a, Z)] = switch y {
+  Z => switch a { Z => Here; S(k) => switch ay { }; };
+  S(k) => switch yb { };
+}
+erased function inSpanS(a : Nat, c : Nat, y : Nat, ay : IsTrue(natLeq(a, y)), yb : IsTrue(natLeq(y, S(c))), s : Bool, es : Id<Bool>[natLeq(a, S(c)), s],
+    u : Bool, eu : Id<Bool>[natLeq(y, c), u], ih : (yc : IsTrue(natLeq(y, c))) -> Elem<Nat>[y, span(a, c)])
+    -> Elem<Nat>[y, s ? appendList(span(a, c), Cons(S(c), Nil<Nat>)) : Nil<Nat>] {
+  if (s) {
+    if (u) { return elemFst(y, span(a, c), Cons(S(c), Nil<Nat>), ih(idIsTrue(natLeq(y, c), eu))); }
+    return elemSnd(y, span(a, c), Cons(S(c), Nil<Nat>), elemHead(y, S(c), Nil<Nat>, natLeqAntisym(y, S(c), isTrueId(natLeq(y, S(c)), yb), leqFalse(y, c, eu))));
+  }
+  return switch refute(natLeq(a, S(c)), es, upTo(a, y, S(c), ay, isTrueId(natLeq(y, S(c)), yb))) { };
+}
+
+// [a, c] is empty when c < a
+erased function spanNil(a : Nat, c : Nat, e : Id<Bool>[natLeq(a, c), false]) -> Id<List<Nat>>[span(a, c), Nil<Nat>] = switch c {
+  Z => pickFalse<List<Nat>>(natLeq(a, Z), Cons(Z, Nil<Nat>), Nil<Nat>, e);
+  S(d) => pickFalse<List<Nat>>(natLeq(a, S(d)), appendList(span(a, d), Cons(S(d), Nil<Nat>)), Nil<Nat>, e);
+}
+
+// [a, b] has b + 1 - a numbers
+erased function spanCount(a : Nat, b : Nat, ab : IsTrue(natLeq(a, b))) -> Id<Int>[natToInt(lengthNat(span(a, b))), natToInt(b) + 1 - natToInt(a)] = switch b {
+  Z => switch a { Z => Refl; S(k) => switch ab { }; };
+  S(c) => spanCountS(a, c, natLeq(a, S(c)), Refl, natLeq(a, c), Refl, ab, (ac) => spanCount(a, c, ac));
+}
+erased function spanCountS(a : Nat, c : Nat, s : Bool, es : Id<Bool>[natLeq(a, S(c)), s], u : Bool, eu : Id<Bool>[natLeq(a, c), u], ab : IsTrue(natLeq(a, S(c))),
+    ih : (ac : IsTrue(natLeq(a, c))) -> Id<Int>[natToInt(lengthNat(span(a, c))), natToInt(c) + 1 - natToInt(a)])
+    -> Id<Int>[natToInt(lengthNat(s ? appendList(span(a, c), Cons(S(c), Nil<Nat>)) : Nil<Nat>)), natToInt(S(c)) + 1 - natToInt(a)] {
+  if (s) {
+    if (u) {
+      return trans(cong((z : Nat) => natToInt(z), lenAppend(span(a, c), Cons(S(c), Nil<Nat>))), cong((z : Int) => 1 + z, ih(idIsTrue(natLeq(a, c), eu))));
+    }
+    return trans(cong((z : Nat) => natToInt(z), lenAppend(span(a, c), Cons(S(c), Nil<Nat>))),
+      trans(cong((z : List<Nat>) => 1 + natToInt(lengthNat(z)), spanNil(a, c, eu)), oneLeft(a, c, natLeqAntisym(a, S(c), isTrueId(natLeq(a, S(c)), ab), leqFalse(a, c, eu)))));
+  }
+  return switch refute(natLeq(a, S(c)), es, ab) { };
+}
+erased function oneLeft(a : Nat, c : Nat, q : Id<Nat>[a, S(c)]) -> Id<Int>[1 + natToInt(lengthNat(Nil<Nat>)), natToInt(S(c)) + 1 - natToInt(a)] = switch q { Refl => Refl; }
+
+// [a, b] has no number twice
+erased function spanDistinct(a : Nat, b : Nat) -> Distinct<Nat>[span(a, b)] = switch b {
+  Z => spanDistinctZ(a, natLeq(a, Z), Refl);
+  S(c) => spanDistinctS(a, c, natLeq(a, S(c)), Refl, spanDistinct(a, c));
+}
+erased function spanDistinctZ(a : Nat, s : Bool, es : Id<Bool>[natLeq(a, Z), s]) -> Distinct<Nat>[s ? Cons(Z, Nil<Nat>) : Nil<Nat>] {
+  if (s) { return dconsOf<Nat>(Z, Nil<Nat>, (e) => noElem<Nat>(Z, e), DNil); }
+  return DNil;
+}
+erased function spanDistinctS(a : Nat, c : Nat, s : Bool, es : Id<Bool>[natLeq(a, S(c)), s], d : Distinct<Nat>[span(a, c)])
+    -> Distinct<Nat>[s ? appendList(span(a, c), Cons(S(c), Nil<Nat>)) : Nil<Nat>] {
+  if (s) {
+    return distinctAppend<Nat>(span(a, c), Cons(S(c), Nil<Nat>), d, dconsOf<Nat>(S(c), Nil<Nat>, (e) => noElem<Nat>(S(c), e), DNil), (x, ex, ey) => notPast(a, c, x, ex, ey));
+  }
+  return DNil;
+}
+erased function notPast(a : Nat, c : Nat, x : Nat, ex : Elem<Nat>[x, span(a, c)], ey : Elem<Nat>[x, Cons(S(c), Nil<Nat>)]) -> Absurd =
+  elemCase<Nat, Absurd>(x, S(c), Nil<Nat>, ey)((q) => overEnd(c, x, q, andR(natLeq(a, x), natLeq(x, c), spanIn(a, c, x)(ex))))((later) => noElem<Nat>(x, later))
+erased function overEnd(c : Nat, x : Nat, q : Id<Nat>[x, S(c)], h : IsTrue(natLeq(x, c))) -> Absurd = switch q { Refl => leqNotLt(S(c), c, h, leqSelf(S(c))); }
+
+// every number a tree holds, in ascending order: what `covers` says, as a list. Never built
+function listOf<l : Nat, h : Option<Nat>>(t : Ivs[l, h]) -> List<Nat> = switch t {
+  IEnd => Nil<Nat>;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) =>
+    appendList(listOf<l1, Some(toNat(a))>(left), appendList(span(toNat(a), toNat(b)), listOf<m, h1>(right)));
+}
+
+// its intervals, in ascending order (onto a list, so that it goes no deeper than the tree), and
+// how many numbers they hold: b + 1 - a each
+function blocksOnto<l : Nat, h : Option<Nat>>(t : Ivs[l, h], acc : List<Block>) -> List<Block> = switch t {
+  IEnd => acc;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => blocksOnto<l1, Some(toNat(a))>(left, Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)));
+}
+function blocksOf<l : Nat, h : Option<Nat>>(t : Ivs[l, h]) -> List<Block> = blocksOnto<l, h>(t, Nil<Block>)
+function sizeOf<l : Nat, h : Option<Nat>>(t : Ivs[l, h]) -> Int = switch t {
+  IEnd => 0;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => sizeOf<l1, Some(toNat(a))>(left) + (binInt(b) + 1 - binInt(a)) + sizeOf<m, h1>(right);
+}
+
+// helpers: below b and below the upper end; l <= a <= b < m <= y
+erased function underDown(y : Nat, b : Nat, h : Option<Nat>, yb : IsTrue(natLeq(y, b)), bh : IsTrue(under(b, h))) -> IsTrue(under(y, h)) = switch h {
+  None => trivial;
+  Some(u) => upTo(S(y), S(b), u, yb, isTrueId(natLt(b, u), bh));
+}
+erased function aboveA(a : Nat, b : Nat, m : Nat, y : Nat, ab : IsTrue(natLeq(a, b)), bm : IsTrue(natLt(b, m)), my : IsTrue(natLeq(m, y))) -> IsTrue(natLeq(a, y)) =
+  upTo(a, b, y, ab, natLeqTrans(b, S(b), y, leqSucc(b), natLeqTrans(S(b), m, y, isTrueId(natLt(b, m), bm), isTrueId(natLeq(m, y), my))))
+
+// everything in the list lies in [l, h)
+erased function listLow<l : Nat, h : Option<Nat>>(t : Ivs[l, h], y : Nat) -> (e : Elem<Nat>[y, listOf<l, h>(t)]) -> IsTrue(natLeq(l, y)) = switch t {
+  IEnd => (e) => switch noElem<Nat>(y, e) { };
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => (e) =>
+    orCase(elemSplit(y, listOf<l1, Some(toNat(a))>(left), appendList(span(toNat(a), toNat(b)), listOf<m, h1>(right)), e))(
+      (e1) => listLow<l1, Some(toNat(a))>(left, y)(e1))(
+      (e2) => orCase(elemSplit(y, span(toNat(a), toNat(b)), listOf<m, h1>(right), e2))(
+        (e3) => upTo(l1, toNat(a), y, la, isTrueId(natLeq(toNat(a), y), andL(natLeq(toNat(a), y), natLeq(y, toNat(b)), spanIn(toNat(a), toNat(b), y)(e3)))))(
+        (e4) => upTo(l1, toNat(a), y, la, isTrueId(natLeq(toNat(a), y), aboveA(toNat(a), toNat(b), m, y, ab, bm, listLow<m, h1>(right, y)(e4))))));
+}
+erased function listHigh<l : Nat, h : Option<Nat>>(t : Ivs[l, h], y : Nat) -> (e : Elem<Nat>[y, listOf<l, h>(t)]) -> IsTrue(under(y, h)) = switch t {
+  IEnd => (e) => switch noElem<Nat>(y, e) { };
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => (e) =>
+    orCase(elemSplit(y, listOf<l1, Some(toNat(a))>(left), appendList(span(toNat(a), toNat(b)), listOf<m, h1>(right)), e))(
+      (e1) => underDown(y, toNat(b), h1, upTo(y, toNat(a), toNat(b), upTo(y, S(y), toNat(a), idIsTrue(natLeq(y, S(y)), leqSucc(y)), isTrueId(natLt(y, toNat(a)), listHigh<l1, Some(toNat(a))>(left, y)(e1))),
+        isTrueId(natLeq(toNat(a), toNat(b)), ab)), bh))(
+      (e2) => orCase(elemSplit(y, span(toNat(a), toNat(b)), listOf<m, h1>(right), e2))(
+        (e3) => underDown(y, toNat(b), h1, andR(natLeq(toNat(a), y), natLeq(y, toNat(b)), spanIn(toNat(a), toNat(b), y)(e3)), bh))(
+        (e4) => listHigh<m, h1>(right, y)(e4)));
+}
+
+// no number twice: the parts lie apart, because the type orders them
+erased function listDistinct<l : Nat, h : Option<Nat>>(t : Ivs[l, h]) -> Distinct<Nat>[listOf<l, h>(t)] = switch t {
+  IEnd => DNil;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) =>
+    distinctAppend<Nat>(listOf<l1, Some(toNat(a))>(left), appendList(span(toNat(a), toNat(b)), listOf<m, h1>(right)), listDistinct<l1, Some(toNat(a))>(left),
+      distinctAppend<Nat>(span(toNat(a), toNat(b)), listOf<m, h1>(right), spanDistinct(toNat(a), toNat(b)), listDistinct<m, h1>(right),
+        (x, ex, ey) => leqNotLt(x, toNat(b), andR(natLeq(toNat(a), x), natLeq(x, toNat(b)), spanIn(toNat(a), toNat(b), x)(ex)),
+          upTo(S(toNat(b)), m, x, bm, isTrueId(natLeq(m, x), listLow<m, h1>(right, x)(ey))))),
+      (x, ex, ey) => orCase(elemSplit(x, span(toNat(a), toNat(b)), listOf<m, h1>(right), ey))(
+        (e3) => leqNotLt(toNat(a), x, andL(natLeq(toNat(a), x), natLeq(x, toNat(b)), spanIn(toNat(a), toNat(b), x)(e3)), listHigh<l1, Some(toNat(a))>(left, x)(ex)))(
+        (e4) => leqNotLt(toNat(a), x, aboveA(toNat(a), toNat(b), m, x, ab, bm, listLow<m, h1>(right, x)(e4)), listHigh<l1, Some(toNat(a))>(left, x)(ex))));
+}
+
+// what the tree covers is in the list
+erased function coversElem<l : Nat, h : Option<Nat>>(t : Ivs[l, h], y : Nat) -> (c : IsTrue(covers<l, h>(t, y))) -> Elem<Nat>[y, listOf<l, h>(t)] = switch t {
+  IEnd => (c) => switch c { };
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => (c) =>
+    orCase(oneOf3(inBlock(a, b, y), covers<l1, Some(toNat(a))>(left, y), covers<m, h1>(right, y), c))(
+      (h0) => elemSnd(y, listOf<l1, Some(toNat(a))>(left), appendList(span(toNat(a), toNat(b)), listOf<m, h1>(right)),
+        elemFst(y, span(toNat(a), toNat(b)), listOf<m, h1>(right), inSpan(toNat(a), toNat(b), y, andL(natLeq(toNat(a), y), natLeq(y, toNat(b)), h0), andR(natLeq(toNat(a), y), natLeq(y, toNat(b)), h0)))))(
+      (o) => orCase(o)(
+        (h2) => elemFst(y, listOf<l1, Some(toNat(a))>(left), appendList(span(toNat(a), toNat(b)), listOf<m, h1>(right)), coversElem<l1, Some(toNat(a))>(left, y)(h2)))(
+        (h3) => elemSnd(y, listOf<l1, Some(toNat(a))>(left), appendList(span(toNat(a), toNat(b)), listOf<m, h1>(right)),
+          elemSnd(y, span(toNat(a), toNat(b)), listOf<m, h1>(right), coversElem<m, h1>(right, y)(h3)))));
+}
+
+// a number of the list lies in one of the intervals
+prop InBlocks(bs : List<Block>, y : Nat) {
+  MkInBlocks(a : Bin, b : Bin, e : Elem<Block>[MkBlock(a, b), bs], ay : IsTrue(natLeq(toNat(a), y)), yb : IsTrue(natLeq(y, toNat(b))))
+}
+erased function inBlocksThere(x : Block, bs : List<Block>, y : Nat, w : InBlocks(bs, y)) -> InBlocks(Cons(x, bs), y) = switch w {
+  MkInBlocks(a, b, e, ay, yb) => MkInBlocks(Cons(x, bs), y, a, b, There(e), ay, yb);
+}
+// what was in the list before stays in it
+erased function keepIn<l : Nat, h : Option<Nat>>(t : Ivs[l, h], acc : List<Block>, y : Nat, w : InBlocks(acc, y)) -> InBlocks(blocksOnto<l, h>(t, acc), y) = switch t {
+  IEnd => w;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => keepIn<l1, Some(toNat(a))>(left, Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)), y,
+    inBlocksThere(MkBlock(a, b), blocksOnto<m, h1>(right, acc), y, keepIn<m, h1>(right, acc, y, w)));
+}
+erased function blocksIn<l : Nat, h : Option<Nat>>(t : Ivs[l, h], acc : List<Block>, y : Nat) -> (e : Elem<Nat>[y, listOf<l, h>(t)]) -> InBlocks(blocksOnto<l, h>(t, acc), y) = switch t {
+  IEnd => (e) => switch noElem<Nat>(y, e) { };
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => (e) =>
+    orCase(elemSplit(y, listOf<l1, Some(toNat(a))>(left), appendList(span(toNat(a), toNat(b)), listOf<m, h1>(right)), e))(
+      (e1) => blocksIn<l1, Some(toNat(a))>(left, Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)), y)(e1))(
+      (e2) => orCase(elemSplit(y, span(toNat(a), toNat(b)), listOf<m, h1>(right), e2))(
+        (e3) => keepIn<l1, Some(toNat(a))>(left, Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)), y,
+          MkInBlocks(Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)), y, a, b, Here,
+            andL(natLeq(toNat(a), y), natLeq(y, toNat(b)), spanIn(toNat(a), toNat(b), y)(e3)), andR(natLeq(toNat(a), y), natLeq(y, toNat(b)), spanIn(toNat(a), toNat(b), y)(e3)))))(
+        (e4) => keepIn<l1, Some(toNat(a))>(left, Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)), y,
+          inBlocksThere(MkBlock(a, b), blocksOnto<m, h1>(right, acc), y, blocksIn<m, h1>(right, acc, y)(e4)))));
+}
+
+// `sizeOf` is the length of the list
+erased function sizeStep(sl : Int, nl : Int, bi : Int, bn : Int, ai : Int, an : Int, ns : Int, sr : Int, nr : Int,
+    el : Id<Int>[sl, nl], eb : Id<Int>[bi, bn], ea : Id<Int>[ai, an], es : Id<Int>[ns, bn + 1 - an], er : Id<Int>[sr, nr]) -> Id<Int>[sl + (bi + 1 - ai) + sr, nr + ns + nl] =
+  switch el { Refl => switch eb { Refl => switch ea { Refl => switch er { Refl => switch es { Refl => Refl; }; }; }; }; }
+erased function sizeIs<l : Nat, h : Option<Nat>>(t : Ivs[l, h]) -> Id<Int>[sizeOf<l, h>(t), natToInt(lengthNat(listOf<l, h>(t)))] = switch t {
+  IEnd => Refl;
+  INode<l1, h1, m>(a, b, left, right, la, ab, bm, bh) => trans(
+    sizeStep(sizeOf<l1, Some(toNat(a))>(left), natToInt(lengthNat(listOf<l1, Some(toNat(a))>(left))), binInt(b), natToInt(toNat(b)), binInt(a), natToInt(toNat(a)),
+      natToInt(lengthNat(span(toNat(a), toNat(b)))), sizeOf<m, h1>(right), natToInt(lengthNat(listOf<m, h1>(right))),
+      sizeIs<l1, Some(toNat(a))>(left), binIntOk(b), binIntOk(a), spanCount(toNat(a), toNat(b), ab), sizeIs<m, h1>(right)),
+    sym(lengthOf3(listOf<l1, Some(toNat(a))>(left), span(toNat(a), toNat(b)), listOf<m, h1>(right))));
+}
+erased function lengthOf3(xs : List<Nat>, ys : List<Nat>, zs : List<Nat>)
+    -> Id<Int>[natToInt(lengthNat(appendList(xs, appendList(ys, zs)))), natToInt(lengthNat(zs)) + natToInt(lengthNat(ys)) + natToInt(lengthNat(xs))] =
+  trans(cong((z : Nat) => natToInt(z), lenAppend(xs, appendList(ys, zs))),
+    trans(plusInt(lengthNat(appendList(ys, zs)), lengthNat(xs)),
+      cong((z : Int) => z + natToInt(lengthNat(xs)), trans(cong((z : Nat) => natToInt(z), lenAppend(ys, zs)), plusInt(lengthNat(zs), lengthNat(ys))))))
+
+// ---------------------------------------------------------------------------
+// I7. Intervals that are wholly covered by a chain of ranges (2025 Day 5 part 2)
+// ---------------------------------------------------------------------------
+//
+// Things of any type A with an interval each ([lo(x), hi(x)]) cover a list of blocks if, block by block,
+// a chain of them reaches from the block's start to its end: the first starts at or before the start,
+// each next one starts at or before one past where the last one ended, and the last one reaches the end.
+// One pass over the chain, a loop. `linkedIn`: then every number of every block is in one of them.
+
+// where the current block still has to be covered from: its start, or one past the last link
+function startOf(p : Option<Bin>, blk : Block) -> Bin = switch p { None => blk.a; Some(q) => q; }
+
+function linkFrom<A>(lo : (A) -> Bin, hi : (A) -> Bin, bs : List<Block>, p : Option<Bin>, cs : List<A>) -> Bool = switch bs {
+  Nil => true;
+  Cons(blk, rest) => switch cs {
+    Nil => false;
+    Cons(x, more) => binLeq(lo(x), startOf(p, blk)) ? (binLeq(blk.b, hi(x)) ? linkFrom<A>(lo, hi, rest, None<Bin>, more) : linkFrom<A>(lo, hi, bs, Some(inc(hi(x))), more)) : false;
+  };
+}
+function linked<A>(lo : (A) -> Bin, hi : (A) -> Bin, bs : List<Block>, cs : List<A>) -> Bool = linkFrom<A>(lo, hi, bs, None<Bin>, cs)
+
+// y is in the interval of one of them
+prop Within<A>(lo : (A) -> Bin, hi : (A) -> Bin, cs : List<A>, y : Nat) {
+  MkWithin(x : A, e : Elem<A>[x, cs], from : IsTrue(natLeq(toNat(lo(x)), y)), to : IsTrue(natLeq(y, toNat(hi(x)))))
+}
+// the constructor as a lemma: a `prop`'s constructor refuses an argument that applies a parameter (`lo(x)`)
+erased function withinOf<A>(lo : (A) -> Bin, hi : (A) -> Bin, cs : List<A>, y : Nat, x : A, e : Elem<A>[x, cs],
+    f : IsTrue(natLeq(toNat(lo(x)), y)), t : IsTrue(natLeq(y, toNat(hi(x))))) -> Within<A>(lo, hi, cs, y) = MkWithin(lo, hi, cs, y, x, e, f, t)
+erased function withinMore<A>(lo : (A) -> Bin, hi : (A) -> Bin, x : A, cs : List<A>, y : Nat, w : Within<A>(lo, hi, cs, y)) -> Within<A>(lo, hi, Cons(x, cs), y) = switch w {
+  MkWithin(z, e, f, t) => MkWithin(lo, hi, Cons(x, cs), y, z, There(e), f, t);
+}
+
+// every number of every block lies within one of them
+function Covered<A>(lo : (A) -> Bin, hi : (A) -> Bin, bs : List<Block>, cs : List<A>) -> Prop =
+  (a : Bin, b : Bin, e : Elem<Block>[MkBlock(a, b), bs], y : Nat, ay : IsTrue(natLeq(toNat(a), y)), yb : IsTrue(natLeq(y, toNat(b)))) -> Within<A>(lo, hi, cs, y)
+
+// the blocks still to be covered, the current one from where the chain has got to
+function pending(bs : List<Block>, p : Option<Bin>) -> List<Block> = switch bs {
+  Nil => Nil<Block>;
+  Cons(blk, rest) => Cons(MkBlock(startOf(p, blk), blk.b), rest);
+}
+erased function pendingNone(bs : List<Block>, a : Bin, b : Bin) -> (e : Elem<Block>[MkBlock(a, b), bs]) -> Elem<Block>[MkBlock(a, b), pending(bs, None<Bin>)] = switch bs {
+  Nil => (e) => e;
+  Cons(blk, rest) => switch blk { MkBlock(c, d) => (e) => e; };
+}
+
+// the link x reaches the end of the block, or y before it: y is within x
+erased function withinHead<A>(lo : (A) -> Bin, hi : (A) -> Bin, x : A, more : List<A>, start : Bin, y : Nat,
+    ls : Id<Bool>[binLeq(lo(x), start), true], ay : IsTrue(natLeq(toNat(start), y)), yx : IsTrue(natLeq(y, toNat(hi(x))))) -> Within<A>(lo, hi, Cons(x, more), y) =
+  withinOf<A>(lo, hi, Cons(x, more), y, x, Here,
+    upTo(toNat(lo(x)), toNat(start), y, idIsTrue(natLeq(toNat(lo(x)), toNat(start)), binLeqSound(lo(x), start, idIsTrue(binLeq(lo(x), start), ls))), isTrueId(natLeq(toNat(start), y), ay)), yx)
+erased function blockEnd<A>(hi : (A) -> Bin, x : A, b : Bin, y : Nat, bh : Id<Bool>[binLeq(b, hi(x)), true], yb : IsTrue(natLeq(y, toNat(b)))) -> IsTrue(natLeq(y, toNat(hi(x)))) =
+  upTo(y, toNat(b), toNat(hi(x)), yb, binLeqSound(b, hi(x), idIsTrue(binLeq(b, hi(x)), bh)))
+
+// the chain's test holds: every pending number is within a link
+erased function linkIn<A>(lo : (A) -> Bin, hi : (A) -> Bin, bs : List<Block>, p : Option<Bin>, cs : List<A>)
+    -> (ok : IsTrue(linkFrom<A>(lo, hi, bs, p, cs))) -> Covered<A>(lo, hi, pending(bs, p), cs) = switch bs {
+  Nil => (ok) => (a, b, e, y, ay, yb) => switch noElem<Block>(MkBlock(a, b), e) { };
+  Cons(blk, rest) => switch blk {
+    MkBlock(c, d) => switch cs {
+      Nil => (ok) => (a, b, e, y, ay, yb) => switch ok { };
+      Cons(x, more) => (ok) => (a, b, e, y, ay, yb) => linkStep<A>(lo, hi, c, d, rest, p, x, more, binLeq(lo(x), startOf(p, MkBlock(c, d))), Refl, binLeq(d, hi(x)), Refl,
+        (ok2) => (a2, b2, e2, y2, ay2, yb2) => linkIn<A>(lo, hi, rest, None<Bin>, more)(ok2)(a2, b2, e2, y2, ay2, yb2),
+        (ok3) => (a3, b3, e3, y3, ay3, yb3) => linkIn<A>(lo, hi, Cons(MkBlock(c, d), rest), Some(inc(hi(x))), more)(ok3)(a3, b3, e3, y3, ay3, yb3))(ok)(a, b, e, y, ay, yb);
+    };
+  };
+}
+erased function linkStep<A>(lo : (A) -> Bin, hi : (A) -> Bin, c : Bin, d : Bin, rest : List<Block>, p : Option<Bin>, x : A, more : List<A>,
+    s : Bool, es : Id<Bool>[binLeq(lo(x), startOf(p, MkBlock(c, d))), s], u : Bool, eu : Id<Bool>[binLeq(d, hi(x)), u],
+    ihNext : (ok : IsTrue(linkFrom<A>(lo, hi, rest, None<Bin>, more))) -> Covered<A>(lo, hi, pending(rest, None<Bin>), more),
+    ihSame : (ok : IsTrue(linkFrom<A>(lo, hi, Cons(MkBlock(c, d), rest), Some(inc(hi(x))), more))) -> Covered<A>(lo, hi, Cons(MkBlock(inc(hi(x)), d), rest), more))
+    -> (ok : IsTrue(s ? (u ? linkFrom<A>(lo, hi, rest, None<Bin>, more) : linkFrom<A>(lo, hi, Cons(MkBlock(c, d), rest), Some(inc(hi(x))), more)) : false))
+    -> Covered<A>(lo, hi, Cons(MkBlock(startOf(p, MkBlock(c, d)), d), rest), Cons(x, more)) {
+  if (s) {
+    if (u) {
+      return (ok) => (a, b, e, y, ay, yb) => elemCase<Block, Within<A>(lo, hi, Cons(x, more), y)>(MkBlock(a, b), MkBlock(startOf(p, MkBlock(c, d)), d), rest, e)(
+        (q) => headDone<A>(lo, hi, x, more, a, b, startOf(p, MkBlock(c, d)), d, q, y, es, eu, ay, yb))(
+        (later) => withinMore<A>(lo, hi, x, more, y, ihNext(ok)(a, b, pendingNone(rest, a, b)(later), y, ay, yb)));
+    }
+    return (ok) => (a, b, e, y, ay, yb) => elemCase<Block, Within<A>(lo, hi, Cons(x, more), y)>(MkBlock(a, b), MkBlock(startOf(p, MkBlock(c, d)), d), rest, e)(
+      (q) => headOn<A>(lo, hi, x, more, a, b, startOf(p, MkBlock(c, d)), d, rest, q, y, es, ay, yb, natLeq(y, toNat(hi(x))), Refl,
+        (a2, b2, e2, y2, ay2, yb2) => ihSame(ok)(a2, b2, e2, y2, ay2, yb2)))(
+      (later) => withinMore<A>(lo, hi, x, more, y, ihSame(ok)(a, b, There(later), y, ay, yb)));
+  }
+  return (ok) => (a, b, e, y, ay, yb) => switch ok { };
+}
+// the block is the current one, and x reaches its end
+erased function headDone<A>(lo : (A) -> Bin, hi : (A) -> Bin, x : A, more : List<A>, a : Bin, b : Bin, start : Bin, d : Bin, q : Id<Block>[MkBlock(a, b), MkBlock(start, d)], y : Nat,
+    ls : Id<Bool>[binLeq(lo(x), start), true], dh : Id<Bool>[binLeq(d, hi(x)), true], ay : IsTrue(natLeq(toNat(a), y)), yb : IsTrue(natLeq(y, toNat(b)))) -> Within<A>(lo, hi, Cons(x, more), y) =
+  switch q { Refl => withinHead<A>(lo, hi, x, more, a, y, ls, ay, blockEnd<A>(hi, x, b, y, dh, yb)); }
+// the block is the current one, and x doesn't reach its end: y is within x, or after it and within a later link
+erased function headOn<A>(lo : (A) -> Bin, hi : (A) -> Bin, x : A, more : List<A>, a : Bin, b : Bin, start : Bin, d : Bin, rest : List<Block>,
+    q : Id<Block>[MkBlock(a, b), MkBlock(start, d)], y : Nat, ls : Id<Bool>[binLeq(lo(x), start), true], ay : IsTrue(natLeq(toNat(a), y)), yb : IsTrue(natLeq(y, toNat(b))),
+    v : Bool, ev : Id<Bool>[natLeq(y, toNat(hi(x))), v], ih : Covered<A>(lo, hi, Cons(MkBlock(inc(hi(x)), d), rest), more)) -> Within<A>(lo, hi, Cons(x, more), y) {
+  if (v) { return switch q { Refl => withinHead<A>(lo, hi, x, more, a, y, ls, ay, idIsTrue(natLeq(y, toNat(hi(x))), ev)); }; }
+  return switch q { Refl => withinMore<A>(lo, hi, x, more, y, ih(inc(hi(x)), b, Here, y,
+    transport((z : Nat) => IsTrue(natLeq(z, y)), sym(incSound(hi(x))))(idIsTrue(natLeq(S(toNat(hi(x))), y), leqFalse(y, toNat(hi(x)), ev))), yb)); };
+}
+
+// the test holds: every number of every block is within one of them
+erased function linkedIn<A>(lo : (A) -> Bin, hi : (A) -> Bin, bs : List<Block>, cs : List<A>, ok : IsTrue(linked<A>(lo, hi, bs, cs))) -> Covered<A>(lo, hi, bs, cs) =
+  (a, b, e, y, ay, yb) => linkIn<A>(lo, hi, bs, None<Bin>, cs)(ok)(a, b, pendingNone(bs, a, b)(e), y, ay, yb)
+
 export { under, Ivs, IEnd, INode, inBlock, covers, coversLow, coversHigh,
-  member, memberOut, spanned, spannedIn, Block, MkBlock, ceilOf, underBin, underSound, fits, nodeOf, ivsFrom, ivsOf }
+  member, memberOut, spanned, spannedIn, Block, MkBlock, ceilOf, underBin, underSound, fits, nodeOf, ivsFrom, ivsOf,
+  span, spanIn, inSpan, spanNil, spanCount, spanDistinct, noElem, listOf, blocksOnto, blocksOf, sizeOf, listLow, listHigh, listDistinct, coversElem,
+  InBlocks, MkInBlocks, inBlocksThere, keepIn, blocksIn, sizeIs, startOf, linkFrom, linked, Within, MkWithin, withinMore, Covered, withinOf, pending, pendingNone, linkIn, linkedIn }

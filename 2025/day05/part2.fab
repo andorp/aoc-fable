@@ -1,0 +1,236 @@
+// 2025 Day 5, part 2: how many IDs the fresh ranges consider fresh, that is how many numbers
+// lie in at least one range. The available IDs no longer count.
+//
+//   fable run 2025/day05/part2.fab 2025/day05/example   # 14
+//   fable run 2025/day05/part2.fab 2025/day05/input
+//
+// The tutorial is 2025/day05/README.md, "Part 2". Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary. The
+// database, its reading and the specification of "fresh" are part 1's.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day05/part2.md)
+// ===========================================================================
+//
+//   (a) "the Elves would like to know all of the IDs that the fresh
+//        ingredient ID ranges consider to be fresh. An ingredient ID is
+//        still considered fresh if it is in any range."
+//                              -> `Fresh`, part 1's `fresh` as a property of
+//                                 a number                                 (section 1)
+//   (b) "How many ingredient IDs are considered to be fresh according to
+//        the fresh ingredient ID ranges?"
+//                              -> `HowMany<Nat>(Fresh(rs), n)`: a list of
+//                                 exactly the fresh numbers has n elements
+//                                 (lib/howmany.fab)                        (section 1)
+//   (c) "the second section of the database (the available ingredient IDs)
+//        is irrelevant"        -> the IDs are read and printed back, as in
+//                                 part 1, and then ignored                 (section 5)
+//
+// The answer is 15 digits long: the list of fresh numbers is never built. It is the
+// numbers of a tree of intervals in ascending order (`listOf`, lib/intervals.fab), and
+// what the program computes is the sum of the intervals' widths (`sizeOf`), proven to be
+// its length. That the list holds every fresh number is part 1's test (each range lies
+// inside an interval, `coverAll`); that it holds only fresh numbers is a second one: each
+// interval is covered from end to end by a chain of ranges that overlap or touch
+// (`linked`). The merging that found the intervals and the chains is never trusted.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, reverse, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, sym } from "fable:id"
+import { arrayFromList, arrayNew, arrayPush, arrayGet, arrayLength, arraySortBy } from "fable:array"
+import { andI, trueBy } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { Elem, Listed, MkListed, listedAll, Whole } from "../../lib/elem.fab"
+import { Bin, BZ, toNat, binInt } from "../../lib/bin.fab"
+import { D0, D2, D3 } from "../../lib/decimal.fab"
+import { Ivs, covers, Block, MkBlock, ivsOf, listOf, listDistinct, sizeOf, sizeIs, coversElem, blocksOf, blocksIn, InBlocks, MkInBlocks,
+  linked, linkedIn, Within, MkWithin } from "../../lib/intervals.fab"
+import { HowMany, MkHowMany, oneHowMany } from "../../lib/howmany.fab"
+import { Doc, readDoc, exactLines } from "../../lib/reading.fab"
+import { Range, Database, number, write, guess, fresh, freshBy, binIs, coverAll, spoiledBy, Entry, MkEntry, byStart,
+  bin, bin2, exampleLines, exampleDb, exampleDoc, exampleKnown, knownAt, twoBlocks } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "An ingredient ID is still considered fresh if it is in any range." Part 1's
+// `fresh`, as a property of a number (any number now, not only a listed ID).
+function Fresh(rs : List<Range>) -> (Nat) -> Prop = (y : Nat) => IsTrue(fresh(rs, y))
+
+// Challenge: "How many ingredient IDs are considered to be fresh according to the fresh
+// ingredient ID ranges?" The database with the proof that it prints back as the input,
+// and a number n with the proof that exactly n numbers are fresh (`HowMany`: a list of
+// them, each once, with nothing missing, and n elements long; lib/howmany.fab).
+data Answer(text : List<String>) { MkAnswer(db : Doc<Database>(write, text), n : Int, erased ok : HowMany<Nat>(Fresh(db.doc.ranges), n)) }
+
+// ---------------------------------------------------------------------------
+// 2. The chain: a range of the database holds every number of every interval
+// ---------------------------------------------------------------------------
+
+// Helper: where a known range starts and ends, in binary: the ends of the links of a
+// chain (`linked`, lib/intervals.fab).
+function startK(erased rs : List<Range>) -> (Listed<Range>(rs)) -> Bin = (k : Listed<Range>(rs)) => k.i.from.bin
+function endK(erased rs : List<Range>) -> (Listed<Range>(rs)) -> Bin = (k : Listed<Range>(rs)) => k.i.to.bin
+
+// a known range whose ends, in binary, hold y: then y is fresh
+erased function freshListed(rs : List<Range>, y : Nat, k : Listed<Range>(rs))
+    -> (from : IsTrue(natLeq(toNat(startK(rs)(k)), y))) -> (to : IsTrue(natLeq(y, toNat(endK(rs)(k))))) -> IsTrue(fresh(rs, y)) = switch k {
+  MkListed(r, given) => (from) => (to) => freshBy(rs, r, y, given)(andI(natLeq(number(r.from), y), natLeq(y, number(r.to)),
+    transport((z : Nat) => IsTrue(natLeq(z, y)), binIs(r.from))(from), transport((z : Nat) => IsTrue(natLeq(y, z)), binIs(r.to))(to)));
+}
+erased function freshWithin(rs : List<Range>, cs : List<Listed<Range>(rs)>, y : Nat, w : Within<Listed<Range>(rs)>(startK(rs), endK(rs), cs, y)) -> IsTrue(fresh(rs, y)) =
+  switch w { MkWithin(k, e, from, to) => freshListed(rs, y, k)(from)(to); }
+
+// y lies in an interval that the chain covers: then y is fresh
+erased function freshIn(rs : List<Range>, cs : List<Listed<Range>(rs)>, bs : List<Block>, chain : IsTrue(linked<Listed<Range>(rs)>(startK(rs), endK(rs), bs, cs)),
+    y : Nat, w : InBlocks(bs, y)) -> IsTrue(fresh(rs, y)) = switch w {
+  MkInBlocks(a, b, e, ay, yb) => freshWithin(rs, cs, y, linkedIn<Listed<Range>(rs)>(startK(rs), endK(rs), bs, cs, chain)(a, b, e, y, ay, yb));
+}
+
+// ---------------------------------------------------------------------------
+// 3. THE THEOREM: the numbers of the tree are exactly the fresh ones
+// ---------------------------------------------------------------------------
+
+// Every range lies inside an interval of the tree (part 1's test), and a chain of ranges
+// covers every interval: then the tree's numbers, in a list, are each fresh (the chain),
+// each once (the tree is sorted by its type), every fresh number is among them (part 1's
+// `spoiledBy`, the other way round: not covered, not fresh), and there are `sizeOf(t)` of
+// them. How the intervals and the chains were found is not used.
+erased function counted(rs : List<Range>, t : Ivs[Z, None], cov : IsTrue(coverAll(t, rs)), cs : List<Listed<Range>(rs)>,
+    chain : IsTrue(linked<Listed<Range>(rs)>(startK(rs), endK(rs), blocksOf<Z, None>(t), cs))) -> HowMany<Nat>(Fresh(rs), sizeOf<Z, None>(t)) =
+  MkHowMany(Fresh(rs), sizeOf<Z, None>(t), listOf<Z, None>(t), listDistinct<Z, None>(t),
+    (y, e) => freshIn(rs, cs, blocksOf<Z, None>(t), chain, y, blocksIn<Z, None>(t, Nil<Block>, y)(e)),
+    (y, h) => coversElem<Z, None>(t, y)(trueBy(fresh(rs, y), covers<Z, None>(t, y), (out) => spoiledBy(t, rs, y, out)(cov), h)),
+    sym(sizeIs<Z, None>(t)))
+
+// ---------------------------------------------------------------------------
+// 4. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "Process the database file again." Both tests, then the sum of the widths,
+// O(r log k + k) for r ranges and k intervals.
+function answerOf(text : List<String>, db : Doc<Database>(write, text), t : Ivs[Z, None], cs : List<Listed<Range>(db.doc.ranges)>) -> Option<Answer(text)> =
+  whenTrue(coverAll(t, db.doc.ranges), (cov) =>
+    whenTrue(linked<Listed<Range>(db.doc.ranges)>(startK(db.doc.ranges), endK(db.doc.ranges), blocksOf<Z, None>(t), cs), (chain) =>
+      Some(MkAnswer(text, db, sizeOf<Z, None>(t), counted(db.doc.ranges, t, cov, cs, chain))), None), None)
+
+// Helper: the number, as text. A list of exactly the fresh numbers has one length
+// (`oneHowMany`): whatever its length, that is what gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : HowMany<Nat>(Fresh(answer.db.doc.ranges), n)) -> Id<String>[shown(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<Nat>(Fresh(answer.db.doc.ranges), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 5. The hints (plain code, not trusted)
+// ---------------------------------------------------------------------------
+
+// What the plain code found: the merged intervals, and the chain of ranges that covers
+// them, in order.
+data Plan(rs : List<Range>) { MkPlan(blocks : List<Block>, chain : List<Listed<Range>(rs)>) }
+
+// Sort the ranges that hold something by their start, O(r log r), and walk them once, as
+// in part 1: a range that starts at most one after the current interval ends extends it,
+// else it starts the next. The chain is the ranges that start an interval or move its
+// end: each starts at most one after the one before it ends.
+effect function plan(erased rs : List<Range>, ks : List<Listed<Range>(rs)>) -{IO}-> Plan(rs) {
+  const known = arrayFromList(ks)!;
+  const es = arrayNew<Entry>()!;
+  let i = 0;
+  for (k of ks) {
+    const lo = binInt(k.i.from.bin);
+    const hi = binInt(k.i.to.bin);
+    if (lo <= hi) { arrayPush(es, MkEntry(lo, hi, k.i.from.bin, k.i.to.bin, i))!; }
+    i = i + 1;
+  }
+  arraySortBy(byStart, es)!;
+  const m = arrayLength(es)!;
+  let blocks : List<Block> = Nil;
+  let chain : List<Listed<Range>(rs)> = Nil;
+  let a = BZ;
+  let b = BZ;
+  let bEnd = -1;
+  for (let j = 0; j < m; j = j + 1) {
+    switch arrayGet(es, j)! {
+      None => { }
+      Some(e) => {
+        const link = arrayGet(known, e.at)!;
+        if (j > 0 && e.lo <= bEnd + 1) {
+          if (e.hi > bEnd) {
+            b = e.hiB; bEnd = e.hi;
+            chain = switch link { None => chain; Some(k) => Cons(k, chain); };
+          }
+        } else {
+          if (j > 0) { blocks = Cons(MkBlock(a, b), blocks); }
+          a = e.loB; b = e.hiB; bEnd = e.hi;
+          chain = switch link { None => chain; Some(k) => Cons(k, chain); };
+        }
+      }
+    }
+  }
+  const all : List<Block> = m > 0 ? Cons(MkBlock(a, b), blocks) : blocks;
+  return MkPlan(rs, reverse(all), reverse(chain));
+}
+
+// Helper: why there is no answer. Only for the message.
+function report(text : List<String>, db : Doc<Database>(write, text), tree : Option<Ivs[Z, None]>, cs : List<Listed<Range>(db.doc.ranges)>) -> String = switch tree {
+  None => "refused: the intervals are not in ascending order";
+  Some(t) => switch answerOf(text, db, t, cs) {
+    None => coverAll(t, db.doc.ranges) ? "refused: an interval that the chain doesn't cover" : "refused: a range outside the intervals";
+    Some(answer) => shown(text, answer);
+  };
+}
+
+effect function solve(text : List<String>, db : Doc<Database>(write, text)) -{IO}-> String {
+  const ks = listedAll<Range>(db.doc.ranges, db.doc.ranges, Whole(db.doc.ranges), Nil);
+  const p = plan(db.doc.ranges, ks)!;
+  return report(text, db, ivsOf(p.blocks), p.chain);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+// Challenge: "The ingredient IDs that these ranges consider to be fresh are 3, 4, 5, 10,
+// 11, 12, 13, 14, 15, 16, 17, 18, 19, and 20." The specification on the numbers up to 25.
+// (Walking up from y, one number at a time: `filter` over `span(Z, 25)` didn't check in
+// four minutes.)
+function freshFrom(rs : List<Range>, y : Nat, left : Nat) -> List<Nat> = switch left {
+  Z => Nil;
+  S(k) => fresh(rs, y) ? Cons(y, freshFrom(rs, S(y), k)) : freshFrom(rs, S(y), k);
+}
+function shownAll(ys : List<Nat>) -> String = joinWith(" ", map((y : Nat) => showInt(natToInt(y)), ys))
+const exampleFresh : Id<String>[shownAll(freshFrom(exampleDb.ranges, Z, intToNat(26))), "3 4 5 10 11 12 13 14 15 16 17 18 19 20"] = Refl;
+
+// Challenge: "So, in this example, the fresh ingredient ID ranges consider a total of 14
+// ingredient IDs to be fresh." The program on the example: the intervals 3-5 and 10-20,
+// and the chain 3-5, then 10-14, 12-18, 16-20. The known ranges come out of `listedAll`
+// last first (part 1's `knownAt`).
+function chainOf(is : List<Int>) -> List<Listed<Range>(exampleDb.ranges)> = switch is {
+  Nil => Nil;
+  Cons(i, rest) => switch knownAt(i) { None => chainOf(rest); Some(k) => Cons(k, chainOf(rest)); };
+}
+function run(blocks : List<Block>, cs : List<Int>) -> String = report(exampleLines, exampleDoc, ivsOf(blocks), chainOf(cs))
+const exampleRun : Id<String>[run(twoBlocks, Cons(3, Cons(2, Cons(0, Cons(1, Nil))))), "14"] = Refl;
+
+// Refusals: a chain with a gap (without 12-18, 15 is in no link), a chain out of order,
+// and one interval from 3 to 20, which covers every range but holds 6 to 9.
+const gap : Id<String>[run(twoBlocks, Cons(3, Cons(2, Cons(1, Nil)))), "refused: an interval that the chain doesn't cover"] = Refl;
+const outOfOrder : Id<String>[run(twoBlocks, Cons(3, Cons(2, Cons(1, Cons(0, Nil))))), "refused: an interval that the chain doesn't cover"] = Refl;
+const wide : Id<String>[run(Cons(MkBlock(bin(D3), bin2(D2, D0)), Nil), Cons(3, Cons(2, Cons(0, Cons(1, Nil))))), "refused: an interval that the chain doesn't cover"] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day05/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { Some(t) => t; None => ""; });
+  const got = readDoc<Database>(write, guess, text);
+  if (isNone(got)) { print("refused: not a list of ranges, an empty line and a list of IDs"); return {}; }
+  print(switch got { None => ""; Some(db) => solve(text, db)!; });
+  return {};
+}

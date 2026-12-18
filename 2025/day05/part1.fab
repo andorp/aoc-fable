@@ -413,3 +413,6 @@ effect function main() -{IO}-> Unit {
   print(switch got { None => ""; Some(db) => solve(text, db)!; });
   return {};
 }
+
+export { Num, MkNum, digits, idOf, number, Range, MkRange, Database, MkDb, showNum, showRange, write, guess, inRange, fresh, isFresh, freshBy, binIs, holdsIn,
+  loOf, hiOf, covered, coverAll, coveredIn, spoiledBy, Entry, MkEntry, byStart, id1, id2, bin, bin2, exampleLines, exampleDb, exampleDoc, exampleKnown, knownAt, twoBlocks }

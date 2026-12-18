@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4303 lines, `js/part1.opt.js`: 1392 lines.
+`js/part1.js`: 4422 lines, `js/part1.opt.js`: 1531 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -21,6 +21,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/gap-of-one` | `1` | same | same |
 | `cases/id-among-ranges` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
 | `cases/leading-zeros` | `1` | same | same |
+| `cases/links` | `1` | same | same |
 | `cases/negative` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
 | `cases/nested` | `1` | same | same |
 | `cases/no-blank-line` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
@@ -37,6 +38,41 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/touching` | `2` | same | same |
 | `cases/two-blank-lines` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
 | `cases/unsorted` | `3` | same | same |
+| `cases/zero` | `1` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 4671 lines, `js/part2.opt.js`: 1323 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `14` | same | same |
+| `input` | `338258295736104` | same | same |
+| `cases/backwards-range` | `0` | same | same |
+| `cases/blank-among-ids` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/crlf` | `8` | same | same |
+| `cases/empty` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/ends` | `8` | same | same |
+| `cases/gap-of-one` | `4` | same | same |
+| `cases/id-among-ranges` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/leading-zeros` | `3` | same | same |
+| `cases/links` | `26` | same | same |
+| `cases/negative` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/nested` | `100` | same | same |
+| `cases/no-blank-line` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/no-ids` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/no-newline-at-end` | `3` | same | same |
+| `cases/no-ranges` | `0` | same | same |
+| `cases/other-character` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/range-among-ids` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/same-id-thrice` | `3` | same | same |
+| `cases/same-range-thrice` | `1` | same | same |
+| `cases/spaces` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/thirty-digits` | `10` | same | same |
+| `cases/three-ends` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/touching` | `4` | same | same |
+| `cases/two-blank-lines` | `refused: not a list of ranges, an empty line and a list of IDs` | same | same |
+| `cases/unsorted` | `36` | same | same |
 | `cases/zero` | `1` | same | same |
 
 **All builds agree with `fable run`.**

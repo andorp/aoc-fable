@@ -20,7 +20,9 @@
 // with `orCase`: the release refuses a hypothesis that is applied in an arm of a `switch` on it, and takes it in a lambda.
 //
 // Then `eqB`, Boolean equality, with its soundness and the laws of an equivalence (Day 9), and at the end lemmas about
-// `a ? true : b`, the "or" that a loop writes so that it stops at the first true test (2025 Day 5).
+// `a ? true : b`, the "or" that a loop writes so that it stops at the first true test (2025 Day 5). From its part 2:
+// `trueBy` (`falseBy` the other way round), `oneOf2`/`oneOf3` (which test of such an "or" holds, as an `Or`),
+// `pickTrue`/`pickFalse` (`s ? x : y` when s is known).
 
 import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
 import { Option, Some, None } from "fable:option"
@@ -212,6 +214,24 @@ erased function falseBy(b : Bool, c : Bool, imp : (h : IsTrue(b)) -> IsTrue(c), 
   if (b) { return switch refute(c, ec, imp(trivial)) { }; }
   return Refl;
 }
+// the other way round: c false makes b false, and b holds: so does c (2025 Day 5 part 2)
+erased function trueBy(b : Bool, c : Bool, f : (ec : Id<Bool>[c, false]) -> Id<Bool>[b, false], h : IsTrue(b)) -> IsTrue(c) {
+  if (c) { return trivial; }
+  return switch refute(b, f(Refl), h) { };
+}
+// which test made it true (2025 Day 5 part 2)
+erased function oneOf2(x : Bool, y : Bool, h : IsTrue(x ? true : y)) -> Or(IsTrue(x), IsTrue(y)) {
+  if (x) { return InL(IsTrue(x), IsTrue(y), trivial); }
+  return InR(IsTrue(x), IsTrue(y), h);
+}
+erased function oneOf3(x : Bool, y : Bool, z : Bool, h : IsTrue(x ? true : (y ? true : z))) -> Or(IsTrue(x), Or(IsTrue(y), IsTrue(z))) {
+  if (x) { return InL(IsTrue(x), Or(IsTrue(y), IsTrue(z)), trivial); }
+  if (y) { return InR(IsTrue(x), Or(IsTrue(y), IsTrue(z)), InL(IsTrue(y), IsTrue(z), trivial)); }
+  return InR(IsTrue(x), Or(IsTrue(y), IsTrue(z)), InR(IsTrue(y), IsTrue(z), h));
+}
+// a ternary whose test is known to be true, or false, is its first, or second, branch (2025 Day 5 part 2)
+erased function pickTrue<A>(s : Bool, x : A, y : A, e : Id<Bool>[s, true]) -> Id<A>[s ? x : y, x] = switch e { Refl => Refl; }
+erased function pickFalse<A>(s : Bool, x : A, y : A, e : Id<Bool>[s, false]) -> Id<A>[s ? x : y, y] = switch e { Refl => Refl; }
 
 export {
   Or, InL, InR, orCase,
@@ -219,5 +239,5 @@ export {
   both, either, implies, not,
   andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,
   eqB, boolSame, eqTrans, eqSymm, eqRefl,
-  firstTrue, laterTrue, neither, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR, falseBy
+  firstTrue, laterTrue, neither, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR, falseBy, trueBy, oneOf2, oneOf3, pickTrue, pickFalse
 }

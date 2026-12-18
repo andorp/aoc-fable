@@ -117,6 +117,9 @@ From 2025 Day 5: `intervals.fab` (`Ivs[l, h]`, disjoint intervals in a search tr
 `memberOut`: a miss is sound; `spanned` + `spannedIn`: a range inside one interval; `ivsOf`, a balanced tree from sorted intervals, tested node by node), and `Doc<A>(write, text)` + `readDoc`
 (`reading.fab`; printing back with a printer of the whole document, for lines of different kinds), `beforeBlank`, `afterBlank`, and lemmas about `a ? true : b`
 (`firstTrue`, `laterTrue`, `neither`, `fstOf`/`sndOf`/`thdOf`/`noneOf`, `bothFalseL`/`bothFalseR`, `falseBy`; `prop.fab`).
+From its part 2: the numbers of a tree in `intervals.fab` (`span` with `spanIn`/`inSpan`/`spanCount`/`spanDistinct`; `listOf`, never built, with `listDistinct`
+and `coversElem`; `sizeOf` + `sizeIs`: the sum of the widths is the list's length; `blocksOf`, `InBlocks`, `blocksIn`) and the chain test (`linkFrom`/`linked`, generic over the
+links, with `linkedIn`: every number of every block is `Within` a link), `distinctAppend` and `dconsOf` (`howmany.fab`), `trueBy`, `oneOf2`, `oneOf3`, `pickTrue`, `pickFalse` (`prop.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -275,7 +278,7 @@ with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a ma
 function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3), a dynamic program as a table indexed by its size, whose entries are
 the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4),
 "the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2),
-"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5).
+"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1136,6 +1139,22 @@ effect function main() -{IO}-> Unit {
 - **Carry a value with its proof**: `data Num { MkNum(…, bin : Bin, erased binOk : Id<Nat>[toNat(bin), numeral(…)]) }` reads each number into binary once; the proofs use `x.binOk` where they used `binFromSound(BZ, digits(x))`.
 - **A bug in the hints can be invisible in the input**: merging ranges across a gap of one still gives the right answer on ours, since no ID lies in such a gap. Made-up cases show it (as a refusal).
 - **Pins that run the program cost**: 14 s of `fable check` with them, 7 s without; `fable run` pays them each time.
+
+### The release, 0.48.0 (2025 Day 5 part 2)
+
+- **"Exactly the things with P" is two claims; find the evidence for each.** Every fresh number is in the tree's list: part 1's cover test, read the other way (`trueBy` turns `spoiledBy`'s
+  "not covered, so not fresh" around). Every number in it is fresh: a new test, a chain of ranges across each interval (`linkedIn`).
+- **A list that is a function of a structure** (`listOf(t)`, the numbers of a tree) can stand in a `HowMany` for 3 · 10¹⁴ elements: only types name it. The program computes `sizeOf(t)`,
+  and `sizeIs` proves it is the length. "No element twice" came from the tree's indices, with no test.
+- **A loop's proof speaks of the loop's state.** `linkFrom(…, bs, p, cs)` carries where the current block is still to be covered from; the claim is about `pending(bs, p)`, the block cut at p,
+  and `pendingNone` connects it to the blocks at the start.
+- **A list built by appending at the end is exponential in the checker.** `snocUp(S(c)) = appendList(snocUp(c), Cons(S(c), Nil))`: `lengthNat(snocUp(20))` exhausts node's 4 GB heap (1.5 GB at 16,
+  3.0 GB at 18); built front first, 1.6 s. A pin over `span(Z, 25)` didn't check in four minutes; a walk up one number at a time (`freshFrom`) took 7 s. Use the `appendList` form only in lists no pin evaluates.
+- **A `prop`'s constructor refuses an argument that applies a function parameter** (`lo(x)` in `MkWithin`'s proof field), as on Day 12: wrap the constructor in a lemma (`withinOf`). And a lemma that
+  returns a function, called with arguments that apply `lo`, is ``` `lo` is applied inside a value handed at … ```: write its last arguments out, `(ok) => (a, …) => linkStep(…)(ok)(a, …)`.
+- **A list made for run time goes onto an accumulator**: `blocksOnto(left, Cons(blk, blocksOnto(right, acc)))` recurses as deep as the tree; `appendList(blocksOf(left), …)` would recurse as deep as the left list is long.
+  Keep the `appendList` form for lists that only proofs name (`listOf`).
+- **A plain-code bug a part makes visible**: merging across a gap of one passed part 1 on our input and is refused on it in part 2 (the gaps are there, no ID was in one).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

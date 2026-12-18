@@ -100,12 +100,21 @@ const MkBumped = (carry, ds) => ({ tag: "MkBumped", carry, ds });
 const Next = (t, n, b) => "Next";
 const MkNext = (same, up) => ({ tag: "MkNext", same, up });
 
+const HowMany = (P, n) => "HowMany";
+const MkHowMany = (xs, once, only, every, size) => ({ tag: "MkHowMany", xs, once, only, every, size });
+
+const Without = (x, ys) => "Without";
+
 const Ivs = (l, h) => "Ivs";
 const IEnd = { tag: "IEnd" };
 const INode = (a, b, left, right) => ({ tag: "INode", a, b, left, right });
 
 const Block = "Block";
 const MkBlock = (a, b) => ({ tag: "MkBlock", a, b });
+
+const InBlocks = (bs, y) => "InBlocks";
+
+const Within = (lo, hi, cs, y) => "Within";
 
 const Read = (render, text) => "Read";
 const MkRead = (items) => ({ tag: "MkRead", items });
@@ -1307,7 +1316,7 @@ function dropWhile($p0, $p1) {
   }
 }
 
-function span(p, xs) {
+function fable$nlist$m$span(p, xs) {
   return MkPair(takeWhile(p, xs), dropWhile(p, xs));
 }
 
@@ -1400,7 +1409,7 @@ function nubSeen($p0, $p1, $p2) {
   }
 }
 
-function without($d$Eq$A, xs, ys) {
+function fable$nlist$m$without($d$Eq$A, xs, ys) {
   return filter((x) => !elem($d$Eq$A, x, ys), xs);
 }
 
@@ -3665,7 +3674,7 @@ function underBin(b, h) {
   }
 }
 
-function fits(l, h, a, b) {
+function $d$d$d$d$d$d$d$d$d$dlib$dintervals$m$fits(l, h, a, b) {
   return both(binLeq(l, a), both(binLeq(a, b), underBin(b, h)));
 }
 
@@ -3678,7 +3687,7 @@ function nodeOf(l, h, a, b, left, right) {
   const $sw = right;
   switch ($sw.tag) {
     case "None": { return None; }
-    default: { let rt = $sw.value; return whenTrue(fits(l, h, a, b), (ok) => Some(INode(a, b, lt, rt)), None); }
+    default: { let rt = $sw.value; return whenTrue($d$d$d$d$d$d$d$d$d$dlib$dintervals$m$fits(l, h, a, b), (ok) => Some(INode(a, b, lt, rt)), None); }
   }
 } }
     }
@@ -3718,6 +3727,116 @@ function splitAt(f, bs, k, l, h) {
 
 function ivsOf(bs) {
   return ivsFrom(lengthNat(bs), bs, BZ, None);
+}
+
+function $d$d$d$d$d$d$d$d$d$dlib$dintervals$m$span(a, b) {
+  {
+    const $sw = b;
+    switch ($sw.tag) {
+      case "Z": { return natLeq(a, Z) ? Cons(Z, Nil) : Nil; }
+      default: { let c = $sw.pred; return natLeq(a, S(c)) ? appendList($d$d$d$d$d$d$d$d$d$dlib$dintervals$m$span(a, c), Cons(S(c), Nil)) : Nil; }
+    }
+  }
+}
+
+function listOf(t) {
+  {
+    const $sw = t;
+    switch ($sw.tag) {
+      case "IEnd": { return Nil; }
+      default: { let a = $sw.a; let b = $sw.b; let left = $sw.left; let right = $sw.right; return appendList(listOf(left), appendList($d$d$d$d$d$d$d$d$d$dlib$dintervals$m$span(toNat(a), toNat(b)), listOf(right))); }
+    }
+  }
+}
+
+function blocksOnto($p0, $p1) {
+  while (true) {
+    let t = $p0;
+    let acc = $p1;
+    let $v = t;
+    switch ($v.tag) {
+      case "IEnd": { return acc; }
+      default: { let a = $v.a; let b = $v.b; let left = $v.left; let right = $v.right; $p0 = left; $p1 = Cons(MkBlock(a, b), blocksOnto(right, acc)); continue; }
+    }
+  }
+}
+
+function blocksOf(t) {
+  return blocksOnto(t, Nil);
+}
+
+function sizeOf(t) {
+  {
+    const $sw = t;
+    switch ($sw.tag) {
+      case "IEnd": { return 0n; }
+      default: { let a = $sw.a; let b = $sw.b; let left = $sw.left; let right = $sw.right; return sizeOf(left) + (binInt(b) + 1n - binInt(a)) + sizeOf(right); }
+    }
+  }
+}
+
+function startOf(p, blk) {
+  {
+    const $sw = p;
+    switch ($sw.tag) {
+      case "None": { return blk.a; }
+      default: return $sw.value;
+    }
+  }
+}
+
+function linkFrom($p0, $p1, $p2, $p3, $p4) {
+  while (true) {
+    let lo = $p0;
+    let hi = $p1;
+    let bs = $p2;
+    let p = $p3;
+    let cs = $p4;
+    let $v = bs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let blk = $v.head; let rest = $v.tail; let $v1 = cs; switch ($v1.tag) {
+  case "Nil": { return false; }
+  default: { let x = $v1.head; let more = $v1.tail; if (binLeq(lo(x), startOf(p, blk))) {
+  if (binLeq(blk.b, hi(x))) {
+    $p0 = lo;
+    $p1 = hi;
+    $p2 = rest;
+    $p3 = None;
+    $p4 = more;
+    continue;
+  } else {
+    $p0 = lo;
+    $p1 = hi;
+    $p2 = bs;
+    $p3 = Some(inc(hi(x)));
+    $p4 = more;
+    continue;
+  }
+} else {
+  return false;
+} }
+} }
+    }
+  }
+}
+
+function linked(lo, hi, bs, cs) {
+  return linkFrom(lo, hi, bs, None, cs);
+}
+
+function Covered(lo, hi, bs, cs) {
+  return "(a : Bin, b : Bin, Elem<Block>(MkBlock(a, b), bs), y : Nat, IsTrue(natLeq(toNat(a), y)), IsTrue(natLeq(y, toNat(b)))) -> Within<A>(lo, hi, cs, y)";
+}
+
+function pending(bs, p) {
+  {
+    const $sw = bs;
+    switch ($sw.tag) {
+      case "Nil": { return Nil; }
+      default: { let blk = $sw.head; let rest = $sw.tail; return Cons(MkBlock(startOf(p, blk), blk.b), rest); }
+    }
+  }
 }
 
 function printsAs($p0, $p1, $p2) {
