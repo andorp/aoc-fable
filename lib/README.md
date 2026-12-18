@@ -209,7 +209,7 @@ FableScript distribution later. What that will take, as far as we can see:
   `fable:prop` could take as they are.
 - **2025 Day 5's pieces.** `intervals.fab` proves only what a certificate needs: a miss of `member` is sound.
   A hit is not, because `binLeq`/`binLt` are only proven sound. (They compared a zero spelled `B0(BZ)`
-  wrongly, as larger than `BZ`, until 2025 Day 9 fixed it. Now they are complete, but nothing proves it.)
+  wrongly, as larger than `BZ`, until 2025 Day 9 fixed it. That is the one gap we know of; completeness is not proven.)
   A completeness lemma (or a canonical `Bin` type) would make `member` a decision with both directions proven. A distribution version would also insert and delete (it is built once here), and
   could be generic over an ordered key with a `Nat` meaning. `Doc` is `Read` for a document whose lines are
   not all of one kind; one module would have both, with `Read` as the case `write = map(render)`. And

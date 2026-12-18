@@ -211,7 +211,7 @@ reached `B0(BZ)` against `BZ` and said false:
 ```
 
 That line said `BZ => false` before. `binLeq` was proven sound, and stayed sound: it only said "no" to something true. A test that is only proven sound can be wrong in that
-direction, and then the certificate refuses a right answer. [2025 Day 5](../day05/README.md) had already noted that "a zero spelled `B0(BZ)` compares wrongly". Now `binLeq` asks
+direction, and then the certificate refuses a right answer. [2026 Day 10](../../2026/day10/README.md) had already noted that a zero spelled `B0(BZ)` against `BZ` is refused, "which can only cause a refusal", and [Day 5](../day05/README.md) that `binLt` is only sound. Now `binLeq` asks
 `isZero(x)` there, and the soundness proof gets one more case, `zeroGe`. `cases/high-zero-bits` keeps the input. All days that use `binLeq` were checked and rebuilt with
 the same results, and the bundles that call it 500,000 times ([2026 Day 10 part 2](../../2026/day10/README.md)) run as fast as before.
 
