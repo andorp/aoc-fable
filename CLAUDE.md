@@ -123,6 +123,7 @@ links, with `linkedIn`: every number of every block is `Within` a link), `distin
 From 2025 Day 6: `pieces.fab` (`pieces(sep, xs)`, a list cut at its separators, `nonEmpty`, `closeAll`: the fold over the pieces; `runPieces`, the same in one pass, a loop,
 with `runPiecesIs`/`runPiecesFrom`: they agree for every list and fold), columns and rows in `vec.fab` (`rowsAcross(h, cols)`, a list of columns read across as h rows,
 `rowsAcrossFast` + `rowsAcrossFastIs`; `stepAll`, `foldRows`, `foldAcross`: folding the columns one step in every row is folding each row), `appendAssoc`, `foldlAppend` (`list.fab`).
+From its part 2: `foldlPush` (a fold that pushes onto a stack is `reverseOnto` of the `map`) and `mapCong` (`list.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -281,7 +282,7 @@ with one entry per k whose end speaks for all larger k (2025 Day 2 part 2), a ma
 function, kept as an invariant by each step, so that a total function gives the proven answer with no run-time test (2025 Day 3), a dynamic program as a table indexed by its size, whose entries are
 the best choice or a proof that there is none (2025 Day 3 part 2), "how many" as a list of exactly the things with a property, with the list only in the proof (2025 Day 4),
 "the order doesn't matter" as a theorem about any rule that a removal never makes worse, and a schedule as a hint whose local test proves what happens over all rounds (2025 Day 4 part 2),
-"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6).
+"in none of them" from a search tree whose type keeps it sorted and a test, run once, that it covers every range: a miss is proven sound, a hit needs a witness instead (2025 Day 5), "exactly these" as two halves with two certificates, a list that is a function of a structure with a theorem about its length, and a chain whose links meet as a one-pass test (2025 Day 5 part 2), a one-pass program proven equal to a specification that cuts at separators and reads by rows, from two general fold laws (2025 Day 6), a stack that reads from the right in a pass from the left, and an order that no answer can see held by a pin (2025 Day 6 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1178,6 +1179,20 @@ effect function main() -{IO}-> Unit {
   column, `map(tailOf, rows)` handed on) made one pin through it cost +1.8 s at 11 columns, +18 s at 15, +233 s at 19 (one check at a time). One walk that
   returns both (`cut`, a `MkCut(heads, tails)`) costs +0.5 s at 15 and +0.8 s at 19, and 0.01 s more in node.
 - Joining a puzzle input side by side (`paste -d' ' input input …`) makes a valid larger sheet where stacking copies wouldn't.
+
+### The release, 0.48.0 (2025 Day 6 part 2)
+
+- **A pass from the left that reads from the right: push onto a stack.** `foldlPush` (`lib/list.fab`): a fold that pushes f(x) is
+  `reverseOnto(map(f, xs), acc)`. State it for every `acc`, so that the hypothesis is used at the stack after one push. Nothing is reversed at run time.
+- **An order that no answer can see is held only by a pin.** With `+` and `*` the totals don't depend on the order of the numbers. A variant that reads
+  left to right *consistently* (specification, program and proofs changed together) checks, and prints the right answer. Pin the list itself in the
+  puzzle's order (`exampleNumbers`). Reading in the puzzle's order also spared us commutativity of `*` on `Int`, which the release can't prove.
+- **A failing example hides a failing plain lemma too**, not only a constructor argument (Day 8) or a `Refl` (Day 9): `numbers` without `reverse` broke
+  `stackIs`, and only the example 50 lines below was reported.
+- `mapCong<A, B>(f, g, e : (x : A) -> Id<B>[f(x), g(x)], xs)` checks with `e(x)` inside `cong`'s argument, and the day passes a lemma as `e`:
+  `(c : Column(S(k))) => columnIs<S(k)>(c)`.
+- **A random sweep must produce inputs each part answers.** Part 1's sheets (a number per row) put gaps inside columns, and part 2 refused almost all
+  of them. Lay out half of the sheets by columns, give every sheet to both parts, and count each part's refusals.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

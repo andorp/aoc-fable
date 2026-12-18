@@ -13,7 +13,9 @@
 //   - `setNth` (replace one element), `sumNat`, and `sumSet` (lowering one term by at most one lowers
 //     the sum by at most one): Day 10; `allSome` (a list of options, if none is missing): Day 12;
 //   - `tally` (how many elements pass a test) and `tallyLeq` (when f of one reading of a list implies g of another): 2025 Day 4 part 2;
-//   - `appendAssoc` and `foldlAppend` (a left fold over two lists is a fold over the first, then the second): 2025 Day 6.
+//   - `appendAssoc` and `foldlAppend` (a left fold over two lists is a fold over the first, then the second): 2025 Day 6;
+//   - `foldlPush` (pushing every element onto a stack is reversing: the newest on top) and `mapCong` (functions
+//     equal at every element map a list alike): 2025 Day 6 part 2.
 //
 // `natAdd` recurses on its left argument, so each lemma is stated in the shape its induction peels:
 // a length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and only `plusZero` and
@@ -362,6 +364,27 @@ erased function foldlAppend<A, B>(f : (B, A) -> B, z : B, xs : List<A>, ys : Lis
   Cons(h, t) => foldlAppend<A, B>(f, f(z, h), t, ys);
 }
 
+// ---------------------------------------------------------------------------
+// L10. A stack, and maps of equal functions (2025 Day 6 part 2)
+// ---------------------------------------------------------------------------
+
+// a left fold that pushes f(x) for each element x leaves f of the elements newest first, on top of what
+// was there: a pass from the left that reads from the right. By induction on xs, for every stack acc
+erased function foldlPush<A, B>(f : (A) -> B, acc : List<B>, xs : List<A>)
+    -> Id<List<B>>[foldl<A, List<B>>((s : List<B>, x : A) => Cons(f(x), s), acc, xs), reverseOnto<B>(map<A, B>(f, xs), acc)] = switch xs {
+  Nil => Refl;
+  Cons(x, more) => foldlPush<A, B>(f, Cons(f(x), acc), more);
+}
+
+// two functions equal at every element give equal maps. The equation `e` may be a lemma, a function
+// into `Id`, which is how a list read by one function becomes the list read by another
+erased function mapCong<A, B>(f : (A) -> B, g : (A) -> B, e : (x : A) -> Id<B>[f(x), g(x)], xs : List<A>)
+    -> Id<List<B>>[map<A, B>(f, xs), map<A, B>(g, xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, more) => trans(cong((z : B) => Cons(z, map<A, B>(f, more)), e(x)),
+                         cong((zs : List<B>) => Cons(g(x), zs), mapCong<A, B>(f, g, e, more)));
+}
+
 export {
   nth, headOf, tailOf, allSome, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
@@ -371,5 +394,5 @@ export {
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy,
   setNth, sumNat, sumSet, tally, tallyLeq,
-  appendAssoc, foldlAppend
+  appendAssoc, foldlAppend, foldlPush, mapCong
 }

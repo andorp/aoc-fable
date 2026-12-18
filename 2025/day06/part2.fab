@@ -1,0 +1,226 @@
+// 2025 Day 6, part 2: the grand total of the worksheet read as cephalopod math, each column of a
+// problem one number, the numbers read from right to left.
+//
+//   fable run 2025/day06/part2.fab 2025/day06/example   # 3263827
+//   fable run 2025/day06/part2.fab 2025/day06/input
+//
+// The tutorial is 2025/day06/README.md (part 2 from section 8). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day06/part2.md)
+// ===========================================================================
+//
+//   (a) "Problems are still separated with a column consisting only of spaces"
+//                              -> part 1's sheet, its reading and `problems`, as they are
+//   (b) "Each number is given in its own column, with the most significant digit
+//        at the top and the least significant digit at the bottom"
+//                              -> `columnNumber`: part 1's `readNumber` on a column, top
+//                                 to bottom                                   (section 1)
+//   (c) "Cephalopod math is written right-to-left in columns"
+//                              -> `numbers`: the columns' numbers, `reverse`d (section 1)
+//   (d) "the symbol at the bottom of the problem is still the operator to use"
+//                              -> part 1's `opOf`; `evaluateList` combines the numbers in
+//                                 the order they are read                     (section 1)
+//
+// A column of a problem must hold exactly one number: a column with only the sign under it, or
+// with a space between two digits, leaves the sheet without a total, as an empty row did in part 1.
+//
+// The program is part 1's pass with another state: every column's number is pushed onto a stack,
+// so at the end of a problem the stack holds its numbers newest first, right to left. Nothing is
+// reversed at run time (`foldlPush`, lib/list.fab). The theorem `fastIs2` says the pass is the
+// specification on every sheet.
+//
+// Since + and * are commutative and associative, reading left to right would give the same totals.
+// We don't need that law (the release can't prove it for `*` on `Int`): the stack reads in the
+// puzzle's order.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, reverse, reverseOnto, foldl } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { toList } from "fable:vec"
+import { Id, Refl, cong, trans } from "fable:id"
+import { foldlPush, mapCong } from "../../lib/list.fab"
+import { closeAll, runPieces, runPiecesFrom } from "../../lib/pieces.fab"
+import { readDoc, exactLines } from "../../lib/reading.fab"
+import { D1, D2, D3, D4, D6 } from "../../lib/decimal.fab"
+import { Op, Plus, Slot, Gap, Dig, Mark, Blank, Sign, Column, MkColumn, Sheet, MkSheet, marksOf,
+  write, guess, blankColumn, problems, readNumber, opOf, apply, plus, addUp,
+  Before, readStep, readEnd, Seen, NoSign, see, seenOp, beforeIs, noSignIs,
+  col3, exampleSheet } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification: each column a number, read right to left
+// ---------------------------------------------------------------------------
+
+// Challenge: "Each number is given in its own column, with the most significant digit at the top".
+// A column of a problem is spaces, digits, spaces from top to bottom: part 1's `readNumber`, on the
+// column instead of a row.
+function columnNumber<h : Nat>(c : Column(h)) -> Option<Int> = switch c { MkColumn(ss, m) => readNumber(toList(ss)); }
+
+// Challenge: "Cephalopod math is written right-to-left in columns": the rightmost column's number
+// first
+function numbers(k : Nat, p : List<Column(S(k))>) -> List<Option<Int>> =
+  reverse(map<Column(S(k)), Option<Int>>((c : Column(S(k))) => columnNumber<S(k)>(c), p))
+
+// Challenge: "The rightmost problem is 4 + 431 + 623 = 1058": the numbers in the order they are read,
+// combined by the problem's operator. A problem has a column (`nonEmpty`), so `Nil` never comes up;
+// it would be no answer rather than 0 or 1.
+function evaluateList(o : Option<Op>, ns : List<Option<Int>>) -> Option<Int> = switch o {
+  None => None;
+  Some(op) => switch ns { Nil => None; Cons(n, more) => switch n { None => None; Some(v) => combineList(op, v, more); }; };
+}
+function combineList(op : Op, acc : Int, ns : List<Option<Int>>) -> Option<Int> = switch ns {
+  Nil => Some(acc);
+  Cons(n, more) => switch n { None => None; Some(v) => combineList(op, apply(op, acc, v), more); };
+}
+function answer2(k : Nat, p : List<Column(S(k))>) -> Option<Int> = evaluateList(opOf(marksOf<S(k)>(p)), numbers(k, p))
+
+// Challenge: "the grand total found by adding together all of the answers to the individual problems"
+function answers2(k : Nat, ps : List<List<Column(S(k))>>) -> List<Option<Int>> = switch ps {
+  Nil => Nil;
+  Cons(p, more) => Cons(answer2(k, p), answers2(k, more));
+}
+function grandTotal2(sheet : Sheet) -> Option<Int> = switch sheet {
+  MkSheet(k, cols) => addUp(Some(0), answers2(k, problems(k, cols)));
+}
+
+// ---------------------------------------------------------------------------
+// 2. The program: part 1's pass, with a stack of the columns' numbers
+// ---------------------------------------------------------------------------
+
+// Helper: one column read top to bottom by part 1's row automaton
+function readColumn<h : Nat>(c : Column(h)) -> Option<Int> = switch c { MkColumn(ss, m) => readEnd(foldl(readStep, Before, toList(ss))); }
+
+// Helper: the current problem, its columns' numbers newest first, and its signs. A column pushes
+// its number and moves the signs on.
+data Stack { MkStack(nums : List<Option<Int>>, seen : Seen) }
+function pushStep<h : Nat>(o : Stack, c : Column(h)) -> Stack = switch o {
+  MkStack(ns, sn) => MkStack(Cons(readColumn<h>(c), ns), see(sn, c.mark));
+}
+const emptyStack : Stack = MkStack(Nil, NoSign);
+// the stack is the problem read right to left: combine it as it is
+function finish2(o : Stack) -> Option<Int> = switch o { MkStack(ns, sn) => evaluateList(seenOp(sn), ns); }
+function closeStack(t : Option<Int>, o : Stack) -> Option<Int> = plus(t, finish2(o))
+
+// Challenge: "What is the grand total". One pass, a loop (`runPieces`, lib/pieces.fab), O(rows × columns).
+function fast2(sheet : Sheet) -> Option<Int> = switch sheet {
+  MkSheet(k, cols) => runPieces<Column(S(k)), Stack, Option<Int>>(
+    (c : Column(S(k))) => blankColumn<S(k)>(c), (o : Stack, c : Column(S(k))) => pushStep<S(k)>(o, c), emptyStack,
+    (t : Option<Int>, o : Stack) => closeStack(t, o), Some(0), emptyStack, false, cols);
+}
+
+// ---------------------------------------------------------------------------
+// 3. The theorem: the pass is the specification, for every sheet
+// ---------------------------------------------------------------------------
+
+// A column: the automaton reads the number `readNumber` reads (part 1's `beforeIs`)
+erased function columnIs<h : Nat>(c : Column(h)) -> Id<Option<Int>>[readColumn<h>(c), columnNumber<h>(c)] = switch c {
+  MkColumn(ss, m) => beforeIs(toList(ss));
+}
+
+// A problem's columns, folded: the stack is every column's number pushed in turn, and the signs
+// are folded on their own
+erased function splitPush<h : Nat>(ns : List<Option<Int>>, sn : Seen, p : List<Column(h)>)
+    -> Id<Stack>[foldl<Column(h), Stack>((o : Stack, c : Column(h)) => pushStep<h>(o, c), MkStack(ns, sn), p),
+                 MkStack(foldl<Column(h), List<Option<Int>>>((s : List<Option<Int>>, c : Column(h)) => Cons(readColumn<h>(c), s), ns, p),
+                         foldl<Mark, Seen>(see, sn, marksOf<h>(p)))] = switch p {
+  Nil => Refl;
+  Cons(c, more) => splitPush<h>(Cons(readColumn<h>(c), ns), see(sn, c.mark), more);
+}
+
+// One problem: the stack, read by the automaton, is the columns' numbers right to left
+// (`foldlPush`), and each is the specification's (`mapCong` with `columnIs`)
+erased function stackIs(k : Nat, p : List<Column(S(k))>)
+    -> Id<List<Option<Int>>>[foldl<Column(S(k)), List<Option<Int>>>((s : List<Option<Int>>, c : Column(S(k))) => Cons(readColumn<S(k)>(c), s), Nil, p),
+                             numbers(k, p)] =
+  trans(foldlPush<Column(S(k)), Option<Int>>((c : Column(S(k))) => readColumn<S(k)>(c), Nil, p),
+        cong((ns : List<Option<Int>>) => reverseOnto<Option<Int>>(ns, Nil),
+             mapCong<Column(S(k)), Option<Int>>((c : Column(S(k))) => readColumn<S(k)>(c), (c : Column(S(k))) => columnNumber<S(k)>(c),
+                                                (c : Column(S(k))) => columnIs<S(k)>(c), p)))
+
+erased function problemIs2(k : Nat, p : List<Column(S(k))>)
+    -> Id<Option<Int>>[finish2(foldl<Column(S(k)), Stack>((o : Stack, c : Column(S(k))) => pushStep<S(k)>(o, c), emptyStack, p)), answer2(k, p)] =
+  trans(cong((o : Stack) => finish2(o), splitPush<S(k)>(Nil, NoSign, p)),
+        finishBoth2(foldl<Column(S(k)), List<Option<Int>>>((s : List<Option<Int>>, c : Column(S(k))) => Cons(readColumn<S(k)>(c), s), Nil, p),
+                    numbers(k, p), foldl<Mark, Seen>(see, NoSign, marksOf<S(k)>(p)), opOf(marksOf<S(k)>(p)),
+                    stackIs(k, p), noSignIs(marksOf<S(k)>(p))))
+erased function finishBoth2(ns : List<Option<Int>>, nums : List<Option<Int>>, sn : Seen, op : Option<Op>,
+                            e1 : Id<List<Option<Int>>>[ns, nums], e2 : Id<Option<Op>>[seenOp(sn), op])
+    -> Id<Option<Int>>[finish2(MkStack(ns, sn)), evaluateList(op, nums)] =
+  trans(cong((v : List<Option<Int>>) => evaluateList(seenOp(sn), v), e1),
+        cong((o : Option<Op>) => evaluateList(o, nums), e2))
+
+// The problems in order, each closed into the total
+erased function closeAllIs2(k : Nat, t : Option<Int>, ps : List<List<Column(S(k))>>)
+    -> Id<Option<Int>>[closeAll<Column(S(k)), Stack, Option<Int>>((o : Stack, c : Column(S(k))) => pushStep<S(k)>(o, c), emptyStack,
+                                                                 (u : Option<Int>, o : Stack) => closeStack(u, o), t, ps),
+                       addUp(t, answers2(k, ps))] = switch ps {
+  Nil => Refl;
+  Cons(p, more) => trans(
+    cong((z : Option<Int>) => closeAll<Column(S(k)), Stack, Option<Int>>((o : Stack, c : Column(S(k))) => pushStep<S(k)>(o, c), emptyStack,
+                                                                        (u : Option<Int>, o : Stack) => closeStack(u, o), plus(t, z), more),
+         problemIs2(k, p)),
+    closeAllIs2(k, plus(t, answer2(k, p)), more));
+}
+
+// The theorem: on every sheet the pass gives the grand total, refusal included
+erased function fastIs2(sheet : Sheet) -> Id<Option<Int>>[fast2(sheet), grandTotal2(sheet)] = switch sheet {
+  MkSheet(k, cols) => trans(
+    runPiecesFrom<Column(S(k)), Stack, Option<Int>>((c : Column(S(k))) => blankColumn<S(k)>(c), (o : Stack, c : Column(S(k))) => pushStep<S(k)>(o, c), emptyStack,
+                                                    (t : Option<Int>, o : Stack) => closeStack(t, o), Some(0), cols),
+    closeAllIs2(k, Some(0), problems(k, cols)));
+}
+
+// The answer: the pass's result, with the proof that it is the grand total
+data Total2(sheet : Sheet) { MkTotal2(n : Option<Int>, erased ok : Id<Option<Int>>[n, grandTotal2(sheet)]) }
+function total2(sheet : Sheet) -> Total2(sheet) = MkTotal2(sheet, fast2(sheet), fastIs2(sheet))
+
+// ---------------------------------------------------------------------------
+// 4. Pins: the puzzle's example, and what the reading refuses
+// ---------------------------------------------------------------------------
+
+// Challenge: "The rightmost problem is 4 + 431 + 623": the numbers in the puzzle's order, which no
+// total can show (+ and * don't mind it). Then the four answers, leftmost problem first, and the total.
+// `exampleSheet` (part 1) is pinned there to print as the example's lines.
+const exampleNumbers : Id<List<Option<Int>>>[numbers(S(S(Z)), Cons(col3(Dig(D6), Dig(D2), Dig(D3), Sign(Plus)), Cons(col3(Dig(D4), Dig(D3), Dig(D1), Blank), Cons(col3(Gap, Gap, Dig(D4), Blank), Nil)))),
+                                              Cons(Some(4), Cons(Some(431), Cons(Some(623), Nil)))] = Refl;
+const exampleAnswers2 : Id<List<Option<Int>>>[answers2(S(S(Z)), problems(S(S(Z)), exampleSheet.cols)),
+                                              Cons(Some(8544), Cons(Some(625), Cons(Some(3253600), Cons(Some(1058), Nil))))] = Refl;
+const exampleTotal2 : Id<Option<Int>>[grandTotal2(exampleSheet), Some(3263827)] = Refl;
+
+// a column with only the sign under it has no number; nor has one with a space between two digits.
+// A row with a gap is no longer a problem: part 1 refused "1 " over " 2", part 2 reads 1 and 2
+const signOnlyRefused : Id<Option<Int>>[grandTotal2(guess(Cons("1 ", Cons("2 ", Cons("+*", Nil))))), None] = Refl;
+const gapInColumnRefused : Id<Option<Int>>[grandTotal2(guess(Cons("1", Cons(" ", Cons("2", Cons("+", Nil)))))), None] = Refl;
+const rowGapsAccepted : Id<Option<Int>>[grandTotal2(guess(Cons("1 ", Cons(" 2", Cons("* ", Nil))))), Some(2)] = Refl;
+
+// ---------------------------------------------------------------------------
+// 5. Reading the input
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is the grand total". The text printed for a sheet, proven to be the
+// specification's total printed (`printedIs2`).
+function report2(t : Option<Int>) -> String = switch t {
+  None => "refused: a problem without exactly one sign, or a column of a problem without exactly one number";
+  Some(n) => showInt(n);
+}
+function printed2(sheet : Sheet) -> String = report2(total2(sheet).n)
+erased function printedIs2(sheet : Sheet) -> Id<String>[printed2(sheet), report2(grandTotal2(sheet))] =
+  cong((t : Option<Int>) => report2(t), total2(sheet).ok)
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day06/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { Some(t) => t; None => ""; });
+  const got = readDoc<Sheet>(write, guess, text);
+  print(switch got {
+    None => "refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)";
+    Some(doc) => printed2(doc.doc);
+  });
+  return {};
+}

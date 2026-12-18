@@ -1,4 +1,4 @@
-# 2025 Day 6: Trash Compactor. A one-pass program proven equal to a specification that reads by rows
+# 2025 Day 6: Trash Compactor. A one-pass program proven equal to a specification that reads by rows, then by columns from the right
 
 **Puzzle.** A worksheet holds math problems side by side. Each problem is a block of columns: numbers stacked one per row, and a `+` or `*` in the bottom row. Blocks are separated by a column of
 spaces only. Add or multiply each problem's numbers, and add up the answers. In the example the grand total is **4277556**.
@@ -294,8 +294,9 @@ Times in node, start-up included, the best of five runs:
 The larger inputs are ours joined side by side (`paste -d' '`), so that they are still one sheet: stacking copies would put sign rows among the numbers. At ten times the width every walk over the columns
 has to be a loop, and is: `runPieces`, `columnsFrom`, `rowsAcrossFast`, `slotsOf`.
 
-[`results.md`](results.md) has every case three ways, and the bundles agree with `fable run`; each answer is also the reference's (the `cases/` table above came from it). The sweep ([`reference/sweep.py`](reference/sweep.py)) compared 300 and then 500 random sheets with seeds 1 and 2, about half with a defect
-(a second sign, no sign, an empty cell, two numbers in a cell, a digit among the signs, a sign among the digits, a ragged line, a stray character): 356 refused, 444 answered, no difference.
+[`results.md`](results.md) has every case three ways, and the bundles agree with `fable run`; each answer is also the reference's. The sweep ([`reference/sweep.py`](reference/sweep.py)) compared 300 and then 500 random sheets with seeds 1 and 2, about half with a defect
+(a second sign, no sign, an empty cell, two numbers in a cell, a digit among the signs, a sign among the digits, a ragged line, a stray character): no difference. Since part 2 it also lays out half of the sheets
+by columns, which part 1 mostly refuses (488 of the 800); section 12 has both parts' numbers.
 
 ## What is *not* proven
 
@@ -307,3 +308,192 @@ has to be a loop, and is: `runPieces`, `columnsFrom`, `rowsAcrossFast`, `slotsOf
 - **The compiler** and node.
 
 Nothing else: there is no run-time test besides printing back, and so no hint, no refusal from a bug in the program, and no paper argument between the pass and the rule.
+
+# Part 2: cephalopod math, right to left in columns
+
+**Puzzle.** The same worksheet, read the way cephalopods write: each *column* of a problem is one number, most significant digit at the top, and the numbers are read from the rightmost column to the
+leftmost. The example's rightmost problem is now 4 + 431 + 623 = 1058, and the grand total **3263827**. The reference ([`reference/part2.py`](reference/part2.py)) gives **11052310600986** for our input.
+
+The sheet of part 1 is a list of columns, each a `Vec<Slot>[S(k)]` with its mark. That was the shape the program needed; for part 2 it is also the shape of the *specification*. A number is part 1's `readNumber`
+applied to a column instead of a row, and there is no transposition left. What is new is the order.
+
+**Plan.**
+
+1. Keep part 1's sheet, its reading (printed back), the cutting at blank columns, and the sign rule.
+2. The specification: each column's number, the list `reverse`d, combined by the sign.
+3. The program: part 1's pass, but the state of a problem is a stack: each column pushes its number. A stack filled from the left reads from the right, so nothing is reversed at run time.
+4. The theorem, for every sheet, from part 1's lemmas and two new list laws.
+
+Today's ideas:
+
+- **A pass from the left that reads from the right.** Pushing every element onto a stack is reversing it (`foldlPush`, [`lib/list.fab`](../../lib/list.fab)), so at the end of a problem the stack *is* the
+  numbers in the puzzle's order.
+- **Equal functions map alike** (`mapCong`): a list read by the program's automaton is the list read by the specification's `readNumber`, from a lemma about one column.
+- **An order no answer can see.** `+` and `*` are commutative and associative, so reading left to right gives the same totals. The proof holds the program to the specification, but only an example holds
+  the specification to "right to left".
+
+## 8. The specification
+
+```fable
+function columnNumber<h : Nat>(c : Column(h)) -> Option<Int> = switch c { MkColumn(ss, m) => readNumber(toList(ss)); }
+```
+
+A column of a problem is spaces, digits, spaces from top to bottom: exactly part 1's rule for a row. A column with only the sign under it has no number (`signOnlyRefused`, `cases/sign-only-column`), nor has
+one with a space between two digits (`gapInColumnRefused`, `cases/gap-in-column`). Part 1's `empty-cell` case, refused there, now has an answer (38): its rows have gaps, its columns don't.
+
+```fable
+function numbers(k : Nat, p : List<Column(S(k))>) -> List<Option<Int>> =
+  reverse(map<Column(S(k)), Option<Int>>((c : Column(S(k))) => columnNumber<S(k)>(c), p))
+```
+
+"Cephalopod math is written right-to-left in columns" is `reverse`. The numbers are then combined in that order, the first one as the start (no 0 or 1 standing for an empty sum or product):
+
+```fable
+function evaluateList(o : Option<Op>, ns : List<Option<Int>>) -> Option<Int> = switch o {
+  None => None;
+  Some(op) => switch ns { Nil => None; Cons(n, more) => switch n { None => None; Some(v) => combineList(op, v, more); }; };
+}
+function answer2(k : Nat, p : List<Column(S(k))>) -> Option<Int> = evaluateList(opOf(marksOf<S(k)>(p)), numbers(k, p))
+```
+
+Part 1's `evaluate` took a `Vec<Option<Int>>[S(h)]`, one number per row, so an empty problem couldn't be written. Here the numbers come from the columns of a piece, and `nonEmpty` (part 1) keeps only pieces
+with a column, but the list's type doesn't say so. If an empty list ever came, it would be no answer, not a wrong one. `answers2` and `grandTotal2` are part 1's, with `answer2`.
+
+## 9. The algorithm: a stack per problem
+
+The competitive programmer's version is part 1's pass with a smaller state. Walk the columns left to right; for each column, read its number top to bottom and push it; at a blank column, combine the stack with
+the sign and add the result to the total. O(rows × columns) time, and memory for one problem's numbers.
+
+```fable
+data Stack { MkStack(nums : List<Option<Int>>, seen : Seen) }
+function pushStep<h : Nat>(o : Stack, c : Column(h)) -> Stack = switch o {
+  MkStack(ns, sn) => MkStack(Cons(readColumn<h>(c), ns), see(sn, c.mark));
+}
+function finish2(o : Stack) -> Option<Int> = switch o { MkStack(ns, sn) => evaluateList(seenOp(sn), ns); }
+```
+
+`readColumn` runs part 1's row automaton (`readStep`) down the column, and `see` is part 1's sign automaton. `finish2` combines the stack as it is: its top is the rightmost column.
+
+Why not combine as we go, which would need no stack? Because the sign may stand under any column of its problem, so the operator may not be known until the last column. And combining left to right would
+compute (623 + 431) + 4 where the specification says (4 + 431) + 623: equal, but only by commutativity and associativity, which the release can't prove for `*` on `Int` (no ring laws for products of unknowns).
+The stack keeps the puzzle's order, so the proof needs neither.
+
+The pass is part 1's `runPieces` with `pushStep`, `finish2` and the same `blankColumn`. It is faster than part 1: one push per column instead of one step in every row. Our input takes 0.05 s in node.
+
+## 10. The theorem
+
+Three steps lead from the stack to the specification. One column first: the automaton reads what `readNumber` reads, which is part 1's `beforeIs`:
+
+```fable
+erased function columnIs<h : Nat>(c : Column(h)) -> Id<Option<Int>>[readColumn<h>(c), columnNumber<h>(c)] = switch c {
+  MkColumn(ss, m) => beforeIs(toList(ss));
+}
+```
+
+Then the stack. Folding `pushStep` over a problem is pushing every column's number and folding the signs on their own (`splitPush`, an induction like part 1's `splitFold`). Pushing is reversing, for
+every stack to start from:
+
+```fable
+erased function foldlPush<A, B>(f : (A) -> B, acc : List<B>, xs : List<A>)
+    -> Id<List<B>>[foldl<A, List<B>>((s : List<B>, x : A) => Cons(f(x), s), acc, xs), reverseOnto<B>(map<A, B>(f, xs), acc)] = switch xs {
+  Nil => Refl;
+  Cons(x, more) => foldlPush<A, B>(f, Cons(f(x), acc), more);
+}
+```
+
+The statement for every `acc` is what makes the induction go through: after one element the stack is `Cons(f(x), acc)`, and the hypothesis is used at that stack. `reverse(ys)` is `reverseOnto(ys, Nil)` by
+definition, so at `acc = Nil` this is `reverse(map(f, xs))`. Last, the numbers the stack holds are the automaton's, and `numbers` uses `columnNumber`. `mapCong` turns the lemma for one column into one for the list:
+
+```fable
+erased function mapCong<A, B>(f : (A) -> B, g : (A) -> B, e : (x : A) -> Id<B>[f(x), g(x)], xs : List<A>)
+    -> Id<List<B>>[map<A, B>(f, xs), map<A, B>(g, xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, more) => trans(cong((z : B) => Cons(z, map<A, B>(f, more)), e(x)),
+                         cong((zs : List<B>) => Cons(g(x), zs), mapCong<A, B>(f, g, e, more)));
+}
+```
+
+The hypothesis `e` is a function into `Id`, applied inside an argument of `cong`. Earlier days found places where the checker refuses to apply such a parameter (in a field of a `prop`'s constructor, in an
+`erased` argument); an argument of a lemma is fine. The day passes the lemma itself, `(c : Column(S(k))) => columnIs<S(k)>(c)`:
+
+```fable
+erased function stackIs(k : Nat, p : List<Column(S(k))>)
+    -> Id<List<Option<Int>>>[foldl<Column(S(k)), List<Option<Int>>>((s : List<Option<Int>>, c : Column(S(k))) => Cons(readColumn<S(k)>(c), s), Nil, p),
+                             numbers(k, p)] =
+  trans(foldlPush<Column(S(k)), Option<Int>>((c : Column(S(k))) => readColumn<S(k)>(c), Nil, p),
+        cong((ns : List<Option<Int>>) => reverseOnto<Option<Int>>(ns, Nil),
+             mapCong<Column(S(k)), Option<Int>>((c : Column(S(k))) => readColumn<S(k)>(c), (c : Column(S(k))) => columnNumber<S(k)>(c),
+                                                (c : Column(S(k))) => columnIs<S(k)>(c), p)))
+```
+
+The rest is part 1's: `problemIs2` (a problem's pass finishes with `answer2`), `closeAllIs2` (the problems in order), and the theorem, with the same `runPiecesFrom` for the cutting:
+
+```fable
+erased function fastIs2(sheet : Sheet) -> Id<Option<Int>>[fast2(sheet), grandTotal2(sheet)] = switch sheet {
+```
+
+The answer carries the equation (`Total2`), and `printedIs2` proves the read-out, as in part 1. The file checks in 6.7 s, 6.4 s of them without the pins; it checked at the first try.
+
+## 11. Pins, and an order that only a pin sees
+
+```fable
+const exampleAnswers2 : Id<List<Option<Int>>>[answers2(S(S(Z)), problems(S(S(Z)), exampleSheet.cols)),
+                                              Cons(Some(8544), Cons(Some(625), Cons(Some(3253600), Cons(Some(1058), Nil))))] = Refl;
+const exampleTotal2 : Id<Option<Int>>[grandTotal2(exampleSheet), Some(3263827)] = Refl;
+```
+
+`exampleSheet` is part 1's, pinned there to print as the example's lines. These two pins check the puzzle's four answers and its total. Neither can check the order: 4 + 431 + 623 and 623 + 431 + 4 are both 1058.
+So the numbers of the rightmost problem are pinned as a list, in the order the puzzle writes them (`exampleNumbers`: 4, 431, 623).
+
+How much does that pin hold? We wrote a variant that reads left to right *consistently*: `numbers` without `reverse`, `finish2` reversing the stack, and the proof adjusted (`stackIs` with `reverseReverse`
+from `lib/list.fab`). With `exampleNumbers` it is refused:
+
+```
+cannot unify Id<List<Option<Int>>>[numbers(S(S(Z)), …), numbers(S(S(Z)), …)] (that is, Id<List<Option<Int>>>[Cons<Option<Int>>(Some<Int>(623), Cons<Option<Int>>(Some<Int>(431), Cons<Option<Int>>(Some<Int>(4), …
+```
+
+Without it, everything checks and the input still gives 11052310600986. A theorem says the program is the specification; only a pin says the specification is the puzzle's. Here that was one line.
+
+**Try breaking it.** Each variant was checked with `fable check`:
+
+| Change | Caught by | Message |
+|---|---|---|
+| `finish2` reads the stack the other way (`reverse(ns)`); it still prints 11052310600986 | `finishBoth2` | `cannot unify Id<Option<Int>>[evaluateList(seenOp(sn), ns), evaluateList(op, nums)] with Id<Option<Int>>[finish2(MkStack(ns, sn)), evaluateList(op, nums)]` |
+| a column isn't pushed | `splitPush` | `cannot unify Id<Stack>[fable:list.foldl<Column(h), Stack>(…, MkStack(Cons<Option<Int>>(readColumn<h>(c), ns), see(sn, c.mark)), more), …] with Id<Stack>[fable:list.foldl<Column(h), Stack>(…, MkStack(ns, sn), Cons<Column(h)>(c, more)), …]` |
+| the signs aren't seen | `splitPush` | the same message: the proof's step is what it says, not what the variant does |
+| `readColumn` reads bottom to top | `columnIs` | `cannot unify Id<Option<Int>>[readEnd(foldl<Slot, Reading>(readStep, Before, toList<Slot, h>(ss))), readNumber(toList<Slot, h>(ss))] with Id<Option<Int>>[readColumn<h>(MkColumn(h, ss, m)), columnNumber<h>(MkColumn(h, ss, m))]` |
+| `numbers` without `reverse` | `stackIs` (with the pins removed) | `cannot unify Id<List<Option<Int>>>[foldl<…>(…, Nil<Option<Int>>, p), reverseOnto<Option<Int>>(map<…>(…, p), Nil<Option<Int>>)] with Id<List<Option<Int>>>[foldl<…>(…, Nil<Option<Int>>, p), numbers(k, p)]` |
+| both read bottom to top (`columnNumber` and `readColumn`) | `exampleNumbers` | `… (that is, Id<List<Option<Int>>>[Cons<Option<Int>>(Some<Int>(4), Cons<Option<Int>>(Some<Int>(134), Cons<Option<Int>>(Some<Int>(326), …` |
+| one more printed | `printedIs2` | `cannot unify Id<String>[report2(fast2(sheet)), report2(grandTotal2(sheet))] with Id<String>[printed2(sheet), report2(grandTotal2(sheet))]` |
+
+With the pins in place, "`numbers` without `reverse`" is reported only at `exampleNumbers`, 50 lines below the lemma that no longer holds. A failing compile-time example hides earlier errors, as on 2026 Days 8 and 9;
+here the hidden one is a plain lemma. When an example fails and the specification looks right, delete the examples and check again.
+
+## 12. Running it
+
+```
+fable run 2025/day06/part2.fab 2025/day06/example      # 3263827
+fable run 2025/day06/part2.fab 2025/day06/input        # 11052310600986
+scripts/run.sh 2025 6 2                                # both JavaScript builds, timed
+python3 2025/day06/reference/part2.py 2025/day06/input
+python3 2025/day06/reference/sweep.py 300             # random sheets, both parts
+```
+
+Times in node, start-up included, the best of five runs:
+
+| Input | plain | optimized | Python reference |
+|---|---|---|---|
+| ours, 5 × 3,768 | 0.06 s | 0.05 s | 0.02 s |
+| three times as wide | 0.10 s | 0.10 s | |
+| ten times as wide (37,690 columns) | 0.34 s | 0.33 s | |
+
+New cases: `sign-only-column` and `gap-in-column` (refused), and `thirty-rows` (30 rows of digits, so every column is a 30-digit number; `Int` is exact). Every case runs through both parts in
+[`results.md`](results.md), and each part's answers are its reference's. The sweep now lays out half of its sheets by columns, one number per column padded above and below, and gives every sheet to both
+parts: with seeds 1 and 2, 800 sheets, part 1 refused 488 and part 2 436, with no difference from either reference.
+
+## What is *not* proven, for part 2
+
+- **The specification**: `columnNumber`, `numbers`, `evaluateList`, with part 1's `readNumber`, `opOf`, `apply`, `blankColumn` and `write`. The order is pinned by `exampleNumbers` only (section 11).
+- **Part 1's list**: the reading, getting to the lines, the compiler and node.
+
+Nothing else. In particular, "+ and * don't mind the order" is not used, so it needn't be proven.

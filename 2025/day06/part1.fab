@@ -435,4 +435,5 @@ effect function main() -{IO}-> Unit {
 export { Op, Plus, Times, Slot, Gap, Dig, Mark, Blank, Sign, Column, MkColumn, Sheet, MkSheet, slotsOf, marksOf,
   slotText, markText, rowText, write, vmapRows, guess, noSheet, columnsFrom, Cut, MkCut, cut, consCut, slotOf, markOf, charsOf, charsFrom,
   blankColumn, onlyGaps, isBlank, problems, readNumber, digitsThen, opOf, noSigns, apply, evaluate, combine, readNumbers,
-  answer, plus, addUp, answers, grandTotal, exampleLines, col3, exampleSheet }
+  answer, plus, addUp, answers, grandTotal, exampleLines, col3, exampleSheet,
+  Reading, Before, In, After, Broken, readStep, readEnd, Seen, NoSign, One, Clash, see, seenOp, beforeIs, noSignIs, report }

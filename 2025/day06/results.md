@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4965 lines, `js/part1.opt.js`: 1167 lines.
+`js/part1.js`: 4965 lines, `js/part1.opt.js`: 1169 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -20,6 +20,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/digit-in-sign-row` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
 | `cases/empty` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
 | `cases/empty-cell` | `refused: a problem without exactly one sign, or a row of a problem without exactly one number` | same | same |
+| `cases/gap-in-column` | `refused: a problem without exactly one sign, or a row of a problem without exactly one number` | same | same |
 | `cases/leading-zeros` | `10` | same | same |
 | `cases/no-newline-at-end` | `4277556` | same | same |
 | `cases/no-sign` | `refused: a problem without exactly one sign, or a row of a problem without exactly one number` | same | same |
@@ -28,10 +29,44 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/ragged` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
 | `cases/sign-in-number-row` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
 | `cases/sign-not-left` | `184` | same | same |
+| `cases/sign-only-column` | `refused: a problem without exactly one sign, or a row of a problem without exactly one number` | same | same |
 | `cases/tab` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
 | `cases/thirty-digits` | `123456789012345678901234567889876543210987654321098765432116` | same | same |
+| `cases/thirty-rows` | `316351504402974526902343512928385382923332511943938184990250124319916032000000` | same | same |
 | `cases/two-blank-columns` | `31` | same | same |
 | `cases/two-signs` | `refused: a problem without exactly one sign, or a row of a problem without exactly one number` | same | same |
 | `cases/words-not-columns` | `refused: a problem without exactly one sign, or a row of a problem without exactly one number` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5156 lines, `js/part2.opt.js`: 934 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `3263827` | same | same |
+| `input` | `11052310600986` | same | same |
+| `cases/all-blank` | `0` | same | same |
+| `cases/blank-edges` | `51` | same | same |
+| `cases/blank-line` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
+| `cases/crlf` | `3263827` | same | same |
+| `cases/digit-in-sign-row` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
+| `cases/empty` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
+| `cases/empty-cell` | `38` | same | same |
+| `cases/gap-in-column` | `refused: a problem without exactly one sign, or a column of a problem without exactly one number` | same | same |
+| `cases/leading-zeros` | `83` | same | same |
+| `cases/no-newline-at-end` | `3263827` | same | same |
+| `cases/no-sign` | `refused: a problem without exactly one sign, or a column of a problem without exactly one number` | same | same |
+| `cases/one-row` | `10` | same | same |
+| `cases/only-signs` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
+| `cases/ragged` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
+| `cases/sign-in-number-row` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
+| `cases/sign-not-left` | `205` | same | same |
+| `cases/sign-only-column` | `refused: a problem without exactly one sign, or a column of a problem without exactly one number` | same | same |
+| `cases/tab` | `refused: not a worksheet (lines of one length, digits and spaces above, signs and spaces in the last line)` | same | same |
+| `cases/thirty-digits` | `19365315226374562134819609088654968939510209566874` | same | same |
+| `cases/thirty-rows` | `317588458157476326100767841516691579492593976874537461550413794671302694212383834574049395` | same | same |
+| `cases/two-blank-columns` | `51` | same | same |
+| `cases/two-signs` | `refused: a problem without exactly one sign, or a column of a problem without exactly one number` | same | same |
+| `cases/words-not-columns` | `refused: a problem without exactly one sign, or a column of a problem without exactly one number` | same | same |
 
 **All builds agree with `fable run`.**

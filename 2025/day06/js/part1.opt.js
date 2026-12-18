@@ -63,11 +63,13 @@ const MkSheet = (k, cols) => ({ tag: "MkSheet", k, cols });
 const Cut = "Cut";
 const MkCut = (heads, tails) => ({ tag: "MkCut", heads, tails });
 
+const Reading = "Reading";
 const Before = { tag: "Before" };
 const In = (v) => ({ tag: "In", v });
 const After = (v) => ({ tag: "After", v });
 const Broken = { tag: "Broken" };
 
+const Seen = "Seen";
 const NoSign = { tag: "NoSign" };
 const One = (op) => ({ tag: "One", op });
 const Clash = { tag: "Clash" };
