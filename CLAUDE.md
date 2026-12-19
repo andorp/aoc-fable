@@ -170,7 +170,8 @@ that use it.
 and the import, export and header lines that come with it) changes nothing an earlier day uses: don't
 rebuild or re-run those days. Check the new code with `fable check lib/x.fab` and the day that uses
 it. Their committed plain bundles (`js/partN.js`) then lack the new definitions, since the plain
-bundle copies each imported module whole. That is harmless: nothing calls them. Only a *change* to
+bundle copies each imported module whole. That is harmless: nothing calls them. `scripts/run.sh` rebuilds a day's
+bundles whenever any `lib/*.fab` is newer, so running an earlier day rewrites its `js/`: `git checkout` those files, don't commit them. Only a *change* to
 an existing definition (its signature, its body, a lemma's statement or proof) needs the days that
 import the module, directly or through another `lib/` module, checked and rebuilt: `/rebuild-days`
 (`.claude/commands/rebuild-days.md`). `lib/` is the starting point for additions to the FableScript distribution, so write
@@ -1409,7 +1410,7 @@ effect function main() -{IO}-> Unit {
   cover the larger machines.
 - **`scripts/build-js.py 2026` rewrites 2026 Days 4–6's `results.md`** with the release's failure (they need the development checkout): restore them with
   `git checkout`, or rebuild the 2026 days from 7 on, one at a time (`/rebuild-days` skips them). A rebuild of every day that imports `lib/` takes
-  about an hour (2–7 minutes a day): run it only when an existing definition changed.
+  over an hour (2–7 minutes a day): run it only when an existing definition changed.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
