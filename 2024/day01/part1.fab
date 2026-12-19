@@ -1,0 +1,310 @@
+// 2024 Day 1, part 1: the total distance between the two lists of location IDs.
+//
+//   fable run 2024/day01/part1.fab 2024/day01/example   # 11
+//   fable run 2024/day01/part1.fab 2024/day01/input
+//
+// The tutorial is 2024/day01/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day01/part1.md)
+// ===========================================================================
+//
+//   (a) "the two lists side by side (your puzzle input)", "3   4"
+//                              -> `Entry`: a line, one ID of each list, so
+//                                 the two lists are as long as each other
+//                                 by construction                         (section 1)
+//   (b) "Pair up the smallest number in the left list with the smallest
+//        number in the right list, then the second-smallest left number
+//        with the second-smallest right number, and so on."
+//                              -> `Ascending(xs)`: a list in ascending order
+//                                 (`inOrder`) with the numbers of xs, each as
+//                                 often (`SameCounts`), lib/sorted.fab; the
+//                                 pairs are its first, second, ... elements
+//                                 (`distance`)                            (section 1)
+//   (c) "Within each pair, figure out how far apart the two numbers are;
+//        you'll need to add up all of those distances."
+//                              -> `distance`, with `apart` (lib/nat.fab)  (section 1)
+//   (d) "What is the total distance between your lists?"
+//                              -> `Total(entries, n)`, and `oneTotal`: it
+//                                 allows one n, since there is only one list
+//                                 in ascending order (`natSortedUnique`)  (section 2)
+//
+// Assumed by the puzzle, checked here: each line is two numbers in digits,
+// three spaces apart, as in the example (printed back, refused otherwise).
+// An empty input has no pairs, and totals 0.
+//
+// The program sorts with lib/list.fab's merge sort, which lib/sorted.fab proves
+// gives the list in ascending order, for every input: no test, no refusal
+// (section 3). Each distance is tested by adding it back (`apartIs`), and the
+// sum is proven (section 4).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, intToNat, natToInt } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { not } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { apart } from "../../lib/nat.fab"
+import { plusZero, plusAssoc } from "../../lib/natprops.fab"
+import { sortBy } from "../../lib/list.fab"
+import { inOrder, SameCounts, consEq, countsTrans, countsSym, countsMap, natSortedUnique,
+  leOf, sortInOrder, sortCounts, binCmp, binTotal, binInOrder } from "../../lib/sorted.fab"
+import { Bin, BZ, toNat, add, addSound, binInt, binIntOk, apartBin, apartIs, apartIsSound } from "../../lib/bin.fab"
+import { Num, Digit, D0, D1, D2, D3, D4, D5, D9, numValue, numText, numGuess, numOfDigits, numBinIs } from "../../lib/decimal.fab"
+import { Read, MkRead, readBack, exactLines, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "by holding the two lists up side by side (your puzzle input)", "3   4".
+// A line holds one location ID of each list, each a number as written (`Num`). Reading
+// the input as lines of two makes two lists of different lengths unwritable.
+data Entry { MkEntry(left : Num, right : Num) }
+function leftNum(e : Entry) -> Num = e.left
+function rightNum(e : Entry) -> Num = e.right
+
+// Challenge: "the left list", "the right list": the numbers of one side, in the input's order.
+function numbers(xs : List<Num>) -> List<Nat> = map(numValue, xs)
+function lefts(es : List<Entry>) -> List<Num> = map(leftNum, es)
+function rights(es : List<Entry>) -> List<Num> = map(rightNum, es)
+
+// Challenge: "Pair up the smallest number in the left list with the smallest number in
+// the right list, then the second-smallest left number with the second-smallest right
+// number, and so on." The list xs in ascending order: a list s, each number at most the
+// next (`inOrder`), with the numbers of xs, each as often (`SameCounts`: every test passes
+// as many of one as of the other). Its first element is the smallest, its second the
+// second-smallest, and so on. Only types mention it: `s` is erased.
+data Ascending(xs : List<Nat>) {
+  MkAscending(erased s : List<Nat>, erased up : IsTrue(inOrder<Nat>(natLeq, s)), erased same : SameCounts<Nat>(s, xs))
+}
+
+// Challenge: "Within each pair, figure out how far apart the two numbers are; you'll need
+// to add up all of those distances." The first with the first, the second with the
+// second, and so on.
+function distance(ls : List<Nat>, rs : List<Nat>) -> Nat = switch ls {
+  Nil => Z;
+  Cons(a, l2) => switch rs { Nil => Z; Cons(b, r2) => natAdd(apart(a, b), distance(l2, r2)); };
+}
+
+// Challenge: "What is the total distance between your lists?" n is the distance between
+// the left list in ascending order and the right list in ascending order.
+data Total(es : List<Entry>, n : Nat) {
+  MkTotal(l : Ascending(numbers(lefts(es))), r : Ascending(numbers(rights(es))), erased sum : Id<Nat>[n, distance(l.s, r.s)])
+}
+
+// ---------------------------------------------------------------------------
+// 2. The specification names one number
+// ---------------------------------------------------------------------------
+//
+// "The smallest, the second-smallest, ..." describes a list without saying how to find it.
+// That makes `Total` a relation, and it could allow two totals if two lists fitted the
+// description. None can: two lists in ascending order with the same counts are the same
+// list (lib/sorted.fab's `sortedUnique`, for any reflexive, transitive, antisymmetric order).
+
+// Helper: two arrangements of one list are the same list
+erased function oneAscending(xs : List<Nat>, a : Ascending(xs), b : Ascending(xs)) -> Id<List<Nat>>[a.s, b.s] =
+  natSortedUnique(a.s, b.s, a.up, b.up, countsTrans<Nat>(a.s, xs, b.s, a.same, countsSym<Nat>(b.s, xs, b.same)))
+
+// Challenge: "What is the total distance": one number.
+erased function oneTotal(es : List<Entry>, m : Nat, n : Nat, a : Total(es, m), b : Total(es, n)) -> Id<Nat>[m, n] =
+  trans(a.sum, trans(cong((z : List<Nat>) => distance(z, a.r.s), oneAscending(numbers(lefts(es)), a.l, b.l)),
+    trans(cong((z : List<Nat>) => distance(b.l.s, z), oneAscending(numbers(rights(es)), a.r, b.r)), sym(b.sum))))
+
+// ---------------------------------------------------------------------------
+// 3. Sorting, proven
+// ---------------------------------------------------------------------------
+//
+// The program sorts the numbers in binary with lib/list.fab's merge sort. lib/sorted.fab
+// proves, for every list, that the result has the same counts (`sortCounts`) and is in
+// order (`sortInOrder`, since `binCmp`'s order is total: `binTotal`), and that this order
+// on `Bin` is the order of the numbers (`binInOrder`). What is left here is the step from
+// the binary numbers to the input's numerals: each `Num` carries the proof (`numBinIs`).
+
+// Helper: the binary value of a number as written
+function numBin(x : Num) -> Bin = x.bin
+// Helper (program): one side's numbers, in binary, sorted
+function sortedBins(xs : List<Num>) -> List<Bin> = sortBy(binCmp, map(numBin, xs))
+
+// Helper: the binary values mean the numerals
+erased function binsAre(xs : List<Num>) -> Id<List<Nat>>[map<Bin, Nat>(toNat, map<Num, Bin>(numBin, xs)), numbers(xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => consEq<Nat>(toNat(x.bin), numValue(x), map<Bin, Nat>(toNat, map<Num, Bin>(numBin, rest)), numbers(rest), numBinIs(x), binsAre(rest));
+}
+
+// The sorted binary list, read as numbers, is the list in ascending order. sl is the
+// program's list, and el says what it is.
+erased function ascendingOf(xs : List<Num>, sl : List<Bin>, el : Id<List<Bin>>[sortedBins(xs), sl]) -> Ascending(numbers(xs)) =
+  MkAscending(numbers(xs), map<Bin, Nat>(toNat, sl),
+    binInOrder(sl, transport((z : List<Bin>) => IsTrue(inOrder<Bin>(leOf<Bin>(binCmp), z)), el)(sortInOrder<Bin>(binCmp, binTotal(), map<Num, Bin>(numBin, xs)))),
+    transportT((z : List<Bin>) => SameCounts<Nat>(map<Bin, Nat>(toNat, z), numbers(xs)), el)(
+      transportT((z : List<Nat>) => SameCounts<Nat>(map<Bin, Nat>(toNat, sortedBins(xs)), z), binsAre(xs))(
+        countsMap<Bin, Nat>(toNat, sortedBins(xs), map<Num, Bin>(numBin, xs), sortCounts<Bin>(binCmp, map<Num, Bin>(numBin, xs))))))
+
+// ---------------------------------------------------------------------------
+// 4. The sum: a loop whose state carries what is left to add
+// ---------------------------------------------------------------------------
+//
+// The two sorted lists are walked in step. The state holds the rest of each list and the sum
+// so far, and an erased equation: the whole distance is the sum so far plus the distance of
+// the rests. Each pair's distance comes from `apartBin` (not proven) and is tested by adding
+// it back (`apartIs`, proven sound); a wrong one stops the walk with a refusal.
+
+// Helper: the numbers of a binary list
+function nats(bs : List<Bin>) -> List<Nat> = map<Bin, Nat>(toNat, bs)
+
+// Helper: the loop's state
+data Walk(ls : List<Bin>, rs : List<Bin>) {
+  MkWalk(restL : List<Bin>, restR : List<Bin>, acc : Bin,
+    erased inv : Id<Nat>[distance(nats(ls), nats(rs)), natAdd(toNat(acc), distance(nats(restL), nats(restR)))])
+}
+// Helper: after a step, the walk goes on, has ended with its sum, or met a wrong distance
+data Stepped(ls : List<Bin>, rs : List<Bin>) {
+  Going(w : Walk(ls, rs))
+  | Ended(sum : Bin, erased all : Id<Nat>[distance(nats(ls), nats(rs)), toNat(sum)])
+  | Stuck(why : String)
+}
+
+// Helper: one pair added, d its distance
+erased function addStep(whole : Nat, acc : Bin, d : Bin, a : Nat, b : Nat, rest : Nat,
+    inv : Id<Nat>[whole, natAdd(toNat(acc), natAdd(apart(a, b), rest))], hd : Id<Nat>[apart(a, b), toNat(d)]) -> Id<Nat>[whole, natAdd(toNat(add(acc, d)), rest)] =
+  trans(inv, trans(cong((z : Nat) => natAdd(toNat(acc), natAdd(z, rest)), hd),
+    trans(sym(plusAssoc(toNat(acc), toNat(d), rest)), cong((z : Nat) => natAdd(z, rest), sym(addSound(acc, d))))))
+
+// Helper: the walk at its end, with nothing left to add
+erased function ended(whole : Nat, acc : Bin, inv : Id<Nat>[whole, natAdd(toNat(acc), Z)]) -> Id<Nat>[whole, toNat(acc)] = trans(inv, plusZero(toNat(acc)))
+
+// Helper: one step
+function step(erased ls : List<Bin>, erased rs : List<Bin>, w : Walk(ls, rs)) -> Stepped(ls, rs) = switch w {
+  MkWalk(rl, rr, acc, inv) => switch rl {
+    Nil => Ended(ls, rs, acc, ended(distance(nats(ls), nats(rs)), acc, inv));
+    Cons(a, l2) => switch rr {
+      Nil => Ended(ls, rs, acc, ended(distance(nats(ls), nats(rs)), acc, inv));
+      Cons(b, r2) => stepPair(ls, rs, a, l2, b, r2, acc, inv, apartBin(a, b));
+    };
+  };
+}
+// Helper: a pair's distance, tested, and added
+function stepPair(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l2 : List<Bin>, b : Bin, r2 : List<Bin>, acc : Bin,
+    erased inv : Id<Nat>[distance(nats(ls), nats(rs)), natAdd(toNat(acc), distance(nats(Cons(a, l2)), nats(Cons(b, r2))))], d : Bin) -> Stepped(ls, rs) =
+  whenTrue(apartIs(a, b, d),
+    (ok) => Going(ls, rs, MkWalk(ls, rs, l2, r2, add(acc, d),
+      addStep(distance(nats(ls), nats(rs)), acc, d, toNat(a), toNat(b), distance(nats(l2), nats(r2)), inv, apartIsSound(a, b, d, ok)))),
+    Stuck(ls, rs, "a distance that doesn't add back"))
+
+// Helper: the loop (a tail call)
+function walk(erased ls : List<Bin>, erased rs : List<Bin>, w : Walk(ls, rs)) -> Stepped(ls, rs) = switch step(ls, rs, w) {
+  Going(next) => walk(ls, rs, next);
+  Ended(sum, all) => Ended(ls, rs, sum, all);
+  Stuck(why) => Stuck(ls, rs, why);
+}
+
+// ---------------------------------------------------------------------------
+// 5. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is the total distance between your lists?" A number in binary, with the
+// proof that it is the total. Only `n` reaches the JavaScript.
+data Answer(es : List<Entry>) { MkAnswer(n : Bin, erased total : Total(es, toNat(n))) }
+data Verdict(es : List<Entry>) { Certified(answer : Answer(es)) | Refused(why : String) }
+
+// Both sides sorted, then summed.
+function certify(es : List<Entry>) -> Verdict(es) = sumOf(es, sortedBins(lefts(es)), sortedBins(rights(es)), Refl, Refl)
+// Helper: the sorted lists, with what they are
+function sumOf(erased es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
+    erased el : Id<List<Bin>>[sortedBins(lefts(es)), sl], erased er : Id<List<Bin>>[sortedBins(rights(es)), sr]) -> Verdict(es) =
+  switch walk(sl, sr, MkWalk(sl, sr, sl, sr, BZ, Refl)) {
+    Going(w) => Refused(es, "the walk stopped early");
+    Ended(sum, all) => Certified(es, MkAnswer(es, sum, MkTotal(es, toNat(sum), ascendingOf(lefts(es), sl, el), ascendingOf(rights(es), sr, er), sym(all))));
+    Stuck(why) => Refused(es, why);
+  }
+
+// Helper: the number, as text. Whatever the specification's total is, that is what gets
+// printed: `printed` proves it for every answer.
+function shown(erased es : List<Entry>, answer : Answer(es)) -> String = showInt(binInt(answer.n))
+erased function printed(es : List<Entry>, answer : Answer(es), m : Nat, spec : Total(es, m)) -> Id<String>[shown(es, answer), showInt(natToInt(m))] =
+  trans(cong((z : Int) => showInt(z), binIntOk(answer.n)),
+    cong((z : Nat) => showInt(natToInt(z)), oneTotal(es, toNat(answer.n), m, answer.total, spec)))
+
+// ---------------------------------------------------------------------------
+// 6. Reading the lists, and the report
+// ---------------------------------------------------------------------------
+
+// Challenge: "3   4". How a line is written: the grammar we trust.
+function render(e : Entry) -> String = strcat(numText(e.left), strcat("   ", numText(e.right)))
+
+// Helper (parsing, not trusted): what a line most likely says.
+function guess(line : String) -> Entry = MkEntry(numGuess(word(stringSplit(line, "   "), 0)), numGuess(word(stringSplit(line, "   "), 1)))
+
+// Helper: the line printed, for the lines of the input
+function report(text : List<String>) -> String = reportOn(text, readBack<Entry>(render, guess, text))
+// Helper: the entries, if every line prints back, certified
+function reportOn(erased text : List<String>, read : Option<Read<Entry>(render, text)>) -> String = switch read {
+  None => "refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)";
+  Some(doc) => verdictText(doc.items, certify(doc.items));
+}
+// Helper: the verdict as text
+function verdictText(erased es : List<Entry>, v : Verdict(es)) -> String = switch v {
+  Certified(answer) => shown(es, answer);
+  Refused(why) => strcat("refused: ", why);
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `Ascending`, `distance` and `Total`, and `render`. The checker runs
+// them on the puzzle's own sentences.
+
+function one(d : Digit) -> Num = numOfDigits(d, Nil)
+const exampleEntries : List<Entry> = Cons(MkEntry(one(D3), one(D4)), Cons(MkEntry(one(D4), one(D3)), Cons(MkEntry(one(D2), one(D5)),
+  Cons(MkEntry(one(D1), one(D3)), Cons(MkEntry(one(D3), one(D9)), Cons(MkEntry(one(D3), one(D3)), Nil))))));
+
+// Challenge: "3   4", "4   3", ...: the example's lines are these entries, printed back.
+const exampleLines : List<String> = Cons("3   4", Cons("4   3", Cons("2   5", Cons("1   3", Cons("3   9", Cons("3   3", Nil))))));
+const exampleRead : Read<Entry>(render, exampleLines) = MkRead(render, exampleLines, exampleEntries, trivial);
+
+// Helper: a list of naturals from Ints
+function natList(xs : List<Int>) -> List<Nat> = map(intToNat, xs)
+const sortedLeft : List<Nat> = natList(Cons(1, Cons(2, Cons(3, Cons(3, Cons(3, Cons(4, Nil)))))));
+const sortedRight : List<Nat> = natList(Cons(3, Cons(3, Cons(3, Cons(4, Cons(5, Cons(9, Nil)))))));
+
+// Challenge: "The smallest number in the left list is 1, and the smallest number in the
+// right list is 3", ..., "the largest number in the left list is 4, while the largest number
+// in the right list is 9". The program's sorted lists are the puzzle's, in its order: a
+// descending sort would give the same total, and only this pin would notice.
+const exampleLeft : Id<List<Nat>>[nats(sortedBins(lefts(exampleEntries))), sortedLeft] = Refl;
+const exampleRight : Id<List<Nat>>[nats(sortedBins(rights(exampleEntries))), sortedRight] = Refl;
+// "ascending" means smallest first
+const upIsUp : IsTrue(inOrder<Nat>(natLeq, sortedLeft)) = trivial;
+const downIsNot : IsTrue(not(inOrder<Nat>(natLeq, natList(Cons(4, Cons(3, Cons(3, Cons(3, Cons(2, Cons(1, Nil)))))))))) = trivial;
+
+// Challenge: "if you pair up a 3 from the left list with a 7 from the right list, the distance
+// apart is 4; if you pair up a 9 with a 3, the distance apart is 6", and "2 + 1 + 0 + 1 + 2 + 5,
+// a total distance of 11!"
+const threeSeven : Id<Nat>[apart(intToNat(3), intToNat(7)), intToNat(4)] = Refl;
+const nineThree : Id<Nat>[apart(intToNat(9), intToNat(3)), intToNat(6)] = Refl;
+const eleven : Id<Nat>[distance(sortedLeft, sortedRight), intToNat(11)] = Refl;
+
+// The whole specification on the example: the total is 11, and by `oneTotal` nothing else.
+erased function exampleTotal() -> Total(exampleEntries, intToNat(11)) =
+  MkTotal(exampleEntries, intToNat(11), ascendingOf(lefts(exampleEntries), sortedBins(lefts(exampleEntries)), Refl),
+    ascendingOf(rights(exampleEntries), sortedBins(rights(exampleEntries)), Refl), Refl)
+
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(p, rest) => p; Nil => "2024/day01/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
+
+// for part 2: the entries, their reading, the sides, and the example
+export { Entry, MkEntry, leftNum, rightNum, numbers, lefts, rights, numBin, render, guess, exampleEntries, exampleLines, exampleRead }

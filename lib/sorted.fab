@@ -1,0 +1,403 @@
+// lib/sorted.fab: what "the list in ascending order" means, that there is only one, and that
+// lib/list.fab's merge sort gives it.
+//
+//     import { inOrder, leads, SameCounts, sortedUnique, leOf, Total, sortInOrder, sortCounts } from "../../lib/sorted.fab"
+//
+// Written here (2024 Day 1). Generic over the element type and the order.
+//
+//   - S1, the specification. `inOrder(le, s)`: every element is `le` the next one. `SameCounts(s, xs)`:
+//     every test `p : (A) -> Bool` passes as many elements of s as of xs, so s has the elements of xs,
+//     each as often; a rearrangement, stated with no equality on A. "xs in ascending order" is a list s
+//     with both. The laws an order may have: `Reflexive`, `Transitive`, `Antisymmetric`, `Total`.
+//   - S2, there is only one: `sortedUnique`. Two lists in order with the same counts are equal, for any
+//     reflexive, transitive, antisymmetric `le` (a partial order). So "the list in ascending order" names
+//     one list, and a specification may say "the" without naming an algorithm.
+//   - S3, lib/list.fab's bottom-up merge sort is such a list: `sortCounts` (for every comparator, with no
+//     law at all) and `sortInOrder` (for a comparator whose order `leOf(c)` is total: when a is not before
+//     b, b is before a). Lemmas only: the sort is the one lib/list.fab had, unchanged.
+//   - S4, through a map: `countsMap`, `inOrderMap`; and the counts as an equivalence (`countsRefl`,
+//     `countsSym`, `countsTrans`).
+//   - S5, two instances: `natLeq` on `Nat` (all four laws), and `binCmp` on `Bin` (lib/bin.fab), whose
+//     order is total and is the order of the numbers (`binInOrder`).
+//
+// The proofs split a computed `Bool` (`c(a, b) <= 0`, `top.height === r.height`) the usual way: the
+// recursive calls are made first, and a helper that takes the `Bool` as a variable splits it with `if`
+// (`mergeStep`, `carryStep`, …), so nothing about `Int` comparisons is ever needed.
+
+import { List, Cons, Nil, map } from "fable:list"
+import { Nat, Z, S, natAdd, natLeq } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { IsTrue, IsFalse, trivial } from "fable:prop"
+import { both, not, andL, andR, andI, isTrueId, idIsTrue } from "./prop.fab"
+import { transport } from "./id.fab"
+import { succIf } from "./nat.fab"
+import { predEq, plusZero, plusSucc, plusAssoc, plusSwap, natLeqRefl, natLeqTrans, natLeqAntisym, otherWay } from "./natprops.fab"
+import { tally, tallyMap, sortBy, mergeBy, Run, MkRun, pushRuns, carryRun, mergeRuns } from "./list.fab"
+import { Bin, toNat, binLeq, binLeqIs } from "./bin.fab"
+
+// ---------------------------------------------------------------------------
+// S1. In order, and the same elements
+// ---------------------------------------------------------------------------
+
+// a may stand in front of xs: xs is empty, or a is `le` its first element
+function leads<A>(le : (A, A) -> Bool, a : A, xs : List<A>) -> Bool = switch xs { Nil => true; Cons(b, rest) => le(a, b); }
+
+// every element is `le` the next one
+function inOrder<A>(le : (A, A) -> Bool, xs : List<A>) -> Bool = switch xs {
+  Nil => true;
+  Cons(a, rest) => both(leads<A>(le, a, rest), inOrder<A>(le, rest));
+}
+
+// every test passes as many elements of one list as of the other: the same elements, each as often
+function SameCounts<A>(xs : List<A>, ys : List<A>) -> Type = (p : (A) -> Bool) -> Id<Nat>[tally<A>(p, xs), tally<A>(p, ys)]
+
+// the laws an order may have
+function Reflexive<A>(le : (A, A) -> Bool) -> Prop = (a : A) -> IsTrue(le(a, a))
+function Transitive<A>(le : (A, A) -> Bool) -> Prop = (a : A, b : A, c : A, p : IsTrue(le(a, b)), q : IsTrue(le(b, c))) -> IsTrue(le(a, c))
+function Antisymmetric<A>(le : (A, A) -> Bool) -> Type = (a : A, b : A, p : IsTrue(le(a, b)), q : IsTrue(le(b, a))) -> Id<A>[a, b]
+function Total<A>(le : (A, A) -> Bool) -> Prop = (a : A, b : A, p : IsFalse(le(a, b))) -> IsTrue(le(b, a))
+
+// ---------------------------------------------------------------------------
+// S2. There is only one list in order with given counts
+// ---------------------------------------------------------------------------
+//
+// Heads first: in s = a :: s' and t = b :: t', every element of t is at least b, so no element of t fails
+// the test "at least b"; neither does one of s, with the same counts, so b <= a. The same the other way
+// gives a <= b, so a = b, and the tails have the same counts, one fewer of a.
+
+// the test "not at least b"
+function notAbove<A>(le : (A, A) -> Bool, b : A) -> (A) -> Bool = (z : A) => not(le(b, z))
+
+// Helper: x holds, so `not(x)` adds nothing
+erased function skipTrue(x : Bool, n : Nat, h : IsTrue(x)) -> Id<Nat>[succIf(not(x), n), n] {
+  if (x) { return Refl; } else { return switch h { }; }
+}
+// Helper: a count of zero that `not(x)` would have raised
+erased function zeroSo(x : Bool, n : Nat, e : Id<Nat>[succIf(not(x), n), Z]) -> IsTrue(x) {
+  if (x) { return trivial; } else { return switch e { }; }
+}
+// Helper: one more on both sides, or on neither
+erased function succIfInj(x : Bool, m : Nat, n : Nat, e : Id<Nat>[succIf(x, m), succIf(x, n)]) -> Id<Nat>[m, n] {
+  if (x) { return predEq(m, n, e); } else { return e; }
+}
+
+// Helper: b before c, and c before u, so b before u
+erased function leadsTrans<A>(le : (A, A) -> Bool, tr : Transitive<A>(le), b : A, c : A, u : List<A>,
+    h1 : IsTrue(le(b, c)), h2 : IsTrue(leads<A>(le, c, u))) -> IsTrue(leads<A>(le, b, u)) = switch u {
+  Nil => trivial;
+  Cons(d, w) => tr(b, c, d, h1, h2);
+}
+
+// a list in order that b may lead has no element below b
+erased function noneBelow<A>(le : (A, A) -> Bool, tr : Transitive<A>(le), b : A, t : List<A>,
+    hb : IsTrue(leads<A>(le, b, t)), ht : IsTrue(inOrder<A>(le, t))) -> Id<Nat>[tally<A>(notAbove<A>(le, b), t), Z] = switch t {
+  Nil => Refl;
+  Cons(c, u) => trans(skipTrue(le(b, c), tally<A>(notAbove<A>(le, b), u), hb),
+    noneBelow<A>(le, tr, b, u, leadsTrans<A>(le, tr, b, c, u, hb, andL(leads<A>(le, c, u), inOrder<A>(le, u), ht)), andR(leads<A>(le, c, u), inOrder<A>(le, u), ht)));
+}
+
+// the first of a list in order is at most the first of any list with the same count of "not at least b"
+erased function headBelow<A>(le : (A, A) -> Bool, rf : Reflexive<A>(le), tr : Transitive<A>(le), b : A, t : List<A>, a : A, s : List<A>,
+    ht : IsTrue(inOrder<A>(le, Cons(b, t))),
+    e : Id<Nat>[tally<A>(notAbove<A>(le, b), Cons(a, s)), tally<A>(notAbove<A>(le, b), Cons(b, t))]) -> IsTrue(le(b, a)) =
+  zeroSo(le(b, a), tally<A>(notAbove<A>(le, b), s),
+    trans(e, trans(skipTrue(le(b, b), tally<A>(notAbove<A>(le, b), t), rf(b)),
+      noneBelow<A>(le, tr, b, t, andL(leads<A>(le, b, t), inOrder<A>(le, t), ht), andR(leads<A>(le, b, t), inOrder<A>(le, t), ht)))))
+
+// Helper: the same first element and the same counts leave the same counts behind
+erased function tailCounts<A>(a : A, b : A, s : List<A>, t : List<A>, eab : Id<A>[a, b], e : SameCounts<A>(Cons(a, s), Cons(b, t))) -> SameCounts<A>(s, t) =
+  (p) => succIfInj(p(a), tally<A>(p, s), tally<A>(p, t), trans(e(p), cong((z : A) => succIf(p(z), tally<A>(p, t)), sym(eab))))
+
+// Helper: a list and a longer one can't have the same counts (the test that passes everything)
+erased function nilCons<A>(b : A, u : List<A>, n : Nat, e : Id<Nat>[Z, S(n)]) -> Id<List<A>>[Nil<A>, Cons(b, u)] = switch e { }
+erased function consNil<A>(a : A, u : List<A>, n : Nat, e : Id<Nat>[S(n), Z]) -> Id<List<A>>[Cons(a, u), Nil<A>] = switch e { }
+// Helper: equal heads, equal tails
+erased function consEq<A>(a : A, b : A, s : List<A>, t : List<A>, e1 : Id<A>[a, b], e2 : Id<List<A>>[s, t]) -> Id<List<A>>[Cons(a, s), Cons(b, t)] =
+  trans(cong((z : A) => Cons(z, s), e1), cong((w : List<A>) => Cons(b, w), e2))
+
+// Two lists in order with the same counts are the same list.
+erased function sortedUnique<A>(le : (A, A) -> Bool, rf : Reflexive<A>(le), tr : Transitive<A>(le), an : Antisymmetric<A>(le),
+    s : List<A>, t : List<A>, hs : IsTrue(inOrder<A>(le, s)), ht : IsTrue(inOrder<A>(le, t)), e : SameCounts<A>(s, t)) -> Id<List<A>>[s, t] = switch s {
+  Nil => switch t {
+    Nil => Refl;
+    Cons(b, u) => nilCons<A>(b, u, tally<A>((z : A) => true, u), e((z : A) => true));
+  };
+  Cons(a, s2) => switch t {
+    Nil => consNil<A>(a, s2, tally<A>((z : A) => true, s2), e((z : A) => true));
+    Cons(b, t2) => consEq<A>(a, b, s2, t2,
+      an(a, b, headBelow<A>(le, rf, tr, a, s2, b, t2, hs, sym(e(notAbove<A>(le, a)))), headBelow<A>(le, rf, tr, b, t2, a, s2, ht, e(notAbove<A>(le, b)))),
+      sortedUnique<A>(le, rf, tr, an, s2, t2, andR(leads<A>(le, a, s2), inOrder<A>(le, s2), hs), andR(leads<A>(le, b, t2), inOrder<A>(le, t2), ht),
+        (p) => tailCounts<A>(a, b, s2, t2, an(a, b, headBelow<A>(le, rf, tr, a, s2, b, t2, hs, sym(e(notAbove<A>(le, a)))), headBelow<A>(le, rf, tr, b, t2, a, s2, ht, e(notAbove<A>(le, b)))), e)(p)));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// S3. lib/list.fab's merge sort gives the list in order
+// ---------------------------------------------------------------------------
+//
+// `sortBy(c, xs)` pushes each element as a run onto a stack, merging the two newest runs while their
+// heights are equal (`carryRun`), and at the end merges the stack (`mergeRuns`). The counts are kept by
+// every step: a merge counts what both its lists count (`mergeCounts`), and the stack counts what its
+// runs count (`runsTally`). The order is kept since each run is in order (`runsInOrder`), and a merge of
+// two lists in order is in order: its first element is the first of one of them (`mergeLeads`), so
+// whatever both lists let x lead, their merge lets x lead.
+
+// the order a comparator says: a before b when c(a, b) <= 0, as `mergeBy` decides
+function leOf<A>(c : (A, A) -> Int) -> (A, A) -> Bool = (a : A, b : A) => c(a, b) <= 0
+
+// Helper: one more on the left of a sum
+erased function succIfPlus(x : Bool, m : Nat, n : Nat) -> Id<Nat>[succIf(x, natAdd(m, n)), natAdd(succIf(x, m), n)] {
+  if (x) { return Refl; } else { return Refl; }
+}
+// Helper: one more on the right of a sum
+erased function plusSuccIf(y : Bool, m : Nat, n : Nat) -> Id<Nat>[succIf(y, natAdd(m, n)), natAdd(m, succIf(y, n))] {
+  if (y) { return sym(plusSucc(m, n)); } else { return Refl; }
+}
+
+// Helper: the step of `mergeCounts`, the comparison s as a variable
+erased function mergeStep<A>(p : (A) -> Bool, s : Bool, a : A, b : A, as : List<A>, bs : List<A>, m1 : List<A>, m2 : List<A>,
+    e1 : Id<Nat>[tally<A>(p, m1), natAdd(tally<A>(p, as), succIf(p(b), tally<A>(p, bs)))],
+    e2 : Id<Nat>[tally<A>(p, m2), natAdd(succIf(p(a), tally<A>(p, as)), tally<A>(p, bs))])
+    -> Id<Nat>[tally<A>(p, s ? Cons(a, m1) : Cons(b, m2)), natAdd(succIf(p(a), tally<A>(p, as)), succIf(p(b), tally<A>(p, bs)))] {
+  if (s) {
+    return trans(cong((z : Nat) => succIf(p(a), z), e1), succIfPlus(p(a), tally<A>(p, as), succIf(p(b), tally<A>(p, bs))));
+  } else {
+    return trans(cong((z : Nat) => succIf(p(b), z), e2), plusSuccIf(p(b), succIf(p(a), tally<A>(p, as)), tally<A>(p, bs)));
+  }
+}
+
+// a merge counts what both lists count, for every comparator
+erased function mergeCounts<A>(c : (A, A) -> Int, p : (A) -> Bool, xs : List<A>, ys : List<A>)
+    -> Id<Nat>[tally<A>(p, mergeBy<A>(c, xs, ys)), natAdd(tally<A>(p, xs), tally<A>(p, ys))] = switch xs {
+  Nil => Refl;
+  Cons(a, as) => switch ys {
+    Nil => sym(plusZero(tally<A>(p, xs)));
+    Cons(b, bs) => mergeStep<A>(p, c(a, b) <= 0, a, b, as, bs, mergeBy<A>(c, as, ys), mergeBy<A>(c, xs, bs),
+      mergeCounts<A>(c, p, as, ys), mergeCounts<A>(c, p, xs, bs));
+  };
+}
+
+// Helper: the step of `mergeLeads`
+erased function leadsStep<A>(le : (A, A) -> Bool, x : A, s : Bool, a : A, b : A, as : List<A>, bs : List<A>, m1 : List<A>, m2 : List<A>,
+    hx : IsTrue(leads<A>(le, x, Cons(a, as))), hy : IsTrue(leads<A>(le, x, Cons(b, bs)))) -> IsTrue(leads<A>(le, x, s ? Cons(a, m1) : Cons(b, m2))) {
+  if (s) { return hx; } else { return hy; }
+}
+
+// what x may lead in both lists, it may lead in their merge (the merge starts with one of their first elements)
+erased function mergeLeads<A>(c : (A, A) -> Int, x : A, xs : List<A>, ys : List<A>,
+    hx : IsTrue(leads<A>(leOf<A>(c), x, xs)), hy : IsTrue(leads<A>(leOf<A>(c), x, ys))) -> IsTrue(leads<A>(leOf<A>(c), x, mergeBy<A>(c, xs, ys))) = switch xs {
+  Nil => hy;
+  Cons(a, as) => switch ys {
+    Nil => hx;
+    Cons(b, bs) => leadsStep<A>(leOf<A>(c), x, c(a, b) <= 0, a, b, as, bs, mergeBy<A>(c, as, ys), mergeBy<A>(c, xs, bs), hx, hy);
+  };
+}
+
+// Helper: a comparison that came out false, as `IsFalse`
+erased function falseIs(x : Bool, e : Id<Bool>[x, false]) -> IsFalse(x) {
+  if (x) { return switch e { }; } else { return trivial; }
+}
+
+// Helper: the step of `mergeInOrder`; e says what s is, for the side that comes first
+erased function orderStep<A>(c : (A, A) -> Int, tot : Total<A>(leOf<A>(c)), s : Bool, a : A, b : A, as : List<A>, bs : List<A>, e : Id<Bool>[c(a, b) <= 0, s],
+    hx : IsTrue(inOrder<A>(leOf<A>(c), Cons(a, as))), hy : IsTrue(inOrder<A>(leOf<A>(c), Cons(b, bs))),
+    ih1 : IsTrue(inOrder<A>(leOf<A>(c), mergeBy<A>(c, as, Cons(b, bs)))), ih2 : IsTrue(inOrder<A>(leOf<A>(c), mergeBy<A>(c, Cons(a, as), bs))))
+    -> IsTrue(inOrder<A>(leOf<A>(c), s ? Cons(a, mergeBy<A>(c, as, Cons(b, bs))) : Cons(b, mergeBy<A>(c, Cons(a, as), bs)))) {
+  if (s) {
+    return andI(leads<A>(leOf<A>(c), a, mergeBy<A>(c, as, Cons(b, bs))), inOrder<A>(leOf<A>(c), mergeBy<A>(c, as, Cons(b, bs))),
+      mergeLeads<A>(c, a, as, Cons(b, bs), andL(leads<A>(leOf<A>(c), a, as), inOrder<A>(leOf<A>(c), as), hx), idIsTrue(c(a, b) <= 0, e)), ih1);
+  } else {
+    return andI(leads<A>(leOf<A>(c), b, mergeBy<A>(c, Cons(a, as), bs)), inOrder<A>(leOf<A>(c), mergeBy<A>(c, Cons(a, as), bs)),
+      mergeLeads<A>(c, b, Cons(a, as), bs, tot(a, b, falseIs(c(a, b) <= 0, e)), andL(leads<A>(leOf<A>(c), b, bs), inOrder<A>(leOf<A>(c), bs), hy)), ih2);
+  }
+}
+
+// a merge of two lists in order is in order, when the comparator's order is total
+erased function mergeInOrder<A>(c : (A, A) -> Int, tot : Total<A>(leOf<A>(c)), xs : List<A>, ys : List<A>,
+    hx : IsTrue(inOrder<A>(leOf<A>(c), xs)), hy : IsTrue(inOrder<A>(leOf<A>(c), ys))) -> IsTrue(inOrder<A>(leOf<A>(c), mergeBy<A>(c, xs, ys))) = switch xs {
+  Nil => hy;
+  Cons(a, as) => switch ys {
+    Nil => hx;
+    Cons(b, bs) => orderStep<A>(c, tot, c(a, b) <= 0, a, b, as, bs, Refl, hx, hy,
+      mergeInOrder<A>(c, tot, as, ys, andR(leads<A>(leOf<A>(c), a, as), inOrder<A>(leOf<A>(c), as), hx), hy),
+      mergeInOrder<A>(c, tot, xs, bs, hx, andR(leads<A>(leOf<A>(c), b, bs), inOrder<A>(leOf<A>(c), bs), hy)));
+  };
+}
+
+// what a stack of runs counts, and whether each run is in order
+function runsTally<A>(p : (A) -> Bool, stack : List<Run<A>>) -> Nat = switch stack {
+  Nil => Z;
+  Cons(r, rest) => natAdd(tally<A>(p, r.run), runsTally<A>(p, rest));
+}
+function runsInOrder<A>(le : (A, A) -> Bool, stack : List<Run<A>>) -> Bool = switch stack {
+  Nil => true;
+  Cons(r, rest) => both(inOrder<A>(le, r.run), runsInOrder<A>(le, rest));
+}
+
+// Helper: the step of `carryCounts`
+erased function carryStep<A>(p : (A) -> Bool, s : Bool, r : Run<A>, top : Run<A>, rest : List<Run<A>>, x : List<Run<A>>,
+    ex : Id<Nat>[runsTally<A>(p, x), natAdd(natAdd(tally<A>(p, top.run), tally<A>(p, r.run)), runsTally<A>(p, rest))])
+    -> Id<Nat>[runsTally<A>(p, s ? x : Cons(r, Cons(top, rest))), natAdd(tally<A>(p, r.run), natAdd(tally<A>(p, top.run), runsTally<A>(p, rest)))] {
+  if (s) {
+    return trans(ex, trans(plusAssoc(tally<A>(p, top.run), tally<A>(p, r.run), runsTally<A>(p, rest)),
+      plusSwap(tally<A>(p, r.run), tally<A>(p, top.run), runsTally<A>(p, rest))));
+  } else {
+    return Refl;
+  }
+}
+
+// pushing a run counts what the run counts, merges or not
+erased function carryCounts<A>(c : (A, A) -> Int, p : (A) -> Bool, r : Run<A>, stack : List<Run<A>>)
+    -> Id<Nat>[runsTally<A>(p, carryRun<A>(c, r, stack)), natAdd(tally<A>(p, r.run), runsTally<A>(p, stack))] = switch stack {
+  Nil => Refl;
+  Cons(top, rest) => carryStep<A>(p, top.height === r.height, r, top, rest, carryRun<A>(c, MkRun(r.height + 1, mergeBy<A>(c, top.run, r.run)), rest),
+    trans(carryCounts<A>(c, p, MkRun(r.height + 1, mergeBy<A>(c, top.run, r.run)), rest),
+      cong((z : Nat) => natAdd(z, runsTally<A>(p, rest)), mergeCounts<A>(c, p, top.run, r.run))));
+}
+
+// Helper: the step of `carryInOrder`
+erased function carryOrdStep<A>(le : (A, A) -> Bool, s : Bool, r : Run<A>, top : Run<A>, rest : List<Run<A>>, x : List<Run<A>>,
+    hx : IsTrue(runsInOrder<A>(le, x)), hr : IsTrue(inOrder<A>(le, r.run)), hs : IsTrue(runsInOrder<A>(le, Cons(top, rest))))
+    -> IsTrue(runsInOrder<A>(le, s ? x : Cons(r, Cons(top, rest)))) {
+  if (s) { return hx; } else { return andI(inOrder<A>(le, r.run), runsInOrder<A>(le, Cons(top, rest)), hr, hs); }
+}
+
+// pushing a run in order keeps every run in order
+erased function carryInOrder<A>(c : (A, A) -> Int, tot : Total<A>(leOf<A>(c)), r : Run<A>, stack : List<Run<A>>,
+    hr : IsTrue(inOrder<A>(leOf<A>(c), r.run)), hs : IsTrue(runsInOrder<A>(leOf<A>(c), stack))) -> IsTrue(runsInOrder<A>(leOf<A>(c), carryRun<A>(c, r, stack))) = switch stack {
+  Nil => andI(inOrder<A>(leOf<A>(c), r.run), true, hr, trivial);
+  Cons(top, rest) => carryOrdStep<A>(leOf<A>(c), top.height === r.height, r, top, rest, carryRun<A>(c, MkRun(r.height + 1, mergeBy<A>(c, top.run, r.run)), rest),
+    carryInOrder<A>(c, tot, MkRun(r.height + 1, mergeBy<A>(c, top.run, r.run)), rest,
+      mergeInOrder<A>(c, tot, top.run, r.run, andL(inOrder<A>(leOf<A>(c), top.run), runsInOrder<A>(leOf<A>(c), rest), hs), hr),
+      andR(inOrder<A>(leOf<A>(c), top.run), runsInOrder<A>(leOf<A>(c), rest), hs)),
+    hr, hs);
+}
+
+// Helper: one element pushed, counted on the left
+erased function oneMore(x : Bool, m : Nat, n : Nat) -> Id<Nat>[natAdd(m, natAdd(succIf(x, Z), n)), natAdd(succIf(x, m), n)] {
+  if (x) { return plusSucc(m, n); } else { return Refl; }
+}
+
+// pushing every element of xs counts what xs counts
+erased function pushCounts<A>(c : (A, A) -> Int, p : (A) -> Bool, xs : List<A>, stack : List<Run<A>>)
+    -> Id<Nat>[runsTally<A>(p, pushRuns<A>(c, xs, stack)), natAdd(tally<A>(p, xs), runsTally<A>(p, stack))] = switch xs {
+  Nil => Refl;
+  Cons(h, t) => trans(pushCounts<A>(c, p, t, carryRun<A>(c, MkRun(0, Cons(h, Nil)), stack)),
+    trans(cong((z : Nat) => natAdd(tally<A>(p, t), z), carryCounts<A>(c, p, MkRun(0, Cons(h, Nil)), stack)),
+      oneMore(p(h), tally<A>(p, t), runsTally<A>(p, stack))));
+}
+
+// pushing every element keeps every run in order (a run of one is)
+erased function pushInOrder<A>(c : (A, A) -> Int, tot : Total<A>(leOf<A>(c)), xs : List<A>, stack : List<Run<A>>,
+    hs : IsTrue(runsInOrder<A>(leOf<A>(c), stack))) -> IsTrue(runsInOrder<A>(leOf<A>(c), pushRuns<A>(c, xs, stack))) = switch xs {
+  Nil => hs;
+  Cons(h, t) => pushInOrder<A>(c, tot, t, carryRun<A>(c, MkRun(0, Cons(h, Nil)), stack), carryInOrder<A>(c, tot, MkRun(0, Cons(h, Nil)), stack, trivial, hs));
+}
+
+// Helper: the order of a sum of three, when the stack is merged
+erased function plusTurn(q : Nat, r : Nat, a : Nat) -> Id<Nat>[natAdd(q, natAdd(r, a)), natAdd(natAdd(r, q), a)] =
+  trans(plusSwap(r, q, a), sym(plusAssoc(r, q, a)))
+
+// merging the stack onto acc counts what the stack and acc count
+erased function mergeRunsCounts<A>(c : (A, A) -> Int, p : (A) -> Bool, stack : List<Run<A>>, acc : List<A>)
+    -> Id<Nat>[tally<A>(p, mergeRuns<A>(c, stack, acc)), natAdd(runsTally<A>(p, stack), tally<A>(p, acc))] = switch stack {
+  Nil => Refl;
+  Cons(r, rest) => trans(mergeRunsCounts<A>(c, p, rest, mergeBy<A>(c, r.run, acc)),
+    trans(cong((z : Nat) => natAdd(runsTally<A>(p, rest), z), mergeCounts<A>(c, p, r.run, acc)),
+      plusTurn(runsTally<A>(p, rest), tally<A>(p, r.run), tally<A>(p, acc))));
+}
+
+// merging a stack of runs in order onto a list in order gives a list in order
+erased function mergeRunsInOrder<A>(c : (A, A) -> Int, tot : Total<A>(leOf<A>(c)), stack : List<Run<A>>, acc : List<A>,
+    hs : IsTrue(runsInOrder<A>(leOf<A>(c), stack)), ha : IsTrue(inOrder<A>(leOf<A>(c), acc))) -> IsTrue(inOrder<A>(leOf<A>(c), mergeRuns<A>(c, stack, acc))) = switch stack {
+  Nil => ha;
+  Cons(r, rest) => mergeRunsInOrder<A>(c, tot, rest, mergeBy<A>(c, r.run, acc),
+    andR(inOrder<A>(leOf<A>(c), r.run), runsInOrder<A>(leOf<A>(c), rest), hs),
+    mergeInOrder<A>(c, tot, r.run, acc, andL(inOrder<A>(leOf<A>(c), r.run), runsInOrder<A>(leOf<A>(c), rest), hs), ha));
+}
+
+// The sort keeps the elements, each as often: for every comparator, with no law.
+erased function sortCounts<A>(c : (A, A) -> Int, xs : List<A>) -> SameCounts<A>(sortBy<A>(c, xs), xs) =
+  (p) => trans(mergeRunsCounts<A>(c, p, pushRuns<A>(c, xs, Nil), Nil),
+    trans(plusZero(runsTally<A>(p, pushRuns<A>(c, xs, Nil))), trans(pushCounts<A>(c, p, xs, Nil), plusZero(tally<A>(p, xs)))))
+
+// The sort puts them in order, when the comparator's order is total.
+erased function sortInOrder<A>(c : (A, A) -> Int, tot : Total<A>(leOf<A>(c)), xs : List<A>) -> IsTrue(inOrder<A>(leOf<A>(c), sortBy<A>(c, xs))) =
+  mergeRunsInOrder<A>(c, tot, pushRuns<A>(c, xs, Nil), Nil, pushInOrder<A>(c, tot, xs, Nil, trivial), trivial)
+
+// ---------------------------------------------------------------------------
+// S4. Through a map, and the counts as an equivalence
+// ---------------------------------------------------------------------------
+
+erased function countsRefl<A>(xs : List<A>) -> SameCounts<A>(xs, xs) = (p) => Refl
+erased function countsSym<A>(xs : List<A>, ys : List<A>, e : SameCounts<A>(xs, ys)) -> SameCounts<A>(ys, xs) = (p) => sym(e(p))
+erased function countsTrans<A>(xs : List<A>, ys : List<A>, zs : List<A>, e1 : SameCounts<A>(xs, ys), e2 : SameCounts<A>(ys, zs)) -> SameCounts<A>(xs, zs) =
+  (p) => trans(e1(p), e2(p))
+
+// the same elements have the same images
+erased function countsMap<A, B>(f : (A) -> B, xs : List<A>, ys : List<A>, e : SameCounts<A>(xs, ys)) -> SameCounts<B>(map<A, B>(f, xs), map<A, B>(f, ys)) =
+  (p) => trans(tallyMap<A, B>(p, f, xs), trans(e((x : A) => p(f(x))), sym(tallyMap<A, B>(p, f, ys))))
+
+// Helper: what a leads, its image leads
+erased function leadsMap<A, B>(le1 : (A, A) -> Bool, le2 : (B, B) -> Bool, f : (A) -> B,
+    imp : (a : A, b : A, h : IsTrue(le1(a, b))) -> IsTrue(le2(f(a), f(b))), a : A, xs : List<A>,
+    h : IsTrue(leads<A>(le1, a, xs))) -> IsTrue(leads<B>(le2, f(a), map<A, B>(f, xs))) = switch xs {
+  Nil => trivial;
+  Cons(b, rest) => imp(a, b, h);
+}
+
+// a map that keeps the order keeps a list in order
+erased function inOrderMap<A, B>(le1 : (A, A) -> Bool, le2 : (B, B) -> Bool, f : (A) -> B,
+    imp : (a : A, b : A, h : IsTrue(le1(a, b))) -> IsTrue(le2(f(a), f(b))), xs : List<A>,
+    h : IsTrue(inOrder<A>(le1, xs))) -> IsTrue(inOrder<B>(le2, map<A, B>(f, xs))) = switch xs {
+  Nil => trivial;
+  Cons(a, rest) => andI(leads<B>(le2, f(a), map<A, B>(f, rest)), inOrder<B>(le2, map<A, B>(f, rest)),
+    leadsMap<A, B>(le1, le2, f, imp, a, rest, andL(leads<A>(le1, a, rest), inOrder<A>(le1, rest), h)),
+    inOrderMap<A, B>(le1, le2, f, imp, rest, andR(leads<A>(le1, a, rest), inOrder<A>(le1, rest), h)));
+}
+
+// ---------------------------------------------------------------------------
+// S5. Two instances: `natLeq`, and a comparator on `Bin`
+// ---------------------------------------------------------------------------
+
+erased function natRefl() -> Reflexive<Nat>(natLeq) = (a) => idIsTrue(natLeq(a, a), natLeqRefl(a))
+erased function natTrans() -> Transitive<Nat>(natLeq) =
+  (a, b, c, p, q) => idIsTrue(natLeq(a, c), natLeqTrans(a, b, c, isTrueId(natLeq(a, b), p), isTrueId(natLeq(b, c), q)))
+erased function natAnti() -> Antisymmetric<Nat>(natLeq) = (a, b, p, q) => natLeqAntisym(a, b, isTrueId(natLeq(a, b), p), isTrueId(natLeq(b, a), q))
+
+// Two lists of naturals in ascending order with the same counts are the same list.
+erased function natSortedUnique(s : List<Nat>, t : List<Nat>, hs : IsTrue(inOrder<Nat>(natLeq, s)), ht : IsTrue(inOrder<Nat>(natLeq, t)),
+    e : SameCounts<Nat>(s, t)) -> Id<List<Nat>>[s, t] =
+  sortedUnique<Nat>(natLeq, natRefl(), natTrans(), natAnti(), s, t, hs, ht, e)
+
+// numbers in binary compared by `binLeq` (lib/bin.fab), as `sortBy` wants a comparator
+function binCmp(a : Bin, b : Bin) -> Int = binLeq(a, b) ? 0 : 1
+
+// Helper: the comparator's answer is `binLeq`'s
+erased function cmpIs(x : Bool, h : IsTrue((x ? 0 : 1) <= 0)) -> IsTrue(x) {
+  if (x) { return trivial; } else { return switch h { }; }
+}
+// Helper: totality, with the two comparisons as variables
+erased function cmpTotalBy(x : Bool, y : Bool, imp : (e : Id<Bool>[x, false]) -> Id<Bool>[y, true], h : IsFalse((x ? 0 : 1) <= 0)) -> IsTrue((y ? 0 : 1) <= 0) {
+  if (x) { return switch h { }; } else { if (y) { return trivial; } else { return switch imp(Refl) { }; } }
+}
+
+// when a is not before b, b is before a: the numbers' order is total
+erased function binTotal() -> Total<Bin>(leOf<Bin>(binCmp)) =
+  (a, b, h) => cmpTotalBy(binLeq(a, b), binLeq(b, a),
+    (e) => trans(binLeqIs(b, a), otherWay(toNat(a), toNat(b), trans(sym(binLeqIs(a, b)), e))), h)
+
+// a list of `Bin`s in `binCmp`'s order is a list of numbers in ascending order
+erased function binInOrder(xs : List<Bin>, h : IsTrue(inOrder<Bin>(leOf<Bin>(binCmp), xs))) -> IsTrue(inOrder<Nat>(natLeq, map<Bin, Nat>(toNat, xs))) =
+  inOrderMap<Bin, Nat>(leOf<Bin>(binCmp), natLeq, toNat,
+    (a, b, hab) => transport((z : Bool) => IsTrue(z), binLeqIs(a, b))(cmpIs(binLeq(a, b), hab)), xs, h)
+
+export {
+  leads, inOrder, SameCounts, Reflexive, Transitive, Antisymmetric, Total,
+  notAbove, skipTrue, zeroSo, succIfInj, leadsTrans, noneBelow, headBelow, tailCounts, nilCons, consNil, consEq, sortedUnique,
+  leOf, succIfPlus, plusSuccIf, mergeStep, mergeCounts, leadsStep, mergeLeads, falseIs, orderStep, mergeInOrder,
+  runsTally, runsInOrder, carryStep, carryCounts, carryOrdStep, carryInOrder, oneMore, pushCounts, pushInOrder, plusTurn,
+  mergeRunsCounts, mergeRunsInOrder, sortCounts, sortInOrder,
+  countsRefl, countsSym, countsTrans, countsMap, leadsMap, inOrderMap,
+  natRefl, natTrans, natAnti, natSortedUnique, binCmp, cmpIs, cmpTotalBy, binTotal, binInOrder
+}

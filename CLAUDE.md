@@ -164,6 +164,10 @@ and `And` with `andOf`, `andFst`, `andSnd`, `decideBy`, `notBoth` (`prop.fab`).
 From 2025 Day 12: the positions of a rectangle in `grid.fab` G7 (`rect(w, h)`, `inRect`, `rectLength`: h · w of them, `rectIn`/`rectInside`: listed exactly
 when inside, `rectDistinct`: none twice; with `fits` the pigeonhole principle for a rectangle), `thrice`/`third` (`nat.fab`) and `natprops.fab` N20
 (`thirdPlus`: ⌊(3a + d)/3⌋ = a for d < 3, `thriceBelow`, `plusCancelL`).
+From 2024 Day 1: `sorted.fab` (`inOrder(le, xs)`, `SameCounts<A>(xs, ys)`: every test counts alike, a rearrangement with no equality;
+`sortedUnique`: two lists in order with the same counts are equal, for any partial order; `sortCounts` and `sortInOrder`: `list.fab`'s
+`sortBy`, unchanged, gives such a list, the order when `leOf(c)` is total; `countsMap`, `inOrderMap`; `natSortedUnique`, `binCmp` with
+`binTotal`, `binInOrder`), `tallyMap` (`list.fab`), and `pushRuns`/`carryRun`/`mergeRuns` exported from `list.fab`.
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -349,7 +353,8 @@ output of lower rank, so an induction on the rank replaces the topological order
 that a miss is proven to have no line, and the paths from a device as a union over its outputs, disjoint in Leibniz's form (2025 Day 11), and a certified program reused on transformed
 inputs, with a theorem that says what a filtered input's answer means for the original, and counts subtracted by inclusion-exclusion (2025 Day 11 part 2), and a count that is only partly decidable as a proven range, each region a fit (a layout proven for every region with
 enough 3 × 3 boxes, or a placement tested cell by cell), a proof that nothing fits (more cells than the rectangle has, by the pigeonhole
-principle), or open, with the true count proven to lie between the two ends (2025 Day 12).
+principle), or open, with the true count proven to lie between the two ends (2025 Day 12), and "the list in ascending order" as a description (in order, the same counts under
+every test) with a theorem that only one list fits it, and a library sort proven after the fact, without changing it (2024 Day 1).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1490,6 +1495,26 @@ effect function main() -{IO}-> Unit {
 - **A guard that no type holds is a message.** The reading refuses shapes that don't reach every side of their box (`spans`), because a
   `Nat` offset of the box can't say "one column left of the region". Deleting the guard still compiles, and the answers are then right for
   the specification's reading (offsets of at least zero). The same for `countsFit` (`wanted` stops at the shorter list) and the size cap.
+
+### The release, 0.48.0 (2024 Day 1)
+
+- **A permutation without equality: count under every test.** `SameCounts<A>(xs, ys) = (p : (A) -> Bool) -> Id<Nat>[tally(p, xs), tally(p, ys)]`
+  (a `Type`, its result is an `Id`). A merge keeps it by arithmetic on `succIf`, a map by `tallyMap`, and uniqueness of sorted lists uses the
+  test "not at least b" (`notAbove`): no cancellation lemma for an inductive `Perm` is ever needed (`lib/sorted.fab`).
+- **Prove a library function without touching it.** `sortBy`'s decisions (`c(a, b) <= 0`, `top.height === r.height`) are split by helpers that
+  take the comparison as a `Bool` variable, both branches' values and, where needed, `e : Id<Bool>[c(a, b) <= 0, s]` with `Refl` at the call.
+  Only lemmas and three export names were added, so no earlier day needed a rebuild.
+- **A lemma returning a `SameCounts` (a function type), called with an applied hypothesis** (`an(a, b, …)`) in a recursive call's argument is
+  ``totality error: `an` is applied inside a value handed at `(p : (A) -> Bool) -> Id<Nat>[…]` …``: eta-expand, `(p) => tailCounts<A>(…)(p)`
+  (2025 Day 5 part 2's rule, also for a lemma's own result).
+- **`--opt` drops a `switch` arm that the scrutinee's producer never returns**: `switch walk(…) { Going(w) => …; Ended(…) => …; Stuck(why) => … }`
+  became two cases and a `default` reading `$s.why`, since `walk` only exits at `Ended` or `Stuck`. Not a miscompile: where the same `switch`
+  also gets a `Going` from elsewhere, the arm stays.
+- **Reading a long numeral overflows node's stack** in `lib/decimal.fab`'s `binFrom`: `mul(acc, tenBin)` takes a frame per 1 bit read so far.
+  2,000 digits are fine, 3,000 are `RangeError: Maximum call stack size exceeded` in `mul`, in both builds.
+- **A `Bin` comparison costs about 8× a `BigInt` one** in a sort (100,000 numbers with `sortBy`: 0.48 s against 0.06 s). Fine at puzzle size.
+- **Scratch variants that import `../../lib/`**: put them two folders deep in the scratchpad next to a symlink, `$S/v/lib -> <repo>/lib`, and
+  check them in `$S/v/a/b/`; the relative imports resolve as in the day's folder.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
