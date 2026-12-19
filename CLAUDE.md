@@ -1513,6 +1513,8 @@ effect function main() -{IO}-> Unit {
 - **Reading a long numeral overflows node's stack** in `lib/decimal.fab`'s `binFrom`: `mul(acc, tenBin)` takes a frame per 1 bit read so far.
   2,000 digits are fine, 3,000 are `RangeError: Maximum call stack size exceeded` in `mul`, in both builds.
 - **A `Bin` comparison costs about 8× a `BigInt` one** in a sort (100,000 numbers with `sortBy`: 0.48 s against 0.06 s). Fine at puzzle size.
+- **A pin must name the specification's own function.** `upIsUp : IsTrue(inOrder<Nat>(natLeq, sortedLeft))` pinned the words, not the
+  specification: with `Ascending`'s order flipped, it kept passing. Give the condition a name (`ascending`), use it in the `data` and in the pin.
 - **Scratch variants that import `../../lib/`**: put them two folders deep in the scratchpad next to a symlink, `$S/v/lib -> <repo>/lib`, and
   check them in `$S/v/a/b/`; the relative imports resolve as in the day's folder.
 
