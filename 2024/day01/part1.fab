@@ -21,12 +21,14 @@
 //                                 (`inOrder`) with the numbers of xs, each as
 //                                 often (`SameCounts`), lib/sorted.fab; the
 //                                 pairs are its first, second, ... elements
-//                                 (`distance`)                            (section 1)
+//                                 (`distance`); the two sorted lists are as
+//                                 long, so none is left out (`noneUnpaired`)
+//                                                                         (sections 1, 2)
 //   (c) "Within each pair, figure out how far apart the two numbers are;
 //        you'll need to add up all of those distances."
 //                              -> `distance`, with `apart` (lib/nat.fab)  (section 1)
 //   (d) "What is the total distance between your lists?"
-//                              -> `Total(entries, n)`, and `oneTotal`: it
+//                              -> `TotalDistance(entries, n)`, and `oneTotal`: it
 //                                 allows one n, since there is only one list
 //                                 in ascending order (`natSortedUnique`)  (section 2)
 //
@@ -44,6 +46,7 @@ import { args } from "fable:env"
 import { stringSplit } from "fable:string"
 import { showInt } from "fable:int"
 import { List, Cons, Nil, map } from "fable:list"
+import { sortBy, tally } from "../../lib/list.fab"
 import { Option, None, Some, isNone } from "fable:option"
 import { Nat, Z, S, natAdd, natLeq, intToNat, natToInt } from "fable:nat"
 import { IsTrue, trivial, whenTrue } from "fable:prop"
@@ -52,7 +55,6 @@ import { not } from "../../lib/prop.fab"
 import { transport, transportT } from "../../lib/id.fab"
 import { apart } from "../../lib/nat.fab"
 import { plusZero, plusAssoc } from "../../lib/natprops.fab"
-import { sortBy } from "../../lib/list.fab"
 import { inOrder, SameCounts, consEq, countsTrans, countsSym, countsMap, natSortedUnique,
   leOf, sortInOrder, sortCounts, binCmp, binTotal, binInOrder } from "../../lib/sorted.fab"
 import { Bin, BZ, toNat, add, addSound, binInt, binIntOk, apartBin, apartIs, apartIsSound } from "../../lib/bin.fab"
@@ -78,11 +80,12 @@ function rights(es : List<Entry>) -> List<Num> = map(rightNum, es)
 // Challenge: "Pair up the smallest number in the left list with the smallest number in
 // the right list, then the second-smallest left number with the second-smallest right
 // number, and so on." The list xs in ascending order: a list s, each number at most the
-// next (`inOrder`), with the numbers of xs, each as often (`SameCounts`: every test passes
+// next (`ascending`, with lib/sorted.fab's `inOrder`), with the numbers of xs, each as often (`SameCounts`: every test passes
 // as many of one as of the other). Its first element is the smallest, its second the
 // second-smallest, and so on. Only types mention it: `s` is erased.
+function ascending(s : List<Nat>) -> Bool = inOrder<Nat>(natLeq, s)
 data Ascending(xs : List<Nat>) {
-  MkAscending(erased s : List<Nat>, erased up : IsTrue(inOrder<Nat>(natLeq, s)), erased same : SameCounts<Nat>(s, xs))
+  MkAscending(erased s : List<Nat>, erased up : IsTrue(ascending(s)), erased same : SameCounts<Nat>(s, xs))
 }
 
 // Challenge: "Within each pair, figure out how far apart the two numbers are; you'll need
@@ -95,7 +98,7 @@ function distance(ls : List<Nat>, rs : List<Nat>) -> Nat = switch ls {
 
 // Challenge: "What is the total distance between your lists?" n is the distance between
 // the left list in ascending order and the right list in ascending order.
-data Total(es : List<Entry>, n : Nat) {
+data TotalDistance(es : List<Entry>, n : Nat) {
   MkTotal(l : Ascending(numbers(lefts(es))), r : Ascending(numbers(rights(es))), erased sum : Id<Nat>[n, distance(l.s, r.s)])
 }
 
@@ -104,7 +107,7 @@ data Total(es : List<Entry>, n : Nat) {
 // ---------------------------------------------------------------------------
 //
 // "The smallest, the second-smallest, ..." describes a list without saying how to find it.
-// That makes `Total` a relation, and it could allow two totals if two lists fitted the
+// That makes `TotalDistance` a relation, and it could allow two totals if two lists fitted the
 // description. None can: two lists in ascending order with the same counts are the same
 // list (lib/sorted.fab's `sortedUnique`, for any reflexive, transitive, antisymmetric order).
 
@@ -113,9 +116,21 @@ erased function oneAscending(xs : List<Nat>, a : Ascending(xs), b : Ascending(xs
   natSortedUnique(a.s, b.s, a.up, b.up, countsTrans<Nat>(a.s, xs, b.s, a.same, countsSym<Nat>(b.s, xs, b.same)))
 
 // Challenge: "What is the total distance": one number.
-erased function oneTotal(es : List<Entry>, m : Nat, n : Nat, a : Total(es, m), b : Total(es, n)) -> Id<Nat>[m, n] =
+erased function oneTotal(es : List<Entry>, m : Nat, n : Nat, a : TotalDistance(es, m), b : TotalDistance(es, n)) -> Id<Nat>[m, n] =
   trans(a.sum, trans(cong((z : List<Nat>) => distance(z, a.r.s), oneAscending(numbers(lefts(es)), a.l, b.l)),
     trans(cong((z : List<Nat>) => distance(b.l.s, z), oneAscending(numbers(rights(es)), a.r, b.r)), sym(b.sum))))
+
+// Helper: the two sides have as many numbers, one of each per line
+erased function sidesAlike(es : List<Entry>) -> Id<Nat>[tally<Nat>((x : Nat) => true, numbers(lefts(es))), tally<Nat>((x : Nat) => true, numbers(rights(es)))] = switch es {
+  Nil => Refl;
+  Cons(e, rest) => cong((z : Nat) => S(z), sidesAlike(rest));
+}
+
+// `distance` pairs every number: the two lists in ascending order have as many numbers (the test
+// that passes everything counts them alike), so neither has some left when the other ends.
+erased function noneUnpaired(es : List<Entry>, n : Nat, t : TotalDistance(es, n))
+    -> Id<Nat>[tally<Nat>((x : Nat) => true, t.l.s), tally<Nat>((x : Nat) => true, t.r.s)] =
+  trans(t.l.same((x : Nat) => true), trans(sidesAlike(es), sym(t.r.same((x : Nat) => true))))
 
 // ---------------------------------------------------------------------------
 // 3. Sorting, proven
@@ -211,7 +226,7 @@ function walk(erased ls : List<Bin>, erased rs : List<Bin>, w : Walk(ls, rs)) ->
 
 // Challenge: "What is the total distance between your lists?" A number in binary, with the
 // proof that it is the total. Only `n` reaches the JavaScript.
-data Answer(es : List<Entry>) { MkAnswer(n : Bin, erased total : Total(es, toNat(n))) }
+data Answer(es : List<Entry>) { MkAnswer(n : Bin, erased total : TotalDistance(es, toNat(n))) }
 data Verdict(es : List<Entry>) { Certified(answer : Answer(es)) | Refused(why : String) }
 
 // Both sides sorted, then summed.
@@ -228,7 +243,7 @@ function sumOf(erased es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
 // Helper: the number, as text. Whatever the specification's total is, that is what gets
 // printed: `printed` proves it for every answer.
 function shown(erased es : List<Entry>, answer : Answer(es)) -> String = showInt(binInt(answer.n))
-erased function printed(es : List<Entry>, answer : Answer(es), m : Nat, spec : Total(es, m)) -> Id<String>[shown(es, answer), showInt(natToInt(m))] =
+erased function printed(es : List<Entry>, answer : Answer(es), m : Nat, spec : TotalDistance(es, m)) -> Id<String>[shown(es, answer), showInt(natToInt(m))] =
   trans(cong((z : Int) => showInt(z), binIntOk(answer.n)),
     cong((z : Nat) => showInt(natToInt(z)), oneTotal(es, toNat(answer.n), m, answer.total, spec)))
 
@@ -259,7 +274,7 @@ function verdictText(erased es : List<Entry>, v : Verdict(es)) -> String = switc
 // 7. Pinned at compile time
 // ---------------------------------------------------------------------------
 //
-// The trusted part is `Ascending`, `distance` and `Total`, and `render`. The checker runs
+// The trusted part is `ascending`, `Ascending`, `distance` and `TotalDistance`, and `render`. The checker runs
 // them on the puzzle's own sentences.
 
 function one(d : Digit) -> Num = numOfDigits(d, Nil)
@@ -277,13 +292,15 @@ const sortedRight : List<Nat> = natList(Cons(3, Cons(3, Cons(3, Cons(4, Cons(5, 
 
 // Challenge: "The smallest number in the left list is 1, and the smallest number in the
 // right list is 3", ..., "the largest number in the left list is 4, while the largest number
-// in the right list is 9". The program's sorted lists are the puzzle's, in its order: a
-// descending sort would give the same total, and only this pin would notice.
+// in the right list is 9". The program's sorted lists are the puzzle's, in its order. Sorting
+// both lists descending makes the same pairs in the opposite order, so no total can tell the two
+// readings apart: these pins hold the program's direction, and `upIsUp`, `downIsNot` the
+// specification's.
 const exampleLeft : Id<List<Nat>>[nats(sortedBins(lefts(exampleEntries))), sortedLeft] = Refl;
 const exampleRight : Id<List<Nat>>[nats(sortedBins(rights(exampleEntries))), sortedRight] = Refl;
 // "ascending" means smallest first
-const upIsUp : IsTrue(inOrder<Nat>(natLeq, sortedLeft)) = trivial;
-const downIsNot : IsTrue(not(inOrder<Nat>(natLeq, natList(Cons(4, Cons(3, Cons(3, Cons(3, Cons(2, Cons(1, Nil)))))))))) = trivial;
+const upIsUp : IsTrue(ascending(sortedLeft)) = trivial;
+const downIsNot : IsTrue(not(ascending(natList(Cons(4, Cons(3, Cons(3, Cons(3, Cons(2, Cons(1, Nil)))))))))) = trivial;
 
 // Challenge: "if you pair up a 3 from the left list with a 7 from the right list, the distance
 // apart is 4; if you pair up a 9 with a 3, the distance apart is 6", and "2 + 1 + 0 + 1 + 2 + 5,
@@ -293,7 +310,7 @@ const nineThree : Id<Nat>[apart(intToNat(9), intToNat(3)), intToNat(6)] = Refl;
 const eleven : Id<Nat>[distance(sortedLeft, sortedRight), intToNat(11)] = Refl;
 
 // The whole specification on the example: the total is 11, and by `oneTotal` nothing else.
-erased function exampleTotal() -> Total(exampleEntries, intToNat(11)) =
+erased function exampleTotal() -> TotalDistance(exampleEntries, intToNat(11)) =
   MkTotal(exampleEntries, intToNat(11), ascendingOf(lefts(exampleEntries), sortedBins(lefts(exampleEntries)), Refl),
     ascendingOf(rights(exampleEntries), sortedBins(rights(exampleEntries)), Refl), Refl)
 

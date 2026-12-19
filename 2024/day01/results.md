@@ -7,20 +7,20 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4142 lines, `js/part1.opt.js`: 1196 lines.
+`js/part1.js`: 4146 lines, `js/part1.opt.js`: 1196 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `11` | same | same |
 | `input` | `1258579` | same | same |
 | `cases/blank-line` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
-| `cases/crlf` | `0` | same | same |
+| `cases/crlf` | `3` | same | same |
 | `cases/duplicates` | `2` | same | same |
 | `cases/empty` | `0` | same | same |
-| `cases/leading-zeros` | `0` | same | same |
+| `cases/leading-zeros` | `4` | same | same |
 | `cases/long-numbers` | `123456788913580246791358024681` | same | same |
 | `cases/negative` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
-| `cases/no-newline-at-end` | `0` | same | same |
+| `cases/no-newline-at-end` | `3` | same | same |
 | `cases/one-line` | `25` | same | same |
 | `cases/one-space` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
 | `cases/reversed` | `0` | same | same |

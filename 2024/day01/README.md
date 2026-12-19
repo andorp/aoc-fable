@@ -72,25 +72,37 @@ test "is it 3" is one of the tests, and so is "is it below 3". The proofs below 
 For the day:
 
 ```fable
+function ascending(s : List<Nat>) -> Bool = inOrder<Nat>(natLeq, s)
 data Ascending(xs : List<Nat>) {
-  MkAscending(erased s : List<Nat>, erased up : IsTrue(inOrder<Nat>(natLeq, s)), erased same : SameCounts<Nat>(s, xs))
+  MkAscending(erased s : List<Nat>, erased up : IsTrue(ascending(s)), erased same : SameCounts<Nat>(s, xs))
 }
 function distance(ls : List<Nat>, rs : List<Nat>) -> Nat = switch ls {
   Nil => Z;
   Cons(a, l2) => switch rs { Nil => Z; Cons(b, r2) => natAdd(apart(a, b), distance(l2, r2)); };
 }
-data Total(es : List<Entry>, n : Nat) {
+data TotalDistance(es : List<Entry>, n : Nat) {
   MkTotal(l : Ascending(numbers(lefts(es))), r : Ascending(numbers(rights(es))), erased sum : Id<Nat>[n, distance(l.s, r.s)])
 }
 ```
 
-`apart(a, b)` is |a − b| on `Nat` ([`lib/nat.fab`](../../lib/nat.fab)). `Total(es, n)` says: n is the distance between *a* left list in
-ascending order and *a* right list in ascending order. A later field's type may project an earlier field (`l.s`), and an `erased` field may
-be projected in a type. `Total` holds an `Id`, so it is a `data`: as a `prop` it could not be taken apart to prove an `Id` (2025 Day 2's rule).
+`apart(a, b)` is |a − b| on `Nat` ([`lib/nat.fab`](../../lib/nat.fab)). `TotalDistance(es, n)` says: n is the distance between *a* left
+list in ascending order and *a* right list in ascending order. A later field's type may project an earlier field (`l.s`), and an `erased`
+field may be projected in a type. `TotalDistance` holds an `Id`, so it is a `data`: as a `prop` it could not be taken apart to prove an `Id`
+(2025 Day 2's rule).
+
+`distance` stops at the shorter list, which would quietly drop numbers if the two sorted lists could differ in length. They can't, and the
+counts say so: the test that passes everything counts the length, the input's two columns have one number per line each (`sidesAlike`, an
+induction on the lines), and `same` carries that over to both sorted lists:
+
+```fable
+erased function noneUnpaired(es : List<Entry>, n : Nat, t : TotalDistance(es, n))
+    -> Id<Nat>[tally<Nat>((x : Nat) => true, t.l.s), tally<Nat>((x : Nat) => true, t.r.s)] =
+  trans(t.l.same((x : Nat) => true), trans(sidesAlike(es), sym(t.r.same((x : Nat) => true))))
+```
 
 ## 3. There is only one, so there is one total
 
-"A list in ascending order" would be a poor specification if two lists fitted it: `Total` could then allow two totals. It can't:
+"A list in ascending order" would be a poor specification if two lists fitted it: `TotalDistance` could then allow two totals. It can't:
 
 ```fable
 erased function sortedUnique<A>(le : (A, A) -> Bool, rf : Reflexive<A>(le), tr : Transitive<A>(le), an : Antisymmetric<A>(le),
@@ -123,7 +135,7 @@ For the day it is two calls:
 ```fable
 erased function oneAscending(xs : List<Nat>, a : Ascending(xs), b : Ascending(xs)) -> Id<List<Nat>>[a.s, b.s] =
   natSortedUnique(a.s, b.s, a.up, b.up, countsTrans<Nat>(a.s, xs, b.s, a.same, countsSym<Nat>(b.s, xs, b.same)))
-erased function oneTotal(es : List<Entry>, m : Nat, n : Nat, a : Total(es, m), b : Total(es, n)) -> Id<Nat>[m, n] =
+erased function oneTotal(es : List<Entry>, m : Nat, n : Nat, a : TotalDistance(es, m), b : TotalDistance(es, n)) -> Id<Nat>[m, n] =
 ```
 
 `natSortedUnique` is `sortedUnique` at `natLeq`, with the three laws from [`lib/natprops.fab`](../../lib/natprops.fab) (`natLeqRefl`,
@@ -131,8 +143,9 @@ erased function oneTotal(es : List<Entry>, m : Nat, n : Nat, a : Total(es, m), b
 
 **`oneTotal` is the test of the specification.** Delete the field `same` from `Ascending`, and its proof from the program: the program
 still checks, runs, and prints 11 on the example, because the program's own lists *are* rearrangements. But the specification now accepts
-any list in ascending order, `[0, 0, 0, 0, 0, 0]` included, and `oneTotal` is refused (`` `Ascending` has no field same ``). Without
-`oneTotal` nothing would notice. The same holds for `up`.
+any list in ascending order, `[0, 0, 0, 0, 0, 0]` included, and the proof of uniqueness is refused (`` `Ascending` has no field same ``,
+in `oneAscending`). Without it nothing would notice. The same holds for `up`: without it, and without `oneAscending`, `oneTotal` and
+`printed`, the program checks and prints 11, while the specification accepts any rearrangement.
 
 ## 4. The algorithm: sort, then walk in step
 
@@ -295,8 +308,8 @@ it: in a small file where the same `switch` also gets a `Going` value from elsew
 ## 8. The answer, the reading, and the pins
 
 ```fable
-data Answer(es : List<Entry>) { MkAnswer(n : Bin, erased total : Total(es, toNat(n))) }
-erased function printed(es : List<Entry>, answer : Answer(es), m : Nat, spec : Total(es, m)) -> Id<String>[shown(es, answer), showInt(natToInt(m))] =
+data Answer(es : List<Entry>) { MkAnswer(n : Bin, erased total : TotalDistance(es, toNat(n))) }
+erased function printed(es : List<Entry>, answer : Answer(es), m : Nat, spec : TotalDistance(es, m)) -> Id<String>[shown(es, answer), showInt(natToInt(m))] =
 ```
 
 `printed` proves the read-out for every answer, as on 2025 Day 9: whatever total the specification allows is what gets printed
@@ -304,21 +317,26 @@ erased function printed(es : List<Entry>, answer : Answer(es), m : Nat, spec : T
 nothing: [`lib/reading.fab`](../../lib/reading.fab)), so a tab, one space, a sign or a third number is a refusal, and so is a blank line
 inside the input. Leading zeros are accepted (`007` prints back as `007`, and is 7).
 
-The trusted part is `Ascending`, `distance`, `Total` and `render`, and the checker runs them on the puzzle's sentences: the example's lines
+The trusted part is `ascending`, `Ascending`, `distance`, `TotalDistance` and `render`, and the checker runs them on the puzzle's sentences: the example's lines
 print back (`exampleRead`), a 3 and a 7 are 4 apart and a 9 and a 3 are 6 (`threeSeven`, `nineThree`), the puzzle's pairs total 11 (`eleven`),
-and the whole specification holds on the example at 11 (`exampleTotal`, a `Total` built by `ascendingOf`, so the checker sorts six numbers).
+and the whole specification holds on the example at 11 (`exampleTotal`, a `TotalDistance` built by `ascendingOf`, so the checker sorts six numbers).
 
-**An order no total can see.** Sorting both lists *descending* pairs the largest with the largest, and gives the same total on every input.
-So a program and a specification that both said "descending" would check, and print the right answers. Two pins hold the direction: the
-program's sorted lists are the puzzle's, smallest first, and "ascending" accepts 1, 2, 3, 3, 3, 4 and refuses 4, 3, 3, 3, 2, 1:
+**An order no total can see.** Sorting both lists *descending* makes the same pairs in the opposite order, so it gives the same total on
+every input, and a specification that said "descending" would be just as consistent. The proofs hold the program to the specification
+whichever way it points (sorting descending under "ascending" is refused in `ascendingOf`). What holds the specification to the puzzle's word
+is a pin: "ascending" accepts the puzzle's 1, 2, 3, 3, 3, 4 and refuses 4, 3, 3, 3, 2, 1, and the program's sorted lists are the puzzle's:
 
 ```fable
+const upIsUp : IsTrue(ascending(sortedLeft)) = trivial;
 const exampleLeft : Id<List<Nat>>[nats(sortedBins(lefts(exampleEntries))), sortedLeft] = Refl;
-const upIsUp : IsTrue(inOrder<Nat>(natLeq, sortedLeft)) = trivial;
 ```
 
+With `ascending` flipped to `natLeq(b, a)`, `upIsUp` is the error: `cannot unify Truth with IsTrue(ascending(sortedLeft)) (that is, Absurd,
+…)`. A pin has to name the specification's own function to pin it: our first `upIsUp` wrote `inOrder<Nat>(natLeq, …)` out, and would have
+kept passing.
+
 This is 2025 Day 6 part 2's situation, where `+` and `*` didn't care about the order of the numbers. The pins cost little: `fable check`
-takes 6.4 s, of which 0.6 s are the pins (0.1 s `exampleTotal`) and most of the rest is checking the imported `lib/` modules.
+takes 6.7 s, of which 0.6 s are the pins (0.1 s `exampleTotal`) and most of the rest is checking the imported `lib/` modules.
 
 ## 9. Try breaking it
 
@@ -334,7 +352,8 @@ checked again with the pins deleted.
 | add a number instead of its distance (`add(acc, a)`) | checker | `cannot unify Id<Nat>[…, natAdd(toNat(add(acc, d)), …)] with Id<Nat>[…, natAdd(toNat(add(acc, a)), …)]` |
 | a wrong distance (`apartBin(a, a)`) | certificate | `refused: a distance that doesn't add back` |
 | `distance` pairs every left number with the same right list | checker | pin `eleven`: `… (that is, Id<Nat>[S(S(S(S(Z)))), …]) with Id<Nat>[distance(sortedLeft, sortedRight), intToNat(11)]` |
-| the specification without `same` (or `up`) | checker | `` `Ascending` has no field same ``, in `oneTotal` only |
+| the specification without `same` (or `up`) | checker | `` `Ascending` has no field same ``, in `oneAscending` only |
+| the specification descending (`natLeq(b, a)` in `ascending`) | checker | pin `upIsUp`; without pins, `cannot unify IsTrue(ascending(a.s)) with IsTrue(inOrder<Nat>(natLeq, a.s))` in `oneAscending`, whose lemma is about `natLeq` |
 | in `lib/`: a merge that drops an element | checker | `cannot unify Id<Nat>[tally<A>(p, …)…] with …`, in `mergeCounts` |
 | in `lib/`: a merge that puts the larger first | checker | `cannot unify Id<Bool>[c(a, b)<=0, c(a, b)<=0] with Id<Bool>[c(a, b)<=0, c(a, b)>0]`, in `mergeInOrder` |
 
@@ -359,14 +378,14 @@ Times in node, start-up included, the best of three runs:
 | ours × 100 | 4.1 s | 4.0 s | not run |
 | 200,000 random lines | 8.5 s | 8.7 s | not run |
 
-10 times the lines cost 14 times the time, about n log n with a growing heap. A profile of ×100 spends about 45% in the sort (`pushRuns`, where
+10 times the lines cost 14 times the time, more than n log n accounts for; we measured it and didn't find out why. A profile of ×100 spends about 45% in the sort (`pushRuns`, where
 node inlines the merges and the comparisons) and 20% in the collector. Reading the numerals into `Num`s and printing them back is about 1 s of
 the 4. [`results.md`](results.md) has every case three ways: all agree. The sweep (small numbers with many ties, numbers of 1 to 12 digits
 where string order and numeric order differ, leading zeros, and spoiled lines) found no difference and no refusal.
 
 ## What is *not* proven
 
-- **The specification**: `Ascending`, `distance`, `Total` and `render` say what the puzzle says. They are short, pinned on its sentences,
+- **The specification**: `ascending`, `Ascending`, `distance`, `TotalDistance` and `render` say what the puzzle says. They are short, pinned on its sentences,
   and `oneTotal` proves that they name one number.
 - **`apartBin`**, the distance of a pair: tested by adding it back, so a bug in it is a refusal, never a wrong number.
 - **That the printer is unambiguous**: no two entries print as the same line. That needs facts about `strcat` and `showInt` on unknown

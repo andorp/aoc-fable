@@ -34,12 +34,12 @@ const File = { tag: "File" };
 const Dir = { tag: "Dir" };
 const Other = { tag: "Other" };
 
+const Id = (x, y) => "Id";
+const Refl = { tag: "Refl" };
+
 const Absurd = "Absurd";
 
 const Truth = "Truth";
-
-const Id = (x, y) => "Id";
-const Refl = { tag: "Refl" };
 
 const $d$d$d$d$d$d$d$d$d$dlib$dprop$m$Certified = (p) => "..........lib.prop.Certified";
 const MkCertified = (value) => ({ tag: "MkCertified", value });
@@ -104,7 +104,7 @@ const MkEntry = (left, right) => ({ tag: "MkEntry", left, right });
 const Ascending = (xs) => "Ascending";
 const MkAscending = { tag: "MkAscending" };
 
-const part1$m$Total = (es, n) => "part1.Total";
+const TotalDistance = (es, n) => "TotalDistance";
 const MkTotal = (l, r) => ({ tag: "MkTotal", l, r });
 
 const Walk = (ls, rs) => "Walk";
@@ -1932,34 +1932,6 @@ function whenTrueElse(b, k, no) {
   return b ? k($irr) : no();
 }
 
-function both(a, b) {
-  return a ? b : false;
-}
-
-function either(a, b) {
-  return a ? true : b;
-}
-
-function implies(a, b) {
-  return a ? b : true;
-}
-
-function not(a) {
-  return a ? false : true;
-}
-
-function $d$d$d$d$d$d$d$d$d$dlib$dprop$m$certify(p, x) {
-  return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
-}
-
-function eqB(u, v) {
-  return u ? v : not(v);
-}
-
-function xor(a, b) {
-  return a ? not(b) : b;
-}
-
 function natEq($p0, $p1) {
   while (true) {
     let a = $p0;
@@ -2242,6 +2214,34 @@ function third($p0) {
 } }
     }
   }
+}
+
+function both(a, b) {
+  return a ? b : false;
+}
+
+function either(a, b) {
+  return a ? true : b;
+}
+
+function implies(a, b) {
+  return a ? b : true;
+}
+
+function not(a) {
+  return a ? false : true;
+}
+
+function $d$d$d$d$d$d$d$d$d$dlib$dprop$m$certify(p, x) {
+  return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
+}
+
+function eqB(u, v) {
+  return u ? v : not(v);
+}
+
+function xor(a, b) {
+  return a ? not(b) : b;
 }
 
 function natEqId(a, b) {
@@ -3348,7 +3348,7 @@ function Antisymmetric(le) {
   return "(a : A, b : A, IsTrue(le(a, b)), IsTrue(le(b, a))) -> Id<A>(a, b)";
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dsorted$m$Total(le) {
+function Total(le) {
   return "(a : A, b : A, IsFalse(le(a, b))) -> IsTrue(le(b, a))";
 }
 
@@ -3942,6 +3942,10 @@ function lefts(es) {
 
 function rights(es) {
   return map(rightNum, es);
+}
+
+function ascending(s) {
+  return inOrder(natLeq, s);
 }
 
 function distance($p0, $p1) {
