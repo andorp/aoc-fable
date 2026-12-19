@@ -1438,6 +1438,9 @@ effect function main() -{IO}-> Unit {
   that takes the binders as parameters (`splitAt`) checks.
 - **A term that the input never needs can be wrong unseen**: the arrival term of a device with a line, and the count of a missing output, matter
   only for `out` with a line or a missing device other than `out`. Both bugs printed 5 and 552; `cases/out-with-line` and `cases/dangling` refuse them.
+- **Stress every dimension a walk recurses on.** Racks of 20,000 devices with three outputs each ran fine; one line of 6,000–8,000 outputs overflowed
+  node's stack in the sum over a line and in the printer, which aren't tail calls. A printer as a loop would need `strcat`'s associativity, which the
+  release can't prove: state the limit (`gen.py star N`).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

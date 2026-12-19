@@ -160,8 +160,9 @@ Every line's device has an entry, and the entry's line has the same outputs. A m
 Two lines of one device with the same outputs pass, and are harmless: their wires are the same. Two with different outputs are refused (`cases/two-lines`), though the
 specification would read them as one device with the outputs of both. Sound, not complete; the reference merges them and gives 2.
 
-Both tests are linear in the input, apart from a search per output (O(log n) comparisons of words) and `allPairs` over each line (at most 24² here). On our input both bundles run in
-60–75 ms, the reading included.
+Both tests are linear in the input, apart from a search per output (O(log n) comparisons of words) and `allPairs` over each line, O(k²) for k outputs (at most 24² here). On our input
+both bundles run in 60–75 ms, the reading included. One limit: the sum over a line's outputs (`outsSum`) and the printer (`outsText`) recurse once per output, so a single line of about
+6,000 outputs overflows node's stack (section 7).
 
 ## 5. The proof: an induction on the rank
 
@@ -225,7 +226,7 @@ The proofs say the program meets `Path` as written. The pins say `Path` is the p
 
 ```fable
 const smallTwo : Id<String>[reportOn(smallRack, smallTab(B0(one), one, one, BZ)), "2"] = Refl;
-const smallThree : Id<String>[reportOn(smallRack, smallTab(one2, one, one, BZ)), refusedTable] = Refl;
+const smallThree : Id<String>[reportOn(smallRack, smallTab(three, one, one, BZ)), refusedTable] = Refl;
 const smallFlat : Id<String>[reportOn(smallRack, smallTab(B0(one), BZ, one, BZ)), refusedTable] = Refl;
 ```
 
@@ -269,6 +270,10 @@ where the reference answers (a cycle `you` doesn't reach, two different lines of
 | random DAG, 20,000 devices, 60,000 wires | 20,001 | 11,944,569 | 0.90 s | 0.87 s |
 
 The chain is as deep as the rack: nothing recurses along a path, at run time or in the reference (its memoized recursion overflowed Python's stack, and now uses a stack of its own).
+What does recurse is the walk along *one line*: `gen.py star N` (`you` with N outputs) takes 0.17 s at 2,000 and 0.5 s at 5,000 (`allPairs` is quadratic), and at 6,000 to 8,000 outputs
+both bundles stop with `RangeError: Maximum call stack size exceeded`, in `outsSum` or in the printer `outsText`. Neither is a tail call. A loop for the printer would need the
+associativity of `strcat`, which the release doesn't prove; we leave it, since the puzzle's lines have at most 24 outputs. The input repeated 3 and 10 times (repeated lines,
+which the line test accepts) gives 552 in 0.08 s and 0.12 s.
 
 ## 8. What runs
 
@@ -294,7 +299,8 @@ by `let c = BZ;` and run `cases/out-with-line`: `refused: an entry of the table 
 
 - **The specification**: that `Wire` and `Path` are the puzzle's connections and paths, and that "different paths" means different lists of devices. The five paths of the example are
   pinned as derivations; that they are *all* the example's paths is what the theorem gives on the example (5).
-- **The printer** `render`, pinned on the example's lines: reading is certified by printing back, so a mistake made in both `guess` and `render` would go through.
+- **The printer** `render`, pinned on the example's lines: reading is certified by printing back, so a mistake made in both `guess` and `render` would go through. That two different
+  words print differently (each letter is one character of its own) is argued, not proven: the release has no laws of `strcat` to prove it with.
 - **Completeness.** The certificate is sound, not complete: nothing proves that the program's honest table passes. It refuses some inputs the specification answers: a cycle that no
   path from `you` touches (`cases/cycle-aside`), two different lines for one device (`cases/two-lines`), and an output listed twice. That a cycle *anywhere* among the lines is refused
   is argued, not proven (ranks would have to fall all the way round): it only says where refusals come from, and no answer depends on it.

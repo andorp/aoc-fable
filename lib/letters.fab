@@ -7,7 +7,7 @@
 // proof that uses such a comparison needs it as an equation: `eq` on `String` can't be turned into an `Id` in
 // the release. So a name is a `Word`, a list of `Letter`s, a type with exactly 26 values: a character that is
 // not a lower-case letter can't be written, and `letterText` prints each letter as one character of its own,
-// so two different words print differently.
+// so two different words print differently (argued, not proven: the release has no laws of `strcat`).
 //
 // `letterEq` is the derived `eq` of `Letter`, and `letterSound` proves it sound by computation: a case for every
 // two letters, 676, which or-patterns write in 26 lines and the checker evaluates in about a second. (Comparing

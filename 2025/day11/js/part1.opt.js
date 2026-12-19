@@ -1937,8 +1937,6 @@ function part1$m$find(t, q) {
 
 const one = B1(BZ);
 
-const one2 = B1(one);
-
 function arrives(to, o) {
   return wordEq(o, to) ? one : BZ;
 }
@@ -2293,4 +2291,6 @@ const exampleLines = Cons("aaa: you hhh", Cons("you: bbb ccc", Cons("bbb: ddd ee
 const exampleRead = MkRead(exampleRack);
 
 const smallRack = Cons(MkDevice(you, two(aaa, out)), Cons(MkDevice(aaa, Cons(out, Nil)), Nil));
+
+const three = B1(one);
 main();

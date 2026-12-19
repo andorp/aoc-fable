@@ -143,7 +143,6 @@ function outsOf(d : Device) -> List<Word> = switch d { MkDevice(n, os) => os; }
 function find(erased g : List<Device>, t : Tab<Word, Info(g)>, q : Word) -> Option<Info(g)> = tabFind<Word, Info(g)>(wordEq, t, wordCode(q), q)
 
 const one : Bin = B1(BZ);
-const one2 : Bin = B1(one);
 // Challenge: "ending with the main output to the reactor (which is the device with the label out)".
 // From a device without a line there is one path if it is `to` (the one that has arrived), else none.
 function arrives(to : Word, o : Word) -> Bin = wordEq(o, to) ? one : BZ
@@ -158,6 +157,9 @@ function outsSum(erased g : List<Device>, t : Tab<Word, Info(g)>, to : Word, os 
 
 // Helper: the test of an entry under the key k: it is k's line, no output is listed twice, every
 // output's rank is lower, and the count is the sum of the outputs' (one more if k is `to`).
+// Cost: a search per output, O(log n) word comparisons, and `allPairs` over the outputs, O(k²) for a
+// line of k (24 at most in our input). `outsSum`, like the printer's `outsText`, recurses once per
+// output: a single line of about 6,000 outputs overflows node's stack.
 function differ(x : Word, y : Word) -> Bool = not(wordEq(x, y))
 function entryOk(erased g : List<Device>, t : Tab<Word, Info(g)>, to : Word, k : Word, i : Info(g)) -> Bool = switch i {
   MkInfo(l, c, r) => deviceOk(g, t, to, k, l.i, c, r);
@@ -554,9 +556,10 @@ const smallRack : List<Device> = Cons(MkDevice(you, two(aaa, out)), Cons(MkDevic
 function smallTab(cy : Bin, ry : Bin, ca : Bin, ra : Bin) -> Tab<Word, Info(smallRack)> =
   Node(Node(Leaf, wordCode(aaa), aaa, MkInfo(smallRack, MkListed(smallRack, MkDevice(aaa, single(out)), There(Here)), ca, ra), Leaf),
     wordCode(you), you, MkInfo(smallRack, MkListed(smallRack, MkDevice(you, two(aaa, out)), Here), cy, ry), Leaf)
+const three : Bin = B1(one);
 const smallTwo : Id<String>[reportOn(smallRack, smallTab(B0(one), one, one, BZ)), "2"] = Refl;
 // a count too high, and a rank that an output doesn't lower, are refused
-const smallThree : Id<String>[reportOn(smallRack, smallTab(one2, one, one, BZ)), refusedTable] = Refl;
+const smallThree : Id<String>[reportOn(smallRack, smallTab(three, one, one, BZ)), refusedTable] = Refl;
 const smallFlat : Id<String>[reportOn(smallRack, smallTab(B0(one), BZ, one, BZ)), refusedTable] = Refl;
 
 export { Device, MkDevice, render, outsText, guess, you, out, Wire, MkWire, Path, Arrive, Hop, Paths, Info, MkInfo, find, arrives, onward, one }

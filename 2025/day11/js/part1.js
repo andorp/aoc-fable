@@ -5306,8 +5306,6 @@ function part1$m$find(t, q) {
 
 const one = B1(BZ);
 
-const one2 = B1(one);
-
 function arrives(to, o) {
   return wordEq(o, to) ? one : BZ;
 }
@@ -5668,6 +5666,8 @@ const smallRack = Cons(MkDevice(you, two(aaa, out)), Cons(MkDevice(aaa, single(o
 function smallTab(cy, ry, ca, ra) {
   return Node(Node(Leaf, wordCode(aaa), aaa, MkInfo(MkListed(MkDevice(aaa, single(out))), ca, ra), Leaf), wordCode(you), you, MkInfo(MkListed(MkDevice(you, two(aaa, out))), cy, ry), Leaf);
 }
+
+const three = B1(one);
 
 const smallTwo = Refl;
 
