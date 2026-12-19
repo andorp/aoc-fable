@@ -37,13 +37,17 @@
 //
 // Membership in `map(f, xs)` (2025 Day 7 part 2): `elemMap` puts the image of an element into it, and `elemUnmap` finds
 // the element of xs an element of it comes from (`From`).
+//
+// Membership in `filter(p, xs)` (2025 Day 11 part 2): `elemFilter` puts an element that passes into it, `filterIn` and
+// `filterPasses` say that an element of it is in xs and passes (`distinctFilter` is in lib/howmany.fab).
 
-import { List, Cons, Nil, map, reverse, reverseOnto, lengthNat, appendList } from "fable:list"
+import { List, Cons, Nil, map, filter, reverse, reverseOnto, lengthNat, appendList } from "fable:list"
 import { Nat, Z, S, natLeq } from "fable:nat"
 import { Option, None, Some } from "fable:option"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, sym } from "fable:id"
 import { Or, InL, InR } from "./prop.fab"
+import { transport } from "./id.fab"
 import { upTo, leqSucc } from "./natprops.fab"
 
 // x is in xs, at the position the proof spells out
@@ -52,6 +56,39 @@ prop Elem<A>[x : A, xs : List<A>] {
   | There<x : A, y : A, t : List<A>>(later : Elem<A>[x, t]) -> Elem<A>[x, Cons(y, t)]
 }
 
+// Membership in `filter(p, xs)` (2025 Day 11 part 2): an element that passes the test is in it (`elemFilter`), and an
+// element of it is in xs (`filterIn`) and passes (`filterPasses`). The test is a parameter, so each step splits
+// `p(y) ? Cons(y, filter(p, t)) : filter(p, t)` in a helper over a `Bool` variable b.
+erased function elemFilter<A>(p : (A) -> Bool, x : A, xs : List<A>, m : Elem<A>[x, xs]) -> (h : IsTrue(p(x))) -> Elem<A>[x, filter<A>(p, xs)] = switch m {
+  Here<z, t> => (h) => keptHere<A>(z, filter<A>(p, t), p(z), h);
+  There<z, y, t>(later) => (h) => keptThere<A>(z, y, filter<A>(p, t), p(y), elemFilter<A>(p, z, t, later)(h));
+}
+erased function keptHere<A>(y : A, r : List<A>, b : Bool, h : IsTrue(b)) -> Elem<A>[y, b ? Cons(y, r) : r] {
+  if (b) { return Here; }
+  return switch h { };
+}
+erased function keptThere<A>(x : A, y : A, r : List<A>, b : Bool, m : Elem<A>[x, r]) -> Elem<A>[x, b ? Cons(y, r) : r] {
+  if (b) { return There(m); }
+  return m;
+}
+erased function filterIn<A>(p : (A) -> Bool, x : A, xs : List<A>) -> (m : Elem<A>[x, filter<A>(p, xs)]) -> Elem<A>[x, xs] = switch xs {
+  Nil => (m) => m;
+  Cons(y, t) => (m) => inKept<A>(x, y, t, filter<A>(p, t), p(y), (k) => filterIn<A>(p, x, t)(k), m);
+}
+erased function inKept<A>(x : A, y : A, t : List<A>, r : List<A>, b : Bool, ih : (k : Elem<A>[x, r]) -> Elem<A>[x, t], m : Elem<A>[x, b ? Cons(y, r) : r]) -> Elem<A>[x, Cons(y, t)] {
+  if (b) { return elemCase<A, Elem<A>[x, Cons(y, t)]>(x, y, r, m)((e) => elemHead<A>(x, y, t, e))((later) => elemStep<A>(x, y, t, ih(later))); }
+  return elemStep<A>(x, y, t, ih(m));
+}
+erased function filterPasses<A>(p : (A) -> Bool, x : A, xs : List<A>) -> (m : Elem<A>[x, filter<A>(p, xs)]) -> IsTrue(p(x)) = switch xs {
+  Nil => (m) => switch m { };
+  Cons(y, t) => (m) => passKept<A>(p, x, y, filter<A>(p, t), p(y), Refl, (k) => filterPasses<A>(p, x, t)(k), m);
+}
+erased function passKept<A>(p : (A) -> Bool, x : A, y : A, r : List<A>, b : Bool, e : Id<Bool>[p(y), b], ih : (k : Elem<A>[x, r]) -> IsTrue(p(x)), m : Elem<A>[x, b ? Cons(y, r) : r]) -> IsTrue(p(x)) {
+  if (b) {
+    return elemCase<A, IsTrue(p(x))>(x, y, r, m)((s) => transport((z : A) => IsTrue(p(z)), sym(s))(transport((c : Bool) => IsTrue(c), sym(e))(trivial)))((later) => ih(later));
+  }
+  return ih(m);
+}
 // x is in Cons(y, t): it is y, or it is in t
 erased function elemCase<A, P : Prop>(x : A, y : A, t : List<A>, m : Elem<A>[x, Cons(y, t)]) -> (a : (e : Id<A>[x, y]) -> P) -> (b : (later : Elem<A>[x, t]) -> P) -> P = switch m {
   Here<z, u> => (a) => (b) => a(Refl);
@@ -190,6 +227,6 @@ function pickTwo<A>(xs : List<A>, i : Nat, k : Nat) -> Option<Picked<A>(xs)> = s
   };
 }
 
-export { subHead, subTail, PickedOne, MkPickedOne, Picked, MkPicked, pickOne, pickTwo,
+export { elemFilter, filterIn, filterPasses, subHead, subTail, PickedOne, MkPickedOne, Picked, MkPicked, pickOne, pickTwo,
   Elem, Here, There, elemCase, elemStep, elemHead, elemRevOnto, elemFst, elemSnd, elemSplit, elemMap, From, MkFrom, elemUnmap, fromThere, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll,
   Sub, SubNil, Keep, Leave, subNone, subShorter, subRevOnto, subReverse }

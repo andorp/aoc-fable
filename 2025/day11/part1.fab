@@ -562,4 +562,5 @@ const smallTwo : Id<String>[reportOn(smallRack, smallTab(B0(one), one, one, BZ))
 const smallThree : Id<String>[reportOn(smallRack, smallTab(three, one, one, BZ)), refusedTable] = Refl;
 const smallFlat : Id<String>[reportOn(smallRack, smallTab(B0(one), BZ, one, BZ)), refusedTable] = Refl;
 
-export { Device, MkDevice, render, outsText, guess, you, out, Wire, MkWire, Path, Arrive, Hop, Paths, Info, MkInfo, find, arrives, onward, one }
+export { Device, MkDevice, render, outsText, guess, you, out, Wire, MkWire, Path, Arrive, Hop, Paths, Info, MkInfo, find, arrives, onward, one,
+  deviceName, Answer, MkAnswer, Outcome, Certified, Refused, certify, table, w3, two, single, aaa, bbb, ccc, ddd, eee, fff, ggg, hhh }

@@ -158,6 +158,9 @@ From 2025 Day 11: `letters.fab` (`Letter`, `La` … `Lz` with the derived `eq` p
 `wordSound`/`wordRefl`/`wordApart`, `wordsEq` + `wordsSound`; `wordCode` to route a search, `wordOf` a guess for printing back: names a proof can compare),
 `pairs.fab` P9 (`distinctOf`: a pairwise test gives `Distinct`; `AnyOf`, `sumOf`, `unionHowMany`: a union of disjoint parts over a list of distinct keys has
 the sum of their counts, the overlap excluded in Leibniz's form).
+From its part 2: `howmany.fab` M5 (`Kept(P, t)`, the things with P that pass a `Bool` test; `splitHowMany`: of n, m pass, so n − m fail, the step of
+inclusion-exclusion; `keptHowMany`, `keptSame`, `keptSwap`, `distinctFilter`), membership in `filter` (`elemFilter`, `filterIn`, `filterPasses`; `elem.fab`),
+and `And` with `andOf`, `andFst`, `andSnd`, `decideBy`, `notBoth` (`prop.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -340,7 +343,8 @@ refuting every box it lies in, with tests in binary proven *equal* to the specif
 measure lemma, the recursion's memo table as the certificate, each state tested against a bucket proven to hold every candidate, and the same table
 with "no plan" at the root as a proof that nothing works (2025 Day 10 part 2), the recurrence of a graph certified by a table with a rank per entry (each
 output of lower rank, so an induction on the rank replaces the topological order, and a cycle can't pass), each line of the input tested against the table so
-that a miss is proven to have no line, and the paths from a device as a union over its outputs, disjoint in Leibniz's form (2025 Day 11).
+that a miss is proven to have no line, and the paths from a device as a union over its outputs, disjoint in Leibniz's form (2025 Day 11), and a certified program reused on transformed
+inputs, with a theorem that says what a filtered input's answer means for the original, and counts subtracted by inclusion-exclusion (2025 Day 11 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1441,6 +1445,24 @@ effect function main() -{IO}-> Unit {
 - **Stress every dimension a walk recurses on.** Racks of 20,000 devices with three outputs each ran fine; one line of 6,000–8,000 outputs overflowed
   node's stack in the sum over a line and in the printer, which aren't tail calls. A printer as a loop would need `strcat`'s associativity, which the
   release can't prove: state the limit (`gen.py star N`).
+
+### The release, 0.48.0 (2025 Day 11 part 2)
+
+- **Run a certified program on a transformed input, and prove what that means.** Part 2 has no certificate of its own: part 1's runs on the input
+  with some lines filtered out, and a theorem (`keptPaths`) says that the filtered rack's paths are the original's that avoid those devices. The
+  transformation is plain code; pass each transformed input on with an erased `Refl : Id<…>[keep(…), gx]`, and a wrong filter is a type error.
+- **Subtract counts with `splitHowMany`** (`lib/howmany.fab`): filter the witness list by the negated test, add, and let `oneHowMany` give
+  m + k = n; `cong((z : Int) => z - m, e)` then converts to `Id<Int>[k, n - m]` with no lemma, since the release normalizes linear sums.
+  `a - b - c + d` and `a - b - (c - d)` are the same number to the checker, so either spelling of the answer is accepted.
+- **Arguments are values: four `table(…)!` passed to one function keep four tables alive** until it returns. On a rack of 20,000 devices with
+  2,333-bit counts that was 3.85 GB, near node's heap limit, and 49 s plain, 53 s `--opt`. Built, used and dropped one at a time (each certified in
+  turn by one effect function): 2.3–2.8 GB, 14.9 s and 21.3 s.
+- **A function parameter applied in a field of a `prop`'s constructor is refused anywhere**, also in an `if` branch of a lemma with no `switch` at all
+  (`There(ih(m))`). Use the constructor as a lemma (`elemStep`, `andOf`, `hopOf`).
+- **Look for a lemma in `lib/` before adding it to another module.** `lib/letters.fab` had a private `notBoth` that `prop.fab` now has; a module that
+  imported both would see an ambiguous name. Part 1's module now imports it from `prop.fab`.
+- **A data parameter of a constructor may be an erased variable**: `combine(erased g : …, …) = MkAnswer2(g, from, to, x, y, …)` checks, and the
+  JavaScript is `MkAnswer2(n)`.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

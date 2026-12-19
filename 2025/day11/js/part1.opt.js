@@ -71,11 +71,13 @@ const Wire = (g, a, b) => "Wire";
 
 const Path = (g, to, d, ds) => "Path";
 
+const Answer = (g, from, to) => "Answer";
 const MkAnswer = (n) => ({ tag: "MkAnswer", n });
 
 const Info = (g) => "Info";
 const MkInfo = (line, count, rank) => ({ tag: "MkInfo", line, count, rank });
 
+const Outcome = (g, from, to) => "Outcome";
 const part1$m$Certified = (answer) => ({ tag: "part1.Certified", answer });
 const Refused = (why) => ({ tag: "Refused", why });
 
@@ -2212,6 +2214,10 @@ function table(g, to) {
   return tabFromItems(items);
 }
 
+function deviceName(d) {
+  return d.name;
+}
+
 function report(text) {
   const $s = readBack(render, guess, text);
   switch ($s.tag) {
@@ -2282,6 +2288,10 @@ const iii = w3(Li);
 
 function two(x, y) {
   return Cons(x, Cons(y, Nil));
+}
+
+function single(x) {
+  return Cons(x, Nil);
 }
 
 const exampleRack = ((($cse0) => Cons(MkDevice(aaa, two(you, hhh)), Cons(MkDevice(you, two(bbb, ccc)), Cons(MkDevice(bbb, two(ddd, eee)), Cons(MkDevice(ccc, Cons(ddd, two(eee, fff))), Cons(MkDevice(ddd, Cons(ggg, Nil)), Cons(MkDevice(eee, $cse0), Cons(MkDevice(fff, $cse0), Cons(MkDevice(ggg, $cse0), Cons(MkDevice(hhh, Cons(ccc, two(fff, iii))), Cons(MkDevice(iii, $cse0), Nil))))))))))))(Cons(out, Nil));

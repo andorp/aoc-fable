@@ -18,6 +18,8 @@
 //
 // `Or(A, B)` (2025 Day 4 part 2) is "or" for two propositions that aren't tests, with a proof of one of them. Take it apart
 // with `orCase`: the release refuses a hypothesis that is applied in an arm of a `switch` on it, and takes it in a lambda.
+// `And(A, B)` (2025 Day 11 part 2) is "and" for two propositions, taken apart with `andFst`/`andSnd`; `decideBy` splits a
+// proposition by a test (it holds with the test, or with its negation) and `notBoth` says it can't be both.
 //
 // Then `eqB`, Boolean equality, with its soundness and the laws of an equivalence (Day 9), and at the end lemmas about
 // `a ? true : b`, the "or" that a loop writes so that it stops at the first true test (2025 Day 5). From its part 2:
@@ -163,6 +165,22 @@ prop Or(A : Prop, B : Prop) { InL(a : A) | InR(b : B) }
 // go on from either one. An arm of a `switch` on an `Or` may not apply a hypothesis (release 0.48.0), a lambda given to this may
 erased function orCase<A : Prop, B : Prop, C : Prop>(o : Or(A, B)) -> (f : (a : A) -> C) -> (g : (b : B) -> C) -> C = switch o { InL(a) => (f) => (g) => f(a); InR(b) => (f) => (g) => g(b); }
 
+// both of two propositions (2025 Day 11 part 2), with each half
+prop And(A : Prop, B : Prop) { MkAnd(a : A, b : B) }
+erased function andFst<A : Prop, B : Prop>(h : And(A, B)) -> A = switch h { MkAnd(a, b) => a; }
+erased function andSnd<A : Prop, B : Prop>(h : And(A, B)) -> B = switch h { MkAnd(a, b) => b; }
+// `MkAnd` as a lemma, for an argument that applies a hypothesis (refused in a `prop` constructor's field)
+erased function andOf<A : Prop, B : Prop>(a : A, b : B) -> And(A, B) = MkAnd(A, B, a, b)
+// a test splits what holds of a thing in two: the test holds, or its negation does, and never both
+erased function decideBy<Q : Prop>(q : Q, b : Bool) -> Or(And(Q, IsTrue(b)), And(Q, IsTrue(not(b)))) {
+  if (b) { return InL(And(Q, IsTrue(true)), And(Q, IsTrue(false)), MkAnd(Q, IsTrue(true), q, trivial)); }
+  return InR(And(Q, IsTrue(false)), And(Q, IsTrue(true)), MkAnd(Q, IsTrue(true), q, trivial));
+}
+erased function notBoth(b : Bool, h : IsTrue(b), k : IsTrue(not(b))) -> Absurd {
+  if (b) { return switch k { }; }
+  return switch h { };
+}
+
 // ---------------------------------------------------------------------------
 // The ternary "or" (2025 Day 5)
 // ---------------------------------------------------------------------------
@@ -292,7 +310,7 @@ erased function eitherFalseR(a : Bool, b : Bool, e : Id<Bool>[a ? true : b, fals
 }
 
 export {
-  Or, InL, InR, orCase,
+  Or, InL, InR, orCase, And, MkAnd, andOf, andFst, andSnd, decideBy, notBoth,
   Certified, MkCertified, certify,
   both, either, implies, not,
   andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,

@@ -4,6 +4,9 @@
     python3 2025/day11/reference/gen.py diamonds N     # N diamonds in a row: 2^N paths (counts of N bits)
     python3 2025/day11/reference/gen.py random N M S   # N devices, M wires, a random DAG from seed S, lines shuffled
     python3 2025/day11/reference/gen.py star N         # you with N outputs, each leading to out: N paths, one line N words long
+    python3 2025/day11/reference/gen.py random2 N M S  # part 2: as random, from svr, with dac and fft among the devices
+                                                       # (fft a third of the way down, dac two thirds: fft first;
+                                                       # a wire leads at most 30 places on)
 
 Names are words of lower-case letters (base 26), so any N is fine. The real input repeated is no stress
 test here: repeated lines are the same lines, and the graph doesn't grow.
@@ -42,14 +45,21 @@ def star(n):
     return [f"you: {' '.join(names)}"] + [f"{d}: out" for d in names]
 
 
-def rand(n, m, seed):
+def rand(n, m, seed, start="you", planted=()):
     rng = random.Random(seed)
-    names = ["you"] + [name(i) for i in range(n)] + ["out"]
+    names = [start] + [name(i) for i in range(n)] + ["out"]
+    for k, p in enumerate(planted):  # part 2's devices, at 1/3 and 2/3 of the order
+        names[(k + 1) * (n + 1) // (len(planted) + 1)] = p
     outs = {d: set() for d in names[:-1]}
     for _ in range(m):
         a = rng.randrange(len(names) - 1)
-        b = rng.randrange(a + 1, len(names))
+        # part 2's wires lead at most 30 places on, so that the paths from svr pass the planted devices
+        b = rng.randrange(a + 1, min(len(names), a + 31) if planted else len(names))
         outs[names[a]].add(names[b])
+    for p in planted:  # a wire into and out of each, so that one stray rack doesn't make the answer 0
+        i = names.index(p)
+        outs[names[i - 1]].add(p)
+        outs[p].add(names[i + 1])
     lines = [f"{d}: {' '.join(sorted(os))}" if os else f"{d}:" for d, os in outs.items()]
     rng.shuffle(lines)
     return lines
@@ -63,6 +73,8 @@ if __name__ == "__main__":
         lines = star(int(sys.argv[2]))
     elif kind == "diamonds":
         lines = diamonds(int(sys.argv[2]))
+    elif kind == "random2":
+        lines = rand(int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), "svr", ("fft", "dac"))
     else:
         lines = rand(int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]))
     print("\n".join(lines))

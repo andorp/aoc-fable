@@ -20,17 +20,22 @@
 // onto the things with Q: as many), `addHowMany` (two properties that exclude each other: the sum), with `Preimage`
 // (where a thing with Q comes from) and `distinctMap` (an injective map keeps a list without repetition).
 //
+// Split by a test (2025 Day 11 part 2): `Kept(P, t)`, the things with P that pass the `Bool` test t. `keptHowMany`: the
+// filtered list counts them. `splitHowMany`: if n things have P and m of them pass t, then n - m fail it (`Kept(P, not t)`), the
+// step of inclusion-exclusion. `distinctFilter`: a filter keeps a list without repetition. `keptSame`, `keptSwap`: the same test on
+// equivalent properties, and two tests in either order.
+//
 // The number is an `Int`, since a program counts with `Int`: `fable:nat`'s `natToInt` is only in the proof.
 
-import { List, Cons, Nil, map, lengthNat, appendList } from "fable:list"
+import { List, Cons, Nil, map, filter, lengthNat, appendList } from "fable:list"
 import { Nat, Z, S, natLeq, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Or, isTrueId, orCase } from "./prop.fab"
-import { transport } from "./id.fab"
+import { Or, isTrueId, orCase, And, MkAnd, andOf, andFst, andSnd, decideBy, notBoth, not } from "./prop.fab"
+import { transport, transportT } from "./id.fab"
 import { natLeqAntisym, upTo, leqSelf, plusInt } from "./natprops.fab"
 import { lenAppend, lenMap } from "./list.fab"
-import { Elem, Here, There, elemCase, elemHead, elemFst, elemSnd, elemSplit, elemMap, From, MkFrom, elemUnmap, Distinct, DNil, DCons } from "./elem.fab"
+import { Elem, Here, There, elemCase, elemHead, elemFst, elemSnd, elemSplit, elemMap, From, MkFrom, elemUnmap, Distinct, DNil, DCons, elemFilter, filterIn, filterPasses } from "./elem.fab"
 
 // ---------------------------------------------------------------------------
 // M1. The specification
@@ -164,4 +169,56 @@ erased function addHowMany<A>(P : (A) -> Prop, Q : (A) -> Prop, R : (A) -> Prop,
       trans(plusInt(lengthNat(b.xs), lengthNat(a.xs)),
         trans(cong((z : Int) => natToInt(lengthNat(b.xs)) + z, a.size), cong((z : Int) => z + n, b.size)))))
 
-export { HowMany, MkHowMany, singleHowMany, notInNil, Preimage, MkPreimage, distinctMap, freshMapped, mapHowMany, onlyMapped, everyMapped, addHowMany, distinctAppend, dconsOf, sameHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }
+// ---------------------------------------------------------------------------
+// M5. Split by a test (2025 Day 11 part 2)
+// ---------------------------------------------------------------------------
+
+// the things with P that pass the test t
+function Kept<A>(P : (A) -> Prop, t : (A) -> Bool) -> (A) -> Prop = (x : A) => And(P(x), IsTrue(t(x)))
+
+// what a filter keeps of a list without repetition has none either
+erased function distinctFilter<A>(p : (A) -> Bool, xs : List<A>) -> (d : Distinct<A>[xs]) -> Distinct<A>[filter<A>(p, xs)] = switch xs {
+  Nil => (d) => DNil;
+  Cons(y, t) => (d) => distinctKept<A>(y, filter<A>(p, t), p(y), (k) => freshOf<A>(y, t, d)(filterIn<A>(p, y, t)(k)), distinctFilter<A>(p, t)(restOf<A>(y, t, d)));
+}
+erased function distinctKept<A>(y : A, r : List<A>, b : Bool, fresh : (e : Elem<A>[y, r]) -> Absurd, rest : Distinct<A>[r]) -> Distinct<A>[b ? Cons(y, r) : r] {
+  if (b) { return dconsOf<A>(y, r, fresh, rest); }
+  return rest;
+}
+
+// the list of the things with P, filtered by t, is the list of the things with P that pass t
+erased function keptHowMany<A>(P : (A) -> Prop, t : (A) -> Bool, n : Int, a : HowMany<A>(P, n))
+    -> HowMany<A>(Kept<A>(P, t), natToInt(lengthNat(filter<A>(t, a.xs)))) =
+  MkHowMany(Kept<A>(P, t), natToInt(lengthNat(filter<A>(t, a.xs))), filter<A>(t, a.xs), distinctFilter<A>(t, a.xs)(a.once),
+    (x, e) => andOf<P(x), IsTrue(t(x))>(a.only(x, filterIn<A>(t, x, a.xs)(e)), filterPasses<A>(t, x, a.xs)(e)),
+    (x, h) => elemFilter<A>(t, x, a.xs, a.every(x, andFst<P(x), IsTrue(t(x))>(h)))(andSnd<P(x), IsTrue(t(x))>(h)),
+    Refl)
+
+// the same test on two properties that imply each other, and two tests in the other order
+erased function keptSame<A>(P : (A) -> Prop, Q : (A) -> Prop, t : (A) -> Bool, n : Int, a : HowMany<A>(Kept<A>(P, t), n),
+    pq : (x : A, h : P(x)) -> Q(x), qp : (x : A, h : Q(x)) -> P(x)) -> HowMany<A>(Kept<A>(Q, t), n) =
+  sameHowMany<A>(Kept<A>(P, t), Kept<A>(Q, t), n, a,
+    (x, h) => andOf<Q(x), IsTrue(t(x))>(pq(x, andFst<P(x), IsTrue(t(x))>(h)), andSnd<P(x), IsTrue(t(x))>(h)),
+    (x, h) => andOf<P(x), IsTrue(t(x))>(qp(x, andFst<Q(x), IsTrue(t(x))>(h)), andSnd<Q(x), IsTrue(t(x))>(h)))
+erased function keptSwap<A>(P : (A) -> Prop, t : (A) -> Bool, u : (A) -> Bool, n : Int, a : HowMany<A>(Kept<A>(Kept<A>(P, t), u), n))
+    -> HowMany<A>(Kept<A>(Kept<A>(P, u), t), n) =
+  sameHowMany<A>(Kept<A>(Kept<A>(P, t), u), Kept<A>(Kept<A>(P, u), t), n, a,
+    (x, h) => swapAnd<P(x), IsTrue(t(x)), IsTrue(u(x))>(h), (x, h) => swapAnd<P(x), IsTrue(u(x)), IsTrue(t(x))>(h))
+erased function swapAnd<A : Prop, B : Prop, C : Prop>(h : And(And(A, B), C)) -> And(And(A, C), B) =
+  andOf<And(A, C), B>(andOf<A, C>(andFst<A, B>(andFst<And(A, B), C>(h)), andSnd<And(A, B), C>(h)), andSnd<A, B>(andFst<And(A, B), C>(h)))
+
+// THE DIFFERENCE: of n things with P, m pass t, so n - m fail it
+erased function splitHowMany<A>(P : (A) -> Prop, t : (A) -> Bool, n : Int, m : Int, a : HowMany<A>(P, n), b : HowMany<A>(Kept<A>(P, t), m))
+    -> HowMany<A>(Kept<A>(P, (x : A) => not(t(x))), n - m) =
+  restHowMany<A>(P, t, n, m, natToInt(lengthNat(filter<A>((x : A) => not(t(x)), a.xs))), a, b, keptHowMany<A>(P, (x : A) => not(t(x)), n, a))
+erased function restHowMany<A>(P : (A) -> Prop, t : (A) -> Bool, n : Int, m : Int, k : Int, a : HowMany<A>(P, n), b : HowMany<A>(Kept<A>(P, t), m),
+    c : HowMany<A>(Kept<A>(P, (x : A) => not(t(x))), k)) -> HowMany<A>(Kept<A>(P, (x : A) => not(t(x))), n - m) =
+  transportT<Int>((z : Int) => HowMany<A>(Kept<A>(P, (x : A) => not(t(x))), z),
+    cong((z : Int) => z - m, oneHowMany<A>(P, m + k, n,
+      addHowMany<A>(Kept<A>(P, t), Kept<A>(P, (x : A) => not(t(x))), P, m, k, b, c,
+        (x, hp, hq) => notBoth(t(x), andSnd<P(x), IsTrue(t(x))>(hp), andSnd<P(x), IsTrue(not(t(x)))>(hq)),
+        (x, h) => andFst<P(x), IsTrue(t(x))>(h),
+        (x, h) => andFst<P(x), IsTrue(not(t(x)))>(h),
+        (x, h) => decideBy<P(x)>(h, t(x))), a)))(c)
+
+export { Kept, distinctFilter, keptHowMany, splitHowMany, keptSame, keptSwap, swapAnd, HowMany, MkHowMany, singleHowMany, notInNil, Preimage, MkPreimage, distinctMap, freshMapped, mapHowMany, onlyMapped, everyMapped, addHowMany, distinctAppend, dconsOf, sameHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }

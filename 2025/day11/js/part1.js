@@ -52,6 +52,8 @@ const MkCertified = (value) => ({ tag: "MkCertified", value });
 
 const Or = (A, B) => "Or";
 
+const And = (A, B) => "And";
+
 const NatTri = (a, b) => "NatTri";
 const NatTriLt = { tag: "NatTriLt" };
 const NatTriEq = { tag: "NatTriEq" };
@@ -3647,6 +3649,10 @@ function pickTwo(xs, i, k) {
 } }
     }
   }
+}
+
+function Kept(P, t) {
+  return (x) => And(P(x), IsTrue(t(x)));
 }
 
 function passesOpt(f, o) {

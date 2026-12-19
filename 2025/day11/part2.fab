@@ -1,0 +1,297 @@
+// 2025 Day 11, part 2: how many paths lead from `svr` to `out` and visit both `dac` and `fft`.
+//
+//   fable run 2025/day11/part2.fab 2025/day11/cases/example-part2   # 2
+//   fable run 2025/day11/part2.fab 2025/day11/input
+//
+// The tutorial is 2025/day11/README.md, section "Part 2". Each definition below has a "Challenge:"
+// note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day11/part2.md)
+// ===========================================================================
+//
+//   (a) "find every path from svr (the server rack) to out"
+//                              -> part 1's `Path(g, out)[svr, ds]`, imported                (section 2)
+//   (b) "the paths you find must all also visit both dac and fft (in any order)"
+//                              -> `Through(g, from, to, x, y)[ds]`: a path, x is one of its devices,
+//                                 and so is y. Two memberships, so the order is free      (section 2)
+//   (c) "How many of those paths visit both dac and fft?"
+//                              -> `HowMany<List<Word>>` of `Through`, as in part 1           (section 2)
+//
+// The program doesn't search for the paths through both. It counts paths four times with part 1's
+// certified program, each time from `svr` to `out`: in the rack, in the rack without dac's line,
+// without fft's line, and without both. A path of the rack without x's line is a path of the rack
+// that doesn't pass x (`keptPaths`, proven both ways), and inclusion-exclusion (`splitHowMany`,
+// lib/howmany.fab, proven) turns the four counts into the answer:
+//
+//     all - (no dac) - ((no fft) - (neither))
+//
+// What the puzzle leaves open is part 1's: a cycle anywhere is refused (the rack's table needs a rank),
+// and so are two different lines of one device and an output listed twice. A rack without `svr`
+// has no paths from it: 0.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, filter } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, not, andI, andL, andR, And, andOf, andFst, andSnd } from "../../lib/prop.fab"
+import { transportT } from "../../lib/id.fab"
+import { HowMany, sameHowMany, oneHowMany, Kept, splitHowMany, keptSame, keptSwap } from "../../lib/howmany.fab"
+import { Elem, Here, There, elemStep, elemHead, elemFilter, filterIn, filterPasses } from "../../lib/elem.fab"
+import { Tab } from "../../lib/tab.fab"
+import { Read, MkRead, readBack, exactLines } from "../../lib/reading.fab"
+import { Letter, La, Lb, Lc, Ld, Lf, Lh, Lr, Ls, Lt, Lu, Lv, Ly, Word, wordText, wordEq, wordSound, wordRefl } from "../../lib/letters.fab"
+import { Device, MkDevice, render, guess, out, Wire, MkWire, Path, Arrive, Hop, Paths, Info, deviceName,
+  Answer, MkAnswer, Outcome, Certified, Refused, certify, table, w3, two, single, aaa, bbb, ccc, ddd, eee, fff, ggg, hhh } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The names
+// ---------------------------------------------------------------------------
+
+// Challenge: "every path from svr (the server rack) to out", "visit both dac (a digital-to-analog
+// converter) and fft (a device which performs a fast Fourier transform)"
+const svr : Word = Cons(Ls, Cons(Lv, Cons(Lr, Nil)));
+const dac : Word = Cons(Ld, Cons(La, Cons(Lc, Nil)));
+const fft : Word = Cons(Lf, Cons(Lf, Cons(Lt, Nil)));
+
+// ---------------------------------------------------------------------------
+// 2. The specification: a path that visits both
+// ---------------------------------------------------------------------------
+
+// Challenge: "the paths you find must all also visit both dac and fft (in any order)". A path from
+// `from` to `to` (part 1's `Path`), with x among its devices and y among them too.
+prop Through(g : List<Device>, from : Word, to : Word, x : Word, y : Word)[ds : List<Word>] {
+  MkThrough<ds : List<Word>>(path : Path(g, to)[from, ds], viaX : Elem<Word>[x, ds], viaY : Elem<Word>[y, ds]) -> Through(g, from, to, x, y)[ds]
+}
+function Throughs(g : List<Device>, from : Word, to : Word, x : Word, y : Word) -> (List<Word>) -> Prop = (ds : List<Word>) => Through(g, from, to, x, y)[ds]
+
+// Challenge: "How many of those paths visit both dac and fft?"
+data Answer2(g : List<Device>, from : Word, to : Word, x : Word, y : Word) {
+  MkAnswer2(n : Int, erased ok : HowMany<List<Word>>(Throughs(g, from, to, x, y), n))
+}
+
+// Helper: the number, as text; whatever number the specification allows is what gets printed
+function shown2(erased g : List<Device>, erased from : Word, erased to : Word, erased x : Word, erased y : Word, answer : Answer2(g, from, to, x, y)) -> String = showInt(answer.n)
+erased function printed2(g : List<Device>, from : Word, to : Word, x : Word, y : Word, answer : Answer2(g, from, to, x, y), n : Int,
+    spec : HowMany<List<Word>>(Throughs(g, from, to, x, y), n)) -> Id<String>[shown2(g, from, to, x, y, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<List<Word>>(Throughs(g, from, to, x, y), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 3. A rack without some lines: its paths are the paths that avoid those devices
+// ---------------------------------------------------------------------------
+
+// Helper: the test "this device is x", and the rack without the lines of the devices that pass `bad`
+function isName(x : Word) -> (Word) -> Bool = (w : Word) => wordEq(w, x)
+function kept(bad : (Word) -> Bool) -> (Device) -> Bool = (d : Device) => not(bad(deviceName(d)))
+function keep(bad : (Word) -> Bool, g : List<Device>) -> List<Device> = filter<Device>(kept(bad), g)
+// Helper: a list of devices with none that passes `bad`. Only proofs read it.
+function clear(bad : (Word) -> Bool, ds : List<Word>) -> Bool = switch ds {
+  Nil => true;
+  Cons(d, rest) => both(not(bad(d)), clear(bad, rest));
+}
+function avoids(bad : (Word) -> Bool) -> (List<Word>) -> Bool = (ds : List<Word>) => clear(bad, ds)
+
+// a path of the smaller rack is a path of the rack, and it passes no bad device: each hop leaves from
+// a line the filter kept, and `to` isn't bad
+erased function fromKept(g : List<Device>, bad : (Word) -> Bool, to : Word, d : Word, ds : List<Word>, h : Path(keep(bad, g), to)[d, ds])
+    -> (nb : IsTrue(not(bad(to)))) -> And(Path(g, to)[d, ds], IsTrue(clear(bad, ds))) = switch h {
+  Arrive => (nb) => andOf<Path(g, to)[to, Cons(to, Nil)], IsTrue(clear(bad, Cons(to, Nil)))>(Arrive(g, to), andI(not(bad(to)), true, nb, trivial));
+  Hop<d1, o, ds1>(wire, rest) => (nb) => hopKept(g, bad, to, d1, o, ds1, wire)(fromKept(g, bad, to, o, ds1, rest)(nb));
+}
+erased function hopKept(g : List<Device>, bad : (Word) -> Bool, to : Word, d : Word, o : Word, ds : List<Word>, wire : Wire(keep(bad, g))[d, o])
+    -> (ih : And(Path(g, to)[o, ds], IsTrue(clear(bad, ds)))) -> And(Path(g, to)[d, Cons(d, ds)], IsTrue(clear(bad, Cons(d, ds)))) = switch wire {
+  MkWire<a, b, outs>(line, output) => (ih) => andOf<Path(g, to)[a, Cons(a, ds)], IsTrue(clear(bad, Cons(a, ds)))>(
+    hopOf(g, to, a, b, ds, outs, filterIn<Device>(kept(bad), MkDevice(a, outs), g)(line), output, andFst<Path(g, to)[b, ds], IsTrue(clear(bad, ds))>(ih)),
+    andI(not(bad(a)), clear(bad, ds), filterPasses<Device>(kept(bad), MkDevice(a, outs), g)(line), andSnd<Path(g, to)[b, ds], IsTrue(clear(bad, ds))>(ih)));
+}
+// `Hop` and `MkWire` as a lemma, for arguments that apply a hypothesis
+erased function hopOf(g : List<Device>, to : Word, a : Word, b : Word, ds : List<Word>, outs : List<Word>,
+    line : Elem<Device>[MkDevice(a, outs), g], output : Elem<Word>[b, outs], rest : Path(g, to)[b, ds]) -> Path(g, to)[a, Cons(a, ds)] =
+  Hop(g, to, MkWire(g, line, output), rest)
+
+// and a path of the rack that passes no bad device is a path of the smaller rack: every line it
+// leaves from is a bad device's only if the device is bad
+erased function toKept(g : List<Device>, bad : (Word) -> Bool, to : Word, d : Word, ds : List<Word>, h : Path(g, to)[d, ds])
+    -> (c : IsTrue(clear(bad, ds))) -> Path(keep(bad, g), to)[d, ds] = switch h {
+  Arrive => (c) => Arrive(keep(bad, g), to);
+  Hop<d1, o, ds1>(wire, rest) => (c) => hopBack(g, bad, to, d1, o, ds1, wire, toKept(g, bad, to, o, ds1, rest)(andR(not(bad(d1)), clear(bad, ds1), c)))(andL(not(bad(d1)), clear(bad, ds1), c));
+}
+erased function hopBack(g : List<Device>, bad : (Word) -> Bool, to : Word, d : Word, o : Word, ds : List<Word>, wire : Wire(g)[d, o], rest : Path(keep(bad, g), to)[o, ds])
+    -> (k : IsTrue(not(bad(d)))) -> Path(keep(bad, g), to)[d, Cons(d, ds)] = switch wire {
+  MkWire<a, b, outs>(line, output) => (k) => hopOf(keep(bad, g), to, a, b, ds, outs, elemFilter<Device>(kept(bad), MkDevice(a, outs), g, line)(k), output, rest);
+}
+
+// THE RACK THEOREM: as many paths from `from` in the smaller rack as paths in the rack that avoid the bad devices
+erased function keptPaths(g : List<Device>, bad : (Word) -> Bool, to : Word, from : Word, nb : IsTrue(not(bad(to))), n : Int,
+    a : HowMany<List<Word>>(Paths(keep(bad, g), to, from), n)) -> HowMany<List<Word>>(Kept<List<Word>>(Paths(g, to, from), avoids(bad)), n) =
+  sameHowMany<List<Word>>(Paths(keep(bad, g), to, from), Kept<List<Word>>(Paths(g, to, from), avoids(bad)), n, a,
+    (ds, h) => fromKept(g, bad, to, from, ds, h)(nb),
+    (ds, h) => toKept(g, bad, to, from, ds, andFst<Path(g, to)[from, ds], IsTrue(clear(bad, ds))>(h))(andSnd<Path(g, to)[from, ds], IsTrue(clear(bad, ds))>(h)))
+
+// "doesn't avoid x" is "visits x": the test against `Elem`, both ways (`wordSound` one way, `wordRefl` the other)
+erased function visitsOf(x : Word, ds : List<Word>) -> (h : IsTrue(not(clear(isName(x), ds)))) -> Elem<Word>[x, ds] = switch ds {
+  Nil => (h) => switch h { };
+  Cons(d, rest) => (h) => visitsAt(x, d, rest, wordEq(d, x), clear(isName(x), rest),
+    (k) => elemHead<Word>(x, d, rest, sym(wordSound(d, x, k))), (k) => visitsOf(x, rest)(k), h);
+}
+erased function visitsAt(x : Word, d : Word, rest : List<Word>, b : Bool, r : Bool, here : (k : IsTrue(b)) -> Elem<Word>[x, Cons(d, rest)],
+    later : (k : IsTrue(not(r))) -> Elem<Word>[x, rest], h : IsTrue(not(both(not(b), r)))) -> Elem<Word>[x, Cons(d, rest)] {
+  if (b) { return here(trivial); }
+  return elemStep<Word>(x, d, rest, later(h));
+}
+erased function visitsTo(x : Word, ds : List<Word>, m : Elem<Word>[x, ds]) -> IsTrue(not(clear(isName(x), ds))) = switch m {
+  Here<z, t> => notFirst(wordEq(z, z), clear(isName(z), t), wordRefl(z));
+  There<z, y, t>(later) => notLater(wordEq(y, z), clear(isName(z), t), visitsTo(z, t, later));
+}
+erased function notFirst(b : Bool, r : Bool, h : IsTrue(b)) -> IsTrue(not(both(not(b), r))) {
+  if (b) { return trivial; }
+  return switch h { };
+}
+erased function notLater(b : Bool, r : Bool, h : IsTrue(not(r))) -> IsTrue(not(both(not(b), r))) {
+  if (b) { return trivial; }
+  return h;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Inclusion-exclusion: four counts, one answer
+// ---------------------------------------------------------------------------
+
+// Helper: "visits x" as a test of a path, the negation of "avoids x"
+function visits(x : Word) -> (List<Word>) -> Bool = (ds : List<Word>) => not(clear(isName(x), ds))
+
+// the paths that pass both tests are the paths of the specification
+erased function throughOf(g : List<Device>, from : Word, to : Word, x : Word, y : Word, ds : List<Word>,
+    h : And(And(Path(g, to)[from, ds], IsTrue(visits(x)(ds))), IsTrue(visits(y)(ds)))) -> Through(g, from, to, x, y)[ds] =
+  throughBy(g, from, to, x, y, ds, andFst<Path(g, to)[from, ds], IsTrue(visits(x)(ds))>(andFst<And(Path(g, to)[from, ds], IsTrue(visits(x)(ds))), IsTrue(visits(y)(ds))>(h)),
+    visitsOf(x, ds)(andSnd<Path(g, to)[from, ds], IsTrue(visits(x)(ds))>(andFst<And(Path(g, to)[from, ds], IsTrue(visits(x)(ds))), IsTrue(visits(y)(ds))>(h))),
+    visitsOf(y, ds)(andSnd<And(Path(g, to)[from, ds], IsTrue(visits(x)(ds))), IsTrue(visits(y)(ds))>(h)))
+erased function throughBy(g : List<Device>, from : Word, to : Word, x : Word, y : Word, ds : List<Word>,
+    p : Path(g, to)[from, ds], vx : Elem<Word>[x, ds], vy : Elem<Word>[y, ds]) -> Through(g, from, to, x, y)[ds] = MkThrough(g, from, to, x, y, p, vx, vy)
+erased function throughTo(g : List<Device>, from : Word, to : Word, x : Word, y : Word, ds : List<Word>, h : Through(g, from, to, x, y)[ds])
+    -> And(And(Path(g, to)[from, ds], IsTrue(visits(x)(ds))), IsTrue(visits(y)(ds))) = switch h {
+  MkThrough<ds1>(p, vx, vy) => andOf<And(Path(g, to)[from, ds1], IsTrue(visits(x)(ds1))), IsTrue(visits(y)(ds1))>(
+    andOf<Path(g, to)[from, ds1], IsTrue(visits(x)(ds1))>(p, visitsTo(x, ds1, vx)), visitsTo(y, ds1, vy));
+}
+
+// THE ANSWER'S PROOF. With P the paths, A "avoids x" and B "avoids y":
+//   visits x          = P - (P and A)                         n0 - n1
+//   avoids y, visits x = (P and B) - (P and B and A)          n2 - n3
+//   visits x and y     = (visits x) - (avoids y, visits x)    (n0 - n1) - (n2 - n3)
+// each line `splitHowMany`; the counts of the racks are the "and A", "and B" ones by `keptPaths`.
+erased function bothCount(g : List<Device>, from : Word, to : Word, x : Word, y : Word,
+    nx : IsTrue(not(wordEq(to, x))), ny : IsTrue(not(wordEq(to, y))), n0 : Int, n1 : Int, n2 : Int, n3 : Int,
+    a0 : HowMany<List<Word>>(Paths(g, to, from), n0),
+    a1 : HowMany<List<Word>>(Paths(keep(isName(x), g), to, from), n1),
+    a2 : HowMany<List<Word>>(Paths(keep(isName(y), g), to, from), n2),
+    a3 : HowMany<List<Word>>(Paths(keep(isName(x), keep(isName(y), g)), to, from), n3))
+    -> HowMany<List<Word>>(Throughs(g, from, to, x, y), n0 - n1 - (n2 - n3)) =
+  sameHowMany<List<Word>>(Kept<List<Word>>(Kept<List<Word>>(Paths(g, to, from), visits(x)), visits(y)), Throughs(g, from, to, x, y), n0 - n1 - (n2 - n3),
+    splitHowMany<List<Word>>(Kept<List<Word>>(Paths(g, to, from), visits(x)), avoids(isName(y)), n0 - n1, n2 - n3,
+      splitHowMany<List<Word>>(Paths(g, to, from), avoids(isName(x)), n0, n1, a0, keptPaths(g, isName(x), to, from, nx, n1, a1)),
+      keptSwap<List<Word>>(Paths(g, to, from), avoids(isName(y)), visits(x), n2 - n3,
+        splitHowMany<List<Word>>(Kept<List<Word>>(Paths(g, to, from), avoids(isName(y))), avoids(isName(x)), n2, n3,
+          keptPaths(g, isName(y), to, from, ny, n2, a2),
+          keptSame<List<Word>>(Paths(keep(isName(y), g), to, from), Kept<List<Word>>(Paths(g, to, from), avoids(isName(y))), avoids(isName(x)), n3,
+            keptPaths(keep(isName(y), g), isName(x), to, from, nx, n3, a3),
+            (ds, h) => fromKept(g, isName(y), to, from, ds, h)(ny),
+            (ds, h) => toKept(g, isName(y), to, from, ds, andFst<Path(g, to)[from, ds], IsTrue(clear(isName(y), ds))>(h))(andSnd<Path(g, to)[from, ds], IsTrue(clear(isName(y), ds))>(h)))))),
+    (ds, h) => throughOf(g, from, to, x, y, ds, h),
+    (ds, h) => throughTo(g, from, to, x, y, ds, h))
+
+// ---------------------------------------------------------------------------
+// 5. The program: part 1's certificate on four racks
+// ---------------------------------------------------------------------------
+
+// Helper: the answer from part 1's four certified counts. Each rack is computed once and comes with the
+// equation that says what it is; only the four numbers reach the JavaScript.
+function combine(erased g : List<Device>, erased from : Word, erased to : Word, erased x : Word, erased y : Word,
+    erased nx : IsTrue(not(wordEq(to, x))), erased ny : IsTrue(not(wordEq(to, y))), erased gx : List<Device>, erased gy : List<Device>, erased gxy : List<Device>,
+    erased ex : Id<List<Device>>[keep(isName(x), g), gx], erased ey : Id<List<Device>>[keep(isName(y), g), gy], erased exy : Id<List<Device>>[keep(isName(x), gy), gxy],
+    a0 : Answer(g, from, to), a1 : Answer(gx, from, to), a2 : Answer(gy, from, to), a3 : Answer(gxy, from, to)) -> Answer2(g, from, to, x, y) =
+  MkAnswer2(g, from, to, x, y, a0.n - a1.n - (a2.n - a3.n),
+    bothCount(g, from, to, x, y, nx, ny, a0.n, a1.n, a2.n, a3.n, a0.ok,
+      transportT<List<Device>>((h : List<Device>) => HowMany<List<Word>>(Paths(h, to, from), a1.n), sym(ex))(a1.ok),
+      transportT<List<Device>>((h : List<Device>) => HowMany<List<Word>>(Paths(h, to, from), a2.n), sym(ey))(a2.ok),
+      transportT<List<Device>>((h : List<Device>) => HowMany<List<Word>>(Paths(keep(isName(x), h), to, from), a3.n), sym(ey))(
+        transportT<List<Device>>((h : List<Device>) => HowMany<List<Word>>(Paths(h, to, from), a3.n), sym(exy))(a3.ok))))
+
+// Helper (plain code): the racks, each filtered once and passed on with `Refl` for what it is; then, one
+// rack at a time, part 1's table (Kahn's algorithm) and part 1's certificate. A table is dropped as soon
+// as its rack is certified: with all four alive at once, a rack of 20,000 devices took 3.8 GB.
+effect function report2(text : List<String>) -{IO}-> String = switch readBack<Device>(render, guess, text) {
+  None => "refused: a line is not a device, a colon and its outputs (lower-case names)";
+  Some(rd) => racks(rd.items, keep(isName(fft), rd.items), Refl)!;
+}
+effect function racks(g : List<Device>, gy : List<Device>, erased ey : Id<List<Device>>[keep(isName(fft), g), gy]) -{IO}-> String =
+  onRacks(g, keep(isName(dac), g), gy, keep(isName(dac), gy), Refl, ey, Refl)!
+effect function onRacks(g : List<Device>, gx : List<Device>, gy : List<Device>, gxy : List<Device>,
+    erased ex : Id<List<Device>>[keep(isName(dac), g), gx], erased ey : Id<List<Device>>[keep(isName(fft), g), gy],
+    erased exy : Id<List<Device>>[keep(isName(dac), gy), gxy]) -{IO}-> String =
+  switch certify(g, svr, out, table(g, out)!) {
+    Refused(why) => why;
+    Certified(a0) => switch certify(gx, svr, out, table(gx, out)!) {
+      Refused(why) => without(dac, why);
+      Certified(a1) => switch certify(gy, svr, out, table(gy, out)!) {
+        Refused(why) => without(fft, why);
+        Certified(a2) => switch certify(gxy, svr, out, table(gxy, out)!) {
+          Refused(why) => without(dac, without(fft, why));
+          Certified(a3) => shown2(g, svr, out, dac, fft, combine(g, svr, out, dac, fft, trivial, trivial, gx, gy, gxy, ex, ey, exy, a0, a1, a2, a3));
+        };
+      };
+    };
+  }
+function without(x : Word, why : String) -> String = strcat(why, strcat(" (in the rack without the lines of ", strcat(wordText(x), ")")))
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day11/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report2(exactLines(switch txt { Some(x) => x; None => ""; }))!);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`Through`, with part 1's `Path`) and the printer. The proofs
+// say that the program counts `Through`; the pins say that `Through` is the puzzle's.
+
+// Challenge: the example's thirteen lines, printed back by `render` (this pins the names svr, dac, fft)
+const tty : Word = Cons(Lt, Cons(Lt, Cons(Ly, Nil)));
+const hub : Word = Cons(Lh, Cons(Lu, Cons(Lb, Nil)));
+const exampleRack2 : List<Device> =
+  Cons(MkDevice(svr, two(aaa, bbb)), Cons(MkDevice(aaa, single(fft)), Cons(MkDevice(fft, single(ccc)), Cons(MkDevice(bbb, single(tty)),
+  Cons(MkDevice(tty, single(ccc)), Cons(MkDevice(ccc, two(ddd, eee)), Cons(MkDevice(ddd, single(hub)), Cons(MkDevice(hub, single(fff)),
+  Cons(MkDevice(eee, single(dac)), Cons(MkDevice(dac, single(fff)), Cons(MkDevice(fff, two(ggg, hhh)), Cons(MkDevice(ggg, single(out)),
+  Cons(MkDevice(hhh, single(out)), Nil)))))))))))));
+const exampleLines2 : List<String> =
+  Cons("svr: aaa bbb", Cons("aaa: fft", Cons("fft: ccc", Cons("bbb: tty", Cons("tty: ccc", Cons("ccc: ddd eee", Cons("ddd: hub",
+  Cons("hub: fff", Cons("eee: dac", Cons("dac: fff", Cons("fff: ggg hhh", Cons("ggg: out", Cons("hhh: out", Nil)))))))))))));
+const exampleRead2 : Read<Device>(render, exampleLines2) = MkRead(render, exampleLines2, exampleRack2, trivial);
+
+// Challenge: "svr,aaa,fft,ccc,eee,dac,fff,ggg,out", one of the two paths that visit both: a path of the
+// example (each wire names its line and the output on it) with fft third and dac sixth
+function Visiting(ds : List<Word>) -> Prop = Through(exampleRack2, svr, out, dac, fft)[ds]
+const viaFftDac : List<Word> = Cons(svr, Cons(aaa, Cons(fft, Cons(ccc, Cons(eee, Cons(dac, Cons(fff, Cons(ggg, single(out)))))))));
+erased function viaFftDacThrough() -> Visiting(viaFftDac) =
+  MkThrough(exampleRack2, svr, out, dac, fft,
+    Hop(exampleRack2, out, MkWire(exampleRack2, Here, Here), Hop(exampleRack2, out, MkWire(exampleRack2, There(Here), Here),
+      Hop(exampleRack2, out, MkWire(exampleRack2, There(There(Here)), Here),
+        Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(Here))))), There(Here)),
+          Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(There(There(There(Here)))))))), Here),
+            Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(There(There(There(There(Here))))))))), Here),
+              Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(There(There(There(There(There(Here)))))))))), Here),
+                Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(There(There(There(There(There(There(Here))))))))))), Here),
+                  Arrive(exampleRack2, out))))))))),
+    There(There(There(There(There(Here))))), There(There(Here)))
+
+// Challenge: "only 2 paths from svr to out visit both": "svr,aaa,fft,ccc,ddd,hub,fff,ggg,out" is a path
+// of the example, but it doesn't visit dac, so it isn't one of them
+const viaFftHub : List<Word> = Cons(svr, Cons(aaa, Cons(fft, Cons(ccc, Cons(ddd, Cons(hub, Cons(fff, Cons(ggg, single(out)))))))));
+erased function viaFftHubNot(h : Visiting(viaFftHub)) -> Absurd = switch h {
+  MkThrough<ds>(p, vx, vy) => switch visitsTo(dac, ds, vx) { };
+}

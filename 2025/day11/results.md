@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5677 lines, `js/part1.opt.js`: 2296 lines.
+`js/part1.js`: 5683 lines, `js/part1.opt.js`: 2306 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -16,18 +16,62 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/capital` | `refused: a line is not a device, a colon and its outputs (lower-case names)` | same | same |
 | `cases/cycle` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
 | `cases/cycle-aside` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
+| `cases/cycle-via-dac` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
+| `cases/dac-first` | `0` | same | same |
+| `cases/dac-last-hop` | `0` | same | same |
 | `cases/dangling` | `1` | same | same |
 | `cases/diamonds-100` | `1267650600228229401496703205376` | same | same |
 | `cases/direct` | `1` | same | same |
 | `cases/double-space` | `refused: a line is not a device, a colon and its outputs (lower-case names)` | same | same |
 | `cases/doubled-output` | `refused: an entry of the table doesn't fit its outputs` | same | same |
 | `cases/empty` | `0` | same | same |
+| `cases/example-part2` | `0` | same | same |
+| `cases/fft-without-line` | `0` | same | same |
 | `cases/no-colon` | `refused: a line is not a device, a colon and its outputs (lower-case names)` | same | same |
+| `cases/no-svr` | `0` | same | same |
 | `cases/no-you` | `0` | same | same |
+| `cases/only-dac` | `0` | same | same |
+| `cases/out-to-fft` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
 | `cases/out-to-you` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
 | `cases/out-with-line` | `2` | same | same |
 | `cases/random-300` | `35319` | same | same |
+| `cases/random2-300` | `0` | same | same |
 | `cases/same-line-twice` | `1` | same | same |
+| `cases/two-lines` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
+| `cases/you-without-line` | `0` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5822 lines, `js/part2.opt.js`: 2333 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `0` | same | same |
+| `input` | `307608674109300` | same | same |
+| `cases/capital` | `refused: a line is not a device, a colon and its outputs (lower-case names)` | same | same |
+| `cases/cycle` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
+| `cases/cycle-aside` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
+| `cases/cycle-via-dac` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
+| `cases/dac-first` | `1` | same | same |
+| `cases/dac-last-hop` | `1` | same | same |
+| `cases/dangling` | `0` | same | same |
+| `cases/diamonds-100` | `0` | same | same |
+| `cases/direct` | `0` | same | same |
+| `cases/double-space` | `refused: a line is not a device, a colon and its outputs (lower-case names)` | same | same |
+| `cases/doubled-output` | `refused: an entry of the table doesn't fit its outputs` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/example-part2` | `2` | same | same |
+| `cases/fft-without-line` | `0` | same | same |
+| `cases/no-colon` | `refused: a line is not a device, a colon and its outputs (lower-case names)` | same | same |
+| `cases/no-svr` | `0` | same | same |
+| `cases/no-you` | `0` | same | same |
+| `cases/only-dac` | `0` | same | same |
+| `cases/out-to-fft` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
+| `cases/out-to-you` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
+| `cases/out-with-line` | `0` | same | same |
+| `cases/random-300` | `0` | same | same |
+| `cases/random2-300` | `2264085536` | same | same |
+| `cases/same-line-twice` | `0` | same | same |
 | `cases/two-lines` | `refused: a line of the input has no entry in the table, or its device has another line` | same | same |
 | `cases/you-without-line` | `0` | same | same |
 

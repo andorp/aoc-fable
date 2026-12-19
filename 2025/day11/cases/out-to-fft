@@ -1,0 +1,4 @@
+svr: out
+out: fft
+fft: dac
+dac: out

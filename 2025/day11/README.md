@@ -306,3 +306,243 @@ by `let c = BZ;` and run `cases/out-with-line`: `refused: an entry of the table 
   is argued, not proven (ranks would have to fall all the way round): it only says where refusals come from, and no answer depends on it.
 - The untrusted parts can only cause refusals: `guess`, `wordCode` (routing), `tabFromItems`, and the algorithm itself.
 - The compiler, and the release's checker.
+
+# Part 2
+
+**Puzzle.** The same rack. Now count the paths from `svr` (the server rack) to `out` that visit both `dac` and `fft`, in any order. The example
+([`cases/example-part2`](cases/example-part2), its own thirteen lines) has eight paths from `svr` to `out`, and **2** of them visit both.
+
+On our input there are 39,211,051,791,783,301 paths from `svr` to `out`, so following them one at a time is out of the question. The Python reference
+([`reference/part2.py`](reference/part2.py)) uses the standard trick for "visits a and b" in a graph without cycles: a path meets them in one order, so the count is
+paths(svr → a) · paths(a → b) · paths(b → out), plus the same with a and b swapped. Each factor is part 1's memoized count. On our input fft comes first
+(7,450 · 11,216,994 · 3,681), and dac → fft has no path: **307608674109300**.
+
+**Plan.**
+
+1. The specification: a path of part 1 (`Path`) that has `dac` among its devices and `fft` too. Two memberships, so "in any order" needs no words.
+2. No new certificate. Part 1's certified program counts paths in **four racks**: the input, the input without dac's line, without fft's line, and without both.
+3. A theorem says what a rack without some lines counts: the paths of the whole rack that avoid those devices.
+4. **Inclusion-exclusion**, proven over `HowMany`, turns the four counts into the answer.
+
+Today's ideas:
+
+- **A transformed input as a specification transformer.** Filtering lines out of the input is plain code, and part 1's certificate checks it as it checks any rack. The theorem
+  `keptPaths` says what that rack's paths are in terms of the original one, so a part 1 answer on it is an answer about the original.
+- **Subtracting counts** (`splitHowMany`, [`lib/howmany.fab`](../../lib/howmany.fab) M5): of n things with P, m pass a test, so n − m fail it. 2025 Day 7 part 2 could only add.
+- **Carry the equation of a computed input**: each rack is filtered once and passed on with `Refl : Id<…>[keep(…), gx]`, as 2025 Day 8 did with values read out of a structure.
+
+## 10. The specification
+
+```fable
+prop Through(g : List<Device>, from : Word, to : Word, x : Word, y : Word)[ds : List<Word>] {
+  MkThrough<ds : List<Word>>(path : Path(g, to)[from, ds], viaX : Elem<Word>[x, ds], viaY : Elem<Word>[y, ds]) -> Through(g, from, to, x, y)[ds]
+}
+```
+
+A list of devices is one of the answer's paths if it is a path from `from` to `to` (part 1's `Path`, imported), and both x and y are elements of it (`Elem`,
+[`lib/elem.fab`](../../lib/elem.fab)). The answer is part 1's `HowMany` again, over `Throughs(g, from, to, x, y)`:
+
+```fable
+data Answer2(g : List<Device>, from : Word, to : Word, x : Word, y : Word) {
+  MkAnswer2(n : Int, erased ok : HowMany<List<Word>>(Throughs(g, from, to, x, y), n))
+}
+```
+
+Everything is stated for any `from`, `to`, x and y. `main` instantiates them with `svr`, `out`, `dac` and `fft`.
+
+## 11. The algorithm: four racks and inclusion-exclusion
+
+**Naive.** Enumerate the paths from `svr` and keep those with both devices: 3.9 · 10¹⁶ paths.
+
+**The textbook ways.** Both run on a graph without cycles in O(devices + connections):
+
+- **The product.** paths(svr → a) · paths(a → b) · paths(b → out), plus the other order. It is fast, but its proof needs a product of counts (a bijection between triples of
+  paths and their concatenations) and a proof that a path meets a only once, so that the split is unique. The reference uses it: an oracle that shares nothing with our program.
+- **The state.** Add to each device the set of {a, b} still to visit and count f(d, S) by part 1's recurrence. It certifies with part 1's table and four counts per entry, and
+  its proof would be part 1's 200 lines again with a set in every claim.
+
+**Ours: inclusion-exclusion.** With P the paths from `svr` to `out`, the paths that visit both are
+
+    P − (P avoiding dac) − (P avoiding fft) + (P avoiding both).
+
+"The paths avoiding x" are the paths of the rack *without x's line*: a path can't leave x if x has no outputs, and it doesn't end there, since x isn't `out`. So each of
+the four numbers is part 1's answer on a filtered rack, and part 1's certificate checks it unchanged. On the example: 8 − 4 − (4 − 2) = 2. On our input:
+
+    39,211,051,791,783,301 − 36,160,048,812,675,355 − (35,257,709,320,920,251 − 32,514,315,015,921,605) = 307,608,674,109,300
+
+The cost is four times part 1's: four filters (O(lines)), four runs of Kahn's algorithm, four certificates. On our input that is 0.1 s for both bundles.
+
+**Pitfalls.** The product needs a graph without cycles to be right, and the "state" approach needs the set to shrink at the device itself, not at its outputs: a bug that
+updates it from the outputs' names is invisible whenever `svr` is neither of the two. Inclusion-exclusion has neither problem, and its one precondition (x and y are not `to`) is
+in the types.
+
+## 12. A rack without some lines
+
+The filtered rack is a `filter` over the input, and "avoids" is a test of a list of devices that only proofs read:
+
+```fable
+function isName(x : Word) -> (Word) -> Bool = (w : Word) => wordEq(w, x)
+function kept(bad : (Word) -> Bool) -> (Device) -> Bool = (d : Device) => not(bad(deviceName(d)))
+function keep(bad : (Word) -> Bool, g : List<Device>) -> List<Device> = filter<Device>(kept(bad), g)
+function clear(bad : (Word) -> Bool, ds : List<Word>) -> Bool = switch ds {
+```
+
+**The rack theorem.** If `to` isn't bad, the paths of `keep(bad, g)` are exactly the paths of g that pass no bad device. Both directions are an induction on the path:
+
+```fable
+erased function fromKept(g : List<Device>, bad : (Word) -> Bool, to : Word, d : Word, ds : List<Word>, h : Path(keep(bad, g), to)[d, ds])
+    -> (nb : IsTrue(not(bad(to)))) -> And(Path(g, to)[d, ds], IsTrue(clear(bad, ds))) = switch h {
+```
+
+- **One way.** Each hop of a path of the smaller rack leaves from a line the filter kept. That line is a line of g (`filterIn`), and its device passed the test (`filterPasses`).
+  The end is `to`, which isn't bad (`nb`).
+- **The other way.** `toKept` puts each line back into the filter (`elemFilter`), since the hop's device isn't bad.
+
+Membership in `filter` had no lemmas, so they are new in [`lib/elem.fab`](../../lib/elem.fab). `filter(p, Cons(y, t))` is `p(y) ? Cons(y, filter(p, t)) : filter(p, t)`, and
+`p(y)` is a parameter applied to a variable, so each lemma splits it in a helper over a `Bool` variable b, stated with `b ? Cons(y, r) : r`. The caller passes `p(y)`, and the
+two types meet by unfolding:
+
+```fable
+erased function keptHere<A>(y : A, r : List<A>, b : Bool, h : IsTrue(b)) -> Elem<A>[y, b ? Cons(y, r) : r] {
+```
+
+`keptPaths` packs the theorem as a count, with `sameHowMany`: as many paths in the smaller rack as paths of the rack that pass the test `avoids(bad)`. "Doesn't avoid x"
+is then "x is an element", both ways (`visitsOf` with `wordSound`, `visitsTo` with `wordRefl`).
+
+**Release notes from writing it.**
+
+- `There(ih(m))`, with `ih` a function parameter, is refused in an ordinary `if` branch too: `` `ih` is applied in an `erased` argument but is not a named definition ``.
+  The refusal is about the field of a `prop`'s constructor (CLAUDE.md, Day 12), not about where the `switch` is. `elemStep<A>(x, y, t, ih(m))`, the constructor as a lemma, checks.
+- `MkAnd` (the new `And` in [`lib/prop.fab`](../../lib/prop.fab)) refuses `a.only(x, …)` the same way, hence `andOf`.
+- `distinctFilter`, switching on the `Distinct` proof, was refused for applying `p` in the arm. It switches on the list instead, and takes the proof apart with `freshOf`/`restOf`.
+
+## 13. Subtracting counts
+
+`HowMany` could add (`addHowMany`, 2025 Day 7 part 2). Inclusion-exclusion subtracts:
+
+```fable
+function Kept<A>(P : (A) -> Prop, t : (A) -> Bool) -> (A) -> Prop = (x : A) => And(P(x), IsTrue(t(x)))
+erased function splitHowMany<A>(P : (A) -> Prop, t : (A) -> Bool, n : Int, m : Int, a : HowMany<A>(P, n), b : HowMany<A>(Kept<A>(P, t), m))
+    -> HowMany<A>(Kept<A>(P, (x : A) => not(t(x))), n - m) =
+```
+
+**The proof.**
+
+1. Filter the witness list of P by `not(t)`: that counts the things that fail t (`keptHowMany`), some number k.
+2. Add the m that pass: every thing with P passes or fails (`decideBy`), and none both (`notBoth`). So m + k things have P (`addHowMany`).
+3. n things have P too, so m + k = n (`oneHowMany`).
+4. The release's linear `Int` arithmetic does the rest: `cong((z : Int) => z - m, …)` turns `Id<Int>[m + k, n]` into `Id<Int>[k, n - m]` by conversion alone.
+
+The answer's proof (`bothCount`) is three such steps:
+
+    visits x                   = P − (P, avoids x)                        n0 − n1
+    avoids y, visits x         = (P, avoids y) − (P, avoids y, avoids x)  n2 − n3
+    visits x, visits y         = (visits x) − (visits x, avoids y)        (n0 − n1) − (n2 − n3)
+
+Each step is a `splitHowMany`, with `keptPaths` for the racks' counts. `keptSwap` reorders the two tests, and `keptSame` reads the fourth rack (a filter of a filter) as two tests.
+`sameHowMany` with `visitsOf`/`visitsTo` then turns "fails both avoidance tests" into `Through`.
+
+## 14. The program: one rack at a time
+
+```fable
+effect function racks(g : List<Device>, gy : List<Device>, erased ey : Id<List<Device>>[keep(isName(fft), g), gy]) -{IO}-> String =
+  onRacks(g, keep(isName(dac), g), gy, keep(isName(dac), gy), Refl, ey, Refl)!
+```
+
+Each rack is filtered once and passed on as a parameter, with the erased equation `Refl` saying what it is. The rack without both is a filter of the rack without fft, so that
+filter runs once too. `onRacks` then builds part 1's table for one rack, certifies it, and goes on to the next. The pure `combine` turns the four certified answers into the
+`Answer2`:
+
+```fable
+  MkAnswer2(g, from, to, x, y, a0.n - a1.n - (a2.n - a3.n),
+```
+
+**A first version kept all four tables alive.** It passed `table(g, out)!, table(gx, out)!, …` as four arguments to one function, so the four tables with all their counts were
+alive until the last certificate had run. On a random rack of 20,000 devices whose counts have 2,333 bits, both bundles took about 50 s (49 s plain, 53 s optimized), at
+3.85 GB, close to node's heap limit: most of that time is the garbage collector. One rack at a time, it is 14.9 s and 21.3 s, at 2.3 and 2.8 GB. Part 1 alone on the same rack takes 4.3 s at 0.9 GB: the cost is O(devices × bits)
+for the `Bin` counts (2025 Day 7 part 2 measured the same), four times over.
+
+The emitted `combine` is `MkAnswer2(a0.n - a1.n - (a2.n - a3.n))`. `bothCount`, `keptPaths`, `splitHowMany` and the equations are gone, and `filter` is a loop.
+
+## 15. Pins, and try breaking it
+
+The pins: the example's thirteen lines printed back (`exampleRead2`, which also spells `svr`, `dac` and `fft`), the path "svr,aaa,fft,ccc,eee,dac,fff,ggg,out" as a `Through`
+derivation with fft third and dac sixth, and "svr,aaa,fft,ccc,ddd,hub,fff,ggg,out" refuted. That path doesn't visit dac:
+
+```fable
+erased function viaFftHubNot(h : Visiting(viaFftHub)) -> Absurd = switch h {
+```
+
+`visitsTo` turns the claimed membership of dac into `IsTrue(not(clear(isName(dac), viaFftHub)))`, which the checker computes to `IsTrue(false)`. Pinning fft instead is
+``coverage error: switch is not exhaustive: missing case trivial``: fft *is* on that path.
+
+Each of these is a type error:
+
+- the sign of the last term (`a0.n - a1.n - a2.n - a3.n`) or a forged `+ 1`:
+  ```
+  type error: cannot unify HowMany<List<Word>>(Throughs(g, from, to, x, y), a0.n-a1.n-(a2.n-a3.n)) with HowMany<List<Word>>(Throughs(g, from, to, x, y), a0.n-a1.n-a2.n-a3.n)
+  ```
+- the wrong device filtered out in `racks`:
+  ```
+  type error: cannot unify Id<List<Device>>[keep(isName(dac), g), keep(isName(dac), g)] with Id<List<Device>>[keep(isName(dac), g), keep(isName(fft), g)]
+  ```
+- two racks' tables swapped: `cannot unify Tab<Word, Info(gy)> with Tab<Word, Info(gx)>`;
+- asking for paths through `out` itself, where the rack theorem doesn't hold:
+  `cannot unify Truth with IsTrue(not(wordEq(out, out))) (that is, Absurd, …)`;
+- a specification with x twice (`viaY : Elem<Word>[x, ds]`): `cannot unify Elem<Word>[y, ds] with Elem<Word>[x, ds]`, in `throughOf`;
+- a wrong line in the pinned path, and a double space in the pinned example.
+
+**Cases.**
+
+- Both orders: [`cases/dac-first`](cases/dac-first) (the example and our input have fft first). Its racks count 4, 2, 2 and 1, so the answer is 1.
+- A needed device without a line: `fft-without-line`, 0.
+- A needed device as the last hop: `dac-last-hop`, 1.
+- No `svr`: `no-svr`, 0.
+- Only one of the two on every path: `only-dac`, 0.
+- Cycles: `cycle-via-dac` and `out-to-fft`, refused.
+- A generated rack: `random2-300` (`gen.py random2 300 900 1`).
+
+Every case runs through both parts in [`results.md`](results.md). Part 1's cases have no `svr` and part 2's have no `you`, so each part prints 0 on most of the other's cases.
+
+**A random sweep** ([`reference/sweep2.py`](reference/sweep2.py)): 300 small racks over svr, out, dac, fft and four more names, drawn as in part 1. Two in five are
+"planted", a DAG in which each name leads to the next, so that the answer is rarely 0. Seed 1 gives:
+
+- 168 agree with the reference, 68 of them nonzero: 33 with dac first and 35 with fft first;
+- 107 are refused where the reference fails too;
+- 25 are refused where the reference answers (the kinds part 1 predicts);
+- **0** are wrong.
+
+**Larger inputs.**
+
+| rack | lines | answer | `part2.js` | `part2.opt.js` |
+|---|---|---|---|---|
+| our input | 613 | 307608674109300 | 90 ms | 90 ms |
+| our input ×3, ×10 | 1,839, 6,130 | the same | 0.12 s, 0.19 s | 0.11 s, 0.18 s |
+| `gen.py random2 20000 25000 2` | 20,001 | 0 | 0.98 s | 0.96 s |
+| `gen.py random2 20000 60000 1` | 20,001 | 2,328 bits | 14.9 s | 21.3 s |
+
+The last row is the `Bin` cost above, four times over. The stack limit of part 1 holds here too: a line of about 6,000 outputs overflows node's stack.
+
+## 16. Running it
+
+```
+fable check 2025/day11/part2.fab                                   # about 12 s, most of it part 1's pins
+fable run 2025/day11/part2.fab 2025/day11/cases/example-part2      # 2
+scripts/run.sh 2025 11 2                                           # both bundles on the input
+python3 2025/day11/reference/part2.py 2025/day11/input             # the reference
+python3 2025/day11/reference/sweep2.py 300 1                       # the random sweep
+```
+
+What to try: in `combine`, write `a0.n - a1.n - a2.n + a3.n`, the same number. The checker normalizes linear `Int` sums, so it accepts it. Then write `a0.n - a1.n - a2.n - a3.n`
+and read the error. Or pin `viaFftHubNot` on fft instead of dac.
+
+## What is *not* proven (part 2)
+
+- **The specification**: that `Through`, a path of part 1 with both devices among its elements, is "a path that visits both". One of the example's two paths is pinned as a
+  derivation and one of its other paths as a refutation. That the example has exactly two is what the theorem gives on it.
+- **Part 1's trusted base**, all of it: the printer, and that `Path` is the puzzle's path.
+- **Completeness**, as in part 1. The four racks are refused where the input is, and a rack without some lines has no cycle the input doesn't have. That the filtered racks pass
+  whenever the input does is argued, not proven: it only says where refusals come from.
+- The untrusted parts can only cause refusals: Kahn's algorithm, run four times. The filters are plain code too, but the equations `Refl` tie each one to `keep`, and the rack
+  theorem is about `keep`.
+- The compiler, and the release's checker.
