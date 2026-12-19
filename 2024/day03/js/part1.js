@@ -109,6 +109,11 @@ const L = { tag: "L" };
 const Open = { tag: "Open" };
 const Comma = { tag: "Comma" };
 const Close = { tag: "Close" };
+const D = { tag: "D" };
+const O = { tag: "O" };
+const N = { tag: "N" };
+const Quote = { tag: "Quote" };
+const T = { tag: "T" };
 
 const Tok = "Tok";
 const Sym = (m) => ({ tag: "Sym", m });
@@ -3928,6 +3933,34 @@ function ScanEnds(pending) {
   return "(s : S) -> Id<Int>(pending(s, Nil<?A<A, S, pending, s>>), 0)";
 }
 
+function modeSum(set, f, c, xs) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return 0n; }
+      default: { let x = $sw.head; let rest = $sw.tail; return f(c, Cons(x, rest)) + modeRest(set, f, c, set(Cons(x, rest)), rest); }
+    }
+  }
+}
+
+function modeRest(set, f, c, o, rest) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return modeSum(set, f, c, rest); }
+      default: { let d = $sw.value; return modeSum(set, f, d, rest); }
+    }
+  }
+}
+
+function ModeLaw(next, gain, f, mode, pending) {
+  return "(s : S, x : A, rest : List<A>) -> Id<Int>(gain(s, x)+pending(next(s, x), rest), pending(s, Cons<?A<A, S, C, next, gain, f, mode, pending, s, x, rest>>(x, rest))+f(mode(s, Cons<?A<A, S, C, next, gain, f, mode, pending, s, x, rest>>(x, rest)), Cons<?A<A, S, C, next, gain, f, mode, pending, s, x, rest>>(x, rest)))";
+}
+
+function ModeMoves(next, set, mode) {
+  return "(s : S, x : A, rest : List<A>) -> Id<C>(mode(next(s, x), rest), withDefault<C>(mode(s, Cons<?A<A, S, C, next, set, mode, s, x, rest>>(x, rest)), set(Cons<?A<A, S, C, next, set, mode, s, x, rest>>(x, rest))))";
+}
+
 function Mark$whas$wEq$m$eq($a, $b) {
   {
     const $sw = $a;
@@ -3940,6 +3973,11 @@ function Mark$whas$wEq$m$eq($a, $b) {
     case "L": { return false; }
     case "Open": { return false; }
     case "Comma": { return false; }
+    case "Close": { return false; }
+    case "D": { return false; }
+    case "O": { return false; }
+    case "N": { return false; }
+    case "Quote": { return false; }
     default: return false;
   }
 } }
@@ -3951,6 +3989,11 @@ function Mark$whas$wEq$m$eq($a, $b) {
     case "L": { return false; }
     case "Open": { return false; }
     case "Comma": { return false; }
+    case "Close": { return false; }
+    case "D": { return false; }
+    case "O": { return false; }
+    case "N": { return false; }
+    case "Quote": { return false; }
     default: return false;
   }
 } }
@@ -3962,6 +4005,11 @@ function Mark$whas$wEq$m$eq($a, $b) {
     case "L": { return true; }
     case "Open": { return false; }
     case "Comma": { return false; }
+    case "Close": { return false; }
+    case "D": { return false; }
+    case "O": { return false; }
+    case "N": { return false; }
+    case "Quote": { return false; }
     default: return false;
   }
 } }
@@ -3973,6 +4021,11 @@ function Mark$whas$wEq$m$eq($a, $b) {
     case "L": { return false; }
     case "Open": { return true; }
     case "Comma": { return false; }
+    case "Close": { return false; }
+    case "D": { return false; }
+    case "O": { return false; }
+    case "N": { return false; }
+    case "Quote": { return false; }
     default: return false;
   }
 } }
@@ -3984,6 +4037,91 @@ function Mark$whas$wEq$m$eq($a, $b) {
     case "L": { return false; }
     case "Open": { return false; }
     case "Comma": { return true; }
+    case "Close": { return false; }
+    case "D": { return false; }
+    case "O": { return false; }
+    case "N": { return false; }
+    case "Quote": { return false; }
+    default: return false;
+  }
+} }
+      case "Close": { {
+  const $sw = $b;
+  switch ($sw.tag) {
+    case "M": { return false; }
+    case "U": { return false; }
+    case "L": { return false; }
+    case "Open": { return false; }
+    case "Comma": { return false; }
+    case "Close": { return true; }
+    case "D": { return false; }
+    case "O": { return false; }
+    case "N": { return false; }
+    case "Quote": { return false; }
+    default: return false;
+  }
+} }
+      case "D": { {
+  const $sw = $b;
+  switch ($sw.tag) {
+    case "M": { return false; }
+    case "U": { return false; }
+    case "L": { return false; }
+    case "Open": { return false; }
+    case "Comma": { return false; }
+    case "Close": { return false; }
+    case "D": { return true; }
+    case "O": { return false; }
+    case "N": { return false; }
+    case "Quote": { return false; }
+    default: return false;
+  }
+} }
+      case "O": { {
+  const $sw = $b;
+  switch ($sw.tag) {
+    case "M": { return false; }
+    case "U": { return false; }
+    case "L": { return false; }
+    case "Open": { return false; }
+    case "Comma": { return false; }
+    case "Close": { return false; }
+    case "D": { return false; }
+    case "O": { return true; }
+    case "N": { return false; }
+    case "Quote": { return false; }
+    default: return false;
+  }
+} }
+      case "N": { {
+  const $sw = $b;
+  switch ($sw.tag) {
+    case "M": { return false; }
+    case "U": { return false; }
+    case "L": { return false; }
+    case "Open": { return false; }
+    case "Comma": { return false; }
+    case "Close": { return false; }
+    case "D": { return false; }
+    case "O": { return false; }
+    case "N": { return true; }
+    case "Quote": { return false; }
+    default: return false;
+  }
+} }
+      case "Quote": { {
+  const $sw = $b;
+  switch ($sw.tag) {
+    case "M": { return false; }
+    case "U": { return false; }
+    case "L": { return false; }
+    case "Open": { return false; }
+    case "Comma": { return false; }
+    case "Close": { return false; }
+    case "D": { return false; }
+    case "O": { return false; }
+    case "N": { return false; }
+    case "Quote": { return true; }
     default: return false;
   }
 } }
@@ -3995,6 +4133,11 @@ function Mark$whas$wEq$m$eq($a, $b) {
     case "L": { return false; }
     case "Open": { return false; }
     case "Comma": { return false; }
+    case "Close": { return false; }
+    case "D": { return false; }
+    case "O": { return false; }
+    case "N": { return false; }
+    case "Quote": { return false; }
     default: return true;
   }
 }
@@ -4005,7 +4148,7 @@ function Mark$whas$wEq$m$eq($a, $b) {
 const Mark$whas$wEq = { eq: Mark$whas$wEq$m$eq };
 
 function tok(c) {
-  return String$whas$wEq.eq(c, "m") ? Sym(M) : String$whas$wEq.eq(c, "u") ? Sym(U) : String$whas$wEq.eq(c, "l") ? Sym(L) : String$whas$wEq.eq(c, "(") ? Sym(Open) : String$whas$wEq.eq(c, ",") ? Sym(Comma) : String$whas$wEq.eq(c, ")") ? Sym(Close) : digitTok(digitOf(c));
+  return String$whas$wEq.eq(c, "m") ? Sym(M) : String$whas$wEq.eq(c, "u") ? Sym(U) : String$whas$wEq.eq(c, "l") ? Sym(L) : String$whas$wEq.eq(c, "(") ? Sym(Open) : String$whas$wEq.eq(c, ",") ? Sym(Comma) : String$whas$wEq.eq(c, ")") ? Sym(Close) : String$whas$wEq.eq(c, "d") ? Sym(D) : String$whas$wEq.eq(c, "o") ? Sym(O) : String$whas$wEq.eq(c, "n") ? Sym(N) : String$whas$wEq.eq(c, "'") ? Sym(Quote) : String$whas$wEq.eq(c, "t") ? Sym(T) : digitTok(digitOf(c));
 }
 
 function digitTok(o) {

@@ -1,0 +1,309 @@
+// 2024 Day 3, part 2: the sum of the products of the enabled mul instructions.
+//
+//   fable run 2024/day03/part2.fab 2024/day03/cases/example2   # 48
+//   fable run 2024/day03/part2.fab 2024/day03/input
+//
+// The tutorial is 2024/day03/README.md (part 2 at its end). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day03/part2.md)
+// ===========================================================================
+//
+//   (a) "The do() instruction enables future mul instructions. The don't()
+//        instruction disables future mul instructions."
+//                              -> `toggleAt`: the toggle that starts at a position, if
+//                                 one does, `Some(true)` or `Some(false)`; part 1's
+//                                 marks read the letters                  (section 1)
+//   (b) "Only the most recent do() or don't() instruction applies."
+//                              -> `modeSum` (lib/scan.fab): each position may set the
+//                                 mode, and the one set last before a position is the
+//                                 one it sees                             (section 1)
+//   (c) "At the beginning of the program, mul instructions are enabled."
+//                              -> `total2` starts from `true`             (section 1)
+//   (d) "add up all of the results of just the enabled multiplications"
+//                              -> `enabled`: part 1's instruction at a position, if
+//                                 the mode there is on; `modeSum` (lib/scan.fab)
+//                                 sums it over every position             (section 1)
+//
+// Part 1's reading of instructions is the specification here too, unchanged (`at`).
+//
+// The program is one pass again: part 1's state machine for instructions, a second one for
+// toggles, and the mode, all three moved by each character. Section 3 proves, for every text,
+// that the pass is the specification's sum: no run-time check, and no refusal.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some, isNone, withDefault } from "fable:option"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Mark, M, U, L, Open, Comma, Close, D, O, N, Quote, T, Tok, Sym, Dig, Junk, tokensOf, isMark,
+         at, total, Seen, Start, next, gain, pending, step } from "./part1.fab"
+import { scan, ScanEnds, modeSum, modeTotal } from "../../lib/scan.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "do()" enables, "don't()" disables: the toggle that starts where ts starts, if one does
+function toggleAt(ts : List<Tok>) -> Option<Bool> = switch ts {
+  Nil => None;
+  Cons(t, rest) => isMark(t, D) ? afterD(rest) : None;
+}
+function afterD(ts : List<Tok>) -> Option<Bool> = switch ts {
+  Nil => None;
+  Cons(t, rest) => isMark(t, O) ? afterDo(rest) : None;
+}
+// Helper: after "do", either "()" or "n't()"
+function afterDo(ts : List<Tok>) -> Option<Bool> = switch ts {
+  Nil => None;
+  Cons(t, rest) => isMark(t, Open) ? closeWith(true, rest) : isMark(t, N) ? dontFrom(Cons(Quote, Cons(T, Cons(Open, Nil))), rest) : None;
+}
+// Helper: the marks ws, each in its place, then ")"
+function dontFrom(ws : List<Mark>, ts : List<Tok>) -> Option<Bool> = switch ws {
+  Nil => closeWith(false, ts);
+  Cons(w, more) => switch ts { Nil => None; Cons(t, rest) => isMark(t, w) ? dontFrom(more, rest) : None; };
+}
+// Helper: the closing ")", and what the toggle sets
+function closeWith(b : Bool, ts : List<Tok>) -> Option<Bool> = switch ts {
+  Nil => None;
+  Cons(t, rest) => isMark(t, Close) ? Some(b) : None;
+}
+
+// Challenge: "just the enabled multiplications": part 1's instruction at this position, if on
+function enabled(c : Bool, ts : List<Tok>) -> Int = c ? at(ts) : 0
+
+// Challenge: "Only the most recent do() or don't() instruction applies. At the beginning of the
+// program, mul instructions are enabled." "what do you get if you add up all of the results of just
+// the enabled multiplications?" `modeSum` hands on the mode each position sets, if it sets one, else
+// the one before: the most recent applies.
+function total2(text : String) -> Int = modeSum<Tok, Bool>(toggleAt, enabled, true, tokensOf(text))
+
+// Helper (a fact about the specification, not used by the proof): whether a position's toggle applies before or after
+// the instruction at the same position makes no difference, since a toggle starts with `d` and an instruction with `m`
+erased function eitherOrder(c : Bool, t : Tok, rest : List<Tok>)
+    -> Id<Int>[enabled(withDefault<Bool>(c, toggleAt(Cons(t, rest))), Cons(t, rest)), enabled(c, Cons(t, rest))] = switch t {
+  Sym(m) => switch m {
+    D => zeroBoth(withDefault<Bool>(c, toggleAt(Cons(t, rest))), c, at(Cons(t, rest)), Refl);
+    M | U | L | Open | Comma | Close | O | N | Quote | T => Refl;
+  };
+  Dig(d) => Refl;
+  Junk => Refl;
+}
+
+// ---------------------------------------------------------------------------
+// 2. The program: three things moved by each character
+// ---------------------------------------------------------------------------
+
+// Helper (the puzzle asks for none of this): how much of a toggle the pass has seen
+data Toggling { Idle | SawD | SawDo | DoOpen | SawDon | SawDonQ | SawDont | DontOpen }
+
+// Helper: start again at t. A `d` that broke a toggle begins the next one.
+function restartT(t : Tok) -> Toggling = isMark(t, D) ? SawD : Idle
+
+// Helper: one character read by the toggle machine
+function nextT(g : Toggling, t : Tok) -> Toggling = switch g {
+  Idle => restartT(t);
+  SawD => isMark(t, O) ? SawDo : restartT(t);
+  SawDo => isMark(t, Open) ? DoOpen : isMark(t, N) ? SawDon : restartT(t);
+  DoOpen => restartT(t);
+  SawDon => isMark(t, Quote) ? SawDonQ : restartT(t);
+  SawDonQ => isMark(t, T) ? SawDont : restartT(t);
+  SawDont => isMark(t, Open) ? DontOpen : restartT(t);
+  DontOpen => restartT(t);
+}
+
+// Helper: the mode after t: a ")" that closes a toggle sets it
+function setMode(g : Toggling, t : Tok, on : Bool) -> Bool = isMark(t, Close) ? closed(g, on) : on
+function closed(g : Toggling, on : Bool) -> Bool = switch g {
+  DoOpen => true;
+  DontOpen => false;
+  Idle | SawD | SawDo | SawDon | SawDonQ | SawDont => on;
+}
+
+// Helper: the pass's state: the mode, the instruction begun (part 1's machine), the toggle begun
+data Pass { MkPass(on : Bool, mul : Seen, tog : Toggling) }
+
+// Helper: one character read: all three move
+function next2(s : Pass, t : Tok) -> Pass = switch s { MkPass(on, ms, g) => MkPass(setMode(g, t, on), next(ms, t), nextT(g, t)); }
+// Helper: part 1's gain, if on
+function gain2(s : Pass, t : Tok) -> Int = switch s { MkPass(on, ms, g) => on ? gain(ms, t) : 0; }
+
+// Helper: the pass, a loop, starting enabled with nothing begun
+function run2(ts : List<Tok>) -> Int = scan<Tok, Pass>(next2, gain2, MkPass(true, Start, Idle), ts, 0)
+
+// ---------------------------------------------------------------------------
+// 3. The proof: the pass is the sum over every position, at the specification's modes
+// ---------------------------------------------------------------------------
+//
+// lib/scan.fab's `modeTotal` needs two potentials. What the instruction begun is still worth is
+// part 1's, if on. And the mode the specification has at the current position is the mode the
+// toggle begun will set, if it finishes, else the pass's mode: the specification's toggle reader,
+// resumed where the toggle machine has got to.
+
+// Helper: the toggle begun in state g, finished with ts
+function togPending(g : Toggling, ts : List<Tok>) -> Option<Bool> = switch g {
+  Idle => None;
+  SawD => afterD(ts);
+  SawDo => afterDo(ts);
+  DoOpen => closeWith(true, ts);
+  SawDon => dontFrom(Cons(Quote, Cons(T, Cons(Open, Nil))), ts);
+  SawDonQ => dontFrom(Cons(T, Cons(Open, Nil)), ts);
+  SawDont => dontFrom(Cons(Open, Nil), ts);
+  DontOpen => closeWith(false, ts);
+}
+
+// Helper: the specification's mode at the position where ts starts, seen from state s
+function mode2(s : Pass, ts : List<Tok>) -> Bool = switch s { MkPass(on, ms, g) => withDefault<Bool>(on, togPending(g, ts)); }
+// Helper: the instruction begun, if on
+function pending2(s : Pass, ts : List<Tok>) -> Int = switch s { MkPass(on, ms, g) => on ? pending(ms, ts) : 0; }
+
+// The mode moves as the specification's: one character read by the toggle machine and the mode
+// sets what the toggle at that character, or the one begun, sets. A case split on the toggle
+// state and the token; `on` and `rest` stay unknown.
+erased function togStep(on : Bool, g : Toggling, t : Tok, rest : List<Tok>)
+    -> Id<Bool>[withDefault<Bool>(setMode(g, t, on), togPending(nextT(g, t), rest)),
+                withDefault<Bool>(withDefault<Bool>(on, togPending(g, Cons(t, rest))), toggleAt(Cons(t, rest)))] = switch g {
+  Idle => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawD => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawDo => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  DoOpen => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawDon => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawDonQ => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawDont => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  DontOpen => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+}
+
+// Helper: c ? v : 0 and d ? v : 0 agree when v is 0
+erased function zeroBoth(c : Bool, d : Bool, v : Int, e : Id<Int>[v, 0]) -> Id<Int>[c ? v : 0, d ? v : 0] {
+  if (c) {
+    if (d) { return Refl; }
+    return e;
+  }
+  if (d) { return sym(e); }
+  return Refl;
+}
+
+// A toggle begun doesn't change whether the instruction at t counts: only an `m` begins one, and
+// an `m` breaks every toggle begun.
+erased function instrMode(on : Bool, g : Toggling, t : Tok, rest : List<Tok>)
+    -> Id<Int>[enabled(withDefault<Bool>(on, togPending(g, Cons(t, rest))), Cons(t, rest)), on ? at(Cons(t, rest)) : 0] = switch t {
+  Sym(m) => switch m {
+    M => switch g { Idle | SawD | SawDo | DoOpen | SawDon | SawDonQ | SawDont | DontOpen => Refl; };
+    U | L | Open | Comma | Close | D | O | N | Quote | T => zeroBoth(withDefault<Bool>(on, togPending(g, Cons(t, rest))), on, at(Cons(t, rest)), Refl);
+  };
+  Dig(d) => zeroBoth(withDefault<Bool>(on, togPending(g, Cons(t, rest))), on, at(Cons(t, rest)), Refl);
+  Junk => zeroBoth(withDefault<Bool>(on, togPending(g, Cons(t, rest))), on, at(Cons(t, rest)), Refl);
+}
+
+// After a ")", part 1's machine has nothing begun: so where a toggle closes and the mode changes,
+// nothing pending depends on it.
+erased function closeIdle(ms : Seen, rest : List<Tok>) -> Id<Int>[pending(next(ms, Sym(Close)), rest), 0] = switch ms {
+  Start | SawM | SawMu | SawMul | X0 => Refl;
+  X1(a) => Refl;
+  X2(a, b) => Refl;
+  X3(a, b, c) => Refl;
+  Y0(x) => Refl;
+  Y1(x, a) => Refl;
+  Y2(x, a, b) => Refl;
+  Y3(x, a, b, c) => Refl;
+}
+erased function modeKeeps(on : Bool, ms : Seen, g : Toggling, t : Tok, rest : List<Tok>)
+    -> Id<Int>[setMode(g, t, on) ? pending(next(ms, t), rest) : 0, on ? pending(next(ms, t), rest) : 0] = switch t {
+  Sym(m) => switch m {
+    Close => zeroBoth(setMode(g, t, on), on, pending(next(ms, t), rest), closeIdle(ms, rest));
+    M | U | L | Open | Comma | D | O | N | Quote | T => Refl;
+  };
+  Dig(d) => Refl;
+  Junk => Refl;
+}
+
+// Part 1's step, if on; nothing at all, if off
+erased function onStep(on : Bool, ms : Seen, t : Tok, rest : List<Tok>)
+    -> Id<Int>[(on ? gain(ms, t) : 0) + (on ? pending(next(ms, t), rest) : 0), (on ? pending(ms, Cons(t, rest)) : 0) + (on ? at(Cons(t, rest)) : 0)] {
+  if (on) { return step(ms, t, rest); }
+  return Refl;
+}
+
+// One character, accounted for, in every state
+erased function step2(s : Pass, t : Tok, rest : List<Tok>)
+    -> Id<Int>[gain2(s, t) + pending2(next2(s, t), rest), pending2(s, Cons(t, rest)) + enabled(mode2(s, Cons(t, rest)), Cons(t, rest))] = switch s {
+  MkPass(on, ms, g) =>
+    trans(cong((z : Int) => (on ? gain(ms, t) : 0) + z, modeKeeps(on, ms, g, t, rest)),
+    trans(onStep(on, ms, t, rest),
+          cong((z : Int) => (on ? pending(ms, Cons(t, rest)) : 0) + z, sym(instrMode(on, g, t, rest)))));
+}
+erased function moves2(s : Pass, t : Tok, rest : List<Tok>)
+    -> Id<Bool>[mode2(next2(s, t), rest), withDefault<Bool>(mode2(s, Cons(t, rest)), toggleAt(Cons(t, rest)))] = switch s {
+  MkPass(on, ms, g) => togStep(on, g, t, rest);
+}
+// At the end of the memory, nothing begun is finished
+erased function ends2(s : Pass) -> Id<Int>[pending2(s, Nil), 0] = switch s { MkPass(on, ms, g) => endsIf(on, ms); }
+erased function endsIf(on : Bool, ms : Seen) -> Id<Int>[on ? pending(ms, Nil) : 0, 0] {
+  if (on) { return endsOn(ms); }
+  return Refl;
+}
+erased function endsOn(ms : Seen) -> Id<Int>[pending(ms, Nil), 0] = switch ms {
+  Start | SawM | SawMu | SawMul | X0 => Refl;
+  X1(a) => Refl;
+  X2(a, b) => Refl;
+  X3(a, b, c) => Refl;
+  Y0(x) => Refl;
+  Y1(x, a) => Refl;
+  Y2(x, a, b) => Refl;
+  Y3(x, a, b, c) => Refl;
+}
+
+// The theorem: for every list of tokens, the pass is the sum over every position, enabled at the start.
+erased function run2Is(ts : List<Tok>) -> Id<Int>[run2(ts), modeSum<Tok, Bool>(toggleAt, enabled, true, ts)] =
+  modeTotal<Tok, Pass, Bool>(next2, gain2, toggleAt, enabled, mode2, pending2, (s, t, rest) => step2(s, t, rest), (s, t, rest) => moves2(s, t, rest),
+                             (s) => ends2(s), MkPass(true, Start, Idle), true, (ys) => Refl, (ys) => Refl, ts)
+
+// ---------------------------------------------------------------------------
+// 4. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `toggleAt` with its helpers, `enabled`, `total2` and `modeSum`, on top
+// of part 1's. The checker runs them on the puzzle's own sentences.
+
+// Challenge: "The do() instruction enables", "The don't() instruction disables"
+const doIs : Id<Option<Bool>>[toggleAt(tokensOf("do()")), Some(true)] = Refl;
+const dontIs : Id<Option<Bool>>[toggleAt(tokensOf("don't()")), Some(false)] = Refl;
+// Only these spellings: no space, no other quote, both parentheses
+const notToggles : Id<Option<Bool>>[toggleAt(tokensOf("do ()")), None] = Refl;
+const notToggles2 : Id<Option<Bool>>[toggleAt(tokensOf("don't(")), None] = Refl;
+const notToggles3 : Id<Option<Bool>>[toggleAt(tokensOf("dont()")), None] = Refl;
+// Challenge: "disables future mul instructions", "At the beginning of the program, mul instructions are
+// enabled", "Only the most recent do() or don't() instruction applies"
+const recent : Id<Int>[total2("mul(2,3)don't()mul(4,5)do()don't()mul(6,7)don't()do()mul(8,9)"), 78] = Refl;
+// A broken toggle is no toggle, and a `d` that breaks one begins the next (the pass's `restartT`)
+const brokenToggle : Id<Int>[total2("don't(mul(2,3)ddon't()mul(4,5)"), 6] = Refl;
+// The memory is one program, not one per line: a don't() holds on the next line (our input's answer would be
+// 85698778, not 83595109, with the mode reset at every line)
+const acrossLines : Id<Int>[total2("don't()\nmul(2,3)\ndo()\nmul(4,5)"), 20] = Refl;
+// Challenge: "the mul(5,5) and mul(11,8) instructions are disabled because there is a don't() instruction
+// before them", "including the one at the end that gets re-enabled by a do() instruction" ("undo()"),
+// "This time, the sum of the results is 48"
+const example48 : Id<Int>[total2("xmul(2,4)&mul[3,7]!^don't()_mul(5,5)+mul(32,64](mul(11,8)undo()?mul(8,5))"), 48] = Refl;
+
+// ---------------------------------------------------------------------------
+// 5. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "what do you get if you add up all of the results of just the enabled multiplications?"
+// A number with the proof that it is the specification's sum for this text. Built with no test.
+data Answer2(text : String) { MkAnswer2(n : Int, erased ok : Id<Int>[n, total2(text)]) }
+function answer2(text : String) -> Answer2(text) = MkAnswer2(text, run2(tokensOf(text)), run2Is(tokensOf(text)))
+
+// Whatever the text, what is printed is the specification's sum.
+erased function printed2(text : String) -> Id<String>[showInt(answer2(text).n), showInt(total2(text))] =
+  cong((z : Int) => showInt(z), answer2(text).ok)
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day03/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(showInt(answer2(switch read { Some(t) => t; None => ""; }).n));
+  return {};
+}

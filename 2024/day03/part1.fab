@@ -50,8 +50,9 @@ import { suffixSum, scan, scanTotal } from "../../lib/scan.fab"
 // 1. The characters
 // ---------------------------------------------------------------------------
 
-// Challenge: "mul(X,Y)": the characters an instruction is made of, other than digits.
-data Mark { M | U | L | Open | Comma | Close } has <Eq>
+// Challenge: "mul(X,Y)": the characters an instruction is made of, other than digits. (Part 2's
+// "do()" and "don't()" add D, O, N, Quote and T; part 1 reads them as marks no instruction uses.)
+data Mark { M | U | L | Open | Comma | Close | D | O | N | Quote | T } has <Eq>
 
 // Challenge: "many invalid characters that should be ignored": every character is a mark,
 // a digit, or junk. Classified once, so the rest of the program matches on constructors.
@@ -60,7 +61,9 @@ data Tok { Sym(m : Mark) | Dig(d : Digit) | Junk }
 // Helper: the token of one character
 function tok(c : String) -> Tok =
   eq(c, "m") ? Sym(M) : eq(c, "u") ? Sym(U) : eq(c, "l") ? Sym(L) :
-  eq(c, "(") ? Sym(Open) : eq(c, ",") ? Sym(Comma) : eq(c, ")") ? Sym(Close) : digitTok(digitOf(c))
+  eq(c, "(") ? Sym(Open) : eq(c, ",") ? Sym(Comma) : eq(c, ")") ? Sym(Close) :
+  eq(c, "d") ? Sym(D) : eq(c, "o") ? Sym(O) : eq(c, "n") ? Sym(N) : eq(c, "'") ? Sym(Quote) : eq(c, "t") ? Sym(T) :
+  digitTok(digitOf(c))
 // Helper: a digit, or junk
 function digitTok(o : Option<Digit>) -> Tok = switch o { None => Junk; Some(d) => Dig(d); }
 
@@ -220,22 +223,22 @@ function pending(s : Seen, ts : List<Tok>) -> Int = switch s {
 erased function step(s : Seen, t : Tok, rest : List<Tok>)
     -> Id<Int>[gain(s, t) + pending(next(s, t), rest), pending(s, Cons(t, rest)) + at(Cons(t, rest))] = switch s {
   Start => byToken(t, rest);
-  SawM => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  SawMu => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  SawMul => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  X0 => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  X1(a) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  X2(a, b) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  X3(a, b, c) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  Y0(x) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  Y1(x, a) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  Y2(x, a, b) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
-  Y3(x, a, b, c) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawM => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawMu => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawMul => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  X0 => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  X1(a) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  X2(a, b) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  X3(a, b, c) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  Y0(x) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  Y1(x, a) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  Y2(x, a, b) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  Y3(x, a, b, c) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; }; Dig(d) => Refl; Junk => Refl; };
 }
 // Helper: the start state, by token
 erased function byToken(t : Tok, rest : List<Tok>)
     -> Id<Int>[gain(Start, t) + pending(next(Start, t), rest), pending(Start, Cons(t, rest)) + at(Cons(t, rest))] = switch t {
-  Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; };
+  Sym(m) => switch m { M | U | L | Open | Comma | Close | D | O | N | Quote | T => Refl; };
   Dig(d) => Refl;
   Junk => Refl;
 }
@@ -295,6 +298,9 @@ function answer(text : String) -> Answer(text) = MkAnswer(text, run(tokensOf(tex
 // Whatever the text, what is printed is the specification's sum.
 erased function printed(text : String) -> Id<String>[showInt(answer(text).n), showInt(total(text))] =
   cong((z : Int) => showInt(z), answer(text).ok)
+
+export { Mark, M, U, L, Open, Comma, Close, D, O, N, Quote, T, Tok, Sym, Dig, Junk, tok, tokensOf, isMark,
+  Factor, One, Two, Three, value, Instr, Mul, worth, instrAt, at, total, Seen, Start, next, gain, pending, step, ends }
 
 effect function main() -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day03/input"; };

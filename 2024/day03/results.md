@@ -7,18 +7,24 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4357 lines, `js/part1.opt.js`: 455 lines.
+`js/part1.js`: 4500 lines, `js/part1.opt.js`: 703 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `161` | same | same |
 | `input` | `161289189` | same | same |
+| `cases/across-lines` | `26` | same | same |
+| `cases/alternating` | `20000` | same | same |
 | `cases/arabic-digits` | `6` | same | same |
+| `cases/broken-toggle` | `68` | same | same |
 | `cases/comma-then-mul` | `6` | same | same |
 | `cases/crlf` | `26` | same | same |
 | `cases/digits-then-mul` | `12` | same | same |
+| `cases/dont-last` | `6` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/end-cut` | `6` | same | same |
+| `cases/ends-mid-toggle` | `6` | same | same |
+| `cases/example2` | `161` | same | same |
 | `cases/extra-parens` | `98` | same | same |
 | `cases/four-digits` | `36` | same | same |
 | `cases/largest` | `1996002` | same | same |
@@ -32,5 +38,41 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/second-then-mul` | `20` | same | same |
 | `cases/spaces` | `0` | same | same |
 | `cases/three-args` | `20` | same | same |
+| `cases/toggle-near-misses` | `69` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 4726 lines, `js/part2.opt.js`: 611 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `161` | same | same |
+| `input` | `83595109` | same | same |
+| `cases/across-lines` | `20` | same | same |
+| `cases/alternating` | `10000` | same | same |
+| `cases/arabic-digits` | `6` | same | same |
+| `cases/broken-toggle` | `20` | same | same |
+| `cases/comma-then-mul` | `6` | same | same |
+| `cases/crlf` | `26` | same | same |
+| `cases/digits-then-mul` | `12` | same | same |
+| `cases/dont-last` | `6` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/end-cut` | `6` | same | same |
+| `cases/ends-mid-toggle` | `6` | same | same |
+| `cases/example2` | `48` | same | same |
+| `cases/extra-parens` | `98` | same | same |
+| `cases/four-digits` | `36` | same | same |
+| `cases/largest` | `1996002` | same | same |
+| `cases/leading-zeros` | `21` | same | same |
+| `cases/long` | `30000` | same | same |
+| `cases/malformed` | `0` | same | same |
+| `cases/mulmul` | `6` | same | same |
+| `cases/newline-cut` | `42` | same | same |
+| `cases/no-newline-at-end` | `6` | same | same |
+| `cases/open-then-mul` | `6` | same | same |
+| `cases/second-then-mul` | `20` | same | same |
+| `cases/spaces` | `0` | same | same |
+| `cases/three-args` | `20` | same | same |
+| `cases/toggle-near-misses` | `68` | same | same |
 
 **All builds agree with `fable run`.**

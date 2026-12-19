@@ -35,21 +35,35 @@ const D7 = { tag: "D7" };
 const D8 = { tag: "D8" };
 const D9 = { tag: "D9" };
 
+const Mark = "Mark";
 const M = { tag: "M" };
 const U = { tag: "U" };
 const L = { tag: "L" };
 const Open = { tag: "Open" };
 const Comma = { tag: "Comma" };
 const Close = { tag: "Close" };
+const D = { tag: "D" };
+const O = { tag: "O" };
+const N = { tag: "N" };
+const Quote = { tag: "Quote" };
+const T = { tag: "T" };
 
+const Tok = "Tok";
 const Sym = (m) => ({ tag: "Sym", m });
 const Dig = (d) => ({ tag: "Dig", d });
 const Junk = { tag: "Junk" };
 
+const Factor = "Factor";
 const One = (a) => ({ tag: "One", a });
 const Two = (a, b) => ({ tag: "Two", a, b });
 const Three = (a, b, c) => ({ tag: "Three", a, b, c });
 
+const Instr = "Instr";
+const Mul = (x, y) => ({ tag: "Mul", x, y });
+
+const MkThen = (x, rest) => ({ tag: "MkThen", x, rest });
+
+const Seen = "Seen";
 const Start = { tag: "Start" };
 const SawM = { tag: "SawM" };
 const SawMu = { tag: "SawMu" };
@@ -250,6 +264,14 @@ function charsFrom($p0, $p1, $p2) {
   }
 }
 
+function suffixSum(f, xs) {
+  const $s = xs;
+  switch ($s.tag) {
+    case "Nil": { return 0n; }
+    default: { let x = $s.head; let rest = $s.tail; return f(Cons(x, rest)) + suffixSum(f, rest); }
+  }
+}
+
 function scan($p0, $p1, $p2, $p3, $p4) {
   while (true) {
     let next = $p0;
@@ -274,6 +296,11 @@ function Mark$whas$wEq$m$eq($a, $b) {
   case "L":
   case "Open":
   case "Comma":
+  case "Close":
+  case "D":
+  case "O":
+  case "N":
+  case "Quote":
   default: return false;
 } }
     case "U": { const $s$1 = $b; switch ($s$1.tag) {
@@ -282,6 +309,11 @@ function Mark$whas$wEq$m$eq($a, $b) {
   case "L":
   case "Open":
   case "Comma":
+  case "Close":
+  case "D":
+  case "O":
+  case "N":
+  case "Quote":
   default: return false;
 } }
     case "L": { const $s$1 = $b; switch ($s$1.tag) {
@@ -290,6 +322,11 @@ function Mark$whas$wEq$m$eq($a, $b) {
   case "L": { return true; }
   case "Open":
   case "Comma":
+  case "Close":
+  case "D":
+  case "O":
+  case "N":
+  case "Quote":
   default: return false;
 } }
     case "Open": { const $s$1 = $b; switch ($s$1.tag) {
@@ -298,6 +335,11 @@ function Mark$whas$wEq$m$eq($a, $b) {
   case "L": { return false; }
   case "Open": { return true; }
   case "Comma":
+  case "Close":
+  case "D":
+  case "O":
+  case "N":
+  case "Quote":
   default: return false;
 } }
     case "Comma": { const $s$1 = $b; switch ($s$1.tag) {
@@ -306,6 +348,76 @@ function Mark$whas$wEq$m$eq($a, $b) {
   case "L":
   case "Open": { return false; }
   case "Comma": { return true; }
+  case "Close":
+  case "D":
+  case "O":
+  case "N":
+  case "Quote":
+  default: return false;
+} }
+    case "Close": { const $s$1 = $b; switch ($s$1.tag) {
+  case "M":
+  case "U":
+  case "L":
+  case "Open":
+  case "Comma": { return false; }
+  case "Close": { return true; }
+  case "D":
+  case "O":
+  case "N":
+  case "Quote":
+  default: return false;
+} }
+    case "D": { const $s$1 = $b; switch ($s$1.tag) {
+  case "M":
+  case "U":
+  case "L":
+  case "Open":
+  case "Comma":
+  case "Close": { return false; }
+  case "D": { return true; }
+  case "O":
+  case "N":
+  case "Quote":
+  default: return false;
+} }
+    case "O": { const $s$1 = $b; switch ($s$1.tag) {
+  case "M":
+  case "U":
+  case "L":
+  case "Open":
+  case "Comma":
+  case "Close":
+  case "D": { return false; }
+  case "O": { return true; }
+  case "N":
+  case "Quote":
+  default: return false;
+} }
+    case "N": { const $s$1 = $b; switch ($s$1.tag) {
+  case "M":
+  case "U":
+  case "L":
+  case "Open":
+  case "Comma":
+  case "Close":
+  case "D":
+  case "O": { return false; }
+  case "N": { return true; }
+  case "Quote":
+  default: return false;
+} }
+    case "Quote": { const $s$1 = $b; switch ($s$1.tag) {
+  case "M":
+  case "U":
+  case "L":
+  case "Open":
+  case "Comma":
+  case "Close":
+  case "D":
+  case "O":
+  case "N": { return false; }
+  case "Quote": { return true; }
   default: return false;
 } }
     default: { const $s$1 = $b; switch ($s$1.tag) {
@@ -313,14 +425,19 @@ function Mark$whas$wEq$m$eq($a, $b) {
   case "U":
   case "L":
   case "Open":
-  case "Comma": { return false; }
+  case "Comma":
+  case "Close":
+  case "D":
+  case "O":
+  case "N":
+  case "Quote": { return false; }
   default: return true;
 } }
   }
 }
 
 function tok(c) {
-  return String$whas$wEq.eq(c, "m") ? Sym(M) : String$whas$wEq.eq(c, "u") ? Sym(U) : String$whas$wEq.eq(c, "l") ? Sym(L) : String$whas$wEq.eq(c, "(") ? Sym(Open) : String$whas$wEq.eq(c, ",") ? Sym(Comma) : String$whas$wEq.eq(c, ")") ? Sym(Close) : digitTok(digitOf(c));
+  return String$whas$wEq.eq(c, "m") ? Sym(M) : String$whas$wEq.eq(c, "u") ? Sym(U) : String$whas$wEq.eq(c, "l") ? Sym(L) : String$whas$wEq.eq(c, "(") ? Sym(Open) : String$whas$wEq.eq(c, ",") ? Sym(Comma) : String$whas$wEq.eq(c, ")") ? Sym(Close) : String$whas$wEq.eq(c, "d") ? Sym(D) : String$whas$wEq.eq(c, "o") ? Sym(O) : String$whas$wEq.eq(c, "n") ? Sym(N) : String$whas$wEq.eq(c, "'") ? Sym(Quote) : String$whas$wEq.eq(c, "t") ? Sym(T) : digitTok(digitOf(c));
 }
 
 function digitTok(o) {
@@ -329,6 +446,10 @@ function digitTok(o) {
     case "None": { return Junk; }
     default: return Dig($s.value);
   }
+}
+
+function tokensOf(text) {
+  return map(tok, charsOf(text));
 }
 
 function isMark(t, w) {
@@ -349,7 +470,116 @@ function value(x) {
   }
 }
 
+function worth(o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return 0n; }
+    default: { let i = $s.value; return value(i.x) * value(i.y); }
+  }
+}
+
 const mulOpen = Cons(M, Cons(U, Cons(L, Cons(Open, Nil))));
+
+function instrAt(ts) {
+  return opening(mulOpen, ts);
+}
+
+function opening($p0, $p1) {
+  while (true) {
+    let ws = $p0;
+    let ts = $p1;
+    let $v = ws;
+    switch ($v.tag) {
+      case "Nil": { return afterFirst(factorThen(Comma, ts)); }
+      default: { let w = $v.head; let more = $v.tail; let $v1 = ts; switch ($v1.tag) {
+  case "Nil": { return None; }
+  default: { let t = $v1.head; let rest = $v1.tail; if (isMark(t, w)) {
+  $p0 = more;
+  $p1 = rest;
+  continue;
+} else {
+  return None;
+} }
+} }
+    }
+  }
+}
+
+function afterFirst(o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: { let th = $s.value; return secondFactor(th.x, th.rest); }
+  }
+}
+
+function secondFactor(x, ts) {
+  return afterSecond(x, factorThen(Close, ts));
+}
+
+function afterSecond(x, o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: return Some(Mul(x, $s.value.x));
+  }
+}
+
+function factorThen(sep, ts) {
+  const $s = ts;
+  switch ($s.tag) {
+    case "Nil": { return None; }
+    default: { let t = $s.head; const $s$1 = t; switch ($s$1.tag) {
+  case "Dig": { return oneDigit(sep, $s$1.d, $s.tail); }
+  case "Sym":
+  default: return None;
+} }
+  }
+}
+
+function oneDigit(sep, a, ts) {
+  const $s = ts;
+  switch ($s.tag) {
+    case "Nil": { return None; }
+    default: { let t = $s.head; let rest = $s.tail; const $s$1 = t; switch ($s$1.tag) {
+  case "Dig": { return twoDigits(sep, a, $s$1.d, rest); }
+  case "Sym": { return Mark$whas$wEq$m$eq($s$1.m, sep) ? Some(MkThen(One(a), rest)) : None; }
+  default: return None;
+} }
+  }
+}
+
+function twoDigits(sep, a, b, ts) {
+  const $s = ts;
+  switch ($s.tag) {
+    case "Nil": { return None; }
+    default: { let t = $s.head; let rest = $s.tail; const $s$1 = t; switch ($s$1.tag) {
+  case "Dig": { return threeDigits(sep, a, b, $s$1.d, rest); }
+  case "Sym": { return Mark$whas$wEq$m$eq($s$1.m, sep) ? Some(MkThen(Two(a, b), rest)) : None; }
+  default: return None;
+} }
+  }
+}
+
+function threeDigits(sep, a, b, c, ts) {
+  const $s = ts;
+  switch ($s.tag) {
+    case "Nil": { return None; }
+    default: { let t = $s.head; const $s$1 = t; switch ($s$1.tag) {
+  case "Dig": { return None; }
+  case "Sym": { return Mark$whas$wEq$m$eq($s$1.m, sep) ? Some(MkThen(Three(a, b, c), $s.tail)) : None; }
+  default: return None;
+} }
+  }
+}
+
+function at(ts) {
+  return worth(opening(mulOpen, ts));
+}
+
+function total(text) {
+  return suffixSum(at, map(tok, charsOf(text)));
+}
 
 function restart(t) {
   return isMark(t, M) ? SawM : Start;
@@ -421,6 +651,24 @@ function closing(s) {
 
 function run(ts) {
   return scan(next, gain, Start, ts, 0n);
+}
+
+function pending(s, ts) {
+  const $s = s;
+  switch ($s.tag) {
+    case "Start": { return 0n; }
+    case "SawM": { return worth(opening(Cons(U, Cons(L, Cons(Open, Nil))), ts)); }
+    case "SawMu": { return worth(opening(Cons(L, Cons(Open, Nil)), ts)); }
+    case "SawMul": { return worth(opening(Cons(Open, Nil), ts)); }
+    case "X0": { return worth(afterFirst(factorThen(Comma, ts))); }
+    case "X1": { return worth(afterFirst(oneDigit(Comma, $s.a, ts))); }
+    case "X2": { return worth(afterFirst(twoDigits(Comma, $s.a, $s.b, ts))); }
+    case "X3": { return worth(afterFirst(threeDigits(Comma, $s.a, $s.b, $s.c, ts))); }
+    case "Y0": { return worth(secondFactor($s.x, ts)); }
+    case "Y1": { return worth(afterSecond($s.x, oneDigit(Close, $s.a, ts))); }
+    case "Y2": { return worth(afterSecond($s.x, twoDigits(Close, $s.a, $s.b, ts))); }
+    default: return worth(afterSecond($s.x, threeDigits(Close, $s.a, $s.b, $s.c, ts)));
+  }
 }
 
 function main() {

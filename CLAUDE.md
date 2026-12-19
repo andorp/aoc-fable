@@ -179,6 +179,8 @@ implication, an `either` and `removals`), and the `Decided` combinators `decideB
 From 2024 Day 3: `scan.fab` (`suffixSum(f, xs)`, f at every position summed, the specification of "find every match"; `scan`, a one-pass
 state machine with a gain per step, a loop; `ScanLaw` + `ScanEnds`, a potential that accounts for each step; `scanIs`/`scanTotal`: then the pass
 is the sum, so a scanner is proven by a case split on its states and the input symbols).
+From its part 2: `scan.fab` S3 (`modeSum(set, f, c, xs)`: f at every position with the mode that earlier positions set, the most recent applying;
+`ModeLaw` + `ModeMoves`, a second potential, the specification's mode seen from the pass; `modeIs`/`modeTotal`: the pass is that sum).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -373,7 +375,9 @@ picked by the first step and two chain tests fused into one (2024 Day 2), and "s
 failing step, from a theorem that every other deletion keeps that step, for any relation, with the decisions of two directions joined
 and carried to the specification along two implications (2024 Day 2 part 2), and "every match in the text" as a sum over every
 position of an anchored reader, computed by a one-pass state machine proven equal to it by a potential (what the match begun is still
-worth, the specification's reader resumed where the state is), with the restart after a failed match a case of a local law (2024 Day 3).
+worth, the specification's reader resumed where the state is), with the restart after a failed match a case of a local law (2024 Day 3), and a mode that earlier positions set, the most
+recent applying, as a fold from the left inside that sum, with a second potential, the mode the specification will have once the
+toggle begun is read, so that a pass that learns the mode late is proven by local laws, the lag included (2024 Day 3 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1566,8 +1570,8 @@ effect function main() -{IO}-> Unit {
   statement: `same(f(xs), g(xs), e)` with `same(t, n, e : Id<Bool>[t, n]) -> Id<Bool>[t, n] = e` is
   `budget error: conversion nested too deeply (kernel depth budget 103) …`, though returning `e` itself checks. So `trans`, `cong` and
   `sameBy` can't build one. Same head with different recursive *function arguments* (`h(f, xs)` against `h(g, xs)`) is refused too; one
-  function with different arguments (`f(xs)`, `f(ys)`), or `inOrder(up, xs)` against `inOrder(down, xs)` with non-recursive relations, is
-  fine. State such a fact as two implications with goal lambdas (`inOrderLoopSound`, `inOrderLoopComplete`): they check.
+  function with different lists (`f(xs)`, `f(ys)`), or `inOrder(up, xs)` against `inOrder(down, xs)` with non-recursive relations, is
+  fine. (One function with the same unknown list and another argument different is not: 2024 Day 3 part 2.) State such a fact as two implications with goal lambdas (`inOrderLoopSound`, `inOrderLoopComplete`): they check.
 - **An applied parameter in an erased argument: the slot's type decides.** The same term `step<f(x)>(n, e)` (`f` an erased parameter, `f(x)`
   written as an implicit, 2026 Day 10 part 2's fix) is accepted in a slot of type `Id<Nat>[n, n]` and refused, ``totality error: `f` is applied
   in an `erased` argument but is not a named definition …``, in one of type `Id<Nat>[pick(f(x), n), n]`, with or without `trans`, in a loop or
@@ -1624,6 +1628,30 @@ effect function main() -{IO}-> Unit {
   pins deleted (they check), then with them, and add the pin that was missing (`junkInside`).
 - **Functions only types use are in the plain bundle**, uncalled (`pending`, `ScanLaw`, `suffixSum`), since it copies every function of
   the file and of its imports; `--opt` drops them. Erased lemmas are gone from both.
+
+### The release, 0.48.0 (2024 Day 3 part 2)
+
+- **`g(a, rest)` against `g(b, rest)` is a budget error** for a recursive `g` whose recursive call is under `+` or a constructor, and an
+  unknown `rest`: `cong((c : Int) => g(c, rest), e)` with `e : Id<Int>[a, b]` is ``budget error: definitions force too deeply (force budget
+  103)`` (or ``conversion nested too deeply``), and so is `switch e { Refl => Refl; }`, even when `g` ignores its first argument
+  (`g(c, xs) = … S(g(c, rest))`). A different list (`g(a, xs)`, `g(a, ys)`), a tail-recursive `g`, a non-recursive one, or the equation only
+  passed on check. So a lemma that moves such an argument takes it as a variable with an equation, and uses the equation only where
+  the variable meets something non-recursive (`lib/scan.fab`'s `modeIs`).
+- **Hand on a value, not an unevaluated update.** A fold that passes `upd(c, x)` to its recursive call makes a pin re-read the whole
+  chain of updates at every position: a pin of 10 junk positions cost 0.3 s, 16 cost 2 s, 20 cost 27 s, whatever the positions held, and
+  the puzzle's 73-character example didn't finish in a minute. With the update an `Option` that a helper `switch`es on before the
+  call (`modeRest`), what goes on is a variable or a constructor's field: 20 positions cost 0.1 s. node doesn't care.
+- **An expression `if` holds expressions, not `return`s**: `= if (c) { return a; } else { return b; }` as a body is
+  ``parse error: an `if` branch in expression position holds a single expression — its value; a branch with statements belongs to a
+  statement `if` ``. A proof that splits a `Bool` with `if` is a block body with statement `if`s (`zeroBoth`, `onStep`).
+- **`--opt` keeps every exported function**, called or not: part 1's `export { … }` for part 2 put its specification and potential back
+  into `part1.opt.js` (455 lines became 703). Harmless, but the optimized bundle of a part that exports is no longer a picture of what runs.
+- **A refusal can be about states that never meet.** A lemma stated for every pair of states of two machines run side by side covers
+  pairs the pass never reaches (part 1's `Y1` with `DoOpen`), so a variant that is right on every text (`gain2` at the mode after the
+  character) is a type error without an invariant tying the machines together. Work out which kind a refusal is.
+- **Adding constructors to an enumeration enlarges every case split over it**: part 1's `step` with five more marks (13 tokens instead
+  of 8) took its `fable check` from about 6 s to 6.8 s. The or-pattern lines only grow longer.
+- **A part's own example goes in `cases/`** (`cases/example2`): `scripts/build-js.py` runs `example`, `input` and every case under each part.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

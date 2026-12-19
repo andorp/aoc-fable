@@ -1,6 +1,7 @@
 // lib/scan.fab: a sum over every position of a list, and a one-pass scanner proven to compute it.
 //
 //     import { suffixSum, scan, ScanLaw, ScanEnds, scanIs, scanTotal } from "../../lib/scan.fab"
+//     import { modeSum, modeRest, modeRestIs, ModeLaw, ModeMoves, modeIs, modeTotal } from "../../lib/scan.fab"
 //
 // Written here (2024 Day 3: instructions found anywhere in corrupted memory). For any element type A
 // and state type S:
@@ -20,9 +21,21 @@
 // The law is local (one state, one element, any rest), so a scanner for a pattern is proven by a case
 // split on its states and the elements, with no induction: the induction is done here once. It is the
 // potential method of amortized analysis, read as an equation instead of an inequality.
+//
+// S3 (2024 Day 3 part 2) adds a mode that the positions before a position leave, such as "enabled" switched by
+// instructions earlier in the text:
+//
+//   - `modeSum(set, f, c, xs)`: f at every position with the mode c that the earlier positions left; a
+//     position may set a new one, `set(ys)` (which sees the list from there on, as f does), and the most recent
+//     applies: the specification (`modeRest` its second half, `modeRestIs` what it is);
+//   - `ModeLaw(next, gain, f, mode, pending)`: as `ScanLaw`, with f given the mode the specification has at the
+//     current position, `mode(s, ys)` (what the state's mode will be once the work begun in s has finished,
+//     given ys); `ModeMoves(next, set, mode)`: one step moves that mode as the position read sets it;
+//   - `modeIs`, `modeTotal`: then the pass is `modeSum`, from a state with nothing pending and a known mode.
 
 import { List, Cons, Nil } from "fable:list"
 import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Option, None, Some, withDefault } from "fable:option"
 
 // ---------------------------------------------------------------------------
 // S1. The sum over every position (the specification), and the pass
@@ -68,4 +81,69 @@ erased function scanTotal<A, S>(next : (S, A) -> S, gain : (S, A) -> Int, f : (L
     -> Id<Int>[scan<A, S>(next, gain, s, xs, 0), suffixSum<A>(f, xs)] =
   trans(scanIs<A, S>(next, gain, f, pending, law, ends, s, xs, 0), cong((z : Int) => z + suffixSum<A>(f, xs), idle(xs)))
 
+// ---------------------------------------------------------------------------
+// S3. A sum with a mode that earlier positions set (2024 Day 3 part 2)
+// ---------------------------------------------------------------------------
+
+// f at every position, with the mode c that the positions before it left; a position may set a new mode,
+// `set(xs)` (it sees the list from there on, as f does), which applies after f has seen that position
+function modeSum<A, C>(set : (List<A>) -> Option<C>, f : (C, List<A>) -> Int, c : C, xs : List<A>) -> Int = switch xs {
+  Nil => 0;
+  Cons(x, rest) => f(c, Cons(x, rest)) + modeRest<A, C>(set, f, c, set(Cons(x, rest)), rest);
+}
+// the rest of the list, with the mode set here if any, else the one before. A `switch` on what this position sets
+// hands on c itself or the value set, never a term that grows along the list. A first version handed on `upd(c, xs)`
+// unevaluated (the checker doesn't share it): an example of 10 positions cost 0.3 s of `fable check`, 16 cost 2 s and
+// 20 cost 27 s, whatever the positions held. This one: 0.1 s for 20
+function modeRest<A, C>(set : (List<A>) -> Option<C>, f : (C, List<A>) -> Int, c : C, o : Option<C>, rest : List<A>) -> Int = switch o {
+  None => modeSum<A, C>(set, f, c, rest);
+  Some(d) => modeSum<A, C>(set, f, d, rest);
+}
+erased function modeRestIs<A, C>(set : (List<A>) -> Option<C>, f : (C, List<A>) -> Int, c : C, o : Option<C>, rest : List<A>)
+    -> Id<Int>[modeRest<A, C>(set, f, c, o, rest), modeSum<A, C>(set, f, withDefault<C>(c, o), rest)] = switch o {
+  None => Refl;
+  Some(d) => Refl;
+}
+
+// one step, accounted for, with f at the mode the specification has at the current position
+function ModeLaw<A, S, C>(next : (S, A) -> S, gain : (S, A) -> Int, f : (C, List<A>) -> Int, mode : (S, List<A>) -> C,
+                          pending : (S, List<A>) -> Int) -> Type =
+  (s : S, x : A, rest : List<A>) -> Id<Int>[gain(s, x) + pending(next(s, x), rest),
+                                            pending(s, Cons(x, rest)) + f(mode(s, Cons(x, rest)), Cons(x, rest))]
+
+// one step moves the specification's mode as the current position sets it
+function ModeMoves<A, S, C>(next : (S, A) -> S, set : (List<A>) -> Option<C>, mode : (S, List<A>) -> C) -> Type =
+  (s : S, x : A, rest : List<A>) -> Id<C>[mode(next(s, x), rest), withDefault<C>(mode(s, Cons(x, rest)), set(Cons(x, rest)))]
+
+// the pass is the sum over every position at the specification's modes, plus what was pending, plus the accumulator.
+// The mode is a variable c with an equation, and no `cong` rewrites the mode inside a `modeSum`: the release refuses
+// to turn `Id<C>[a, b]` into `Id<Int>[modeSum(…, a, xs), modeSum(…, b, xs)]` for an unknown xs (a budget error, also by
+// `switch e { Refl => Refl; }`), for any recursive function whose recursive call is under `+` or a constructor. The
+// equation is used only where c meets f, which is not recursive.
+erased function modeIs<A, S, C>(next : (S, A) -> S, gain : (S, A) -> Int, set : (List<A>) -> Option<C>, f : (C, List<A>) -> Int,
+                               mode : (S, List<A>) -> C, pending : (S, List<A>) -> Int,
+                               law : ModeLaw<A, S, C>(next, gain, f, mode, pending), moves : ModeMoves<A, S, C>(next, set, mode),
+                               ends : ScanEnds<A, S>(pending), s : S, c : C, xs : List<A>, e : Id<C>[mode(s, xs), c], acc : Int)
+    -> Id<Int>[scan<A, S>(next, gain, s, xs, acc), acc + pending(s, xs) + modeSum<A, C>(set, f, c, xs)] = switch xs {
+  Nil => cong((z : Int) => acc + z, sym(ends(s)));
+  Cons(x, rest) =>
+    trans(modeIs<A, S, C>(next, gain, set, f, mode, pending, law, moves, ends, next(s, x), withDefault<C>(c, set(Cons(x, rest))), rest,
+                          trans(moves(s, x, rest), cong((d : C) => withDefault<C>(d, set(Cons(x, rest))), e)), acc + gain(s, x)),
+    trans(cong((z : Int) => acc + gain(s, x) + pending(next(s, x), rest) + z, sym(modeRestIs<A, C>(set, f, c, set(Cons(x, rest)), rest))),
+    trans(cong((z : Int) => acc + z + modeRest<A, C>(set, f, c, set(Cons(x, rest)), rest), law(s, x, rest)),
+          cong((d : C) => acc + pending(s, Cons(x, rest)) + f(d, Cons(x, rest)) + modeRest<A, C>(set, f, c, set(Cons(x, rest)), rest), e))));
+}
+
+// from a state with nothing pending, whose mode is c0 whatever follows: the pass is the sum from c0
+erased function modeTotal<A, S, C>(next : (S, A) -> S, gain : (S, A) -> Int, set : (List<A>) -> Option<C>, f : (C, List<A>) -> Int,
+                                  mode : (S, List<A>) -> C, pending : (S, List<A>) -> Int,
+                                  law : ModeLaw<A, S, C>(next, gain, f, mode, pending), moves : ModeMoves<A, S, C>(next, set, mode),
+                                  ends : ScanEnds<A, S>(pending), s : S, c0 : C,
+                                  idle : (ys : List<A>) -> Id<Int>[pending(s, ys), 0], starts : (ys : List<A>) -> Id<C>[mode(s, ys), c0],
+                                  xs : List<A>)
+    -> Id<Int>[scan<A, S>(next, gain, s, xs, 0), modeSum<A, C>(set, f, c0, xs)] =
+  trans(modeIs<A, S, C>(next, gain, set, f, mode, pending, law, moves, ends, s, c0, xs, starts(xs), 0),
+        cong((z : Int) => z + modeSum<A, C>(set, f, c0, xs), idle(xs)))
+
 export { suffixSum, scan, ScanLaw, ScanEnds, scanIs, scanTotal }
+export { modeSum, modeRest, modeRestIs, ModeLaw, ModeMoves, modeIs, modeTotal }
