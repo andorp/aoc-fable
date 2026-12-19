@@ -280,7 +280,7 @@ Section 11 of `part1.fab` checks at compile time:
 - that region 3 is settled by neither bound (`exArea3`: 49 cells ≤ 60, but 7 presents > 4 boxes).
 
 A pin `packOk` of region 2's placement (42 cells, 861 pairs) cost 9.5 s of `fable check` and was dropped: the drawing pins more (every letter in its place)
-for about 2 s, and the run-time test covers the rest. The pins take `fable check` from 7 s to 17.5 s, which `fable run` pays each time.
+for about 2 s, and the run-time test covers the rest. The pins take `fable check` from 7.5 s to 13 s (measured one check at a time), which `fable run` pays each time.
 
 ## 9. Try breaking it
 
@@ -333,7 +333,7 @@ The 86 open regions are the 43 "no fit" twice: each a proven range whose lower e
 ## 11. Running it
 
 ```
-fable check 2025/day12/part1.fab                                   # about 17 s, 10 of them the pins
+fable check 2025/day12/part1.fab                                   # about 13 s, 5 of them the pins
 fable run 2025/day12/part1.fab 2025/day12/example                  # 2 (proven: between 2 and 3; open: region 3 …)
 scripts/run.sh 2025 12 1                                           # both bundles on the input: 557
 python3 2025/day12/reference/part1.py 2025/day12/input             # the reference
