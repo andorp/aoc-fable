@@ -59,4 +59,8 @@ function half(n : Nat) -> Nat = switch n { Z => Z; S(m) => switch m { Z => Z; S(
 // distance (2025 Day 9). One recursion over both, so its laws are plain inductions (lib/natprops.fab, N16)
 function apart(a : Nat, b : Nat) -> Nat = switch a { Z => b; S(p) => switch b { Z => a; S(q) => apart(p, q); }; }
 
-export { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half, apart }
+// is n odd: two steps at a time, like `half` (2025 Day 10 part 2), so that n = (odd(n) ? 1 : 0) + 2 half(n)
+// is one induction (lib/natprops.fab, N19)
+function odd(n : Nat) -> Bool = switch n { Z => false; S(m) => switch m { Z => true; S(j) => odd(j); }; }
+
+export { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half, apart, odd }

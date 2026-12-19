@@ -1,0 +1,320 @@
+// lib/natvec.fab: vectors of naturals, and a 0/1 matrix acting on them, with the laws a proof needs.
+//
+//     import { vzero, vadd, vsub, vhalf, vodd, vtotal, vecEqN, isZeroV, natsOf, scale, combo, bump,
+//              vaddZeroL, vaddZeroR, vaddAssoc, vaddLeftComm, comboAdd, comboZero, comboBump, totalAdd, totalBump,
+//              totalZero, totalNone, lowHalfV, oddV, childV, vecEqNSound, vecEqNRefl, isZeroVZero,
+//              Subset, MkSubset, setOf, sumOf, sumOfIs, subsets, SubsetIn, MkSubsetIn, subsetsAll } from "../../lib/natvec.fab"
+//
+// Written here (2025 Day 10 part 2, buttons that raise counters). A vector of naturals is a point of
+// N^n; a list of b columns of n `Bool`s is a 0/1 matrix, and `combo(n, cols, xs)` is the matrix times
+// the vector xs of b naturals: the sum of xs[j] times column j. Every function is a structural
+// recursion over the vectors, so every law is an induction that reduces to a `Nat` law of
+// lib/natprops.fab, applied component by component.
+//
+//   - componentwise: `vzero`, `vadd`, `vsub` (truncated, `natSub`), `vhalf`, `vodd` (the parities),
+//     `vtotal` (the sum of the components), `vecEqN` (equality, with `vecEqNSound`/`vecEqNRefl`),
+//     `isZeroV`, `natsOf` (a 0/1 vector as naturals), `scale(x, c)` (x times a 0/1 vector);
+//   - the matrix: `combo` with its linearity, `comboAdd` (of a sum), `comboZero` (of zero),
+//     `comboBump` (one more on component j adds column j); `bump` (one more on component j) with
+//     `totalBump`; `totalAdd`, `totalZero`, `totalNone` (a vector with sum zero is zero);
+//   - halving: `lowHalfV` (x is its parities plus twice its half), `oddV` (adding twice a vector keeps
+//     the parities), `childV` ((a + 2y - a) / 2 = y: the half of what is left after a);
+//   - every set of columns with its sum: `Subset(n, b, cols)` (`MkSubset(s, a, ok)`, ok: a is the matrix
+//     times s), `subsets` (all 2^b of them, each sum one addition from a shorter set's), `subsetsAll` (every
+//     set is listed: `SubsetIn`, an entry of the list whose set it is), `setOf`, `sumOf`, `sumOfIs`.
+
+import { Nat, Z, S, natAdd, natSub, natLeq } from "fable:nat"
+import { List, Cons, Nil, map, appendList } from "fable:list"
+import { Elem, Here, elemFst, elemSnd, elemMap } from "./elem.fab"
+import { Vec, VNil, VCons, index } from "fable:vec"
+import { Fin, FZ, FS } from "fable:fin"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { natEq, half, odd } from "./nat.fab"
+import { plusZero, plusSucc, plusAssoc, plusSwap, plusSwap4, natSound, natEqRefl, lowHalf, oddPlusDouble, subPlus, halfDouble } from "./natprops.fab"
+
+// ---------------------------------------------------------------------------
+// V1. Componentwise
+// ---------------------------------------------------------------------------
+
+function vzero(n : Nat) -> Vec<Nat>[n] = switch n { Z => VNil; S(k) => VCons(Z, vzero(k)); }
+
+function vadd<n : Nat>(a : Vec<Nat>[n], b : Vec<Nat>[n]) -> Vec<Nat>[n] = switch a {
+  VNil => VNil;
+  VCons<m>(x, xs) => switch b { VCons(y, ys) => VCons(natAdd(x, y), vadd<m>(xs, ys)); };
+}
+
+function vsub<n : Nat>(a : Vec<Nat>[n], b : Vec<Nat>[n]) -> Vec<Nat>[n] = switch a {
+  VNil => VNil;
+  VCons<m>(x, xs) => switch b { VCons(y, ys) => VCons(natSub(x, y), vsub<m>(xs, ys)); };
+}
+
+function vhalf<n : Nat>(a : Vec<Nat>[n]) -> Vec<Nat>[n] = switch a { VNil => VNil; VCons<m>(x, xs) => VCons(half(x), vhalf<m>(xs)); }
+
+function vodd<n : Nat>(a : Vec<Nat>[n]) -> Vec<Bool>[n] = switch a { VNil => VNil; VCons<m>(x, xs) => VCons(odd(x), vodd<m>(xs)); }
+
+function vtotal<n : Nat>(a : Vec<Nat>[n]) -> Nat = switch a { VNil => Z; VCons<m>(x, xs) => natAdd(x, vtotal<m>(xs)); }
+
+function vecEqN<n : Nat>(a : Vec<Nat>[n], b : Vec<Nat>[n]) -> Bool = switch a {
+  VNil => true;
+  VCons<m>(x, xs) => switch b { VCons(y, ys) => natEq(x, y) ? vecEqN<m>(xs, ys) : false; };
+}
+
+function isZeroV<n : Nat>(a : Vec<Nat>[n]) -> Bool = switch a {
+  VNil => true;
+  VCons<m>(x, xs) => switch x { Z => isZeroV<m>(xs); S(k) => false; };
+}
+
+// a 0/1 vector as naturals
+function natsOf<n : Nat>(s : Vec<Bool>[n]) -> Vec<Nat>[n] = switch s { VNil => VNil; VCons<m>(on, r) => VCons(on ? S(Z) : Z, natsOf<m>(r)); }
+
+// x times a 0/1 vector
+function scale<n : Nat>(x : Nat, c : Vec<Bool>[n]) -> Vec<Nat>[n] = switch c { VNil => VNil; VCons<m>(on, r) => VCons(on ? x : Z, scale<m>(x, r)); }
+
+// ---------------------------------------------------------------------------
+// V2. The matrix
+// ---------------------------------------------------------------------------
+
+// the columns times xs: xs[j] times column j, summed
+function combo<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b], xs : Vec<Nat>[b]) -> Vec<Nat>[n] = switch cols {
+  VNil => vzero(n);
+  VCons<k>(c, cs) => switch xs { VCons(x, rest) => vadd<n>(scale<n>(x, c), combo<k>(n, cs, rest)); };
+}
+
+// one more on component j
+function bump<b : Nat>(j : Fin[b], xs : Vec<Nat>[b]) -> Vec<Nat>[b] = switch xs {
+  VNil => impossible "Fin[Z] is empty";
+  VCons<k>(x, rest) => switch j { FZ => VCons(S(x), rest); FS(i) => VCons(x, bump<k>(i, rest)); };
+}
+
+// ---------------------------------------------------------------------------
+// V3. Laws
+// ---------------------------------------------------------------------------
+
+// two equal heads and two equal tails
+erased function vcons2<m : Nat>(x : Nat, y : Nat, xs : Vec<Nat>[m], ys : Vec<Nat>[m], e : Id<Nat>[x, y], f : Id<Vec<Nat>[m]>[xs, ys])
+    -> Id<Vec<Nat>[S(m)]>[VCons(x, xs), VCons(y, ys)] =
+  trans(cong((z : Nat) => VCons<Nat, m>(z, xs), e), cong((zs : Vec<Nat>[m]) => VCons<Nat, m>(y, zs), f))
+
+erased function vaddZeroL(n : Nat, a : Vec<Nat>[n]) -> Id<Vec<Nat>[n]>[vadd<n>(vzero(n), a), a] = switch a {
+  VNil => Refl;
+  VCons<m>(x, xs) => vcons2<m>(x, x, vadd<m>(vzero(m), xs), xs, Refl, vaddZeroL(m, xs));
+}
+
+erased function vaddZeroR(n : Nat, a : Vec<Nat>[n]) -> Id<Vec<Nat>[n]>[vadd<n>(a, vzero(n)), a] = switch a {
+  VNil => Refl;
+  VCons<m>(x, xs) => vcons2<m>(natAdd(x, Z), x, vadd<m>(xs, vzero(m)), xs, plusZero(x), vaddZeroR(m, xs));
+}
+
+erased function vaddAssoc<n : Nat>(a : Vec<Nat>[n], b : Vec<Nat>[n], c : Vec<Nat>[n]) -> Id<Vec<Nat>[n]>[vadd<n>(vadd<n>(a, b), c), vadd<n>(a, vadd<n>(b, c))] = switch a {
+  VNil => switch b { VNil => switch c { VNil => Refl; }; };
+  VCons<m>(x, xs) => switch b { VCons(y, ys) => switch c { VCons(z, zs) =>
+    vcons2<m>(natAdd(natAdd(x, y), z), natAdd(x, natAdd(y, z)), vadd<m>(vadd<m>(xs, ys), zs), vadd<m>(xs, vadd<m>(ys, zs)), plusAssoc(x, y, z), vaddAssoc<m>(xs, ys, zs)); }; };
+}
+
+erased function vaddLeftComm<n : Nat>(a : Vec<Nat>[n], b : Vec<Nat>[n], c : Vec<Nat>[n]) -> Id<Vec<Nat>[n]>[vadd<n>(a, vadd<n>(b, c)), vadd<n>(b, vadd<n>(a, c))] = switch a {
+  VNil => switch b { VNil => switch c { VNil => Refl; }; };
+  VCons<m>(x, xs) => switch b { VCons(y, ys) => switch c { VCons(z, zs) =>
+    vcons2<m>(natAdd(x, natAdd(y, z)), natAdd(y, natAdd(x, z)), vadd<m>(xs, vadd<m>(ys, zs)), vadd<m>(ys, vadd<m>(xs, zs)), plusSwap(y, x, z), vaddLeftComm<m>(xs, ys, zs)); }; };
+}
+
+erased function vaddSwap4<n : Nat>(a : Vec<Nat>[n], b : Vec<Nat>[n], c : Vec<Nat>[n], d : Vec<Nat>[n])
+    -> Id<Vec<Nat>[n]>[vadd<n>(vadd<n>(a, b), vadd<n>(c, d)), vadd<n>(vadd<n>(a, c), vadd<n>(b, d))] = switch a {
+  VNil => switch b { VNil => switch c { VNil => switch d { VNil => Refl; }; }; };
+  VCons<m>(x, xs) => switch b { VCons(y, ys) => switch c { VCons(z, zs) => switch d { VCons(w, ws) =>
+    vcons2<m>(natAdd(natAdd(x, y), natAdd(z, w)), natAdd(natAdd(x, z), natAdd(y, w)),
+      vadd<m>(vadd<m>(xs, ys), vadd<m>(zs, ws)), vadd<m>(vadd<m>(xs, zs), vadd<m>(ys, ws)), plusSwap4(x, y, z, w), vaddSwap4<m>(xs, ys, zs, ws)); }; }; };
+}
+
+// one component of `scale` at a sum, split on the bit
+erased function scaleBit(on : Bool, x : Nat, y : Nat) -> Id<Nat>[on ? natAdd(x, y) : Z, natAdd(on ? x : Z, on ? y : Z)] {
+  if (on) { return Refl; }
+  return Refl;
+}
+erased function scaleAdd<n : Nat>(x : Nat, y : Nat, c : Vec<Bool>[n]) -> Id<Vec<Nat>[n]>[scale<n>(natAdd(x, y), c), vadd<n>(scale<n>(x, c), scale<n>(y, c))] = switch c {
+  VNil => Refl;
+  VCons<m>(on, r) => vcons2<m>(on ? natAdd(x, y) : Z, natAdd(on ? x : Z, on ? y : Z), scale<m>(natAdd(x, y), r), vadd<m>(scale<m>(x, r), scale<m>(y, r)),
+    scaleBit(on, x, y), scaleAdd<m>(x, y, r));
+}
+
+erased function zeroBit(on : Bool) -> Id<Nat>[on ? Z : Z, Z] {
+  if (on) { return Refl; }
+  return Refl;
+}
+erased function scaleZero(n : Nat, c : Vec<Bool>[n]) -> Id<Vec<Nat>[n]>[scale<n>(Z, c), vzero(n)] = switch c {
+  VNil => Refl;
+  VCons<m>(on, r) => vcons2<m>(on ? Z : Z, Z, scale<m>(Z, r), vzero(m), zeroBit(on), scaleZero(m, r));
+}
+
+// the columns times a sum is the sum of the columns times each
+erased function comboAdd<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b], xs : Vec<Nat>[b], ys : Vec<Nat>[b])
+    -> Id<Vec<Nat>[n]>[combo<b>(n, cols, vadd<b>(xs, ys)), vadd<n>(combo<b>(n, cols, xs), combo<b>(n, cols, ys))] = switch cols {
+  VNil => switch xs { VNil => switch ys { VNil => sym(vaddZeroL(n, vzero(n))); }; };
+  VCons<k>(c, cs) => switch xs { VCons(x, xr) => switch ys { VCons(y, yr) =>
+    trans(cong((v : Vec<Nat>[n]) => vadd<n>(v, combo<k>(n, cs, vadd<k>(xr, yr))), scaleAdd<n>(x, y, c)),
+      trans(cong((v : Vec<Nat>[n]) => vadd<n>(vadd<n>(scale<n>(x, c), scale<n>(y, c)), v), comboAdd<k>(n, cs, xr, yr)),
+        vaddSwap4<n>(scale<n>(x, c), scale<n>(y, c), combo<k>(n, cs, xr), combo<k>(n, cs, yr)))); }; };
+}
+
+// the columns times zero is zero
+erased function comboZero(n : Nat, b : Nat, cols : Vec<Vec<Bool>[n]>[b]) -> Id<Vec<Nat>[n]>[combo<b>(n, cols, vzero(b)), vzero(n)] = switch cols {
+  VNil => Refl;
+  VCons<k>(c, cs) => trans(cong((v : Vec<Nat>[n]) => vadd<n>(v, combo<k>(n, cs, vzero(k))), scaleZero(n, c)),
+    trans(vaddZeroL(n, combo<k>(n, cs, vzero(k))), comboZero(n, k, cs)));
+}
+
+// one more press of column j adds column j (once: `scale(S(Z), …)`)
+erased function comboBump<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b], j : Fin[b], xs : Vec<Nat>[b])
+    -> Id<Vec<Nat>[n]>[combo<b>(n, cols, bump<b>(j, xs)), vadd<n>(scale<n>(S(Z), index<Vec<Bool>[n], b>(j, cols)), combo<b>(n, cols, xs))] = switch cols {
+  VNil => impossible "Fin[Z] is empty";
+  VCons<k>(c, cs) => switch xs { VCons(x, rest) => switch j {
+    FZ => trans(cong((v : Vec<Nat>[n]) => vadd<n>(v, combo<k>(n, cs, rest)), scaleAdd<n>(S(Z), x, c)),
+            vaddAssoc<n>(scale<n>(S(Z), c), scale<n>(x, c), combo<k>(n, cs, rest)));
+    FS(i) => trans(cong((v : Vec<Nat>[n]) => vadd<n>(scale<n>(x, c), v), comboBump<k>(n, cs, i, rest)),
+            vaddLeftComm<n>(scale<n>(x, c), scale<n>(S(Z), index<Vec<Bool>[n], k>(i, cs)), combo<k>(n, cs, rest)));
+  }; };
+}
+
+// sums
+erased function totalAdd<n : Nat>(a : Vec<Nat>[n], b : Vec<Nat>[n]) -> Id<Nat>[vtotal<n>(vadd<n>(a, b)), natAdd(vtotal<n>(a), vtotal<n>(b))] = switch a {
+  VNil => switch b { VNil => Refl; };
+  VCons<m>(x, xs) => switch b { VCons(y, ys) =>
+    trans(cong((t : Nat) => natAdd(natAdd(x, y), t), totalAdd<m>(xs, ys)), plusSwap4(x, y, vtotal<m>(xs), vtotal<m>(ys))); };
+}
+
+erased function totalBump<b : Nat>(j : Fin[b], xs : Vec<Nat>[b]) -> Id<Nat>[vtotal<b>(bump<b>(j, xs)), S(vtotal<b>(xs))] = switch xs {
+  VNil => impossible "Fin[Z] is empty";
+  VCons<k>(x, rest) => switch j {
+    FZ => Refl;
+    FS(i) => trans(cong((t : Nat) => natAdd(x, t), totalBump<k>(i, rest)), plusSucc(x, vtotal<k>(rest)));
+  };
+}
+
+erased function totalZero(n : Nat) -> Id<Nat>[vtotal<n>(vzero(n)), Z] = switch n { Z => Refl; S(k) => totalZero(k); }
+
+// a vector whose sum is at most zero is zero
+erased function totalNone(n : Nat, a : Vec<Nat>[n], h : IsTrue(natLeq(vtotal<n>(a), Z))) -> Id<Vec<Nat>[n]>[a, vzero(n)] = switch a {
+  VNil => Refl;
+  VCons<m>(x, xs) => switch x {
+    Z => vcons2<m>(Z, Z, xs, vzero(m), Refl, totalNone(m, xs, h));
+    S(k) => switch h { };
+  };
+}
+
+// halving: x is its parities plus twice its half
+erased function lowHalfV<n : Nat>(a : Vec<Nat>[n]) -> Id<Vec<Nat>[n]>[a, vadd<n>(natsOf<n>(vodd<n>(a)), vadd<n>(vhalf<n>(a), vhalf<n>(a)))] = switch a {
+  VNil => Refl;
+  VCons<m>(x, xs) => vcons2<m>(x, natAdd(odd(x) ? S(Z) : Z, natAdd(half(x), half(x))), xs, vadd<m>(natsOf<m>(vodd<m>(xs)), vadd<m>(vhalf<m>(xs), vhalf<m>(xs))),
+    lowHalf(x), lowHalfV<m>(xs));
+}
+
+// adding twice a vector keeps the parities
+erased function oddV<n : Nat>(a : Vec<Nat>[n], y : Vec<Nat>[n]) -> Id<Vec<Bool>[n]>[vodd<n>(vadd<n>(a, vadd<n>(y, y))), vodd<n>(a)] = switch a {
+  VNil => switch y { VNil => Refl; };
+  VCons<m>(x, xs) => switch y { VCons(u, us) =>
+    trans(cong((v : Vec<Bool>[m]) => VCons<Bool, m>(odd(natAdd(x, natAdd(u, u))), v), oddV<m>(xs, us)),
+      cong((o : Bool) => VCons<Bool, m>(o, vodd<m>(xs)), oddPlusDouble(x, u))); };
+}
+
+// what is left of a + 2y after a, halved, is y
+erased function childV<n : Nat>(a : Vec<Nat>[n], y : Vec<Nat>[n]) -> Id<Vec<Nat>[n]>[vhalf<n>(vsub<n>(vadd<n>(a, vadd<n>(y, y)), a)), y] = switch a {
+  VNil => switch y { VNil => Refl; };
+  VCons<m>(x, xs) => switch y { VCons(u, us) =>
+    vcons2<m>(half(natSub(natAdd(x, natAdd(u, u)), x)), u, vhalf<m>(vsub<m>(vadd<m>(xs, vadd<m>(us, us)), xs)), us,
+      trans(cong((z : Nat) => half(z), subPlus(x, natAdd(u, u))), halfDouble(u)), childV<m>(xs, us)); };
+}
+
+// equality
+erased function vecEqNSound<n : Nat>(a : Vec<Nat>[n], b : Vec<Nat>[n]) -> (h : IsTrue(vecEqN<n>(a, b))) -> Id<Vec<Nat>[n]>[a, b] = switch a {
+  VNil => switch b { VNil => (h) => Refl; };
+  VCons<m>(x, xs) => switch b { VCons(y, ys) => (h) => eqNBy<m>(x, y, xs, ys, natEq(x, y), Refl, h); };
+}
+erased function eqNBy<m : Nat>(x : Nat, y : Nat, xs : Vec<Nat>[m], ys : Vec<Nat>[m], s : Bool, e : Id<Bool>[natEq(x, y), s],
+    h : IsTrue(s ? vecEqN<m>(xs, ys) : false)) -> Id<Vec<Nat>[S(m)]>[VCons(x, xs), VCons(y, ys)] {
+  if (s) { return vcons2<m>(x, y, xs, ys, natSound(x, y, idIsTrueN(natEq(x, y), e)), vecEqNSound<m>(xs, ys)(h)); }
+  return switch h { };
+}
+erased function idIsTrueN(b : Bool, e : Id<Bool>[b, true]) -> IsTrue(b) = switch e { Refl => trivial; }
+
+erased function vecEqNRefl<n : Nat>(a : Vec<Nat>[n]) -> IsTrue(vecEqN<n>(a, a)) = switch a {
+  VNil => trivial;
+  VCons<m>(x, xs) => reflBy<m>(x, xs, natEq(x, x), natEqRefl(x));
+}
+erased function reflBy<m : Nat>(x : Nat, xs : Vec<Nat>[m], s : Bool, h : IsTrue(s)) -> IsTrue(s ? vecEqN<m>(xs, xs) : false) {
+  if (s) { return vecEqNRefl<m>(xs); }
+  return h;
+}
+
+erased function isZeroVZero(n : Nat) -> IsTrue(isZeroV<n>(vzero(n))) = switch n { Z => trivial; S(k) => isZeroVZero(k); }
+
+// ---------------------------------------------------------------------------
+// V4. Every 0/1 combination of the columns, with its sum
+// ---------------------------------------------------------------------------
+
+// A set of columns s (true where taken) with its sum a, proven to be the matrix times s.
+data Subset(n : Nat, b : Nat, cols : Vec<Vec<Bool>[n]>[b]) {
+  MkSubset(s : Vec<Bool>[b], a : Vec<Nat>[n], erased ok : Id<Vec<Nat>[n]>[a, combo<b>(n, cols, natsOf<b>(s))])
+}
+function setOf<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b], p : Subset(n, b, cols)) -> Vec<Bool>[b] = switch p { MkSubset(s, a, ok) => s; }
+function sumOf<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b], p : Subset(n, b, cols)) -> Vec<Nat>[n] = switch p { MkSubset(s, a, ok) => a; }
+erased function sumOfIs<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b], p : Subset(n, b, cols))
+    -> Id<Vec<Nat>[n]>[sumOf<b>(n, cols, p), combo<b>(n, cols, natsOf<b>(setOf<b>(n, cols, p)))] = switch p { MkSubset(s, a, ok) => ok; }
+
+// one column more, left out (the sum stays) or taken (one addition)
+erased function offOk<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], s : Vec<Bool>[k], a : Vec<Nat>[n],
+    ok : Id<Vec<Nat>[n]>[a, combo<k>(n, cs, natsOf<k>(s))]) -> Id<Vec<Nat>[n]>[a, vadd<n>(scale<n>(Z, c), combo<k>(n, cs, natsOf<k>(s)))] =
+  trans(ok, sym(trans(cong((v : Vec<Nat>[n]) => vadd<n>(v, combo<k>(n, cs, natsOf<k>(s))), scaleZero(n, c)), vaddZeroL(n, combo<k>(n, cs, natsOf<k>(s))))))
+function subOff<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], p : Subset(n, k, cs)) -> Subset(n, S(k), VCons(c, cs)) = switch p {
+  MkSubset(s, a, ok) => MkSubset(n, S(k), VCons(c, cs), VCons(false, s), a, offOk<k>(n, c, cs, s, a, ok));
+}
+function subOn<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], p : Subset(n, k, cs)) -> Subset(n, S(k), VCons(c, cs)) = switch p {
+  MkSubset(s, a, ok) => MkSubset(n, S(k), VCons(c, cs), VCons(true, s), vadd<n>(scale<n>(S(Z), c), a),
+    cong((v : Vec<Nat>[n]) => vadd<n>(scale<n>(S(Z), c), v), ok));
+}
+
+// every set, with its sum: 2^b sets, one addition of n each (the matrix times each set would be b of them)
+function subsets<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b]) -> List<Subset(n, b, cols)> = switch cols {
+  VNil => Cons(MkSubset(n, Z, VNil, VNil, vzero(n), Refl), Nil);
+  VCons<k>(c, cs) => subsetsFrom<k>(n, c, cs, subsets<k>(n, cs));
+}
+function subsetsFrom<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], ps : List<Subset(n, k, cs)>) -> List<Subset(n, S(k), VCons(c, cs))> =
+  appendList(map((p : Subset(n, k, cs)) => subOff<k>(n, c, cs, p), ps), map((p : Subset(n, k, cs)) => subOn<k>(n, c, cs, p), ps))
+
+// every set is listed: an entry of the list whose set it is
+data SubsetIn(n : Nat, b : Nat, cols : Vec<Vec<Bool>[n]>[b], s : Vec<Bool>[b]) {
+  MkSubsetIn(p : Subset(n, b, cols), erased m : Elem<Subset(n, b, cols)>[p, subsets<b>(n, cols)], erased e : Id<Vec<Bool>[b]>[setOf<b>(n, cols, p), s])
+}
+erased function setOff<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], p : Subset(n, k, cs))
+    -> Id<Vec<Bool>[S(k)]>[setOf<S(k)>(n, VCons(c, cs), subOff<k>(n, c, cs, p)), VCons(false, setOf<k>(n, cs, p))] = switch p { MkSubset(s, a, ok) => Refl; }
+erased function setOn<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], p : Subset(n, k, cs))
+    -> Id<Vec<Bool>[S(k)]>[setOf<S(k)>(n, VCons(c, cs), subOn<k>(n, c, cs, p)), VCons(true, setOf<k>(n, cs, p))] = switch p { MkSubset(s, a, ok) => Refl; }
+
+erased function subsetsAll<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b], s : Vec<Bool>[b]) -> SubsetIn(n, b, cols, s) = switch cols {
+  VNil => switch s { VNil => MkSubsetIn(n, Z, VNil, VNil, MkSubset(n, Z, VNil, VNil, vzero(n), Refl), Here, Refl); };
+  VCons<k>(c, cs) => switch s { VCons(x, r) => subsetsBy<k>(n, c, cs, x, r, subsetsAll<k>(n, cs, r)); };
+}
+erased function subsetsBy<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], x : Bool, r : Vec<Bool>[k], i : SubsetIn(n, k, cs, r))
+    -> SubsetIn(n, S(k), VCons(c, cs), VCons(x, r)) = switch i {
+  MkSubsetIn(p, m, e) => subsetsAt<k>(n, c, cs, x, r, p, m, e);
+}
+erased function subsetsAt<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], x : Bool, r : Vec<Bool>[k], p : Subset(n, k, cs),
+    m : Elem<Subset(n, k, cs)>[p, subsets<k>(n, cs)], e : Id<Vec<Bool>[k]>[setOf<k>(n, cs, p), r]) -> SubsetIn(n, S(k), VCons(c, cs), VCons(x, r)) {
+  const lo = (q : Subset(n, k, cs)) => subOff<k>(n, c, cs, q);
+  const hi = (q : Subset(n, k, cs)) => subOn<k>(n, c, cs, q);
+  if (x) {
+    return MkSubsetIn(n, S(k), VCons(c, cs), VCons(true, r), subOn<k>(n, c, cs, p),
+      elemSnd(subOn<k>(n, c, cs, p), map(lo, subsets<k>(n, cs)), map(hi, subsets<k>(n, cs)), elemMap(hi, p, subsets<k>(n, cs), m)),
+      trans(setOn<k>(n, c, cs, p), cong((v : Vec<Bool>[k]) => VCons<Bool, k>(true, v), e)));
+  }
+  return MkSubsetIn(n, S(k), VCons(c, cs), VCons(false, r), subOff<k>(n, c, cs, p),
+    elemFst(subOff<k>(n, c, cs, p), map(lo, subsets<k>(n, cs)), map(hi, subsets<k>(n, cs)), elemMap(lo, p, subsets<k>(n, cs), m)),
+    trans(setOff<k>(n, c, cs, p), cong((v : Vec<Bool>[k]) => VCons<Bool, k>(false, v), e)));
+}
+
+export {
+  vzero, vadd, vsub, vhalf, vodd, vtotal, vecEqN, isZeroV, natsOf, scale, combo, bump,
+  vcons2, vaddZeroL, vaddZeroR, vaddAssoc, vaddLeftComm, vaddSwap4, scaleBit, scaleAdd, zeroBit, scaleZero,
+  comboAdd, comboZero, comboBump, totalAdd, totalBump, totalZero, totalNone, lowHalfV, oddV, childV,
+  vecEqNSound, eqNBy, idIsTrueN, vecEqNRefl, reflBy, isZeroVZero,
+  Subset, MkSubset, setOf, sumOf, sumOfIs, offOk, subOff, subOn, subsets, subsetsFrom, SubsetIn, MkSubsetIn, setOff, setOn, subsetsAll, subsetsBy, subsetsAt
+}

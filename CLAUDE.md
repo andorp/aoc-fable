@@ -48,6 +48,7 @@ lib/*.fab, lib/README.md          our library for the release, shared by every y
 scripts/build-js.py [day|year]    builds both JS bundles and writes results.md (exit 1 on a difference)
 scripts/run.sh <year> <day> [part] [in]   runs both bundles on the input (rebuilds stale ones), with timings
 scripts/check-snippets.py         every ```fable line of a README appears in the day's .fab, lib/ or the stdlib
+scripts/lib-users.py <module…>    the days that use some lib/ modules, directly or through lib/ (for /rebuild-days)
 ```
 
 **Which year.** Every year has its folder (`2015/` … `2026/`); `lib/`, `scripts/`, `recipes/` and
@@ -148,6 +149,11 @@ the binary order proven complete (`binLeqIs`, `binLtIs`, `binEqIs`: equal to `na
 From 2025 Day 10: `cube.fab` (`Cube<V>[n]`, a value at every corner of the n-cube, a total table read by a `Vec<Bool>[n]`: `cubeAt`, `cubeOf` +
 `cubeOfAt`, `cubeAll` + `cubeAllAt`: a test at every corner, `cubeTake`: a table from a list in bit-mask order), `Least` + `oneLeast` (`largest.fab`;
 "the fewest"), `vecAll` + `vecAllAt` (`vec.fab`; `fable:vec`'s `all` uses `&&`), and `natprops.fab` N18 (`natIsZeroSound`).
+From its part 2: `natvec.fab` (vectors of naturals and a 0/1 matrix acting on them: `vadd`, `vhalf`, `vodd`, `vtotal`, `vecEqN` + `vecEqNSound`, `combo`
+with its linearity `comboAdd`/`comboZero`/`comboBump`, `lowHalfV`, `oddV`, `childV`; `Subset` + `subsets` + `subsetsAll`: every set of columns with its
+sum, built one addition at a time, proven complete), `cube.fab` C4 (`cubeUpdate`, `corners` + `cornersAll`, `cubeGroup` + `cubeGroupIn`: a bucket per
+corner, proven to miss nothing), `odd` (`nat.fab`), `natprops.fab` N19 (`lowHalf`, `oddPlusDouble`, `subPlus`, `halfDouble`, `halfFuel`: a measure for
+halving), `elemRevOnto` (`elem.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -158,7 +164,16 @@ a queue or a map, a lemma or proven property, a proof-carrying variant of an exi
 implement it in `lib/`, not in the day. Extend the module it belongs to (a list lemma goes in
 `list.fab`, a `Nat` fact in `natprops.fab`), or start a new module when no existing one fits. The
 same holds when a `lib/` piece falls short: generalize or extend it in place, and update the days
-that use it. `lib/` is the starting point for additions to the FableScript distribution, so write
+that use it.
+
+**Which earlier days to rebuild.** An *addition* to `lib/` (a new function, lemma, section or module,
+and the import, export and header lines that come with it) changes nothing an earlier day uses: don't
+rebuild or re-run those days. Check the new code with `fable check lib/x.fab` and the day that uses
+it. Their committed plain bundles (`js/partN.js`) then lack the new definitions, since the plain
+bundle copies each imported module whole. That is harmless: nothing calls them. Only a *change* to
+an existing definition (its signature, its body, a lemma's statement or proof) needs the days that
+import the module, directly or through another `lib/` module, checked and rebuilt: `/rebuild-days`
+(`.claude/commands/rebuild-days.md`). `lib/` is the starting point for additions to the FableScript distribution, so write
 it to that standard:
 - **general**: generic over the element type where the release allows it, with no puzzle names
   or puzzle-specific assumptions;
@@ -181,7 +196,8 @@ exact signatures.
 ## Workflow for each day
 
 The detailed order of work is in `recipes/solve-day.md`. The local `/solve-day <year> <day> [part1|part2]`
-command (`.claude/commands/`, git-ignored) runs it. Summary:
+command (`.claude/commands/`, git-ignored) runs it, and `/rebuild-days [module…]` rebuilds the days that use a `lib/` module
+whose existing definitions changed. Summary:
 
 1. Read `YYYY/dayXX/part1.md` (or `part2.md`) and look at the shape of `YYYY/dayXX/input`. Compute a
    reference answer outside FableScript and save the program in `YYYY/dayXX/reference/partN.py`.
@@ -314,7 +330,10 @@ pairs of opposite lists tested), the lists hints that need not even be elements,
 step inside the rectangle changes, by a handshake over the loop's corners, and "no larger pair" from a witness tile outside the loop per pair, each tested once and
 refuting every box it lies in, with tests in binary proven *equal* to the specification where a parity needs both answers right (2025 Day 9 part 2),
 "the fewest presses" over every plan, repeats and any order included, from a height at every state of a finite system in a table that can't miss (a
-`Cube` indexed by the states themselves), zero at the goal and lowered by at most one per step: the search's distances as a potential (2025 Day 10).
+`Cube` indexed by the states themselves), zero at the goal and lowered by at most one per step: the search's distances as a potential (2025 Day 10),
+"the order doesn't matter" as a theorem (a plan adds the matrix times its counts), a recursion that halves as an induction on the presses with a
+measure lemma, the recursion's memo table as the certificate, each state tested against a bucket proven to hold every candidate, and the same table
+with "no plan" at the root as a proof that nothing works (2025 Day 10 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1367,6 +1386,30 @@ effect function main() -{IO}-> Unit {
   over the list from the last element, `solveBack(back, erased done, a : Answer(done)) -> Outcome(reverseOnto(back, done))`: one step is the
   next one's type by computation. The result is for `reverse(reverse(ms))`, and an erased `transportT` along `reverseReverse` makes it one for `ms`.
   The recursion it replaced overflowed node's stack at 20,000 elements. Mark the lists that only types read `erased`: the JavaScript then builds none.
+
+### The release, 0.48.0 (2025 Day 10 part 2)
+
+- **A test over a bucket must cover the bucket.** When a local test looks only at the candidates in a group (the sets of buttons with a state's
+  parities), the proof needs every candidate in its group: prove the grouping complete once (`cubeGroupIn`, `subsetsAll`) and the test can't skip one.
+  A wrong bucket (`vodd(vhalf(key))`) is then a type error.
+- **A recursion that halves, as an induction on a `Nat` measure.** `decreasing` refuses `half`; the theorem recurses on a fuel f, the number of presses,
+  and `halfFuel` (s + 2t ≤ f + 1 gives t ≤ f) carries the bound to the half. The program's recursion is plain code and needs no measure.
+- **Build a certificate's data as incrementally as the search does, the proof in each element.** Grouping the 2^b sets of buttons by `combo` of each
+  (b · n additions per set) took 310 ms of 770; `subsets` builds each set's sum from a shorter one's, each a `Subset` with an erased proof that its sum is
+  `combo` of its set, and the program ran in 520 ms. The proof field costs nothing in the JavaScript (`MkSubset(s, a)`).
+- **A table that bounds from below can be right and weak.** A search that adds w where it should add 2w builds a table that passes every local test
+  (min(k + w) ≤ k + 2w): only the root's comparison with the plan's length refuses it. Keep the comparison as its own test, with its own message.
+- **One certificate, two answers.** A memo table whose entries may say "no plan" (`None`) proves "nothing works" with the same theorem: the bound it would
+  give for `None` is `false`. A refusal "can't be done" is then a proven outcome (`Unmet2(why, erased m, erased member, erased none)`), not the
+  search's word; our first version printed it whenever the search found nothing, also for a search bug.
+- **An erased field can be bound by a pattern in run-time code** and handed on to another erased field: `Unmet2(why, mm, member, none) =>
+  Unmet2(…, why, mm, elemRevOnto<Machine>(mm, rest, Cons(m, done), member), none)` checks, and only `why` reaches the JavaScript.
+- **Size the oracle too.** The reference's enumeration of free variables grows as the product of their bounds: a random sweep with three free variables
+  and requirements up to 520 ran for more than ten minutes. Keep the sweep's inputs where the reference finishes (b ≤ n + 2), and let the real input
+  cover the larger machines.
+- **`scripts/build-js.py 2026` rewrites 2026 Days 4–6's `results.md`** with the release's failure (they need the development checkout): restore them with
+  `git checkout`, or rebuild the 2026 days from 7 on, one at a time (`/rebuild-days` skips them). A rebuild of every day that imports `lib/` takes
+  about an hour (2–7 minutes a day): run it only when an existing definition changed.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

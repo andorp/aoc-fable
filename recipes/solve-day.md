@@ -101,7 +101,9 @@ Use the format in `CLAUDE.md` ("Solution file format"):
    standard library nor `lib/` has (a function, a data structure, a lemma, a proven property, a
    proof-carrying variant) is written in `lib/`, not in the day: extend the module it belongs to,
    or start a new one; if an existing `lib/` piece falls short, generalize it in place and keep
-   the days that use it compiling. `lib/` feeds the FableScript distribution, so follow
+   the days that use it compiling. Adding to `lib/` needs no rebuild of earlier days; changing an
+   existing definition does: rebuild the days that import it (`CLAUDE.md`, "Which earlier days to
+   rebuild"; the local `/rebuild-days` command). `lib/` feeds the FableScript distribution, so follow
    `CLAUDE.md`'s "Missing from the libraries? Write it in `lib/`": generic, a module header with
    its origin, checked with the release, lemmas `erased`, and an entry in `lib/README.md` (the
    table, and "Toward the distribution"). Only what is about the puzzle stays in the day.

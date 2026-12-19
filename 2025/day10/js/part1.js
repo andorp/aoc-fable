@@ -72,6 +72,27 @@ const Done = { tag: "Done" };
 const Run = () => "Run";
 const MkRun = (height, run) => ({ tag: "MkRun", height, run });
 
+const Elem = (x, xs) => "Elem";
+
+const Distinct = (xs) => "Distinct";
+
+const From = (f, xs, y) => "From";
+
+const Counted = (xs, n) => "Counted";
+
+const Suffix = (xs, t) => "Suffix";
+
+const Listed = (xs) => "Listed";
+const MkListed = (i) => ({ tag: "MkListed", i });
+
+const Sub = (ys, xs) => "Sub";
+
+const PickedOne = (xs) => "PickedOne";
+const MkPickedOne = (b) => ({ tag: "MkPickedOne", b });
+
+const Picked = (xs) => "Picked";
+const MkPicked = (a, b) => ({ tag: "MkPicked", a, b });
+
 const Cube = (n) => "Cube";
 const Corner = (v) => ({ tag: "Corner", v });
 const Split = (off, on) => ({ tag: "Split", off, on });
@@ -1730,7 +1751,7 @@ function even(n) {
   return ((($a, $b) => $b === 0n ? 0n : $a % $b))(n, 2n) === 0n;
 }
 
-function odd(n) {
+function fable$nint$m$odd(n) {
   return !((((($a, $b) => $b === 0n ? 0n : $a % $b))(n, 2n) === 0n));
 }
 
@@ -2872,6 +2893,20 @@ function apart($p0, $p1) {
   }
 }
 
+function $d$d$d$d$d$d$d$d$d$dlib$dnat$m$odd($p0) {
+  while (true) {
+    let n = $p0;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return false; }
+      default: { let m = $v.pred; let $v1 = m; switch ($v1.tag) {
+  case "Z": { return true; }
+  default: { let j = $v1.pred; $p0 = j; continue; }
+} }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -3571,6 +3606,68 @@ function vecAll($p0, $p1) {
   }
 }
 
+function listedAll($p0, $p1) {
+  while (true) {
+    let t = $p0;
+    let acc = $p1;
+    let $v = t;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
+    }
+  }
+}
+
+function pickOne(xs, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = k;
+  switch ($sw.tag) {
+    case "Z": { return Some(MkPickedOne(x)); }
+    default: { let j = $sw.pred; {
+  const $sw = pickOne(rest, j);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPickedOne(o.b)); }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function pickTwo(xs, i, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = i;
+  switch ($sw.tag) {
+    case "Z": { {
+  const $sw = pickOne(rest, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPicked(x, o.b)); }
+  }
+} }
+    default: { let j = $sw.pred; {
+  const $sw = pickTwo(rest, j, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let t = $sw.value; return Some(MkPicked(t.a, t.b)); }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
 function cubeAt($p0, $p1) {
   while (true) {
     let t = $p0;
@@ -3656,6 +3753,79 @@ function takeOn(k, d, a) {
 
 function takeBoth(k, off, b) {
   return MkTaken(Split(off, b.cube), b.rest);
+}
+
+function cubeUpdate($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let f = $p0;
+    let t = $p1;
+    let s = $p2;
+    let $v = t;
+    switch ($v.tag) {
+      case "Corner": { let $b = Corner(f($v.v)); if ($t === undefined) {
+  return $b;
+} else {
+  $t.on = $b;
+  return $h;
+} }
+      default: { let a = $v.off; let b = $v.on; let $v1 = s; switch ($v1.tag) {
+  default: { let x = $v1.head; let r = $v1.tail; if (x) {
+  let $n = Split(a, undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.on = $n;
+  }
+  $t = $n;
+  $p0 = f;
+  $p1 = b;
+  $p2 = r;
+  continue;
+} else {
+  let $b = Split(cubeUpdate(f, a, r), b);
+  if ($t === undefined) {
+    return $b;
+  } else {
+    $t.on = $b;
+    return $h;
+  }
+} }
+} }
+    }
+  }
+}
+
+function corners(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Cons(VNil, Nil); }
+      default: { let k = $sw.pred; return cornersFrom(k, corners(k)); }
+    }
+  }
+}
+
+function cornersFrom(k, cs) {
+  return appendList(fable$nlist$m$map((s) => VCons(false, s), cs), fable$nlist$m$map((s) => VCons(true, s), cs));
+}
+
+function cubeGroupOnto($p0, $p1, $p2) {
+  while (true) {
+    let key = $p0;
+    let xs = $p1;
+    let acc = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let x = $v.head; let rest = $v.tail; $p0 = key; $p1 = rest; $p2 = cubeUpdate((ys) => Cons(x, ys), acc, key(x)); continue; }
+    }
+  }
+}
+
+function cubeGroup(n, key, xs) {
+  return cubeGroupOnto(key, xs, cubeOf(n, (s) => Nil));
 }
 
 function printsAs($p0, $p1, $p2) {

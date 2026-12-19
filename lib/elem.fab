@@ -32,7 +32,8 @@
 // i + 1 + k, with the `Sub` that says they are two of xs in their order (`Picked`), or `None` if xs is too short.
 //
 // Membership in `appendList(xs, ys)` (2025 Day 4 part 2): `elemFst` and `elemSnd` put an element of either list into it, and
-// `elemSplit` says in which of the two an element of it is, as an `Or` (lib/prop.fab).
+// `elemSplit` says in which of the two an element of it is, as an `Or` (lib/prop.fab). `elemRevOnto` (2025 Day 10 part 2):
+// a member of acc is a member of `reverseOnto(t, acc)`.
 //
 // Membership in `map(f, xs)` (2025 Day 7 part 2): `elemMap` puts the image of an element into it, and `elemUnmap` finds
 // the element of xs an element of it comes from (`From`).
@@ -66,6 +67,11 @@ prop Distinct<A>[xs : List<A>] {
 // membership in two lists, one after the other (2025 Day 4 part 2)
 erased function elemStep<A>(x : A, y : A, t : List<A>, m : Elem<A>[x, t]) -> Elem<A>[x, Cons(y, t)] = There(m)
 erased function elemHead<A>(x : A, y : A, t : List<A>, s : Id<A>[x, y]) -> Elem<A>[x, Cons(y, t)] = switch s { Refl => Here; }
+// a member of acc is a member of reverseOnto(t, acc), which puts t's elements in front of it (2025 Day 10 part 2)
+erased function elemRevOnto<A>(x : A, t : List<A>, acc : List<A>, m : Elem<A>[x, acc]) -> Elem<A>[x, reverseOnto(t, acc)] = switch t {
+  Nil => m;
+  Cons(y, u) => elemRevOnto<A>(x, u, Cons(y, acc), There(m));
+}
 erased function elemFst<A>(x : A, xs : List<A>, ys : List<A>, m : Elem<A>[x, xs]) -> Elem<A>[x, appendList(xs, ys)] = switch m {
   Here<z, t> => Here;
   There<z, w, t>(later) => There(elemFst(z, t, ys, later));
@@ -185,5 +191,5 @@ function pickTwo<A>(xs : List<A>, i : Nat, k : Nat) -> Option<Picked<A>(xs)> = s
 }
 
 export { subHead, subTail, PickedOne, MkPickedOne, Picked, MkPicked, pickOne, pickTwo,
-  Elem, Here, There, elemCase, elemStep, elemHead, elemFst, elemSnd, elemSplit, elemMap, From, MkFrom, elemUnmap, fromThere, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll,
+  Elem, Here, There, elemCase, elemStep, elemHead, elemRevOnto, elemFst, elemSnd, elemSplit, elemMap, From, MkFrom, elemUnmap, fromThere, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll,
   Sub, SubNil, Keep, Leave, subNone, subShorter, subRevOnto, subReverse }

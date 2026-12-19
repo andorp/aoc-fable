@@ -16,7 +16,7 @@
 // against sums and products, for Day 12. N11, `natToInt` of a sum, is from 2025 Day 1 part 2, and N12,
 // multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2, and `succIfMono` (N9) from 2025 Day 4 part 2.
 // N16, how far apart two numbers are (`apart`, lib/nat.fab), is from 2025 Day 9, and N17, halving an inequality, from its part 2;
-// N18, `natIsZero` sound, from 2025 Day 10. `natAdd` and `natMul` recurse on their left argument, so
+// N18, `natIsZero` sound, from 2025 Day 10, and N19 (parity, halving, (a + c) - a = c, a measure for halving) from its part 2. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -27,7 +27,7 @@ import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt, natToInt, natIsZero }
 import { IsTrue, IsFalse, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
-import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below, natToIntAcc, apart } from "./nat.fab"
+import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below, natToIntAcc, apart, half, odd } from "./nat.fab"
 import { andLI, andRI, isTrueId, idIsTrue, refute } from "./prop.fab"
 import { transport } from "./id.fab"
 
@@ -685,8 +685,68 @@ erased function natIsZeroSound(n : Nat, h : IsTrue(natIsZero(n))) -> Id<Nat>[n, 
   S(k) => switch h { };
 }
 
+// ---------------------------------------------------------------------------
+// N19. Halving, parity and subtraction (2025 Day 10 part 2)
+// ---------------------------------------------------------------------------
+
+// k is its last binary digit plus twice its half
+erased function lowHalf(k : Nat) -> Id<Nat>[k, natAdd(odd(k) ? S(Z) : Z, natAdd(half(k), half(k)))] = switch k {
+  Z => Refl;
+  S(m) => switch m {
+    Z => Refl;
+    S(j) => lowHalfS(j, odd(j) ? S(Z) : Z, half(j), lowHalf(j));
+  };
+}
+erased function lowHalfS(j : Nat, o : Nat, h : Nat, ih : Id<Nat>[j, natAdd(o, natAdd(h, h))]) -> Id<Nat>[S(S(j)), natAdd(o, natAdd(S(h), S(h)))] =
+  trans(cong((z : Nat) => S(S(z)), ih),
+    trans(sym(trans(plusSucc(o, S(natAdd(h, h))), cong((z : Nat) => S(z), plusSucc(o, natAdd(h, h))))),
+      cong((z : Nat) => natAdd(o, S(z)), sym(plusSucc(h, h)))))
+
+// twice a number is even, and one more is odd
+erased function oddDouble(y : Nat) -> Id<Bool>[odd(natAdd(y, y)), false] = switch y {
+  Z => Refl;
+  S(t) => trans(cong((z : Nat) => odd(S(z)), plusSucc(t, t)), oddDouble(t));
+}
+erased function oddDoubleS(y : Nat) -> Id<Bool>[odd(S(natAdd(y, y))), true] = switch y {
+  Z => Refl;
+  S(t) => trans(cong((z : Nat) => odd(S(S(z))), plusSucc(t, t)), oddDoubleS(t));
+}
+
+// adding an even number keeps the parity
+erased function oddPlusDouble(a : Nat, y : Nat) -> Id<Bool>[odd(natAdd(a, natAdd(y, y))), odd(a)] = switch a {
+  Z => oddDouble(y);
+  S(m) => switch m {
+    Z => oddDoubleS(y);
+    S(j) => oddPlusDouble(j, y);
+  };
+}
+
+// (a + c) - a = c, and the half of twice y is y
+erased function subPlus(a : Nat, c : Nat) -> Id<Nat>[natSub(natAdd(a, c), a), c] = switch a {
+  Z => Refl;
+  S(m) => subPlus(m, c);
+}
+erased function halfDouble(y : Nat) -> Id<Nat>[half(natAdd(y, y)), y] = switch y {
+  Z => Refl;
+  S(t) => trans(cong((z : Nat) => half(S(z)), plusSucc(t, t)), cong((z : Nat) => S(z), halfDouble(t)));
+}
+
+// (a + b) + (c + d) = (a + c) + (b + d)
+erased function plusSwap4(a : Nat, b : Nat, c : Nat, d : Nat) -> Id<Nat>[natAdd(natAdd(a, b), natAdd(c, d)), natAdd(natAdd(a, c), natAdd(b, d))] =
+  trans(plusAssoc(a, b, natAdd(c, d)), trans(cong((z : Nat) => natAdd(a, z), plusSwap(c, b, d)), sym(plusAssoc(a, c, natAdd(b, d)))))
+
+// s + 2t <= f + 1 gives t <= f: the half of a number smaller than f + 1 is at most f (a measure for halving)
+erased function halfFuel(s : Nat, t : Nat, f : Nat, h : IsTrue(natLeq(natAdd(s, natAdd(t, t)), S(f)))) -> IsTrue(natLeq(t, f)) = switch t {
+  Z => trivial;
+  S(u) => idIsTrue(natLeq(S(u), f),
+    natLeqTrans(S(S(u)), natAdd(S(u), S(u)), S(f),
+      trans(cong((z : Nat) => natLeq(S(u), z), plusSucc(u, u)), leqPlusFst(u, u)),
+      natLeqTrans(natAdd(S(u), S(u)), natAdd(s, natAdd(S(u), S(u))), S(f), leqPlusSelf(s, natAdd(S(u), S(u))), isTrueId(natLeq(natAdd(s, natAdd(S(u), S(u))), S(f)), h))));
+}
+
 export {
   natIsZeroSound,
+  lowHalf, lowHalfS, oddDouble, oddDoubleS, oddPlusDouble, subPlus, halfDouble, plusSwap4, halfFuel,
   halfLeq, halfLt,
   apartSym, apartPlus, apartBelow, apartWithin, apartInside, apartSymL, apartSymR,
   natToIntAccIs,

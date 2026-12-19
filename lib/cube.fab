@@ -1,6 +1,7 @@
 // lib/cube.fab: a value at every corner of the n-dimensional cube, a total table over `Vec<Bool>[n]`.
 //
-//     import { Cube, Corner, Split, cubeAt, cubeOf, cubeOfAt, cubeAll, cubeAllAt, Taken, MkTaken, cubeTake } from "../../lib/cube.fab"
+//     import { Cube, Corner, Split, cubeAt, cubeOf, cubeOfAt, cubeAll, cubeAllAt, Taken, MkTaken, cubeTake,
+//              cubeUpdate, cubeUpdateAt, cubeUpdateKeeps, corners, cornersAll, cubeGroup, cubeGroupIn } from "../../lib/cube.fab"
 //
 // Written here (2025 Day 10, for a height at every state of a row of lights). `Cube<V>[n]` is a complete
 // binary tree of depth n: `Split(off, on)` holds the corners whose first coordinate is `false`, then those
@@ -16,12 +17,23 @@
 //     significant, `false` before `true`), with what is left of the list. Missing values are d. For a
 //     program that computed the values in an array: index i of the list is the corner whose coordinates
 //     are i written in binary over n digits, the first coordinate the leading digit.
+//
+// From 2025 Day 10 part 2, grouping (a bucket per corner, proven to miss nothing):
+//   - `cubeUpdate(f, t, s)`: the table with f applied at corner s; `cubeUpdateAt`: what it holds there, and
+//     `cubeUpdateKeeps`: a property of every corner's value that f keeps holds after the update, at every
+//     corner (no equality of corners needed: the same corner or another, the property survives).
+//   - `corners(n)`: the list of all 2^n corners, with `cornersAll`: every corner is in it.
+//   - `cubeGroup(n, key, xs)`: a list at every corner, each element of xs put into the list at its key
+//     (one pass, a loop); `cubeGroupIn`: every element is in the list at its key. So a test that runs over
+//     the list at one key covers every element with that key, and the grouping is never trusted.
 
 import { Nat, Z, S } from "fable:nat"
-import { List, Cons, Nil } from "fable:list"
+import { List, Cons, Nil, map, appendList } from "fable:list"
 import { Vec, VNil, VCons } from "fable:vec"
 import { IsTrue } from "fable:prop"
-import { Id, Refl } from "fable:id"
+import { Id, Refl, sym } from "fable:id"
+import { Elem, Here, There, elemCase, elemFst, elemSnd, elemMap } from "./elem.fab"
+import { transport } from "./id.fab"
 import { andL, andR } from "./prop.fab"
 
 // ---------------------------------------------------------------------------
@@ -104,4 +116,111 @@ function cubeTake<V>(n : Nat, d : V, xs : List<V>) -> Taken<V>(n) = switch n {
 function takeOn<V>(k : Nat, d : V, a : Taken<V>(k)) -> Taken<V>(S(k)) = takeBoth<V>(k, a.cube, cubeTake<V>(k, d, a.rest))
 function takeBoth<V>(k : Nat, off : Cube<V>[k], b : Taken<V>(k)) -> Taken<V>(S(k)) = MkTaken(S(k), Split(off, b.cube), b.rest)
 
-export { Cube, Corner, Split, cubeAt, cubeOf, cubeOfAt, cubeOfAtBy, cubeAll, cubeAllAt, cubeAllBy, Taken, MkTaken, cubeTake, takeOn, takeBoth }
+// ---------------------------------------------------------------------------
+// C4. Changing one corner, and grouping a list by corner (2025 Day 10 part 2)
+// ---------------------------------------------------------------------------
+
+// the table with f applied to the value at corner s
+function cubeUpdate<V, n : Nat>(f : (V) -> V, t : Cube<V>[n], s : Vec<Bool>[n]) -> Cube<V>[n] = switch t {
+  Corner(v) => Corner(f(v));
+  Split<k>(a, b) => switch s {
+    VCons(x, r) => x ? Split(a, cubeUpdate<V, k>(f, b, r)) : Split(cubeUpdate<V, k>(f, a, r), b);
+  };
+}
+
+// at s it holds f of the old value
+erased function cubeUpdateAt<V, n : Nat>(f : (V) -> V, t : Cube<V>[n], s : Vec<Bool>[n])
+    -> Id<V>[cubeAt<V, n>(cubeUpdate<V, n>(f, t, s), s), f(cubeAt<V, n>(t, s))] = switch t {
+  Corner(v) => switch s { VNil => Refl; };
+  Split<k>(a, b) => switch s { VCons(x, r) => updateAtBy<V, k>(f, a, b, x, r); };
+}
+erased function updateAtBy<V, k : Nat>(f : (V) -> V, a : Cube<V>[k], b : Cube<V>[k], x : Bool, r : Vec<Bool>[k])
+    -> Id<V>[cubeAt<V, S(k)>(cubeUpdate<V, S(k)>(f, Split(a, b), VCons(x, r)), VCons(x, r)), f(cubeAt<V, S(k)>(Split(a, b), VCons(x, r)))] {
+  if (x) { return cubeUpdateAt<V, k>(f, b, r); }
+  else { return cubeUpdateAt<V, k>(f, a, r); }
+}
+
+// a property of the value at q that f keeps (whatever the value) holds after the update at s
+erased function cubeUpdateKeeps<V, n : Nat>(P : (V) -> Prop, f : (V) -> V, keep : (v : V, h : P(v)) -> P(f(v)), t : Cube<V>[n], s : Vec<Bool>[n], q : Vec<Bool>[n])
+    -> (h : P(cubeAt<V, n>(t, q))) -> P(cubeAt<V, n>(cubeUpdate<V, n>(f, t, s), q)) = switch t {
+  Corner(v) => switch s { VNil => switch q { VNil => (h) => keep(v, h); }; };
+  Split<k>(a, b) => switch s { VCons(x, r) => switch q { VCons(y, u) => keepsBy<V, k>(P, f, keep, a, b, x, r, y, u); }; };
+}
+erased function keepsBy<V, k : Nat>(P : (V) -> Prop, f : (V) -> V, keep : (v : V, h : P(v)) -> P(f(v)), a : Cube<V>[k], b : Cube<V>[k],
+    x : Bool, r : Vec<Bool>[k], y : Bool, u : Vec<Bool>[k])
+    -> (h : P(cubeAt<V, S(k)>(Split(a, b), VCons(y, u)))) -> P(cubeAt<V, S(k)>(cubeUpdate<V, S(k)>(f, Split(a, b), VCons(x, r)), VCons(y, u))) {
+  if (x) {
+    if (y) { return (h) => cubeUpdateKeeps<V, k>(P, f, keep, b, r, u)(h); }
+    return (h) => h;
+  }
+  if (y) { return (h) => h; }
+  return (h) => cubeUpdateKeeps<V, k>(P, f, keep, a, r, u)(h);
+}
+
+// every corner, `false` before `true` in each coordinate
+function corners(n : Nat) -> List<Vec<Bool>[n]> = switch n {
+  Z => Cons(VNil, Nil);
+  S(k) => cornersFrom(k, corners(k));
+}
+function cornersFrom(k : Nat, cs : List<Vec<Bool>[k]>) -> List<Vec<Bool>[S(k)]> =
+  appendList(map((s : Vec<Bool>[k]) => VCons(false, s), cs), map((s : Vec<Bool>[k]) => VCons(true, s), cs))
+
+// every corner is listed
+erased function cornersAll(n : Nat, s : Vec<Bool>[n]) -> Elem<Vec<Bool>[n]>[s, corners(n)] = switch s {
+  VNil => Here;
+  VCons<k>(x, r) => cornersBy(k, x, r, cornersAll(k, r));
+}
+erased function cornersBy(k : Nat, x : Bool, r : Vec<Bool>[k], m : Elem<Vec<Bool>[k]>[r, corners(k)]) -> Elem<Vec<Bool>[S(k)]>[VCons(x, r), corners(S(k))] {
+  const lo = (s : Vec<Bool>[k]) => VCons(false, s);
+  const hi = (s : Vec<Bool>[k]) => VCons(true, s);
+  if (x) {
+    return elemSnd(VCons(true, r), map(lo, corners(k)), map(hi, corners(k)), elemMap(hi, r, corners(k), m));
+  }
+  return elemFst(VCons(false, r), map(lo, corners(k)), map(hi, corners(k)), elemMap(lo, r, corners(k), m));
+}
+
+// each element put into the list at its key, onto the lists of acc (a loop)
+function cubeGroupOnto<A, n : Nat>(key : (A) -> Vec<Bool>[n], xs : List<A>, acc : Cube<List<A>>[n]) -> Cube<List<A>>[n] = switch xs {
+  Nil => acc;
+  Cons(x, rest) => cubeGroupOnto<A, n>(key, rest, cubeUpdate<List<A>, n>((ys : List<A>) => Cons(x, ys), acc, key(x)));
+}
+
+// the elements of xs grouped by their key: one list per corner
+function cubeGroup<A>(n : Nat, key : (A) -> Vec<Bool>[n], xs : List<A>) -> Cube<List<A>>[n] =
+  cubeGroupOnto<A, n>(key, xs, cubeOf<List<A>>(n, (s : Vec<Bool>[n]) => Nil))
+
+// what is in a list of acc stays there
+erased function groupKeeps<A, n : Nat>(key : (A) -> Vec<Bool>[n], xs : List<A>, acc : Cube<List<A>>[n], z : A, q : Vec<Bool>[n])
+    -> (h : Elem<A>[z, cubeAt<List<A>, n>(acc, q)]) -> Elem<A>[z, cubeAt<List<A>, n>(cubeGroupOnto<A, n>(key, xs, acc), q)] = switch xs {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => groupKeeps<A, n>(key, rest, cubeUpdate<List<A>, n>((ys : List<A>) => Cons(x, ys), acc, key(x)), z, q)(
+    cubeUpdateKeeps<List<A>, n>((ys : List<A>) => Elem<A>[z, ys], (ys : List<A>) => Cons(x, ys), (ys : List<A>, e : Elem<A>[z, ys]) => There(e), acc, key(x), q)(h));
+}
+
+// the head goes into the list at its key
+erased function groupHead<A, n : Nat>(key : (A) -> Vec<Bool>[n], x : A, rest : List<A>, acc : Cube<List<A>>[n])
+    -> Elem<A>[x, cubeAt<List<A>, n>(cubeGroupOnto<A, n>(key, Cons(x, rest), acc), key(x))] =
+  groupKeeps<A, n>(key, rest, cubeUpdate<List<A>, n>((ys : List<A>) => Cons(x, ys), acc, key(x)), x, key(x))(
+    transport<List<A>>((ys : List<A>) => Elem<A>[x, ys], sym(cubeUpdateAt<List<A>, n>((ys : List<A>) => Cons(x, ys), acc, key(x))))(Here));
+
+// every element of xs is in the list at its key
+erased function groupIn<A, n : Nat>(key : (A) -> Vec<Bool>[n], xs : List<A>, acc : Cube<List<A>>[n], z : A)
+    -> (m : Elem<A>[z, xs]) -> Elem<A>[z, cubeAt<List<A>, n>(cubeGroupOnto<A, n>(key, xs, acc), key(z))] = switch xs {
+  Nil => (m) => switch m { };
+  Cons(x, rest) => (m) => elemCase<A, Elem<A>[z, cubeAt<List<A>, n>(cubeGroupOnto<A, n>(key, Cons(x, rest), acc), key(z))]>(z, x, rest, m)
+    ((e) => headAt<A, n>(key, z, x, rest, acc, e))
+    ((later) => groupIn<A, n>(key, rest, cubeUpdate<List<A>, n>((ys : List<A>) => Cons(x, ys), acc, key(x)), z)(later));
+}
+erased function headAt<A, n : Nat>(key : (A) -> Vec<Bool>[n], z : A, x : A, rest : List<A>, acc : Cube<List<A>>[n], e : Id<A>[z, x])
+    -> Elem<A>[z, cubeAt<List<A>, n>(cubeGroupOnto<A, n>(key, Cons(x, rest), acc), key(z))] = switch e {
+  Refl => groupHead<A, n>(key, z, rest, acc);
+}
+
+// THE LEMMA: every element is in the list at its key
+erased function cubeGroupIn<A>(n : Nat, key : (A) -> Vec<Bool>[n], xs : List<A>, z : A, m : Elem<A>[z, xs])
+    -> Elem<A>[z, cubeAt<List<A>, n>(cubeGroup<A>(n, key, xs), key(z))] =
+  groupIn<A, n>(key, xs, cubeOf<List<A>>(n, (s : Vec<Bool>[n]) => Nil), z)(m)
+
+export { Cube, Corner, Split, cubeAt, cubeOf, cubeOfAt, cubeOfAtBy, cubeAll, cubeAllAt, cubeAllBy, Taken, MkTaken, cubeTake, takeOn, takeBoth,
+         cubeUpdate, cubeUpdateAt, updateAtBy, cubeUpdateKeeps, keepsBy, corners, cornersFrom, cornersAll, cornersBy,
+         cubeGroupOnto, cubeGroup, groupKeeps, groupHead, groupIn, headAt, cubeGroupIn }

@@ -1,0 +1,718 @@
+// 2025 Day 10, part 2: the fewest button presses that raise every machine's counters to its joltage requirements.
+//
+//   fable run 2025/day10/part2.fab 2025/day10/example            # 33
+//   fable run 2025/day10/part2.fab 2025/day10/input
+//
+// The tutorial is 2025/day10/README.md ("Part 2"). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day10/part2.md)
+// ===========================================================================
+//
+//   (a) "The machines each have a set of numeric counters tracking its joltage
+//        levels, one counter per joltage requirement. The counters are all
+//        initially set to zero."
+//                              -> the counters as a `Vec<Nat>[n]`, `vzero(n)`
+//                                 (lib/natvec.fab); n is part 1's number of lights,
+//                                 and `meets` asks for as many requirements    (section 1)
+//   (b) "each button now indicates which counters it affects", "When you push
+//        a button, each listed counter is increased by 1"
+//                              -> part 1's buttons, `raise`                    (section 1)
+//   (c) "You can push each button as many times as you like"
+//                              -> a plan: any list of presses, as in part 1;
+//                                 `charge`                                    (section 1)
+//   (d) "configure each machine's joltage level counters to match the
+//        specified joltage requirements", "{3,5,4,7} mean that ... the first
+//        counter to be 3"
+//                              -> `meets`: the counters equal the requirements,
+//                                 one by one                                  (section 1)
+//   (e) "the fewest total presses required ... on all of the machines"
+//                              -> `Least(Presses2(m), k)`, and part 1's `Total`
+//                                 with `Fewest2` for its rule R               (section 1)
+//   (f) "Ignore the indicator light diagrams" -> read and printed back (part 1's
+//                                 `render`), used by nothing here
+//
+// Assumed by the puzzle, checked here: one requirement per counter, none negative (a machine that breaks this can't
+// be configured, and is refused with its number); every machine can be configured (refused otherwise, with the proof
+// that no plan configures it: section 3's `noneAt`).
+//
+// The order of the presses doesn't matter: a plan raises the counters by the buttons' columns times how often each is
+// pressed (`chargeIs`, section 2, proven). A vector of counts x splits into its parities s (each button pressed once or
+// not) and its half h: x = s + 2h (lib/natvec.fab). So the fewest presses f(b) to reach counters b satisfy
+// f(b) = min over the sets of buttons s whose columns add up to b's parities, of |s| + 2 f((b - As) / 2).
+// The program computes f over the states this recursion visits (section 5). The certificate is that table: a value
+// (or "no plan") per state, tested locally, each state against the sets of buttons with its parities, which a grouping
+// proven to miss nothing provides (lib/cube.fab's `cubeGroup`). A theorem (section 3) turns the local test into a
+// bound on every plan, and a table with "no plan" at the requirements into the proof that there is none.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, any, length, lengthNat, reverse, reverseOnto } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, natIsZero, intToNat, natToInt } from "fable:nat"
+import { Fin, FZ, FS, fromInt } from "fable:fin"
+import { Vec, VNil, VCons, index, toList } from "fable:vec"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayFill, arrayGetOr, arraySet, arrayPush, arrayFromList } from "fable:array"
+import { hashMapNew, hashMapGetOr, hashMapSet } from "fable:hashmap"
+import { both, not, isTrueId, idIsTrue } from "../../lib/prop.fab"
+import { natEq, natToIntAcc } from "../../lib/nat.fab"
+import { natLeqTrans, natLeqRefl, plusMono, leqOfEq, natSound, natToIntAccIs, halfFuel } from "../../lib/natprops.fab"
+import { allSome, reverseReverse } from "../../lib/list.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { Elem, Here, elemRevOnto } from "../../lib/elem.fab"
+import { allWith, allWithElem } from "../../lib/pairs.fab"
+import { Cube, cubeAt, cubeGroup, cubeGroupIn } from "../../lib/cube.fab"
+import { Tab, Leaf, Node, tabFind, tabAll, Hit, MkHit, tabFound, TabItem, MkTabItem, tabFromItems } from "../../lib/tab.fab"
+import { Least, MkLeast, oneLeast } from "../../lib/largest.fab"
+import { vzero, vadd, vsub, vhalf, vodd, vtotal, vecEqN, isZeroV, natsOf, scale, combo, bump, vcons2,
+         vaddZeroL, vaddZeroR, vaddAssoc, vaddLeftComm, comboAdd, comboZero, comboBump, totalAdd, totalBump, totalZero, totalNone,
+         lowHalfV, oddV, childV, vecEqNSound, vecEqNRefl, isZeroVZero,
+         Subset, setOf, sumOf, sumOfIs, subsets, SubsetIn, MkSubsetIn, subsetsAll } from "../../lib/natvec.fab"
+import { readBack, textLines } from "../../lib/reading.fab"
+import { Machine, MkMachine, render, guess, maskOf, Total, TNil, TCons, oneTotal } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification: counters, plans, and the fewest
+// ---------------------------------------------------------------------------
+
+// Challenge: "When you push a button, each listed counter is increased by 1."
+function raise<n : Nat>(cs : Vec<Nat>[n], button : Vec<Bool>[n]) -> Vec<Nat>[n] = switch cs {
+  VNil => VNil;
+  VCons<k>(c, rest) => switch button { VCons(on, more) => VCons(on ? S(c) : c, raise<k>(rest, more)); };
+}
+
+// Challenge: "You can push each button as many times as you like." A plan is the presses one after another, as in
+// part 1; the counters after all of them.
+function charge<n : Nat, b : Nat>(buttons : Vec<Vec<Bool>[n]>[b], cs : Vec<Nat>[n], plan : List<Fin[b]>) -> Vec<Nat>[n] = switch plan {
+  Nil => cs;
+  Cons(j, rest) => charge<n, b>(buttons, raise<n>(cs, index<Vec<Bool>[n], b>(j, buttons)), rest);
+}
+
+// Challenge: "joltage requirements like {3,5,4,7} mean that the machine has four counters which are initially 0 and
+// that the goal is to simultaneously configure the first counter to be 3, the second counter to be 5, ...": the
+// counters equal the requirements one by one, and there are as many of each.
+function fits(c : Nat, j : Int) -> Bool = j >= 0 ? natEq(c, intToNat(j)) : false
+function meets<n : Nat>(cs : Vec<Nat>[n], js : List<Int>) -> Bool = switch cs {
+  VNil => switch js { Nil => true; Cons(j, more) => false; };
+  VCons<k>(c, rest) => switch js { Nil => false; Cons(j, more) => fits(c, j) ? meets<k>(rest, more) : false; };
+}
+
+// Challenge: "the fewest total presses required to correctly configure each machine's joltage level counters". A plan
+// from zero that meets the requirements, and `Least` as in part 1.
+function configures2(m : Machine, plan : List<Fin[m.b]>) -> Bool = meets<m.n>(charge<m.n, m.b>(m.buttons, vzero(m.n), plan), m.jolts)
+prop Configured2(m : Machine)[k : Nat] {
+  Pushes2(plan : List<Fin[m.b]>, ok : IsTrue(configures2(m, plan))) -> Configured2(m)[lengthNat<Fin[m.b]>(plan)]
+}
+function Presses2(m : Machine) -> (Nat) -> Prop = (k : Nat) => Configured2(m)[k]
+function Fewest2(m : Machine, k : Nat) -> Type = Least(Presses2(m), k)
+erased function oneFewest2(m : Machine, a : Nat, b : Nat, x : Fewest2(m, a), y : Fewest2(m, b)) -> Id<Nat>[a, b] = oneLeast(Presses2(m), a, b, x, y)
+
+// Helper, not in the challenge: the counters the requirements ask for, as a vector (0 where none is written).
+function goalOf(n : Nat, js : List<Int>) -> Vec<Nat>[n] = switch n {
+  Z => VNil;
+  S(k) => switch js { Nil => VCons(Z, goalOf(k, Nil)); Cons(j, more) => VCons(intToNat(j), goalOf(k, more)); };
+}
+
+// counters that meet the requirements are that vector
+erased function fitsBy(c : Nat, j : Int, s : Bool, h : IsTrue(s ? natEq(c, intToNat(j)) : false)) -> Id<Nat>[c, intToNat(j)] {
+  if (s) { return natSound(c, intToNat(j), h); }
+  return switch h { };
+}
+erased function metIs<n : Nat>(cs : Vec<Nat>[n], js : List<Int>) -> (h : IsTrue(meets<n>(cs, js))) -> Id<Vec<Nat>[n]>[cs, goalOf(n, js)] = switch cs {
+  VNil => (h) => Refl;
+  VCons<k>(c, rest) => switch js {
+    Nil => (h) => switch h { };
+    Cons(j, more) => (h) => metBy<k>(c, j, rest, more, fits(c, j), Refl, h);
+  };
+}
+erased function metBy<k : Nat>(c : Nat, j : Int, rest : Vec<Nat>[k], more : List<Int>, s : Bool, e : Id<Bool>[fits(c, j), s],
+    h : IsTrue(s ? meets<k>(rest, more) : false)) -> Id<Vec<Nat>[S(k)]>[VCons(c, rest), VCons(intToNat(j), goalOf(k, more))] {
+  if (s) { return vcons2<k>(c, intToNat(j), rest, goalOf(k, more), fitsBy(c, j, j >= 0, idIsTrue(fits(c, j), e)), metIs<k>(rest, more)(h)); }
+  return switch h { };
+}
+
+// ---------------------------------------------------------------------------
+// 2. The order doesn't matter: a plan is a count per button
+// ---------------------------------------------------------------------------
+
+// Helper, not in the challenge: how often a plan presses each button.
+function counts(b : Nat, plan : List<Fin[b]>) -> Vec<Nat>[b] = switch plan { Nil => vzero(b); Cons(j, rest) => bump<b>(j, counts(b, rest)); }
+
+// one press adds the button's column (`scale(S(Z), …)`, lib/natvec.fab)
+erased function raiseBit(on : Bool, c : Nat) -> Id<Nat>[on ? S(c) : c, natAdd(on ? S(Z) : Z, c)] {
+  if (on) { return Refl; }
+  return Refl;
+}
+erased function raiseIs<n : Nat>(cs : Vec<Nat>[n], button : Vec<Bool>[n]) -> Id<Vec<Nat>[n]>[raise<n>(cs, button), vadd<n>(scale<n>(S(Z), button), cs)] = switch cs {
+  VNil => switch button { VNil => Refl; };
+  VCons<k>(c, rest) => switch button { VCons(on, more) =>
+    vcons2<k>(on ? S(c) : c, natAdd(on ? S(Z) : Z, c), raise<k>(rest, more), vadd<k>(scale<k>(S(Z), more), rest), raiseBit(on, c), raiseIs<k>(rest, more)); };
+}
+
+// THE ORDER DOESN'T MATTER: a plan raises the counters by the columns times its counts. By induction on the plan,
+// for every start: one press more is one more count of its button (`comboBump`).
+erased function chargeIs<b : Nat>(n : Nat, buttons : Vec<Vec<Bool>[n]>[b], cs : Vec<Nat>[n], plan : List<Fin[b]>)
+    -> Id<Vec<Nat>[n]>[charge<n, b>(buttons, cs, plan), vadd<n>(combo<b>(n, buttons, counts(b, plan)), cs)] = switch plan {
+  Nil => sym(trans(cong((v : Vec<Nat>[n]) => vadd<n>(v, cs), comboZero(n, b, buttons)), vaddZeroL(n, cs)));
+  Cons(j, rest) =>
+    trans(chargeIs<b>(n, buttons, raise<n>(cs, index<Vec<Bool>[n], b>(j, buttons)), rest),
+      trans(cong((v : Vec<Nat>[n]) => vadd<n>(combo<b>(n, buttons, counts(b, rest)), v), raiseIs<n>(cs, index<Vec<Bool>[n], b>(j, buttons))),
+        trans(vaddLeftComm<n>(combo<b>(n, buttons, counts(b, rest)), scale<n>(S(Z), index<Vec<Bool>[n], b>(j, buttons)), cs),
+          trans(sym(vaddAssoc<n>(scale<n>(S(Z), index<Vec<Bool>[n], b>(j, buttons)), combo<b>(n, buttons, counts(b, rest)), cs)),
+            cong((v : Vec<Nat>[n]) => vadd<n>(v, cs), sym(comboBump<b>(n, buttons, j, counts(b, rest))))))));
+}
+
+// and the plan's length is the sum of its counts
+erased function lengthIs(b : Nat, plan : List<Fin[b]>) -> Id<Nat>[lengthNat<Fin[b]>(plan), vtotal<b>(counts(b, plan))] = switch plan {
+  Nil => sym(totalZero(b));
+  Cons(j, rest) => trans(cong((t : Nat) => S(t), lengthIs(b, rest)), sym(totalBump<b>(j, counts(b, rest))));
+}
+
+// ---------------------------------------------------------------------------
+// 3. The certificate: the value of every state the recursion visits
+// ---------------------------------------------------------------------------
+
+// Helper, not in the challenge: the counters that pressing each button of s once gives.
+function once(m : Machine, s : Vec<Bool>[m.b]) -> Vec<Nat>[m.n] = combo<m.b>(m.n, m.buttons, natsOf<m.b>(s))
+
+// Every set of buttons with the counters it gives once (lib/natvec.fab's `subsets`: one addition per set), in the
+// list at its parities (lib/cube.fab's `cubeGroup`: one pass, proven to miss none).
+function SetOf(m : Machine) -> Type = Subset(m.n, m.b, m.buttons)
+function Buckets(m : Machine) -> Type = Cube<List<SetOf(m)>>[m.n]
+function bucketsOf(m : Machine) -> Buckets(m) =
+  cubeGroup<SetOf(m)>(m.n, (p : SetOf(m)) => vodd<m.n>(sumOf<m.b>(m.n, m.buttons, p)), subsets<m.b>(m.n, m.buttons))
+
+// The table: a value per state of the counters, `Some(v)` (v presses reach it) or `None` (no plan does), found by a
+// key test proven sound; the code only routes (lib/tab.fab). A counter of 512 or more makes codes collide, and a
+// lookup miss: a refusal.
+function codeOf<n : Nat>(c : Vec<Nat>[n]) -> Int = switch c { VNil => 0; VCons<k>(x, r) => natToIntAcc(x, 0) + 512 * codeOf<k>(r); }
+function lookFor(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, c : Vec<Nat>[m.n]) -> Option<Option<Nat>> =
+  tabFind<Vec<Nat>[m.n], Option<Nat>>(vecEqN<m.n>, t, codeOf<m.n>(c), c)
+
+// what a value says about a plan of t presses: there is a value, and it is at most t
+function bounds(o : Option<Nat>, t : Nat) -> Bool = switch o { None => false; Some(v) => natLeq(v, t); }
+// the value of the zero state is zero
+function zeroOk(o : Option<Nat>) -> Bool = switch o { None => false; Some(v) => natIsZero(v); }
+// a set of k buttons that leads to a state with value oc: if oc is a number w, then k + 2w bounds o
+function okBy(o : Option<Nat>, k : Nat, oc : Option<Nat>) -> Bool = switch oc { None => true; Some(w) => bounds(o, natAdd(k, natAdd(w, w))); }
+function childOk(o : Option<Nat>, k : Nat, found : Option<Option<Nat>>) -> Bool = switch found { None => false; Some(oc) => okBy(o, k, oc); }
+
+// The test of one set of buttons s at the state key: if the counters a it gives once fit (key = a + 2c for the c
+// computed), c is in the table and its value bounds key's.
+function pickAt(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, key : Vec<Nat>[m.n], o : Option<Nat>, k : Nat, a : Vec<Nat>[m.n], c : Vec<Nat>[m.n]) -> Bool =
+  vecEqN<m.n>(vadd<m.n>(a, vadd<m.n>(c, c)), key) ? childOk(o, k, lookFor(m, t, c)) : true
+function pickBy(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, key : Vec<Nat>[m.n], o : Option<Nat>, s : Vec<Bool>[m.b], a : Vec<Nat>[m.n]) -> Bool =
+  pickAt(m, t, key, o, vtotal<m.b>(natsOf<m.b>(s)), a, vhalf<m.n>(vsub<m.n>(key, a)))
+function pickOk(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, key : Vec<Nat>[m.n], o : Option<Nat>, p : SetOf(m)) -> Bool =
+  pickBy(m, t, key, o, setOf<m.b>(m.n, m.buttons, p), sumOf<m.b>(m.n, m.buttons, p))
+
+// The test of one entry: the zero state has value 0; any other state passes the test of every set of buttons with
+// its parities.
+function entryBy(m : Machine, bk : Buckets(m), t : Tab<Vec<Nat>[m.n], Option<Nat>>, z : Bool, key : Vec<Nat>[m.n], o : Option<Nat>) -> Bool =
+  z ? zeroOk(o) : allWith<SetOf(m)>((p : SetOf(m)) => pickOk(m, t, key, o, p), cubeAt<List<SetOf(m)>, m.n>(bk, vodd<m.n>(key)))
+function entryOk(m : Machine, bk : Buckets(m), t : Tab<Vec<Nat>[m.n], Option<Nat>>) -> (Vec<Nat>[m.n], Option<Nat>) -> Bool =
+  (key : Vec<Nat>[m.n], o : Option<Nat>) => entryBy(m, bk, t, isZeroV<m.n>(key), key, o)
+function tableOk(m : Machine, bk : Buckets(m), t : Tab<Vec<Nat>[m.n], Option<Nat>>) -> Bool =
+  tabAll<Vec<Nat>[m.n], Option<Nat>>(entryOk(m, bk, t), t)
+
+// What the theorem says with f as fuel: a state in the table with value o, and counts x that reach it with at most f
+// presses, then o is a number at most x's presses.
+function Claim(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, f : Nat) -> Prop =
+  (key : Vec<Nat>[m.n], o : Option<Nat>, x : Vec<Nat>[m.b], ok : IsTrue(entryOk(m, bucketsOf(m), t)(key, o)),
+   e : Id<Vec<Nat>[m.n]>[combo<m.b>(m.n, m.buttons, x), key], le : IsTrue(natLeq(vtotal<m.b>(x), f))) -> IsTrue(bounds(o, vtotal<m.b>(x)))
+
+// the zero state: its value is 0, which bounds every plan
+erased function zeroCase(o : Option<Nat>, tot : Nat, ok : IsTrue(zeroOk(o))) -> IsTrue(bounds(o, tot)) = switch o {
+  None => switch ok { };
+  Some(v) => switch v { Z => trivial; S(w) => switch ok { }; };
+}
+
+// a guard known true
+erased function guardHolds(g : Bool, x : Bool, eg : IsTrue(g), h : IsTrue(g ? x : true)) -> IsTrue(x) {
+  if (g) { return h; }
+  return switch eg { };
+}
+
+// a bound stays a bound for more presses
+erased function boundsUp(o : Option<Nat>, a : Nat, c : Nat, h : IsTrue(bounds(o, a)), le : Id<Bool>[natLeq(a, c), true]) -> IsTrue(bounds(o, c)) = switch o {
+  None => switch h { };
+  Some(v) => idIsTrue(natLeq(v, c), natLeqTrans(v, a, c, isTrueId(natLeq(v, a), h), le));
+}
+
+// The step, at a state that isn't zero. x splits into its parities sb (one press or none) and its half hx; sb is in
+// the bucket of key's parities, its test found the child y = hx's counters in the table, and the induction
+// hypothesis bounds the child's value by hx's presses.
+erased function stepCase(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)), g : Nat, ih : Claim(m, t, g),
+    key : Vec<Nat>[m.n], o : Option<Nat>, x : Vec<Nat>[m.b],
+    ok : IsTrue(allWith<SetOf(m)>((p : SetOf(m)) => pickOk(m, t, key, o, p), cubeAt<List<SetOf(m)>, m.n>(bucketsOf(m), vodd<m.n>(key)))),
+    e : Id<Vec<Nat>[m.n]>[combo<m.b>(m.n, m.buttons, x), key], le : IsTrue(natLeq(vtotal<m.b>(x), S(g)))) -> IsTrue(bounds(o, vtotal<m.b>(x))) =
+  stepWith(m, t, hall, g, ih, key, o, x, ok, e, le, vodd<m.b>(x), vhalf<m.b>(x), lowHalfV<m.b>(x))
+
+erased function stepWith(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)), g : Nat, ih : Claim(m, t, g),
+    key : Vec<Nat>[m.n], o : Option<Nat>, x : Vec<Nat>[m.b],
+    ok : IsTrue(allWith<SetOf(m)>((p : SetOf(m)) => pickOk(m, t, key, o, p), cubeAt<List<SetOf(m)>, m.n>(bucketsOf(m), vodd<m.n>(key)))),
+    e : Id<Vec<Nat>[m.n]>[combo<m.b>(m.n, m.buttons, x), key], le : IsTrue(natLeq(vtotal<m.b>(x), S(g))),
+    sb : Vec<Bool>[m.b], hx : Vec<Nat>[m.b], dec : Id<Vec<Nat>[m.b]>[x, vadd<m.b>(natsOf<m.b>(sb), vadd<m.b>(hx, hx))]) -> IsTrue(bounds(o, vtotal<m.b>(x))) {
+  const a = once(m, sb);
+  const y = combo<m.b>(m.n, m.buttons, hx);
+  // key = a + 2y
+  const keyIs : Id<Vec<Nat>[m.n]>[key, vadd<m.n>(a, vadd<m.n>(y, y))] =
+    trans(sym(e), trans(cong((v : Vec<Nat>[m.b]) => combo<m.b>(m.n, m.buttons, v), dec),
+      trans(comboAdd<m.b>(m.n, m.buttons, natsOf<m.b>(sb), vadd<m.b>(hx, hx)),
+        cong((v : Vec<Nat>[m.n]) => vadd<m.n>(a, v), comboAdd<m.b>(m.n, m.buttons, hx, hx)))));
+  // so key has sb's parities, and sb's entry is in the bucket the test ran over
+  const picked : IsTrue(pickBy(m, t, key, o, sb, a)) = pickedAt(m, t, key, o, sb, a, y, keyIs, Refl, ok, subsetsAll<m.b>(m.n, m.buttons, sb));
+  // the child the test computed is y
+  const k = vtotal<m.b>(natsOf<m.b>(sb));
+  const childIs : Id<Vec<Nat>[m.n]>[vhalf<m.n>(vsub<m.n>(key, a)), y] =
+    trans(cong((v : Vec<Nat>[m.n]) => vhalf<m.n>(vsub<m.n>(v, a)), keyIs), childV<m.n>(a, y));
+  const atY : IsTrue(pickAt(m, t, key, o, k, a, y)) =
+    transport<Vec<Nat>[m.n]>((c : Vec<Nat>[m.n]) => IsTrue(pickAt(m, t, key, o, k, a, c)), childIs)(picked);
+  // its guard holds: a + 2y is key
+  const guard : IsTrue(vecEqN<m.n>(vadd<m.n>(a, vadd<m.n>(y, y)), key)) =
+    transport<Vec<Nat>[m.n]>((v : Vec<Nat>[m.n]) => IsTrue(vecEqN<m.n>(vadd<m.n>(a, vadd<m.n>(y, y)), v)), sym(keyIs))(vecEqNRefl<m.n>(vadd<m.n>(a, vadd<m.n>(y, y))));
+  const found : IsTrue(childOk(o, k, lookFor(m, t, y))) =
+    guardHolds(vecEqN<m.n>(vadd<m.n>(a, vadd<m.n>(y, y)), key), childOk(o, k, lookFor(m, t, y)), guard, atY);
+  // x's presses: k + 2 hx's
+  const totIs : Id<Nat>[vtotal<m.b>(x), natAdd(k, natAdd(vtotal<m.b>(hx), vtotal<m.b>(hx)))] =
+    trans(cong((v : Vec<Nat>[m.b]) => vtotal<m.b>(v), dec),
+      trans(totalAdd<m.b>(natsOf<m.b>(sb), vadd<m.b>(hx, hx)), cong((z : Nat) => natAdd(k, z), totalAdd<m.b>(hx, hx))));
+  const leH : IsTrue(natLeq(vtotal<m.b>(hx), g)) =
+    halfFuel(k, vtotal<m.b>(hx), g, transport<Nat>((z : Nat) => IsTrue(natLeq(z, S(g))), totIs)(le));
+  const atK : IsTrue(bounds(o, natAdd(k, natAdd(vtotal<m.b>(hx), vtotal<m.b>(hx))))) =
+    childCase(m, t, hall, g, ih, o, k, hx, y, Refl, leH, lookFor(m, t, y), Refl, found);
+  return transport<Nat>((z : Nat) => IsTrue(bounds(o, z)), sym(totIs))(atK);
+}
+
+// The test ran at sb: its entry p in the list of sets is in the bucket of its sum's parities, which are key's.
+erased function pickedAt(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, key : Vec<Nat>[m.n], o : Option<Nat>, sb : Vec<Bool>[m.b],
+    a : Vec<Nat>[m.n], y : Vec<Nat>[m.n], keyIs : Id<Vec<Nat>[m.n]>[key, vadd<m.n>(a, vadd<m.n>(y, y))], ea : Id<Vec<Nat>[m.n]>[once(m, sb), a],
+    ok : IsTrue(allWith<SetOf(m)>((p : SetOf(m)) => pickOk(m, t, key, o, p), cubeAt<List<SetOf(m)>, m.n>(bucketsOf(m), vodd<m.n>(key)))),
+    i : SubsetIn(m.n, m.b, m.buttons, sb)) -> IsTrue(pickBy(m, t, key, o, sb, a)) = switch i {
+  MkSubsetIn(p, mem, e) => pickedBy(m, t, key, o, sb, a, y, keyIs, ok, p, mem,
+    transportT<Vec<Bool>[m.b]>((v : Vec<Bool>[m.b]) => Id<Vec<Nat>[m.n]>[sumOf<m.b>(m.n, m.buttons, p), combo<m.b>(m.n, m.buttons, natsOf<m.b>(v))], e)(sumOfIs<m.b>(m.n, m.buttons, p)), e, ea);
+}
+erased function pickedBy(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, key : Vec<Nat>[m.n], o : Option<Nat>, sb : Vec<Bool>[m.b],
+    a : Vec<Nat>[m.n], y : Vec<Nat>[m.n], keyIs : Id<Vec<Nat>[m.n]>[key, vadd<m.n>(a, vadd<m.n>(y, y))],
+    ok : IsTrue(allWith<SetOf(m)>((q : SetOf(m)) => pickOk(m, t, key, o, q), cubeAt<List<SetOf(m)>, m.n>(bucketsOf(m), vodd<m.n>(key)))),
+    p : SetOf(m), mem : Elem<SetOf(m)>[p, subsets<m.b>(m.n, m.buttons)], es : Id<Vec<Nat>[m.n]>[sumOf<m.b>(m.n, m.buttons, p), once(m, sb)],
+    e : Id<Vec<Bool>[m.b]>[setOf<m.b>(m.n, m.buttons, p), sb], ea : Id<Vec<Nat>[m.n]>[once(m, sb), a]) -> IsTrue(pickBy(m, t, key, o, sb, a)) {
+  const sa : Id<Vec<Nat>[m.n]>[sumOf<m.b>(m.n, m.buttons, p), a] = trans(es, ea);
+  // the parities of p's sum are key's
+  const par : Id<Vec<Bool>[m.n]>[vodd<m.n>(sumOf<m.b>(m.n, m.buttons, p)), vodd<m.n>(key)] =
+    trans(cong((v : Vec<Nat>[m.n]) => vodd<m.n>(v), sa), sym(trans(cong((v : Vec<Nat>[m.n]) => vodd<m.n>(v), keyIs), oddV<m.n>(a, y))));
+  const inBucket : Elem<SetOf(m)>[p, cubeAt<List<SetOf(m)>, m.n>(bucketsOf(m), vodd<m.n>(key))] =
+    transport<Vec<Bool>[m.n]>((q : Vec<Bool>[m.n]) => Elem<SetOf(m)>[p, cubeAt<List<SetOf(m)>, m.n>(bucketsOf(m), q)], par)(
+      cubeGroupIn<SetOf(m)>(m.n, (q : SetOf(m)) => vodd<m.n>(sumOf<m.b>(m.n, m.buttons, q)), subsets<m.b>(m.n, m.buttons), p, mem));
+  const atP : IsTrue(pickOk(m, t, key, o, p)) =
+    allWithElem<SetOf(m)>((q : SetOf(m)) => pickOk(m, t, key, o, q), cubeAt<List<SetOf(m)>, m.n>(bucketsOf(m), vodd<m.n>(key)), p, inBucket)(ok);
+  const atSet : IsTrue(pickBy(m, t, key, o, sb, sumOf<m.b>(m.n, m.buttons, p))) =
+    transport<Vec<Bool>[m.b]>((v : Vec<Bool>[m.b]) => IsTrue(pickBy(m, t, key, o, v, sumOf<m.b>(m.n, m.buttons, p))), e)(atP);
+  return transport<Vec<Nat>[m.n]>((v : Vec<Nat>[m.n]) => IsTrue(pickBy(m, t, key, o, sb, v)), sa)(atSet);
+}
+
+// the child's lookup: a hit is an entry whose key is y, and the induction hypothesis applies to it
+erased function childCase(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)), g : Nat, ih : Claim(m, t, g),
+    o : Option<Nat>, k : Nat, hx : Vec<Nat>[m.b], y : Vec<Nat>[m.n], ey : Id<Vec<Nat>[m.n]>[combo<m.b>(m.n, m.buttons, hx), y],
+    leH : IsTrue(natLeq(vtotal<m.b>(hx), g)), fo : Option<Option<Nat>>, ef : Id<Option<Option<Nat>>>[lookFor(m, t, y), fo],
+    hc : IsTrue(childOk(o, k, fo))) -> IsTrue(bounds(o, natAdd(k, natAdd(vtotal<m.b>(hx), vtotal<m.b>(hx))))) = switch fo {
+  None => switch hc { };
+  Some(oc) => hitCase(m, t, g, ih, o, k, hx, y, ey, leH, oc, hc,
+    tabFound<Vec<Nat>[m.n], Option<Nat>>(vecEqN<m.n>, entryOk(m, bucketsOf(m), t), t, codeOf<m.n>(y), y, oc)(hall)(ef));
+}
+erased function hitCase(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, g : Nat, ih : Claim(m, t, g),
+    o : Option<Nat>, k : Nat, hx : Vec<Nat>[m.b], y : Vec<Nat>[m.n], ey : Id<Vec<Nat>[m.n]>[combo<m.b>(m.n, m.buttons, hx), y],
+    leH : IsTrue(natLeq(vtotal<m.b>(hx), g)), oc : Option<Nat>, hc : IsTrue(okBy(o, k, oc)),
+    hit : Hit<Vec<Nat>[m.n], Option<Nat>>(vecEqN<m.n>, entryOk(m, bucketsOf(m), t), y, oc)) -> IsTrue(bounds(o, natAdd(k, natAdd(vtotal<m.b>(hx), vtotal<m.b>(hx))))) = switch hit {
+  MkHit(kk, sk, okc) => valueCase(o, k, vtotal<m.b>(hx), oc, hc,
+    ih(kk, oc, hx, okc, trans(ey, sym(vecEqNSound<m.n>(kk, y)(sk))), leH));
+}
+// the child's value w is at most hx's presses, so k + 2w <= k + 2 hx's
+erased function valueCase(o : Option<Nat>, k : Nat, th : Nat, oc : Option<Nat>, hc : IsTrue(okBy(o, k, oc)), hb : IsTrue(bounds(oc, th)))
+    -> IsTrue(bounds(o, natAdd(k, natAdd(th, th)))) = switch oc {
+  None => switch hb { };
+  Some(w) => boundsUp(o, natAdd(k, natAdd(w, w)), natAdd(k, natAdd(th, th)), hc,
+    plusMono(k, k, natAdd(w, w), natAdd(th, th), natLeqRefl(k),
+      plusMono(w, th, w, th, isTrueId(natLeq(w, th), hb), isTrueId(natLeq(w, th), hb))));
+}
+
+// a state that isn't zero can't be reached with no presses
+erased function notZero(m : Machine, key : Vec<Nat>[m.n], x : Vec<Nat>[m.b], e : Id<Vec<Nat>[m.n]>[combo<m.b>(m.n, m.buttons, x), key],
+    le : IsTrue(natLeq(vtotal<m.b>(x), Z)), ez : Id<Bool>[isZeroV<m.n>(key), false]) -> IsTrue(false) =
+  transport<Bool>((z : Bool) => IsTrue(z), ez)(
+    transport<Vec<Nat>[m.n]>((v : Vec<Nat>[m.n]) => IsTrue(isZeroV<m.n>(v)),
+      trans(sym(trans(cong((v : Vec<Nat>[m.b]) => combo<m.b>(m.n, m.buttons, v), totalNone(m.b, x, le)), comboZero(m.n, m.b, m.buttons))), e))(
+      isZeroVZero(m.n)))
+
+// THE THEOREM, by induction on the fuel: halving takes the presses below the fuel (`halfFuel`).
+erased function lowerAt(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)), f : Nat) -> Claim(m, t, f) = switch f {
+  Z => (key, o, x, ok, e, le) => lowerZ(m, t, key, o, x, isZeroV<m.n>(key), Refl, ok, e, le);
+  S(g) => (key, o, x, ok, e, le) => lowerS(m, t, hall, g, lowerAt(m, t, hall, g), key, o, x, isZeroV<m.n>(key), Refl, ok, e, le);
+}
+erased function lowerZ(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, key : Vec<Nat>[m.n], o : Option<Nat>, x : Vec<Nat>[m.b], z : Bool,
+    ez : Id<Bool>[isZeroV<m.n>(key), z], ok : IsTrue(entryBy(m, bucketsOf(m), t, z, key, o)),
+    e : Id<Vec<Nat>[m.n]>[combo<m.b>(m.n, m.buttons, x), key], le : IsTrue(natLeq(vtotal<m.b>(x), Z))) -> IsTrue(bounds(o, vtotal<m.b>(x))) {
+  if (z) { return zeroCase(o, vtotal<m.b>(x), ok); }
+  return switch notZero(m, key, x, e, le, ez) { };
+}
+erased function lowerS(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)), g : Nat, ih : Claim(m, t, g),
+    key : Vec<Nat>[m.n], o : Option<Nat>, x : Vec<Nat>[m.b], z : Bool,
+    ez : Id<Bool>[isZeroV<m.n>(key), z], ok : IsTrue(entryBy(m, bucketsOf(m), t, z, key, o)),
+    e : Id<Vec<Nat>[m.n]>[combo<m.b>(m.n, m.buttons, x), key], le : IsTrue(natLeq(vtotal<m.b>(x), S(g)))) -> IsTrue(bounds(o, vtotal<m.b>(x))) {
+  if (z) { return zeroCase(o, vtotal<m.b>(x), ok); }
+  return stepCase(m, t, hall, g, ih, key, o, x, ok, e, le);
+}
+
+// The root: the requirements' state is in the table with a value v, and the plan has at most v presses. Every plan
+// that meets the requirements reaches that state, so its counts have at least v presses.
+function rootOk(found : Option<Option<Nat>>, len : Nat) -> Bool = switch found { None => false; Some(o) => switch o { None => false; Some(v) => natLeq(len, v); }; }
+
+erased function atLeast2(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)), len : Nat,
+    fo : Option<Option<Nat>>, ef : Id<Option<Option<Nat>>>[lookFor(m, t, goalOf(m.n, m.jolts)), fo], hr : IsTrue(rootOk(fo, len)))
+    -> (k : Nat, c : Configured2(m)[k]) -> IsTrue(natLeq(len, k)) = switch fo {
+  None => switch hr { };
+  Some(o) => switch o {
+    None => switch hr { };
+    Some(v) => rootHit(m, t, hall, len, v, hr,
+      tabFound<Vec<Nat>[m.n], Option<Nat>>(vecEqN<m.n>, entryOk(m, bucketsOf(m), t), t, codeOf<m.n>(goalOf(m.n, m.jolts)), goalOf(m.n, m.jolts), Some(v))(hall)(ef));
+  };
+}
+erased function rootHit(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)), len : Nat, v : Nat,
+    hr : IsTrue(natLeq(len, v)), hit : Hit<Vec<Nat>[m.n], Option<Nat>>(vecEqN<m.n>, entryOk(m, bucketsOf(m), t), goalOf(m.n, m.jolts), Some(v)))
+    -> (k : Nat, c : Configured2(m)[k]) -> IsTrue(natLeq(len, k)) = switch hit {
+  MkHit(kk, sk, okv) => (k, c) => planBound(m, t, hall, len, v, hr, kk, vecEqNSound<m.n>(kk, goalOf(m.n, m.jolts))(sk), okv, k, c);
+}
+erased function planBound(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)), len : Nat, v : Nat,
+    hr : IsTrue(natLeq(len, v)), kk : Vec<Nat>[m.n], ek : Id<Vec<Nat>[m.n]>[kk, goalOf(m.n, m.jolts)], okv : IsTrue(entryOk(m, bucketsOf(m), t)(kk, Some(v))),
+    k : Nat, c : Configured2(m)[k]) -> IsTrue(natLeq(len, k)) = switch c {
+  Pushes2(p, reached) => upTo2(len, v, vtotal<m.b>(counts(m.b, p)), lengthNat<Fin[m.b]>(p), hr, planValue(m, t, hall, Some(v), kk, ek, okv, p, reached),
+    sym(lengthIs(m.b, p)));
+}
+// A plan that meets the requirements: its counts reach their state (`chargeIs`, `metIs`), so the theorem at the
+// counts' presses bounds the state's value by them.
+erased function planValue(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)), o : Option<Nat>,
+    kk : Vec<Nat>[m.n], ek : Id<Vec<Nat>[m.n]>[kk, goalOf(m.n, m.jolts)], okv : IsTrue(entryOk(m, bucketsOf(m), t)(kk, o)),
+    p : List<Fin[m.b]>, reached : IsTrue(configures2(m, p))) -> IsTrue(bounds(o, vtotal<m.b>(counts(m.b, p)))) =
+  lowerAt(m, t, hall, vtotal<m.b>(counts(m.b, p)))(kk, o, counts(m.b, p), okv,
+    trans(sym(trans(chargeIs<m.b>(m.n, m.buttons, vzero(m.n), p), vaddZeroR(m.n, combo<m.b>(m.n, m.buttons, counts(m.b, p))))),
+      trans(metIs<m.n>(charge<m.n, m.b>(m.buttons, vzero(m.n), p), m.jolts)(reached), sym(ek))),
+    idIsTrue(natLeq(vtotal<m.b>(counts(m.b, p)), vtotal<m.b>(counts(m.b, p))), natLeqRefl(vtotal<m.b>(counts(m.b, p)))))
+// len <= v <= the counts' presses = the plan's length
+erased function upTo2(len : Nat, v : Nat, tot : Nat, l : Nat, hr : IsTrue(natLeq(len, v)), hb : IsTrue(natLeq(v, tot)), e : Id<Nat>[tot, l]) -> IsTrue(natLeq(len, l)) =
+  idIsTrue(natLeq(len, l), natLeqTrans(len, v, l, isTrueId(natLeq(len, v), hr),
+    natLeqTrans(v, tot, l, isTrueId(natLeq(v, tot), hb), leqOfEq(tot, l, e))))
+
+// The theorem: a plan that meets the requirements, no longer than the value of their state in a table that passes
+// the test, has the fewest presses.
+erased function fewest2Of(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, plan : List<Fin[m.b]>, reached : IsTrue(configures2(m, plan)),
+    hall : IsTrue(tableOk(m, bucketsOf(m), t)), hr : IsTrue(rootOk(lookFor(m, t, goalOf(m.n, m.jolts)), lengthNat<Fin[m.b]>(plan))))
+    -> Fewest2(m, lengthNat<Fin[m.b]>(plan)) =
+  MkLeast(Presses2(m), lengthNat<Fin[m.b]>(plan), Pushes2(m, plan, reached),
+    (k : Nat, c : Configured2(m)[k]) => atLeast2(m, t, hall, lengthNat<Fin[m.b]>(plan), lookFor(m, t, goalOf(m.n, m.jolts)), Refl, hr)(k, c))
+
+// "No plan" proven the same way: a table that passes, with `None` at the requirements' state, leaves no plan, since
+// the theorem would bound `None`, and `bounds(None, …)` is false.
+function rootNone(found : Option<Option<Nat>>) -> Bool = switch found { None => false; Some(o) => switch o { None => true; Some(v) => false; }; }
+function Unmeetable(m : Machine) -> Prop = (k : Nat, c : Configured2(m)[k]) -> IsTrue(false)
+
+erased function noneAt(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)),
+    fo : Option<Option<Nat>>, ef : Id<Option<Option<Nat>>>[lookFor(m, t, goalOf(m.n, m.jolts)), fo], hn : IsTrue(rootNone(fo))) -> Unmeetable(m) = switch fo {
+  None => switch hn { };
+  Some(o) => switch o {
+    None => noneHit(m, t, hall,
+      tabFound<Vec<Nat>[m.n], Option<Nat>>(vecEqN<m.n>, entryOk(m, bucketsOf(m), t), t, codeOf<m.n>(goalOf(m.n, m.jolts)), goalOf(m.n, m.jolts), None)(hall)(ef));
+    Some(v) => switch hn { };
+  };
+}
+erased function noneHit(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)),
+    hit : Hit<Vec<Nat>[m.n], Option<Nat>>(vecEqN<m.n>, entryOk(m, bucketsOf(m), t), goalOf(m.n, m.jolts), None<Nat>)) -> Unmeetable(m) = switch hit {
+  MkHit(kk, sk, okn) => (k, c) => noneBound(m, t, hall, kk, vecEqNSound<m.n>(kk, goalOf(m.n, m.jolts))(sk), okn, k, c);
+}
+erased function noneBound(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, hall : IsTrue(tableOk(m, bucketsOf(m), t)),
+    kk : Vec<Nat>[m.n], ek : Id<Vec<Nat>[m.n]>[kk, goalOf(m.n, m.jolts)], okn : IsTrue(entryOk(m, bucketsOf(m), t)(kk, None<Nat>)),
+    k : Nat, c : Configured2(m)[k]) -> IsTrue(false) = switch c {
+  Pushes2(p, reached) => planValue(m, t, hall, None, kk, ek, okn, p, reached);
+}
+
+// Challenge: "Configuring the first machine's counters requires a minimum of 10 button presses." One machine, solved.
+data Solved2(m : Machine) { MkSolved2(k : Nat, erased fewest : Fewest2(m, k)) }
+
+// Helper, not in the challenge: one machine solved, proven to have no plan, or why neither.
+data Found2(m : Machine) { FoundIt2(solved : Solved2(m)) | NoPlan2(erased none : Unmeetable(m)) | NotFound2(why : String) }
+
+// the three tests, and the theorem; the buckets are computed once, and the proof reads them as `bucketsOf(m)`
+function certify2(m : Machine, plan : List<Fin[m.b]>, t : Tab<Vec<Nat>[m.n], Option<Nat>>) -> Found2(m) =
+  certifyWith(m, plan, t, bucketsOf(m), Refl)
+function certifyWith(m : Machine, plan : List<Fin[m.b]>, t : Tab<Vec<Nat>[m.n], Option<Nat>>, bk : Buckets(m),
+    erased eb : Id<Buckets(m)>[bucketsOf(m), bk]) -> Found2(m) =
+  whenTrue(configures2(m, plan), (reached) =>
+    whenTrue(tableOk(m, bk, t), (ok) =>
+      whenTrue(rootOk(lookFor(m, t, goalOf(m.n, m.jolts)), lengthNat<Fin[m.b]>(plan)), (hr) =>
+        FoundIt2(m, MkSolved2(m, lengthNat<Fin[m.b]>(plan), fewest2Of(m, t, plan, reached, tableAt(m, t, bk, eb, ok), hr))),
+        NotFound2(m, ": the requirements' state is not in the table with a value at least the plan's length")),
+      NotFound2(m, ": an entry of the table fails its test")),
+    NotFound2(m, ": the plan doesn't meet the requirements"))
+// the two tests that prove "no plan"
+function certifyNone(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>) -> Found2(m) = noneWith(m, t, bucketsOf(m), Refl)
+function noneWith(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, bk : Buckets(m), erased eb : Id<Buckets(m)>[bucketsOf(m), bk]) -> Found2(m) =
+  whenTrue(tableOk(m, bk, t), (ok) =>
+    whenTrue(rootNone(lookFor(m, t, goalOf(m.n, m.jolts))), (hn) =>
+      NoPlan2(m, (k : Nat, c : Configured2(m)[k]) => noneAt(m, t, tableAt(m, t, bk, eb, ok), lookFor(m, t, goalOf(m.n, m.jolts)), Refl, hn)(k, c)),
+      NotFound2(m, ": the requirements' state is not in the table with no plan")),
+    NotFound2(m, ": an entry of the table fails its test"))
+erased function tableAt(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, bk : Buckets(m),
+    eb : Id<Buckets(m)>[bucketsOf(m), bk], ok : IsTrue(tableOk(m, bk, t))) -> IsTrue(tableOk(m, bucketsOf(m), t)) =
+  transport<Buckets(m)>((c : Buckets(m)) => IsTrue(tableOk(m, c, t)), sym(eb))(ok)
+
+// Challenge: "What is the fewest button presses required to correctly configure the joltage level counters on all of
+// the machines?" Part 1's `Total`, with `Fewest2` as its rule.
+data Answer2(ms : List<Machine>) { MkAnswer2(total : Nat, erased ok : Total(Fewest2)[ms, total]) }
+erased function oneAnswer2(ms : List<Machine>, a : Answer2(ms), b : Answer2(ms)) -> Id<Nat>[a.total, b.total] =
+  oneTotal(Fewest2, oneFewest2, ms, a.total, b.total, a.ok, b.ok)
+function printed2(erased ms : List<Machine>, a : Answer2(ms)) -> String = showInt(natToIntAcc(a.total, 0))
+erased function printed2Is(ms : List<Machine>, a : Answer2(ms)) -> Id<String>[printed2(ms, a), showInt(natToInt(a.total))] =
+  cong((z : Int) => showInt(z), natToIntAccIs(a.total, 0))
+
+// ---------------------------------------------------------------------------
+// 4. Pins: a press, and the puzzle's plan for its first machine
+// ---------------------------------------------------------------------------
+
+const four : Nat = S(S(S(S(Z))));
+function ids1(a : Int) -> List<Int> = Cons(a, Nil)
+function ids2(a : Int, b : Int) -> List<Int> = Cons(a, Cons(b, Nil))
+function nats4(a : Int, b : Int, c : Int, d : Int) -> Vec<Nat>[four] = goalOf(four, Cons(a, Cons(b, Cons(c, Cons(d, Nil)))))
+
+// "if the current joltage levels were {0,1,2,3}, pushing the button would change them to be {0,2,2,4}" ((1,3))
+const raisePin : IsTrue(vecEqN<four>(raise<four>(nats4(0, 1, 2, 3), maskOf(four, ids2(1, 3), 0)), nats4(0, 2, 2, 4))) = trivial;
+
+// [.##.] (3) (1,3) (2) (2,3) (0,2) (0,1) {3,5,4,7}
+const sixButtons : Nat = S(S(S(S(S(S(Z))))));
+const exampleOne : Machine = MkMachine(four, sixButtons, VCons(false, VCons(true, VCons(true, VCons(false, VNil)))),
+  VCons(maskOf(four, ids1(3), 0), VCons(maskOf(four, ids2(1, 3), 0), VCons(maskOf(four, ids1(2), 0),
+  VCons(maskOf(four, ids2(2, 3), 0), VCons(maskOf(four, ids2(0, 2), 0), VCons(maskOf(four, ids2(0, 1), 0), VNil)))))),
+  Cons(3, Cons(5, Cons(4, Cons(7, Nil)))));
+
+// "One way to do this is by pressing (3) once, (1,3) three times, (2,3) three times, (0,2) once, and (0,1) twice."
+const b0 : Fin[sixButtons] = FZ;
+const b1 : Fin[sixButtons] = FS(FZ);
+const b3 : Fin[sixButtons] = FS(FS(FS(FZ)));
+const b4 : Fin[sixButtons] = FS(FS(FS(FS(FZ))));
+const b5 : Fin[sixButtons] = FS(FS(FS(FS(FS(FZ)))));
+const tenPresses : List<Fin[sixButtons]> = Cons(b0, Cons(b1, Cons(b1, Cons(b1, Cons(b3, Cons(b3, Cons(b3, Cons(b4, Cons(b5, Cons(b5, Nil))))))))));
+const tenPin : IsTrue(configures2(exampleOne, tenPresses)) = trivial;
+// one press fewer of (0,1) leaves the first two counters one short
+const ninePin : IsTrue(not(configures2(exampleOne, Cons(b0, Cons(b1, Cons(b1, Cons(b1, Cons(b3, Cons(b3, Cons(b3, Cons(b4, Cons(b5, Nil)))))))))))) = trivial;
+// the requirements must be met exactly, and one per counter
+const overPin : IsTrue(not(meets<four>(nats4(3, 5, 4, 8), Cons(3, Cons(5, Cons(4, Cons(7, Nil))))))) = trivial;
+const shortPin : IsTrue(not(meets<four>(nats4(3, 5, 4, 7), Cons(3, Cons(5, Cons(4, Nil)))))) = trivial;
+const negativePin : IsTrue(not(meets<four>(nats4(0, 5, 4, 7), Cons(-1, Cons(5, Cons(4, Cons(7, Nil))))))) = trivial;
+// how often the plan presses each button, and that the order doesn't matter (`chargeIs`, at the pin's numbers)
+const countsPin : IsTrue(vecEqN<sixButtons>(counts(sixButtons, tenPresses), goalOf(sixButtons, Cons(1, Cons(3, Cons(0, Cons(3, Cons(1, Cons(2, Nil))))))))) = trivial;
+const comboPin : IsTrue(vecEqN<four>(combo<sixButtons>(four, exampleOne.buttons, counts(sixButtons, tenPresses)), nats4(3, 5, 4, 7))) = trivial;
+
+// The certificate on a machine small enough to write out: [..] (0) (0,1) {3,1}. From {3,1}, the parities (1,1) fit
+// only (0,1), which leaves {1,0} after halving; there only (0) fits, which leaves {0,0}. So f(1,0) = 1 and
+// f(3,1) = 1 + 2 * 1 = 3, by (0,1) once and (0) twice. The table, in the order of its codes (0, 1, 3 + 512 * 1):
+const two : Nat = S(S(Z));
+const small : Machine = MkMachine(two, two, VCons(false, VCons(false, VNil)), VCons(maskOf(two, ids1(0), 0), VCons(maskOf(two, ids2(0, 1), 0), VNil)),
+  Cons(3, Cons(1, Nil)));
+function smallTable(o31 : Option<Nat>) -> Tab<Vec<Nat>[two], Option<Nat>> =
+  Node(Node(Leaf, 0, goalOf(two, Cons(0, Cons(0, Nil))), Some(Z), Leaf), 1, goalOf(two, Cons(1, Cons(0, Nil))), Some(S(Z)),
+       Node(Leaf, 515, goalOf(two, Cons(3, Cons(1, Nil))), o31, Leaf))
+const smallPlan : List<Fin[two]> = Cons(FS(FZ), Cons(FZ, Cons(FZ, Nil)));
+// it passes the three tests,
+const smallPin : IsTrue(both(configures2(small, smallPlan), both(tableOk(small, bucketsOf(small), smallTable(Some(S(S(S(Z)))))),
+                                rootOk(lookFor(small, smallTable(Some(S(S(S(Z))))), goalOf(two, small.jolts)), lengthNat<Fin[two]>(smallPlan))))) = trivial;
+// so three presses are the fewest, by the theorem;
+erased function smallFewest() -> Fewest2(small, S(S(S(Z)))) = fewest2Of(small, smallTable(Some(S(S(S(Z))))), smallPlan, trivial, trivial, trivial)
+// one more at {3,1} fails its entry's test (4 > 1 + 2 * 1),
+const tooHighPin : IsTrue(not(tableOk(small, bucketsOf(small), smallTable(Some(S(S(S(S(Z))))))))) = trivial;
+// and one less passes it, a true lower bound, but then the plan is longer than the bound
+const tooLowPin : IsTrue(both(tableOk(small, bucketsOf(small), smallTable(Some(S(S(Z))))),
+                              not(rootOk(lookFor(small, smallTable(Some(S(S(Z)))), goalOf(two, small.jolts)), lengthNat<Fin[two]>(smallPlan))))) = trivial;
+// "no plan" at {3,1} fails too: its child {1,0} has one
+const noneWrongPin : IsTrue(not(tableOk(small, bucketsOf(small), smallTable(None)))) = trivial;
+// [..] (0,1) {1,2}: no set of buttons has the parities (1,0), so a table with "no plan" there passes, and proves it
+const oddPair : Machine = MkMachine(two, S(Z), VCons(false, VCons(false, VNil)), VCons(maskOf(two, ids2(0, 1), 0), VNil), Cons(1, Cons(2, Nil)));
+const oddTable : Tab<Vec<Nat>[two], Option<Nat>> = Node(Leaf, 1025, goalOf(two, Cons(1, Cons(2, Nil))), None, Leaf);
+erased function oddPairNone() -> Unmeetable(oddPair) = noneAt(oddPair, oddTable, trivial, lookFor(oddPair, oddTable, goalOf(two, oddPair.jolts)), Refl, trivial)
+
+// ---------------------------------------------------------------------------
+// 5. The search (plain code): the halving recursion, memoized
+// ---------------------------------------------------------------------------
+
+// Helper, not in the challenge: what the search keeps for one machine. For each set of buttons i (bit j for
+// button j): the counters it gives once and its size; the sets by the parities they give; the value of each state
+// met (-1 for "no plan") and the set chosen there; and the table's entries.
+data Ctx(m : Machine) {
+  MkCtx(sums : Array<List<Int>>, sizes : Array<Int>, buckets : Array<List<Int>>, memo : HashMap<Int, Int>, choice : HashMap<Int, Int>,
+        items : Array<TabItem<Vec<Nat>[m.n], Option<Nat>>>)
+}
+
+function addCols(a : List<Int>, b : List<Int>) -> List<Int> = switch a {
+  Nil => Nil;
+  Cons(x, xs) => switch b { Nil => Nil; Cons(y, ys) => Cons(x + y, addCols(xs, ys)); };
+}
+function fitsUnder(a : List<Int>, st : List<Int>) -> Bool = switch a {
+  Nil => true;
+  Cons(x, xs) => switch st { Nil => false; Cons(y, ys) => x <= y ? fitsUnder(xs, ys) : false; };
+}
+function halfLeft(st : List<Int>, a : List<Int>) -> List<Int> = switch st {
+  Nil => Nil;
+  Cons(y, ys) => switch a { Nil => Nil; Cons(x, xs) => Cons((y - x) / 2, halfLeft(ys, xs)); };
+}
+function parityCode(st : List<Int>) -> Int = switch st { Nil => 0; Cons(x, rest) => x % 2 + 2 * parityCode(rest); }
+function stateCode(st : List<Int>) -> Int = switch st { Nil => 0; Cons(x, rest) => x + 512 * stateCode(rest); }
+function allZero(st : List<Int>) -> Bool = switch st { Nil => true; Cons(x, rest) => x === 0 ? allZero(rest) : false; }
+
+effect function prepare(m : Machine) -{IO}-> Ctx(m) {
+  const bits = natToIntAcc(m.n, 0);
+  const nb = natToIntAcc(m.b, 0);
+  const cols = arrayFromList(map((button : Vec<Bool>[m.n]) => map((on : Bool) => on ? 1 : 0, toList(button)), toList(m.buttons)))!;
+  let total = 1;
+  for (let i = 0; i < nb; i = i + 1) { total = total * 2; }
+  let cells = 1;
+  for (let i = 0; i < bits; i = i + 1) { cells = cells * 2; }
+  const zero = map((on : Bool) => 0, toList(m.goal));
+  const sums = arrayFill(total, zero)!;
+  const sizes = arrayFill(total, 0)!;
+  const buckets = arrayFill(cells, Nil<Int>)!;
+  // the set i is the set without its lowest button, plus that button
+  for (let i = 1; i < total; i = i + 1) {
+    let low = 0;
+    let place = 1;
+    while ((i / place) % 2 === 0) { low = low + 1; place = place * 2; }
+    arraySet(sums, i, addCols(arrayGetOr(sums, i - place, zero)!, arrayGetOr(cols, low, zero)!))!;
+    arraySet(sizes, i, arrayGetOr(sizes, i - place, 0)! + 1)!;
+  }
+  for (let i = total - 1; i >= 0; i = i - 1) {
+    const p = parityCode(arrayGetOr(sums, i, zero)!);
+    arraySet(buckets, p, Cons(i, arrayGetOr(buckets, p, Nil)!))!;
+  }
+  return MkCtx(m, sums, sizes, buckets, hashMapNew()!, hashMapNew()!, arrayNew()!);
+}
+
+// The fewest presses to the counters st, -1 if no plan reaches them: f(0) = 0, and otherwise the best over the sets
+// of buttons with st's parities that fit under st, of their size plus twice the value of what is left, halved.
+effect function value(m : Machine, cx : Ctx(m), st : List<Int>) -{IO}-> Int {
+  const c = stateCode(st);
+  const known = hashMapGetOr(cx.memo, c, -2)!;
+  if (known > -2) { return known; }
+  if (allZero(st)) { return record(m, cx, st, c, 0, 0)!; }
+  let best = -1;
+  let pick = 0;
+  for (i of arrayGetOr(cx.buckets, parityCode(st), Nil)!) {
+    const a = arrayGetOr(cx.sums, i, Nil)!;
+    if (fitsUnder(a, st)) {
+      const w = value(m, cx, halfLeft(st, a))!;
+      const cand = arrayGetOr(cx.sizes, i, 0)! + 2 * w;
+      if (w >= 0 && (best < 0 || cand < best)) { best = cand; pick = i; }
+    }
+  }
+  return record(m, cx, st, c, best, pick)!;
+}
+// the value of st, the set chosen there, and the table's entry
+effect function record(m : Machine, cx : Ctx(m), st : List<Int>, c : Int, best : Int, pick : Int) -{IO}-> Int {
+  hashMapSet(cx.memo, c, best)!;
+  hashMapSet(cx.choice, c, pick)!;
+  const key = goalOf(m.n, st);
+  arrayPush(cx.items, MkTabItem(codeOf<m.n>(key), key, best < 0 ? None<Nat> : Some(intToNat(best))))!;
+  return best;
+}
+
+// the counts of a plan with value f(st): the set chosen at st, plus twice the counts below
+effect function countsFrom(m : Machine, cx : Ctx(m), st : List<Int>, nb : Int) -{IO}-> List<Int> {
+  if (allZero(st)) { return map((i : Int) => 0, rangeTo(nb)); }
+  const i = hashMapGetOr(cx.choice, stateCode(st), 0)!;
+  const below = countsFrom(m, cx, halfLeft(st, arrayGetOr(cx.sums, i, Nil)!), nb)!;
+  return addBits(below, i);
+}
+function rangeTo(k : Int) -> List<Int> = rangeFrom(k, Nil)
+function rangeFrom(k : Int, acc : List<Int>) -> List<Int> = k <= 0 ? acc : rangeFrom(k - 1, Cons(k - 1, acc))
+function addBits(below : List<Int>, i : Int) -> List<Int> = switch below { Nil => Nil; Cons(x, rest) => Cons(2 * x + i % 2, addBits(rest, i / 2)); }
+// a plan with these counts: button j pressed x_j times
+function planOf(xs : List<Int>, j : Int, acc : List<Int>) -> List<Int> = switch xs {
+  Nil => acc;
+  Cons(x, rest) => planOf(rest, j + 1, pressN(x, j, acc));
+}
+function pressN(x : Int, j : Int, acc : List<Int>) -> List<Int> = x <= 0 ? acc : pressN(x - 1, j, Cons(j, acc))
+
+// Helper, not in the challenge: one machine's search, and what it hands to the certificate.
+
+function machineNo(which : Int, what : String) -> String = strcat(strcat("machine ", showInt(which)), what)
+function labelled(erased m : Machine, which : Int, f : Found2(m)) -> Found2(m) = switch f {
+  NotFound2(why) => NotFound2(m, machineNo(which, why));
+  FoundIt2(solved) => f;
+  NoPlan2(none) => f;
+}
+
+effect function solveMachine2(m : Machine, which : Int) -{IO}-> Found2(m) {
+  const jolts = m.jolts;
+  if (length(jolts) !== natToIntAcc(m.n, 0)) { return NotFound2(m, machineNo(which, ": not one joltage requirement per counter")); }
+  if (any((j : Int) => j < 0, jolts)) { return NotFound2(m, machineNo(which, ": a negative joltage requirement")); }
+  const cx = prepare(m)!;
+  const best = value(m, cx, jolts)!;
+  if (best < 0) { return labelled(m, which, certifyNone(m, tabFromItems(cx.items)!)); }
+  const xs = countsFrom(m, cx, jolts, natToIntAcc(m.b, 0))!;
+  return switch allSome(map((j : Int) => fromInt(j, m.b), planOf(xs, 0, Nil))) {
+    None => NotFound2(m, machineNo(which, ": the search named a button the machine doesn't have"));
+    Some(plan) => labelled(m, which, certify2(m, plan, tabFromItems(cx.items)!));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 6. All machines, and main
+// ---------------------------------------------------------------------------
+
+// The machines are certified, or one of them is proven to have no plan, or a test refused.
+data Outcome2(ms : List<Machine>) {
+  Certified2(answer : Answer2(ms))
+  | Unmet2(why : String, erased m : Machine, erased member : Elem<Machine>[m, ms], erased none : Unmeetable(m))
+  | Refused2(why : String)
+}
+
+// Helper, not in the challenge: one machine more, in front of the machines already certified (as in part 1).
+function addOne2(erased m : Machine, erased done : List<Machine>, one : Found2(m), a : Answer2(done), which : Int) -> Outcome2(Cons(m, done)) = switch one {
+  NotFound2(why) => Refused2(Cons(m, done), why);
+  NoPlan2(none) => Unmet2(Cons(m, done), machineNo(which, ": no presses configure its counters"), m, Here, none);
+  FoundIt2(solved) => Certified2(Cons(m, done), MkAnswer2(Cons(m, done), natAdd(solved.k, a.total), TCons(Fewest2, solved.fewest, a.ok)));
+}
+
+// Challenge: "What is the fewest button presses required to correctly configure the joltage level counters on all of
+// the machines?" From the last machine, a loop, as in part 1.
+effect function solveBack2(back : List<Machine>, erased done : List<Machine>, a : Answer2(done), which : Int) -{IO}-> Outcome2(reverseOnto(back, done)) =
+  switch back {
+    Nil => Certified2(done, a);
+    Cons(m, rest) => switch addOne2(m, done, solveMachine2(m, which)!, a, which) {
+      Refused2(why) => Refused2(reverseOnto(rest, Cons(m, done)), why);
+      Unmet2(why, mm, member, none) => Unmet2(reverseOnto(rest, Cons(m, done)), why, mm, elemRevOnto<Machine>(mm, rest, Cons(m, done), member), none);
+      Certified2(b) => solveBack2(rest, Cons(m, done), b, which - 1)!;
+    };
+  }
+
+// Helper, not in the challenge: the answer for the machines reversed twice is an answer for the machines.
+erased function answerOk2(ms : List<Machine>, a : Answer2(reverse(reverse(ms)))) -> Total(Fewest2)[ms, a.total] =
+  transportT((xs : List<Machine>) => Total(Fewest2)[xs, a.total], reverseReverse(ms))(a.ok)
+
+effect function report2(ms : List<Machine>) -{IO}-> String =
+  switch solveBack2(reverse(ms), Nil, MkAnswer2(Nil, Z, TNil(Fewest2)), length(ms))! {
+    Refused2(why) => strcat("refused: ", why);
+    Unmet2(why, m, member, none) => strcat("refused: ", why);
+    Certified2(a) => printed2(reverse(reverse(ms)), a);
+  }
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day10/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(switch readBack(render, guess, textLines(txt)) {
+    None => "refused: a line doesn't print back as a machine";
+    Some(r) => report2(r.items)!;
+  });
+}
+
+export { raise, charge, meets, configures2, Configured2, Pushes2, Fewest2, counts, chargeIs, lengthIs, once, bucketsOf, codeOf, lookFor,
+         tableOk, rootOk, certify2, Solved2, MkSolved2, Answer2, MkAnswer2, printed2 }

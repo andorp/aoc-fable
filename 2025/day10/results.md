@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4306 lines, `js/part1.opt.js`: 1281 lines.
+`js/part1.js`: 4476 lines, `js/part1.opt.js`: 1281 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -15,11 +15,15 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `input` | `444` | same | same |
 | `cases/all-off` | `0` | same | same |
 | `cases/bad-joltage` | `refused: a line doesn't print back as a machine` | same | same |
+| `cases/big-joltage` | `1` | same | same |
 | `cases/empty` | `0` | same | same |
+| `cases/few-joltages` | `2` | same | same |
 | `cases/half-reachable` | `1` | same | same |
 | `cases/light-out-of-range` | `refused: a line doesn't print back as a machine` | same | same |
+| `cases/negative-joltage` | `0` | same | same |
 | `cases/no-buttons` | `0` | same | same |
 | `cases/no-buttons-on` | `refused: machine 1: no presses configure its lights` | same | same |
+| `cases/odd-pair` | `0` | same | same |
 | `cases/repeated-button` | `1` | same | same |
 | `cases/repeated-light` | `refused: a line doesn't print back as a machine` | same | same |
 | `cases/ring` | `3` | same | same |
@@ -28,5 +32,35 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/ten-singles` | `10` | same | same |
 | `cases/unreachable` | `refused: machine 1: no presses configure its lights` | same | same |
 | `cases/unsorted-lights` | `refused: a line doesn't print back as a machine` | same | same |
+| `cases/zero-joltage` | `1` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6036 lines, `js/part2.opt.js`: 2257 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `33` | same | same |
+| `input` | `16513` | same | same |
+| `cases/all-off` | `refused: machine 1: no presses configure its counters` | same | same |
+| `cases/bad-joltage` | `refused: a line doesn't print back as a machine` | same | same |
+| `cases/big-joltage` | `700` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/few-joltages` | `refused: machine 1: not one joltage requirement per counter` | same | same |
+| `cases/half-reachable` | `10` | same | same |
+| `cases/light-out-of-range` | `refused: a line doesn't print back as a machine` | same | same |
+| `cases/negative-joltage` | `refused: machine 1: a negative joltage requirement` | same | same |
+| `cases/no-buttons` | `0` | same | same |
+| `cases/no-buttons-on` | `0` | same | same |
+| `cases/odd-pair` | `refused: machine 1: no presses configure its counters` | same | same |
+| `cases/repeated-button` | `1` | same | same |
+| `cases/repeated-light` | `refused: a line doesn't print back as a machine` | same | same |
+| `cases/ring` | `5` | same | same |
+| `cases/ring-odd` | `5` | same | same |
+| `cases/second-unreachable` | `refused: machine 2: no presses configure its counters` | same | same |
+| `cases/ten-singles` | `10` | same | same |
+| `cases/unreachable` | `refused: machine 1: no presses configure its counters` | same | same |
+| `cases/unsorted-lights` | `refused: a line doesn't print back as a machine` | same | same |
+| `cases/zero-joltage` | `0` | same | same |
 
 **All builds agree with `fable run`.**
