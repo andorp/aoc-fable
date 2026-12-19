@@ -1455,12 +1455,12 @@ effect function main() -{IO}-> Unit {
   m + k = n; `cong((z : Int) => z - m, e)` then converts to `Id<Int>[k, n - m]` with no lemma, since the release normalizes linear sums.
   `a - b - c + d` and `a - b - (c - d)` are the same number to the checker, so either spelling of the answer is accepted.
 - **Arguments are values: four `table(…)!` passed to one function keep four tables alive** until it returns. On a rack of 20,000 devices with
-  2,333-bit counts that was 3.85 GB, near node's heap limit, and 49 s plain, 53 s `--opt`. Built, used and dropped one at a time (each certified in
-  turn by one effect function): 2.3–2.8 GB, 14.9 s and 21.3 s.
+  2,333-bit counts that was 3.85 GB, at node's default heap limit, and 49 s plain, 53 s `--opt`; with `--max-old-space-size=8192`, 15.6 s at 3.1 GB,
+  so the rest was the collector. Built, used and dropped one at a time (each certified in turn by one effect function): 2.3–2.8 GB, 14.9 s and 21.3 s.
 - **A function parameter applied in a field of a `prop`'s constructor is refused anywhere**, also in an `if` branch of a lemma with no `switch` at all
   (`There(ih(m))`). Use the constructor as a lemma (`elemStep`, `andOf`, `hopOf`).
-- **Look for a lemma in `lib/` before adding it to another module.** `lib/letters.fab` had a private `notBoth` that `prop.fab` now has; a module that
-  imported both would see an ambiguous name. Part 1's module now imports it from `prop.fab`.
+- **Look for a lemma in `lib/` before adding it to another module.** `lib/letters.fab` had its own `notBoth` (exported), written again for `prop.fab`;
+  the copy in `letters.fab` was removed, and it imports the one from `prop.fab`.
 - **A data parameter of a constructor may be an erased variable**: `combine(erased g : …, …) = MkAnswer2(g, from, to, x, y, …)` checks, and the
   JavaScript is `MkAnswer2(n)`.
 

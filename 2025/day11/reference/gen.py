@@ -6,7 +6,8 @@
     python3 2025/day11/reference/gen.py star N         # you with N outputs, each leading to out: N paths, one line N words long
     python3 2025/day11/reference/gen.py random2 N M S  # part 2: as random, from svr, with dac and fft among the devices
                                                        # (fft a third of the way down, dac two thirds: fft first;
-                                                       # a wire leads at most 30 places on)
+                                                       # a wire leads at most 30 places on, and dac and fft
+                                                       # each get a wire in and a wire out)
 
 Names are words of lower-case letters (base 26), so any N is fine. The real input repeated is no stress
 test here: repeated lines are the same lines, and the graph doesn't grow.

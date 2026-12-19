@@ -358,8 +358,8 @@ Everything is stated for any `from`, `to`, x and y. `main` instantiates them wit
 
 - **The product.** paths(svr → a) · paths(a → b) · paths(b → out), plus the other order. It is fast, but its proof needs a product of counts (a bijection between triples of
   paths and their concatenations) and a proof that a path meets a only once, so that the split is unique. The reference uses it: an oracle that shares nothing with our program.
-- **The state.** Add to each device the set of {a, b} still to visit and count f(d, S) by part 1's recurrence. It certifies with part 1's table and four counts per entry, and
-  its proof would be part 1's 200 lines again with a set in every claim.
+- **The state.** Add to each device the set of {a, b} still to visit and count f(d, S) by part 1's recurrence. It certifies with part 1's table and four counts per entry, but
+  part 1's lemmas would have to be stated again with a set in every claim (we didn't write it). Ours reuses them as they are.
 
 **Ours: inclusion-exclusion.** With P the paths from `svr` to `out`, the paths that visit both are
 
@@ -459,7 +459,9 @@ filter runs once too. `onRacks` then builds part 1's table for one rack, certifi
 
 **A first version kept all four tables alive.** It passed `table(g, out)!, table(gx, out)!, …` as four arguments to one function, so the four tables with all their counts were
 alive until the last certificate had run. On a random rack of 20,000 devices whose counts have 2,333 bits, both bundles took about 50 s (49 s plain, 53 s optimized), at
-3.85 GB, close to node's heap limit: most of that time is the garbage collector. One rack at a time, it is 14.9 s and 21.3 s, at 2.3 and 2.8 GB. Part 1 alone on the same rack takes 4.3 s at 0.9 GB: the cost is O(devices × bits)
+3.85 GB, at node's default heap limit. The control: with `node --max-old-space-size=8192` the same plain bundle takes 15.6 s at 3.1 GB, so the
+extra 34 s were the collector working near the limit. One rack at a time, it is 14.9 s and 21.3 s, at 2.3 and 2.8 GB, with the default heap (why `--opt` is the slower
+one here we haven't found out). Part 1 alone on the same rack takes 4.3 s at 0.9 GB: the cost is O(devices × bits)
 for the `Bin` counts (2025 Day 7 part 2 measured the same), four times over.
 
 The emitted `combine` is `MkAnswer2(a0.n - a1.n - (a2.n - a3.n))`. `bothCount`, `keptPaths`, `splitHowMany` and the equations are gone, and `filter` is a loop.
@@ -487,9 +489,10 @@ Each of these is a type error:
   type error: cannot unify Id<List<Device>>[keep(isName(dac), g), keep(isName(dac), g)] with Id<List<Device>>[keep(isName(dac), g), keep(isName(fft), g)]
   ```
 - two racks' tables swapped: `cannot unify Tab<Word, Info(gy)> with Tab<Word, Info(gx)>`;
+- two certified answers swapped in `onRacks` (`a0, a2, a1, a3`): `cannot unify Answer(gy, svr, out) with Answer(gx, svr, out)`;
 - asking for paths through `out` itself, where the rack theorem doesn't hold:
   `cannot unify Truth with IsTrue(not(wordEq(out, out))) (that is, Absurd, …)`;
-- a specification with x twice (`viaY : Elem<Word>[x, ds]`): `cannot unify Elem<Word>[y, ds] with Elem<Word>[x, ds]`, in `throughOf`;
+- a specification with x twice (`viaY : Elem<Word>[x, ds]`): `cannot unify Elem<Word>[y, ds] with Elem<Word>[x, ds]`, in `throughBy`;
 - a wrong line in the pinned path, and a double space in the pinned example.
 
 **Cases.**
