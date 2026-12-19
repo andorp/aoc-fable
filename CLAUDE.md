@@ -1535,6 +1535,9 @@ effect function main() -{IO}-> Unit {
   which `--opt` and the plain build emit as `while (true)`. The steps' proofs are local, so the whole algorithm is proven with no run-time test.
 - **A loop with no measure can't be pinned**: `walk` is general recursion, so `certify(example)` in a type is ``totality error: `certify`
   may not terminate, so it cannot appear in a type: it reaches `walk`…``. Pin the specification, and list termination as not proven.
+- **A symmetric answer can't say which input is which.** The similarity score is x · (count on the left) · (count on the right) summed, so a
+  `score` and a program that both swap the lists check and print the right answers. A pin of the terms (`map(term(right), lefts)`) holds the
+  term and the order, not which list `score` passes: say so, and let the reader check that one line.
 - **A field of an erased value built by an erased function** projects in a proof: `ascendingOf(…).same` unfolds `ascendingOf` to its
   `MkAscending(…)`. Nothing builds it at run time.
 

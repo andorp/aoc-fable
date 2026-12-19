@@ -4211,8 +4211,12 @@ function appears(x, rs) {
   return tally((y) => natEq(y, x), rs);
 }
 
+function term(rs) {
+  return (x) => natMul(appears(x, rs), x);
+}
+
 function similarity(ls, rs) {
-  return sumNat((x) => natMul(appears(x, rs), x), ls);
+  return sumNat(term(rs), ls);
 }
 
 function score(es) {

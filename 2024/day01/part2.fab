@@ -57,9 +57,12 @@ import { Entry, numbers, lefts, rights, render, guess, exampleEntries, ascending
 // Challenge: "how often each number from the left list appears in the right list"
 function appears(x : Nat, rs : List<Nat>) -> Nat = tally<Nat>((y : Nat) => natEq(y, x), rs)
 
-// Challenge: "adding up each number in the left list after multiplying it by the number of times
-// that number appears in the right list". The sum runs over the left list as it is.
-function similarity(ls : List<Nat>, rs : List<Nat>) -> Nat = sumNat<Nat>((x : Nat) => natMul(appears(x, rs), x), ls)
+// Challenge: "each number in the left list after multiplying it by the number of times that number
+// appears in the right list"
+function term(rs : List<Nat>) -> (Nat) -> Nat = (x : Nat) => natMul(appears(x, rs), x)
+
+// Challenge: "adding up each number in the left list …". The sum runs over the left list as it is.
+function similarity(ls : List<Nat>, rs : List<Nat>) -> Nat = sumNat<Nat>(term(rs), ls)
 
 // Challenge: "What is their similarity score?"
 function score(es : List<Entry>) -> Nat = similarity(numbers(lefts(es)), numbers(rights(es)))
@@ -263,9 +266,9 @@ function scoreOf(erased es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
   }
 erased function unsorted(es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
     el : Id<List<Bin>>[sortedBins(lefts(es)), sl], er : Id<List<Bin>>[sortedBins(rights(es)), sr]) -> Id<Nat>[similarity(nats(sl), nats(sr)), score(es)] =
-  trans(sumCong<Nat>((x : Nat) => natMul(appears(x, nats(sr)), x), (x : Nat) => natMul(appears(x, numbers(rights(es))), x),
+  trans(sumCong<Nat>(term(nats(sr)), term(numbers(rights(es))),
       (x : Nat) => cong((z : Nat) => natMul(z, x), ascendingOf(rights(es), sr, er).same((y : Nat) => natEq(y, x))), nats(sl)),
-    sumCounts<Nat>((x : Nat) => natMul(appears(x, numbers(rights(es))), x), nats(sl), numbers(lefts(es)), ascendingOf(lefts(es), sl, el).same))
+    sumCounts<Nat>(term(numbers(rights(es))), nats(sl), numbers(lefts(es)), ascendingOf(lefts(es), sl, el).same))
 
 // Helper: the answer as text
 function shown(erased es : List<Entry>, s : Score(es)) -> String = showInt(binInt(s.n))
@@ -300,8 +303,10 @@ const fourOnce : Id<Nat>[appears(intToNat(4), exampleRight), intToNat(1)] = Refl
 const twoNever : Id<Nat>[appears(intToNat(2), exampleRight), Z] = Refl;
 
 // Challenge: "the similarity score increases by 3 * 3 = 9", "4 * 1 = 4", "2 * 0 = 0", …, in the
-// left list's order: "9 + 4 + 0 + 0 + 9 + 9"
-const exampleTerms : Id<List<Nat>>[map<Nat, Nat>((x : Nat) => natMul(appears(x, exampleRight), x), numbers(lefts(exampleEntries))),
+// left list's order: "9 + 4 + 0 + 0 + 9 + 9". This pins `term` and the left list's order, not which
+// list `score` sums over: the score is symmetric (x times its count on each side, summed over the
+// numbers), so a `score` and a program that both swapped the lists print the same on every input.
+const exampleTerms : Id<List<Nat>>[map<Nat, Nat>(term(exampleRight), numbers(lefts(exampleEntries))),
   natList(Cons(9, Cons(4, Cons(0, Cons(0, Cons(9, Cons(9, Nil)))))))] = Refl;
 
 // Challenge: "the similarity score at the end of this process is 31"

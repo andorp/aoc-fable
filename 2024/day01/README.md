@@ -336,7 +336,7 @@ With `ascending` flipped to `natLeq(b, a)`, `upIsUp` is the error: `cannot unify
 kept passing.
 
 This is 2025 Day 6 part 2's situation, where `+` and `*` didn't care about the order of the numbers. The pins cost little: `fable check`
-takes 6.7 s, of which 0.6 s are the pins (0.1 s `exampleTotal`) and most of the rest is checking the imported `lib/` modules.
+takes 7.0 s (with `lib/sorted.fab` S6, which part 2 added), of which 0.6 s are the pins (0.1 s `exampleTotal`) and most of the rest is checking the imported `lib/` modules.
 
 ## 9. Try breaking it
 
@@ -426,7 +426,8 @@ Today's ideas:
 
 ```fable
 function appears(x : Nat, rs : List<Nat>) -> Nat = tally<Nat>((y : Nat) => natEq(y, x), rs)
-function similarity(ls : List<Nat>, rs : List<Nat>) -> Nat = sumNat<Nat>((x : Nat) => natMul(appears(x, rs), x), ls)
+function term(rs : List<Nat>) -> (Nat) -> Nat = (x : Nat) => natMul(appears(x, rs), x)
+function similarity(ls : List<Nat>, rs : List<Nat>) -> Nat = sumNat<Nat>(term(rs), ls)
 function score(es : List<Entry>) -> Nat = similarity(numbers(lefts(es)), numbers(rights(es)))
 ```
 
@@ -494,9 +495,9 @@ For the day it is two calls, with the counts that `ascendingOf` (part 1) proves 
 ```fable
 erased function unsorted(es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
     el : Id<List<Bin>>[sortedBins(lefts(es)), sl], er : Id<List<Bin>>[sortedBins(rights(es)), sr]) -> Id<Nat>[similarity(nats(sl), nats(sr)), score(es)] =
-  trans(sumCong<Nat>((x : Nat) => natMul(appears(x, nats(sr)), x), (x : Nat) => natMul(appears(x, numbers(rights(es))), x),
+  trans(sumCong<Nat>(term(nats(sr)), term(numbers(rights(es))),
       (x : Nat) => cong((z : Nat) => natMul(z, x), ascendingOf(rights(es), sr, er).same((y : Nat) => natEq(y, x))), nats(sl)),
-    sumCounts<Nat>((x : Nat) => natMul(appears(x, numbers(rights(es))), x), nats(sl), numbers(lefts(es)), ascendingOf(lefts(es), sl, el).same))
+    sumCounts<Nat>(term(numbers(rights(es))), nats(sl), numbers(lefts(es)), ascendingOf(lefts(es), sl, el).same))
 ```
 
 `ascendingOf(…).same` is a field of an erased value built by an erased function: the checker unfolds the function to find it, and the
@@ -550,7 +551,7 @@ erased equation, and branch on the variable.
 Inside `if (s)`, `e` is `Id<Bool>[binEq(b, a), true]`, and `binEqIs` (`binEq` is `natEq` of the numbers) with `natSound` make it
 `Id<Nat>[b, a]`. After the `if`, it is `false`, and the `false` is handed on to the next comparison (`lowerHead`, with `binLt` and
 `binLtIs`), so the last branch knows both "not equal" and "not less", which `leqFalse` and `ltOfLeNe` (natprops) turn into b < a. The
-JavaScript keeps only the `Bool`:
+JavaScript keeps only the `Bool` (the `--opt` build, where `binLt` is inlined as `binLeBy`):
 
 ```js
 function sameHeads(a, l, b, r, acc, s) {
@@ -563,7 +564,7 @@ function sameHeads(a, l, b, r, acc, s) {
 }
 ```
 
-(The empty `else` is the emitter's; it changes nothing.) `walk` becomes a `while (true)` loop over the four tags, and the states carry
+(The empty `else` is the emitter's; it changes nothing.) `walk` becomes a `while (true)` loop over the four tags in both builds, and the states carry
 only their run-time fields: `Walking(restL, restR, acc)`. With every step proven, the loop can only end in `Ended`, whose proof the
 answer takes:
 
@@ -578,14 +579,23 @@ is easy to state and each step is one fact about sorted lists, so proving it was
 
 ## 15. Pins
 
-The trusted part is `appears`, `similarity` and `score`. The checker runs them on the puzzle's sentences: 3 appears three times on the
+The trusted part is `appears`, `term`, `similarity` and `score`. The checker runs them on the puzzle's sentences: 3 appears three times on the
 right, 4 once, 2 never (`threeThrice`, `fourOnce`, `twoNever`), the terms in the left list's order are 9, 4, 0, 0, 9, 9 (`exampleTerms`),
-and the score is 31 (`thirtyOne`). The walk itself can't be pinned: `walk` recurses on a state that gets smaller in no visible way, and a
+and the score is 31 (`thirtyOne`). The terms pin goes through `term`, the function `similarity` sums (part 1's lesson: a pin names the
+specification's own function). The walk itself can't be pinned: `walk` recurses on a state that gets smaller in no visible way, and a
 type can only name total functions (the 2026 Day 8 part 2 gotcha). `const walkPin : Id<Nat>[toNat(certify(exampleEntries).n), intToNat(31)] = Refl;`
 is ``totality error: `certify` may not terminate, so it cannot appear in a type: it reaches `walk`, whose recursion has no argument that
 gets structurally smaller``. It needs no pin, though: its result is proven equal to `score`, so only termination is left to trust, and a
-walk that didn't end would print nothing, not a wrong number. `fable check` of part 2 takes 8.6 s, of which
-6.7 s are part 1, pins included, which it imports and checks again (the 2025 Day 7 part 2 gotcha).
+walk that didn't end would print nothing, not a wrong number.
+
+**Which list is "left" no total can see.** The score is symmetric: it is x times its count on the left times its count on the right,
+summed over the numbers (a fact we didn't prove, since nothing depends on it). A `score` that summed over the right list, with the
+program swapped to match, checks and prints 31 and 23981443. `exampleTerms` doesn't catch it: it pins `term` and the left list's
+order, not which list `score` hands to `similarity`. What holds that is reading `score`, one line; the mistake would be harmless.
+Part 1 had the same kind of blind spot, the direction of the sort, which a pin could hold there.
+
+`fable check` of part 2 takes 7.6 s, of which about 7 s are part 1, pins included, which it imports and checks again (the 2025 Day 7
+part 2 gotcha).
 
 ## 16. Try breaking it
 
@@ -601,6 +611,7 @@ Checked with `fable check` on scratch copies. Specification changes were checked
 | the right list unsorted | `cannot unify Id<List<Bin>>[sortedBins(rights(es)), sortedBins(rights(es))] with Id<List<Bin>>[sortedBins(rights(es)), map<Num, Bin>(numBin, rights(es))]` |
 | `appears` with `natLeq` for `natEq` | pin `fourOnce` (4 "appears" 4 times); without pins, `absent` |
 | the term as a sum (`natAdd` for `natMul`) | pin `thirtyOne`; without pins, `simNil` (0 + x is not 0) |
+| the lists swapped in `score` and in the program | checks, and prints 31 and 23981443 (above) |
 | in `lib/`: every layer one too high (`natLeq(k, …)` in `above` and `layerOne`) | `layerLow`: u no longer lies above exactly u layers |
 
 Everything is proven, so every bug that changes the answer is a type error, and none is a refusal.
@@ -629,11 +640,13 @@ Times in node, start-up included:
 Close to part 1's times, which go mostly into the sort and the reading (part 1, section 10); part 2 wasn't profiled. The equal and
 few-valued inputs, all runs, are faster than random numbers, whose sort does more work. [`results.md`](results.md) has every case three
 ways, with cases for long runs on both sides (`runs-both`, `left-runs`, `all-equal`), none in common (`no-common`) and a 30-digit run
-(`long-equal`). The sweep now gives every input to both parts, with a shape of up to 200 lines of numbers 0–3: no difference.
+(`long-equal`). On the input three times over both parts give exactly 3 and 9 times their answers, and every case matches its part's reference.
+The sweep now gives every input to both parts, with a shape of up to 200 lines of numbers 0–3: no difference.
 
 ## What is *not* proven (part 2)
 
-- **The specification**: `appears`, `similarity` and `score`, pinned on the puzzle's sentences.
+- **The specification**: `appears`, `term`, `similarity` and `score`, pinned on the puzzle's sentences, except which list `score` sums
+  over, which no total shows (section 15).
 - **That the walk ends**: each step drops an element or moves to a state that will, but no measure says so, so FableScript treats it as
   general recursion. A walk that didn't end would print nothing.
 - The rest is part 1's: the printer's unambiguity, getting to the lines, the stack limit of reading a numeral of 3,000 digits, the
