@@ -391,8 +391,250 @@ where string order and numeric order differ, leading zeros, and spoiled lines) f
 - **That the printer is unambiguous**: no two entries print as the same line. That needs facts about `strcat` and `showInt` on unknown
   strings, which the release doesn't have.
 - **Getting to the lines**: reading the file, and `exactLines` (dropping the trailing newline and carriage returns).
+- **That the walk ends**: it drops one pair per step, but `walk` recurses on the state that `step` returns, which FableScript treats as
+  general recursion. A walk that didn't end would print nothing, not a wrong number.
 - **Enough stack and memory**: the sort, the walk and the reading of the lines are loops. Reading one numeral into binary is not: `binFrom`
   ([`lib/decimal.fab`](../../lib/decimal.fab)) multiplies by ten with `mul(acc, tenBin)`, which takes a stack frame per 1 bit of what it
   has read so far. IDs of 2,000 digits are fine, and with 3,000 both builds stop with `RangeError: Maximum call stack size exceeded` in
   `mul`. That is a crash, not a wrong number, and the puzzle's IDs have five digits.
 - **The compiler** and node.
+
+# Part 2: a similarity score, proven without a certificate
+
+**Puzzle.** Now each number of the left list counts as itself times how often it appears in the right list, and the score is the sum
+of those. In the example, 3 appears three times on the right and adds 9 each time it is on the left, 4 appears once and adds 4, 2 and 1
+don't appear: 9 + 4 + 0 + 0 + 9 + 9 = **31**. The Python reference ([`reference/part2.py`](reference/part2.py)) counts each left number
+in the right list, literally, and gives **23981443**.
+
+**Plan.** The specification is the sentence, over the input as it is. The program sorts both lists, with part 1's proven sort, and walks
+them in step. Two things have to be proven that part 1 didn't need:
+
+1. the left list's order doesn't change the sum, and the right list's order doesn't change a count, so the sorted lists have the same
+   score as the input's;
+2. the walk computes the score of the sorted lists.
+
+Both are proven for every input, so part 2 has no run-time test at all: no certificate, and no refusal but the reading's.
+
+Today's ideas:
+
+- **A sum depends only on the counts** (`sumCounts`, [`lib/sorted.fab`](../../lib/sorted.fab) S6), for any `g : (A) -> Nat`, proven by
+  the layer cake: still with no equality on the elements.
+- **An algorithm as a state machine whose states carry the invariant**, and a three-way comparison split in run-time code, the
+  evidence for each branch erased.
+
+## 11. The specification: a count, and a sum over the left list
+
+```fable
+function appears(x : Nat, rs : List<Nat>) -> Nat = tally<Nat>((y : Nat) => natEq(y, x), rs)
+function similarity(ls : List<Nat>, rs : List<Nat>) -> Nat = sumNat<Nat>((x : Nat) => natMul(appears(x, rs), x), ls)
+function score(es : List<Entry>) -> Nat = similarity(numbers(lefts(es)), numbers(rights(es)))
+```
+
+`appears` is part 1's `tally` (how many elements pass a test) with the test "equals x"; `natEq` is
+[`lib/nat.fab`](../../lib/nat.fab)'s structural equality of naturals. `sumNat` ([`lib/list.fab`](../../lib/list.fab)) adds up a function
+over a list, in the list's order. Both lists are `Nat`s that only types read (part 1, section 6): `natMul` of two five-digit numbers is
+never computed. `natMul(n, x)` recurses on n, so "0 times x" is `Z` by computation, which the walk's proofs use.
+
+The reading, the `Entry`s and the sort come from part 1 (`export` at its end, `import { … } from "./part1.fab"` here: the 2026 Day 1
+pattern).
+
+## 12. The algorithm: count by hash, or sort and walk
+
+The literal reading counts every left number in the right list: n · m comparisons, a million for our input (0.03 s in Python) and a
+hundred million at ten times the input (1.3 s). The standard answer is a hash map of the right list's counts, O(n + m)
+(`part2.py --count`: 0.03 s at ten times). FableScript has one (`HashMap`), but its operations are effects (`-{IO}->`), and nothing about
+what it returns can be proven. A certificate for its answer would need, for each left number, proof of how often it appears in the right
+list. That is the question itself.
+
+Sorting turns counting into reading off runs, and part 1 has a sort that is already proven. Walk the two sorted lists with a pointer
+each, heads a (left) and b (right):
+
+- **a < b**: everything on the right is at least b, so a appears nowhere in it. Drop a.
+- **b < a**: everything left on the left is at least a, so no number still to come equals b. Drop b.
+- **a = b**: count the run of a on the right (j of them), and add j · a for every a at the front of the left. Then go on. The next left
+  number is larger, so the next comparisons drop the right run.
+
+Each element is passed once, and each right run is counted once whatever the number of equal left elements: O(n + m) after the
+O(n log n) sorts. The adversarial input for a careless walk, 100,000 equal lines (a run of 100,000 on each side, so 10¹⁰ for a walk that
+counted the right run once per left element), takes 1.1 s.
+
+## 13. Why sorting doesn't change the score: the layer cake
+
+The right list enters the score only through `appears(x, rs)`, which is `tally` of a test. Part 1's `SameCounts` says the sorted list
+has every test's count, so `appears(x, sorted) = appears(x, rs)` for every x, and a sum of functions equal at every element is equal
+(`sumCong`, new in [`lib/list.fab`](../../lib/list.fab)).
+
+The left list is harder: the score sums over its elements, and `SameCounts` only speaks of `Bool` tests. The way across is an old
+picture. A natural number u is the number of layers 0, 1, 2, … below it, so the sum of g over a list is the sum, over the layers k, of how
+many elements have g(x) above k:
+
+```fable
+function above<A>(g : (A) -> Nat, k : Nat) -> (A) -> Bool = (x : A) => natLeq(S(k), g(x))
+function layers<A>(g : (A) -> Nat, b : Nat, xs : List<A>) -> Nat = switch b {
+  Z => Z;
+  S(k) => natAdd(tally<A>(above<A>(g, k), xs), layers<A>(g, k, xs));
+}
+```
+
+Each layer is a `tally` of a test, so lists with the same counts have the same layers (`layersSame`, one line per layer). The sum equals
+its layers up to any bound b that no g(x) exceeds (`sumLayers`, by induction on the list). The bound is the sum itself, and the other list
+stays under it too, because "over b" is just another test, with count 0 on the first list:
+
+```fable
+erased function sumCounts<A>(g : (A) -> Nat, xs : List<A>, ys : List<A>, e : SameCounts<A>(xs, ys)) -> Id<Nat>[sumNat<A>(g, xs), sumNat<A>(g, ys)] =
+```
+
+The pieces: `layersCons` (a list's layers are its head's plus its tail's, swapping two sums with `plusSwap`), `layerLow` and
+`layerHigh` (u lies above exactly min(b, u) layers, the two halves of that), `underSum` (no element exceeds the sum, `leqPlusFst` and
+`leqPlusSelf`). None needs equality on A, so `sumCounts` holds for any element type, like the rest of `sorted.fab`. The bound is a
+unary number as large as the sum, which is fine, because nothing runs it.
+
+For the day it is two calls, with the counts that `ascendingOf` (part 1) proves for each sorted list:
+
+```fable
+erased function unsorted(es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
+    el : Id<List<Bin>>[sortedBins(lefts(es)), sl], er : Id<List<Bin>>[sortedBins(rights(es)), sr]) -> Id<Nat>[similarity(nats(sl), nats(sr)), score(es)] =
+  trans(sumCong<Nat>((x : Nat) => natMul(appears(x, nats(sr)), x), (x : Nat) => natMul(appears(x, numbers(rights(es))), x),
+      (x : Nat) => cong((z : Nat) => natMul(z, x), ascendingOf(rights(es), sr, er).same((y : Nat) => natEq(y, x))), nats(sl)),
+    sumCounts<Nat>((x : Nat) => natMul(appears(x, numbers(rights(es))), x), nats(sl), numbers(lefts(es)), ascendingOf(lefts(es), sl, el).same))
+```
+
+`ascendingOf(…).same` is a field of an erased value built by an erased function: the checker unfolds the function to find it, and the
+JavaScript never builds it.
+
+## 14. The walk: a state machine whose states carry the invariant
+
+Part 1's walk had one kind of step. This one has three (comparing, counting a run, adding the run's terms), so the state is a sum type,
+and each kind of state carries what its steps need:
+
+```fable
+function Holds(ls : List<Bin>, rs : List<Bin>, restL : List<Bin>, restR : List<Bin>, acc : Bin) -> Type =
+  Id<Nat>[similarity(nats(ls), nats(rs)), natAdd(toNat(acc), similarity(nats(restL), nats(restR)))]
+```
+
+Every state has `Holds` (the score is what has been added plus the score of what is left) and both rests still ascending. `Counting`
+also carries how far the run has been counted (`run : Id<Nat>[appears(toNat(a), nats(restR)), natAdd(toNat(j), appears(toNat(a), nats(scan)))]`),
+and `Adding` carries the term each a adds (`each : Id<Nat>[natMul(appears(toNat(a), nats(restR)), toNat(a)), toNat(m)]`). A step is a
+non-recursive function per kind of state, and one loop takes them in turn:
+
+```fable
+function walk(erased ls : List<Bin>, erased rs : List<Bin>, st : State(ls, rs)) -> Done(ls, rs) = switch st {
+  Walking(restL, restR, acc, inv, okL, okR) => walk(ls, rs, walkStep(ls, rs, restL, restR, acc, inv, okL, okR));
+```
+
+Each step is one of four facts about lists in ascending order, each an induction of a few lines:
+
+```fable
+erased function absent(a : Nat, t : List<Nat>, h : IsTrue(leads<Nat>(natLeq, S(a), t)), ht : IsTrue(ascending(t)))
+erased function skipSmall(b : Nat, xs : List<Nat>, r : List<Nat>, h : IsTrue(leads<Nat>(natLeq, S(b), xs)), hx : IsTrue(ascending(xs)))
+erased function simNil(ls : List<Nat>) -> Id<Nat>[similarity(ls, Nil<Nat>), Z] = switch ls {
+```
+
+`absent` (a number below the head of an ascending list appears nowhere in it) serves twice: for a < b, and to end a counted run, where
+the next number is at least a and not a, so above it. `skipSmall` (a number below every element of xs adds nothing to their counts) is
+b < a. `simNil` is the end of the right list. Each turns "x ≠ y" into a `succIf` that adds nothing, with two facts new in
+[`lib/natprops.fab`](../../lib/natprops.fab) N21 (`eqAbove`, `eqBelow`: a number strictly above another isn't equal to it, either way
+round) and `natEqSym`. The arithmetic of a step is `addSound`, `mulSound` and `incSound` from [`lib/bin.fab`](../../lib/bin.fab), as in
+part 1.
+
+**A comparison split in run-time code.** The step must know *which* way the comparison of `Bin`s went, with evidence for the branch it
+is in. The pattern is the one part 1's lemmas used on `sortBy`, here in code that runs: pass the test's value as a variable with an
+erased equation, and branch on the variable.
+
+```fable
+    Cons(b, r) => sameHeads(ls, rs, a, l, b, r, acc, inv, okL, okR, binEq(b, a), Refl);
+    s : Bool, erased e : Id<Bool>[binEq(b, a), s]) -> State(ls, rs) {
+  if (s) {
+```
+
+Inside `if (s)`, `e` is `Id<Bool>[binEq(b, a), true]`, and `binEqIs` (`binEq` is `natEq` of the numbers) with `natSound` make it
+`Id<Nat>[b, a]`. After the `if`, it is `false`, and the `false` is handed on to the next comparison (`lowerHead`, with `binLt` and
+`binLtIs`), so the last branch knows both "not equal" and "not less", which `leqFalse` and `ltOfLeNe` (natprops) turn into b < a. The
+JavaScript keeps only the `Bool`:
+
+```js
+function sameHeads(a, l, b, r, acc, s) {
+  if (s) {
+    const $cse0 = Cons(b, r);
+    return Counting(a, l, $cse0, $cse0, BZ, acc);
+  } else {
+}
+  return lowerHead(a, l, b, r, acc, binLeBy(a, b, true));
+}
+```
+
+(The empty `else` is the emitter's; it changes nothing.) `walk` becomes a `while (true)` loop over the four tags, and the states carry
+only their run-time fields: `Walking(restL, restR, acc)`. With every step proven, the loop can only end in `Ended`, whose proof the
+answer takes:
+
+```fable
+data Score(es : List<Entry>) { MkScore(n : Bin, erased ok : Id<Nat>[toNat(n), score(es)]) }
+```
+
+and `printed` shows, as in part 1, that the text printed is `showInt` of the score for every answer.
+
+**Why no certificate this time.** A run-time check of the score would need the counts, which is the problem again. The walk's invariant
+is easy to state and each step is one fact about sorted lists, so proving it was cheaper than checking it, and it costs nothing at run time.
+
+## 15. Pins
+
+The trusted part is `appears`, `similarity` and `score`. The checker runs them on the puzzle's sentences: 3 appears three times on the
+right, 4 once, 2 never (`threeThrice`, `fourOnce`, `twoNever`), the terms in the left list's order are 9, 4, 0, 0, 9, 9 (`exampleTerms`),
+and the score is 31 (`thirtyOne`). The walk itself can't be pinned: `walk` recurses on a state that gets smaller in no visible way, and a
+type can only name total functions (the 2026 Day 8 part 2 gotcha). `const walkPin : Id<Nat>[toNat(certify(exampleEntries).n), intToNat(31)] = Refl;`
+is ``totality error: `certify` may not terminate, so it cannot appear in a type: it reaches `walk`, whose recursion has no argument that
+gets structurally smaller``. It needs no pin, though: its result is proven equal to `score`, so only termination is left to trust, and a
+walk that didn't end would print nothing, not a wrong number. `fable check` of part 2 takes 8.6 s, of which
+6.7 s are part 1, pins included, which it imports and checks again (the 2025 Day 7 part 2 gotcha).
+
+## 16. Try breaking it
+
+Checked with `fable check` on scratch copies. Specification changes were checked again without the pins.
+
+| Change | Result |
+|---|---|
+| no `sumCounts`: the sum over the sorted left list taken for the input's | `cannot unify Id<Nat>[sumNat<Nat>(…, nats(sl)), sumNat<Nat>(…, nats(sl))] with Id<Nat>[similarity(nats(sl), nats(sr)), score(es)]`, in `unsorted` |
+| the comparison read the wrong way round (`if (!s)` in `lowerHead`) | `cannot unify Id<Bool>[binLt(a, b), s] with Id<Bool>[binLt(a, b), true]`: an `if` refines only a variable, so `!s` gives no evidence |
+| equal heads: drop the left one without counting | `cannot unify Id<Bool>[binEq(b, a), s] with Id<Bool>[binEq(b, a), false]` |
+| add the number instead of its term (`add(acc, a)`) | `cannot unify Id<Nat>[…, natAdd(toNat(add(acc, m)), …)] with Holds(ls, rs, l, restR, add(acc, a))` |
+| forget to count one (`j` for `inc(j)`) | `cannot unify Id<Nat>[…, natAdd(toNat(inc(j)), …)] with Id<Nat>[…, natAdd(toNat(j), …)]` |
+| the right list unsorted | `cannot unify Id<List<Bin>>[sortedBins(rights(es)), sortedBins(rights(es))] with Id<List<Bin>>[sortedBins(rights(es)), map<Num, Bin>(numBin, rights(es))]` |
+| `appears` with `natLeq` for `natEq` | pin `fourOnce` (4 "appears" 4 times); without pins, `absent` |
+| the term as a sum (`natAdd` for `natMul`) | pin `thirtyOne`; without pins, `simNil` (0 + x is not 0) |
+| in `lib/`: every layer one too high (`natLeq(k, …)` in `above` and `layerOne`) | `layerLow`: u no longer lies above exactly u layers |
+
+Everything is proven, so every bug that changes the answer is a type error, and none is a refusal.
+
+## 17. Running it
+
+```
+fable run 2024/day01/part2.fab 2024/day01/example        # 31
+fable run 2024/day01/part2.fab 2024/day01/input          # 23981443
+scripts/run.sh 2024 1 2                                  # both JavaScript builds, timed
+python3 2024/day01/reference/part2.py 2024/day01/input   # the literal reading, O(n · m)
+python3 2024/day01/reference/sweep.py                    # 300 random inputs, both parts, against both builds
+```
+
+Times in node, start-up included:
+
+| Input | plain | `--opt` | Python, literal | Python, hash map |
+|---|---|---|---|---|
+| ours, 1,000 lines | 0.06 s | 0.06 s | 0.03 s | 0.02 s |
+| ours × 10 | 0.35 s | 0.34 s | 1.30 s | 0.03 s |
+| ours × 100 | 4.8 s | 5.0 s | not run | not run |
+| 100,000 × `7   7` | 1.1 s | 1.1 s | not run | not run |
+| 200,000 lines of 0–9 | 2.5 s | 2.7 s | not run | not run |
+| 200,000 random lines | 10.7 s | 10.3 s | not run | not run |
+
+Close to part 1's times, which go mostly into the sort and the reading (part 1, section 10); part 2 wasn't profiled. The equal and
+few-valued inputs, all runs, are faster than random numbers, whose sort does more work. [`results.md`](results.md) has every case three
+ways, with cases for long runs on both sides (`runs-both`, `left-runs`, `all-equal`), none in common (`no-common`) and a 30-digit run
+(`long-equal`). The sweep now gives every input to both parts, with a shape of up to 200 lines of numbers 0–3: no difference.
+
+## What is *not* proven (part 2)
+
+- **The specification**: `appears`, `similarity` and `score`, pinned on the puzzle's sentences.
+- **That the walk ends**: each step drops an element or moves to a state that will, but no measure says so, so FableScript treats it as
+  general recursion. A walk that didn't end would print nothing.
+- The rest is part 1's: the printer's unambiguity, getting to the lines, the stack limit of reading a numeral of 3,000 digits, the
+  compiler. Part 2 has no run-time test, and no `apartBin`.

@@ -1,0 +1,317 @@
+// Advent of Code 2024, Day 1, part 2: the similarity score of the two lists.
+//
+//     fable run 2024/day01/part2.fab 2024/day01/example     # 31
+//     fable run 2024/day01/part2.fab 2024/day01/input
+//
+// Each number of the left list, times how often it appears in the right list, summed. The program
+// sorts both lists (part 1's sort, proven) and walks them in step: a number of the left list that is
+// smaller than the right list's head appears nowhere further on, a right number smaller than the
+// left head is never asked about again, and a run of equal numbers is counted once. The whole walk
+// is proven against the specification, so the program has no run-time test and no refusal: the
+// answer carries `Id<Nat>[answer, score(entries)]`. That the walk ends is not proven (it is general
+// recursion). O(n log n) for the sort, O(n) for the walk.
+
+// ===========================================================================
+// READING THE CHALLENGE (2024/day01/part2.md)
+// ===========================================================================
+//
+//   (a) "figure out exactly how often each number from the left list
+//        appears in the right list"
+//                              -> `appears(x, rs)`: how many elements of rs
+//                                 equal x (`tally`, lib/list.fab)        (section 1)
+//   (b) "adding up each number in the left list after multiplying it by
+//        the number of times that number appears in the right list"
+//                              -> `similarity(ls, rs)`: the sum over ls, in
+//                                 the input's order, of appears(x, rs) * x (section 1)
+//   (c) "What is their similarity score?"
+//                              -> `Score(entries)`: a number with the proof
+//                                 that it is `score(entries)`            (section 4)
+//
+// The lists are part 1's (`Entry`, one number of each per line, read by printing back), and so is
+// the sort. The order of the left list doesn't change the sum: lib/sorted.fab's `sumCounts`
+// proves it for any two lists with the same counts. The right list only enters through
+// `appears`, which is a count, so sorting it changes nothing either (`sumCong`).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natMul, natLeq, intToNat, natToInt } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { andL, andR, idIsTrue } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { natEq, succIf } from "../../lib/nat.fab"
+import { natSound, plusZero, plusSucc, plusAssoc, leqFalse, ltOfLeNe, leqSelf, eqAbove, eqBelow, natEqSym } from "../../lib/natprops.fab"
+import { sumNat, sumCong, tally } from "../../lib/list.fab"
+import { leads, inOrder, leadsTrans, natTrans, sumCounts } from "../../lib/sorted.fab"
+import { Bin, BZ, toNat, add, addSound, mul, mulSound, inc, incSound, binEq, binEqIs, binLt, binLtIs, binInt, binIntOk } from "../../lib/bin.fab"
+import { Read, readBack, exactLines } from "../../lib/reading.fab"
+import { Entry, numbers, lefts, rights, render, guess, exampleEntries, ascending, ascendingOf, sortedBins, nats, natList } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "how often each number from the left list appears in the right list"
+function appears(x : Nat, rs : List<Nat>) -> Nat = tally<Nat>((y : Nat) => natEq(y, x), rs)
+
+// Challenge: "adding up each number in the left list after multiplying it by the number of times
+// that number appears in the right list". The sum runs over the left list as it is.
+function similarity(ls : List<Nat>, rs : List<Nat>) -> Nat = sumNat<Nat>((x : Nat) => natMul(appears(x, rs), x), ls)
+
+// Challenge: "What is their similarity score?"
+function score(es : List<Entry>) -> Nat = similarity(numbers(lefts(es)), numbers(rights(es)))
+
+// ---------------------------------------------------------------------------
+// 2. Walking two lists in ascending order, proven step by step
+// ---------------------------------------------------------------------------
+//
+// Four facts, one per kind of step of the walk. Each is an induction over a list in ascending order.
+
+// nothing appears in an empty list
+erased function simNil(ls : List<Nat>) -> Id<Nat>[similarity(ls, Nil<Nat>), Z] = switch ls {
+  Nil => Refl;
+  Cons(x, l) => simNil(l);
+}
+
+// a number below everything of a list in ascending order appears in it nowhere
+erased function absent(a : Nat, t : List<Nat>, h : IsTrue(leads<Nat>(natLeq, S(a), t)), ht : IsTrue(ascending(t)))
+    -> Id<Nat>[appears(a, t), Z] = switch t {
+  Nil => Refl;
+  Cons(c, u) => trans(cong((z : Bool) => succIf(z, appears(a, u)), eqAbove(a, c, h)),
+    absent(a, u, leadsTrans<Nat>(natLeq, natTrans(), S(a), c, u, h, andL(leads<Nat>(natLeq, c, u), inOrder<Nat>(natLeq, u), ht)),
+      andR(leads<Nat>(natLeq, c, u), inOrder<Nat>(natLeq, u), ht)));
+}
+
+// a number below everything of a list in ascending order adds nothing to the counts of its elements
+erased function skipSmall(b : Nat, xs : List<Nat>, r : List<Nat>, h : IsTrue(leads<Nat>(natLeq, S(b), xs)), hx : IsTrue(ascending(xs)))
+    -> Id<Nat>[similarity(xs, Cons(b, r)), similarity(xs, r)] = switch xs {
+  Nil => Refl;
+  Cons(x, l) => trans(cong((z : Bool) => natAdd(natMul(succIf(z, appears(x, r)), x), similarity(l, Cons(b, r))), eqBelow(b, x, h)),
+    cong((w : Nat) => natAdd(natMul(appears(x, r), x), w),
+      skipSmall(b, l, r, leadsTrans<Nat>(natLeq, natTrans(), S(b), x, l, h, andL(leads<Nat>(natLeq, x, l), inOrder<Nat>(natLeq, l), hx)),
+        andR(leads<Nat>(natLeq, x, l), inOrder<Nat>(natLeq, l), hx))));
+}
+
+// Helper: x is added to the running total
+erased function addOn(whole : Nat, acc : Bin, d : Bin, x : Nat, rest : Nat,
+    inv : Id<Nat>[whole, natAdd(toNat(acc), natAdd(x, rest))], hd : Id<Nat>[x, toNat(d)]) -> Id<Nat>[whole, natAdd(toNat(add(acc, d)), rest)] =
+  trans(inv, trans(cong((z : Nat) => natAdd(toNat(acc), natAdd(z, rest)), hd),
+    trans(sym(plusAssoc(toNat(acc), toNat(d), rest)), cong((z : Nat) => natAdd(z, rest), sym(addSound(acc, d))))))
+// Helper: nothing is left to add
+erased function ended(whole : Nat, acc : Bin, inv : Id<Nat>[whole, natAdd(toNat(acc), Z)]) -> Id<Nat>[whole, toNat(acc)] = trans(inv, plusZero(toNat(acc)))
+// Helper: a test of `Bin`s that came out `false`, as a fact about their numbers
+erased function natFalse(b : Bool, n : Bool, is : Id<Bool>[b, n], e : Id<Bool>[b, false]) -> Id<Bool>[n, false] = trans(sym(is), e)
+erased function natTrue(b : Bool, n : Bool, is : Id<Bool>[b, n], e : Id<Bool>[b, true]) -> IsTrue(n) = idIsTrue(n, trans(sym(is), e))
+
+// ---------------------------------------------------------------------------
+// 3. The walk
+// ---------------------------------------------------------------------------
+//
+// The state machine, over the sorted lists ls and rs in binary. Every state carries the invariant
+// "the score is acc plus the similarity of what is left", and that both rests are still ascending.
+//
+//   Walking(restL, restR): compare the heads a and b.
+//     a < b: a appears nowhere in restR (`absent`): drop it.
+//     b < a: b is never asked about again (`skipSmall`): drop it.
+//     a = b: count the run of a at the front of restR -> Counting.
+//   Counting(a, restR, scan, j): j of restR's front are a; when the next isn't, j is how often a
+//     appears in restR (`absent` again, for the rest of it) -> Adding, with m = j * a.
+//   Adding(a, m, restL): every a at the front of restL adds m; then -> Walking (restR still starts
+//     with the a's, which the next comparison drops, since the next left number is larger).
+
+// the invariant
+function Holds(ls : List<Bin>, rs : List<Bin>, restL : List<Bin>, restR : List<Bin>, acc : Bin) -> Type =
+  Id<Nat>[similarity(nats(ls), nats(rs)), natAdd(toNat(acc), similarity(nats(restL), nats(restR)))]
+
+data State(ls : List<Bin>, rs : List<Bin>) {
+  Walking(restL : List<Bin>, restR : List<Bin>, acc : Bin, erased inv : Holds(ls, rs, restL, restR, acc),
+    erased okL : IsTrue(ascending(nats(restL))), erased okR : IsTrue(ascending(nats(restR))))
+  | Counting(a : Bin, l : List<Bin>, restR : List<Bin>, scan : List<Bin>, j : Bin, acc : Bin, erased inv : Holds(ls, rs, Cons(a, l), restR, acc),
+    erased okL : IsTrue(ascending(nats(Cons(a, l)))), erased okR : IsTrue(ascending(nats(restR))),
+    erased run : Id<Nat>[appears(toNat(a), nats(restR)), natAdd(toNat(j), appears(toNat(a), nats(scan)))],
+    erased atLeast : IsTrue(leads<Nat>(natLeq, toNat(a), nats(scan))), erased okS : IsTrue(ascending(nats(scan))))
+  | Adding(a : Bin, m : Bin, restL : List<Bin>, restR : List<Bin>, acc : Bin, erased inv : Holds(ls, rs, restL, restR, acc),
+    erased okL : IsTrue(ascending(nats(restL))), erased okR : IsTrue(ascending(nats(restR))),
+    erased each : Id<Nat>[natMul(appears(toNat(a), nats(restR)), toNat(a)), toNat(m)])
+  | Ended(sum : Bin, erased all : Id<Nat>[similarity(nats(ls), nats(rs)), toNat(sum)])
+}
+
+// Walking: the two heads
+function walkStep(erased ls : List<Bin>, erased rs : List<Bin>, restL : List<Bin>, restR : List<Bin>, acc : Bin, erased inv : Holds(ls, rs, restL, restR, acc),
+    erased okL : IsTrue(ascending(nats(restL))), erased okR : IsTrue(ascending(nats(restR)))) -> State(ls, rs) = switch restL {
+  Nil => Ended(ls, rs, acc, ended(similarity(nats(ls), nats(rs)), acc, inv));
+  Cons(a, l) => switch restR {
+    Nil => Ended(ls, rs, acc, ended(similarity(nats(ls), nats(rs)), acc,
+      trans(inv, cong((z : Nat) => natAdd(toNat(acc), z), simNil(nats(Cons(a, l)))))));
+    Cons(b, r) => sameHeads(ls, rs, a, l, b, r, acc, inv, okL, okR, binEq(b, a), Refl);
+  };
+}
+// Helper: the heads are equal: count the run of a on the right
+function sameHeads(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l : List<Bin>, b : Bin, r : List<Bin>, acc : Bin,
+    erased inv : Holds(ls, rs, Cons(a, l), Cons(b, r), acc), erased okL : IsTrue(ascending(nats(Cons(a, l)))), erased okR : IsTrue(ascending(nats(Cons(b, r)))),
+    s : Bool, erased e : Id<Bool>[binEq(b, a), s]) -> State(ls, rs) {
+  if (s) {
+    return Counting(ls, rs, a, l, Cons(b, r), Cons(b, r), BZ, acc, inv, okL, okR, Refl,
+      transport((z : Nat) => IsTrue(natLeq(toNat(a), z)), sym(natSound(toNat(b), toNat(a), natTrue(binEq(b, a), natEq(toNat(b), toNat(a)), binEqIs(b, a), e))))(leqSelf(toNat(a))),
+      okR);
+  }
+  return lowerHead(ls, rs, a, l, b, r, acc, inv, okL, okR, e, binLt(a, b), Refl);
+}
+// Helper: the heads differ: drop the smaller one
+function lowerHead(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l : List<Bin>, b : Bin, r : List<Bin>, acc : Bin,
+    erased inv : Holds(ls, rs, Cons(a, l), Cons(b, r), acc), erased okL : IsTrue(ascending(nats(Cons(a, l)))), erased okR : IsTrue(ascending(nats(Cons(b, r)))),
+    erased ne : Id<Bool>[binEq(b, a), false], s : Bool, erased e : Id<Bool>[binLt(a, b), s]) -> State(ls, rs) {
+  if (s) {
+    return Walking(ls, rs, l, Cons(b, r), acc,
+      trans(inv, cong((z : Nat) => natAdd(toNat(acc), natAdd(natMul(z, toNat(a)), similarity(nats(l), nats(Cons(b, r))))),
+        absent(toNat(a), nats(Cons(b, r)), natTrue(binLt(a, b), natLeq(S(toNat(a)), toNat(b)), binLtIs(a, b), e), okR))),
+      andR(leads<Nat>(natLeq, toNat(a), nats(l)), inOrder<Nat>(natLeq, nats(l)), okL), okR);
+  }
+  return Walking(ls, rs, Cons(a, l), r, acc,
+    trans(inv, cong((z : Nat) => natAdd(toNat(acc), z),
+      skipSmall(toNat(b), nats(Cons(a, l)), nats(r),
+        ltOfLeNe(toNat(b), toNat(a), idIsTrue(natLeq(toNat(b), toNat(a)), leqFalse(S(toNat(a)), toNat(b), natFalse(binLt(a, b), natLeq(S(toNat(a)), toNat(b)), binLtIs(a, b), e))),
+          transport((z : Bool) => IsTrue(!z), sym(natFalse(binEq(b, a), natEq(toNat(b), toNat(a)), binEqIs(b, a), ne)))(trivial)),
+        okL))),
+    okL, andR(leads<Nat>(natLeq, toNat(b), nats(r)), inOrder<Nat>(natLeq, nats(r)), okR));
+}
+
+// Counting: one more of the run, or its end
+function countStep(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l : List<Bin>, restR : List<Bin>, scan : List<Bin>, j : Bin, acc : Bin,
+    erased inv : Holds(ls, rs, Cons(a, l), restR, acc), erased okL : IsTrue(ascending(nats(Cons(a, l)))), erased okR : IsTrue(ascending(nats(restR))),
+    erased run : Id<Nat>[appears(toNat(a), nats(restR)), natAdd(toNat(j), appears(toNat(a), nats(scan)))],
+    erased atLeast : IsTrue(leads<Nat>(natLeq, toNat(a), nats(scan))), erased okS : IsTrue(ascending(nats(scan)))) -> State(ls, rs) = switch scan {
+  Nil => Adding(ls, rs, a, mul(j, a), Cons(a, l), restR, acc, inv, okL, okR, counted(nats(restR), j, a, trans(run, plusZero(toNat(j)))));
+  Cons(c, u) => runGoes(ls, rs, a, l, restR, c, u, j, acc, inv, okL, okR, run, atLeast, okS, binEq(c, a), Refl);
+}
+// Helper: the count is j, so a's term is j * a
+erased function counted(rs : List<Nat>, j : Bin, a : Bin, e : Id<Nat>[appears(toNat(a), rs), toNat(j)])
+    -> Id<Nat>[natMul(appears(toNat(a), rs), toNat(a)), toNat(mul(j, a))] = trans(cong((z : Nat) => natMul(z, toNat(a)), e), sym(mulSound(j, a)))
+// Helper: the next of scan is a too, or the run is over
+function runGoes(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l : List<Bin>, restR : List<Bin>, c : Bin, u : List<Bin>, j : Bin, acc : Bin,
+    erased inv : Holds(ls, rs, Cons(a, l), restR, acc), erased okL : IsTrue(ascending(nats(Cons(a, l)))), erased okR : IsTrue(ascending(nats(restR))),
+    erased run : Id<Nat>[appears(toNat(a), nats(restR)), natAdd(toNat(j), appears(toNat(a), nats(Cons(c, u))))],
+    erased atLeast : IsTrue(leads<Nat>(natLeq, toNat(a), nats(Cons(c, u)))), erased okS : IsTrue(ascending(nats(Cons(c, u)))),
+    s : Bool, erased e : Id<Bool>[binEq(c, a), s]) -> State(ls, rs) {
+  if (s) {
+    return Counting(ls, rs, a, l, restR, u, inc(j), acc, inv, okL, okR,
+      oneMore(appears(toNat(a), nats(restR)), j, natEq(toNat(c), toNat(a)), appears(toNat(a), nats(u)), run, trans(sym(binEqIs(c, a)), e)),
+      leadsTrans<Nat>(natLeq, natTrans(), toNat(a), toNat(c), nats(u), atLeast, andL(leads<Nat>(natLeq, toNat(c), nats(u)), inOrder<Nat>(natLeq, nats(u)), okS)),
+      andR(leads<Nat>(natLeq, toNat(c), nats(u)), inOrder<Nat>(natLeq, nats(u)), okS));
+  }
+  return Adding(ls, rs, a, mul(j, a), Cons(a, l), restR, acc, inv, okL, okR,
+    counted(nats(restR), j, a,
+      trans(run, trans(cong((z : Nat) => natAdd(toNat(j), z),
+        absent(toNat(a), nats(Cons(c, u)),
+          ltOfLeNe(toNat(a), toNat(c), atLeast,
+            transport((z : Bool) => IsTrue(!z), sym(trans(natEqSym(toNat(a), toNat(c)), natFalse(binEq(c, a), natEq(toNat(c), toNat(a)), binEqIs(c, a), e))))(trivial)),
+          okS)), plusZero(toNat(j))))));
+}
+// Helper: one more of the run
+erased function oneMore(whole : Nat, j : Bin, t : Bool, n : Nat, run : Id<Nat>[whole, natAdd(toNat(j), succIf(t, n))], e : Id<Bool>[t, true])
+    -> Id<Nat>[whole, natAdd(toNat(inc(j)), n)] =
+  trans(run, trans(cong((z : Bool) => natAdd(toNat(j), succIf(z, n)), e),
+    trans(plusSucc(toNat(j), n), cong((z : Nat) => natAdd(z, n), sym(incSound(j))))))
+
+// Adding: one more a on the left, or the next number
+function addStep(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, m : Bin, restL : List<Bin>, restR : List<Bin>, acc : Bin,
+    erased inv : Holds(ls, rs, restL, restR, acc), erased okL : IsTrue(ascending(nats(restL))), erased okR : IsTrue(ascending(nats(restR))),
+    erased each : Id<Nat>[natMul(appears(toNat(a), nats(restR)), toNat(a)), toNat(m)]) -> State(ls, rs) = switch restL {
+  Nil => Ended(ls, rs, acc, ended(similarity(nats(ls), nats(rs)), acc, inv));
+  Cons(c, l) => addGoes(ls, rs, a, m, c, l, restR, acc, inv, okL, okR, each, binEq(c, a), Refl);
+}
+// Helper: c is a, and adds m; or it is the next number
+function addGoes(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, m : Bin, c : Bin, l : List<Bin>, restR : List<Bin>, acc : Bin,
+    erased inv : Holds(ls, rs, Cons(c, l), restR, acc), erased okL : IsTrue(ascending(nats(Cons(c, l)))), erased okR : IsTrue(ascending(nats(restR))),
+    erased each : Id<Nat>[natMul(appears(toNat(a), nats(restR)), toNat(a)), toNat(m)], s : Bool, erased e : Id<Bool>[binEq(c, a), s]) -> State(ls, rs) {
+  if (s) {
+    return Adding(ls, rs, a, m, l, restR, add(acc, m),
+      addOn(similarity(nats(ls), nats(rs)), acc, m, natMul(appears(toNat(c), nats(restR)), toNat(c)), similarity(nats(l), nats(restR)), inv,
+        trans(cong((z : Nat) => natMul(appears(z, nats(restR)), z), natSound(toNat(c), toNat(a), natTrue(binEq(c, a), natEq(toNat(c), toNat(a)), binEqIs(c, a), e))), each)),
+      andR(leads<Nat>(natLeq, toNat(c), nats(l)), inOrder<Nat>(natLeq, nats(l)), okL), okR, each);
+  }
+  return Walking(ls, rs, Cons(c, l), restR, acc, inv, okL, okR);
+}
+
+// the loop: one step at a time, until it ends
+data Done(ls : List<Bin>, rs : List<Bin>) { MkDone(sum : Bin, erased all : Id<Nat>[similarity(nats(ls), nats(rs)), toNat(sum)]) }
+function walk(erased ls : List<Bin>, erased rs : List<Bin>, st : State(ls, rs)) -> Done(ls, rs) = switch st {
+  Walking(restL, restR, acc, inv, okL, okR) => walk(ls, rs, walkStep(ls, rs, restL, restR, acc, inv, okL, okR));
+  Counting(a, l, restR, scan, j, acc, inv, okL, okR, run, atLeast, okS) =>
+    walk(ls, rs, countStep(ls, rs, a, l, restR, scan, j, acc, inv, okL, okR, run, atLeast, okS));
+  Adding(a, m, restL, restR, acc, inv, okL, okR, each) => walk(ls, rs, addStep(ls, rs, a, m, restL, restR, acc, inv, okL, okR, each));
+  Ended(sum, all) => MkDone(ls, rs, sum, all);
+}
+
+// ---------------------------------------------------------------------------
+// 4. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is their similarity score?" A number, with the proof that it is the score.
+data Score(es : List<Entry>) { MkScore(n : Bin, erased ok : Id<Nat>[toNat(n), score(es)]) }
+
+// the walk's sum is the score: sorting the left list doesn't change the sum (`sumCounts`), and sorting
+// the right list doesn't change any count (`sumCong`, with the counts that sorting keeps)
+function certify(es : List<Entry>) -> Score(es) = scoreOf(es, sortedBins(lefts(es)), sortedBins(rights(es)), Refl, Refl)
+function scoreOf(erased es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
+    erased el : Id<List<Bin>>[sortedBins(lefts(es)), sl], erased er : Id<List<Bin>>[sortedBins(rights(es)), sr]) -> Score(es) =
+  switch walk(sl, sr, Walking(sl, sr, sl, sr, BZ, Refl, ascendingOf(lefts(es), sl, el).up, ascendingOf(rights(es), sr, er).up)) {
+    MkDone(sum, all) => MkScore(es, sum, trans(sym(all), unsorted(es, sl, sr, el, er)));
+  }
+erased function unsorted(es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
+    el : Id<List<Bin>>[sortedBins(lefts(es)), sl], er : Id<List<Bin>>[sortedBins(rights(es)), sr]) -> Id<Nat>[similarity(nats(sl), nats(sr)), score(es)] =
+  trans(sumCong<Nat>((x : Nat) => natMul(appears(x, nats(sr)), x), (x : Nat) => natMul(appears(x, numbers(rights(es))), x),
+      (x : Nat) => cong((z : Nat) => natMul(z, x), ascendingOf(rights(es), sr, er).same((y : Nat) => natEq(y, x))), nats(sl)),
+    sumCounts<Nat>((x : Nat) => natMul(appears(x, numbers(rights(es))), x), nats(sl), numbers(lefts(es)), ascendingOf(lefts(es), sl, el).same))
+
+// Helper: the answer as text
+function shown(erased es : List<Entry>, s : Score(es)) -> String = showInt(binInt(s.n))
+// what is printed is the score, for every answer
+erased function printed(es : List<Entry>, s : Score(es)) -> Id<String>[shown(es, s), showInt(natToInt(score(es)))] =
+  trans(cong((z : Int) => showInt(z), binIntOk(s.n)), cong((z : Nat) => showInt(natToInt(z)), s.ok))
+
+// ---------------------------------------------------------------------------
+// 5. Reading (part 1's)
+// ---------------------------------------------------------------------------
+
+function report(lines : List<String>) -> String = reportOn(lines, readBack<Entry>(render, guess, lines))
+// Helper: the entries, if every line prints back
+function reportOn(erased text : List<String>, read : Option<Read<Entry>(render, text)>) -> String = switch read {
+  None => "refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)";
+  Some(doc) => shown(doc.items, certify(doc.items));
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `appears`, `similarity` and `score`. The checker runs them on the puzzle's sentences.
+
+const exampleRight : List<Nat> = numbers(rights(exampleEntries));
+
+// Challenge: "The first number in the left list is 3. It appears in the right list three times",
+// "The second number in the left list is 4. It appears in the right list once", "The third number
+// in the left list is 2. It does not appear in the right list"
+const threeThrice : Id<Nat>[appears(intToNat(3), exampleRight), intToNat(3)] = Refl;
+const fourOnce : Id<Nat>[appears(intToNat(4), exampleRight), intToNat(1)] = Refl;
+const twoNever : Id<Nat>[appears(intToNat(2), exampleRight), Z] = Refl;
+
+// Challenge: "the similarity score increases by 3 * 3 = 9", "4 * 1 = 4", "2 * 0 = 0", …, in the
+// left list's order: "9 + 4 + 0 + 0 + 9 + 9"
+const exampleTerms : Id<List<Nat>>[map<Nat, Nat>((x : Nat) => natMul(appears(x, exampleRight), x), numbers(lefts(exampleEntries))),
+  natList(Cons(9, Cons(4, Cons(0, Cons(0, Cons(9, Cons(9, Nil)))))))] = Refl;
+
+// Challenge: "the similarity score at the end of this process is 31"
+const thirtyOne : Id<Nat>[score(exampleEntries), intToNat(31)] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(p, rest) => p; Nil => "2024/day01/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

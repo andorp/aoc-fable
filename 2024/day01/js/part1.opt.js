@@ -46,6 +46,9 @@ const MkRead = (items) => ({ tag: "MkRead", items });
 const Entry = "Entry";
 const MkEntry = (left, right) => ({ tag: "MkEntry", left, right });
 
+const Ascending = (xs) => "Ascending";
+const MkAscending = { tag: "MkAscending" };
+
 const MkWalk = (restL, restR, acc) => ({ tag: "MkWalk", restL, restR, acc });
 
 const Going = (w) => ({ tag: "Going", w });
@@ -129,6 +132,21 @@ function natMul($p0, $p1) {
   $t = $an;
   $ap = $ap.pred;
 } $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natLeq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return true; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
     }
   }
 }
@@ -251,6 +269,14 @@ function whenTrue(b, k, no) {
   return b ? k($irr) : no;
 }
 
+function dbl(n) {
+  const $s = n;
+  switch ($s.tag) {
+    case "Z": { return Z; }
+    default: return S(S(dbl($s.pred)));
+  }
+}
+
 function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$sortBy(c, xs) {
   return mergeRuns(c, pushRuns(c, xs, Nil), Nil);
 }
@@ -350,6 +376,15 @@ function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy($p0, $p1, $p2) {
 } }
 } }
     }
+  }
+}
+
+function toNat(b) {
+  const $s = b;
+  switch ($s.tag) {
+    case "BZ": { return Z; }
+    case "B0": { return dbl(toNat($s.h)); }
+    default: return S(dbl(toNat($s.h)));
   }
 }
 
@@ -830,6 +865,22 @@ function apartIs(a, b, d) {
   return sumIs(b, a, d) ? true : sumIs(a, b, d);
 }
 
+function $d$d$d$d$d$d$d$d$d$dlib$dsorted$m$leads(le, a, xs) {
+  const $s = xs;
+  switch ($s.tag) {
+    case "Nil": { return true; }
+    default: return le(a, $s.head);
+  }
+}
+
+function inOrder(le, xs) {
+  const $s = xs;
+  switch ($s.tag) {
+    case "Nil": { return true; }
+    default: { let a = $s.head; let rest = $s.tail; const a$1 = $d$d$d$d$d$d$d$d$d$dlib$dsorted$m$leads(le, a, rest); const b = inOrder(le, rest); return a$1 ? b : false; }
+  }
+}
+
 function binCmp(a, b) {
   return binLeBy(a, b, false) ? 0n : 1n;
 }
@@ -1077,12 +1128,20 @@ function rights(es) {
   return map(rightNum, es);
 }
 
+function ascending(s) {
+  return inOrder(natLeq, s);
+}
+
 function numBin(x) {
   return x.bin;
 }
 
 function sortedBins(xs) {
   return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$sortBy(binCmp, map(numBin, xs));
+}
+
+function nats(bs) {
+  return map(toNat, bs);
 }
 
 function step(w) {
@@ -1158,6 +1217,10 @@ const exampleEntries = Cons(MkEntry(numOfDigits(D3, Nil), numOfDigits(D4, Nil)),
 const exampleLines = Cons("3   4", Cons("4   3", Cons("2   5", Cons("1   3", Cons("3   9", Cons("3   3", Nil))))));
 
 const exampleRead = MkRead(exampleEntries);
+
+function natList(xs) {
+  return map(intToNat, xs);
+}
 
 const sortedLeft = map(intToNat, Cons(1n, Cons(2n, Cons(3n, Cons(3n, Cons(3n, Cons(4n, Nil)))))));
 

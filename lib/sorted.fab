@@ -19,6 +19,9 @@
 //     `countsSym`, `countsTrans`).
 //   - S5, two instances: `natLeq` on `Nat` (all four laws), and `binCmp` on `Bin` (lib/bin.fab), whose
 //     order is total and is the order of the numbers (`binInOrder`).
+//   - S6, a sum depends only on the counts: `sumCounts` (2024 Day 1 part 2). Lists with the same counts
+//     have the same sum of any `g : (A) -> Nat`, by the layer cake (`layers`, `sumLayers`): with no
+//     equality on A, like the rest.
 //
 // The proofs split a computed `Bool` (`c(a, b) <= 0`, `top.height === r.height`) the usual way: the
 // recursive calls are made first, and a helper that takes the `Bool` as a variable splits it with `if`
@@ -31,8 +34,9 @@ import { IsTrue, IsFalse, trivial } from "fable:prop"
 import { both, not, andL, andR, andI, isTrueId, idIsTrue } from "./prop.fab"
 import { transport } from "./id.fab"
 import { succIf } from "./nat.fab"
-import { predEq, plusZero, plusSucc, plusAssoc, plusSwap, natLeqRefl, natLeqTrans, natLeqAntisym, otherWay } from "./natprops.fab"
-import { tally, tallyMap, sortBy, mergeBy, Run, MkRun, pushRuns, carryRun, mergeRuns } from "./list.fab"
+import { predEq, plusZero, plusSucc, plusAssoc, plusSwap, natLeqRefl, natLeqTrans, natLeqAntisym, otherWay,
+  leqSucc, leqFalse, leqPlusFst, leqPlusSelf, upTo, leqSelf } from "./natprops.fab"
+import { tally, tallyMap, sumNat, sortBy, mergeBy, Run, MkRun, pushRuns, carryRun, mergeRuns } from "./list.fab"
 import { Bin, toNat, binLeq, binLeqIs } from "./bin.fab"
 
 // ---------------------------------------------------------------------------
@@ -392,6 +396,107 @@ erased function binInOrder(xs : List<Bin>, h : IsTrue(inOrder<Bin>(leOf<Bin>(bin
   inOrderMap<Bin, Nat>(leOf<Bin>(binCmp), natLeq, toNat,
     (a, b, hab) => transport((z : Bool) => IsTrue(z), binLeqIs(a, b))(cmpIs(binLeq(a, b), hab)), xs, h)
 
+// ---------------------------------------------------------------------------
+// S6. A sum depends only on the counts (2024 Day 1 part 2)
+// ---------------------------------------------------------------------------
+//
+// The layer cake: a number u is how many of the layers 0, 1, 2, ... lie below it, so the sum of g over a
+// list is the sum, over the layers k below a bound b, of how many elements have g(x) above k. Each of
+// those is a count, and lists with the same counts have the same ones. The bound is the sum itself, which
+// no g(x) exceeds; the other list's elements stay under it too, since "over b" is a test with a count of
+// zero. No equality on the elements is needed, and nothing is run: b is as large as the sum.
+
+// the test "g(x) is above layer k"
+function above<A>(g : (A) -> Nat, k : Nat) -> (A) -> Bool = (x : A) => natLeq(S(k), g(x))
+// the test "g(x) is over b"
+function over<A>(g : (A) -> Nat, b : Nat) -> (A) -> Bool = (x : A) => not(natLeq(g(x), b))
+
+// how many of the layers 0, 1, ..., b - 1 lie below u
+function layerOne(b : Nat, u : Nat) -> Nat = switch b { Z => Z; S(k) => succIf(natLeq(S(k), u), layerOne(k, u)); }
+// the same for a list: the layers 0, ..., b - 1, each with how many elements reach above it
+function layers<A>(g : (A) -> Nat, b : Nat, xs : List<A>) -> Nat = switch b {
+  Z => Z;
+  S(k) => natAdd(tally<A>(above<A>(g, k), xs), layers<A>(g, k, xs));
+}
+
+// Helper: one more layer, split on whether the element reaches it
+erased function layerStep(t : Bool, c : Nat, o : Nat, l : Nat, m : Nat, ih : Id<Nat>[m, natAdd(o, l)])
+    -> Id<Nat>[natAdd(succIf(t, c), m), natAdd(succIf(t, o), natAdd(c, l))] {
+  if (t) { return trans(cong((z : Nat) => S(natAdd(c, z)), ih), cong((z : Nat) => S(z), plusSwap(o, c, l))); }
+  return trans(cong((z : Nat) => natAdd(c, z), ih), plusSwap(o, c, l));
+}
+// the layers of a list are its first element's and the rest's
+erased function layersCons<A>(g : (A) -> Nat, b : Nat, x : A, r : List<A>)
+    -> Id<Nat>[layers<A>(g, b, Cons(x, r)), natAdd(layerOne(b, g(x)), layers<A>(g, b, r))] = switch b {
+  Z => Refl;
+  S(k) => layerStep(natLeq(S(k), g(x)), tally<A>(above<A>(g, k), r), layerOne(k, g(x)), layers<A>(g, k, r), layers<A>(g, k, Cons(x, r)),
+    layersCons<A>(g, k, x, r));
+}
+// the empty list has nothing in any layer
+erased function layersNil<A>(g : (A) -> Nat, b : Nat) -> Id<Nat>[layers<A>(g, b, Nil<A>), Z] = switch b { Z => Refl; S(k) => layersNil<A>(g, k); }
+
+// Helper: a layer that is reached adds one
+erased function succUp(t : Bool, n : Nat, m : Nat, h : IsTrue(t), e : Id<Nat>[n, m]) -> Id<Nat>[succIf(t, n), S(m)] {
+  if (t) { return cong((z : Nat) => S(z), e); }
+  return switch h { };
+}
+// u reaches every layer below b, when b <= u
+erased function layerLow(b : Nat, u : Nat, h : IsTrue(natLeq(b, u))) -> Id<Nat>[layerOne(b, u), b] = switch b {
+  Z => Refl;
+  S(k) => succUp(natLeq(S(k), u), layerOne(k, u), k, h,
+    layerLow(k, u, upTo(k, S(k), u, idIsTrue(natLeq(k, S(k)), leqSucc(k)), isTrueId(natLeq(S(k), u), h))));
+}
+// Helper: the top layer of k + 1, split on whether u reaches it
+erased function highStep(k : Nat, u : Nat, t : Bool, e : Id<Bool>[natLeq(S(k), u), t], h : IsTrue(natLeq(u, S(k))))
+    -> Id<Nat>[succIf(t, layerOne(k, u)), u] {
+  if (t) {
+    return trans(cong((z : Nat) => S(z), layerLow(k, u, upTo(k, S(k), u, idIsTrue(natLeq(k, S(k)), leqSucc(k)), e))),
+      natLeqAntisym(S(k), u, e, isTrueId(natLeq(u, S(k)), h)));
+  }
+  return layerHigh(k, u, idIsTrue(natLeq(u, k), leqFalse(S(k), u, e)));
+}
+// u lies above exactly u layers, when u <= b
+erased function layerHigh(b : Nat, u : Nat, h : IsTrue(natLeq(u, b))) -> Id<Nat>[layerOne(b, u), u] = switch b {
+  Z => switch u { Z => Refl; S(p) => switch h { }; };
+  S(k) => highStep(k, u, natLeq(S(k), u), Refl, h);
+}
+
+// the sum is its layers up to b, when no element is over b
+erased function sumLayers<A>(g : (A) -> Nat, b : Nat, xs : List<A>, h : Id<Nat>[tally<A>(over<A>(g, b), xs), Z])
+    -> Id<Nat>[sumNat<A>(g, xs), layers<A>(g, b, xs)] = switch xs {
+  Nil => sym(layersNil<A>(g, b));
+  Cons(x, r) => trans(cong((z : Nat) => natAdd(z, sumNat<A>(g, r)), sym(layerHigh(b, g(x), zeroSo(natLeq(g(x), b), tally<A>(over<A>(g, b), r), h)))),
+    trans(cong((z : Nat) => natAdd(layerOne(b, g(x)), z),
+        sumLayers<A>(g, b, r, trans(sym(skipTrue(natLeq(g(x), b), tally<A>(over<A>(g, b), r), zeroSo(natLeq(g(x), b), tally<A>(over<A>(g, b), r), h))), h))),
+      sym(layersCons<A>(g, b, x, r))));
+}
+// lists with the same counts have the same layers
+erased function layersSame<A>(g : (A) -> Nat, b : Nat, xs : List<A>, ys : List<A>, e : SameCounts<A>(xs, ys))
+    -> Id<Nat>[layers<A>(g, b, xs), layers<A>(g, b, ys)] = switch b {
+  Z => Refl;
+  S(k) => trans(cong((z : Nat) => natAdd(z, layers<A>(g, k, xs)), e(above<A>(g, k))),
+    cong((z : Nat) => natAdd(tally<A>(above<A>(g, k), ys), z), layersSame<A>(g, k, xs, ys, e)));
+}
+// no element is over a bound of the sum
+erased function underSum<A>(g : (A) -> Nat, xs : List<A>, b : Nat, h : IsTrue(natLeq(sumNat<A>(g, xs), b)))
+    -> Id<Nat>[tally<A>(over<A>(g, b), xs), Z] = switch xs {
+  Nil => Refl;
+  Cons(x, r) => trans(
+    skipTrue(natLeq(g(x), b), tally<A>(over<A>(g, b), r),
+      upTo(g(x), natAdd(g(x), sumNat<A>(g, r)), b, idIsTrue(natLeq(g(x), natAdd(g(x), sumNat<A>(g, r))), leqPlusFst(g(x), sumNat<A>(g, r))),
+        isTrueId(natLeq(natAdd(g(x), sumNat<A>(g, r)), b), h))),
+    underSum<A>(g, r, b,
+      upTo(sumNat<A>(g, r), natAdd(g(x), sumNat<A>(g, r)), b, idIsTrue(natLeq(sumNat<A>(g, r), natAdd(g(x), sumNat<A>(g, r))), leqPlusSelf(g(x), sumNat<A>(g, r))),
+        isTrueId(natLeq(natAdd(g(x), sumNat<A>(g, r)), b), h))));
+}
+
+// a sum over a list depends only on its counts: lists with the same elements, each as often, sum alike
+erased function sumCounts<A>(g : (A) -> Nat, xs : List<A>, ys : List<A>, e : SameCounts<A>(xs, ys)) -> Id<Nat>[sumNat<A>(g, xs), sumNat<A>(g, ys)] =
+  trans(sumLayers<A>(g, sumNat<A>(g, xs), xs, underSum<A>(g, xs, sumNat<A>(g, xs), leqSelf(sumNat<A>(g, xs)))),
+    trans(layersSame<A>(g, sumNat<A>(g, xs), xs, ys, e),
+      sym(sumLayers<A>(g, sumNat<A>(g, xs), ys,
+        trans(sym(e(over<A>(g, sumNat<A>(g, xs)))), underSum<A>(g, xs, sumNat<A>(g, xs), leqSelf(sumNat<A>(g, xs))))))))
+
 export {
   leads, inOrder, SameCounts, Reflexive, Transitive, Antisymmetric, Total,
   notAbove, skipTrue, zeroSo, succIfInj, leadsTrans, noneBelow, headBelow, tailCounts, nilCons, consNil, consEq, sortedUnique,
@@ -399,5 +504,6 @@ export {
   runsTally, runsInOrder, carryStep, carryCounts, carryOrdStep, carryInOrder, oneMore, pushCounts, pushInOrder, plusTurn,
   mergeRunsCounts, mergeRunsInOrder, sortCounts, sortInOrder,
   countsRefl, countsSym, countsTrans, countsMap, leadsMap, inOrderMap,
-  natRefl, natTrans, natAnti, natSortedUnique, binCmp, cmpIs, cmpTotalBy, binTotal, binInOrder
+  natRefl, natTrans, natAnti, natSortedUnique, binCmp, cmpIs, cmpTotalBy, binTotal, binInOrder,
+  above, over, layerOne, layers, layerStep, layersCons, layersNil, succUp, layerLow, highStep, layerHigh, sumLayers, layersSame, underSum, sumCounts
 }

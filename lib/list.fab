@@ -13,7 +13,7 @@
 //   - `setNth` (replace one element), `sumNat`, and `sumSet` (lowering one term by at most one lowers
 //     the sum by at most one): Day 10; `allSome` (a list of options, if none is missing): Day 12;
 //   - `tally` (how many elements pass a test) and `tallyLeq` (when f of one reading of a list implies g of another): 2025 Day 4 part 2;
-//     `tallyMap` (a test of the images is a test of the elements): 2024 Day 1;
+//     `tallyMap` (a test of the images is a test of the elements): 2024 Day 1; `sumCong` (functions equal at every element sum alike): its part 2;
 //   - `appendAssoc` and `foldlAppend` (a left fold over two lists is a fold over the first, then the second): 2025 Day 6;
 //   - `foldlPush` (pushing every element onto a stack is reversing: the newest on top) and `mapCong` (functions
 //     equal at every element map a list alike): 2025 Day 6 part 2;
@@ -329,6 +329,12 @@ function sumNat<A>(f : (A) -> Nat, xs : List<A>) -> Nat = switch xs {
   Cons(x, rest) => natAdd(f(x), sumNat(f, rest));
 }
 
+// functions equal at every element have equal sums (2024 Day 1 part 2)
+erased function sumCong<A>(f : (A) -> Nat, g : (A) -> Nat, e : (x : A) -> Id<Nat>[f(x), g(x)], xs : List<A>) -> Id<Nat>[sumNat<A>(f, xs), sumNat<A>(g, xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => trans(cong((z : Nat) => natAdd(z, sumNat<A>(f, rest)), e(x)), cong((z : Nat) => natAdd(g(x), z), sumCong<A>(f, g, e, rest)));
+}
+
 // replacing p (at position i) by q, where f(p) <= f(q) + 1, lowers the sum by at most one
 erased function sumSet<A>(f : (A) -> Nat, xs : List<A>, i : Nat, p : A, q : A, e : Id<Option<A>>[nth<A>(xs, i), Some(p)],
     h : Id<Bool>[natLeq(f(p), S(f(q))), true]) -> Id<Bool>[natLeq(sumNat<A>(f, xs), S(sumNat<A>(f, setNth<A>(xs, i, q)))), true] = switch xs {
@@ -432,7 +438,7 @@ export {
   allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, nthNext, nthBeyond,
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy, pushRuns, carryRun, mergeRuns,
-  setNth, sumNat, sumSet, tally, tallyLeq, tallyMap,
+  setNth, sumNat, sumCong, sumSet, tally, tallyLeq, tallyMap,
   appendAssoc, foldlAppend, foldlPush, mapCong, lenMap, nthPast,
   numberFrom, tagOpt, numberAt
 }

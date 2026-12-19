@@ -323,5 +323,6 @@ effect function main() -{IO}-> Unit {
   return {};
 }
 
-// for part 2: the entries, their reading, the sides, and the example
-export { Entry, MkEntry, leftNum, rightNum, numbers, lefts, rights, numBin, render, guess, exampleEntries, exampleLines, exampleRead }
+// for part 2: the entries, their reading, the sides, the example, and the sorted lists with their proofs
+export { Entry, MkEntry, leftNum, rightNum, numbers, lefts, rights, numBin, render, guess, exampleEntries, exampleLines, exampleRead,
+  ascending, Ascending, MkAscending, ascendingOf, sortedBins, nats, natList }

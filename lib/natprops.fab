@@ -17,7 +17,7 @@
 // multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2, and `succIfMono` (N9) from 2025 Day 4 part 2.
 // N16, how far apart two numbers are (`apart`, lib/nat.fab), is from 2025 Day 9, and N17, halving an inequality, from its part 2;
 // N18, `natIsZero` sound, from 2025 Day 10, N19 (parity, halving, (a + c) - a = c, a measure for halving) from its part 2, and N20 (boxes of
-// side three: `thirdPlus`, `thriceBelow`; `plusCancelL`) from 2025 Day 12. `natAdd` and `natMul` recurse on their left argument, so
+// side three: `thirdPlus`, `thriceBelow`; `plusCancelL`) from 2025 Day 12, N21 (`eqAbove`, `eqBelow`, `natEqSym`) from 2024 Day 1 part 2. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -781,6 +781,24 @@ erased function thriceBelow(a : Nat, d : Nat, n : Nat, w : Nat, h : IsTrue(natLt
     natLeqTrans(S(natAdd(thrice(a), d)), thrice(S(a)), w, isTrueId(natLt(natAdd(thrice(a), d), thrice(S(a))), thriceLt(a, d)(h)),
       natLeqTrans(thrice(S(a)), thrice(n), w, isTrueId(natLeq(thrice(S(a)), thrice(n)), thriceMono(S(a), n)(ha)), isTrueId(natLeq(thrice(n), w), hn))))
 
+// ---------------------------------------------------------------------------
+// N21. A number strictly above another is not equal to it; equality is symmetric (2024 Day 1 part 2)
+// ---------------------------------------------------------------------------
+
+erased function eqAbove(a : Nat, c : Nat, lt : IsTrue(natLeq(S(a), c))) -> Id<Bool>[natEq(c, a), false] = switch c {
+  Z => switch lt { };
+  S(q) => switch a { Z => Refl; S(p) => eqAbove(p, q, lt); };
+}
+erased function eqBelow(a : Nat, c : Nat, lt : IsTrue(natLeq(S(a), c))) -> Id<Bool>[natEq(a, c), false] = switch c {
+  Z => switch lt { };
+  S(q) => switch a { Z => Refl; S(p) => eqBelow(p, q, lt); };
+}
+// equality either way round
+erased function natEqSym(a : Nat, b : Nat) -> Id<Bool>[natEq(a, b), natEq(b, a)] = switch a {
+  Z => switch b { Z => Refl; S(q) => Refl; };
+  S(p) => switch b { Z => Refl; S(q) => natEqSym(p, q); };
+}
+
 export {
   natIsZeroSound,
   lowHalf, lowHalfS, oddDouble, oddDoubleS, oddPlusDouble, subPlus, halfDouble, plusSwap4, halfFuel,
@@ -800,5 +818,6 @@ export {
   plusComm, mulOne, leqPlusFst, mulMonoL, mulMonoR, mulMono, subBack, falseTrue, leqLtAbsurd, leqFalse,
   ltNotLeq, leqAdd,
   upTo, leqSelf, otherWay, leqNotLt,
-  plusCancelL, thirdPlus, thriceLt, thriceMono, thriceBelow
+  plusCancelL, thirdPlus, thriceLt, thriceMono, thriceBelow,
+  eqAbove, eqBelow, natEqSym
 }

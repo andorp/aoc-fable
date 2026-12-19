@@ -7,26 +7,62 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4146 lines, `js/part1.opt.js`: 1196 lines.
+`js/part1.js`: 4197 lines, `js/part1.opt.js`: 1259 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `11` | same | same |
 | `input` | `1258579` | same | same |
+| `cases/all-equal` | `0` | same | same |
 | `cases/blank-line` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
 | `cases/crlf` | `3` | same | same |
 | `cases/duplicates` | `2` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/leading-zeros` | `4` | same | same |
+| `cases/left-runs` | `7` | same | same |
+| `cases/long-equal` | `0` | same | same |
 | `cases/long-numbers` | `123456788913580246791358024681` | same | same |
 | `cases/negative` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
+| `cases/no-common` | `9` | same | same |
 | `cases/no-newline-at-end` | `3` | same | same |
 | `cases/one-line` | `25` | same | same |
 | `cases/one-space` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
 | `cases/reversed` | `0` | same | same |
+| `cases/runs-both` | `2` | same | same |
 | `cases/string-order` | `98` | same | same |
 | `cases/tab` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
 | `cases/three-columns` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
 | `cases/trailing-space` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
+| `cases/zeros` | `7` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 4371 lines, `js/part2.opt.js`: 928 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `31` | same | same |
+| `input` | `23981443` | same | same |
+| `cases/all-equal` | `80` | same | same |
+| `cases/blank-line` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
+| `cases/crlf` | `3` | same | same |
+| `cases/duplicates` | `31` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/leading-zeros` | `0` | same | same |
+| `cases/left-runs` | `55` | same | same |
+| `cases/long-equal` | `493827156049382715604938271565` | same | same |
+| `cases/long-numbers` | `0` | same | same |
+| `cases/negative` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
+| `cases/no-common` | `0` | same | same |
+| `cases/no-newline-at-end` | `3` | same | same |
+| `cases/one-line` | `0` | same | same |
+| `cases/one-space` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
+| `cases/reversed` | `45` | same | same |
+| `cases/runs-both` | `24` | same | same |
+| `cases/string-order` | `0` | same | same |
+| `cases/tab` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
+| `cases/three-columns` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
+| `cases/trailing-space` | `refused: not a list of location IDs (two numbers in digits, three spaces apart, on each line)` | same | same |
+| `cases/zeros` | `0` | same | same |
 
 **All builds agree with `fable run`.**

@@ -3406,6 +3406,57 @@ function binCmp(a, b) {
   return binLeq(a, b) ? 0n : 1n;
 }
 
+function above(g, k) {
+  return (x) => natLeq(S(k), g(x));
+}
+
+function over(g, b) {
+  return (x) => not(natLeq(g(x), b));
+}
+
+function layerOne(b, u) {
+  {
+    const $sw = b;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: { let k = $sw.pred; return succIf(natLeq(S(k), u), layerOne(k, u)); }
+    }
+  }
+}
+
+function layers($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let g = $p0;
+    let b = $p1;
+    let xs = $p2;
+    let $v = b;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let k = $v.pred; let $ap = tally(above(g, k), xs); while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = g; $p1 = k; $p2 = xs; continue; }
+    }
+  }
+}
+
 const Finite = (A) => "{ all : () -> List<A> }";
 
 const Digit$whas$wFinite = { all: () => Cons(D0, Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Cons(D8, Cons(D9, Nil)))))))))) };

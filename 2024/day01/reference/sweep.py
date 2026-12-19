@@ -1,14 +1,17 @@
-"""Random sweep for 2024 Day 1 part 1: compare both bundles with part1.py.
+"""Random sweep for 2024 Day 1, both parts: compare both bundles of each part with part1.py and part2.py.
 
 Draws small pairs of lists in a few shapes:
   - small: numbers 0..5 (many ties, so the counts matter, and zeros);
+  - runs: up to 200 lines of numbers 0..3 (long runs of equal numbers on both sides, for part 2's
+    counting);
   - mixed: numbers of 1 to 12 digits (string order differs from numeric order);
   - padded: like small, written with leading zeros ("007");
   - bad: a valid list with one line spoiled (one space, a sign, a letter, a third number), which
     both must refuse.
-Each input, empty ones included, runs with `node js/part1.js` and `node js/part1.opt.js`, and both
-outputs must equal the reference's. The program has no refusal of its own for a valid input but
-"a distance that doesn't add back" (`apartBin` is not proven): that one counts separately.
+Each input, empty ones included, runs with `node js/partN.js` and `node js/partN.opt.js` for both
+parts, and every output must equal its part's reference. Part 1 has no refusal of its own for a
+valid input but "a distance that doesn't add back" (`apartBin` is not proven): that one counts
+separately. Part 2 has none at all.
 
     python3 2024/day01/reference/sweep.py [count] [seed]     # default 300 inputs, seed 1
 
@@ -25,9 +28,11 @@ DAY = os.path.join(ROOT, "2024", "day01")
 
 
 def lines(rng):
-    shape = rng.choice(["small", "mixed", "padded", "bad"])
-    n = rng.randint(0, 30)
+    shape = rng.choice(["small", "runs", "mixed", "padded", "bad"])
+    n = rng.randint(0, 200 if shape == "runs" else 30)
     def num():
+        if shape == "runs":
+            return str(rng.randint(0, 3))
         if shape == "mixed":
             return str(rng.randint(0, 10 ** rng.randint(1, 12)))
         s = str(rng.randint(0, 5))
@@ -58,16 +63,17 @@ def main():
             shapes[shape] = shapes.get(shape, 0) + 1
             with open(path, "w") as f:
                 f.write(text)
-            want = run(["python3", os.path.join(DAY, "reference", "part1.py"), path])
-            for js in ("part1.js", "part1.opt.js"):
-                got = run(["node", os.path.join(DAY, "js", js), path])
-                if got.startswith("refused: a distance"):
-                    refused += 1
-                elif (got.startswith("refused") and want.startswith("refused")) or got == want:
-                    continue
-                else:
-                    differ += 1
-                    print("DIFFER (%s, %s): want %r, got %r\n%s" % (shape, js, want, got, text))
+            for part in ("part1", "part2"):
+                want = run(["python3", os.path.join(DAY, "reference", part + ".py"), path])
+                for js in (part + ".js", part + ".opt.js"):
+                    got = run(["node", os.path.join(DAY, "js", js), path])
+                    if got.startswith("refused: a distance"):
+                        refused += 1
+                    elif (got.startswith("refused") and want.startswith("refused")) or got == want:
+                        continue
+                    else:
+                        differ += 1
+                        print("DIFFER (%s, %s): want %r, got %r\n%s" % (shape, js, want, got, text))
     print("%d inputs %s: %d differ, %d refused" % (count, shapes, differ, refused))
 
 

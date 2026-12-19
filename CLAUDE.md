@@ -168,6 +168,8 @@ From 2024 Day 1: `sorted.fab` (`inOrder(le, xs)`, `SameCounts<A>(xs, ys)`: every
 `sortedUnique`: two lists in order with the same counts are equal, for any partial order; `sortCounts` and `sortInOrder`: `list.fab`'s
 `sortBy`, unchanged, gives such a list, the order when `leOf(c)` is total; `countsMap`, `inOrderMap`; `natSortedUnique`, `binCmp` with
 `binTotal`, `binInOrder`), `tallyMap` (`list.fab`), and `pushRuns`/`carryRun`/`mergeRuns` exported from `list.fab`.
+From its part 2: `sumCounts` (`sorted.fab` S6; lists with the same counts have the same sum of any `g : (A) -> Nat`, by the layer cake),
+`sumCong` (`list.fab`), and `natprops.fab` N21 (`eqAbove`, `eqBelow`, `natEqSym`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -354,7 +356,9 @@ that a miss is proven to have no line, and the paths from a device as a union ov
 inputs, with a theorem that says what a filtered input's answer means for the original, and counts subtracted by inclusion-exclusion (2025 Day 11 part 2), and a count that is only partly decidable as a proven range, each region a fit (a layout proven for every region with
 enough 3 × 3 boxes, or a placement tested cell by cell), a proof that nothing fits (more cells than the rectangle has, by the pigeonhole
 principle), or open, with the true count proven to lie between the two ends (2025 Day 12), and "the list in ascending order" as a description (in order, the same counts under
-every test) with a theorem that only one list fits it, and a library sort proven after the fact, without changing it (2024 Day 1).
+every test) with a theorem that only one list fits it, and a library sort proven after the fact, without changing it (2024 Day 1), and a sum over
+a list that depends only on its counts, by the layer cake, and a walk over two sorted lists as a state machine whose states carry the invariant,
+proven step by step so that no run-time check is needed (2024 Day 1 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1517,6 +1521,22 @@ effect function main() -{IO}-> Unit {
   specification: with `Ascending`'s order flipped, it kept passing. Give the condition a name (`ascending`), use it in the `data` and in the pin.
 - **Scratch variants that import `../../lib/`**: put them two folders deep in the scratchpad next to a symlink, `$S/v/lib -> <repo>/lib`, and
   check them in `$S/v/a/b/`; the relative imports resolve as in the day's folder.
+
+### The release, 0.48.0 (2024 Day 1 part 2)
+
+- **A sum invariant under rearrangement, with no equality: the layer cake.** u is the number of layers k < u, so Σ g(x) is the sum over
+  layers of `tally(g(x) > k)`, and `SameCounts` gives each layer. Bound the layers by the sum itself; the other list stays under it, since
+  "over b" is one more test with a count of zero (`lib/sorted.fab`'s `sumCounts`).
+- **A comparison split with evidence in run-time code**: pass the test's value and an erased `e : Id<Bool>[binEq(b, a), s]` (with `Refl`)
+  to a helper, and `if (s) { … }` refines `e` to `true` there and to `false` after it. Hand the `false` on to the next comparison, so the last
+  branch has both "not equal" and "not less". The JavaScript keeps the `Bool` only. `if (!s)` refines nothing: an `if` refines a variable.
+- **An algorithm with several kinds of step as a state machine**: a `data` with one constructor per kind of state, each carrying the
+  invariant it needs as erased fields, a non-recursive step function per kind, and one loop `walk(st) = switch st { … => walk(step(…)) }`,
+  which `--opt` and the plain build emit as `while (true)`. The steps' proofs are local, so the whole algorithm is proven with no run-time test.
+- **A loop with no measure can't be pinned**: `walk` is general recursion, so `certify(example)` in a type is ``totality error: `certify`
+  may not terminate, so it cannot appear in a type: it reaches `walk`…``. Pin the specification, and list termination as not proven.
+- **A field of an erased value built by an erased function** projects in a proof: `ascendingOf(…).same` unfolds `ascendingOf` to its
+  `MkAscending(…)`. Nothing builds it at run time.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
