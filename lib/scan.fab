@@ -1,0 +1,71 @@
+// lib/scan.fab: a sum over every position of a list, and a one-pass scanner proven to compute it.
+//
+//     import { suffixSum, scan, ScanLaw, ScanEnds, scanIs, scanTotal } from "../../lib/scan.fab"
+//
+// Written here (2024 Day 3: instructions found anywhere in corrupted memory). For any element type A
+// and state type S:
+//
+//   - `suffixSum(f, xs)`: f at every position of xs, summed; f sees the list from that position on (its
+//     suffix), so it can read as far as it likes. A plain right fold, never a loop: the specification;
+//   - `scan(next, gain, s, xs, acc)`: one pass over xs, a loop, that keeps a state s, moves it by
+//     `next` at each element and adds `gain` of the same step;
+//   - `ScanLaw(next, gain, f, pending)`: the scanner's step is accounted for by a potential `pending(s, ys)`,
+//     what the work begun in state s is still worth when ys is left. One step's gain plus the next
+//     state's potential equals the current state's potential plus f at the current position;
+//     `ScanEnds(pending)`: nothing begun is worth anything once the list is over;
+//   - `scanIs`: given both, for every state, list and accumulator,
+//     scan = acc + pending(s, xs) + suffixSum(f, xs); `scanTotal` is its instance at a state whose
+//     potential is zero: the pass computes the sum over every position.
+//
+// The law is local (one state, one element, any rest), so a scanner for a pattern is proven by a case
+// split on its states and the elements, with no induction: the induction is done here once. It is the
+// potential method of amortized analysis, read as an equation instead of an inequality.
+
+import { List, Cons, Nil } from "fable:list"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+
+// ---------------------------------------------------------------------------
+// S1. The sum over every position (the specification), and the pass
+// ---------------------------------------------------------------------------
+
+// f at every position of xs, summed; f is given the list from that position on
+function suffixSum<A>(f : (List<A>) -> Int, xs : List<A>) -> Int = switch xs {
+  Nil => 0;
+  Cons(x, rest) => f(Cons(x, rest)) + suffixSum<A>(f, rest);
+}
+
+// one pass with a state: each element moves the state by `next` and adds `gain`
+function scan<A, S>(next : (S, A) -> S, gain : (S, A) -> Int, s : S, xs : List<A>, acc : Int) -> Int = switch xs {
+  Nil => acc;
+  Cons(x, rest) => scan<A, S>(next, gain, next(s, x), rest, acc + gain(s, x));
+}
+
+// ---------------------------------------------------------------------------
+// S2. The potential, and the theorem
+// ---------------------------------------------------------------------------
+
+// one step, accounted for: what it gains and what is still pending after it are what was pending
+// before it and what the position it reads is worth
+function ScanLaw<A, S>(next : (S, A) -> S, gain : (S, A) -> Int, f : (List<A>) -> Int, pending : (S, List<A>) -> Int) -> Type =
+  (s : S, x : A, rest : List<A>) -> Id<Int>[gain(s, x) + pending(next(s, x), rest), pending(s, Cons(x, rest)) + f(Cons(x, rest))]
+
+// at the end of the list nothing begun is worth anything
+function ScanEnds<A, S>(pending : (S, List<A>) -> Int) -> Type = (s : S) -> Id<Int>[pending(s, Nil), 0]
+
+// the pass is the sum over every position, plus what was pending at its start, plus the accumulator
+erased function scanIs<A, S>(next : (S, A) -> S, gain : (S, A) -> Int, f : (List<A>) -> Int, pending : (S, List<A>) -> Int,
+                            law : ScanLaw<A, S>(next, gain, f, pending), ends : ScanEnds<A, S>(pending), s : S, xs : List<A>, acc : Int)
+    -> Id<Int>[scan<A, S>(next, gain, s, xs, acc), acc + pending(s, xs) + suffixSum<A>(f, xs)] = switch xs {
+  Nil => cong((z : Int) => acc + z, sym(ends(s)));
+  Cons(x, rest) => trans(scanIs<A, S>(next, gain, f, pending, law, ends, next(s, x), rest, acc + gain(s, x)),
+                         cong((z : Int) => acc + z + suffixSum<A>(f, rest), law(s, x, rest)));
+}
+
+// from a state with nothing pending, and nothing added yet: the pass is the sum over every position
+erased function scanTotal<A, S>(next : (S, A) -> S, gain : (S, A) -> Int, f : (List<A>) -> Int, pending : (S, List<A>) -> Int,
+                              law : ScanLaw<A, S>(next, gain, f, pending), ends : ScanEnds<A, S>(pending), s : S,
+                              idle : (ys : List<A>) -> Id<Int>[pending(s, ys), 0], xs : List<A>)
+    -> Id<Int>[scan<A, S>(next, gain, s, xs, 0), suffixSum<A>(f, xs)] =
+  trans(scanIs<A, S>(next, gain, f, pending, law, ends, s, xs, 0), cong((z : Int) => z + suffixSum<A>(f, xs), idle(xs)))
+
+export { suffixSum, scan, ScanLaw, ScanEnds, scanIs, scanTotal }

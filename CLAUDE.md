@@ -176,6 +176,9 @@ over any relation: `inOrderLoop` with `inOrderLoopSound`/`inOrderLoopComplete`, 
 From its part 2: `sorted.fab` S8 (`almostInOrder`: in order with at most one element left out, `decideAlmost` in linear time, `Scan`/`scanChain`, the
 theorem `oneOut` for any relation), `removals` + `removalsLength`, `revOntoAppend` (`list.fab` L11), `pairs.fab` P10 (`anyWith` through `map`, an
 implication, an `either` and `removals`), and the `Decided` combinators `decideBool`, `decidedOr`, `decidedIff` with lemmas about `either` (`prop.fab`).
+From 2024 Day 3: `scan.fab` (`suffixSum(f, xs)`, f at every position summed, the specification of "find every match"; `scan`, a one-pass
+state machine with a gain per step, a loop; `ScanLaw` + `ScanEnds`, a potential that accounts for each step; `scanIs`/`scanTotal`: then the pass
+is the sum, so a scanner is proven by a case split on its states and the input symbols).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -368,7 +371,9 @@ proven step by step so that no run-time check is needed (2024 Day 1 part 2), and
 both ways, a decision with its evidence (`Decided`), since a test that is only sound undercounts unseen, with an "or" of two "for all"s
 picked by the first step and two chain tests fused into one (2024 Day 2), and "some deletion works" decided by two tries at the first
 failing step, from a theorem that every other deletion keeps that step, for any relation, with the decisions of two directions joined
-and carried to the specification along two implications (2024 Day 2 part 2).
+and carried to the specification along two implications (2024 Day 2 part 2), and "every match in the text" as a sum over every
+position of an anchored reader, computed by a one-pass state machine proven equal to it by a potential (what the match begun is still
+worth, the specification's reader resumed where the state is), with the restart after a failed match a case of a local law (2024 Day 3).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1596,6 +1601,24 @@ effect function main() -{IO}-> Unit {
   is a real bug (the level before a meets b), refused with the same kind of message. Work out which before writing it up.
 - **A theorem about neighbours needs no order laws.** "Every other deletion keeps a next to b" holds for any relation; the paper argument
   ("the levels before a go up, so …") reaches for transitivity, which "one to three up" doesn't have.
+
+### The release, 0.48.0 (2024 Day 3)
+
+- **A proof can't split on a `String`, so classify the characters first.** `eq(c, "m")` doesn't compute for an unknown `c`. Map each
+  character once to a small `data` (`Tok { Sym(m : Mark) | Dig(d : Digit) | Junk }`), state the specification over the tokens, and a
+  state machine's correctness is a case split on constructors with every leaf `Refl` (`step`, 12 states × 8 tokens, about 0.2 s).
+- **A one-pass scanner is proven by a potential** (`lib/scan.fab`): give each state what the match begun is still worth (the
+  specification's reader resumed there), and prove only the local law, one state and one token with the rest unknown. The induction is
+  the library's. Restarting at the character that broke a match, not after it, is one of the law's cases (`byToken`, `M`): forgetting it
+  is a type error at exactly that case. Our input never needed the restart; only the proof and made-up cases notice.
+- **An equation between a loop and a right fold checks; between two right folds it doesn't.** `Id<Int>[g(xs, acc), acc + f(xs)]`, with
+  `g` a tail-recursive sum and `f` a structural one, is proven by induction in a second (so is `lib/scan.fab`'s generic `scanIs`). Two
+  structural folds, `h(xs) = h(rest) + x` against `f(xs) = x + f(rest)`, are still `budget error: definitions force too deeply`, with
+  `acc +` on both sides too (the 2025 Day 11 part 2 and 2024 Day 2 problem). State the fast program as a loop with an accumulator.
+- **`Digit` (`lib/decimal.fab`) has no `Eq`**, so a `data` with a `Digit` field can't derive it: `` no instance: `Digit has Eq` (for this
+  call to method `eq`) ``. Derive `Eq` on an enumeration of the other symbols (`Mark`) and compare with a helper (`isMark`).
+- **Functions only types use are in the plain bundle**, uncalled (`pending`, `ScanLaw`, `suffixSum`), since it copies every function of
+  the file and of its imports; `--opt` drops them. Erased lemmas are gone from both.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

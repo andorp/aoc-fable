@@ -1,0 +1,302 @@
+// 2024 Day 3, part 1: the sum of the products of the uncorrupted mul instructions.
+//
+//   fable run 2024/day03/part1.fab 2024/day03/example   # 161
+//   fable run 2024/day03/part1.fab 2024/day03/input
+//
+// The tutorial is 2024/day03/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day03/part1.md)
+// ===========================================================================
+//
+//   (a) "its memory (your puzzle input) is corrupted"
+//                              -> the whole text, newlines included, as one list of
+//                                 characters (`charsOf`), each classified once (`tok`) (section 1)
+//   (b) "instructions like mul(X,Y), where X and Y are each 1-3 digit numbers"
+//                              -> `Factor`: one, two or three digits, so a number of
+//                                 no digits or of four can't be written; `instrAt`: the
+//                                 instruction that starts at a position, if one does   (section 2)
+//   (c) "Sequences like mul(4*, mul(6,9!, ?(12,34), or mul ( 2 , 4 ) do nothing."
+//                              -> `instrAt` gives `None`: every character is the one
+//                                 the pattern asks for, with no spaces     (sections 2, 5)
+//   (d) "Scan the corrupted memory for uncorrupted mul instructions."
+//                              -> `total`: the product of the instruction at every
+//                                 position, summed (`suffixSum`, lib/scan.fab)         (section 2)
+//   (e) "What do you get if you add up all of the results of the multiplications?"
+//                              -> `Answer(text)`: a number with the proof that it is
+//                                 `total` of the text                     (section 6)
+//
+// Assumed by the puzzle, nothing to check: any text is memory, an empty one included (it
+// holds no instruction, and the sum is 0). Leading zeros are digits (`mul(007,2)` is 14).
+//
+// The program doesn't run the specification. It reads the memory once with a state machine
+// (`next`, `gain`) that remembers how much of an instruction it has seen. When a character
+// doesn't fit, it starts again *at that character*: it may be the `m` of the next
+// instruction. Section 4 proves, for every text, that the pass is the specification's sum:
+// no run-time check, and no refusal.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Id, Refl, cong, trans } from "fable:id"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitOf } from "../../lib/decimal.fab"
+import { charsOf } from "../../lib/reading.fab"
+import { suffixSum, scan, scanTotal } from "../../lib/scan.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The characters
+// ---------------------------------------------------------------------------
+
+// Challenge: "mul(X,Y)": the characters an instruction is made of, other than digits.
+data Mark { M | U | L | Open | Comma | Close } has <Eq>
+
+// Challenge: "many invalid characters that should be ignored": every character is a mark,
+// a digit, or junk. Classified once, so the rest of the program matches on constructors.
+data Tok { Sym(m : Mark) | Dig(d : Digit) | Junk }
+
+// Helper: the token of one character
+function tok(c : String) -> Tok =
+  eq(c, "m") ? Sym(M) : eq(c, "u") ? Sym(U) : eq(c, "l") ? Sym(L) :
+  eq(c, "(") ? Sym(Open) : eq(c, ",") ? Sym(Comma) : eq(c, ")") ? Sym(Close) : digitTok(digitOf(c))
+// Helper: a digit, or junk
+function digitTok(o : Option<Digit>) -> Tok = switch o { None => Junk; Some(d) => Dig(d); }
+
+// Helper: the memory, one token per character, newlines included
+function tokensOf(text : String) -> List<Tok> = map(tok, charsOf(text))
+
+// Helper: is this token that mark
+function isMark(t : Tok, w : Mark) -> Bool = switch t { Sym(m) => eq(m, w); Dig(d) => false; Junk => false; }
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "X and Y are each 1-3 digit numbers"
+data Factor { One(a : Digit) | Two(a : Digit, b : Digit) | Three(a : Digit, b : Digit, c : Digit) }
+// Helper: the number the digits write
+function value(x : Factor) -> Int = switch x {
+  One(a) => digitInt(a);
+  Two(a, b) => 10 * digitInt(a) + digitInt(b);
+  Three(a, b, c) => 100 * digitInt(a) + 10 * digitInt(b) + digitInt(c);
+}
+
+// Challenge: "mul(X,Y)"
+data Instr { Mul(x : Factor, y : Factor) }
+// Challenge: "mul(44,46) multiplies 44 by 46 to get a result of 2024"; nothing is 0
+function worth(o : Option<Instr>) -> Int = switch o { None => 0; Some(i) => switch i { Mul(x, y) => value(x) * value(y); }; }
+
+// Challenge: "mul(" comes first
+const mulOpen : List<Mark> = Cons(M, Cons(U, Cons(L, Cons(Open, Nil))));
+
+// Challenge: "instructions like mul(X,Y)": the instruction that starts where ts starts, if one does
+function instrAt(ts : List<Tok>) -> Option<Instr> = opening(mulOpen, ts)
+
+// Helper: the marks ws, each in its place, then the two factors
+function opening(ws : List<Mark>, ts : List<Tok>) -> Option<Instr> = switch ws {
+  Nil => firstFactor(ts);
+  Cons(w, more) => switch ts { Nil => None; Cons(t, rest) => isMark(t, w) ? opening(more, rest) : None; };
+}
+
+// Challenge: "X," then "Y)"
+function firstFactor(ts : List<Tok>) -> Option<Instr> = afterFirst(factorThen(Comma, ts))
+function afterFirst(o : Option<Then>) -> Option<Instr> = switch o {
+  None => None;
+  Some(th) => switch th { MkThen(x, rest) => secondFactor(x, rest); };
+}
+function secondFactor(x : Factor, ts : List<Tok>) -> Option<Instr> = afterSecond(x, factorThen(Close, ts))
+function afterSecond(x : Factor, o : Option<Then>) -> Option<Instr> = switch o {
+  None => None;
+  Some(th) => switch th { MkThen(y, rest) => Some(Mul(x, y)); };
+}
+
+// Helper: a factor read, and what follows the mark after it
+data Then { MkThen(x : Factor, rest : List<Tok>) }
+
+// Challenge: "1-3 digit numbers": one digit, then up to two more, then the mark `sep`
+// (a fourth digit, or anything else, is no instruction)
+function factorThen(sep : Mark, ts : List<Tok>) -> Option<Then> = switch ts {
+  Nil => None;
+  Cons(t, rest) => switch t { Dig(a) => oneDigit(sep, a, rest); Sym(m) => None; Junk => None; };
+}
+function oneDigit(sep : Mark, a : Digit, ts : List<Tok>) -> Option<Then> = switch ts {
+  Nil => None;
+  Cons(t, rest) => switch t { Dig(b) => twoDigits(sep, a, b, rest); Sym(m) => eq(m, sep) ? Some(MkThen(One(a), rest)) : None; Junk => None; };
+}
+function twoDigits(sep : Mark, a : Digit, b : Digit, ts : List<Tok>) -> Option<Then> = switch ts {
+  Nil => None;
+  Cons(t, rest) => switch t { Dig(c) => threeDigits(sep, a, b, c, rest); Sym(m) => eq(m, sep) ? Some(MkThen(Two(a, b), rest)) : None; Junk => None; };
+}
+function threeDigits(sep : Mark, a : Digit, b : Digit, c : Digit, ts : List<Tok>) -> Option<Then> = switch ts {
+  Nil => None;
+  Cons(t, rest) => switch t { Dig(d) => None; Sym(m) => eq(m, sep) ? Some(MkThen(Three(a, b, c), rest)) : None; Junk => None; };
+}
+
+// Challenge: "Adding up the result of each instruction": what the position where ts starts is worth
+function at(ts : List<Tok>) -> Int = worth(instrAt(ts))
+
+// Challenge: "Scan the corrupted memory for uncorrupted mul instructions. What do you get if you
+// add up all of the results of the multiplications?" Every position, summed.
+function total(text : String) -> Int = suffixSum<Tok>(at, tokensOf(text))
+
+// ---------------------------------------------------------------------------
+// 3. The program: one pass, a state machine
+// ---------------------------------------------------------------------------
+
+// Helper (the puzzle asks for none of this): how much of an instruction the pass has seen.
+// `X1(a)`: "mul(" and one digit of X; `Y2(x, a, b)`: "mul(", X, "," and two digits of Y.
+data Seen {
+  Start | SawM | SawMu | SawMul
+  | X0 | X1(a : Digit) | X2(a : Digit, b : Digit) | X3(a : Digit, b : Digit, c : Digit)
+  | Y0(x : Factor) | Y1(x : Factor, a : Digit) | Y2(x : Factor, a : Digit, b : Digit) | Y3(x : Factor, a : Digit, b : Digit, c : Digit)
+}
+
+// Helper: start again at t. An `m` that broke an instruction begins the next one.
+function restart(t : Tok) -> Seen = isMark(t, M) ? SawM : Start
+
+// Helper: one character read
+function next(s : Seen, t : Tok) -> Seen = switch s {
+  Start => restart(t);
+  SawM => isMark(t, U) ? SawMu : restart(t);
+  SawMu => isMark(t, L) ? SawMul : restart(t);
+  SawMul => isMark(t, Open) ? X0 : restart(t);
+  X0 => switch t { Dig(a) => X1(a); Sym(m) => restart(t); Junk => Start; };
+  X1(a) => switch t { Dig(b) => X2(a, b); Sym(m) => isMark(t, Comma) ? Y0(One(a)) : restart(t); Junk => Start; };
+  X2(a, b) => switch t { Dig(c) => X3(a, b, c); Sym(m) => isMark(t, Comma) ? Y0(Two(a, b)) : restart(t); Junk => Start; };
+  X3(a, b, c) => isMark(t, Comma) ? Y0(Three(a, b, c)) : restart(t);
+  Y0(x) => switch t { Dig(a) => Y1(x, a); Sym(m) => restart(t); Junk => Start; };
+  Y1(x, a) => switch t { Dig(b) => Y2(x, a, b); Sym(m) => restart(t); Junk => Start; };
+  Y2(x, a, b) => switch t { Dig(c) => Y3(x, a, b, c); Sym(m) => restart(t); Junk => Start; };
+  Y3(x, a, b, c) => restart(t);
+}
+
+// Helper: what reading t adds: the product, when a `)` closes an instruction
+function gain(s : Seen, t : Tok) -> Int = isMark(t, Close) ? closing(s) : 0
+function closing(s : Seen) -> Int = switch s {
+  Y1(x, a) => value(x) * value(One(a));
+  Y2(x, a, b) => value(x) * value(Two(a, b));
+  Y3(x, a, b, c) => value(x) * value(Three(a, b, c));
+  Start | SawM | SawMu | SawMul | X0 => 0;
+  X1(a) => 0;
+  X2(a, b) => 0;
+  X3(a, b, c) => 0;
+  Y0(x) => 0;
+}
+
+// Helper: the pass, a loop
+function run(ts : List<Tok>) -> Int = scan<Tok, Seen>(next, gain, Start, ts, 0)
+
+// ---------------------------------------------------------------------------
+// 4. The proof: the pass is the sum over every position
+// ---------------------------------------------------------------------------
+//
+// lib/scan.fab proves it once for any pass, given a potential: what the instruction begun
+// in each state is still worth, with ts left. It is the specification's own parser, resumed
+// at the point the state has reached. The positions inside a begun instruction, after its
+// `m`, hold no instruction, since none of them is an `m`: that is why the potential of one
+// instruction is enough, and the case split below checks it for every state and character.
+
+// Helper: the instruction begun in state s, finished with ts
+function pending(s : Seen, ts : List<Tok>) -> Int = switch s {
+  Start => 0;
+  SawM => worth(opening(Cons(U, Cons(L, Cons(Open, Nil))), ts));
+  SawMu => worth(opening(Cons(L, Cons(Open, Nil)), ts));
+  SawMul => worth(opening(Cons(Open, Nil), ts));
+  X0 => worth(firstFactor(ts));
+  X1(a) => worth(afterFirst(oneDigit(Comma, a, ts)));
+  X2(a, b) => worth(afterFirst(twoDigits(Comma, a, b, ts)));
+  X3(a, b, c) => worth(afterFirst(threeDigits(Comma, a, b, c, ts)));
+  Y0(x) => worth(secondFactor(x, ts));
+  Y1(x, a) => worth(afterSecond(x, oneDigit(Close, a, ts)));
+  Y2(x, a, b) => worth(afterSecond(x, twoDigits(Close, a, b, ts)));
+  Y3(x, a, b, c) => worth(afterSecond(x, threeDigits(Close, a, b, c, ts)));
+}
+
+// One character, accounted for, in every state: what it adds and what is pending after it
+// are what was pending before it and what an instruction starting at it is worth. Each case
+// is computed by the checker; `rest` stays unknown.
+erased function step(s : Seen, t : Tok, rest : List<Tok>)
+    -> Id<Int>[gain(s, t) + pending(next(s, t), rest), pending(s, Cons(t, rest)) + at(Cons(t, rest))] = switch s {
+  Start => byToken(t, rest);
+  SawM => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawMu => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  SawMul => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  X0 => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  X1(a) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  X2(a, b) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  X3(a, b, c) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  Y0(x) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  Y1(x, a) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  Y2(x, a, b) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+  Y3(x, a, b, c) => switch t { Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; }; Dig(d) => Refl; Junk => Refl; };
+}
+// Helper: the start state, by token
+erased function byToken(t : Tok, rest : List<Tok>)
+    -> Id<Int>[gain(Start, t) + pending(next(Start, t), rest), pending(Start, Cons(t, rest)) + at(Cons(t, rest))] = switch t {
+  Sym(m) => switch m { M | U | L | Open | Comma | Close => Refl; };
+  Dig(d) => Refl;
+  Junk => Refl;
+}
+
+// At the end of the memory, no instruction begun is finished.
+erased function ends(s : Seen) -> Id<Int>[pending(s, Nil), 0] = switch s {
+  Start | SawM | SawMu | SawMul | X0 => Refl;
+  X1(a) => Refl;
+  X2(a, b) => Refl;
+  X3(a, b, c) => Refl;
+  Y0(x) => Refl;
+  Y1(x, a) => Refl;
+  Y2(x, a, b) => Refl;
+  Y3(x, a, b, c) => Refl;
+}
+
+// The theorem: for every list of tokens, the pass is the sum over every position.
+erased function runIs(ts : List<Tok>) -> Id<Int>[run(ts), suffixSum<Tok>(at, ts)] =
+  scanTotal<Tok, Seen>(next, gain, at, pending, (s, t, rest) => step(s, t, rest), (s) => ends(s), Start, (ys) => Refl, ts)
+
+// ---------------------------------------------------------------------------
+// 5. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `tok`, `instrAt` with its helpers, `value`, `worth`, `at` and `total`.
+// The checker runs them on the puzzle's own sentences.
+
+// Challenge: "mul(44,46) multiplies 44 by 46 to get a result of 2024"
+const pin4446 : Id<Int>[total("mul(44,46)"), 2024] = Refl;
+const read4446 : Id<Option<Instr>>[instrAt(tokensOf("mul(44,46)")), Some(Mul(Two(D4, D4), Two(D4, D6)))] = Refl;
+// Challenge: "mul(123,4) would multiply 123 by 4"
+const pin1234 : Id<Int>[total("mul(123,4)"), 492] = Refl;
+// Challenge: "Sequences like mul(4*, mul(6,9!, ?(12,34), or mul ( 2 , 4 ) do nothing."
+const nothing : Id<Int>[total("mul(4* mul(6,9! ?(12,34) mul ( 2 , 4 )"), 0] = Refl;
+// Challenge: "1-3 digit numbers": four digits are no number, and three of them are not read
+// as one (a `factorThen` that skipped leading digits would give 234 * 5 and 1 * 234)
+const fourDigits : Id<Int>[total("mul(1234,5)mul(1,2345)"), 0] = Refl;
+// An `m` that breaks an instruction starts the next one (the pass's `restart`, here the
+// specification's: an instruction at every position)
+const restarts : Id<Int>[total("mul(1,mul(2,3)mmul(4,5)"), 26] = Refl;
+// Challenge: "Only the four highlighted sections are real mul instructions. Adding up the
+// result of each instruction produces 161"
+const example161 : Id<Int>[total("xmul(2,4)%&mul[3,7]!@^do_not_mul(5,5)+mul(32,64]then(mul(11,8)mul(8,5))"), 161] = Refl;
+
+// ---------------------------------------------------------------------------
+// 6. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "What do you get if you add up all of the results of the multiplications?" A
+// number with the proof that it is the specification's sum for this text. Built with no test.
+data Answer(text : String) { MkAnswer(n : Int, erased ok : Id<Int>[n, total(text)]) }
+function answer(text : String) -> Answer(text) = MkAnswer(text, run(tokensOf(text)), runIs(tokensOf(text)))
+
+// Whatever the text, what is printed is the specification's sum.
+erased function printed(text : String) -> Id<String>[showInt(answer(text).n), showInt(total(text))] =
+  cong((z : Int) => showInt(z), answer(text).ok)
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day03/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(showInt(answer(switch read { Some(t) => t; None => ""; }).n));
+  return {};
+}
