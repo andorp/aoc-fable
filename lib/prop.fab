@@ -26,6 +26,12 @@
 // `trueBy` (`falseBy` the other way round), `oneOf2`/`oneOf3` (which test of such an "or" holds, as an `Or`),
 // `pickTrue`/`pickFalse` (`s ? x : y` when s is known).
 // `xor` and its laws (2025 Day 9 part 2): a crossing count modulo 2, and `eitherFalseL`/`eitherFalseR` for an "or" that is false.
+// `Decided(b)` (2024 Day 2): a `Bool` with the evidence of its value both ways, `Passes` or `Fails`, for a test whose
+// "no" is an answer too (a count). `bothCong` rewrites both sides of a `both`. From its part 2: `decideBool` (any `Bool`,
+// decided; a `switch` on it splits a test inside a loop without a helper, which would make the loop a mutual recursion),
+// `decidedOr` (two decisions joined by `either`), `decidedIff` (a decision carried along two implications, to the
+// specification it is equivalent to), and lemmas about `either`: `eitherMono`, `eitherBoth`, `eitherCase`, `eitherSkip`,
+// `eitherDrop`, `bothEither`.
 
 import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
 import { Option, Some, None } from "fable:option"
@@ -316,6 +322,70 @@ erased function bothSwap(a : Bool, b : Bool, c : Bool, d : Bool) -> Id<Bool>[bot
 // caller can use the result in place of b. Only the constructor reaches the JavaScript.
 data Decided(b : Bool) { Passes(erased yes : Id<Bool>[b, true]) | Fails(erased no : Id<Bool>[b, false]) }
 
+// (2024 Day 2 part 2) a `Bool` decided: the value itself, split once, so that each arm has its equation. Where
+// the test is an applied parameter (`r(x, y)`), passing it with an `Id` and `Refl` would put the application in an
+// erased argument, which the release refuses; `switch decideBool(r(x, y)) { … }` doesn't.
+function decideBool(b : Bool) -> Decided(b) {
+  if (b) { return Passes(true, Refl); }
+  return Fails(false, Refl);
+}
+// a decision carried over to an equivalent test: c holds exactly when b does. The two directions are hypotheses,
+// applied only in lemmas (`passIff`, `failIff`), since the release refuses them applied in an erased argument.
+function decidedIff(erased b : Bool, erased c : Bool, d : Decided(b), erased sound : (h : IsTrue(b)) -> IsTrue(c),
+    erased complete : (h : IsTrue(c)) -> IsTrue(b)) -> Decided(c) = switch d {
+  Passes(yes) => Passes(c, passIff(b, c, yes, sound));
+  Fails(no) => Fails(c, failIff(b, c, no, complete));
+}
+erased function passIff(b : Bool, c : Bool, yes : Id<Bool>[b, true], sound : (h : IsTrue(b)) -> IsTrue(c)) -> Id<Bool>[c, true] =
+  isTrueId(c, sound(idIsTrue(b, yes)))
+erased function failIff(b : Bool, c : Bool, no : Id<Bool>[b, false], complete : (h : IsTrue(c)) -> IsTrue(b)) -> Id<Bool>[c, false] =
+  falseBy(c, b, complete, no)
+// "b or c" decided from the two decisions
+function decidedOr(erased b : Bool, erased c : Bool, db : Decided(b), dc : Decided(c)) -> Decided(either(b, c)) = switch db {
+  Passes(yes) => Passes(either(b, c), orYes(b, c, yes));
+  Fails(no) => switch dc {
+    Passes(yes2) => Passes(either(b, c), orLater(b, c, no, yes2));
+    Fails(no2) => Fails(either(b, c), neither(b, c, no, no2));
+  };
+}
+erased function orYes(b : Bool, c : Bool, e : Id<Bool>[b, true]) -> Id<Bool>[either(b, c), true] = switch e { Refl => Refl; }
+erased function orLater(b : Bool, c : Bool, e : Id<Bool>[b, false], f : Id<Bool>[c, true]) -> Id<Bool>[either(b, c), true] =
+  switch e { Refl => f; }
+
+// (2024 Day 2 part 2) an "or" written `a ? true : b`, taken apart and rebuilt
+// "a or b" gives "a or c" when b gives c
+erased function eitherMono(a : Bool, b : Bool, c : Bool, imp : (h : IsTrue(b)) -> IsTrue(c), h : IsTrue(a ? true : b)) -> IsTrue(a ? true : c) {
+  if (a) { return trivial; }
+  return imp(h);
+}
+// ... and "c or d" when a gives c and b gives d
+erased function eitherBoth(a : Bool, b : Bool, c : Bool, d : Bool, f : (h : IsTrue(a)) -> IsTrue(c), g : (h : IsTrue(b)) -> IsTrue(d),
+    h : IsTrue(a ? true : b)) -> IsTrue(c ? true : d) {
+  if (a) { return firstTrue(c, d, f(trivial)); }
+  return laterTrue(c, d, g(h));
+}
+// case analysis: both a and b give c
+erased function eitherCase(a : Bool, b : Bool, c : Bool, f : (h : IsTrue(a)) -> IsTrue(c), g : (h : IsTrue(b)) -> IsTrue(c),
+    h : IsTrue(a ? true : b)) -> IsTrue(c) {
+  if (a) { return f(trivial); }
+  return g(h);
+}
+// a is false, so "a or b" is b
+erased function eitherSkip(a : Bool, b : Bool, e : Id<Bool>[a, false], h : IsTrue(a ? true : b)) -> IsTrue(b) =
+  switch e { Refl => h; }
+// the last of three is false, so one of the first two holds
+erased function eitherDrop(a : Bool, b : Bool, c : Bool, e : Id<Bool>[c, false], h : IsTrue(a ? true : (b ? true : c))) -> IsTrue(a ? true : b) {
+  if (a) { return trivial; }
+  if (b) { return trivial; }
+  return switch refute(c, e, h) { };
+}
+// "(u or d) and g" is "u and g, or d and g"
+erased function bothEither(u : Bool, d : Bool, g : Bool, h : IsTrue(both(either(u, d), g))) -> IsTrue(either(both(u, g), both(d, g))) {
+  if (u) { if (g) { return trivial; } return switch h { }; }
+  if (d) { if (g) { return trivial; } return switch h { }; }
+  return switch h { };
+}
+
 // an "or" written `a ? true : b` that is false: so are its two tests
 erased function eitherFalseL(a : Bool, b : Bool, e : Id<Bool>[a ? true : b, false]) -> Id<Bool>[a, false] {
   if (a) { return switch e { }; }
@@ -328,7 +398,8 @@ erased function eitherFalseR(a : Bool, b : Bool, e : Id<Bool>[a ? true : b, fals
 
 export {
   Or, InL, InR, orCase, And, MkAnd, andOf, andFst, andSnd, decideBy, notBoth,
-  Certified, MkCertified, certify, Decided, Passes, Fails,
+  Certified, MkCertified, certify, Decided, Passes, Fails, decideBool, decidedIff, passIff, failIff, decidedOr, orYes, orLater,
+  eitherMono, eitherBoth, eitherCase, eitherSkip, eitherDrop, bothEither,
   both, either, implies, not,
   andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,
   eqB, boolSame, eqTrans, eqSymm, eqRefl,

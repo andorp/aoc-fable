@@ -347,4 +347,4 @@ effect function main() -{IO}-> Unit {
 
 // for part 2: the reports, their reading, the specification and the test
 export { Report, MkReport, levels, nums, increasing, decreasing, gentle, three, safe, safeReport, render, guess, decide,
-  numUp, numDown, natList, exampleReports, exampleLines, exampleRead }
+  numUp, numDown, upIs, downIs, upSafe, downSafe, natList, exampleReports, exampleLines, exampleRead }

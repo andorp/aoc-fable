@@ -34,21 +34,25 @@
 // `tally` and `countPairs` recurse as deep as the list is long. `tallyAcc` and `countPairsAcc` are the same
 // counts as loops, for long lists (`tallyAccIs`, `countPairsAccIs`). `tallyDecided` (2024 Day 2) counts with a test
 // that decides f with its evidence both ways (`Decided`, lib/prop.fab): its count is `tally(f, xs)`, as a loop.
+// From its part 2 (P10): `anyWith` through a `map` (`anyMapOut`, `anyMapIn`), through an implication (`anyImp`) and an
+// `either` (`anyEitherOut`: some x passes p or q, so some x passes p or some x passes q), and over `removals`
+// (lib/list.fab): `removedFirst`, `removedSecond` (xs without one of its elements is among them), `removalsMapOut`,
+// `removalsMapIn` (the removals of a mapped list are the mapped removals, as two implications).
 // `noneHowMany` (nothing has the property: none) and `howManyIs` (the number written another way) are small
 // pieces of lib/howmany.fab's kind that the proofs here needed.
 // Every lemma is `erased`: a program that uses them has only the walks in its JavaScript.
 
-import { List, Cons, Nil } from "fable:list"
+import { List, Cons, Nil, map, appendList } from "fable:list"
 import { Option, None, Some } from "fable:option"
 import { Pair, MkPair, fst, snd } from "fable:pair"
 import { Nat, Z, S, natAdd, natLt, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Or, InL, InR, andL, andR, idIsTrueI, not, Decided, Passes, Fails } from "./prop.fab"
+import { Or, InL, InR, andL, andR, idIsTrueI, not, either, Decided, Passes, Fails, firstTrue, laterTrue, eitherMono, eitherBoth } from "./prop.fab"
 import { transport } from "./id.fab"
 import { succIf, predN } from "./nat.fab"
 import { plusZero, plusSucc, plusSwap, plusAssoc, plusInt, predEq } from "./natprops.fab"
-import { nth, tally } from "./list.fab"
+import { nth, tally, removals } from "./list.fab"
 import { Elem, Here, There, elemCase, Distinct, DNil, Sub, Keep, Leave, subHead } from "./elem.fab"
 import { HowMany, MkHowMany, singleHowMany, mapHowMany, addHowMany, Preimage, MkPreimage, notInNil, dconsOf, restOf, freshOf } from "./howmany.fab"
 
@@ -524,8 +528,98 @@ erased function splitAt<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x :
     ((e) => InL(F(k)(x), AnyOf<A, K>(F, rest, x), transport((z : K) => F(z)(x), e)(hj)))
     ((later) => InR(F(k)(x), AnyOf<A, K>(F, rest, x), MkAnyOf(F, rest, x, j, later, hj)))
 
+// ---------------------------------------------------------------------------
+// P10. Some element, through a map and an "or"; some list with one element left out (2024 Day 2 part 2)
+// ---------------------------------------------------------------------------
+//
+// The laws of `anyWith` that a proof about "some list of `removals(xs)`" (lib/list.fab) needs, each as two
+// implications (an equation between two different recursive functions sends the release's checker into a loop):
+// through a map (`anyMapOut`, `anyMapIn`), a weaker test (`anyImp`), an "or" split (`anyEitherOut`); the lists
+// without the first or the second of two neighbours are among the removals (`removedFirst`, `removedSecond`);
+// and removing from the images is removing from the elements (`removalsMapOut`, `removalsMapIn`).
+
+erased function anyMapOut<A, B>(g : (B) -> Bool, f : (A) -> B, xs : List<A>)
+    -> (h : IsTrue(anyWith<B>(g, map<A, B>(f, xs)))) -> IsTrue(anyWith<A>((x : A) => g(f(x)), xs)) = switch xs {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => eitherMono(g(f(x)), anyWith<B>(g, map<A, B>(f, rest)), anyWith<A>((y : A) => g(f(y)), rest),
+    (k) => anyMapOut<A, B>(g, f, rest)(k), h);
+}
+erased function anyMapIn<A, B>(g : (B) -> Bool, f : (A) -> B, xs : List<A>)
+    -> (h : IsTrue(anyWith<A>((x : A) => g(f(x)), xs))) -> IsTrue(anyWith<B>(g, map<A, B>(f, xs))) = switch xs {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => eitherMono(g(f(x)), anyWith<A>((y : A) => g(f(y)), rest), anyWith<B>(g, map<A, B>(f, rest)),
+    (k) => anyMapIn<A, B>(g, f, rest)(k), h);
+}
+// a test that implies another, at every element
+erased function anyImp<A>(p : (A) -> Bool, q : (A) -> Bool, imp : (x : A) -> (h : IsTrue(p(x))) -> IsTrue(q(x)), xs : List<A>)
+    -> (h : IsTrue(anyWith<A>(p, xs))) -> IsTrue(anyWith<A>(q, xs)) = switch xs {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => eitherBoth(p(x), anyWith<A>(p, rest), q(x), anyWith<A>(q, rest), (k) => imp(x)(k),
+    (k) => anyImp<A>(p, q, imp, rest)(k), h);
+}
+// some element passes p or q: some passes p, or some passes q
+erased function anyEitherOut<A>(p : (A) -> Bool, q : (A) -> Bool, xs : List<A>)
+    -> (h : IsTrue(anyWith<A>((x : A) => either(p(x), q(x)), xs))) -> IsTrue(either(anyWith<A>(p, xs), anyWith<A>(q, xs))) = switch xs {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => eitherStep(p(x), q(x), anyWith<A>(p, rest), anyWith<A>(q, rest), anyWith<A>((y : A) => either(p(y), q(y)), rest),
+    (k) => anyEitherOut<A>(p, q, rest)(k), h);
+}
+erased function eitherStep(u : Bool, v : Bool, pu : Bool, pv : Bool, w : Bool, ih : (h : IsTrue(w)) -> IsTrue(either(pu, pv)),
+    h : IsTrue(either(u, v) ? true : w)) -> IsTrue(either(u ? true : pu, v ? true : pv)) {
+  if (u) { return trivial; }
+  if (v) { return laterTrue(pu, true, trivial); }
+  return eitherBoth(pu, pv, false ? true : pu, v ? true : pv, (k) => k, (k) => laterTrue(v, pv, k), ih(h));
+}
+
+// the list without x, between pre and rest, is among the removals
+erased function removedFirst<A>(p : (List<A>) -> Bool, pre : List<A>, x : A, rest : List<A>)
+    -> (h : IsTrue(p(appendList(pre, rest)))) -> IsTrue(anyWith<List<A>>(p, removals<A>(appendList(pre, Cons(x, rest))))) = switch pre {
+  Nil => (h) => firstTrue(p(rest), anyWith<List<A>>(p, map<List<A>, List<A>>((ys : List<A>) => Cons(x, ys), removals<A>(rest))), h);
+  Cons(q, more) => (h) => removedStep<A>(p, q, appendList(more, Cons(x, rest)),
+    removedFirst<A>((ys : List<A>) => p(Cons(q, ys)), more, x, rest)(h));
+}
+// ... and the list without the second of two neighbours
+erased function removedSecond<A>(p : (List<A>) -> Bool, pre : List<A>, a : A, b : A, rest : List<A>)
+    -> (h : IsTrue(p(appendList(pre, Cons(a, rest))))) -> IsTrue(anyWith<List<A>>(p, removals<A>(appendList(pre, Cons(a, Cons(b, rest)))))) = switch pre {
+  Nil => (h) => laterTrue(p(Cons(b, rest)), anyWith<List<A>>(p, map<List<A>, List<A>>((ys : List<A>) => Cons(a, ys), removals<A>(Cons(b, rest)))),
+    firstTrue(p(Cons(a, rest)), anyWith<List<A>>(p, map<List<A>, List<A>>((ys : List<A>) => Cons(a, ys),
+      map<List<A>, List<A>>((ys : List<A>) => Cons(b, ys), removals<A>(rest)))), h));
+  Cons(q, more) => (h) => removedStep<A>(p, q, appendList(more, Cons(a, Cons(b, rest))),
+    removedSecond<A>((ys : List<A>) => p(Cons(q, ys)), more, a, b, rest)(h));
+}
+// Helper: a removal from the tail, with the head kept in front
+erased function removedStep<A>(p : (List<A>) -> Bool, q : A, xs : List<A>,
+    h : IsTrue(anyWith<List<A>>((ys : List<A>) => p(Cons(q, ys)), removals<A>(xs)))) -> IsTrue(anyWith<List<A>>(p, removals<A>(Cons(q, xs)))) =
+  laterTrue(p(xs), anyWith<List<A>>(p, map<List<A>, List<A>>((ys : List<A>) => Cons(q, ys), removals<A>(xs))),
+    anyMapIn<List<A>, List<A>>(p, (ys : List<A>) => Cons(q, ys), removals<A>(xs))(h))
+
+// removing an element of the images is removing an element, then taking the images
+erased function removalsMapOut<A, B>(p : (List<B>) -> Bool, f : (A) -> B, xs : List<A>)
+    -> (h : IsTrue(anyWith<List<B>>(p, removals<B>(map<A, B>(f, xs))))) -> IsTrue(anyWith<List<A>>((ys : List<A>) => p(map<A, B>(f, ys)), removals<A>(xs))) = switch xs {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => eitherMono(p(map<A, B>(f, rest)),
+    anyWith<List<B>>(p, map<List<B>, List<B>>((ys : List<B>) => Cons(f(x), ys), removals<B>(map<A, B>(f, rest)))),
+    anyWith<List<A>>((ys : List<A>) => p(map<A, B>(f, ys)), map<List<A>, List<A>>((ys : List<A>) => Cons(x, ys), removals<A>(rest))),
+    (k) => anyMapIn<List<A>, List<A>>((ys : List<A>) => p(map<A, B>(f, ys)), (ys : List<A>) => Cons(x, ys), removals<A>(rest))(
+      removalsMapOut<A, B>((ys : List<B>) => p(Cons(f(x), ys)), f, rest)(
+        anyMapOut<List<B>, List<B>>(p, (ys : List<B>) => Cons(f(x), ys), removals<B>(map<A, B>(f, rest)))(k))),
+    h);
+}
+erased function removalsMapIn<A, B>(p : (List<B>) -> Bool, f : (A) -> B, xs : List<A>)
+    -> (h : IsTrue(anyWith<List<A>>((ys : List<A>) => p(map<A, B>(f, ys)), removals<A>(xs)))) -> IsTrue(anyWith<List<B>>(p, removals<B>(map<A, B>(f, xs)))) = switch xs {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => eitherMono(p(map<A, B>(f, rest)),
+    anyWith<List<A>>((ys : List<A>) => p(map<A, B>(f, ys)), map<List<A>, List<A>>((ys : List<A>) => Cons(x, ys), removals<A>(rest))),
+    anyWith<List<B>>(p, map<List<B>, List<B>>((ys : List<B>) => Cons(f(x), ys), removals<B>(map<A, B>(f, rest)))),
+    (k) => anyMapIn<List<B>, List<B>>(p, (ys : List<B>) => Cons(f(x), ys), removals<B>(map<A, B>(f, rest)))(
+      removalsMapIn<A, B>((ys : List<B>) => p(Cons(f(x), ys)), f, rest)(
+        anyMapOut<List<A>, List<A>>((ys : List<A>) => p(map<A, B>(f, ys)), (ys : List<A>) => Cons(x, ys), removals<A>(rest))(k))),
+    h);
+}
+
 export {
   Tallied, MkTallied, passStep, failStep, tallyWalk, tallyDecided,
+  anyMapOut, anyMapIn, anyImp, anyEitherOut, eitherStep, removedFirst, removedSecond, removedStep, removalsMapOut, removalsMapIn,
   distinctOf, notSame, AnyOf, MkAnyOf, AnyOfs, sumOf, unionHowMany, noneOf, apartOf, anyThere, anySplit, splitAt,
   hintedWith, hintedPairs, Hinted, MkHinted, hintedOf, hintedHere, hintedWithElem, hintedSub,
   allHead, allRest, allWithElem, allPairsSub, crossAll, crossHead, crossRest, crossAt, anyWith, Found, MkFound, foundHere, foundLater, anyFound, anyCons,

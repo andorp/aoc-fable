@@ -1,0 +1,218 @@
+// 2024 Day 2, part 2: how many reports are safe with the Problem Dampener.
+//
+//   fable run 2024/day02/part2.fab 2024/day02/example   # 4
+//   fable run 2024/day02/part2.fab 2024/day02/input
+//
+// The tutorial is 2024/day02/README.md ("Part 2"). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day02/part2.md)
+// ===========================================================================
+//
+//   (a) "the same rules apply as before"
+//                              -> part 1's `safe`, imported                 (section 1)
+//   (b) "if removing a single level from an unsafe report would make it
+//        safe, the report instead counts as safe"
+//                              -> `tolerated`: safe, or some list of
+//                                 `removals` (lib/list.fab: the report with one
+//                                 level left out) is safe                   (section 1)
+//   (c) "How many reports are now safe?"
+//                              -> `Answer2(rs)`: a number with the proof that it
+//                                 is `tally(toleratedReport, rs)`           (sections 1, 4)
+//
+// The reading is part 1's (printed back, at least one level per line).
+//
+// The program doesn't build the removals. Part 1 read the direction off the first two
+// levels, but the dampener may remove one of them ("3 4 3 2 1" is safe without its first
+// level, going down), so each direction is tried. In one direction the levels are a chain of
+// steps one to three up (or down): `decideAlmost` (lib/sorted.fab) finds the first step that
+// fails, between levels a and b, and tests the two lists without a and without b. Every other
+// removal keeps a next to b, and fails at the same step (`oneOut`, proven for any relation),
+// so two tests decide "some removal is in order". Section 3 proves that the two directions
+// together decide `tolerated`, both ways, for every report: O(levels) per report, and no
+// run-time check.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, intToNat, natToInt } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, either, not, idIsTrue, firstTrue, laterTrue, eitherBoth, eitherCase, bothEither, Decided, decidedIff, decidedOr } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natToIntAcc } from "../../lib/nat.fab"
+import { natToIntAccIs } from "../../lib/natprops.fab"
+import { nth, tally, removals } from "../../lib/list.fab"
+import { inOrder, almostInOrder, decideAlmost } from "../../lib/sorted.fab"
+import { Tallied, tallyDecided, passing, tallyIs, anyWith, anyImp, anyEitherOut, removalsMapOut, removalsMapIn } from "../../lib/pairs.fab"
+import { HowMany } from "../../lib/howmany.fab"
+import { Num, numValue } from "../../lib/decimal.fab"
+import { Read, readBack, exactLines } from "../../lib/reading.fab"
+import { Report, MkReport, levels, nums, increasing, decreasing, gentle, safe, render, guess, numUp, numDown, upIs, downIs, upSafe, downSafe,
+  natList, exampleReports } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "Now, the same rules apply as before, except if removing a single level from an
+// unsafe report would make it safe, the report instead counts as safe." `removals(xs)`
+// (lib/list.fab) is every list with one level of xs left out.
+function tolerated(xs : List<Nat>) -> Bool = either(safe(xs), anyWith<List<Nat>>(safe, removals<Nat>(xs)))
+function toleratedReport(r : Report) -> Bool = tolerated(levels(r))
+
+// Challenge: "How many reports are now safe?" A number with the proof that it is how many
+// reports pass `toleratedReport` (lib/pairs.fab's `Tallied`). Only the number reaches the JavaScript.
+function Answer2(rs : List<Report>) -> Type = Tallied<Report>(toleratedReport, rs)
+
+// ---------------------------------------------------------------------------
+// 2. The program's test: each direction, one element out at most
+// ---------------------------------------------------------------------------
+
+// Challenge: "if removing a single level ... would make it safe". In each direction, the levels
+// in order but for one (lib/sorted.fab's `decideAlmost`), and the two answers joined. Both carry
+// their evidence; `decidedIff` turns "up or down" into the specification with section 3's proofs.
+function decide2(r : Report) -> Decided(toleratedReport(r)) = switch r {
+  MkReport(a, more) => decidedIff(
+    either(almostInOrder<Num>(numUp, Cons(a, more)), almostInOrder<Num>(numDown, Cons(a, more))), toleratedReport(MkReport(a, more)),
+    decidedOr(almostInOrder<Num>(numUp, Cons(a, more)), almostInOrder<Num>(numDown, Cons(a, more)),
+      decideAlmost<Num>(numUp, Cons(a, more)), decideAlmost<Num>(numDown, Cons(a, more))),
+    (h) => toleratedOf(Cons(a, more))(h), (h) => toleratedOnly(Cons(a, more))(h));
+}
+
+// ---------------------------------------------------------------------------
+// 3. "Up or down, one out at most" is the specification
+// ---------------------------------------------------------------------------
+//
+// Part 1 proved that the walk up passes exactly the reports that are all increasing and gentle
+// (`upIs`), and down likewise. So a report is safe exactly when it is in order up or in order
+// down (`safeOf`, `safeSplit`), and so is every report with a level removed; `removals` of the
+// numbers are the numbers of the removals (`removalsMapIn`/`Out`), and "some list is up or down"
+// is "some list is up, or some list is down" (`anyEitherOut`). Each step is two implications.
+
+// Helper: the levels of a list of numerals
+function values(ys : List<Num>) -> List<Nat> = map<Num, Nat>(numValue, ys)
+
+// in order up (or down) is safe
+erased function upSafeOf(ys : List<Num>) -> (h : IsTrue(inOrder<Num>(numUp, ys))) -> IsTrue(safe(values(ys))) =
+  (h) => idIsTrue(safe(values(ys)), upSafe(inOrder<Nat>(increasing, values(ys)), inOrder<Nat>(decreasing, values(ys)), inOrder<Nat>(gentle, values(ys)),
+    transport((z : Bool) => IsTrue(z), upIs(ys))(h)))
+erased function downSafeOf(ys : List<Num>) -> (h : IsTrue(inOrder<Num>(numDown, ys))) -> IsTrue(safe(values(ys))) =
+  (h) => idIsTrue(safe(values(ys)), downSafe(inOrder<Nat>(increasing, values(ys)), inOrder<Nat>(decreasing, values(ys)), inOrder<Nat>(gentle, values(ys)),
+    transport((z : Bool) => IsTrue(z), downIs(ys))(h)))
+// safe is in order up or down
+erased function safeSplit(ys : List<Num>) -> (h : IsTrue(safe(values(ys)))) -> IsTrue(either(inOrder<Num>(numUp, ys), inOrder<Num>(numDown, ys))) =
+  (h) => eitherBoth(both(inOrder<Nat>(increasing, values(ys)), inOrder<Nat>(gentle, values(ys))),
+    both(inOrder<Nat>(decreasing, values(ys)), inOrder<Nat>(gentle, values(ys))), inOrder<Num>(numUp, ys), inOrder<Num>(numDown, ys),
+    (k) => transport((z : Bool) => IsTrue(z), sym(upIs(ys)))(k), (k) => transport((z : Bool) => IsTrue(z), sym(downIs(ys)))(k),
+    bothEither(inOrder<Nat>(increasing, values(ys)), inOrder<Nat>(decreasing, values(ys)), inOrder<Nat>(gentle, values(ys)), h))
+
+// Helper: one direction, one out at most, is tolerated
+erased function upTolerated(ns : List<Num>) -> (h : IsTrue(almostInOrder<Num>(numUp, ns))) -> IsTrue(tolerated(values(ns))) =
+  (h) => eitherBoth(inOrder<Num>(numUp, ns), anyWith<List<Num>>((ys : List<Num>) => inOrder<Num>(numUp, ys), removals<Num>(ns)),
+    safe(values(ns)), anyWith<List<Nat>>(safe, removals<Nat>(values(ns))),
+    (k) => upSafeOf(ns)(k),
+    (k) => removalsMapIn<Num, Nat>(safe, numValue, ns)(
+      anyImp<List<Num>>((ys : List<Num>) => inOrder<Num>(numUp, ys), (ys : List<Num>) => safe(values(ys)), upSafeOf, removals<Num>(ns))(k)),
+    h)
+erased function downTolerated(ns : List<Num>) -> (h : IsTrue(almostInOrder<Num>(numDown, ns))) -> IsTrue(tolerated(values(ns))) =
+  (h) => eitherBoth(inOrder<Num>(numDown, ns), anyWith<List<Num>>((ys : List<Num>) => inOrder<Num>(numDown, ys), removals<Num>(ns)),
+    safe(values(ns)), anyWith<List<Nat>>(safe, removals<Nat>(values(ns))),
+    (k) => downSafeOf(ns)(k),
+    (k) => removalsMapIn<Num, Nat>(safe, numValue, ns)(
+      anyImp<List<Num>>((ys : List<Num>) => inOrder<Num>(numDown, ys), (ys : List<Num>) => safe(values(ys)), downSafeOf, removals<Num>(ns))(k)),
+    h)
+
+// The program's "yes" is the specification's: either direction, one out at most, is tolerated.
+erased function toleratedOf(ns : List<Num>)
+    -> (h : IsTrue(either(almostInOrder<Num>(numUp, ns), almostInOrder<Num>(numDown, ns)))) -> IsTrue(tolerated(values(ns))) =
+  (h) => eitherCase(almostInOrder<Num>(numUp, ns), almostInOrder<Num>(numDown, ns), tolerated(values(ns)),
+    (k) => upTolerated(ns)(k), (k) => downTolerated(ns)(k), h)
+
+// The specification's "yes" is the program's: a tolerated report is in order up or down, or one
+// of its removals is, and then one direction has a removal in order.
+erased function toleratedOnly(ns : List<Num>)
+    -> (h : IsTrue(tolerated(values(ns)))) -> IsTrue(either(almostInOrder<Num>(numUp, ns), almostInOrder<Num>(numDown, ns))) =
+  (h) => eitherCase(safe(values(ns)), anyWith<List<Nat>>(safe, removals<Nat>(values(ns))),
+    either(almostInOrder<Num>(numUp, ns), almostInOrder<Num>(numDown, ns)),
+    (k) => eitherBoth(inOrder<Num>(numUp, ns), inOrder<Num>(numDown, ns), almostInOrder<Num>(numUp, ns), almostInOrder<Num>(numDown, ns),
+      (j) => firstTrue(inOrder<Num>(numUp, ns), anyWith<List<Num>>((ys : List<Num>) => inOrder<Num>(numUp, ys), removals<Num>(ns)), j),
+      (j) => firstTrue(inOrder<Num>(numDown, ns), anyWith<List<Num>>((ys : List<Num>) => inOrder<Num>(numDown, ys), removals<Num>(ns)), j),
+      safeSplit(ns)(k)),
+    (k) => eitherBoth(anyWith<List<Num>>((ys : List<Num>) => inOrder<Num>(numUp, ys), removals<Num>(ns)),
+      anyWith<List<Num>>((ys : List<Num>) => inOrder<Num>(numDown, ys), removals<Num>(ns)),
+      almostInOrder<Num>(numUp, ns), almostInOrder<Num>(numDown, ns),
+      (j) => laterTrue(inOrder<Num>(numUp, ns), anyWith<List<Num>>((ys : List<Num>) => inOrder<Num>(numUp, ys), removals<Num>(ns)), j),
+      (j) => laterTrue(inOrder<Num>(numDown, ns), anyWith<List<Num>>((ys : List<Num>) => inOrder<Num>(numDown, ys), removals<Num>(ns)), j),
+      anyEitherOut<List<Num>>((ys : List<Num>) => inOrder<Num>(numUp, ys), (ys : List<Num>) => inOrder<Num>(numDown, ys), removals<Num>(ns))(
+        anyImp<List<Num>>((ys : List<Num>) => safe(values(ys)), (ys : List<Num>) => either(inOrder<Num>(numUp, ys), inOrder<Num>(numDown, ys)),
+          safeSplit, removals<Num>(ns))(
+          removalsMapOut<Num, Nat>(safe, numValue, ns)(k)))),
+    h)
+
+// ---------------------------------------------------------------------------
+// 4. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many reports are now safe?" The reports that `decide2` passes, counted in a loop
+// with the proof that the count is `tally(toleratedReport, rs)`.
+function certify2(rs : List<Report>) -> Answer2(rs) = tallyDecided<Report>(toleratedReport, decide2, rs)
+
+// "How many" in the repository's sense: exactly n positions of the input hold such a report.
+erased function exactly2(rs : List<Report>, answer : Answer2(rs)) -> HowMany<Nat>(passing<Report>(toleratedReport, rs), natToInt(answer.n)) =
+  transportT((z : Nat) => HowMany<Nat>(passing<Report>(toleratedReport, rs), natToInt(z)), sym(answer.ok))(tallyIs<Report>(toleratedReport, rs))
+
+// Helper: the number, as text. `printed2` proves that it is the specification's count, for every answer.
+function shown2(erased rs : List<Report>, answer : Answer2(rs)) -> String = showInt(natToIntAcc(answer.n, 0))
+erased function printed2(rs : List<Report>, answer : Answer2(rs)) -> Id<String>[shown2(rs, answer), showInt(natToInt(tally<Report>(toleratedReport, rs)))] =
+  trans(cong((z : Int) => showInt(z), natToIntAccIs(answer.n, 0)), cong((z : Nat) => showInt(natToInt(z)), answer.ok))
+
+// Helper: the count printed, for the lines of the input (part 1's reading)
+function report2(text : List<String>) -> String = reportOn2(text, readBack<Report>(render, guess, text))
+function reportOn2(erased text : List<String>, read : Option<Read<Report>(render, text)>) -> String = switch read {
+  None => "refused: not a list of reports (numbers in digits, one space apart, at least one on each line)";
+  Some(doc) => shown2(doc.items, certify2(doc.items));
+}
+
+// ---------------------------------------------------------------------------
+// 5. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is part 1's, `removals` and `tolerated`. The checker runs them on the
+// puzzle's sentences.
+
+// "removing a single level": each level left out once, in its place
+const threeOut : Id<List<List<Nat>>>[removals<Nat>(natList(Cons(1, Cons(2, Cons(3, Nil))))),
+  Cons(natList(Cons(2, Cons(3, Nil))), Cons(natList(Cons(1, Cons(3, Nil))), Cons(natList(Cons(1, Cons(2, Nil))), Nil)))] = Refl;
+
+// Challenge: "7 6 4 2 1: Safe without removing any level."
+const tolerated1 : IsTrue(tolerated(natList(Cons(7, Cons(6, Cons(4, Cons(2, Cons(1, Nil)))))))) = trivial;
+// Challenge: "1 2 7 8 9: Unsafe regardless of which level is removed."
+const regardless2 : IsTrue(not(anyWith<List<Nat>>(safe, removals<Nat>(natList(Cons(1, Cons(2, Cons(7, Cons(8, Cons(9, Nil)))))))))) = trivial;
+const tolerated2 : IsTrue(not(tolerated(natList(Cons(1, Cons(2, Cons(7, Cons(8, Cons(9, Nil))))))))) = trivial;
+// Challenge: "9 7 6 2 1: Unsafe regardless of which level is removed."
+const regardless3 : IsTrue(not(anyWith<List<Nat>>(safe, removals<Nat>(natList(Cons(9, Cons(7, Cons(6, Cons(2, Cons(1, Nil)))))))))) = trivial;
+// Challenge: "1 3 2 4 5: Safe by removing the second level, 3."
+const second4 : Id<Option<List<Nat>>>[nth(removals<Nat>(natList(Cons(1, Cons(3, Cons(2, Cons(4, Cons(5, Nil))))))), S(Z)),
+  Some(natList(Cons(1, Cons(2, Cons(4, Cons(5, Nil))))))] = Refl;
+const safe4 : IsTrue(safe(natList(Cons(1, Cons(2, Cons(4, Cons(5, Nil))))))) = trivial;
+// Challenge: "8 6 4 4 1: Safe by removing the third level, 4."
+const third5 : Id<Option<List<Nat>>>[nth(removals<Nat>(natList(Cons(8, Cons(6, Cons(4, Cons(4, Cons(1, Nil))))))), S(S(Z))),
+  Some(natList(Cons(8, Cons(6, Cons(4, Cons(1, Nil))))))] = Refl;
+const safe5 : IsTrue(safe(natList(Cons(8, Cons(6, Cons(4, Cons(1, Nil))))))) = trivial;
+// Challenge: "1 3 6 7 9: Safe without removing any level."
+const tolerated6 : IsTrue(tolerated(natList(Cons(1, Cons(3, Cons(6, Cons(7, Cons(9, Nil)))))))) = trivial;
+// Challenge: "Thanks to the Problem Dampener, 4 reports are actually safe!"
+const fourSafe : Id<Nat>[tally<Report>(toleratedReport, exampleReports), intToNat(4)] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(p, rest) => p; Nil => "2024/day02/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report2(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

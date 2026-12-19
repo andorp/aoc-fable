@@ -25,11 +25,11 @@ const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 const Passes = { tag: "Passes" };
 const Fails = { tag: "Fails" };
 
+const MkTallied = (n) => ({ tag: "MkTallied", n });
+
 const BZ = { tag: "BZ" };
 const B0 = (h) => ({ tag: "B0", h });
 const B1 = (h) => ({ tag: "B1", h });
-
-const MkTallied = (n) => ({ tag: "MkTallied", n });
 
 const D0 = { tag: "D0" };
 const D1 = { tag: "D1" };
@@ -314,6 +314,22 @@ function apart($p0, $p1) {
   }
 }
 
+function tallyWalk($p0, $p1, $p2) {
+  while (true) {
+    let decide = $p0;
+    let rest = $p1;
+    let acc = $p2;
+    let $v = rest;
+    switch ($v.tag) {
+      case "Nil": { return MkTallied(acc); }
+      default: { let x = $v.head; let more = $v.tail; let $v1 = decide(x); switch ($v1.tag) {
+  case "Passes": { $p0 = decide; $p1 = more; $p2 = S(acc); continue; }
+  default: { $p0 = decide; $p1 = more; $p2 = acc; continue; }
+} }
+    }
+  }
+}
+
 function inc($p0) {
   let $h = undefined;
   let $t = undefined;
@@ -505,22 +521,6 @@ function inOrderLoop($p0, $p1) {
   continue;
 } else {
   return false;
-} }
-    }
-  }
-}
-
-function tallyWalk($p0, $p1, $p2) {
-  while (true) {
-    let decide = $p0;
-    let rest = $p1;
-    let acc = $p2;
-    let $v = rest;
-    switch ($v.tag) {
-      case "Nil": { return MkTallied(acc); }
-      default: { let x = $v.head; let more = $v.tail; let $v1 = decide(x); switch ($v1.tag) {
-  case "Passes": { $p0 = decide; $p1 = more; $p2 = S(acc); continue; }
-  default: { $p0 = decide; $p1 = more; $p2 = acc; continue; }
 } }
     }
   }

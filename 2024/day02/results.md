@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4644 lines, `js/part1.opt.js`: 889 lines.
+`js/part1.js`: 4745 lines, `js/part1.opt.js`: 889 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -15,23 +15,82 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `input` | `299` | same | same |
 | `cases/blank-line` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
 | `cases/crlf` | `2` | same | same |
+| `cases/dampener-mix` | `0` | same | same |
 | `cases/double-space` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/equal-pair` | `0` | same | same |
+| `cases/far-pair` | `0` | same | same |
 | `cases/flip-at-last` | `0` | same | same |
 | `cases/leading-zeros` | `1` | same | same |
 | `cases/letter` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
 | `cases/long-down` | `1` | same | same |
 | `cases/long-numbers` | `1` | same | same |
+| `cases/long-out-first` | `0` | same | same |
+| `cases/long-out-last` | `0` | same | same |
+| `cases/long-spike` | `0` | same | same |
+| `cases/long-two-bad` | `0` | same | same |
 | `cases/long-up` | `1` | same | same |
 | `cases/negative` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
+| `cases/new-neighbour` | `0` | same | same |
 | `cases/no-newline-at-end` | `1` | same | same |
 | `cases/one-level` | `1` | same | same |
+| `cases/out-first` | `0` | same | same |
+| `cases/out-last` | `0` | same | same |
+| `cases/out-second-of-pair` | `0` | same | same |
+| `cases/spike` | `0` | same | same |
 | `cases/tab` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
 | `cases/three-and-four` | `2` | same | same |
+| `cases/three-equal` | `0` | same | same |
 | `cases/trailing-space` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
+| `cases/turn-after-first` | `0` | same | same |
+| `cases/turn-after-second` | `0` | same | same |
 | `cases/turns` | `0` | same | same |
+| `cases/two-bad` | `0` | same | same |
 | `cases/two-levels` | `2` | same | same |
+| `cases/zeros` | `2` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 4837 lines, `js/part2.opt.js`: 775 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `4` | same | same |
+| `input` | `364` | same | same |
+| `cases/blank-line` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
+| `cases/crlf` | `2` | same | same |
+| `cases/dampener-mix` | `6` | same | same |
+| `cases/double-space` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/equal-pair` | `1` | same | same |
+| `cases/far-pair` | `1` | same | same |
+| `cases/flip-at-last` | `1` | same | same |
+| `cases/leading-zeros` | `1` | same | same |
+| `cases/letter` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
+| `cases/long-down` | `1` | same | same |
+| `cases/long-numbers` | `2` | same | same |
+| `cases/long-out-first` | `1` | same | same |
+| `cases/long-out-last` | `1` | same | same |
+| `cases/long-spike` | `1` | same | same |
+| `cases/long-two-bad` | `0` | same | same |
+| `cases/long-up` | `1` | same | same |
+| `cases/negative` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
+| `cases/new-neighbour` | `0` | same | same |
+| `cases/no-newline-at-end` | `1` | same | same |
+| `cases/one-level` | `2` | same | same |
+| `cases/out-first` | `1` | same | same |
+| `cases/out-last` | `1` | same | same |
+| `cases/out-second-of-pair` | `1` | same | same |
+| `cases/spike` | `1` | same | same |
+| `cases/tab` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
+| `cases/three-and-four` | `4` | same | same |
+| `cases/three-equal` | `0` | same | same |
+| `cases/trailing-space` | `refused: not a list of reports (numbers in digits, one space apart, at least one on each line)` | same | same |
+| `cases/turn-after-first` | `1` | same | same |
+| `cases/turn-after-second` | `1` | same | same |
+| `cases/turns` | `3` | same | same |
+| `cases/two-bad` | `0` | same | same |
+| `cases/two-levels` | `4` | same | same |
 | `cases/zeros` | `2` | same | same |
 
 **All builds agree with `fable run`.**

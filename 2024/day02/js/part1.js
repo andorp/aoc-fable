@@ -70,11 +70,6 @@ const Done = { tag: "Done" };
 const Run = () => "Run";
 const MkRun = (height, run) => ({ tag: "MkRun", height, run });
 
-const Bin = "Bin";
-const BZ = { tag: "BZ" };
-const B0 = (h) => ({ tag: "B0", h });
-const B1 = (h) => ({ tag: "B1", h });
-
 const Elem = (x, xs) => "Elem";
 
 const Distinct = (xs) => "Distinct";
@@ -112,6 +107,15 @@ const MkFound = (y, m, ok) => ({ tag: "MkFound", y, m, ok });
 const Hinted = (t, x, y) => "Hinted";
 
 const AnyOf = (F, ks, x) => "AnyOf";
+
+const Bin = "Bin";
+const BZ = { tag: "BZ" };
+const B0 = (h) => ({ tag: "B0", h });
+const B1 = (h) => ({ tag: "B1", h });
+
+const Scan = (r, xs) => "Scan";
+const Clean = { tag: "Clean" };
+const Break = (pre, a, b, post) => ({ tag: "Break", pre, a, b, post });
 
 const Digit = "Digit";
 const D0 = { tag: "D0" };
@@ -1981,6 +1985,40 @@ function xor(a, b) {
   return a ? not(b) : b;
 }
 
+function decideBool(b) {
+  if (b) {
+    return Passes;
+  } else {
+}
+  return Fails;
+}
+
+function decidedIff(d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "Passes": { return Passes; }
+      default: return Fails;
+    }
+  }
+}
+
+function decidedOr(db, dc) {
+  {
+    const $sw = db;
+    switch ($sw.tag) {
+      case "Passes": { return Passes; }
+      default: {
+  const $sw = dc;
+  switch ($sw.tag) {
+    case "Passes": { return Passes; }
+    default: return Fails;
+  }
+}
+    }
+  }
+}
+
 function natEq($p0, $p1) {
   while (true) {
     let a = $p0;
@@ -2733,6 +2771,428 @@ function tagOpt(n, o) {
     switch ($sw.tag) {
       case "None": { return None; }
       default: { let x = $sw.value; return Some(MkPair(n, x)); }
+    }
+  }
+}
+
+function removals(xs) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return Nil; }
+      default: { let x = $sw.head; let rest = $sw.tail; return Cons(rest, map((ys) => Cons(x, ys), removals(rest))); }
+    }
+  }
+}
+
+function listedAll($p0, $p1) {
+  while (true) {
+    let t = $p0;
+    let acc = $p1;
+    let $v = t;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
+    }
+  }
+}
+
+function pickOne(xs, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = k;
+  switch ($sw.tag) {
+    case "Z": { return Some(MkPickedOne(x)); }
+    default: { let j = $sw.pred; {
+  const $sw = pickOne(rest, j);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPickedOne(o.b)); }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function pickTwo(xs, i, k) {
+  {
+    const $sw = xs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let x = $sw.head; let rest = $sw.tail; {
+  const $sw = i;
+  switch ($sw.tag) {
+    case "Z": { {
+  const $sw = pickOne(rest, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let o = $sw.value; return Some(MkPicked(x, o.b)); }
+  }
+} }
+    default: { let j = $sw.pred; {
+  const $sw = pickTwo(rest, j, k);
+  switch ($sw.tag) {
+    case "None": { return None; }
+    default: { let t = $sw.value; return Some(MkPicked(t.a, t.b)); }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function Kept(P, t) {
+  return (x) => And(P(x), IsTrue(t(x)));
+}
+
+function passesOpt(f, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return false; }
+      default: { let x = $sw.value; return f(x); }
+    }
+  }
+}
+
+function atPasses(f, xs, i) {
+  return passesOpt(f, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, i));
+}
+
+function passing(f, xs) {
+  return (i) => IsTrue(atPasses(f, xs, i));
+}
+
+function firstIf(b) {
+  return (i) => IsTrue(((($sw) => {
+  switch ($sw.tag) {
+    case "Z": { return b; }
+    default: return false;
+  }
+}))(i));
+}
+
+function laterAt(f, rest) {
+  return (i) => IsTrue(((($sw) => {
+  switch ($sw.tag) {
+    case "Z": { return false; }
+    default: { let k = $sw.pred; return atPasses(f, rest, k); }
+  }
+}))(i));
+}
+
+function tallyAcc($p0, $p1, $p2) {
+  while (true) {
+    let f = $p0;
+    let xs = $p1;
+    let acc = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let x = $v.head; let rest = $v.tail; $p0 = f; $p1 = rest; $p2 = succIf(f(x), acc); continue; }
+    }
+  }
+}
+
+function tallyWalk($p0, $p1, $p2) {
+  while (true) {
+    let decide = $p0;
+    let rest = $p1;
+    let acc = $p2;
+    let $v = rest;
+    switch ($v.tag) {
+      case "Nil": { return MkTallied(acc); }
+      default: { let x = $v.head; let more = $v.tail; let $v1 = decide(x); switch ($v1.tag) {
+  case "Passes": { $p0 = decide; $p1 = more; $p2 = S(acc); continue; }
+  default: { $p0 = decide; $p1 = more; $p2 = acc; continue; }
+} }
+    }
+  }
+}
+
+function tallyDecided(decide, xs) {
+  return tallyWalk(decide, xs, Z);
+}
+
+function pairOpt(f, o, q) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return false; }
+      default: { let a = $sw.value; return passesOpt((b) => f(a, b), q); }
+    }
+  }
+}
+
+function pairAt(f, xs, p) {
+  {
+    const $sw = p;
+    let i = $sw.fst;
+    let j = $sw.snd;
+    return natLt(i, j) ? pairOpt(f, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, i), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, j)) : false;
+  }
+}
+
+function pairsOf(f, xs) {
+  return (p) => IsTrue(pairAt(f, xs, p));
+}
+
+function countPairs($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let f = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $ap = tally((y) => f(x, y), rest); while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = f; $p1 = rest; continue; }
+    }
+  }
+}
+
+function headPair(f, x, rest) {
+  return (p) => IsTrue(((($sw) => {
+  let i = $sw.fst;
+  let j = $sw.snd;
+  {
+    const $sw = i;
+    switch ($sw.tag) {
+      case "Z": { {
+  const $sw = j;
+  switch ($sw.tag) {
+    case "Z": { return false; }
+    default: { let k = $sw.pred; return atPasses((y) => f(x, y), rest, k); }
+  }
+} }
+      default: return false;
+    }
+  }
+}))(p));
+}
+
+function tailPair(f, rest) {
+  return (p) => IsTrue(((($sw) => {
+  let i = $sw.fst;
+  let j = $sw.snd;
+  {
+    const $sw = i;
+    switch ($sw.tag) {
+      case "Z": { return false; }
+      default: { let a = $sw.pred; {
+  const $sw = j;
+  switch ($sw.tag) {
+    case "Z": { return false; }
+    default: { let b = $sw.pred; return pairAt(f, rest, MkPair(a, b)); }
+  }
+} }
+    }
+  }
+}))(p));
+}
+
+function $d$d$d$d$d$d$d$d$d$dlib$dpairs$m$headOf(k) {
+  return MkPair(Z, S(k));
+}
+
+function onward(q) {
+  {
+    const $sw = q;
+    let i = $sw.fst;
+    let j = $sw.snd;
+    return MkPair(S(i), S(j));
+  }
+}
+
+function countPairsAcc($p0, $p1, $p2) {
+  while (true) {
+    let f = $p0;
+    let xs = $p1;
+    let acc = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let x = $v.head; let rest = $v.tail; $p0 = f; $p1 = rest; $p2 = tallyAcc((y) => f(x, y), rest, acc); continue; }
+    }
+  }
+}
+
+function okOpt(g, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return true; }
+      default: { let x = $sw.value; return g(x); }
+    }
+  }
+}
+
+function pairOk(g, o, q) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return true; }
+      default: { let a = $sw.value; return okOpt((b) => g(a, b), q); }
+    }
+  }
+}
+
+function allWith($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let ys = $p1;
+    let $v = ys;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let y = $v.head; let rest = $v.tail; if (g(y)) {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function allPairs($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (allWith((y) => g(x, y), rest)) {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function crossAll($p0, $p1, $p2) {
+  while (true) {
+    let g = $p0;
+    let xs = $p1;
+    let ys = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; if (allWith((y) => g(x, y), ys)) {
+  $p0 = g;
+  $p1 = rest;
+  $p2 = ys;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function anyWith($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let ys = $p1;
+    let $v = ys;
+    switch ($v.tag) {
+      case "Nil": { return false; }
+      default: { let y = $v.head; let rest = $v.tail; if (g(y)) {
+  return true;
+} else {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} }
+    }
+  }
+}
+
+function hintedWith($p0, $p1, $p2, $p3) {
+  while (true) {
+    let t = $p0;
+    let x = $p1;
+    let ys = $p2;
+    let hs = $p3;
+    let $v = ys;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let y = $v.head; let rest = $v.tail; let $v1 = hs; switch ($v1.tag) {
+  case "Nil": { return false; }
+  default: { let h = $v1.head; let hr = $v1.tail; if (t(h, x, y)) {
+  $p0 = t;
+  $p1 = x;
+  $p2 = rest;
+  $p3 = hr;
+  continue;
+} else {
+  return false;
+} }
+} }
+    }
+  }
+}
+
+function hintedPairs($p0, $p1, $p2) {
+  while (true) {
+    let t = $p0;
+    let xs = $p1;
+    let hss = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; let $v1 = hss; switch ($v1.tag) {
+  case "Nil": { return false; }
+  default: { let hs = $v1.head; let hr = $v1.tail; if (hintedWith(t, x, rest, hs)) {
+  $p0 = t;
+  $p1 = rest;
+  $p2 = hr;
+  continue;
+} else {
+  return false;
+} }
+} }
+    }
+  }
+}
+
+function AnyOfs(F, ks) {
+  return (x) => AnyOf(F, ks, x);
+}
+
+function sumOf(cnt, ks) {
+  {
+    const $sw = ks;
+    switch ($sw.tag) {
+      case "Nil": { return 0n; }
+      default: { let k = $sw.head; let rest = $sw.tail; return cnt(k) + sumOf(cnt, rest); }
     }
   }
 }
@@ -3496,414 +3956,55 @@ function inOrderLoop($p0, $p1) {
   }
 }
 
-function listedAll($p0, $p1) {
+function scanFrom($p0, $p1, $p2, $p3) {
   while (true) {
-    let t = $p0;
-    let acc = $p1;
-    let $v = t;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let i = $v.head; let rest = $v.tail; $p0 = rest; $p1 = Cons(MkListed(i), acc); continue; }
-    }
-  }
-}
-
-function pickOne(xs, k) {
-  {
-    const $sw = xs;
-    switch ($sw.tag) {
-      case "Nil": { return None; }
-      default: { let x = $sw.head; let rest = $sw.tail; {
-  const $sw = k;
-  switch ($sw.tag) {
-    case "Z": { return Some(MkPickedOne(x)); }
-    default: { let j = $sw.pred; {
-  const $sw = pickOne(rest, j);
-  switch ($sw.tag) {
-    case "None": { return None; }
-    default: { let o = $sw.value; return Some(MkPickedOne(o.b)); }
-  }
-} }
-  }
-} }
-    }
-  }
-}
-
-function pickTwo(xs, i, k) {
-  {
-    const $sw = xs;
-    switch ($sw.tag) {
-      case "Nil": { return None; }
-      default: { let x = $sw.head; let rest = $sw.tail; {
-  const $sw = i;
-  switch ($sw.tag) {
-    case "Z": { {
-  const $sw = pickOne(rest, k);
-  switch ($sw.tag) {
-    case "None": { return None; }
-    default: { let o = $sw.value; return Some(MkPicked(x, o.b)); }
-  }
-} }
-    default: { let j = $sw.pred; {
-  const $sw = pickTwo(rest, j, k);
-  switch ($sw.tag) {
-    case "None": { return None; }
-    default: { let t = $sw.value; return Some(MkPicked(t.a, t.b)); }
-  }
-} }
-  }
-} }
-    }
-  }
-}
-
-function Kept(P, t) {
-  return (x) => And(P(x), IsTrue(t(x)));
-}
-
-function passesOpt(f, o) {
-  {
-    const $sw = o;
-    switch ($sw.tag) {
-      case "None": { return false; }
-      default: { let x = $sw.value; return f(x); }
-    }
-  }
-}
-
-function atPasses(f, xs, i) {
-  return passesOpt(f, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, i));
-}
-
-function passing(f, xs) {
-  return (i) => IsTrue(atPasses(f, xs, i));
-}
-
-function firstIf(b) {
-  return (i) => IsTrue(((($sw) => {
-  switch ($sw.tag) {
-    case "Z": { return b; }
-    default: return false;
-  }
-}))(i));
-}
-
-function laterAt(f, rest) {
-  return (i) => IsTrue(((($sw) => {
-  switch ($sw.tag) {
-    case "Z": { return false; }
-    default: { let k = $sw.pred; return atPasses(f, rest, k); }
-  }
-}))(i));
-}
-
-function tallyAcc($p0, $p1, $p2) {
-  while (true) {
-    let f = $p0;
-    let xs = $p1;
-    let acc = $p2;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let x = $v.head; let rest = $v.tail; $p0 = f; $p1 = rest; $p2 = succIf(f(x), acc); continue; }
-    }
-  }
-}
-
-function tallyWalk($p0, $p1, $p2) {
-  while (true) {
-    let decide = $p0;
-    let rest = $p1;
-    let acc = $p2;
+    let r = $p0;
+    let seen = $p1;
+    let x = $p2;
+    let rest = $p3;
     let $v = rest;
     switch ($v.tag) {
-      case "Nil": { return MkTallied(acc); }
-      default: { let x = $v.head; let more = $v.tail; let $v1 = decide(x); switch ($v1.tag) {
-  case "Passes": { $p0 = decide; $p1 = more; $p2 = S(acc); continue; }
-  default: { $p0 = decide; $p1 = more; $p2 = acc; continue; }
+      case "Nil": { return Clean; }
+      default: { let y = $v.head; let more = $v.tail; let $v1 = decideBool(r(x, y)); switch ($v1.tag) {
+  case "Passes": { $p0 = r; $p1 = Cons(x, seen); $p2 = y; $p3 = more; continue; }
+  default: return Break(reverse(seen), x, y, more);
 } }
     }
   }
 }
 
-function tallyDecided(decide, xs) {
-  return tallyWalk(decide, xs, Z);
-}
-
-function pairOpt(f, o, q) {
+function scanChain(r, xs) {
   {
-    const $sw = o;
+    const $sw = xs;
     switch ($sw.tag) {
-      case "None": { return false; }
-      default: { let a = $sw.value; return passesOpt((b) => f(a, b), q); }
+      case "Nil": { return Clean; }
+      default: { let x = $sw.head; let rest = $sw.tail; return scanFrom(r, Nil, x, rest); }
     }
   }
 }
 
-function pairAt(f, xs, p) {
+function almostInOrder(r, xs) {
+  return either(inOrder(r, xs), anyWith((ys) => inOrder(r, ys), removals(xs)));
+}
+
+function decideAlmost(r, xs) {
   {
-    const $sw = p;
-    let i = $sw.fst;
-    let j = $sw.snd;
-    return natLt(i, j) ? pairOpt(f, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, i), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, j)) : false;
-  }
-}
-
-function pairsOf(f, xs) {
-  return (p) => IsTrue(pairAt(f, xs, p));
-}
-
-function countPairs($p0, $p1) {
-  let $h = undefined;
-  let $t = undefined;
-  while (true) {
-    let f = $p0;
-    let xs = $p1;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { let $b = Z; if ($t === undefined) {
-  return $b;
-} else {
-  $t.pred = $b;
-  return $h;
-} }
-      default: { let x = $v.head; let rest = $v.tail; let $ap = tally((y) => f(x, y), rest); while (true) {
-  if ($ap.tag !== "S") {
-    break;
-  } else {
-}
-  let $an = S(undefined);
-  if ($t === undefined) {
-    $h = $an;
-  } else {
-    $t.pred = $an;
-  }
-  $t = $an;
-  $ap = $ap.pred;
-} $p0 = f; $p1 = rest; continue; }
-    }
-  }
-}
-
-function headPair(f, x, rest) {
-  return (p) => IsTrue(((($sw) => {
-  let i = $sw.fst;
-  let j = $sw.snd;
-  {
-    const $sw = i;
+    const $sw = scanChain(r, xs);
     switch ($sw.tag) {
-      case "Z": { {
-  const $sw = j;
+      case "Clean": { return Passes; }
+      default: { let pre = $sw.pre; let a = $sw.a; let b = $sw.b; let post = $sw.post; {
+  const $sw = decideBool(inOrderLoop(r, appendList(pre, Cons(b, post))));
   switch ($sw.tag) {
-    case "Z": { return false; }
-    default: { let k = $sw.pred; return atPasses((y) => f(x, y), rest, k); }
-  }
-} }
-      default: return false;
-    }
-  }
-}))(p));
-}
-
-function tailPair(f, rest) {
-  return (p) => IsTrue(((($sw) => {
-  let i = $sw.fst;
-  let j = $sw.snd;
-  {
-    const $sw = i;
-    switch ($sw.tag) {
-      case "Z": { return false; }
-      default: { let a = $sw.pred; {
-  const $sw = j;
+    case "Passes": { return Passes; }
+    default: {
+  const $sw = decideBool(inOrderLoop(r, appendList(pre, Cons(a, post))));
   switch ($sw.tag) {
-    case "Z": { return false; }
-    default: { let b = $sw.pred; return pairAt(f, rest, MkPair(a, b)); }
+    case "Passes": { return Passes; }
+    default: return Fails;
+  }
+}
   }
 } }
-    }
-  }
-}))(p));
-}
-
-function $d$d$d$d$d$d$d$d$d$dlib$dpairs$m$headOf(k) {
-  return MkPair(Z, S(k));
-}
-
-function onward(q) {
-  {
-    const $sw = q;
-    let i = $sw.fst;
-    let j = $sw.snd;
-    return MkPair(S(i), S(j));
-  }
-}
-
-function countPairsAcc($p0, $p1, $p2) {
-  while (true) {
-    let f = $p0;
-    let xs = $p1;
-    let acc = $p2;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let x = $v.head; let rest = $v.tail; $p0 = f; $p1 = rest; $p2 = tallyAcc((y) => f(x, y), rest, acc); continue; }
-    }
-  }
-}
-
-function okOpt(g, o) {
-  {
-    const $sw = o;
-    switch ($sw.tag) {
-      case "None": { return true; }
-      default: { let x = $sw.value; return g(x); }
-    }
-  }
-}
-
-function pairOk(g, o, q) {
-  {
-    const $sw = o;
-    switch ($sw.tag) {
-      case "None": { return true; }
-      default: { let a = $sw.value; return okOpt((b) => g(a, b), q); }
-    }
-  }
-}
-
-function allWith($p0, $p1) {
-  while (true) {
-    let g = $p0;
-    let ys = $p1;
-    let $v = ys;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let y = $v.head; let rest = $v.tail; if (g(y)) {
-  $p0 = g;
-  $p1 = rest;
-  continue;
-} else {
-  return false;
-} }
-    }
-  }
-}
-
-function allPairs($p0, $p1) {
-  while (true) {
-    let g = $p0;
-    let xs = $p1;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (allWith((y) => g(x, y), rest)) {
-  $p0 = g;
-  $p1 = rest;
-  continue;
-} else {
-  return false;
-} }
-    }
-  }
-}
-
-function crossAll($p0, $p1, $p2) {
-  while (true) {
-    let g = $p0;
-    let xs = $p1;
-    let ys = $p2;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (allWith((y) => g(x, y), ys)) {
-  $p0 = g;
-  $p1 = rest;
-  $p2 = ys;
-  continue;
-} else {
-  return false;
-} }
-    }
-  }
-}
-
-function anyWith($p0, $p1) {
-  while (true) {
-    let g = $p0;
-    let ys = $p1;
-    let $v = ys;
-    switch ($v.tag) {
-      case "Nil": { return false; }
-      default: { let y = $v.head; let rest = $v.tail; if (g(y)) {
-  return true;
-} else {
-  $p0 = g;
-  $p1 = rest;
-  continue;
-} }
-    }
-  }
-}
-
-function hintedWith($p0, $p1, $p2, $p3) {
-  while (true) {
-    let t = $p0;
-    let x = $p1;
-    let ys = $p2;
-    let hs = $p3;
-    let $v = ys;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let y = $v.head; let rest = $v.tail; let $v1 = hs; switch ($v1.tag) {
-  case "Nil": { return false; }
-  default: { let h = $v1.head; let hr = $v1.tail; if (t(h, x, y)) {
-  $p0 = t;
-  $p1 = x;
-  $p2 = rest;
-  $p3 = hr;
-  continue;
-} else {
-  return false;
-} }
-} }
-    }
-  }
-}
-
-function hintedPairs($p0, $p1, $p2) {
-  while (true) {
-    let t = $p0;
-    let xs = $p1;
-    let hss = $p2;
-    let $v = xs;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; let $v1 = hss; switch ($v1.tag) {
-  case "Nil": { return false; }
-  default: { let hs = $v1.head; let hr = $v1.tail; if (hintedWith(t, x, rest, hs)) {
-  $p0 = t;
-  $p1 = rest;
-  $p2 = hr;
-  continue;
-} else {
-  return false;
-} }
-} }
-    }
-  }
-}
-
-function AnyOfs(F, ks) {
-  return (x) => AnyOf(F, ks, x);
-}
-
-function sumOf(cnt, ks) {
-  {
-    const $sw = ks;
-    switch ($sw.tag) {
-      case "Nil": { return 0n; }
-      default: { let k = $sw.head; let rest = $sw.tail; return cnt(k) + sumOf(cnt, rest); }
     }
   }
 }

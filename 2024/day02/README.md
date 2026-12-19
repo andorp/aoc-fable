@@ -412,7 +412,7 @@ directions, leading zeros, 30-digit levels, two lines of 20,000 levels (up by on
 refusals (two spaces, a trailing space, a tab, a sign, a letter, a blank line). [`results.md`](results.md) has every case under `fable
 run` and both bundles: they agree. The sweep ([`reference/sweep.py`](reference/sweep.py)) draws reports that walk with steps of −4 to 4,
 reports that go one way with one bad step anywhere, short reports, padded and 30-digit levels, and spoiled lines; 300 inputs, 3,743
-reports, 0 differences.
+reports, 0 differences (since part 2 it draws more shapes and runs both parts: section 17).
 
 ## What is *not* proven
 
@@ -426,3 +426,283 @@ reports, 0 differences.
 - **The compiler** and node.
 
 The test itself has no unproven part: there is no run-time check and no refusal but the reading's.
+
+# Part 2
+
+**Puzzle.** The Problem Dampener lets a report through if removing one level would make it safe. In the example, `1 3 2 4 5`
+becomes safe without its 3 and `8 6 4 4 1` without one of its 4s: **4** safe reports. The reference
+([`reference/part2.py`](reference/part2.py)) reads the sentence literally (every report with each level left out, tested with
+part 1's three passes) and gives **364**.
+
+**Plan.**
+
+1. The specification is the sentence: safe, or one of the lists with one level left out is safe. A new list function, `removals`, is the
+   only new trusted piece.
+2. The program doesn't build those lists. In each direction it finds the first step that fails, between levels a and b, and tries the
+   two lists without a and without b, nothing else.
+3. Prove that "nothing else" loses nothing: every other removal keeps a and b side by side, so it fails at the same step. Then the
+   program's test decides the specification both ways, as part 1's did, and the count needs no run-time check.
+
+Today's ideas:
+
+- **"Some removal works" from two tries, as a theorem about any relation** (`oneOut`, [`lib/sorted.fab`](../../lib/sorted.fab) S8). The
+  argument is about neighbours, so it needs neither transitivity nor anything about numbers.
+- **The direction is no longer fixed by the first two levels.** Part 1 read it off the first step; here that step may be the one
+  removed. Both directions are decided, and part 1's theorems join them.
+- **`Decided` values combine**: `decidedOr` joins two, `decidedIff` moves one along two implications ([`lib/prop.fab`](../../lib/prop.fab)).
+  The answer's type is the specification, and the program's pieces are tests about something else.
+
+## 11. The specification
+
+```fable
+function tolerated(xs : List<Nat>) -> Bool = either(safe(xs), anyWith<List<Nat>>(safe, removals<Nat>(xs)))
+function toleratedReport(r : Report) -> Bool = tolerated(levels(r))
+```
+
+`safe` is part 1's, imported. "Removing a single level" is `removals` ([`lib/list.fab`](../../lib/list.fab) L11), every list with one
+element left out, in order of the element:
+
+```fable
+function removals<A>(xs : List<A>) -> List<List<A>> = switch xs {
+  Nil => Nil;
+  Cons(x, rest) => Cons(rest, map<List<A>, List<A>>((ys : List<A>) => Cons(x, ys), removals<A>(rest)));
+}
+```
+
+Leave out the first element, or keep it in front of each removal from the rest. It is pinned on a list of three (`threeOut`), and
+`removalsLength` proves there are as many removals as elements. `anyWith` (part of [`lib/pairs.fab`](../../lib/pairs.fab) since 2025 Day 9)
+is "some element passes".
+
+The `either` is the puzzle's sentence ("the same rules apply as before, except …"). Whether its first half could be dropped is not
+asked: nothing here claims or uses an equivalence.
+
+The answer is part 1's `Tallied` with the new test:
+
+```fable
+function Answer2(rs : List<Report>) -> Type = Tallied<Report>(toleratedReport, rs)
+function certify2(rs : List<Report>) -> Answer2(rs) = tallyDecided<Report>(toleratedReport, decide2, rs)
+```
+
+## 12. The algorithm: the first bad step, and two tries
+
+The literal reading costs a report of n levels n lists of n − 1 levels: O(n²). That is nothing at 8 levels (the reference: 30 ms for the
+input), but our case of one report with 20,000 levels and a bad last level takes the reference 67 s. The program is linear.
+
+Fix a direction, say up: the report must be a chain where each level is one to three above the one before it. Walk it until the first
+step that fails, from a to b. If there is none, the report is safe as it is. Otherwise every list that keeps both a and b still has them
+next to each other (whatever is removed lies before a or after b), and their step still fails. So only two lists can work: without a, and
+without b. Test both, each with one more walk. Three walks at most, O(n).
+
+Two subtleties, each a case in [`cases/`](cases/):
+
+- **Both candidates are needed.** In `1 4 2 7`, going up, the step 4 → 2 fails: without 4, `1 2 7` fails, and without 2, `1 4 7`
+  passes, so only "without b" works. In `9 1 2 3` the step 9 → 1 fails, and only "without a" does. On our input both kinds occur: of the 65 reports the dampener saves, 28 need "without b",
+  17 "without a", and 20 work either way.
+- **Both directions are needed.** `3 4 3 2 1` goes up at first, but is saved going down, without its first level. Part 1 picked the
+  direction from the first step; here that step may be removed. 13 reports of our input are saved in the other direction than their
+  first step's.
+
+**The new neighbour.** Removing a makes the level before it the neighbour of b. Testing only `[b] ++ post`, the part after the break,
+lets `1 2 8 9` through: without its 2, `8 9` is fine, but `1 8` is too far. The program tests the whole list `pre ++ [b] ++ post`.
+(For "without b" the shortcut looks right, since the scan got as far as a, so `pre ++ [a]` is in order. That is not proven: we test the
+whole list, which costs one more walk over `pre`.)
+
+The scan is generic, over any relation `r` ([`lib/sorted.fab`](../../lib/sorted.fab) S8). It returns where the chain breaks, with the evidence:
+
+```fable
+data Scan<A>(r : (A, A) -> Bool, xs : List<A>) {
+  Clean(erased ok : Id<Bool>[inOrder<A>(r, xs), true])
+| Break(pre : List<A>, a : A, b : A, post : List<A>, erased at : Id<List<A>>[xs, appendList(pre, Cons(a, Cons(b, post)))],
+    erased bad : Id<Bool>[r(a, b), false])
+}
+```
+
+`Break` says: xs *is* `pre ++ [a, b] ++ post`, and r(a, b) is false. The loop carries the levels it has passed, newest first, with two
+erased invariants: the order of the whole is the order of what is left, and the whole is `seen` put back in front of what is left:
+
+```fable
+function scanFrom<A>(r : (A, A) -> Bool, erased xs : List<A>, seen : List<A>, x : A, rest : List<A>,
+    erased e1 : Id<Bool>[inOrder<A>(r, xs), inOrder<A>(r, Cons(x, rest))], erased e2 : Id<List<A>>[xs, reverseOnto(seen, Cons(x, rest))])
+    -> Scan<A>(r, xs) = switch rest {
+  Nil => Clean(r, xs, e1);
+  Cons(y, more) => switch decideBool(r(x, y)) {
+    Passes(yes) => scanFrom<A>(r, xs, Cons(x, seen), y, more, keepStep<A>(r, xs, x, y, more, e1, yes), e2);
+    Fails(no) => Break(r, xs, reverse(seen), x, y, more, trans(e2, revOntoAppend<A>(seen, Cons(x, Cons(y, more)))), no);
+  };
+}
+```
+
+`e2` costs no step at all: `reverseOnto(Cons(x, seen), Cons(y, more))` *is* `reverseOnto(seen, Cons(x, Cons(y, more)))` by computation.
+Only at the break is the prefix turned around once (`reverse(seen)`, with `revOntoAppend` for the equation): O(n) at the end, not per step.
+
+**A `Bool` split with its evidence, and why it must be a `switch` here.** `decideBool(b) : Decided(b)` ([`lib/prop.fab`](../../lib/prop.fab))
+is an `if (b)` that returns `Passes` or `Fails` with `Refl`; a `switch` on it gives each arm the equation it needs. Part 1 split such
+`Bool`s differently: pass the value as a variable `s` with `e : Id<Bool>[test, s]` and `Refl` to a helper, and `if (s)` there
+(`decideDir`). That form checks here as well, but the helper and `scanFrom` then call each other, and mutual recursion is not turned into
+a loop: the bundles overflowed node's stack on a report of 20,000 levels (`RangeError: Maximum call stack size exceeded`). With the
+`switch` in the loop's own body, the recursive call is a tail call, and the `--opt` bundle's `scanFrom` is a `while (true)`.
+
+The decision, one scan and at most two walks (`inOrderLoop`, part 1's loop):
+
+```fable
+function decideAlmost<A>(r : (A, A) -> Bool, xs : List<A>) -> Decided(almostInOrder<A>(r, xs)) = switch scanChain<A>(r, xs) {
+  Clean(ok) => Passes(almostInOrder<A>(r, xs), cleanAlmost<A>(r, xs, ok));
+  Break(pre, a, b, post, at, bad) => switch decideBool(inOrderLoop<A>(r, appendList(pre, Cons(b, post)))) {
+    Passes(y1) => Passes(almostInOrder<A>(r, xs), withoutA<A>(r, xs, pre, a, b, post, at, y1));
+    Fails(n1) => switch decideBool(inOrderLoop<A>(r, appendList(pre, Cons(a, post)))) {
+      Passes(y2) => Passes(almostInOrder<A>(r, xs), withoutB<A>(r, xs, pre, a, b, post, at, y2));
+      Fails(n2) => Fails(almostInOrder<A>(r, xs), neitherOut<A>(r, xs, pre, a, b, post, at, bad, n1, n2));
+    };
+  };
+}
+```
+
+where `almostInOrder` is the generic form of the specification, "in order, or some removal in order":
+
+```fable
+function almostInOrder<A>(r : (A, A) -> Bool, xs : List<A>) -> Bool =
+  either(inOrder<A>(r, xs), anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(xs)))
+```
+
+The `Passes` arms are easy: `pre ++ [b] ++ post` is one of the removals of `pre ++ [a, b] ++ post` (`removedFirst`, `removedSecond`,
+[`lib/pairs.fab`](../../lib/pairs.fab) P10), and `inOrderLoopSound` turns the loop's `true` into `inOrder`. The `Fails` arm is the theorem.
+
+## 13. The theorem: two tries are enough
+
+```fable
+erased function oneOut<A>(r : (A, A) -> Bool, c : List<A>, pre : List<A>, a : A, b : A, post : List<A>, bad : Id<Bool>[r(a, b), false])
+    -> (h : IsTrue(anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, reverseOnto(c, ys)), removals<A>(appendList(pre, Cons(a, Cons(b, post)))))))
+    -> IsTrue(either(inOrder<A>(r, reverseOnto(c, appendList(pre, Cons(b, post)))), inOrder<A>(r, reverseOnto(c, appendList(pre, Cons(a, post)))))) = switch pre {
+```
+
+If some removal of `pre ++ [a, b] ++ post` is in order, then the one without a or the one without b is. The induction is on `pre`:
+
+- `pre` empty: the removals are "without a", "without b", and a and b in front of each removal of `post`. The last kind are never in order,
+  since they start with the failing step (`noneLater`); `eitherDrop` drops them.
+- `pre = q :: more`: the removals are "without q", and q in front of each removal of the rest. "Without q" keeps a next to b, so it fails
+  (`brokenAt`), and `eitherSkip` drops it; q in front of a removal moves into the context, and the induction hypothesis takes over.
+
+**The context `c`.** The hypothesis talks about lists with q in front, the claim at `more` about lists without it. Rather than proving
+"`q :: ys` in order implies …" with an `appendList` lemma at each level, the theorem is stated for lists put behind a kept prefix `c`,
+*reversed*: `reverseOnto(c, ys)`. Moving q into it is `reverseOnto(Cons(q, c), ys)`, which is `reverseOnto(c, Cons(q, ys))` by
+computation. The same trick as `scanFrom`'s `seen`, and the call from `almostOut` starts it at `c = Nil`.
+
+`brokenAt` is the one fact about chains the proof needs: a failing step breaks the chain wherever it stands, behind any context.
+
+```fable
+erased function brokenAt<A>(r : (A, A) -> Bool, c : List<A>, u : List<A>, a : A, b : A, zs : List<A>, bad : Id<Bool>[r(a, b), false])
+    -> Id<Bool>[inOrder<A>(r, reverseOnto(c, appendList(u, Cons(a, Cons(b, zs))))), false] = switch c {
+```
+
+Nothing about r is assumed. That matters: the reasoning one would write on paper ("the levels before a go up, so …") reaches for
+transitivity, which "one to three up" doesn't have (1 → 3 and 3 → 6 pass, 1 → 6 doesn't). Every list the program accepts is tested in
+full, and every list it rejects without a test keeps a broken step: neither side needs more.
+
+## 14. From one direction to the report
+
+The program tests `almostInOrder(numUp, …)` or `almostInOrder(numDown, …)` on the report's `Num`s; the specification asks `tolerated` of
+its `Nat` levels. Part 1 proved that a walk up passes exactly the reports that are increasing and gentle (`upIs`), and down likewise.
+From these, section 3 of `part2.fab` proves two implications:
+
+```fable
+erased function toleratedOf(ns : List<Num>)
+    -> (h : IsTrue(either(almostInOrder<Num>(numUp, ns), almostInOrder<Num>(numDown, ns)))) -> IsTrue(tolerated(values(ns))) =
+```
+
+and `toleratedOnly`, the converse. The steps (the first in `part2.fab`, the others in `lib/`):
+
+- in order up or down is safe (`upSafeOf`, `downSafeOf`), and safe is in order up or down (`safeSplit`, by `bothEither`: "(u or d) and g"
+  is "(u and g) or (d and g)");
+- the removals of the numbers' list are the numbers' lists of the removals (`removalsMapIn`, `removalsMapOut`), so "some removal of the
+  levels is safe" is "some removal of the `Num`s is";
+- a test that implies another implies it for some element too (`anyImp`), and "some list is up or down" gives "some list is up, or some list
+  is down" (`anyEitherOut`). That last step is why the program may decide the two directions separately.
+
+Then the report's decision joins the two directions and moves the answer to the specification:
+
+```fable
+function decide2(r : Report) -> Decided(toleratedReport(r)) = switch r {
+  MkReport(a, more) => decidedIff(
+    either(almostInOrder<Num>(numUp, Cons(a, more)), almostInOrder<Num>(numDown, Cons(a, more))), toleratedReport(MkReport(a, more)),
+    decidedOr(almostInOrder<Num>(numUp, Cons(a, more)), almostInOrder<Num>(numDown, Cons(a, more)),
+      decideAlmost<Num>(numUp, Cons(a, more)), decideAlmost<Num>(numDown, Cons(a, more))),
+    (h) => toleratedOf(Cons(a, more))(h), (h) => toleratedOnly(Cons(a, more))(h));
+}
+```
+
+`decidedIff(b, c, d, sound, complete)` turns a `Decided(b)` into a `Decided(c)` when each implies the other. Two implications, not an
+equation: as in part 1, an `Id` between `tolerated(…)` and `either(almostInOrder(…), …)`, two different recursive functions, sends the
+checker into its budget error. In the JavaScript `decidedIff` and the proofs are gone; `decide2` is
+`decidedOr(decideAlmost(numUp, …), decideAlmost(numDown, …))` and a switch that re-tags its answer.
+
+## 15. Pins
+
+The proof says that the program computes `tolerated`. What `tolerated` says is pinned on the puzzle's sentences:
+
+```fable
+const third5 : Id<Option<List<Nat>>>[nth(removals<Nat>(natList(Cons(8, Cons(6, Cons(4, Cons(4, Cons(1, Nil))))))), S(S(Z))),
+  Some(natList(Cons(8, Cons(6, Cons(4, Cons(1, Nil))))))] = Refl;
+const safe5 : IsTrue(safe(natList(Cons(8, Cons(6, Cons(4, Cons(1, Nil))))))) = trivial;
+```
+
+"Safe by removing the third level": the third removal is that list, and it is safe. Likewise for `1 3 2 4 5` (`second4`, `safe4`), the two
+reports that stay unsafe "regardless of which level is removed" (`regardless2`, `regardless3`: no removal is safe), the two that were
+safe already, the list of three (`threeOut`), and the count:
+
+```fable
+const fourSafe : Id<Nat>[tally<Report>(toleratedReport, exampleReports), intToNat(4)] = Refl;
+```
+
+## 16. Try breaking it
+
+Each variant was checked in the scratchpad with `fable check`. All are type errors.
+
+| variant | caught by | error |
+|---|---|---|
+| only "without a" is tried | `decideAlmost` | ``cannot unify Id<Bool>[inOrderLoop<A>(r, appendList<A>(pre, Cons<A>(b, post))), false] with Id<Bool>[inOrderLoop<A>(r, appendList<A>(pre, Cons<A>(a, post))), false]`` |
+| without a, only `[b] ++ post` is tested (the new neighbour isn't) | `decideAlmost` | ``cannot unify Id<Bool>[inOrderLoop<A>(r, Cons<A>(b, post)), true] with Id<Bool>[inOrderLoop<A>(r, appendList<A>(pre, Cons<A>(b, post))), true]`` |
+| the scan returns `seen` unreversed as `pre` | `scanFrom` | ``cannot unify Id<List<A>>[xs, appendList<A>(reverse<A>(seen), …)] with Id<List<A>>[xs, appendList<A>(seen, …)]`` |
+| the scan returns a and b swapped | `scanFrom` | ``cannot unify Id<List<A>>[xs, …Cons<A>(x, Cons<A>(y, more))…] with Id<List<A>>[xs, …Cons<A>(y, Cons<A>(x, more))…]`` |
+| one direction only (up twice) | `decide2` | ``cannot unify Decided(either(almostInOrder<Num>(numUp, …), almostInOrder<Num>(numUp, …))) with Decided(either(almostInOrder<Num>(numUp, …), almostInOrder<Num>(numDown, …)))`` |
+| down is never tried (`decideBool(false)`) | `decide2` | ``cannot unify Decided(false) with Decided(almostInOrder<Num>(numDown, Cons<Num>(a, more)))`` |
+| the specification without the dampener (`either(safe(xs), false)`) | `fourSafe`; without the pins, `toleratedOnly` | ``cannot unify IsTrue(tolerated(values(ns))) with IsTrue(safe(values(ns)) ? true : anyWith<List<Nat>>(safe, removals<Nat>(values(ns))))`` |
+| `removals` leaves out only the first element | `removalsLength` (in `lib/list.fab`), and `threeOut` | ``cannot unify Id<Nat>[S(lengthNat<List<A>>(map<…>(…, removals<A>(rest)))), S(lengthNat<A>(rest))] with Id<Nat>[lengthNat<List<A>>(removals<A>(Cons<A>(x, rest))), …]`` |
+| the report always `Passes` | `decide2` | ``cannot unify Truth with IsTrue(either(almostInOrder<Num>(numUp, …), almostInOrder<Num>(numDown, …)))`` |
+
+The first two are the bugs one would write. Each makes the program wrong on some report (`1 4 2 7` and `1 2 8 9` above), and the
+input doesn't have to contain one: the error comes from the proof, not from a test. The same shortcut for "without b" (only `[a] ++ post`)
+is refused too, though it looks right (section 12): the proof is about the whole list, so a type error may mean a missing lemma, not a bug.
+
+## 17. Running it
+
+```
+fable run 2024/day02/part2.fab 2024/day02/example     # 4
+fable run 2024/day02/part2.fab 2024/day02/input       # 364
+scripts/run.sh 2024 2 2                               # both bundles, timed
+python3 2024/day02/reference/sweep.py                 # both parts, 300 random inputs
+```
+
+`fable check` takes 13 s: part 1, imported with its pins, is 10.5 s of it, and part 2's pins about 1.7 s.
+
+Measured with `scripts/run.sh`, back to back with part 1: both bundles take 65 ms on the input (part 1: 60 ms), 0.25 s on it ten times
+over (part 1 the same) and 2.9 s a hundred times (part 1: 2.7 s). Two directions and up to three walks cost almost nothing: most of
+the time is reading. A report of 20,000 levels
+takes 0.17 s, whether it is safe, saved by its first, middle or last level, or broken twice; the reference's brute force takes 67 s on the
+one saved by its last level. A report of 400,000 levels with one bad level in the middle takes 4.2 s and 1 GB, and nothing overflows the
+stack.
+
+New cases in [`cases/`](cases/): the level to remove first (`out-first`), last (`out-last`), in the middle (`spike`), the second of the
+failing pair (`out-second-of-pair`), a direction other than the first step's (`turn-after-first`, `turn-after-second`), two bad levels
+(`two-bad`), a report whose only near miss is the new-neighbour bug's (`new-neighbour`, `1 2 8 9`), three equal levels (`three-equal`), a report of two levels far apart (`far-pair`), the example's reports with others
+(`dampener-mix`), and four of 20,000 levels (bad first, last, in the middle, and twice). Every case runs under both parts.
+The sweep now also draws safe reports with one level put in anywhere (`near`) or two (`near2`), and runs both parts: 300 inputs, 3,967
+reports, 0 differences; among the reports that a removal saves, the removed level was the first 562 times, the last 566 times and one in
+between 1,013 times.
+
+## What is *not* proven (part 2)
+
+- **The specification**: `removals` and `tolerated` say what the puzzle says, on top of part 1's. Both are short and pinned on the puzzle's
+  sentences; `removalsLength` proves the number of removals.
+- Everything in part 1's list (the printer, getting to the lines, memory, the compiler).
+
+The test has no unproven part, and no refusal but the reading's.

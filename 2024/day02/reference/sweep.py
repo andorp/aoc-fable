@@ -1,4 +1,4 @@
-"""Random sweep for 2024 Day 2: compare both bundles with part1.py on random lists of reports.
+"""Random sweep for 2024 Day 2: compare both bundles of each part with part1.py and part2.py on random lists of reports.
 
 Draws inputs in a few shapes, so that every rule is exercised at its edges:
   - walk: reports that walk from a random start with steps drawn from -4..4, so steps of 0, 3 and 4
@@ -8,13 +8,17 @@ Draws inputs in a few shapes, so that every rule is exercised at its edges:
   - short: reports of one or two levels;
   - padded: like walk, written with leading zeros ("007");
   - big: like steady, around a 30-digit number;
+  - near: a safe report (as steady, with no bad step) with one level put in at a random place, the two ends
+    included: a report that the Problem Dampener (part 2) makes safe, unless the new level happens to fit;
+  - near2: the same with two levels put in, which one removal can't undo (unless one of them fits);
   - bad: a valid input with one line spoiled (two spaces, a trailing space, a sign, a letter, a blank line),
     which both must refuse.
-Each input runs with `node js/part1.js` and `node js/part1.opt.js`, and every output must equal the
-reference. The program has no refusal of its own for a valid input (the test is proven to decide the
+Each input runs with `node js/partN.js` and `node js/partN.opt.js` for each part that is built, and every
+output must equal that part's reference. The program has no refusal of its own for a valid input (the test is proven to decide the
 specification), so any refusal of a valid input counts as a difference. The sweep also counts how many
 safe and unsafe reports it drew, and how many turned on an edge: a step of exactly 3 or 4, an equal pair,
-or a turn after the first pair.
+or a turn after the first pair; and for part 2, which level a removal that works leaves out (the first,
+the last, one in between) and how many reports no removal makes safe.
 
     python3 2024/day02/reference/sweep.py [count] [seed]     # default 300 inputs, seed 1
 
@@ -33,6 +37,16 @@ DAY = os.path.join(ROOT, "2024", "day02")
 def safe(levels):
     pairs = list(zip(levels, levels[1:]))
     return (all(a < b for a, b in pairs) or all(a > b for a, b in pairs)) and all(1 <= abs(a - b) <= 3 for a, b in pairs)
+
+
+def removable(levels):
+    """Which removals make the report safe: 'first', 'last', 'inner' (each once), or 'never'."""
+    if safe(levels):
+        return set()
+    ks = [i for i in range(len(levels)) if safe(levels[:i] + levels[i + 1:])]
+    if not ks:
+        return {"never"}
+    return {"first" if i == 0 else "last" if i == len(levels) - 1 else "inner" for i in ks}
 
 
 def edges(levels):
@@ -55,6 +69,16 @@ def report(rng, shape):
         return [rng.randint(0, 9) for _ in range(n)]
     n = rng.randint(3, 9)
     base = 10 ** 29 if shape == "big" else 0
+    if shape in ("near", "near2"):
+        up = rng.random() < 0.5
+        xs = [rng.randint(30, 60)]
+        for _ in range(n - 1):
+            xs.append(xs[-1] + (1 if up else -1) * rng.randint(1, 3))
+        for _ in range(1 if shape == "near" else 2):
+            i = rng.randint(0, len(xs))
+            near = xs[min(i, len(xs) - 1)]
+            xs.insert(i, max(0, near + rng.randint(-5, 5)))
+        return xs
     if shape in ("walk", "padded"):
         xs = [rng.randint(5, 40)]
         for _ in range(n - 1):
@@ -88,11 +112,12 @@ def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 300
     rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
     differ = 0
-    shapes, verdicts, hits = {}, {True: 0, False: 0}, {}
+    shapes, verdicts, hits, removed = {}, {True: 0, False: 0}, {}, {}
+    parts = [n for n in ("1", "2") if os.path.exists(os.path.join(DAY, "js", "part%s.js" % n))]
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "in")
         for _ in range(count):
-            shape = rng.choice(["walk", "steady", "short", "padded", "big", "bad"])
+            shape = rng.choice(["walk", "steady", "short", "padded", "big", "near", "near2", "bad"])
             shapes[shape] = shapes.get(shape, 0) + 1
             kind = "steady" if shape == "bad" else shape
             reps = [report(rng, kind) for _ in range(rng.randint(0, 30))]
@@ -110,17 +135,21 @@ def main():
                     verdicts[safe(r)] += 1
                     for e in edges(r):
                         hits[e] = hits.get(e, 0) + 1
+                    for e in removable(r):
+                        removed[e] = removed.get(e, 0) + 1
             text = "".join(l + "\n" for l in lines)
             with open(path, "w") as f:
                 f.write(text)
-            want = run(["python3", os.path.join(DAY, "reference", "part1.py"), path])
-            for js in ("part1.js", "part1.opt.js"):
-                got = run(["node", os.path.join(DAY, "js", js), path])
-                if (got.startswith("refused") and want.startswith("refused")) or got == want:
-                    continue
-                differ += 1
-                print("DIFFER (%s, %s): want %r, got %r\n%s" % (shape, js, want, got, text))
-    print("%d inputs %s: %d differ; reports drawn: %d safe, %d unsafe; edges %s" % (count, shapes, differ, verdicts[True], verdicts[False], hits))
+            for part in parts:
+                want = run(["python3", os.path.join(DAY, "reference", "part%s.py" % part), path])
+                for js in ("part%s.js" % part, "part%s.opt.js" % part):
+                    got = run(["node", os.path.join(DAY, "js", js), path])
+                    if (got.startswith("refused") and want.startswith("refused")) or got == want:
+                        continue
+                    differ += 1
+                    print("DIFFER (%s, %s): want %r, got %r\n%s" % (shape, js, want, got, text))
+    print("%d inputs %s, parts %s: %d differ; reports drawn: %d safe, %d unsafe; edges %s; part 2, removals that work %s"
+          % (count, shapes, "+".join(parts), differ, verdicts[True], verdicts[False], hits, removed))
 
 
 main()

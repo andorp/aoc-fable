@@ -18,7 +18,9 @@
 //   - `appendAssoc` and `foldlAppend` (a left fold over two lists is a fold over the first, then the second): 2025 Day 6;
 //   - `foldlPush` (pushing every element onto a stack is reversing: the newest on top) and `mapCong` (functions
 //     equal at every element map a list alike): 2025 Day 6 part 2;
-//   - `lenMap` (a map keeps the length) and `nthPast` (as many steps on as the list is long, there is nothing): 2025 Day 7 part 2.
+//   - `lenMap` (a map keeps the length) and `nthPast` (as many steps on as the list is long, there is nothing): 2025 Day 7 part 2;
+//   - `removals` (every list with one element left out) with `removalsLength`, and `revOntoAppend` (reversing onto a list
+//     is appending the reversed list): 2024 Day 2 part 2.
 //
 // `natAdd` recurses on its left argument, so each lemma is stated in the shape its induction peels:
 // a length `S(natAdd(j, k))` loses one `S` per step of j with no lemma, and only `plusZero` and
@@ -436,6 +438,26 @@ erased function numberAt<A>(k : Nat, xs : List<A>, i : Nat)
   Cons(x, rest) => switch i { Z => Refl; S(q) => numberAt<A>(S(k), rest, q); };
 }
 
+// ---------------------------------------------------------------------------
+// L11. Every list with one element left out (2024 Day 2 part 2)
+// ---------------------------------------------------------------------------
+//
+// `removals(xs)`: xs without its first element, then the lists that keep the first and leave out one of
+// the rest; as many lists as xs has elements (`removalsLength`), the one without position i at i. Only
+// types should name it: it has n lists of n - 1 elements. `revOntoAppend`: reversing onto a list is
+// appending the reversed list, the bridge from a loop's reversed prefix to `appendList`.
+
+function removals<A>(xs : List<A>) -> List<List<A>> = switch xs {
+  Nil => Nil;
+  Cons(x, rest) => Cons(rest, map<List<A>, List<A>>((ys : List<A>) => Cons(x, ys), removals<A>(rest)));
+}
+erased function removalsLength<A>(xs : List<A>) -> Id<Nat>[lengthNat(removals<A>(xs)), lengthNat(xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => cong((z : Nat) => S(z), trans(lenMap<List<A>, List<A>>((ys : List<A>) => Cons(x, ys), removals<A>(rest)), removalsLength<A>(rest)));
+}
+erased function revOntoAppend<A>(seen : List<A>, ys : List<A>) -> Id<List<A>>[reverseOnto(seen, ys), appendList(reverse(seen), ys)] =
+  trans(cong((z : List<A>) => reverseOnto(z, ys), sym(reverseReverse<A>(seen))), reverseOntoTwice<A>(reverse(seen), Nil, ys))
+
 export {
   nth, headOf, tailOf, allSome, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
@@ -446,5 +468,6 @@ export {
   Run, MkRun, sort, sortBy, mergeBy, pushRuns, carryRun, mergeRuns,
   setNth, sumNat, sumCong, sumSet, tally, tallyLeq, tallyMap, tallyCong,
   appendAssoc, foldlAppend, foldlPush, mapCong, lenMap, nthPast,
-  numberFrom, tagOpt, numberAt
+  numberFrom, tagOpt, numberAt,
+  removals, removalsLength, revOntoAppend
 }

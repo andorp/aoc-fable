@@ -173,6 +173,9 @@ From its part 2: `sumCounts` (`sorted.fab` S6; lists with the same counts have t
 From 2024 Day 2: `Decided(b)` with `Passes`/`Fails` (a `Bool` decided with its evidence both ways), `bothCong` and `bothSwap` (`prop.fab`), `Tallied` +
 `tallyDecided` (`pairs.fab`; counting the answers of such a test is `tally` of what it decides, as a loop), `sorted.fab` S7 (`inOrder` as a chain test
 over any relation: `inOrderLoop` with `inOrderLoopSound`/`inOrderLoopComplete`, `inOrderMapIs`, `inOrderBoth`), `tallyCong` (`list.fab`).
+From its part 2: `sorted.fab` S8 (`almostInOrder`: in order with at most one element left out, `decideAlmost` in linear time, `Scan`/`scanChain`, the
+theorem `oneOut` for any relation), `removals` + `removalsLength`, `revOntoAppend` (`list.fab` L11), `pairs.fab` P10 (`anyWith` through `map`, an
+implication, an `either` and `removals`), and the `Decided` combinators `decideBool`, `decidedOr`, `decidedIff` with lemmas about `either` (`prop.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -363,7 +366,9 @@ every test) with a theorem that only one list fits it, and a library sort proven
 a list that depends only on its counts, by the layer cake, and a walk over two sorted lists as a state machine whose states carry the invariant,
 proven step by step so that no run-time check is needed (2024 Day 1 part 2), and a count from a test that decides the specification
 both ways, a decision with its evidence (`Decided`), since a test that is only sound undercounts unseen, with an "or" of two "for all"s
-picked by the first step and two chain tests fused into one (2024 Day 2).
+picked by the first step and two chain tests fused into one (2024 Day 2), and "some deletion works" decided by two tries at the first
+failing step, from a theorem that every other deletion keeps that step, for any relation, with the decisions of two directions joined
+and carried to the specification along two implications (2024 Day 2 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1572,6 +1577,25 @@ effect function main() -{IO}-> Unit {
   and a specification written with `both` meet with no lemma.
 - **The `lib/` imports dominate a small day's check**: 8.7 of 10.6 s (`sorted`, `pairs`, `howmany`, `decimal`, `reading`, `bin`); the day's proofs
   took about a second and its pins another.
+
+### The release, 0.48.0 (2024 Day 2 part 2)
+
+- **Split a test inside a loop with `switch decideBool(t) { Passes(yes) => …; Fails(no) => … }`, not with a helper.** Part 1's idiom (pass
+  `t` as a variable `s` with `e : Id<Bool>[t, s]` and `Refl` to a helper, `if (s)` there) checks in a loop too, but the loop and the helper
+  then call each other, and mutual recursion is not turned into a loop: a scan over a report of 20,000 levels overflowed node's stack. With
+  the `switch` in the loop's own body, the recursive call is a tail call, and `--opt` emits a `while (true)`.
+- **Combine decisions, then move them**: `decidedOr` joins two `Decided`s by `either`, and `decidedIff(b, c, d, sound, complete)` turns a
+  `Decided(b)` into a `Decided(c)` along two implications (`lib/prop.fab`). The program's test can be about other things (two directions, the
+  `Num`s) than the specification (`tolerated` of the `Nat` levels), and only these two implications connect them: no `Id` between the two
+  recursive functions, which the checker refuses (part 1).
+- **A context that is kept, reversed, makes a list induction structural.** A claim about lists behind a fixed prefix, stated as
+  `reverseOnto(c, ys)`, moves one element into the context by computation: `reverseOnto(Cons(q, c), ys)` is `reverseOnto(c, Cons(q, ys))`.
+  `oneOut` needs no `appendAssoc` that way, and a scan's `seen` keeps "the whole list is `seen` put back in front of the rest" for free.
+- **A type error in a variant is not always a bug.** Testing only `[a] ++ post` for "without b" looks right (the scan got as far as a, so
+  `pre ++ [a]` is in order), but the proof is about the whole list, so it is refused: a lemma is missing. The same shortcut for "without a"
+  is a real bug (the level before a meets b), refused with the same kind of message. Work out which before writing it up.
+- **A theorem about neighbours needs no order laws.** "Every other deletion keeps a next to b" holds for any relation; the paper argument
+  ("the levels before a go up, so …") reaches for transitivity, which "one to three up" doesn't have.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

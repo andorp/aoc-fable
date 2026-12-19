@@ -26,21 +26,28 @@
 //     next pass r". `inOrderLoop`, the same test as a loop (`inOrder` recurses inside `both`), with
 //     `inOrderLoopSound` and `inOrderLoopComplete` (two implications: see there why not an equation); `inOrderMapIs`, through a map, as an equation when the two relations agree at every pair
 //     (`inOrderMap` is only the implication); `inOrderBoth`, two relations tested at once are each tested.
+//   - S8, in order but for one element (2024 Day 2 part 2). `almostInOrder(r, xs)`: xs or one of its `removals`
+//     (lib/list.fab) is in order. `decideAlmost` decides it in linear time, with the evidence both ways: `scanChain`
+//     finds the first neighbours a, b with r(a, b) false (`Scan`: `Clean` or `Break` with what is before and after),
+//     and only the lists without a and without b are tested. `oneOut` proves that no other removal can work, for
+//     any relation, with no transitivity: every other removal keeps a next to b (`brokenAt`).
 //
 // The proofs split a computed `Bool` (`c(a, b) <= 0`, `top.height === r.height`) the usual way: the
 // recursive calls are made first, and a helper that takes the `Bool` as a variable splits it with `if`
 // (`mergeStep`, `carryStep`, …), so nothing about `Int` comparisons is ever needed.
 
-import { List, Cons, Nil, map } from "fable:list"
+import { List, Cons, Nil, map, appendList, reverse, reverseOnto } from "fable:list"
 import { Nat, Z, S, natAdd, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue, IsFalse, trivial } from "fable:prop"
-import { both, not, andL, andR, andI, isTrueId, idIsTrue, bothSwap } from "./prop.fab"
+import { both, either, not, andL, andR, andI, isTrueId, idIsTrue, bothSwap, bothFalseL, bothFalseR, neither, falseBy, laterTrue,
+  eitherBoth, eitherSkip, eitherDrop, Decided, Passes, Fails, decideBool } from "./prop.fab"
 import { transport } from "./id.fab"
 import { succIf } from "./nat.fab"
 import { predEq, plusZero, plusSucc, plusAssoc, plusSwap, natLeqRefl, natLeqTrans, natLeqAntisym, otherWay,
   leqSucc, leqFalse, leqPlusFst, leqPlusSelf, upTo, leqSelf } from "./natprops.fab"
-import { tally, tallyMap, sumNat, sortBy, mergeBy, Run, MkRun, pushRuns, carryRun, mergeRuns } from "./list.fab"
+import { tally, tallyMap, sumNat, sortBy, mergeBy, Run, MkRun, pushRuns, carryRun, mergeRuns, removals, revOntoAppend } from "./list.fab"
+import { anyWith, anyMapOut, removedFirst, removedSecond } from "./pairs.fab"
 import { Bin, toNat, binLeq, binLeqIs } from "./bin.fab"
 
 // ---------------------------------------------------------------------------
@@ -555,6 +562,136 @@ erased function inOrderBoth<A>(p : (A, A) -> Bool, q : (A, A) -> Bool, r : (A, A
       bothSwap(leads<A>(p, a, rest), leads<A>(q, a, rest), inOrder<A>(p, rest), inOrder<A>(q, rest))));
 }
 
+// ---------------------------------------------------------------------------
+// S8. In order but for one element (2024 Day 2 part 2)
+// ---------------------------------------------------------------------------
+//
+// `almostInOrder(r, xs)`: xs is in order, or some list of `removals(xs)` (lib/list.fab: xs with one element left
+// out) is. For any relation: no transitivity is assumed, since leaving out an element makes two new neighbours.
+// The test is linear: find the first two neighbours a, b with r(a, b) false (`scanChain`), and try only the two
+// lists without a and without b. Why that is enough (`oneOut`): every other removal leaves a and b side by side
+// (`brokenAt`), so that list isn't in order either. `decideAlmost` returns the answer with its evidence both ways.
+
+// the neighbours a, b with r(a, b) false break the chain wherever they stand
+erased function brokenIn<A>(r : (A, A) -> Bool, u : List<A>, a : A, b : A, zs : List<A>, bad : Id<Bool>[r(a, b), false])
+    -> Id<Bool>[inOrder<A>(r, appendList(u, Cons(a, Cons(b, zs)))), false] = switch u {
+  Nil => bothFalseL(r(a, b), inOrder<A>(r, Cons(b, zs)), bad);
+  Cons(q, more) => bothFalseR(leads<A>(r, q, appendList(more, Cons(a, Cons(b, zs)))), inOrder<A>(r, appendList(more, Cons(a, Cons(b, zs)))),
+    brokenIn<A>(r, more, a, b, zs, bad));
+}
+// ... also behind a prefix c that is kept (reversed, as `reverseOnto` puts it back)
+erased function brokenAt<A>(r : (A, A) -> Bool, c : List<A>, u : List<A>, a : A, b : A, zs : List<A>, bad : Id<Bool>[r(a, b), false])
+    -> Id<Bool>[inOrder<A>(r, reverseOnto(c, appendList(u, Cons(a, Cons(b, zs))))), false] = switch c {
+  Nil => brokenIn<A>(r, u, a, b, zs, bad);
+  Cons(s, more) => brokenAt<A>(r, more, Cons(s, u), a, b, zs, bad);
+}
+// none of the lists that keep both a and b is in order
+erased function noneLater<A>(r : (A, A) -> Bool, c : List<A>, a : A, b : A, rs : List<List<A>>, bad : Id<Bool>[r(a, b), false])
+    -> Id<Bool>[anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, reverseOnto(c, ys)),
+         map<List<A>, List<A>>((ys : List<A>) => Cons(a, ys), map<List<A>, List<A>>((ys : List<A>) => Cons(b, ys), rs))), false] = switch rs {
+  Nil => Refl;
+  Cons(zs, more) => neither(inOrder<A>(r, reverseOnto(c, Cons(a, Cons(b, zs)))),
+    anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, reverseOnto(c, ys)),
+      map<List<A>, List<A>>((ys : List<A>) => Cons(a, ys), map<List<A>, List<A>>((ys : List<A>) => Cons(b, ys), more))),
+    brokenAt<A>(r, c, Nil, a, b, zs, bad), noneLater<A>(r, c, a, b, more, bad));
+}
+// THE THEOREM: if a removal puts pre ++ [a, b] ++ post in order (behind c), it is the one without a or without b
+erased function oneOut<A>(r : (A, A) -> Bool, c : List<A>, pre : List<A>, a : A, b : A, post : List<A>, bad : Id<Bool>[r(a, b), false])
+    -> (h : IsTrue(anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, reverseOnto(c, ys)), removals<A>(appendList(pre, Cons(a, Cons(b, post)))))))
+    -> IsTrue(either(inOrder<A>(r, reverseOnto(c, appendList(pre, Cons(b, post)))), inOrder<A>(r, reverseOnto(c, appendList(pre, Cons(a, post)))))) = switch pre {
+  Nil => (h) => eitherDrop(inOrder<A>(r, reverseOnto(c, Cons(b, post))), inOrder<A>(r, reverseOnto(c, Cons(a, post))),
+    anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, reverseOnto(c, ys)),
+      map<List<A>, List<A>>((ys : List<A>) => Cons(a, ys), map<List<A>, List<A>>((ys : List<A>) => Cons(b, ys), removals<A>(post)))),
+    noneLater<A>(r, c, a, b, removals<A>(post), bad), h);
+  Cons(q, more) => (h) => oneOut<A>(r, Cons(q, c), more, a, b, post, bad)(
+    anyMapOut<List<A>, List<A>>((ys : List<A>) => inOrder<A>(r, reverseOnto(c, ys)), (ys : List<A>) => Cons(q, ys),
+        removals<A>(appendList(more, Cons(a, Cons(b, post)))))(
+      eitherSkip(inOrder<A>(r, reverseOnto(c, appendList(more, Cons(a, Cons(b, post))))),
+        anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, reverseOnto(c, ys)),
+          map<List<A>, List<A>>((ys : List<A>) => Cons(q, ys), removals<A>(appendList(more, Cons(a, Cons(b, post)))))),
+        brokenAt<A>(r, c, more, a, b, post, bad), h)));
+}
+
+// The scan: in order, or the first neighbours a, b with r(a, b) false, with what is before and after them
+data Scan<A>(r : (A, A) -> Bool, xs : List<A>) {
+  Clean(erased ok : Id<Bool>[inOrder<A>(r, xs), true])
+| Break(pre : List<A>, a : A, b : A, post : List<A>, erased at : Id<List<A>>[xs, appendList(pre, Cons(a, Cons(b, post)))],
+    erased bad : Id<Bool>[r(a, b), false])
+}
+// a loop over xs, with the elements passed in `seen` (newest first): what is left decides the order, and
+// xs is `seen` put back in front of it
+function scanFrom<A>(r : (A, A) -> Bool, erased xs : List<A>, seen : List<A>, x : A, rest : List<A>,
+    erased e1 : Id<Bool>[inOrder<A>(r, xs), inOrder<A>(r, Cons(x, rest))], erased e2 : Id<List<A>>[xs, reverseOnto(seen, Cons(x, rest))])
+    -> Scan<A>(r, xs) = switch rest {
+  Nil => Clean(r, xs, e1);
+  Cons(y, more) => switch decideBool(r(x, y)) {
+    Passes(yes) => scanFrom<A>(r, xs, Cons(x, seen), y, more, keepStep<A>(r, xs, x, y, more, e1, yes), e2);
+    Fails(no) => Break(r, xs, reverse(seen), x, y, more, trans(e2, revOntoAppend<A>(seen, Cons(x, Cons(y, more)))), no);
+  };
+}
+// Helper: a first step that passes leaves the rest to decide
+erased function keepStep<A>(r : (A, A) -> Bool, xs : List<A>, x : A, y : A, more : List<A>,
+    e1 : Id<Bool>[inOrder<A>(r, xs), inOrder<A>(r, Cons(x, Cons(y, more)))], yes : Id<Bool>[r(x, y), true])
+    -> Id<Bool>[inOrder<A>(r, xs), inOrder<A>(r, Cons(y, more))] =
+  trans(e1, cong((z : Bool) => both(z, inOrder<A>(r, Cons(y, more))), yes))
+function scanChain<A>(r : (A, A) -> Bool, xs : List<A>) -> Scan<A>(r, xs) = switch xs {
+  Nil => Clean(r, Nil, Refl);
+  Cons(x, rest) => scanFrom<A>(r, Cons(x, rest), Nil, x, rest, Refl, Refl);
+}
+
+// the specification: in order, or in order with one element left out
+function almostInOrder<A>(r : (A, A) -> Bool, xs : List<A>) -> Bool =
+  either(inOrder<A>(r, xs), anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(xs)))
+
+// the test, decided with its evidence: one scan, and at most two more walks (`inOrderLoop`)
+function decideAlmost<A>(r : (A, A) -> Bool, xs : List<A>) -> Decided(almostInOrder<A>(r, xs)) = switch scanChain<A>(r, xs) {
+  Clean(ok) => Passes(almostInOrder<A>(r, xs), cleanAlmost<A>(r, xs, ok));
+  Break(pre, a, b, post, at, bad) => switch decideBool(inOrderLoop<A>(r, appendList(pre, Cons(b, post)))) {
+    Passes(y1) => Passes(almostInOrder<A>(r, xs), withoutA<A>(r, xs, pre, a, b, post, at, y1));
+    Fails(n1) => switch decideBool(inOrderLoop<A>(r, appendList(pre, Cons(a, post)))) {
+      Passes(y2) => Passes(almostInOrder<A>(r, xs), withoutB<A>(r, xs, pre, a, b, post, at, y2));
+      Fails(n2) => Fails(almostInOrder<A>(r, xs), neitherOut<A>(r, xs, pre, a, b, post, at, bad, n1, n2));
+    };
+  };
+}
+// in order already
+erased function cleanAlmost<A>(r : (A, A) -> Bool, xs : List<A>, ok : Id<Bool>[inOrder<A>(r, xs), true]) -> Id<Bool>[almostInOrder<A>(r, xs), true] =
+  cong((z : Bool) => either(z, anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(xs))), ok)
+// without a, in order
+erased function withoutA<A>(r : (A, A) -> Bool, xs : List<A>, pre : List<A>, a : A, b : A, post : List<A>,
+    at : Id<List<A>>[xs, appendList(pre, Cons(a, Cons(b, post)))], y1 : Id<Bool>[inOrderLoop<A>(r, appendList(pre, Cons(b, post))), true])
+    -> Id<Bool>[almostInOrder<A>(r, xs), true] =
+  isTrueId(almostInOrder<A>(r, xs), laterTrue(inOrder<A>(r, xs), anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(xs)),
+    transport((z : List<A>) => IsTrue(anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(z))), sym(at))(
+      removedFirst<A>((ys : List<A>) => inOrder<A>(r, ys), pre, a, Cons(b, post))(
+        inOrderLoopSound<A>(r, appendList(pre, Cons(b, post)))(idIsTrue(inOrderLoop<A>(r, appendList(pre, Cons(b, post))), y1))))))
+// without b, in order
+erased function withoutB<A>(r : (A, A) -> Bool, xs : List<A>, pre : List<A>, a : A, b : A, post : List<A>,
+    at : Id<List<A>>[xs, appendList(pre, Cons(a, Cons(b, post)))], y2 : Id<Bool>[inOrderLoop<A>(r, appendList(pre, Cons(a, post))), true])
+    -> Id<Bool>[almostInOrder<A>(r, xs), true] =
+  isTrueId(almostInOrder<A>(r, xs), laterTrue(inOrder<A>(r, xs), anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(xs)),
+    transport((z : List<A>) => IsTrue(anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(z))), sym(at))(
+      removedSecond<A>((ys : List<A>) => inOrder<A>(r, ys), pre, a, b, post)(
+        inOrderLoopSound<A>(r, appendList(pre, Cons(a, post)))(idIsTrue(inOrderLoop<A>(r, appendList(pre, Cons(a, post))), y2))))))
+// neither: xs isn't in order (a, b), and by `oneOut` no removal is
+erased function neitherOut<A>(r : (A, A) -> Bool, xs : List<A>, pre : List<A>, a : A, b : A, post : List<A>,
+    at : Id<List<A>>[xs, appendList(pre, Cons(a, Cons(b, post)))], bad : Id<Bool>[r(a, b), false],
+    n1 : Id<Bool>[inOrderLoop<A>(r, appendList(pre, Cons(b, post))), false], n2 : Id<Bool>[inOrderLoop<A>(r, appendList(pre, Cons(a, post))), false])
+    -> Id<Bool>[almostInOrder<A>(r, xs), false] =
+  falseBy(almostInOrder<A>(r, xs), either(inOrderLoop<A>(r, appendList(pre, Cons(b, post))), inOrderLoop<A>(r, appendList(pre, Cons(a, post)))),
+    (h) => almostOut<A>(r, xs, pre, a, b, post, at, bad, h),
+    neither(inOrderLoop<A>(r, appendList(pre, Cons(b, post))), inOrderLoop<A>(r, appendList(pre, Cons(a, post))), n1, n2))
+erased function almostOut<A>(r : (A, A) -> Bool, xs : List<A>, pre : List<A>, a : A, b : A, post : List<A>,
+    at : Id<List<A>>[xs, appendList(pre, Cons(a, Cons(b, post)))], bad : Id<Bool>[r(a, b), false], h : IsTrue(almostInOrder<A>(r, xs)))
+    -> IsTrue(either(inOrderLoop<A>(r, appendList(pre, Cons(b, post))), inOrderLoop<A>(r, appendList(pre, Cons(a, post))))) =
+  eitherBoth(inOrder<A>(r, appendList(pre, Cons(b, post))), inOrder<A>(r, appendList(pre, Cons(a, post))),
+    inOrderLoop<A>(r, appendList(pre, Cons(b, post))), inOrderLoop<A>(r, appendList(pre, Cons(a, post))),
+    (k) => inOrderLoopComplete<A>(r, appendList(pre, Cons(b, post)))(k), (k) => inOrderLoopComplete<A>(r, appendList(pre, Cons(a, post)))(k),
+    oneOut<A>(r, Nil, pre, a, b, post, bad)(
+      transport((z : List<A>) => IsTrue(anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(z))), at)(
+        eitherSkip(inOrder<A>(r, xs), anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(xs)),
+          trans(cong((z : List<A>) => inOrder<A>(r, z), at), brokenIn<A>(r, pre, a, b, post, bad)), h))))
+
 export {
   leads, inOrder, SameCounts, Reflexive, Transitive, Antisymmetric, Total,
   notAbove, skipTrue, zeroSo, succIfInj, leadsTrans, noneBelow, headBelow, tailCounts, nilCons, consNil, consEq, sortedUnique,
@@ -564,5 +701,7 @@ export {
   countsRefl, countsSym, countsTrans, countsMap, leadsMap, inOrderMap,
   natRefl, natTrans, natAnti, natSortedUnique, binCmp, cmpIs, cmpTotalBy, binTotal, binInOrder,
   above, over, layerOne, layers, layerStep, layersCons, layersNil, succUp, layerLow, highStep, layerHigh, sumLayers, layersSame, underSum, sumCounts,
-  inOrderLoop, inOrderLoopSound, inOrderLoopComplete, leadsMapIs, inOrderMapIs, leadsBoth, inOrderBoth
+  inOrderLoop, inOrderLoopSound, inOrderLoopComplete, leadsMapIs, inOrderMapIs, leadsBoth, inOrderBoth,
+  brokenIn, brokenAt, noneLater, oneOut, Scan, Clean, Break, scanFrom, keepStep, scanChain, almostInOrder, decideAlmost,
+  cleanAlmost, withoutA, withoutB, neitherOut, almostOut
 }
