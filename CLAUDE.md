@@ -170,6 +170,9 @@ From 2024 Day 1: `sorted.fab` (`inOrder(le, xs)`, `SameCounts<A>(xs, ys)`: every
 `binTotal`, `binInOrder`), `tallyMap` (`list.fab`), and `pushRuns`/`carryRun`/`mergeRuns` exported from `list.fab`.
 From its part 2: `sumCounts` (`sorted.fab` S6; lists with the same counts have the same sum of any `g : (A) -> Nat`, by the layer cake),
 `sumCong` (`list.fab`), and `natprops.fab` N21 (`eqAbove`, `eqBelow`, `natEqSym`).
+From 2024 Day 2: `Decided(b)` with `Passes`/`Fails` (a `Bool` decided with its evidence both ways), `bothCong` and `bothSwap` (`prop.fab`), `Tallied` +
+`tallyDecided` (`pairs.fab`; counting the answers of such a test is `tally` of what it decides, as a loop), `sorted.fab` S7 (`inOrder` as a chain test
+over any relation: `inOrderLoop` with `inOrderLoopSound`/`inOrderLoopComplete`, `inOrderMapIs`, `inOrderBoth`), `tallyCong` (`list.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -358,7 +361,9 @@ enough 3 × 3 boxes, or a placement tested cell by cell), a proof that nothing f
 principle), or open, with the true count proven to lie between the two ends (2025 Day 12), and "the list in ascending order" as a description (in order, the same counts under
 every test) with a theorem that only one list fits it, and a library sort proven after the fact, without changing it (2024 Day 1), and a sum over
 a list that depends only on its counts, by the layer cake, and a walk over two sorted lists as a state machine whose states carry the invariant,
-proven step by step so that no run-time check is needed (2024 Day 1 part 2).
+proven step by step so that no run-time check is needed (2024 Day 1 part 2), and a count from a test that decides the specification
+both ways, a decision with its evidence (`Decided`), since a test that is only sound undercounts unseen, with an "or" of two "for all"s
+picked by the first step and two chain tests fused into one (2024 Day 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1540,6 +1545,33 @@ effect function main() -{IO}-> Unit {
   term and the order, not which list `score` passes: say so, and let the reader check that one line.
 - **A field of an erased value built by an erased function** projects in a proof: `ascendingOf(…).same` unfolds `ascendingOf` to its
   `MkAscending(…)`. Nothing builds it at run time.
+
+### The release, 0.48.0 (2024 Day 2)
+
+- **A count needs a test that is complete, not only sound.** A wrong `false` is an answer too: a report counted as unsafe. Let the test return
+  `Decided(b)` (`lib/prop.fab`: `Passes` with `Id<Bool>[b, true]`, `Fails` with `Id<Bool>[b, false]`, both erased) and count with
+  `tallyDecided` (`lib/pairs.fab`), whose result is `tally` of the specification. A test that wrongly required steps of at most two would
+  have printed 39 instead of 299; with `Decided` its `Fails` arm has no proof.
+- **No `Id` between two different recursive functions, not even passed on.** The 2025 Day 11 part 2 problem is wider than a lemma's own
+  statement: `same(f(xs), g(xs), e)` with `same(t, n, e : Id<Bool>[t, n]) -> Id<Bool>[t, n] = e` is
+  `budget error: conversion nested too deeply (kernel depth budget 103) …`, though returning `e` itself checks. So `trans`, `cong` and
+  `sameBy` can't build one. Same head with different recursive *function arguments* (`h(f, xs)` against `h(g, xs)`) is refused too; one
+  function with different arguments (`f(xs)`, `f(ys)`), or `inOrder(up, xs)` against `inOrder(down, xs)` with non-recursive relations, is
+  fine. State such a fact as two implications with goal lambdas (`inOrderLoopSound`, `inOrderLoopComplete`): they check.
+- **An applied parameter in an erased argument: the slot's type decides.** The same term `step<f(x)>(n, e)` (`f` an erased parameter, `f(x)`
+  written as an implicit, 2026 Day 10 part 2's fix) is accepted in a slot of type `Id<Nat>[n, n]` and refused, ``totality error: `f` is applied
+  in an `erased` argument but is not a named definition …``, in one of type `Id<Nat>[pick(f(x), n), n]`, with or without `trans`, in a loop or
+  not. A loop's invariant usually mentions `f` (`Id<Nat>[tally<A>(f, xs), …]`). Take the step into a lemma and pass `f` unapplied
+  (`passStep<A>(f, xs, x, more, acc, inv, yes)`): accepted in the same slot.
+- **A pin for what the program and the specification read alike.** A `levels` that drops a level is caught by the proof only because the program
+  reads every level; changed together, the example's verdicts and count stay the same. Pin the read-out of the input itself (`exampleLevels`).
+- **A rule implied by another is held only by a pin.** "Differ by at least one" follows from "strictly increasing": dropped from `gentle`, the
+  proofs still go through (after one `cong` that spelled `gentle` out) and print the same answers. Pin it (`5 5` is not gentle). Likewise a
+  specification symmetric in two names (`increasing`, `decreasing`) can't tell them apart: pin which is which.
+- **`andL` reads `IsTrue(c ? d : false)` as `IsTrue(both(c, d))`**: `both` unfolds to that ternary, so a loop written with `?` (for the tail call)
+  and a specification written with `both` meet with no lemma.
+- **The `lib/` imports dominate a small day's check**: 8.7 of 10.6 s (`sorted`, `pairs`, `howmany`, `decimal`, `reading`, `bin`); the day's proofs
+  took about a second and its pins another.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

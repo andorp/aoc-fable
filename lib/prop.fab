@@ -299,6 +299,23 @@ erased function sameBy(t : Bool, n : Bool, sound : (h : IsTrue(t)) -> Id<Bool>[n
 erased function xorCong(a : Bool, b : Bool, c : Bool, d : Bool, e1 : Id<Bool>[a, b], e2 : Id<Bool>[c, d]) -> Id<Bool>[xor(a, c), xor(b, d)] =
   switch e1 { Refl => switch e2 { Refl => Refl; }; }
 
+// rewriting both sides of an "and" (2024 Day 2)
+erased function bothCong(a : Bool, b : Bool, c : Bool, d : Bool, e1 : Id<Bool>[a, b], e2 : Id<Bool>[c, d]) -> Id<Bool>[both(a, c), both(b, d)] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+// two "and"s of "and"s, regrouped: (a & b) & (c & d) = (a & c) & (b & d) (2024 Day 2)
+erased function bothSwap(a : Bool, b : Bool, c : Bool, d : Bool) -> Id<Bool>[both(both(a, b), both(c, d)), both(both(a, c), both(b, d))] {
+  if (a) { if (b) { return Refl; } if (c) { return Refl; } return Refl; }
+  return Refl;
+}
+
+// ---------------------------------------------------------------------------
+// A test decided with its evidence (2024 Day 2)
+// ---------------------------------------------------------------------------
+// `Decided(b)`: b is true or b is false, and the value says which, with the equation erased. What a run-time
+// test returns when the proof needs both answers (a count, which a wrong `false` would make too small): the
+// caller can use the result in place of b. Only the constructor reaches the JavaScript.
+data Decided(b : Bool) { Passes(erased yes : Id<Bool>[b, true]) | Fails(erased no : Id<Bool>[b, false]) }
+
 // an "or" written `a ? true : b` that is false: so are its two tests
 erased function eitherFalseL(a : Bool, b : Bool, e : Id<Bool>[a ? true : b, false]) -> Id<Bool>[a, false] {
   if (a) { return switch e { }; }
@@ -311,10 +328,10 @@ erased function eitherFalseR(a : Bool, b : Bool, e : Id<Bool>[a ? true : b, fals
 
 export {
   Or, InL, InR, orCase, And, MkAnd, andOf, andFst, andSnd, decideBy, notBoth,
-  Certified, MkCertified, certify,
+  Certified, MkCertified, certify, Decided, Passes, Fails,
   both, either, implies, not,
   andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,
   eqB, boolSame, eqTrans, eqSymm, eqRefl,
-  xor, xorSelf, xorFalse, xorSym, xorSwap, xorCancel, xorSame, xorCong, sameBy, eitherFalseL, eitherFalseR,
+  xor, xorSelf, xorFalse, xorSym, xorSwap, xorCancel, xorSame, xorCong, sameBy, eitherFalseL, eitherFalseR, bothCong, bothSwap,
   firstTrue, laterTrue, neither, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR, falseBy, trueBy, oneOf2, oneOf3, pickTrue, pickFalse
 }

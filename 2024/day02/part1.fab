@@ -1,0 +1,350 @@
+// 2024 Day 2, part 1: how many reports are safe.
+//
+//   fable run 2024/day02/part1.fab 2024/day02/example   # 2
+//   fable run 2024/day02/part1.fab 2024/day02/input
+//
+// The tutorial is 2024/day02/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day02/part1.md)
+// ===========================================================================
+//
+//   (a) "many reports, one report per line. Each report is a list of numbers
+//        called levels that are separated by spaces"
+//                              -> `Report`: a first level and the others, so a
+//                                 report without levels can't be written; read
+//                                 by printing back                        (sections 1, 6)
+//   (b) "The levels are either all increasing or all decreasing."
+//                              -> `increasing`, `decreasing`, each tested on
+//                                 every two adjacent levels (`inOrder`,
+//                                 lib/sorted.fab), joined by `either`     (section 1)
+//   (c) "Any two adjacent levels differ by at least one and at most three."
+//                              -> `gentle`, with `apart` (lib/nat.fab)    (section 1)
+//   (d) "a report only counts as safe if both of the following are true"
+//                              -> `safe`                                  (section 1)
+//   (e) "How many reports are safe?"
+//                              -> `Answer(rs)`: a number with the proof that it
+//                                 is `tally(safeReport, rs)`, the reports that
+//                                 pass; `exactly`: that many positions of the
+//                                 input hold a safe report                (sections 1, 4)
+//
+// Assumed by the puzzle, checked here: each line is numbers in digits separated by
+// single spaces, as in the example (printed back, refused otherwise), and has at least
+// one level. A report of one level is safe: it has no two adjacent levels to break a rule.
+// An empty input has no reports, and 0 of them are safe.
+//
+// The program doesn't run the specification. It reads the direction off the first two
+// levels and walks the report once with one test per step, in binary: the next level is
+// one to three above (or below) the last. Section 3 proves that this decides `safe`, both
+// ways, for every report, so the count is the specification's: no run-time check, and no
+// refusal but the reading.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, natLt, intToNat, natToInt } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, either, not, idIsTrue, isTrueId, falseBy, bothFalseL, bothCong, Decided, Passes, Fails } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { apart, natToIntAcc } from "../../lib/nat.fab"
+import { natLtAsym, apartSym, natToIntAccIs } from "../../lib/natprops.fab"
+import { tally } from "../../lib/list.fab"
+import { inOrder, inOrderLoop, inOrderLoopSound, inOrderLoopComplete, inOrderMapIs, inOrderBoth } from "../../lib/sorted.fab"
+import { Tallied, MkTallied, tallyDecided, passing, tallyIs } from "../../lib/pairs.fab"
+import { HowMany } from "../../lib/howmany.fab"
+import { Bin, B1, BZ, toNat, add, addSound, binLt, binLeq, binLtIs, binLeqIs } from "../../lib/bin.fab"
+import { Num, Digit, D1, D2, D3, D4, D5, D6, D7, D8, D9, numValue, numText, numGuess, numOfDigits, numBinIs } from "../../lib/decimal.fab"
+import { Read, MkRead, readBack, exactLines } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "Each report is a list of numbers called levels", "one report per line". A
+// report has a first level and the rest: an empty report, which both rules would call safe,
+// can't be written, so a blank line can't be read as one.
+data Report { MkReport(first : Num, more : List<Num>) }
+// Helper: the levels of a report, as numbers
+function levels(r : Report) -> List<Nat> = switch r { MkReport(a, more) => map(numValue, Cons(a, more)); }
+
+// Challenge: "1 3 6 7 9: Safe because the levels are all increasing", "4 4 is neither an
+// increase or a decrease": b is above a, strictly. Decreasing is the same the other way.
+function increasing(a : Nat, b : Nat) -> Bool = natLt(a, b)
+function decreasing(a : Nat, b : Nat) -> Bool = natLt(b, a)
+
+// Challenge: "Any two adjacent levels differ by at least one and at most three."
+const three : Nat = S(S(S(Z)));
+function gentle(a : Nat, b : Nat) -> Bool = both(natLeq(S(Z), apart(a, b)), natLeq(apart(a, b), three))
+
+// Challenge: "a report only counts as safe if both of the following are true: The levels
+// are either all increasing or all decreasing. Any two adjacent levels differ by at least
+// one and at most three." `inOrder(r, xs)` (lib/sorted.fab) is "every level and the next
+// pass r", for any r: the rules as written, three tests over the adjacent pairs.
+function safe(xs : List<Nat>) -> Bool =
+  both(either(inOrder<Nat>(increasing, xs), inOrder<Nat>(decreasing, xs)), inOrder<Nat>(gentle, xs))
+function safeReport(r : Report) -> Bool = safe(levels(r))
+
+// Challenge: "How many reports are safe?" A number with the proof that it is how many
+// reports pass `safeReport` (lib/pairs.fab's `Tallied`). Only the number reaches the JavaScript.
+function Answer(rs : List<Report>) -> Type = Tallied<Report>(safeReport, rs)
+
+// ---------------------------------------------------------------------------
+// 2. The program's test: one direction, one step test, in binary
+// ---------------------------------------------------------------------------
+//
+// The specification tests "all increasing" and "all decreasing" and the differences: three
+// passes. The program reads the direction off the first two levels, then tests each step once:
+// the next level is one to three above the last (a + 1 <= b <= a + 3), or below it. Levels are
+// compared in binary (`Num` carries the number read once into a `Bin`), so a long numeral costs
+// its digits, not its value.
+
+// Helper (program): b is one to three above a
+const threeBin : Bin = B1(B1(BZ));
+function binUp(a : Bin, b : Bin) -> Bool = binLt(a, b) ? binLeq(b, add(a, threeBin)) : false
+// Helper (program): a step up and a step down, between two levels as written
+function numUp(x : Num, y : Num) -> Bool = binUp(x.bin, y.bin)
+function numDown(x : Num, y : Num) -> Bool = binUp(y.bin, x.bin)
+
+// Helper (program): the levels of a report as written
+function nums(r : Report) -> List<Num> = switch r { MkReport(a, more) => Cons(a, more); }
+
+// Challenge: "So, a report only counts as safe if ...". The test, decided with its evidence:
+// `Passes` with the proof that the report is safe, `Fails` with the proof that it isn't.
+function decide(r : Report) -> Decided(safeReport(r)) = switch r {
+  MkReport(a, more) => switch more {
+    Nil => Passes(safeReport(MkReport(a, Nil)), Refl);
+    Cons(b, rest) => decideDir(a, b, rest, binLt(a.bin, b.bin), Refl);
+  };
+}
+// Helper: the direction, read off the first two levels
+function decideDir(a : Num, b : Num, rest : List<Num>, s : Bool, erased e : Id<Bool>[binLt(a.bin, b.bin), s]) -> Decided(safeReport(MkReport(a, Cons(b, rest)))) {
+  if (s) { return decideUp(a, b, rest, e, inOrderLoop<Num>(numUp, Cons(a, Cons(b, rest))), Refl); }
+  return decideDown(a, b, rest, e, inOrderLoop<Num>(numDown, Cons(a, Cons(b, rest))), Refl);
+}
+// Helper: the walk up, and what it means
+function decideUp(a : Num, b : Num, rest : List<Num>, erased e : Id<Bool>[binLt(a.bin, b.bin), true],
+    t : Bool, erased et : Id<Bool>[inOrderLoop<Num>(numUp, Cons(a, Cons(b, rest))), t]) -> Decided(safeReport(MkReport(a, Cons(b, rest)))) {
+  if (t) { return Passes(safeReport(MkReport(a, Cons(b, rest))), upYes(a, b, rest, et)); }
+  return Fails(safeReport(MkReport(a, Cons(b, rest))), upNo(a, b, rest, e, et));
+}
+// Helper: the walk down, and what it means
+function decideDown(a : Num, b : Num, rest : List<Num>, erased e : Id<Bool>[binLt(a.bin, b.bin), false],
+    t : Bool, erased et : Id<Bool>[inOrderLoop<Num>(numDown, Cons(a, Cons(b, rest))), t]) -> Decided(safeReport(MkReport(a, Cons(b, rest)))) {
+  if (t) { return Passes(safeReport(MkReport(a, Cons(b, rest))), downYes(a, b, rest, et)); }
+  return Fails(safeReport(MkReport(a, Cons(b, rest))), downNo(a, b, rest, e, et));
+}
+
+// ---------------------------------------------------------------------------
+// 3. The program's test decides the specification
+// ---------------------------------------------------------------------------
+//
+// Three steps, each an equation, so both answers carry over:
+//   - binary is the numbers: `binUp` on the `Bin`s is `natUp` on the numerals (`numUpIs`);
+//   - one step up is "increasing and gentle" (`risesIs`), one step down "decreasing and gentle"
+//     (`fallsIs`), so the walk up is `inOrder` of both, which is both `inOrder`s (`inOrderBoth`);
+//   - the direction: if the first two levels increase, they don't decrease (`natLtAsym`), so "all
+//     decreasing" is false and "all increasing or all decreasing" is "all increasing"; if they
+//     don't increase, "all increasing" is false.
+// The walk is a loop (`inOrderLoop`), proven to pass the same lists as `inOrder` both ways.
+
+// Helper: a step up in numbers, the program's test in `Nat`
+function natUp(a : Nat, b : Nat) -> Bool = natLt(a, b) ? natLeq(b, natAdd(a, three)) : false
+function natDown(a : Nat, b : Nat) -> Bool = natUp(b, a)
+
+// the binary step is the step in numbers
+erased function binUpIs(a : Bin, b : Bin) -> Id<Bool>[binUp(a, b), natUp(toNat(a), toNat(b))] =
+  bothCong(binLt(a, b), natLt(toNat(a), toNat(b)), binLeq(b, add(a, threeBin)), natLeq(toNat(b), natAdd(toNat(a), three)),
+    binLtIs(a, b), trans(binLeqIs(b, add(a, threeBin)), cong((z : Nat) => natLeq(toNat(b), z), addSound(a, threeBin))))
+// ... and of the numbers as written
+erased function numUpIs(x : Num, y : Num) -> Id<Bool>[numUp(x, y), natUp(numValue(x), numValue(y))] =
+  trans(binUpIs(x.bin, y.bin), trans(cong((z : Nat) => natUp(z, toNat(y.bin)), numBinIs(x)), cong((z : Nat) => natUp(numValue(x), z), numBinIs(y))))
+erased function numDownIs(x : Num, y : Num) -> Id<Bool>[numDown(x, y), natDown(numValue(x), numValue(y))] = numUpIs(y, x)
+// the program's first comparison is `increasing`
+erased function numLtIs(x : Num, y : Num) -> Id<Bool>[binLt(x.bin, y.bin), increasing(numValue(x), numValue(y))] =
+  trans(binLtIs(x.bin, y.bin), trans(cong((z : Nat) => natLt(z, toNat(y.bin)), numBinIs(x)), cong((z : Nat) => natLt(numValue(x), z), numBinIs(y))))
+
+// one to three above is "increasing, and at least one and at most three apart"
+erased function risesIs(a : Nat, b : Nat) -> Id<Bool>[natUp(a, b), both(increasing(a, b), gentle(a, b))] = switch a {
+  Z => switch b { Z => Refl; S(q) => Refl; };
+  S(p) => switch b { Z => Refl; S(q) => risesIs(p, q); };
+}
+// one to three below is "decreasing, and at least one and at most three apart"
+erased function fallsIs(a : Nat, b : Nat) -> Id<Bool>[natDown(a, b), both(decreasing(a, b), gentle(a, b))] =
+  trans(risesIs(b, a), cong((z : Nat) => both(natLt(b, a), both(natLeq(S(Z), z), natLeq(z, three))), apartSym(b, a)))
+
+// the walk up passes exactly the reports that are all increasing and gentle; down likewise
+erased function upIs(xs : List<Num>) -> Id<Bool>[inOrder<Num>(numUp, xs), both(inOrder<Nat>(increasing, map<Num, Nat>(numValue, xs)), inOrder<Nat>(gentle, map<Num, Nat>(numValue, xs)))] =
+  trans(inOrderMapIs<Num, Nat>(numUp, natUp, numValue, (x : Num, y : Num) => numUpIs(x, y), xs),
+    inOrderBoth<Nat>(increasing, gentle, natUp, (a : Nat, b : Nat) => risesIs(a, b), map<Num, Nat>(numValue, xs)))
+erased function downIs(xs : List<Num>) -> Id<Bool>[inOrder<Num>(numDown, xs), both(inOrder<Nat>(decreasing, map<Num, Nat>(numValue, xs)), inOrder<Nat>(gentle, map<Num, Nat>(numValue, xs)))] =
+  trans(inOrderMapIs<Num, Nat>(numDown, natDown, numValue, (x : Num, y : Num) => numDownIs(x, y), xs),
+    inOrderBoth<Nat>(decreasing, gentle, natDown, (a : Nat, b : Nat) => fallsIs(a, b), map<Num, Nat>(numValue, xs)))
+
+// Helper: the specification, when one of "all increasing" (u) and "all decreasing" (d) holds with g
+erased function upSafe(u : Bool, d : Bool, g : Bool, h : IsTrue(both(u, g))) -> Id<Bool>[both(either(u, d), g), true] {
+  if (u) { if (g) { return Refl; } return switch h { }; }
+  return switch h { };
+}
+erased function downSafe(u : Bool, d : Bool, g : Bool, h : IsTrue(both(d, g))) -> Id<Bool>[both(either(u, d), g), true] {
+  if (u) { if (g) { return Refl; } if (d) { return switch h { }; } return switch h { }; }
+  return isTrueId(both(d, g), h);
+}
+// Helper: the specification holds, and one direction is ruled out, so the other holds with g
+erased function upOnly(u : Bool, d : Bool, g : Bool, ed : Id<Bool>[d, false], h : IsTrue(both(either(u, d), g))) -> IsTrue(both(u, g)) =
+  switch ed { Refl => upOnlyBy(u, g, h); }
+erased function upOnlyBy(u : Bool, g : Bool, h : IsTrue(both(either(u, false), g))) -> IsTrue(both(u, g)) {
+  if (u) { return h; } return switch h { };
+}
+erased function downOnly(u : Bool, d : Bool, g : Bool, eu : Id<Bool>[u, false], h : IsTrue(both(either(u, d), g))) -> IsTrue(both(d, g)) =
+  switch eu { Refl => h; }
+
+// The walk up passed: the report is safe.
+erased function upYes(a : Num, b : Num, rest : List<Num>, et : Id<Bool>[inOrderLoop<Num>(numUp, Cons(a, Cons(b, rest))), true])
+    -> Id<Bool>[safeReport(MkReport(a, Cons(b, rest))), true] =
+  upSafe(inOrder<Nat>(increasing, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))), inOrder<Nat>(decreasing, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))),
+    inOrder<Nat>(gentle, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))),
+    transport((z : Bool) => IsTrue(z), upIs(Cons(a, Cons(b, rest))))(
+      inOrderLoopSound<Num>(numUp, Cons(a, Cons(b, rest)))(idIsTrue(inOrderLoop<Num>(numUp, Cons(a, Cons(b, rest))), et))))
+
+// The walk up failed, and the first two levels increase: the report is not safe. A safe report
+// would be all increasing (it can't be all decreasing), and gentle, so the walk would pass.
+erased function upNo(a : Num, b : Num, rest : List<Num>, e : Id<Bool>[binLt(a.bin, b.bin), true],
+    et : Id<Bool>[inOrderLoop<Num>(numUp, Cons(a, Cons(b, rest))), false]) -> Id<Bool>[safeReport(MkReport(a, Cons(b, rest))), false] =
+  falseBy(safeReport(MkReport(a, Cons(b, rest))), inOrderLoop<Num>(numUp, Cons(a, Cons(b, rest))),
+    (h) => inOrderLoopComplete<Num>(numUp, Cons(a, Cons(b, rest)))(
+      transport((z : Bool) => IsTrue(z), sym(upIs(Cons(a, Cons(b, rest)))))(
+        upOnly(inOrder<Nat>(increasing, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))), inOrder<Nat>(decreasing, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))),
+          inOrder<Nat>(gentle, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))),
+          bothFalseL(decreasing(numValue(a), numValue(b)), inOrder<Nat>(decreasing, map<Num, Nat>(numValue, Cons(b, rest))),
+            natLtAsym(numValue(a), numValue(b), trans(sym(numLtIs(a, b)), e))),
+          h))),
+    et)
+
+// The walk down passed: the report is safe.
+erased function downYes(a : Num, b : Num, rest : List<Num>, et : Id<Bool>[inOrderLoop<Num>(numDown, Cons(a, Cons(b, rest))), true])
+    -> Id<Bool>[safeReport(MkReport(a, Cons(b, rest))), true] =
+  downSafe(inOrder<Nat>(increasing, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))), inOrder<Nat>(decreasing, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))),
+    inOrder<Nat>(gentle, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))),
+    transport((z : Bool) => IsTrue(z), downIs(Cons(a, Cons(b, rest))))(
+      inOrderLoopSound<Num>(numDown, Cons(a, Cons(b, rest)))(idIsTrue(inOrderLoop<Num>(numDown, Cons(a, Cons(b, rest))), et))))
+
+// The walk down failed, and the first two levels don't increase: the report is not safe. A safe
+// report would be all decreasing (it isn't all increasing), and gentle, so the walk would pass.
+erased function downNo(a : Num, b : Num, rest : List<Num>, e : Id<Bool>[binLt(a.bin, b.bin), false],
+    et : Id<Bool>[inOrderLoop<Num>(numDown, Cons(a, Cons(b, rest))), false]) -> Id<Bool>[safeReport(MkReport(a, Cons(b, rest))), false] =
+  falseBy(safeReport(MkReport(a, Cons(b, rest))), inOrderLoop<Num>(numDown, Cons(a, Cons(b, rest))),
+    (h) => inOrderLoopComplete<Num>(numDown, Cons(a, Cons(b, rest)))(
+      transport((z : Bool) => IsTrue(z), sym(downIs(Cons(a, Cons(b, rest)))))(
+        downOnly(inOrder<Nat>(increasing, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))), inOrder<Nat>(decreasing, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))),
+          inOrder<Nat>(gentle, map<Num, Nat>(numValue, Cons(a, Cons(b, rest)))),
+          bothFalseL(increasing(numValue(a), numValue(b)), inOrder<Nat>(increasing, map<Num, Nat>(numValue, Cons(b, rest))),
+            trans(sym(numLtIs(a, b)), e)),
+          h))),
+    et)
+
+// ---------------------------------------------------------------------------
+// 4. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many reports are safe?" lib/pairs.fab's `tallyDecided` counts the reports
+// that `decide` passes, in a loop, with the proof that the count is `tally(safeReport, rs)`.
+function certify(rs : List<Report>) -> Answer(rs) = tallyDecided<Report>(safeReport, decide, rs)
+
+// "How many" in the repository's sense: exactly n positions of the input hold a safe report
+// (lib/howmany.fab's `HowMany`, from `tallyIs`).
+erased function exactly(rs : List<Report>, answer : Answer(rs)) -> HowMany<Nat>(passing<Report>(safeReport, rs), natToInt(answer.n)) =
+  transportT((z : Nat) => HowMany<Nat>(passing<Report>(safeReport, rs), natToInt(z)), sym(answer.ok))(tallyIs<Report>(safeReport, rs))
+
+// Helper: the number, as text. `printed` proves that it is the specification's count, for every answer.
+function shown(erased rs : List<Report>, answer : Answer(rs)) -> String = showInt(natToIntAcc(answer.n, 0))
+erased function printed(rs : List<Report>, answer : Answer(rs)) -> Id<String>[shown(rs, answer), showInt(natToInt(tally<Report>(safeReport, rs)))] =
+  trans(cong((z : Int) => showInt(z), natToIntAccIs(answer.n, 0)), cong((z : Nat) => showInt(natToInt(z)), answer.ok))
+
+// ---------------------------------------------------------------------------
+// 5. Reading the reports
+// ---------------------------------------------------------------------------
+
+// Challenge: "7 6 4 2 1": levels "separated by spaces". How a line is written: the grammar we trust.
+function render(r : Report) -> String = joinWith(" ", map(numText, nums(r)))
+
+// Helper (parsing, not trusted): what a line most likely says.
+function guess(line : String) -> Report = switch stringSplit(line, " ") {
+  Nil => MkReport(numGuess(line), Nil);
+  Cons(w, ws) => MkReport(numGuess(w), map(numGuess, ws));
+}
+
+// Helper: the count printed, for the lines of the input
+function report(text : List<String>) -> String = reportOn(text, readBack<Report>(render, guess, text))
+// Helper: the reports, if every line prints back
+function reportOn(erased text : List<String>, read : Option<Read<Report>(render, text)>) -> String = switch read {
+  None => "refused: not a list of reports (numbers in digits, one space apart, at least one on each line)";
+  Some(doc) => shown(doc.items, certify(doc.items));
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `increasing`, `decreasing`, `gentle`, `safe`, `levels`, `tally` and `render`.
+// The checker runs them on the puzzle's own sentences.
+
+// Helper: a list of naturals from Ints
+function natList(xs : List<Int>) -> List<Nat> = map(intToNat, xs)
+
+// Challenge: "7 6 4 2 1: Safe because the levels are all decreasing by 1 or 2."
+const safe1 : IsTrue(safe(natList(Cons(7, Cons(6, Cons(4, Cons(2, Cons(1, Nil)))))))) = trivial;
+const allDown : IsTrue(inOrder<Nat>(decreasing, natList(Cons(7, Cons(6, Cons(4, Cons(2, Cons(1, Nil)))))))) = trivial;
+const notUp : IsTrue(not(inOrder<Nat>(increasing, natList(Cons(7, Cons(6, Cons(4, Cons(2, Cons(1, Nil))))))))) = trivial;
+// Challenge: "1 2 7 8 9: Unsafe because 2 7 is an increase of 5."
+const unsafe2 : IsTrue(not(safe(natList(Cons(1, Cons(2, Cons(7, Cons(8, Cons(9, Nil))))))))) = trivial;
+const twoSeven : Id<Nat>[apart(intToNat(2), intToNat(7)), intToNat(5)] = Refl;
+// Challenge: "9 7 6 2 1: Unsafe because 6 2 is a decrease of 4."
+const unsafe3 : IsTrue(not(safe(natList(Cons(9, Cons(7, Cons(6, Cons(2, Cons(1, Nil))))))))) = trivial;
+const sixTwo : IsTrue(not(gentle(intToNat(6), intToNat(2)))) = trivial;
+// Challenge: "1 3 2 4 5: Unsafe because 1 3 is increasing but 3 2 is decreasing."
+const unsafe4 : IsTrue(not(safe(natList(Cons(1, Cons(3, Cons(2, Cons(4, Cons(5, Nil))))))))) = trivial;
+const oneThree : IsTrue(both(increasing(intToNat(1), intToNat(3)), decreasing(intToNat(3), intToNat(2)))) = trivial;
+// Challenge: "8 6 4 4 1: Unsafe because 4 4 is neither an increase or a decrease."
+const unsafe5 : IsTrue(not(safe(natList(Cons(8, Cons(6, Cons(4, Cons(4, Cons(1, Nil))))))))) = trivial;
+const fourFour : IsTrue(not(either(increasing(intToNat(4), intToNat(4)), decreasing(intToNat(4), intToNat(4))))) = trivial;
+// Challenge: "1 3 6 7 9: Safe because the levels are all increasing by 1, 2, or 3."
+const safe6 : IsTrue(safe(natList(Cons(1, Cons(3, Cons(6, Cons(7, Cons(9, Nil)))))))) = trivial;
+const allUp : IsTrue(inOrder<Nat>(increasing, natList(Cons(1, Cons(3, Cons(6, Cons(7, Cons(9, Nil)))))))) = trivial;
+// Challenge: "differ by at least one and at most three": the edges, both ways
+const edges : IsTrue(both(both(gentle(intToNat(1), intToNat(4)), gentle(intToNat(4), intToNat(1))),
+  both(not(gentle(intToNat(1), intToNat(5))), not(gentle(intToNat(5), intToNat(5)))))) = trivial;
+// A report of one level is safe.
+const single : IsTrue(safe(natList(Cons(5, Nil)))) = trivial;
+
+// Challenge: "7 6 4 2 1", "1 2 7 8 9", ...: the example's lines are these reports, printed back.
+function one(d : Digit) -> Num = numOfDigits(d, Nil)
+function five(a : Digit, b : Digit, c : Digit, d : Digit, e : Digit) -> Report =
+  MkReport(one(a), Cons(one(b), Cons(one(c), Cons(one(d), Cons(one(e), Nil)))))
+const exampleReports : List<Report> = Cons(five(D7, D6, D4, D2, D1), Cons(five(D1, D2, D7, D8, D9), Cons(five(D9, D7, D6, D2, D1),
+  Cons(five(D1, D3, D2, D4, D5), Cons(five(D8, D6, D4, D4, D1), Cons(five(D1, D3, D6, D7, D9), Nil))))));
+const exampleLines : List<String> = Cons("7 6 4 2 1", Cons("1 2 7 8 9", Cons("9 7 6 2 1", Cons("1 3 2 4 5", Cons("8 6 4 4 1", Cons("1 3 6 7 9", Nil))))));
+const exampleRead : Read<Report>(render, exampleLines) = MkRead(render, exampleLines, exampleReports, trivial);
+// A report's levels are all of its numbers, in their order: no count shows a `levels` that drops one
+// (the example's six verdicts don't change without the first level, nor without the last).
+const exampleLevels : Id<List<Nat>>[levels(five(D7, D6, D4, D2, D1)), natList(Cons(7, Cons(6, Cons(4, Cons(2, Cons(1, Nil))))))] = Refl;
+
+// Challenge: "So, in this example, 2 reports are safe."
+const twoSafe : Id<Nat>[tally<Report>(safeReport, exampleReports), intToNat(2)] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(p, rest) => p; Nil => "2024/day02/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
+
+// for part 2: the reports, their reading, the specification and the test
+export { Report, MkReport, levels, nums, increasing, decreasing, gentle, three, safe, safeReport, render, guess, decide,
+  numUp, numDown, natList, exampleReports, exampleLines, exampleRead }

@@ -22,6 +22,10 @@
 //   - S6, a sum depends only on the counts: `sumCounts` (2024 Day 1 part 2). Lists with the same counts
 //     have the same sum of any `g : (A) -> Nat`, by the layer cake (`layers`, `sumLayers`): with no
 //     equality on A, like the rest.
+//   - S7, the chain test for any relation, as a loop and fused (2024 Day 2). `inOrder` works for any relation: "every element and the
+//     next pass r". `inOrderLoop`, the same test as a loop (`inOrder` recurses inside `both`), with
+//     `inOrderLoopSound` and `inOrderLoopComplete` (two implications: see there why not an equation); `inOrderMapIs`, through a map, as an equation when the two relations agree at every pair
+//     (`inOrderMap` is only the implication); `inOrderBoth`, two relations tested at once are each tested.
 //
 // The proofs split a computed `Bool` (`c(a, b) <= 0`, `top.height === r.height`) the usual way: the
 // recursive calls are made first, and a helper that takes the `Bool` as a variable splits it with `if`
@@ -31,7 +35,7 @@ import { List, Cons, Nil, map } from "fable:list"
 import { Nat, Z, S, natAdd, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue, IsFalse, trivial } from "fable:prop"
-import { both, not, andL, andR, andI, isTrueId, idIsTrue } from "./prop.fab"
+import { both, not, andL, andR, andI, isTrueId, idIsTrue, bothSwap } from "./prop.fab"
 import { transport } from "./id.fab"
 import { succIf } from "./nat.fab"
 import { predEq, plusZero, plusSucc, plusAssoc, plusSwap, natLeqRefl, natLeqTrans, natLeqAntisym, otherWay,
@@ -497,6 +501,60 @@ erased function sumCounts<A>(g : (A) -> Nat, xs : List<A>, ys : List<A>, e : Sam
       sym(sumLayers<A>(g, sumNat<A>(g, xs), ys,
         trans(sym(e(over<A>(g, sumNat<A>(g, xs)))), underSum<A>(g, xs, sumNat<A>(g, xs), leqSelf(sumNat<A>(g, xs))))))))
 
+// ---------------------------------------------------------------------------
+// S7. The chain test for any relation, as a loop and fused (2024 Day 2)
+// ---------------------------------------------------------------------------
+//
+// `inOrder(r, xs)` says that every element and the next pass r, whatever r is: an order, "increasing",
+// "differ by at most three". A count of the lists that pass needs the program's test to agree with it both
+// ways, not only to imply it: so the loop comes with both implications, and the other lemmas are equations.
+
+// the same test as a loop: `inOrder` calls itself inside `both`, which is not a tail call
+function inOrderLoop<A>(r : (A, A) -> Bool, xs : List<A>) -> Bool = switch xs {
+  Nil => true;
+  Cons(a, rest) => leads<A>(r, a, rest) ? inOrderLoop(r, rest) : false;
+}
+// the two tests pass the same lists. As two implications: an equation between `inOrderLoop` and `inOrder` (two
+// recursive functions on one unknown list) sends the release's checker into a loop, even when a lemma only
+// passes it on
+erased function inOrderLoopSound<A>(r : (A, A) -> Bool, xs : List<A>) -> (h : IsTrue(inOrderLoop<A>(r, xs))) -> IsTrue(inOrder<A>(r, xs)) = switch xs {
+  Nil => (h) => trivial;
+  Cons(a, rest) => (h) => andI(leads<A>(r, a, rest), inOrder<A>(r, rest), andL(leads<A>(r, a, rest), inOrderLoop<A>(r, rest), h),
+    inOrderLoopSound<A>(r, rest)(andR(leads<A>(r, a, rest), inOrderLoop<A>(r, rest), h)));
+}
+erased function inOrderLoopComplete<A>(r : (A, A) -> Bool, xs : List<A>) -> (h : IsTrue(inOrder<A>(r, xs))) -> IsTrue(inOrderLoop<A>(r, xs)) = switch xs {
+  Nil => (h) => trivial;
+  Cons(a, rest) => (h) => andI(leads<A>(r, a, rest), inOrderLoop<A>(r, rest), andL(leads<A>(r, a, rest), inOrder<A>(r, rest), h),
+    inOrderLoopComplete<A>(r, rest)(andR(leads<A>(r, a, rest), inOrder<A>(r, rest), h)));
+}
+
+// through a map: when r1 at every pair is r2 at their images, the tests are equal
+erased function leadsMapIs<A, B>(r1 : (A, A) -> Bool, r2 : (B, B) -> Bool, f : (A) -> B, e : (a : A, b : A) -> Id<Bool>[r1(a, b), r2(f(a), f(b))],
+    a : A, xs : List<A>) -> Id<Bool>[leads<A>(r1, a, xs), leads<B>(r2, f(a), map<A, B>(f, xs))] = switch xs {
+  Nil => Refl;
+  Cons(b, rest) => e(a, b);
+}
+erased function inOrderMapIs<A, B>(r1 : (A, A) -> Bool, r2 : (B, B) -> Bool, f : (A) -> B, e : (a : A, b : A) -> Id<Bool>[r1(a, b), r2(f(a), f(b))],
+    xs : List<A>) -> Id<Bool>[inOrder<A>(r1, xs), inOrder<B>(r2, map<A, B>(f, xs))] = switch xs {
+  Nil => Refl;
+  Cons(a, rest) => trans(cong((z : Bool) => both(z, inOrder<A>(r1, rest)), leadsMapIs<A, B>(r1, r2, f, e, a, rest)),
+    cong((z : Bool) => both(leads<B>(r2, f(a), map<A, B>(f, rest)), z), inOrderMapIs<A, B>(r1, r2, f, e, rest)));
+}
+
+// two relations at once: when r is "p and q" at every pair, testing r is testing p and testing q
+erased function leadsBoth<A>(p : (A, A) -> Bool, q : (A, A) -> Bool, r : (A, A) -> Bool, e : (a : A, b : A) -> Id<Bool>[r(a, b), both(p(a, b), q(a, b))],
+    a : A, xs : List<A>) -> Id<Bool>[leads<A>(r, a, xs), both(leads<A>(p, a, xs), leads<A>(q, a, xs))] = switch xs {
+  Nil => Refl;
+  Cons(b, rest) => e(a, b);
+}
+erased function inOrderBoth<A>(p : (A, A) -> Bool, q : (A, A) -> Bool, r : (A, A) -> Bool, e : (a : A, b : A) -> Id<Bool>[r(a, b), both(p(a, b), q(a, b))],
+    xs : List<A>) -> Id<Bool>[inOrder<A>(r, xs), both(inOrder<A>(p, xs), inOrder<A>(q, xs))] = switch xs {
+  Nil => Refl;
+  Cons(a, rest) => trans(cong((z : Bool) => both(z, inOrder<A>(r, rest)), leadsBoth<A>(p, q, r, e, a, rest)),
+    trans(cong((z : Bool) => both(both(leads<A>(p, a, rest), leads<A>(q, a, rest)), z), inOrderBoth<A>(p, q, r, e, rest)),
+      bothSwap(leads<A>(p, a, rest), leads<A>(q, a, rest), inOrder<A>(p, rest), inOrder<A>(q, rest))));
+}
+
 export {
   leads, inOrder, SameCounts, Reflexive, Transitive, Antisymmetric, Total,
   notAbove, skipTrue, zeroSo, succIfInj, leadsTrans, noneBelow, headBelow, tailCounts, nilCons, consNil, consEq, sortedUnique,
@@ -505,5 +563,6 @@ export {
   mergeRunsCounts, mergeRunsInOrder, sortCounts, sortInOrder,
   countsRefl, countsSym, countsTrans, countsMap, leadsMap, inOrderMap,
   natRefl, natTrans, natAnti, natSortedUnique, binCmp, cmpIs, cmpTotalBy, binTotal, binInOrder,
-  above, over, layerOne, layers, layerStep, layersCons, layersNil, succUp, layerLow, highStep, layerHigh, sumLayers, layersSame, underSum, sumCounts
+  above, over, layerOne, layers, layerStep, layersCons, layersNil, succUp, layerLow, highStep, layerHigh, sumLayers, layersSame, underSum, sumCounts,
+  inOrderLoop, inOrderLoopSound, inOrderLoopComplete, leadsMapIs, inOrderMapIs, leadsBoth, inOrderBoth
 }

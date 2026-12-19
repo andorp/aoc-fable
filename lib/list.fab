@@ -14,6 +14,7 @@
 //     the sum by at most one): Day 10; `allSome` (a list of options, if none is missing): Day 12;
 //   - `tally` (how many elements pass a test) and `tallyLeq` (when f of one reading of a list implies g of another): 2025 Day 4 part 2;
 //     `tallyMap` (a test of the images is a test of the elements): 2024 Day 1; `sumCong` (functions equal at every element sum alike): its part 2;
+//     `tallyCong` (tests equal at every element count alike): 2024 Day 2;
 //   - `appendAssoc` and `foldlAppend` (a left fold over two lists is a fold over the first, then the second): 2025 Day 6;
 //   - `foldlPush` (pushing every element onto a stack is reversing: the newest on top) and `mapCong` (functions
 //     equal at every element map a list alike): 2025 Day 6 part 2;
@@ -354,6 +355,11 @@ erased function tallyLeq<C, A, B>(f : (A) -> Bool, g : (B) -> Bool, u : (C) -> A
   Nil => Refl;
   Cons(o, rest) => succIfMono(f(u(o)), g(v(o)), tally<A>(f, map<C, A>(u, rest)), tally<B>(g, map<C, B>(v, rest)), (h) => imp(o)(h), tallyLeq<C, A, B>(f, g, u, v, rest, imp));
 }
+// tests equal at every element count alike (2024 Day 2)
+erased function tallyCong<A>(f : (A) -> Bool, g : (A) -> Bool, e : (x : A) -> Id<Bool>[f(x), g(x)], xs : List<A>) -> Id<Nat>[tally<A>(f, xs), tally<A>(g, xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => trans(cong((z : Bool) => succIf(z, tally<A>(f, rest)), e(x)), cong((z : Nat) => succIf(g(x), z), tallyCong<A>(f, g, e, rest)));
+}
 // a test of the images is a test of the elements (2024 Day 1): counting what passes p in map(f, xs) is counting the x with p(f(x))
 erased function tallyMap<A, B>(p : (B) -> Bool, f : (A) -> B, xs : List<A>) -> Id<Nat>[tally<B>(p, map<A, B>(f, xs)), tally<A>((x : A) => p(f(x)), xs)] = switch xs {
   Nil => Refl;
@@ -438,7 +444,7 @@ export {
   allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, nthNext, nthBeyond,
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy, pushRuns, carryRun, mergeRuns,
-  setNth, sumNat, sumCong, sumSet, tally, tallyLeq, tallyMap,
+  setNth, sumNat, sumCong, sumSet, tally, tallyLeq, tallyMap, tallyCong,
   appendAssoc, foldlAppend, foldlPush, mapCong, lenMap, nthPast,
   numberFrom, tagOpt, numberAt
 }

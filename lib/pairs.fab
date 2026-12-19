@@ -32,7 +32,8 @@
 //     can only prove propositions.
 //
 // `tally` and `countPairs` recurse as deep as the list is long. `tallyAcc` and `countPairsAcc` are the same
-// counts as loops, for long lists (`tallyAccIs`, `countPairsAccIs`).
+// counts as loops, for long lists (`tallyAccIs`, `countPairsAccIs`). `tallyDecided` (2024 Day 2) counts with a test
+// that decides f with its evidence both ways (`Decided`, lib/prop.fab): its count is `tally(f, xs)`, as a loop.
 // `noneHowMany` (nothing has the property: none) and `howManyIs` (the number written another way) are small
 // pieces of lib/howmany.fab's kind that the proofs here needed.
 // Every lemma is `erased`: a program that uses them has only the walks in its JavaScript.
@@ -43,7 +44,7 @@ import { Pair, MkPair, fst, snd } from "fable:pair"
 import { Nat, Z, S, natAdd, natLt, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Or, InL, InR, andL, andR, idIsTrueI, not } from "./prop.fab"
+import { Or, InL, InR, andL, andR, idIsTrueI, not, Decided, Passes, Fails } from "./prop.fab"
 import { transport } from "./id.fab"
 import { succIf, predN } from "./nat.fab"
 import { plusZero, plusSucc, plusSwap, plusAssoc, plusInt, predEq } from "./natprops.fab"
@@ -144,6 +145,31 @@ erased function tallyAccIs<A>(f : (A) -> Bool, xs : List<A>, acc : Nat) -> Id<Na
   Nil => Refl;
   Cons(x, rest) => trans(tallyAccIs<A>(f, rest, succIf(f(x), acc)), succIfAdd(f(x), tally<A>(f, rest), acc));
 }
+
+// a count from decisions (2024 Day 2): `decide` answers f(x) for every x, with the evidence both ways
+// (`Decided`, lib/prop.fab), and a loop counts the answers. The count is `tally(f, xs)`, whatever `decide`
+// computes on the way: a test that only implied f would need a proof for each `false` it gives. The loop
+// carries the count of what is left as an erased equation; f is erased, so only `decide` runs.
+data Tallied<A>(f : (A) -> Bool, xs : List<A>) { MkTallied(n : Nat, erased ok : Id<Nat>[n, tally<A>(f, xs)]) }
+// Helper: the count of what is left, after one element that passes, or fails. f is passed, not applied: an
+// applied parameter `f(x)` is refused in an erased argument of the loop
+erased function passStep<A>(f : (A) -> Bool, xs : List<A>, x : A, more : List<A>, acc : Nat,
+    inv : Id<Nat>[tally<A>(f, xs), natAdd(tally<A>(f, Cons(x, more)), acc)], e : Id<Bool>[f(x), true]) -> Id<Nat>[tally<A>(f, xs), natAdd(tally<A>(f, more), S(acc))] =
+  trans(inv, trans(cong((z : Bool) => natAdd(succIf(z, tally<A>(f, more)), acc), e), sym(plusSucc(tally<A>(f, more), acc))))
+erased function failStep<A>(f : (A) -> Bool, xs : List<A>, x : A, more : List<A>, acc : Nat,
+    inv : Id<Nat>[tally<A>(f, xs), natAdd(tally<A>(f, Cons(x, more)), acc)], e : Id<Bool>[f(x), false]) -> Id<Nat>[tally<A>(f, xs), natAdd(tally<A>(f, more), acc)] =
+  trans(inv, cong((z : Bool) => natAdd(succIf(z, tally<A>(f, more)), acc), e))
+// Helper: the loop, with acc counted so far
+function tallyWalk<A>(erased f : (A) -> Bool, decide : (x : A) -> Decided(f(x)), erased xs : List<A>, rest : List<A>, acc : Nat,
+    erased inv : Id<Nat>[tally<A>(f, xs), natAdd(tally<A>(f, rest), acc)]) -> Tallied<A>(f, xs) = switch rest {
+  Nil => MkTallied(f, xs, acc, sym(inv));
+  Cons(x, more) => switch decide(x) {
+    Passes(yes) => tallyWalk(f, decide, xs, more, S(acc), passStep<A>(f, xs, x, more, acc, inv, yes));
+    Fails(no) => tallyWalk(f, decide, xs, more, acc, failStep<A>(f, xs, x, more, acc, inv, no));
+  };
+}
+function tallyDecided<A>(erased f : (A) -> Bool, decide : (x : A) -> Decided(f(x)), xs : List<A>) -> Tallied<A>(f, xs) =
+  tallyWalk<A>(f, decide, xs, xs, Z, sym(plusZero(tally<A>(f, xs))))
 
 // ---------------------------------------------------------------------------
 // P3. Pairs of positions that pass a test
@@ -499,6 +525,7 @@ erased function splitAt<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x :
     ((later) => InR(F(k)(x), AnyOf<A, K>(F, rest, x), MkAnyOf(F, rest, x, j, later, hj)))
 
 export {
+  Tallied, MkTallied, passStep, failStep, tallyWalk, tallyDecided,
   distinctOf, notSame, AnyOf, MkAnyOf, AnyOfs, sumOf, unionHowMany, noneOf, apartOf, anyThere, anySplit, splitAt,
   hintedWith, hintedPairs, Hinted, MkHinted, hintedOf, hintedHere, hintedWithElem, hintedSub,
   allHead, allRest, allWithElem, allPairsSub, crossAll, crossHead, crossRest, crossAt, anyWith, Found, MkFound, foundHere, foundLater, anyFound, anyCons,
