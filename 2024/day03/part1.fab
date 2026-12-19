@@ -270,8 +270,11 @@ const read4446 : Id<Option<Instr>>[instrAt(tokensOf("mul(44,46)")), Some(Mul(Two
 const pin1234 : Id<Int>[total("mul(123,4)"), 492] = Refl;
 // Challenge: "Sequences like mul(4*, mul(6,9!, ?(12,34), or mul ( 2 , 4 ) do nothing."
 const nothing : Id<Int>[total("mul(4* mul(6,9! ?(12,34) mul ( 2 , 4 )"), 0] = Refl;
+// The same with the instruction closed afterwards: junk after a digit breaks it too (a reader and a
+// pass that both skipped it would pass every other pin)
+const junkInside : Id<Int>[total("mul(2 ,4)mul(2,4 )mul(2*,4)mul(2,4!)mul(12 3,4)"), 0] = Refl;
 // Challenge: "1-3 digit numbers": four digits are no number, and three of them are not read
-// as one (a `factorThen` that skipped leading digits would give 234 * 5 and 1 * 234)
+// as one (a reader and a pass that both kept the last three digits would give 234 * 5 + 1 * 345)
 const fourDigits : Id<Int>[total("mul(1234,5)mul(1,2345)"), 0] = Refl;
 // An `m` that breaks an instruction starts the next one (the pass's `restart`, here the
 // specification's: an instruction at every position)

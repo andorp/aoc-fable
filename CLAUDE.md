@@ -1611,12 +1611,17 @@ effect function main() -{IO}-> Unit {
   specification's reader resumed there), and prove only the local law, one state and one token with the rest unknown. The induction is
   the library's. Restarting at the character that broke a match, not after it, is one of the law's cases (`byToken`, `M`): forgetting it
   is a type error at exactly that case. Our input never needed the restart; only the proof and made-up cases notice.
-- **An equation between a loop and a right fold checks; between two right folds it doesn't.** `Id<Int>[g(xs, acc), acc + f(xs)]`, with
-  `g` a tail-recursive sum and `f` a structural one, is proven by induction in a second (so is `lib/scan.fab`'s generic `scanIs`). Two
-  structural folds, `h(xs) = h(rest) + x` against `f(xs) = x + f(rest)`, are still `budget error: definitions force too deeply`, with
-  `acc +` on both sides too (the 2025 Day 11 part 2 and 2024 Day 2 problem). State the fast program as a loop with an accumulator.
+- **One shape of equation between two recursive functions checks: a call against a sum.** `Id<Int>[g(xs, acc), acc + f(xs)]`, with `g`
+  a sum with an accumulator and `f` a structural one, is proven by induction in a second (so is `lib/scan.fab`'s generic `scanIs`, and
+  `f(xs) + acc` on the right works too). The rest of what we tried is the 2025 Day 11 part 2 budget error: two structural folds
+  (`h(xs) = h(rest) + x` against `f(xs) = x + f(rest)`, also with `acc +` on both sides), two accumulator loops (`g(xs, acc)` against
+  `k(xs, acc)`, which adds `acc + x` where `g` adds `x + acc`), and two copies of a tail-recursive `Bool` loop. We don't know the rule;
+  our guess is that the two sides must differ at the top once unfolded (a call against `+`). Try that statement first.
 - **`Digit` (`lib/decimal.fab`) has no `Eq`**, so a `data` with a `Digit` field can't derive it: `` no instance: `Digit has Eq` (for this
   call to method `eq`) ``. Derive `Eq` on an enumeration of the other symbols (`Mark`) and compare with a helper (`isMark`).
+- **A joint mistake in the specification and the program is the pins' job**, and the puzzle's own examples may not be enough: a reader
+  and a pass that both skip junk after a digit give 0 on `mul(4*` and `mul(6,9!`, which never reach a `)`. Run joint variants with the
+  pins deleted (they check), then with them, and add the pin that was missing (`junkInside`).
 - **Functions only types use are in the plain bundle**, uncalled (`pending`, `ScanLaw`, `suffixSum`), since it copies every function of
   the file and of its imports; `--opt` drops them. Erased lemmas are gone from both.
 

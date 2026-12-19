@@ -146,7 +146,7 @@ an instruction contains only one `m`.)
 ## 3. The algorithm: one pass, and where it can go wrong
 
 **Sizing it.** The specification itself would be fast enough: at each position it reads one character, unless the text there starts with
-`mul(`, and then at most twelve. On our input that is 27,506 character reads for 19,212 positions. Every approach here is linear; there is
+`mul(`, and then at most twelve. On our input that is at most about 27,500 character reads (twelve at each of the 754 `mul(`s, one elsewhere) for 19,212 positions. Every approach here is linear; there is
 no complexity budget to worry about.
 
 **One pass.** The way a regular-expression engine (a DFA) or a hand-written lexer does it: read each character once, keep a state that
@@ -303,13 +303,15 @@ checker on the text itself (through `tok` and `charsOf`):
 const pin4446 : Id<Int>[total("mul(44,46)"), 2024] = Refl;
 const read4446 : Id<Option<Instr>>[instrAt(tokensOf("mul(44,46)")), Some(Mul(Two(D4, D4), Two(D4, D6)))] = Refl;
 const nothing : Id<Int>[total("mul(4* mul(6,9! ?(12,34) mul ( 2 , 4 )"), 0] = Refl;
+const junkInside : Id<Int>[total("mul(2 ,4)mul(2,4 )mul(2*,4)mul(2,4!)mul(12 3,4)"), 0] = Refl;
 const fourDigits : Id<Int>[total("mul(1234,5)mul(1,2345)"), 0] = Refl;
 const restarts : Id<Int>[total("mul(1,mul(2,3)mmul(4,5)"), 26] = Refl;
 const example161 : Id<Int>[total("xmul(2,4)%&mul[3,7]!@^do_not_mul(5,5)+mul(32,64]then(mul(11,8)mul(8,5))"), 161] = Refl;
 ```
 
 `read4446` pins the reading itself, not only its product (44·46 is also 46·44, and 2024 is also 22·92). `fourDigits` pins "1-3":
-a reader that skipped a leading digit would give 234·5 + 1·234. `restarts` holds the specification to "every position", where a
+a reader that kept the last three digits would give 234·5 + 1·345. `junkInside` closes the puzzle's `mul(4*` and `mul(6,9!` with a `)`
+further on: junk after a digit breaks an instruction, whatever follows. `restarts` holds the specification to "every position", where a
 specification written as a scan could have made the same mistake as the program. The whole example (71 characters, 71 positions) checks in
 about a quarter of a second.
 
@@ -329,8 +331,17 @@ The first two are the pitfall of section 3, and both are type errors at the exac
 second gives the right answer on our input: only the proof and the cases see it. The last variant is no bug at all: the checker
 normalizes `value(x) * 0` to 0, the state after it is `Start` either way, and the answers are the same for every text.
 
-What the proof can't catch is a specification and a program wrong in the same way. A `factorThen` and a pass that both allowed four
-digits would agree, and only the pin `fourDigits` would fail.
+What the proof can't catch is a specification and a program wrong in the same way. Two such variants, each changed in the reader
+(`oneDigit`, `twoDigits`, `threeDigits`) and in the pass (`next`) together, check with the pins deleted:
+
+| joint variant | caught by | error |
+|---|---|---|
+| a fourth digit pushes the first out (`mul(1234,5)` is `mul(234,5)`) | the pin `fourDigits` only | ``cannot unify Id<Int>[…] (that is, Id<Int>[1515, 1515], …) with Id<Int>[total("mul(1234,5)mul(1,2345)"), 0] (that is, Id<Int>[1515, 0], …)`` |
+| junk after a digit is skipped (`mul(12 3,4)` is `mul(123,4)`) | the pin `junkInside` only | ``… (that is, Id<Int>[524, 0], within the printer's evaluation budget)`` |
+
+The second one passed every pin we had first: the puzzle's `mul(4*` and `mul(6,9!` never reach a `)`, so a reader that skips junk
+after a digit gives 0 on them anyway. `junkInside` was added for it. In both cases the error is the value the pin found, printed next to
+the one it expected.
 
 ## 8. Running it
 
@@ -367,8 +378,9 @@ into a real one, 76 with a factor of four or more digits; 0 differences.
 
 ## What is *not* proven
 
-- **The specification**: `tok`, `instrAt` with its helpers, `value`, `worth`, `at` and `total` say what the puzzle says. They are short,
-  and pinned on its sentences.
+- **The specification**: `tok` (with `digitOf`), `tokensOf`, `instrAt` with its helpers, `value`, `worth`, `at`, `total` and
+  `suffixSum` say what the puzzle says. They are short, and pinned on its sentences; section 7 shows two mistakes that only the pins
+  catch.
 - **Getting to the characters**: reading the file, and `charsOf` (one `substr` per position, up to `strlen`). JavaScript's string length
   counts UTF-16 code units, so a character outside the Basic Multilingual Plane would be two junk tokens; that changes nothing, since junk
   is junk.
