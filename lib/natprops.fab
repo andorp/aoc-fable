@@ -16,7 +16,8 @@
 // against sums and products, for Day 12. N11, `natToInt` of a sum, is from 2025 Day 1 part 2, and N12,
 // multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2, and `succIfMono` (N9) from 2025 Day 4 part 2.
 // N16, how far apart two numbers are (`apart`, lib/nat.fab), is from 2025 Day 9, and N17, halving an inequality, from its part 2;
-// N18, `natIsZero` sound, from 2025 Day 10, and N19 (parity, halving, (a + c) - a = c, a measure for halving) from its part 2. `natAdd` and `natMul` recurse on their left argument, so
+// N18, `natIsZero` sound, from 2025 Day 10, N19 (parity, halving, (a + c) - a = c, a measure for halving) from its part 2, and N20 (boxes of
+// side three: `thirdPlus`, `thriceBelow`; `plusCancelL`) from 2025 Day 12. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -27,7 +28,7 @@ import { Nat, Z, S, natAdd, natMul, natSub, natLeq, natLt, natToInt, natIsZero }
 import { IsTrue, IsFalse, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, sym, trans } from "fable:id"
 import { Option, Some, None } from "fable:option"
-import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below, natToIntAcc, apart, half, odd } from "./nat.fab"
+import { natEq, predN, minN, maxN, succIf, dbl, tri, shift, below, natToIntAcc, apart, half, odd, thrice, third } from "./nat.fab"
 import { andLI, andRI, isTrueId, idIsTrue, refute } from "./prop.fab"
 import { transport } from "./id.fab"
 
@@ -744,6 +745,42 @@ erased function halfFuel(s : Nat, t : Nat, f : Nat, h : IsTrue(natLeq(natAdd(s, 
       natLeqTrans(natAdd(S(u), S(u)), natAdd(s, natAdd(S(u), S(u))), S(f), leqPlusSelf(s, natAdd(S(u), S(u))), isTrueId(natLeq(natAdd(s, natAdd(S(u), S(u))), S(f)), h))));
 }
 
+// ---------------------------------------------------------------------------
+// N20. Boxes of side three (2025 Day 12)
+// ---------------------------------------------------------------------------
+
+// s + a = s + b gives a = b (`plusCancel` cancels on the right)
+erased function plusCancelL(s : Nat, a : Nat, b : Nat, e : Id<Nat>[natAdd(s, a), natAdd(s, b)]) -> Id<Nat>[a, b] = switch s {
+  Z => e;
+  S(p) => plusCancelL(p, a, b, predEq(natAdd(p, a), natAdd(p, b), e));
+}
+
+// d < 3 gives third(3a + d) = a: the box of a place 3a + d is a
+erased function thirdPlus(a : Nat, d : Nat) -> (h : IsTrue(natLt(d, S(S(S(Z)))))) -> Id<Nat>[third(natAdd(thrice(a), d)), a] = switch a {
+  Z => switch d {
+    Z => (h) => Refl;
+    S(d1) => switch d1 { Z => (h) => Refl; S(d2) => switch d2 { Z => (h) => Refl; S(d3) => (h) => switch h { }; }; };
+  };
+  S(p) => (h) => cong((z : Nat) => S(z), thirdPlus(p, d)(h));
+}
+
+// d < 3 gives 3a + d < 3(a + 1), and a <= b gives 3a <= 3b
+erased function thriceLt(a : Nat, d : Nat) -> (h : IsTrue(natLt(d, S(S(S(Z)))))) -> IsTrue(natLt(natAdd(thrice(a), d), thrice(S(a)))) = switch a {
+  Z => (h) => h;
+  S(p) => (h) => thriceLt(p, d)(h);
+}
+erased function thriceMono(a : Nat, b : Nat) -> (h : IsTrue(natLeq(a, b))) -> IsTrue(natLeq(thrice(a), thrice(b))) = switch a {
+  Z => (h) => trivial;
+  S(p) => switch b { Z => (h) => switch h { }; S(q) => (h) => thriceMono(p, q)(h); };
+}
+
+// d < 3, a < n and 3n <= w give 3a + d < w: a place in box a of n boxes that fit in w
+erased function thriceBelow(a : Nat, d : Nat, n : Nat, w : Nat, h : IsTrue(natLt(d, S(S(S(Z))))), ha : IsTrue(natLt(a, n)), hn : IsTrue(natLeq(thrice(n), w)))
+    -> IsTrue(natLt(natAdd(thrice(a), d), w)) =
+  idIsTrue(natLt(natAdd(thrice(a), d), w),
+    natLeqTrans(S(natAdd(thrice(a), d)), thrice(S(a)), w, isTrueId(natLt(natAdd(thrice(a), d), thrice(S(a))), thriceLt(a, d)(h)),
+      natLeqTrans(thrice(S(a)), thrice(n), w, isTrueId(natLeq(thrice(S(a)), thrice(n)), thriceMono(S(a), n)(ha)), isTrueId(natLeq(thrice(n), w), hn))))
+
 export {
   natIsZeroSound,
   lowHalf, lowHalfS, oddDouble, oddDoubleS, oddPlusDouble, subPlus, halfDouble, plusSwap4, halfFuel,
@@ -762,5 +799,6 @@ export {
   plusInt,
   plusComm, mulOne, leqPlusFst, mulMonoL, mulMonoR, mulMono, subBack, falseTrue, leqLtAbsurd, leqFalse,
   ltNotLeq, leqAdd,
-  upTo, leqSelf, otherWay, leqNotLt
+  upTo, leqSelf, otherWay, leqNotLt,
+  plusCancelL, thirdPlus, thriceLt, thriceMono, thriceBelow
 }

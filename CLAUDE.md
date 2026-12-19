@@ -161,6 +161,9 @@ the sum of their counts, the overlap excluded in Leibniz's form).
 From its part 2: `howmany.fab` M5 (`Kept(P, t)`, the things with P that pass a `Bool` test; `splitHowMany`: of n, m pass, so n − m fail, the step of
 inclusion-exclusion; `keptHowMany`, `keptSame`, `keptSwap`, `distinctFilter`), membership in `filter` (`elemFilter`, `filterIn`, `filterPasses`; `elem.fab`),
 and `And` with `andOf`, `andFst`, `andSnd`, `decideBy`, `notBoth` (`prop.fab`).
+From 2025 Day 12: the positions of a rectangle in `grid.fab` G7 (`rect(w, h)`, `inRect`, `rectLength`: h · w of them, `rectIn`/`rectInside`: listed exactly
+when inside, `rectDistinct`: none twice; with `fits` the pigeonhole principle for a rectangle), `thrice`/`third` (`nat.fab`) and `natprops.fab` N20
+(`thirdPlus`: ⌊(3a + d)/3⌋ = a for d < 3, `thriceBelow`, `plusCancelL`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -344,7 +347,9 @@ measure lemma, the recursion's memo table as the certificate, each state tested 
 with "no plan" at the root as a proof that nothing works (2025 Day 10 part 2), the recurrence of a graph certified by a table with a rank per entry (each
 output of lower rank, so an induction on the rank replaces the topological order, and a cycle can't pass), each line of the input tested against the table so
 that a miss is proven to have no line, and the paths from a device as a union over its outputs, disjoint in Leibniz's form (2025 Day 11), and a certified program reused on transformed
-inputs, with a theorem that says what a filtered input's answer means for the original, and counts subtracted by inclusion-exclusion (2025 Day 11 part 2).
+inputs, with a theorem that says what a filtered input's answer means for the original, and counts subtracted by inclusion-exclusion (2025 Day 11 part 2), and a count that is only partly decidable as a proven range, each region a fit (a layout proven for every region with
+enough 3 × 3 boxes, or a placement tested cell by cell), a proof that nothing fits (more cells than the rectangle has, by the pigeonhole
+principle), or open, with the true count proven to lie between the two ends (2025 Day 12).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1463,6 +1468,28 @@ effect function main() -{IO}-> Unit {
   the copy in `letters.fab` was removed, and it imports the one from `prop.fab`.
 - **A data parameter of a constructor may be an erased variable**: `combine(erased g : …, …) = MkAnswer2(g, from, to, x, y, …)` checks, and the
   JavaScript is `MkAnswer2(n)`.
+
+### The release, 0.48.0 (2025 Day 12)
+
+- **A count you can't decide everywhere: certify a range.** A region is proven to fit, proven not to, or left open; `Range[rs, lo, hi]`
+  counts the first kind in both ends and the open ones in `hi` only, and `rangeBounds` proves that every count the specification
+  allows is between them. `lo = hi` gives the `Tally` itself (`rangeTally`). The input closes; the example leaves one region to an
+  unproven search, and the program says so instead of printing a number it can't stand behind.
+- **Two cheap bounds as theorems, instead of a search.** "One present per 3 × 3 box" is a layout proven for every region (`boxesFit`: its
+  cells are distinct and inside), so the test is three comparisons and no placement is built. "More cells than the region" is the
+  pigeonhole principle against the list of the rectangle's positions (`rect`, `lib/grid.fab` G7, with `fits`). Together they settle all
+  1,000 regions of the input.
+- **A shape that is a run-time field can't be an index alone.** `PPut<s, rest>(t, x, y, more) -> Placed[Cons(s, rest)]` checks, but
+  `cellsAll` then reads the erased `s`: ``quantity error: `s` is erased (0 runtime uses) but is used between 0 and many times``. Make it
+  a field that the index names: `PPut<rest>(s : Shape, t, x, y, more) -> Placed[Cons(s, rest)]`.
+- **An `Id` between two different literals wants `impossible`**: in `val3Inj`, the arm `D0`/`D1` with `e : Id<Nat>[val3(D0), val3(D1)]` and
+  `switch e { }` is ``coverage error: arm D1 can never match … mark the arm `impossible` ``; write `D1 => impossible "different distances";`.
+- `fail` is reserved as a field name too (`data S { MkS(fail : Int) }`: ``type error: `fail` is a reserved builtin name and cannot be redefined``).
+- **An O(k²) test in a pin is costly.** `packOk` on the example's second region (42 cells, 861 pairs of unary positions) cost 9.5 s of
+  `fable check`; the drawing of the same placement, about 2 s. We kept the drawing, which pins more (the letters in the puzzle's places).
+- **A guard that no type holds is a message.** The reading refuses shapes that don't reach every side of their box (`spans`), because a
+  `Nat` offset of the box can't say "one column left of the region". Deleting the guard still compiles, and the answers are then right for
+  the specification's reading (offsets of at least zero). The same for `countsFit` (`wanted` stops at the shorter list) and the size cap.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

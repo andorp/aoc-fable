@@ -5,7 +5,7 @@
 // The development library has `natEq` in `fable:nat`, as the derived `eq`. Here it is the structural
 // test (same name, same meaning): a `switch` on both numbers, which a proof by induction unfolds one
 // `S` at a time. `minN`, `predN`, `dbl`, `tri` and `natToIntAcc` were written for Day 8, `maxN` and
-// `succIf` for Day 10 part 2, `below` and `half` for Day 12, `apart` for 2025 Day 9. All but `below` recurse on their first argument.
+// `succIf` for Day 10 part 2, `below` and `half` for Day 12, `apart` for 2025 Day 9, `thrice` and `third` for 2025 Day 12. All but `below` recurse on their first argument.
 
 import { Nat, Z, S, natAdd } from "fable:nat"
 
@@ -63,4 +63,10 @@ function apart(a : Nat, b : Nat) -> Nat = switch a { Z => b; S(p) => switch b { 
 // is one induction (lib/natprops.fab, N19)
 function odd(n : Nat) -> Bool = switch n { Z => false; S(m) => switch m { Z => true; S(j) => odd(j); }; }
 
-export { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half, apart, odd }
+// three times n, and n divided by three, rounded down (2025 Day 12): the boxes of side three that a line is cut into,
+// and the box a place falls in. Both recurse three steps at a time, so that third(3a + d) = a for d < 3 is one
+// induction on a (lib/natprops.fab, N20)
+function thrice(n : Nat) -> Nat = switch n { Z => Z; S(p) => S(S(S(thrice(p)))); }
+function third(n : Nat) -> Nat = switch n { Z => Z; S(a) => switch a { Z => Z; S(b) => switch b { Z => Z; S(c) => S(third(c)); }; }; }
+
+export { natEq, minN, maxN, succIf, predN, dbl, tri, natToIntAcc, shift, below, half, apart, odd, thrice, third }

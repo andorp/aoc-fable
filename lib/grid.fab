@@ -36,18 +36,25 @@
 // G6 (Day 12) is for proofs about steps: `nbP` (the neighbour of a `Pos`), `sidePos` (a place along
 // a side), the soundness of `eq` on `Dir`, `Four<A>` (a value per direction, read with `pick`) and
 // `allDirs` (a test of all four, read back with `dirIn`).
+//
+// G7 (2025 Day 12) lists the positions of a w × h rectangle, `rect(w, h)` (rows 0 to h - 1, each from the right),
+// with the test `inRect(w, h, q)` (column below w, row below h), and proves the list is exactly those positions,
+// each once: `rectLength` (w·h of them, as `natMul(h, w)`), `rectIn` (every position inside is listed),
+// `rectInside` (every listed one is inside) and `rectDistinct`. A claim "at most w·h things fit" is then
+// lib/howmany.fab's `fits` against `rect(w, h)`. The list is for proofs: nothing needs to build it.
 
-import { List, Cons, Nil, appendList } from "fable:list"
+import { List, Cons, Nil, appendList, lengthNat } from "fable:list"
 import { Option, None, Some, isSome } from "fable:option"
-import { Nat, Z, S } from "fable:nat"
-import { Id, Refl, cong, trans } from "fable:id"
-import { IsTrue, trivial } from "fable:prop"
-import { Elem, Here, There } from "./elem.fab"
-import { both, andL, andR, andI, andLI, andRI } from "./prop.fab"
+import { Nat, Z, S, natAdd, natMul, natLt } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Elem, Here, There, Distinct, DNil, elemFst, elemSnd, elemSplit } from "./elem.fab"
+import { both, andL, andR, andI, andLI, andRI, orCase, refute } from "./prop.fab"
+import { distinctAppend, dconsOf } from "./howmany.fab"
 import { transport } from "./id.fab"
 import { natEq, shift } from "./nat.fab"
-import { shiftZ, natSound, natEqRefl } from "./natprops.fab"
-import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt } from "./list.fab"
+import { shiftZ, natSound, natEqRefl, natLtIrr, ltSucc, ltStep, ltOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
+import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, lenAppend } from "./list.fab"
 
 // ---------------------------------------------------------------------------
 // G1. Directions and positions
@@ -384,11 +391,94 @@ erased function dirIn(g : (Dir) -> Bool, d : Dir) -> (h : IsTrue(allDirs(g))) ->
     g(Left)>(andRI<g(Right), both(g(Down), g(Left))>(andRI<g(Up), both(g(Right), both(g(Down), g(Left)))>(h)));
 }
 
+// ---------------------------------------------------------------------------
+// G7. The positions of a rectangle (2025 Day 12)
+// ---------------------------------------------------------------------------
+
+// row r, columns w - 1 down to 0; then the rows 0 to h - 1
+function rowPos(r : Nat, w : Nat) -> List<Pos> = switch w { Z => Nil; S(j) => Cons(MkPos(r, j), rowPos(r, j)); }
+function rect(w : Nat, h : Nat) -> List<Pos> = switch h { Z => Nil; S(k) => appendList(rect(w, k), rowPos(k, w)); }
+
+// q lies in the w × h rectangle at the top left
+function inRect(w : Nat, h : Nat, q : Pos) -> Bool = switch q { MkPos(r, c) => both(natLt(c, w), natLt(r, h)); }
+
+// w·h positions
+erased function rowLength(r : Nat, w : Nat) -> Id<Nat>[lengthNat(rowPos(r, w)), w] = switch w {
+  Z => Refl;
+  S(j) => cong((z : Nat) => S(z), rowLength(r, j));
+}
+erased function rectLength(w : Nat, h : Nat) -> Id<Nat>[lengthNat(rect(w, h)), natMul(h, w)] = switch h {
+  Z => Refl;
+  S(k) => trans(lenAppend(rect(w, k), rowPos(k, w)),
+    trans(cong((z : Nat) => natAdd(z, lengthNat(rect(w, k))), rowLength(k, w)), cong((z : Nat) => natAdd(w, z), rectLength(w, k))));
+}
+
+// every position inside is listed
+erased function rowIn(r : Nat, w : Nat, c : Nat) -> (h : IsTrue(natLt(c, w))) -> Elem<Pos>[MkPos(r, c), rowPos(r, w)] = switch w {
+  Z => (h) => switch h { };
+  S(j) => (h) => rowInBy(r, j, c, ltCase(c, j, ltOr(c, j)(h)));
+}
+erased function rowInBy(r : Nat, j : Nat, c : Nat, o : LtCase(c, j)) -> Elem<Pos>[MkPos(r, c), rowPos(r, S(j))] = switch o {
+  IsBelow(h) => There(rowIn(r, j, c)(h));
+  IsEnd(e) => switch e { Refl => Here; };
+}
+erased function rectIn(w : Nat, h : Nat, q : Pos) -> (i : IsTrue(inRect(w, h, q))) -> Elem<Pos>[q, rect(w, h)] = switch q {
+  MkPos(r, c) => (i) => rectInAt(w, h, r, c, andL(natLt(c, w), natLt(r, h), i), andR(natLt(c, w), natLt(r, h), i));
+}
+erased function rectInAt(w : Nat, h : Nat, r : Nat, c : Nat, hc : IsTrue(natLt(c, w)), hr : IsTrue(natLt(r, h))) -> Elem<Pos>[MkPos(r, c), rect(w, h)] = switch h {
+  Z => switch hr { };
+  S(k) => rectInBy(w, k, r, c, hc, ltCase(r, k, ltOr(r, k)(hr)));
+}
+erased function rectInBy(w : Nat, k : Nat, r : Nat, c : Nat, hc : IsTrue(natLt(c, w)), o : LtCase(r, k)) -> Elem<Pos>[MkPos(r, c), rect(w, S(k))] = switch o {
+  IsBelow(h) => elemFst(MkPos(r, c), rect(w, k), rowPos(k, w), rectInAt(w, k, r, c, hc, h));
+  IsEnd(e) => switch e { Refl => elemSnd(MkPos(r, c), rect(w, k), rowPos(k, w), rowIn(r, w, c)(hc)); };
+}
+
+// every listed position is inside: in row r, a column below w
+function onRow(r : Nat, w : Nat, q : Pos) -> Bool = switch q { MkPos(qr, qc) => both(natEq(qr, r), natLt(qc, w)); }
+erased function rowInside(r : Nat, w : Nat, q : Pos) -> (m : Elem<Pos>[q, rowPos(r, w)]) -> IsTrue(onRow(r, w, q)) = switch w {
+  Z => (m) => switch m { };
+  S(j) => (m) => switch m {
+    Here => andI(natEq(r, r), natLt(j, S(j)), natEqRefl(r), ltSucc(j));
+    There(later) => rowWiden(r, j, q, rowInside(r, j, q)(later));
+  };
+}
+erased function rowWiden(r : Nat, j : Nat, q : Pos, h : IsTrue(onRow(r, j, q))) -> IsTrue(onRow(r, S(j), q)) = switch q {
+  MkPos(qr, qc) => andI(natEq(qr, r), natLt(qc, S(j)), andL(natEq(qr, r), natLt(qc, j), h), ltStep(qc, j)(andR(natEq(qr, r), natLt(qc, j), h)));
+}
+erased function rectInside(w : Nat, h : Nat, q : Pos) -> (m : Elem<Pos>[q, rect(w, h)]) -> IsTrue(inRect(w, h, q)) = switch h {
+  Z => (m) => switch m { };
+  S(k) => (m) => orCase(elemSplit(q, rect(w, k), rowPos(k, w), m))((a) => rectWiden(w, k, q, rectInside(w, k, q)(a)))((b) => rowRect(w, k, q, rowInside(k, w, q)(b)));
+}
+erased function rectWiden(w : Nat, k : Nat, q : Pos, i : IsTrue(inRect(w, k, q))) -> IsTrue(inRect(w, S(k), q)) = switch q {
+  MkPos(r, c) => andI(natLt(c, w), natLt(r, S(k)), andL(natLt(c, w), natLt(r, k), i), ltStep(r, k)(andR(natLt(c, w), natLt(r, k), i)));
+}
+erased function rowRect(w : Nat, k : Nat, q : Pos, i : IsTrue(onRow(k, w, q))) -> IsTrue(inRect(w, S(k), q)) = switch q {
+  MkPos(r, c) => andI(natLt(c, w), natLt(r, S(k)), andR(natEq(r, k), natLt(c, w), i),
+    transport((z : Nat) => IsTrue(natLt(z, S(k))), sym(natSound(r, k, andL(natEq(r, k), natLt(c, w), i))))(ltSucc(k)));
+}
+
+// each position once
+erased function ltSelf(j : Nat, h : IsTrue(natLt(j, j))) -> Absurd = switch refute(natLt(j, j), natLtIrr(j), h) { }
+erased function rowDistinct(r : Nat, w : Nat) -> Distinct<Pos>[rowPos(r, w)] = switch w {
+  Z => DNil;
+  S(j) => dconsOf(MkPos(r, j), rowPos(r, j), (e) => ltSelf(j, andR(natEq(r, r), natLt(j, j), rowInside(r, j, MkPos(r, j))(e))), rowDistinct(r, j));
+}
+erased function rectDistinct(w : Nat, h : Nat) -> Distinct<Pos>[rect(w, h)] = switch h {
+  Z => DNil;
+  S(k) => distinctAppend(rect(w, k), rowPos(k, w), rectDistinct(w, k), rowDistinct(k, w),
+    (q, ex, ey) => rowApart(w, k, q, rectInside(w, k, q)(ex), rowInside(k, w, q)(ey)));
+}
+erased function rowApart(w : Nat, k : Nat, q : Pos, a : IsTrue(inRect(w, k, q)), b : IsTrue(onRow(k, w, q))) -> Absurd = switch q {
+  MkPos(r, c) => ltSelf(k, transport((z : Nat) => IsTrue(natLt(z, k)), natSound(r, k, andL(natEq(r, k), natLt(c, w), b)))(andR(natLt(c, w), natLt(r, k), a)));
+}
+
 export {
   Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb,
   orNil, nth2, nbAt,
   hPair, vPair, hTest, vTest, lineOk, lineTest, rowsTest, gridOk, lineAt, cellOf, rightOf, leftEdgeOf, belowOf, topEdgeOf, facingOf,
   allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt,
   posEq, posSound, posListEq, posListSound, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, allIxSomeFrom, allIxSome, rowWhere, whereFrom, where,
-  nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn
+  nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn,
+  rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct
 }

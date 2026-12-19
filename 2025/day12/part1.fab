@@ -1,0 +1,850 @@
+// 2025 Day 12, part 1: under how many trees do the listed presents fit.
+//
+//   fable run 2025/day12/part1.fab 2025/day12/example   # 2 (one region left to an unproven search)
+//   fable run 2025/day12/part1.fab 2025/day12/input
+//
+// The tutorial is 2025/day12/README.md. Each definition below has a "Challenge:" note quoting the
+// sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day12/part1.md)
+// ===========================================================================
+//
+//   (a) "the shape is displayed visually, where # is part of the shape and . is not"
+//                              -> a `Shape` is a 3 × 3 box of `Bool`s, and its cells are the `#`s
+//                                 (`cellsOf`). Every shape in the example and the input is 3 × 3,
+//                                 and the reading refuses any other                     (section 1)
+//   (b) "12x5 means the region is 12 units wide and 5 units long"; "1 0 1 0 3 2 means you need to
+//        fit one present with shape index 0, ..."
+//                              -> a `Region`: width, length and a count per shape, `wanted` lists
+//                                 the presents, shape by shape                          (section 1)
+//   (c) "Presents can be rotated and flipped as necessary"; "they have to always be placed
+//        perfectly on the grid"
+//                              -> a `Turn` (eight of them, from a quarter turn and a mirror) and a
+//                                 `Nat` offset: `placeAt`                               (section 2)
+//   (d) "Shapes can't overlap (that is, the # part from two different presents can't go in the
+//        same place on the grid)"; the region's size
+//                              -> `Fits(w, h, ss)`: a placement of every present in ss, whose cells
+//                                 are all different (`Distinct`) and all inside the region (section 2)
+//   (e) "How many of the regions can fit all of the presents listed?"
+//                              -> `Tally(shapes)[regions, n]`: each region fits (with a placement)
+//                                 or is proven not to; n counts the first kind. `oneTally`: a list
+//                                 of regions has one count                              (section 2)
+//
+// How each region is decided, and what is proven:
+//   - fits, by boxes: if ⌊w/3⌋·⌊h/3⌋ boxes of 3 × 3 can take one present each, the presents fit.
+//     Proven for every region (`boxesFit`): the layout's cells are distinct and inside. The test is
+//     three comparisons, and no placement is built at run time;
+//   - doesn't fit, by area: if the presents have more cells than the region, they can't fit.
+//     Proven (`tooBig`): the cells of a placement are distinct and inside, so they are no more than
+//     the region's w·h positions (lib/howmany.fab's `fits`, the pigeonhole principle);
+//   - fits, by a placement found by a search: tested cell by cell, proven to give `Fits`;
+//   - otherwise the region stays open. Every region of the input is decided by the first two (557
+//     by boxes, 443 by area). The example's third region isn't: an exhaustive search finds no
+//     placement, and nothing here proves the search complete. The program then prints the count
+//     with the open regions named, and `rangeBounds` proves the true count is between the two ends.
+//     A region too large to search (or a search over budget) makes it print only the range.
+//
+// What the puzzle leaves open, and what the program does about it:
+//   - a count list longer or shorter than the list of shapes: refused;
+//   - shapes that aren't 3 × 3: refused by the reading (the representation has nine cells);
+//   - a region with no presents fits (by boxes, also 0x0); one narrower than 3 with a present is
+//     left to the search, which finds no placement (unproven, like the example's third region);
+//   - numbers above 100,000 and regions above a million units are refused: the arithmetic is unary.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit, isEmptyStr, endsWith, indexOf } from "fable:string"
+import { showInt, parseIntStr } from "fable:int"
+import { List, Cons, Nil, map, filter, reverse, reverseOnto, appendList, lengthNat, length, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natMul, natLeq, natLt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayFill, arrayGet, arrayGetOr, arraySet, arrayPush, arrayPop, arrayToList } from "fable:array"
+import { HashSet, hashSetNew, hashSetHas, hashSetAdd } from "fable:hashset"
+import { both, not, andL, andR, andI, orCase, isTrueId, idIsTrue, refute } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natEq, natToIntAcc, thrice, third } from "../../lib/nat.fab"
+import { natSound, predEq, plusComm, plusCancelL, thirdPlus, thriceBelow, natLeqTrans, natLtIrr, leqSucc } from "../../lib/natprops.fab"
+import { lenAppend, lenMap, reverseReverse } from "../../lib/list.fab"
+import { Elem, Here, There, Distinct, DNil, From, MkFrom, elemUnmap, elemSplit } from "../../lib/elem.fab"
+import { distinctAppend, distinctMap, distinctFilter, restOf, freshOf, fits } from "../../lib/howmany.fab"
+import { allWith, allPairs, allWithElem, distinctOf, notSame } from "../../lib/pairs.fab"
+import { Pos, MkPos, posEq, posSound, posRefl, posIn, rect, inRect, rectLength, rectIn, rectInside, rectDistinct } from "../../lib/grid.fab"
+import { Doc, MkDoc, readDoc, exactLines, charsOf, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. Shapes, regions and the presents wanted
+// ---------------------------------------------------------------------------
+
+// Challenge: the shapes are "displayed visually" in three rows of three. A place in the 3 × 3 box:
+// column x and row y, each 0, 1 or 2.
+data Three { D0 | D1 | D2 } has <Eq>
+data Cell3 { MkCell3(x : Three, y : Three) }
+function val3(d : Three) -> Nat = switch d { D0 => Z; D1 => S(Z); D2 => S(S(Z)); }
+
+// Challenge: "# is part of the shape and . is not". A row of three, and three rows.
+data Row3 { MkRow3(a : Bool, b : Bool, c : Bool) }
+data Shape { MkShape(top : Row3, mid : Row3, bot : Row3) }
+function rowAt(r : Row3, x : Three) -> Bool = switch r { MkRow3(a, b, c) => switch x { D0 => a; D1 => b; D2 => c; }; }
+function shapeAt(s : Shape, p : Cell3) -> Bool = switch s {
+  MkShape(t, m, b) => switch p { MkCell3(x, y) => switch y { D0 => rowAt(t, x); D1 => rowAt(m, x); D2 => rowAt(b, x); }; };
+}
+
+// Challenge: the cells of a shape, its `#`s: the nine places of the box in reading order, filtered
+const box9 : List<Cell3> =
+  Cons(MkCell3(D0, D0), Cons(MkCell3(D1, D0), Cons(MkCell3(D2, D0), Cons(MkCell3(D0, D1), Cons(MkCell3(D1, D1), Cons(MkCell3(D2, D1),
+  Cons(MkCell3(D0, D2), Cons(MkCell3(D1, D2), Cons(MkCell3(D2, D2), Nil)))))))));
+function cellsOf(s : Shape) -> List<Cell3> = filter((p : Cell3) => shapeAt(s, p), box9)
+
+// Challenge: "12x5: 1 0 1 0 2 2" -- a width, a length, and a count per shape index
+data Region { MkRegion(w : Nat, h : Nat, counts : List<Nat>) }
+
+// Challenge: "you need to fit one present with shape index 0, no presents with shape index 1, ...":
+// the presents to place, n copies of each shape, in the order of the shapes
+function copies(s : Shape, n : Nat, rest : List<Shape>) -> List<Shape> = switch n { Z => rest; S(k) => Cons(s, copies(s, k, rest)); }
+function wanted(shapes : List<Shape>, counts : List<Nat>) -> List<Shape> = switch shapes {
+  Nil => Nil;
+  Cons(s, more) => switch counts { Nil => Nil; Cons(n, ns) => copies(s, n, wanted(more, ns)); };
+}
+
+// ---------------------------------------------------------------------------
+// 2. The specification: a placement, fitting, and the count
+// ---------------------------------------------------------------------------
+
+// Challenge: "Presents can be rotated and flipped as necessary". A quarter turn (clockwise: the top
+// left goes to the top right) and a mirror (left and right swapped) give the eight turns.
+data Turn { R0 | R1 | R2 | R3 | F0 | F1 | F2 | F3 }
+function back3(d : Three) -> Three = switch d { D0 => D2; D1 => D1; D2 => D0; }
+function quarter(p : Cell3) -> Cell3 = switch p { MkCell3(x, y) => MkCell3(back3(y), x); }
+function mirror(p : Cell3) -> Cell3 = switch p { MkCell3(x, y) => MkCell3(back3(x), y); }
+function turnC(t : Turn, p : Cell3) -> Cell3 = switch t {
+  R0 => p; R1 => quarter(p); R2 => quarter(quarter(p)); R3 => quarter(quarter(quarter(p)));
+  F0 => mirror(p); F1 => mirror(quarter(p)); F2 => mirror(quarter(quarter(p))); F3 => mirror(quarter(quarter(quarter(p))));
+}
+
+// Challenge: "they have to always be placed perfectly on the grid": the box's top left at column x,
+// row y of the region, so a cell lands at (y + its row, x + its column) after the turn
+function placeAt(t : Turn, x : Nat, y : Nat, p : Cell3) -> Pos = switch turnC(t, p) {
+  MkCell3(a, b) => MkPos(natAdd(y, val3(b)), natAdd(x, val3(a)));
+}
+function cellsOfPut(s : Shape, t : Turn, x : Nat, y : Nat) -> List<Pos> = map((p : Cell3) => placeAt(t, x, y, p), cellsOf(s))
+
+// Challenge: every listed present gets a place: a turn and an offset per present of ss, in order.
+// The index makes "a present too few" or "the wrong shape" unwritable. The shape is a field (an
+// index alone is erased, and `cellsAll` needs it at run time) that the index names.
+data Placed[ss : List<Shape>] {
+    PEnd -> Placed[Nil]
+  | PPut<rest : List<Shape>>(s : Shape, t : Turn, x : Nat, y : Nat, more : Placed[rest]) -> Placed[Cons(s, rest)]
+}
+function cellsAll<ss : List<Shape>>(p : Placed[ss]) -> List<Pos> = switch p {
+  PEnd => Nil;
+  PPut<rest>(s, t, x, y, more) => appendList(cellsOfPut(s, t, x, y), cellsAll<rest>(more));
+}
+
+// Challenge: "Shapes can't overlap (that is, the # part from two different presents can't go in the
+// same place on the grid)", and the presents go "into the regions": a placement whose cells are all
+// different and all inside the w × h region
+data Fits(w : Nat, h : Nat, ss : List<Shape>) {
+  MkFits(p : Placed[ss], erased apart : Distinct<Pos>[cellsAll<ss>(p)],
+         erased within : (q : Pos, e : Elem<Pos>[q, cellsAll<ss>(p)]) -> IsTrue(inRect(w, h, q)))
+}
+
+// Challenge: "How many of the regions can fit all of the presents listed?" Each region either fits,
+// or no placement fits; n counts the regions that fit.
+data Tally(shapes : List<Shape>)[rs : List<Region>, n : Nat] {
+    TEnd -> Tally(shapes)[Nil, Z]
+  | TFits<w : Nat, h : Nat, cs : List<Nat>, rest : List<Region>, n : Nat>(f : Fits(w, h, wanted(shapes, cs)), more : Tally(shapes)[rest, n])
+      -> Tally(shapes)[Cons(MkRegion(w, h, cs), rest), S(n)]
+  | TNot<w : Nat, h : Nat, cs : List<Nat>, rest : List<Region>, n : Nat>(no : (f : Fits(w, h, wanted(shapes, cs))) -> Absurd, more : Tally(shapes)[rest, n])
+      -> Tally(shapes)[Cons(MkRegion(w, h, cs), rest), n]
+}
+
+// A helper the challenge doesn't ask for: the specification allows one count. A region can't both
+// fit and not, so two tallies of one list agree region by region.
+erased function oneTally(shapes : List<Shape>, rs : List<Region>, n : Nat, m : Nat, a : Tally(shapes)[rs, n]) -> (b : Tally(shapes)[rs, m]) -> Id<Nat>[n, m] = switch a {
+  TEnd => (b) => switch b { TEnd => Refl; };
+  TFits<w, h, cs, rest, k>(f, more) => (b) => switch b {
+    TFits<w2, h2, cs2, rest2, j>(f2, more2) => cong((z : Nat) => S(z), oneTally(shapes, rest, k, j, more)(more2));
+    TNot<w2, h2, cs2, rest2, j>(no, more2) => switch no(f) { };
+  };
+  TNot<w, h, cs, rest, k>(no, more) => (b) => switch b {
+    TFits<w2, h2, cs2, rest2, j>(f2, more2) => switch no(f2) { };
+    TNot<w2, h2, cs2, rest2, j>(no2, more2) => oneTally(shapes, rest, k, j, more)(more2);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3. Too many cells: no placement fits (the upper bound)
+// ---------------------------------------------------------------------------
+
+// Challenge: none directly; the cells the presents of ss need, one shape at a time
+function need(ss : List<Shape>) -> Nat = switch ss { Nil => Z; Cons(s, rest) => natAdd(lengthNat(cellsOf(s)), need(rest)); }
+
+// a placement covers exactly `need(ss)` cells, counted with repetition
+erased function cellsLength(ss : List<Shape>, p : Placed[ss]) -> Id<Nat>[lengthNat(cellsAll<ss>(p)), need(ss)] = switch p {
+  PEnd => Refl;
+  PPut<rest>(s, t, x, y, more) => trans(lenAppend(cellsOfPut(s, t, x, y), cellsAll<rest>(more)),
+    trans(cong((z : Nat) => natAdd(lengthNat(cellsAll<rest>(more)), z), lenMap((c : Cell3) => placeAt(t, x, y, c), cellsOf(s))),
+      trans(cong((z : Nat) => natAdd(z, lengthNat(cellsOf(s))), cellsLength(rest, more)), plusComm(need(rest), lengthNat(cellsOf(s))))));
+}
+
+// Challenge: "no matter how hard you try, there is no way to fit all of the presents into this
+// region", when it is a matter of area. The cells of a placement are different positions of the
+// rectangle, so they are no more than its w·h positions (the pigeonhole principle, `fits`).
+erased function areaBound(w : Nat, h : Nat, ss : List<Shape>, f : Fits(w, h, ss)) -> IsTrue(natLeq(need(ss), natMul(h, w))) = switch f {
+  MkFits(p, apart, within) => areaOf(w, h, ss, p, apart, within);
+}
+erased function areaOf(w : Nat, h : Nat, ss : List<Shape>, p : Placed[ss], apart : Distinct<Pos>[cellsAll<ss>(p)],
+    within : (q : Pos, e : Elem<Pos>[q, cellsAll<ss>(p)]) -> IsTrue(inRect(w, h, q))) -> IsTrue(natLeq(need(ss), natMul(h, w))) =
+  transport((z : Nat) => IsTrue(natLeq(need(ss), z)), rectLength(w, h))(
+    transport((z : Nat) => IsTrue(natLeq(z, lengthNat(rect(w, h)))), cellsLength(ss, p))(
+      fits<Pos>(cellsAll<ss>(p), rect(w, h), apart, (q, e) => rectIn(w, h, q)(within(q, e)))))
+
+// the test that fails: then nothing fits
+erased function tooBig(w : Nat, h : Nat, ss : List<Shape>, big : IsTrue(not(natLeq(need(ss), natMul(h, w))))) -> (f : Fits(w, h, ss)) -> Absurd =
+  (f) => notSame<Pos>(natLeq(need(ss), natMul(h, w)), areaBound(w, h, ss, f), big)
+
+// ---------------------------------------------------------------------------
+// 4. One present per 3 × 3 box: a placement that fits (the lower bound)
+// ---------------------------------------------------------------------------
+
+// Challenge: none directly; the presents of ss, unturned, one per box, the boxes given by their
+// row and column in a list (the w × h boxes of `rect`, lib/grid.fab). With no boxes left the rest
+// go to the corner: the proof rules that out by the length test.
+function lay(ss : List<Shape>, bs : List<Pos>) -> Placed[ss] = switch ss {
+  Nil => PEnd;
+  Cons(s, rest) => switch bs {
+    Nil => PPut(s, R0, Z, Z, lay(rest, bs));
+    Cons(b, bt) => switch b { MkPos(r, c) => PPut(s, R0, thrice(c), thrice(r), lay(rest, bt)); };
+  };
+}
+
+// the box a position lies in
+function boxOf(q : Pos) -> Pos = switch q { MkPos(r, c) => MkPos(third(r), third(c)); }
+
+// a place of the box is 0, 1 or 2, and two places at the same distance are the same place
+erased function val3Lt(d : Three) -> IsTrue(natLt(val3(d), S(S(S(Z))))) = switch d { D0 | D1 | D2 => trivial; }
+erased function val3Inj(a : Three, b : Three, e : Id<Nat>[val3(a), val3(b)]) -> Id<Three>[a, b] = switch a {
+  D0 => switch b { D0 => Refl; D1 => impossible "different distances"; D2 => impossible "different distances"; };
+  D1 => switch b { D0 => impossible "different distances"; D1 => Refl; D2 => impossible "different distances"; };
+  D2 => switch b { D0 => impossible "different distances"; D1 => impossible "different distances"; D2 => Refl; };
+}
+
+// the nine places of the box are different: a test by computation, and `distinctOf` (lib/pairs.fab)
+function cell3Eq(p : Cell3, q : Cell3) -> Bool = switch p { MkCell3(a, b) => switch q { MkCell3(c, d) => eq(a, c) ? eq(b, d) : false; }; }
+erased function cell3Refl(p : Cell3) -> IsTrue(cell3Eq(p, p)) = switch p {
+  MkCell3(a, b) => switch a { D0 | D1 | D2 => switch b { D0 | D1 | D2 => trivial; }; };
+}
+erased function box9Distinct() -> Distinct<Cell3>[box9] = distinctOf<Cell3>(cell3Eq, cell3Refl, box9)(trivial)
+
+// an unturned present at (x, y): its cells are different, since a cell's place in the box comes back
+// from its position (`plusCancelL`, `val3Inj`)
+function rowOfPos(q : Pos) -> Nat = switch q { MkPos(r, c) => r; }
+function colOfPos(q : Pos) -> Nat = switch q { MkPos(r, c) => c; }
+erased function placeInj(x : Nat, y : Nat, p : Cell3, q : Cell3, e : Id<Pos>[placeAt(R0, x, y, p), placeAt(R0, x, y, q)]) -> Id<Cell3>[p, q] = switch p {
+  MkCell3(a, b) => switch q {
+    MkCell3(c, d) => trans(cong((z : Three) => MkCell3(z, b), val3Inj(a, c, plusCancelL(x, val3(a), val3(c), cong((u : Pos) => colOfPos(u), e)))),
+                           cong((z : Three) => MkCell3(c, z), val3Inj(b, d, plusCancelL(y, val3(b), val3(d), cong((u : Pos) => rowOfPos(u), e)))));
+  };
+}
+erased function blockDistinct(s : Shape, x : Nat, y : Nat) -> Distinct<Pos>[cellsOfPut(s, R0, x, y)] =
+  distinctMap<Cell3, Pos>((p : Cell3) => placeAt(R0, x, y, p), (p, q, e) => placeInj(x, y, p, q, e), cellsOf(s),
+    distinctFilter<Cell3>((p : Cell3) => shapeAt(s, p), box9)(box9Distinct()))
+
+// a present in box (r, c): every cell lies in that box, and inside the region when the box does
+erased function keyPlace(r : Nat, c : Nat, p : Cell3) -> IsTrue(posEq(boxOf(placeAt(R0, thrice(c), thrice(r), p)), MkPos(r, c))) = switch p {
+  MkCell3(a, b) => transport((u : Pos) => IsTrue(posEq(u, MkPos(r, c))),
+    sym(trans(cong((z : Nat) => MkPos(z, third(natAdd(thrice(c), val3(a)))), thirdPlus(r, val3(b))(val3Lt(b))),
+              cong((z : Nat) => MkPos(r, z), thirdPlus(c, val3(a))(val3Lt(a))))))(posRefl(MkPos(r, c)));
+}
+erased function blockKey(s : Shape, r : Nat, c : Nat, z : Pos) -> (m : Elem<Pos>[z, cellsOfPut(s, R0, thrice(c), thrice(r))])
+    -> IsTrue(posEq(boxOf(z), MkPos(r, c))) =
+  (m) => switch elemUnmap<Cell3, Pos>((p : Cell3) => placeAt(R0, thrice(c), thrice(r), p), z, cellsOf(s), m) {
+    MkFrom(p, mp, e) => transport((u : Pos) => IsTrue(posEq(boxOf(u), MkPos(r, c))), e)(keyPlace(r, c, p));
+  }
+erased function placeInside(r : Nat, c : Nat, w : Nat, h : Nat, bw : Nat, bh : Nat, hw : IsTrue(natLeq(thrice(bw), w)), hh : IsTrue(natLeq(thrice(bh), h)),
+    i : IsTrue(inRect(bw, bh, MkPos(r, c))), p : Cell3) -> IsTrue(inRect(w, h, placeAt(R0, thrice(c), thrice(r), p))) = switch p {
+  MkCell3(a, b) => andI(natLt(natAdd(thrice(c), val3(a)), w), natLt(natAdd(thrice(r), val3(b)), h),
+    thriceBelow(c, val3(a), bw, w, val3Lt(a), andL(natLt(c, bw), natLt(r, bh), i), hw),
+    thriceBelow(r, val3(b), bh, h, val3Lt(b), andR(natLt(c, bw), natLt(r, bh), i), hh));
+}
+erased function blockInside(s : Shape, r : Nat, c : Nat, w : Nat, h : Nat, bw : Nat, bh : Nat, hw : IsTrue(natLeq(thrice(bw), w)), hh : IsTrue(natLeq(thrice(bh), h)),
+    i : IsTrue(inRect(bw, bh, MkPos(r, c))), z : Pos) -> (m : Elem<Pos>[z, cellsOfPut(s, R0, thrice(c), thrice(r))]) -> IsTrue(inRect(w, h, z)) =
+  (m) => switch elemUnmap<Cell3, Pos>((p : Cell3) => placeAt(R0, thrice(c), thrice(r), p), z, cellsOf(s), m) {
+    MkFrom(p, mp, e) => transport((u : Pos) => IsTrue(inRect(w, h, u)), e)(placeInside(r, c, w, h, bw, bh, hw, hh, i, p));
+  }
+
+// every cell of the layout lies in one of the boxes it used
+erased function layKeys(ss : List<Shape>, bs : List<Pos>, len : IsTrue(natLeq(lengthNat(ss), lengthNat(bs))), z : Pos)
+    -> (m : Elem<Pos>[z, cellsAll<ss>(lay(ss, bs))]) -> Elem<Pos>[boxOf(z), bs] = switch ss {
+  Nil => (m) => switch m { };
+  Cons(s, rest) => switch bs {
+    Nil => switch len { };
+    Cons(b, bt) => switch b {
+      MkPos(r, c) => (m) => orCase(elemSplit(z, cellsOfPut(s, R0, thrice(c), thrice(r)), cellsAll<rest>(lay(rest, bt)), m))(
+        (inBlock) => transport((u : Pos) => Elem<Pos>[u, Cons(MkPos(r, c), bt)], sym(posSound(boxOf(z), MkPos(r, c))(blockKey(s, r, c, z)(inBlock))))(Here))(
+        (later) => There(layKeys(rest, bt, len, z)(later)));
+    };
+  };
+}
+
+// the layout's cells are all different: within a box by `blockDistinct`, and across two boxes since
+// the boxes are different
+erased function layDistinct(ss : List<Shape>, bs : List<Pos>, len : IsTrue(natLeq(lengthNat(ss), lengthNat(bs))), d : Distinct<Pos>[bs])
+    -> Distinct<Pos>[cellsAll<ss>(lay(ss, bs))] = switch ss {
+  Nil => DNil;
+  Cons(s, rest) => switch bs {
+    Nil => switch len { };
+    Cons(b, bt) => switch b {
+      MkPos(r, c) => distinctAppend<Pos>(cellsOfPut(s, R0, thrice(c), thrice(r)), cellsAll<rest>(lay(rest, bt)),
+        blockDistinct(s, thrice(c), thrice(r)), layDistinct(rest, bt, len, restOf<Pos>(MkPos(r, c), bt, d)),
+        (z, e1, e2) => freshOf<Pos>(MkPos(r, c), bt, d)(
+          transport((u : Pos) => Elem<Pos>[u, bt], posSound(boxOf(z), MkPos(r, c))(blockKey(s, r, c, z)(e1)))(layKeys(rest, bt, len, z)(e2))));
+    };
+  };
+}
+
+// the layout's cells are inside the region, when its boxes are inside the boxes of the region
+erased function layInside(ss : List<Shape>, bs : List<Pos>, w : Nat, h : Nat, bw : Nat, bh : Nat, hw : IsTrue(natLeq(thrice(bw), w)), hh : IsTrue(natLeq(thrice(bh), h)),
+    len : IsTrue(natLeq(lengthNat(ss), lengthNat(bs))), boxes : (q : Pos, e : Elem<Pos>[q, bs]) -> IsTrue(inRect(bw, bh, q)), z : Pos)
+    -> (m : Elem<Pos>[z, cellsAll<ss>(lay(ss, bs))]) -> IsTrue(inRect(w, h, z)) = switch ss {
+  Nil => (m) => switch m { };
+  Cons(s, rest) => switch bs {
+    Nil => switch len { };
+    Cons(b, bt) => switch b {
+      MkPos(r, c) => (m) => orCase(elemSplit(z, cellsOfPut(s, R0, thrice(c), thrice(r)), cellsAll<rest>(lay(rest, bt)), m))(
+        (inBlock) => blockInside(s, r, c, w, h, bw, bh, hw, hh, boxes(MkPos(r, c), Here), z)(inBlock))(
+        (later) => layInside(rest, bt, w, h, bw, bh, hw, hh, len, (q, e) => boxes(q, There(e)), z)(later));
+    };
+  };
+}
+
+// Challenge: "you can fit both presents in this region", when there is a box of 3 × 3 for each:
+// bw boxes across (3·bw <= w), bh down (3·bh <= h), and no more presents than boxes
+erased function boxesFit(w : Nat, h : Nat, bw : Nat, bh : Nat, ss : List<Shape>, hw : IsTrue(natLeq(thrice(bw), w)), hh : IsTrue(natLeq(thrice(bh), h)),
+    hn : IsTrue(natLeq(lengthNat(ss), natMul(bh, bw)))) -> Fits(w, h, ss) =
+  boxesWith(w, h, bw, bh, ss, hw, hh, transport((z : Nat) => IsTrue(natLeq(lengthNat(ss), z)), sym(rectLength(bw, bh)))(hn))
+erased function boxesWith(w : Nat, h : Nat, bw : Nat, bh : Nat, ss : List<Shape>, hw : IsTrue(natLeq(thrice(bw), w)), hh : IsTrue(natLeq(thrice(bh), h)),
+    len : IsTrue(natLeq(lengthNat(ss), lengthNat(rect(bw, bh))))) -> Fits(w, h, ss) =
+  MkFits(w, h, ss, lay(ss, rect(bw, bh)), layDistinct(ss, rect(bw, bh), len, rectDistinct(bw, bh)),
+    (z, m) => layInside(ss, rect(bw, bh), w, h, bw, bh, hw, hh, len, (q, e) => rectInside(bw, bh, q)(e), z)(m))
+
+// ---------------------------------------------------------------------------
+// 5. A placement found by a search: tested, and proven to fit
+// ---------------------------------------------------------------------------
+
+// Challenge: "Here is one way to do it": a placement written out, cell by cell inside the region and
+// no two cells alike. O(k²) for k cells: for the small regions a search is run on.
+function packOk(w : Nat, h : Nat, ss : List<Shape>, p : Placed[ss]) -> Bool = packCellsOk(w, h, cellsAll<ss>(p))
+function packCellsOk(w : Nat, h : Nat, cells : List<Pos>) -> Bool =
+  both(allWith<Pos>((q : Pos) => inRect(w, h, q), cells), allPairs<Pos>((u : Pos, v : Pos) => not(posEq(u, v)), cells))
+erased function packFits(w : Nat, h : Nat, ss : List<Shape>, p : Placed[ss], ok : IsTrue(packOk(w, h, ss, p))) -> Fits(w, h, ss) =
+  MkFits(w, h, ss, p,
+    distinctOf<Pos>(posEq, posRefl, cellsAll<ss>(p))(andR(allWith<Pos>((q : Pos) => inRect(w, h, q), cellsAll<ss>(p)), allPairs<Pos>((u : Pos, v : Pos) => not(posEq(u, v)), cellsAll<ss>(p)), ok)),
+    (q, e) => allWithElem<Pos>((u : Pos) => inRect(w, h, u), cellsAll<ss>(p), q, e)(andL(allWith<Pos>((u : Pos) => inRect(w, h, u), cellsAll<ss>(p)), allPairs<Pos>((u : Pos, v : Pos) => not(posEq(u, v)), cellsAll<ss>(p)), ok)))
+
+// ---------------------------------------------------------------------------
+// 6. Each region decided, and the count
+// ---------------------------------------------------------------------------
+
+// Challenge: none directly; what a region's evidence says: it fits, it doesn't, or the program
+// couldn't prove either (the reason is printed, and whether an exhaustive search found nothing)
+data Verdict(w : Nat, h : Nat, ss : List<Shape>) {
+    Yes(erased f : Fits(w, h, ss))
+  | No(erased no : (f : Fits(w, h, ss)) -> Absurd)
+  | Open(why : String, searched : Bool)
+}
+
+// Challenge: none directly; the count over the regions decided so far, as a range: lo regions are
+// proven to fit, and all but hi are proven not to. Open regions count only in hi.
+data Range(shapes : List<Shape>)[rs : List<Region>, lo : Nat, hi : Nat] {
+    REnd -> Range(shapes)[Nil, Z, Z]
+  | RFits<w : Nat, h : Nat, cs : List<Nat>, rest : List<Region>, lo : Nat, hi : Nat>(f : Fits(w, h, wanted(shapes, cs)), more : Range(shapes)[rest, lo, hi])
+      -> Range(shapes)[Cons(MkRegion(w, h, cs), rest), S(lo), S(hi)]
+  | RNot<w : Nat, h : Nat, cs : List<Nat>, rest : List<Region>, lo : Nat, hi : Nat>(no : (f : Fits(w, h, wanted(shapes, cs))) -> Absurd, more : Range(shapes)[rest, lo, hi])
+      -> Range(shapes)[Cons(MkRegion(w, h, cs), rest), lo, hi]
+  | ROpen<w : Nat, h : Nat, cs : List<Nat>, rest : List<Region>, lo : Nat, hi : Nat>(more : Range(shapes)[rest, lo, hi])
+      -> Range(shapes)[Cons(MkRegion(w, h, cs), rest), lo, S(hi)]
+}
+
+// the true count lies in the range: lo <= n <= hi for every count the specification allows
+erased function rangeBounds(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi : Nat, n : Nat, r : Range(shapes)[rs, lo, hi])
+    -> (t : Tally(shapes)[rs, n]) -> IsTrue(both(natLeq(lo, n), natLeq(n, hi))) = switch r {
+  REnd => (t) => switch t { TEnd => trivial; };
+  RFits<w, h, cs, rest, l, u>(f, more) => (t) => switch t {
+    TFits<w2, h2, cs2, rest2, k>(f2, more2) => rangeBounds(shapes, rest, l, u, k, more)(more2);
+    TNot<w2, h2, cs2, rest2, k>(no, more2) => switch no(f) { };
+  };
+  RNot<w, h, cs, rest, l, u>(no, more) => (t) => switch t {
+    TFits<w2, h2, cs2, rest2, k>(f2, more2) => switch no(f2) { };
+    TNot<w2, h2, cs2, rest2, k>(no2, more2) => rangeBounds(shapes, rest, l, u, n, more)(more2);
+  };
+  ROpen<w, h, cs, rest, l, u>(more) => (t) => switch t {
+    TFits<w2, h2, cs2, rest2, k>(f2, more2) => openFits(l, u, k, rangeBounds(shapes, rest, l, u, k, more)(more2));
+    TNot<w2, h2, cs2, rest2, k>(no2, more2) => openNot(l, u, n, rangeBounds(shapes, rest, l, u, n, more)(more2));
+  };
+}
+erased function openFits(l : Nat, u : Nat, k : Nat, b : IsTrue(both(natLeq(l, k), natLeq(k, u)))) -> IsTrue(both(natLeq(l, S(k)), natLeq(S(k), S(u)))) =
+  andI(natLeq(l, S(k)), natLeq(k, u), idIsTrue(natLeq(l, S(k)), natLeqTrans(l, k, S(k), isTrueId(natLeq(l, k), andL(natLeq(l, k), natLeq(k, u), b)), leqSucc(k))),
+    andR(natLeq(l, k), natLeq(k, u), b))
+erased function openNot(l : Nat, u : Nat, n : Nat, b : IsTrue(both(natLeq(l, n), natLeq(n, u)))) -> IsTrue(both(natLeq(l, n), natLeq(n, S(u)))) =
+  andI(natLeq(l, n), natLeq(n, S(u)), andL(natLeq(l, n), natLeq(n, u), b),
+    idIsTrue(natLeq(n, S(u)), natLeqTrans(n, u, S(u), isTrueId(natLeq(n, u), andR(natLeq(l, n), natLeq(n, u), b)), leqSucc(u))))
+
+// with no region open the range is one number, and a tally of it: every region fits or doesn't
+erased function rangeLeq(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi : Nat, r : Range(shapes)[rs, lo, hi]) -> IsTrue(natLeq(lo, hi)) = switch r {
+  REnd => trivial;
+  RFits<w, h, cs, rest, l, u>(f, more) => rangeLeq(shapes, rest, l, u, more);
+  RNot<w, h, cs, rest, l, u>(no, more) => rangeLeq(shapes, rest, l, u, more);
+  ROpen<w, h, cs, rest, l, u>(more) => idIsTrue(natLeq(l, S(u)), natLeqTrans(l, u, S(u), isTrueId(natLeq(l, u), rangeLeq(shapes, rest, l, u, more)), leqSucc(u)));
+}
+erased function rangeTally(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi : Nat, r : Range(shapes)[rs, lo, hi]) -> (e : Id<Nat>[lo, hi]) -> Tally(shapes)[rs, lo] = switch r {
+  REnd => (e) => TEnd(shapes);
+  RFits<w, h, cs, rest, l, u>(f, more) => (e) => TFits(shapes, f, rangeTally(shapes, rest, l, u, more)(predEq(l, u, e)));
+  RNot<w, h, cs, rest, l, u>(no, more) => (e) => TNot(shapes, no, rangeTally(shapes, rest, l, u, more)(e));
+  ROpen<w, h, cs, rest, l, u>(more) => (e) => switch openShut(l, u, rangeLeq(shapes, rest, l, u, more), e) { };
+}
+erased function openShut(l : Nat, u : Nat, h : IsTrue(natLeq(l, u)), e : Id<Nat>[l, S(u)]) -> Absurd =
+  switch refute(natLt(u, u), natLtIrr(u), transport((z : Nat) => IsTrue(natLeq(z, u)), e)(h)) { }
+
+// ---------------------------------------------------------------------------
+// 7. The certificate: a hint per region, tested
+// ---------------------------------------------------------------------------
+
+// Challenge: none directly; what the plain code proposes for a region. Nothing in it is trusted:
+// a wrong hint fails its test, and the answer is refused.
+data Spot { MkSpot(t : Turn, x : Nat, y : Nat) }
+data Hint {
+    InBoxes(bw : Nat, bh : Nat)       // bw boxes across, bh down
+  | TooBig                            // more cells than the region has
+  | Packed(spots : List<Spot>)        // a place for each present, in the order of `wanted`
+  | Unsure(why : String, searched : Bool)  // nothing to prove: the region stays open (searched: in vain)
+}
+
+// the spots of a search, as a placement of exactly the presents ss
+function placeAll(ss : List<Shape>, spots : List<Spot>) -> Option<Placed[ss]> = switch ss {
+  Nil => switch spots { Nil => Some(PEnd); Cons(sp, more) => None; };
+  Cons(s, rest) => switch spots {
+    Nil => None;
+    Cons(sp, more) => switch sp { MkSpot(t, x, y) => putOn(s, rest, t, x, y, placeAll(rest, more)); };
+  };
+}
+function putOn(s : Shape, rest : List<Shape>, t : Turn, x : Nat, y : Nat, p : Option<Placed[rest]>) -> Option<Placed[Cons(s, rest)]> =
+  switch p { None => None; Some(q) => Some(PPut(s, t, x, y, q)); }
+
+// the test of each kind of hint, and the theorem it calls
+function decide(w : Nat, h : Nat, ss : List<Shape>, hint : Hint) -> Option<Verdict(w, h, ss)> = switch hint {
+  InBoxes(bw, bh) => whenTrue(both(natLeq(thrice(bw), w), both(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw)))),
+    (ok) => Some(Yes(w, h, ss, boxesBy(w, h, bw, bh, ss, ok))), None);
+  TooBig => whenTrue(not(natLeq(need(ss), natMul(h, w))), (big) => Some(No(w, h, ss, tooBig(w, h, ss, big))), None);
+  Packed(spots) => packedBy(w, h, ss, placeAll(ss, spots));
+  Unsure(why, searched) => Some(Open(w, h, ss, why, searched));
+}
+erased function boxesBy(w : Nat, h : Nat, bw : Nat, bh : Nat, ss : List<Shape>,
+    ok : IsTrue(both(natLeq(thrice(bw), w), both(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw)))))) -> Fits(w, h, ss) =
+  boxesFit(w, h, bw, bh, ss, andL(natLeq(thrice(bw), w), both(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw))), ok),
+    andL(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw)), andR(natLeq(thrice(bw), w), both(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw))), ok)),
+    andR(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw)), andR(natLeq(thrice(bw), w), both(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw))), ok)))
+function packedBy(w : Nat, h : Nat, ss : List<Shape>, o : Option<Placed[ss]>) -> Option<Verdict(w, h, ss)> = switch o {
+  None => None;
+  Some(p) => whenTrue(packOk(w, h, ss, p), (ok) => Some(Yes(w, h, ss, packFits(w, h, ss, p, ok))), None);
+}
+
+// Challenge: none directly; the regions decided so far, with the open ones' reasons, and whether an
+// exhaustive search found no placement for each of them
+data Counted(shapes : List<Shape>, rs : List<Region>) {
+  MkCounted(lo : Nat, hi : Nat, opens : List<String>, searched : Bool, erased range : Range(shapes)[rs, lo, hi])
+}
+data Outcome(shapes : List<Shape>, rs : List<Region>) { Decided(c : Counted(shapes, rs)) | Refused(why : String) }
+
+// one more region in front
+function extend(shapes : List<Shape>, w : Nat, h : Nat, cs : List<Nat>, erased done : List<Region>, acc : Counted(shapes, done),
+    v : Verdict(w, h, wanted(shapes, cs))) -> Counted(shapes, Cons(MkRegion(w, h, cs), done)) = switch acc {
+  MkCounted(lo, hi, opens, all, range) => switch v {
+    Yes(f) => MkCounted(shapes, Cons(MkRegion(w, h, cs), done), S(lo), S(hi), opens, all, RFits(shapes, f, range));
+    No(no) => MkCounted(shapes, Cons(MkRegion(w, h, cs), done), lo, hi, opens, all, RNot(shapes, no, range));
+    Open(why, searched) => MkCounted(shapes, Cons(MkRegion(w, h, cs), done), lo, S(hi), Cons(why, opens), searched ? all : false, ROpen(shapes, range));
+  };
+}
+
+// the regions from the last one, so that each step puts one in front: a loop. k numbers them from 1.
+effect function certifyBack(shapes : List<Shape>, back : List<Region>, k : Int, erased done : List<Region>, acc : Counted(shapes, done))
+    -{IO}-> Outcome(shapes, reverseOnto(back, done)) = switch back {
+  Nil => Decided(shapes, done, acc);
+  Cons(r, more) => switch r {
+    MkRegion(w, h, cs) => switch decide(w, h, wanted(shapes, cs), hintFor(shapes, w, h, cs, k)!) {
+      None => Refused(shapes, reverseOnto(more, Cons(MkRegion(w, h, cs), done)), strcat("the hint for region ", showInt(k)));
+      Some(v) => certifyBack(shapes, more, k - 1, Cons(MkRegion(w, h, cs), done), extend(shapes, w, h, cs, done, acc, v))!;
+    };
+  };
+}
+
+// the regions reversed twice are the regions
+erased function rangeBack(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi : Nat, r : Range(shapes)[reverse(reverse(rs)), lo, hi]) -> Range(shapes)[rs, lo, hi] =
+  transportT((xs : List<Region>) => Range(shapes)[xs, lo, hi], reverseReverse(rs))(r)
+
+// Challenge: "How many of the regions can fit all of the presents listed?" -- the certified count
+data Answer(shapes : List<Shape>, rs : List<Region>) { MkAnswer(n : Nat, erased tally : Tally(shapes)[rs, n]) }
+function answerOf(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi : Nat, erased range : Range(shapes)[rs, lo, hi]) -> Option<Answer(shapes, rs)> =
+  whenTrue(natEq(lo, hi), (same) => Some(MkAnswer(shapes, rs, lo, rangeTally(shapes, rs, lo, hi, range)(natSound(lo, hi, same)))), None)
+
+// ---------------------------------------------------------------------------
+// 8. Plain code: the hints (boxes, area, a search)
+// ---------------------------------------------------------------------------
+
+// the presents and their cells, counted in `Int`
+function sizeOf(s : Shape) -> Int = natToIntAcc(lengthNat(cellsOf(s)), 0)
+function hintTotals(shapes : List<Shape>, cs : List<Nat>, n : Int, cells : Int) -> Totals = switch shapes {
+  Nil => MkTotals(n, cells);
+  Cons(s, more) => switch cs {
+    Nil => MkTotals(n, cells);
+    Cons(c, rest) => hintTotals(more, rest, n + natToIntAcc(c, 0), cells + natToIntAcc(c, 0) * sizeOf(s));
+  };
+}
+data Totals { MkTotals(presents : Int, cells : Int) }
+
+// regions up to this area are searched when neither bound decides them
+const searchArea : Int = 400;
+const searchBudget : Int = 3000000;
+
+// Challenge: none directly; boxes if there are enough, else the area if it is too small, else a search
+effect function hintFor(shapes : List<Shape>, wn : Nat, hn : Nat, cs : List<Nat>, k : Int) -{IO}-> Hint {
+  const w = natToIntAcc(wn, 0);
+  const h = natToIntAcc(hn, 0);
+  const t = hintTotals(shapes, cs, 0, 0);
+  if ((w / 3) * (h / 3) >= t.presents) { return InBoxes(intToNat(w / 3), intToNat(h / 3)); }
+  if (t.cells > w * h) { return TooBig; }
+  const name = strcat(strcat(strcat("region ", showInt(k)), strcat(" (", showInt(w))), strcat(strcat("x", showInt(h)), ")"));
+  if (w * h > searchArea) { return Unsure(strcat(name, ": too large to search"), false); }
+  return switch search(shapes, w, h, cs)! {
+    Found(spots) => Packed(spots);
+    NoneFound => Unsure(strcat(name, ": an exhaustive search finds no placement (not proven)"), true);
+    GaveUp => Unsure(strcat(name, ": the search gave up"), false);
+  };
+}
+
+// one turn of a shape, as offsets from its first cell in reading order (the anchor)
+data Off { MkOff(dx : Int, dy : Int) }
+data Orient { MkOrient(kind : Int, t : Turn, ax : Int, ay : Int, offs : List<Off>) }
+const allTurns : List<Turn> = Cons(R0, Cons(R1, Cons(R2, Cons(R3, Cons(F0, Cons(F1, Cons(F2, Cons(F3, Nil))))))));
+function cellX(p : Cell3) -> Int = switch p { MkCell3(a, b) => natToIntAcc(val3(a), 0); }
+function cellY(p : Cell3) -> Int = switch p { MkCell3(a, b) => natToIntAcc(val3(b), 0); }
+function code3(p : Cell3) -> Int = 3 * cellY(p) + cellX(p)
+// the turned cells as a set: nine bits, so that two turns that give the same cells are tried once
+function maskOf(ps : List<Cell3>) -> Int = switch ps { Nil => 0; Cons(p, rest) => pow2(code3(p)) + maskOf(rest); }
+function pow2(i : Int) -> Int = i <= 0 ? 1 : 2 * pow2(i - 1)
+function firstCell(ps : List<Cell3>, best : Cell3) -> Cell3 = switch ps { Nil => best; Cons(p, rest) => firstCell(rest, code3(p) < code3(best) ? p : best); }
+function seen(m : Int, ms : List<Int>) -> Bool = switch ms { Nil => false; Cons(x, rest) => x === m ? true : seen(m, rest); }
+function orientsOf(kind : Int, s : Shape, ts : List<Turn>, masks : List<Int>, acc : List<Orient>) -> List<Orient> = switch ts {
+  Nil => acc;
+  Cons(t, rest) => orientWith(kind, s, t, rest, masks, acc, map((p : Cell3) => turnC(t, p), cellsOf(s)));
+}
+function orientWith(kind : Int, s : Shape, t : Turn, rest : List<Turn>, masks : List<Int>, acc : List<Orient>, ps : List<Cell3>) -> List<Orient> =
+  seen(maskOf(ps), masks) ? orientsOf(kind, s, rest, masks, acc)
+    : orientsOf(kind, s, rest, Cons(maskOf(ps), masks), Cons(anchored(kind, t, ps, firstCell(ps, MkCell3(D2, D2))), acc))
+function anchored(kind : Int, t : Turn, ps : List<Cell3>, a : Cell3) -> Orient =
+  MkOrient(kind, t, cellX(a), cellY(a), map((p : Cell3) => MkOff(cellX(p) - cellX(a), cellY(p) - cellY(a)), ps))
+function allOrients(shapes : List<Shape>, kind : Int) -> List<Orient> = switch shapes {
+  Nil => Nil;
+  Cons(s, rest) => appendList(reverse(orientsOf(kind, s, allTurns, Nil, Nil)), allOrients(rest, kind + 1));
+}
+
+data Searched { Found(spots : List<Spot>) | NoneFound | GaveUp }
+
+// a present that can go with its anchor on a given cell: its kind, its spot, and the cells it covers
+data Cand { MkCand(kind : Int, spot : Spot, cells : List<Int>) }
+data Placing { MkPlacing(kind : Int, spot : Spot) }
+
+// Challenge: none directly; backtracking over the first free cell in reading order: either a present
+// covers it with its anchor there, or (if the region has room to spare) it stays empty. Every cell
+// before the first free one is taken, and a present anchored before it reaches at most two rows and
+// two columns further, so the cells from it on that can be taken lie in the next 2w + 2: those, with
+// the presents left, are the whole state, and the states that failed are remembered (`failed`). For the
+// small regions that neither bound decides; capped by `searchBudget` nodes.
+data Search { MkSearch(w : Int, h : Int, occ : Array<Bool>, left : Array<Int>, chosen : Array<Placing>, nodes : Array<Int>,
+                       cands : Array<List<Cand>>, failed : HashSet<Int>) }
+effect function search(shapes : List<Shape>, w : Int, h : Int, cs : List<Nat>) -{IO}-> Searched {
+  const left = arrayNew()!;
+  let total = 0;
+  let cells = 0;
+  let rest = cs;
+  for (s of shapes) {
+    const c = switch rest { Nil => 0; Cons(n, more) => natToIntAcc(n, 0); };
+    rest = switch rest { Nil => rest; Cons(n, more) => more; };
+    arrayPush(left, c)!;
+    total = total + c;
+    cells = cells + c * sizeOf(s);
+  }
+  const orients = allOrients(shapes, 0);
+  const cands = arrayNew()!;
+  for (let j = 0; j < w * h; j = j + 1) { arrayPush(cands, candsAt(orients, w, h, j % w, j / w))!; }
+  const st = MkSearch(w, h, arrayFill(w * h, false)!, left, arrayNew()!, arrayFill(1, 0)!, cands, hashSetNew()!);
+  const r = go(st, 0, w * h - cells, total)!;
+  if (r === 1) { return Found(spotsOf(arrayToList(st.chosen)!, shapes, 0)); }
+  if (r === 2) { return GaveUp; }
+  return NoneFound;
+}
+
+// the presents that fit inside the region with their anchor on (x, y)
+function candsAt(os : List<Orient>, w : Int, h : Int, x : Int, y : Int) -> List<Cand> = switch os {
+  Nil => Nil;
+  Cons(o, rest) => switch o {
+    MkOrient(kind, t, ax, ay, offs) => allInside(offs, w, h, x, y)
+      ? Cons(MkCand(kind, MkSpot(t, intToNat(x - ax), intToNat(y - ay)), map((d : Off) => (y + d.dy) * w + x + d.dx, offs)), candsAt(rest, w, h, x, y))
+      : candsAt(rest, w, h, x, y);
+  };
+}
+function allInside(offs : List<Off>, w : Int, h : Int, x : Int, y : Int) -> Bool = switch offs {
+  Nil => true;
+  Cons(d, rest) => (x + d.dx >= 0 && x + d.dx < w && y + d.dy >= 0 && y + d.dy < h) ? allInside(rest, w, h, x, y) : false;
+}
+
+// the spots grouped by kind, kind 0 first: the order of `wanted`
+function spotsOf(ps : List<Placing>, shapes : List<Shape>, k : Int) -> List<Spot> = switch shapes {
+  Nil => Nil;
+  Cons(s, rest) => appendList(spotsOfKind(ps, k), spotsOf(ps, rest, k + 1));
+}
+function spotsOfKind(ps : List<Placing>, k : Int) -> List<Spot> = switch ps {
+  Nil => Nil;
+  Cons(p, rest) => switch p { MkPlacing(kd, sp) => kd === k ? Cons(sp, spotsOfKind(rest, k)) : spotsOfKind(rest, k); };
+}
+
+// 0: no placement, 1: found (the placing stack holds it), 2: out of budget
+effect function go(st : Search, i : Int, slack : Int, remaining : Int) -{IO}-> Int {
+  const n = arrayGetOr(st.nodes, 0, 0)!;
+  if (n >= searchBudget) { return 2; }
+  arraySet(st.nodes, 0, n + 1)!;
+  if (remaining === 0) { return 1; }
+  const j = firstFree(st, i)!;
+  if (j >= st.w * st.h) { return 0; }
+  const key = stateKey(st, j)!;
+  if (hashSetHas(st.failed, key)!) { return 0; }
+  const r = tryCands(st, arrayGetOr(st.cands, j, Nil)!, j, slack, remaining)!;
+  if (r !== 0) { return r; }
+  if (slack <= 0) { hashSetAdd(st.failed, key)!; return 0; }
+  arraySet(st.occ, j, true)!;
+  const r2 = go(st, j + 1, slack - 1, remaining)!;
+  arraySet(st.occ, j, false)!;
+  if (r2 === 0) { hashSetAdd(st.failed, key)!; return 0; }
+  return r2;
+}
+effect function firstFree(st : Search, i : Int) -{IO}-> Int {
+  let j = i;
+  while (j < st.w * st.h && arrayGetOr(st.occ, j, true)!) { j = j + 1; }
+  return j;
+}
+// the first free cell, the 2w + 2 cells from it, and the presents left, as one number
+effect function stateKey(st : Search, j : Int) -{IO}-> Int {
+  let key = j;
+  for (let c = j; c < j + 2 * st.w + 2; c = c + 1) { key = 2 * key + (arrayGetOr(st.occ, c, false)! ? 1 : 0); }
+  for (k of arrayToList(st.left)!) { key = 1000 * key + k; }
+  return key;
+}
+effect function tryCands(st : Search, cs : List<Cand>, j : Int, slack : Int, remaining : Int) -{IO}-> Int = switch cs {
+  Nil => 0;
+  Cons(c, rest) => tryOne(st, c, j, slack, remaining, arrayGetOr(st.left, c.kind, 0)! > 0 && allFree(st, c.cells)!, rest)!;
+}
+effect function allFree(st : Search, cells : List<Int>) -{IO}-> Bool = switch cells {
+  Nil => true;
+  Cons(c, rest) => arrayGetOr(st.occ, c, true)! ? false : allFree(st, rest)!;
+}
+effect function tryOne(st : Search, c : Cand, j : Int, slack : Int, remaining : Int, free : Bool, rest : List<Cand>) -{IO}-> Int {
+  if (!free) { return tryCands(st, rest, j, slack, remaining)!; }
+  setAll(st, c.cells, true)!;
+  arraySet(st.left, c.kind, arrayGetOr(st.left, c.kind, 0)! - 1)!;
+  arrayPush(st.chosen, MkPlacing(c.kind, c.spot))!;
+  const r = go(st, j + 1, slack, remaining - 1)!;
+  if (r !== 0) { return r; }
+  arrayPop(st.chosen)!;
+  arraySet(st.left, c.kind, arrayGetOr(st.left, c.kind, 0)! + 1)!;
+  setAll(st, c.cells, false)!;
+  return tryCands(st, rest, j, slack, remaining)!;
+}
+effect function setAll(st : Search, cells : List<Int>, v : Bool) -{IO}-> Unit {
+  for (c of cells) { arraySet(st.occ, c, v)!; }
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// 9. Reading the summary: a printer, and a guess checked by printing back
+// ---------------------------------------------------------------------------
+
+// Challenge: "First, it contains a list of the presents' shapes. Second, ... the size of the region
+// under each tree and a list of the number of presents of each shape". The shapes are numbered from
+// 0 in order: the printer writes the numbers, so a summary that skips one doesn't print back.
+data Summary { MkSummary(shapes : List<Shape>, regions : List<Region>) }
+function hashOf(b : Bool) -> String = b ? "#" : "."
+function rowText(r : Row3) -> String = switch r { MkRow3(a, b, c) => strcat(strcat(hashOf(a), hashOf(b)), hashOf(c)); }
+function shapesText(k : Int, shapes : List<Shape>) -> List<String> = switch shapes {
+  Nil => Nil;
+  Cons(s, rest) => switch s {
+    MkShape(t, m, b) => Cons(strcat(showInt(k), ":"), Cons(rowText(t), Cons(rowText(m), Cons(rowText(b), Cons("", shapesText(k + 1, rest))))));
+  };
+}
+function natText(n : Nat) -> String = showInt(natToIntAcc(n, 0))
+function countsText(cs : List<Nat>) -> String = switch cs { Nil => ""; Cons(n, rest) => strcat(strcat(" ", natText(n)), countsText(rest)); }
+function regionText(r : Region) -> String = switch r {
+  MkRegion(w, h, cs) => strcat(strcat(strcat(natText(w), "x"), natText(h)), strcat(":", countsText(cs)));
+}
+function write(sm : Summary) -> List<String> = switch sm { MkSummary(shapes, regions) => appendList(shapesText(0, shapes), map(regionText, regions)); }
+
+// the guess: a line ending in ':' starts a shape, any other a region. Numbers above 100,000 are read as
+// 0 (they then don't print back), so that no huge `Nat` is built.
+function natOf(s : String) -> Nat = natGuard(parseIntStr(s))
+function natGuard(n : Int) -> Nat = (n >= 0 && n <= 100000) ? intToNat(n) : Z
+function rowOf(l : String) -> Row3 = MkRow3(eq(substr(l, 0, 1), "#"), eq(substr(l, 1, 2), "#"), eq(substr(l, 2, 3), "#"))
+function regionOf(l : String) -> Region = regionAt(l, indexOf(l, ":"))
+function regionAt(l : String, i : Int) -> Region = regionDims(stringSplit(substr(l, 0, i), "x"), stringSplit(substr(l, i + 1, strlen(l)), " "))
+function regionDims(dims : List<String>, counts : List<String>) -> Region =
+  MkRegion(natOf(word(dims, 0)), natOf(word(dims, 1)), map(natOf, filter((c : String) => !isEmptyStr(c), counts)))
+function guessFrom(ls : List<String>, shapes : List<Shape>, regions : List<Region>) -> Summary = switch ls {
+  Nil => MkSummary(reverse(shapes), reverse(regions));
+  Cons(l, rest) => isEmptyStr(l) ? guessFrom(rest, shapes, regions)
+    : (endsWith(l, ":") ? guessShape(rest, shapes, regions) : guessFrom(rest, shapes, Cons(regionOf(l), regions)));
+}
+function guessShape(ls : List<String>, shapes : List<Shape>, regions : List<Region>) -> Summary = switch ls {
+  Nil => guessFrom(ls, shapes, regions);
+  Cons(a, r1) => switch r1 {
+    Nil => guessFrom(r1, shapes, regions);
+    Cons(b, r2) => switch r2 {
+      Nil => guessFrom(r2, shapes, regions);
+      Cons(c, r3) => guessFrom(r3, Cons(MkShape(rowOf(a), rowOf(b), rowOf(c)), shapes), regions);
+    };
+  };
+}
+function guess(ls : List<String>) -> Summary = guessFrom(ls, Nil, Nil)
+
+// ---------------------------------------------------------------------------
+// 10. Running it
+// ---------------------------------------------------------------------------
+
+// Challenge: none directly; what the representation assumes. A shape whose `#`s don't reach every side
+// of its box could go further left or up than its box's corner, which `placeAt`'s `Nat` offset can't
+// say; with a `#` on every side the corner is never off the region. The counts must be one per shape.
+function spans(s : Shape) -> Bool = switch s {
+  MkShape(t, m, b) => both(anyRow(t), both(anyRow(b), both(anyCol(D0, s), anyCol(D2, s))));
+}
+function anyRow(r : Row3) -> Bool = switch r { MkRow3(a, b, c) => a || b || c; }
+function anyCol(x : Three, s : Shape) -> Bool = shapeAt(s, MkCell3(x, D0)) || shapeAt(s, MkCell3(x, D1)) || shapeAt(s, MkCell3(x, D2))
+function allSpan(shapes : List<Shape>) -> Bool = switch shapes { Nil => true; Cons(s, rest) => spans(s) ? allSpan(rest) : false; }
+function countsFit(n : Nat, rs : List<Region>) -> Bool = switch rs {
+  Nil => true;
+  Cons(r, rest) => switch r { MkRegion(w, h, cs) => natEq(lengthNat(cs), n) ? countsFit(n, rest) : false; };
+}
+function smallEnough(rs : List<Region>) -> Bool = switch rs {
+  Nil => true;
+  Cons(r, rest) => switch r { MkRegion(w, h, cs) => natToIntAcc(w, 0) * natToIntAcc(h, 0) <= 1000000 ? smallEnough(rest) : false; };
+}
+
+effect function report(sm : Summary) -{IO}-> String = switch sm {
+  MkSummary(shapes, regions) =>
+    !allSpan(shapes) ? "refused: a shape doesn't touch every side of its 3 x 3 box"
+    : !countsFit(lengthNat(shapes), regions) ? "refused: a region doesn't list one count per shape"
+    : !smallEnough(regions) ? "refused: a region larger than a million units"
+    : counted(shapes, regions, certifyBack(shapes, reverse(regions), length(regions), Nil, MkCounted(shapes, Nil, Z, Z, Nil, true, REnd(shapes)))!);
+}
+function counted(shapes : List<Shape>, rs : List<Region>, o : Outcome(shapes, reverse(reverse(rs)))) -> String = switch o {
+  Refused(why) => strcat("refused: ", why);
+  Decided(c) => switch c { MkCounted(lo, hi, opens, all, range) => shown(shapes, rs, lo, hi, opens, all, rangeBack(shapes, rs, lo, hi, range)); };
+}
+
+// Challenge: none directly; the answer when every region is decided. Otherwise the proven range, led
+// by the search's count when an exhaustive search found nothing for every open region
+function shown(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi : Nat, opens : List<String>, all : Bool, erased range : Range(shapes)[rs, lo, hi]) -> String =
+  switch answerOf(shapes, rs, lo, hi, range) {
+    Some(a) => natText(a.n);
+    None => strcat(all ? strcat(natText(lo), " (proven: ") : "undecided (proven: ",
+      strcat(strcat(strcat("between ", natText(lo)), strcat(" and ", natText(hi))), strcat("; open: ", strcat(joinWith("; ", opens), ")"))));
+  }
+
+// ---------------------------------------------------------------------------
+// 11. The puzzle's examples, at compile time
+// ---------------------------------------------------------------------------
+
+// the example's shapes, and the summary as the reading must find it
+function row3(a : Bool, b : Bool, c : Bool) -> Row3 = MkRow3(a, b, c)
+const exShape0 : Shape = MkShape(row3(true, true, true), row3(true, true, false), row3(true, true, false));
+const exShapes : List<Shape> = Cons(exShape0,
+  Cons(MkShape(row3(true, true, true), row3(true, true, false), row3(false, true, true)),
+  Cons(MkShape(row3(false, true, true), row3(true, true, true), row3(true, true, false)),
+  Cons(MkShape(row3(true, true, false), row3(true, true, true), row3(true, true, false)),
+  Cons(MkShape(row3(true, true, true), row3(true, false, false), row3(true, true, true)),
+  Cons(MkShape(row3(true, true, true), row3(false, true, false), row3(true, true, true)), Nil))))));
+function nats(xs : List<Int>) -> List<Nat> = map((x : Int) => intToNat(x), xs)
+function ints6(a : Int, b : Int, c : Int, d : Int, e : Int, f : Int) -> List<Int> = Cons(a, Cons(b, Cons(c, Cons(d, Cons(e, Cons(f, Nil))))))
+const exCounts1 : List<Nat> = nats(ints6(0, 0, 0, 0, 2, 0));
+const exCounts2 : List<Nat> = nats(ints6(1, 0, 1, 0, 2, 2));
+const exCounts3 : List<Nat> = nats(ints6(1, 0, 1, 0, 3, 2));
+const four : Nat = S(S(S(S(Z))));
+const five : Nat = S(four);
+const twelve : Nat = intToNat(12);
+const exSummary : Summary = MkSummary(exShapes, Cons(MkRegion(four, four, exCounts1), Cons(MkRegion(twelve, five, exCounts2), Cons(MkRegion(twelve, five, exCounts3), Nil))));
+const exLines : List<String> =
+  Cons("0:", Cons("###", Cons("##.", Cons("##.", Cons("", Cons("1:", Cons("###", Cons("##.", Cons(".##", Cons("", Cons("2:", Cons(".##", Cons("###", Cons("##.", Cons("",
+  Cons("3:", Cons("##.", Cons("###", Cons("##.", Cons("", Cons("4:", Cons("###", Cons("#..", Cons("###", Cons("", Cons("5:", Cons("###", Cons(".#.", Cons("###", Cons("",
+  Cons("4x4: 0 0 0 0 2 0", Cons("12x5: 1 0 1 0 2 2", Cons("12x5: 1 0 1 0 3 2", Nil)))))))))))))))))))))))))))))))));
+// the printer writes the example's text
+const exRead : Doc<Summary>(write, exLines) = MkDoc(write, exLines, exSummary, trivial);
+
+// Challenge: "Presents can be rotated and flipped". The eight turns of shape 0, drawn: each is the
+// picture turned clockwise 0 to 3 times, then (the last four) mirrored left to right
+function cellIn(q : Cell3, ps : List<Cell3>) -> Bool = switch ps { Nil => false; Cons(p, rest) => cell3Eq(q, p) ? true : cellIn(q, rest); }
+function picture(ps : List<Cell3>) -> String =
+  strcat(strcat(strcat(strcat(hashOf(cellIn(MkCell3(D0, D0), ps)), hashOf(cellIn(MkCell3(D1, D0), ps))), strcat(hashOf(cellIn(MkCell3(D2, D0), ps)), "/")),
+    strcat(strcat(hashOf(cellIn(MkCell3(D0, D1), ps)), hashOf(cellIn(MkCell3(D1, D1), ps))), strcat(hashOf(cellIn(MkCell3(D2, D1), ps)), "/"))),
+    strcat(strcat(hashOf(cellIn(MkCell3(D0, D2), ps)), hashOf(cellIn(MkCell3(D1, D2), ps))), hashOf(cellIn(MkCell3(D2, D2), ps))))
+function turned(s : Shape, t : Turn) -> String = picture(map((p : Cell3) => turnC(t, p), cellsOf(s)))
+const exTurns : Id<String>[joinWith(" ", map((t : Turn) => turned(exShape0, t), allTurns)),
+  "###/##./##. ###/###/..# .##/.##/### #../###/### ###/.##/.## ###/###/#.. ##./##./### ..#/###/###"] = Refl;
+
+// Challenge: "Here is one way to do it, using A to represent one present and B to represent the other".
+// A placement drawn with a letter per present (in the order of `wanted`), '.' where none is
+function cellLists(erased ss : List<Shape>, p : Placed[ss]) -> List<List<Pos>> = switch p {
+  PEnd => Nil;
+  PPut<rest>(s, t, x, y, more) => Cons(cellsOfPut(s, t, x, y), cellLists(rest, more));
+}
+function letterAt(q : Pos, cells : List<List<Pos>>, letters : List<String>) -> String = switch cells {
+  Nil => ".";
+  Cons(cs, rest) => posIn(q, cs) ? word(letters, 0) : letterAt(q, rest, switch letters { Nil => letters; Cons(l, more) => more; });
+}
+function drawRow(r : Nat, c : Nat, w : Nat, cells : List<List<Pos>>, letters : List<String>) -> String = switch w {
+  Z => "";
+  S(k) => strcat(letterAt(MkPos(r, c), cells, letters), drawRow(r, S(c), k, cells, letters));
+}
+function drawRows(r : Nat, w : Nat, h : Nat, cells : List<List<Pos>>, letters : List<String>) -> List<String> = switch h {
+  Z => Nil;
+  S(k) => Cons(drawRow(r, Z, w, cells, letters), drawRows(S(r), w, k, cells, letters));
+}
+function drawn(w : Nat, h : Nat, ss : List<Shape>, p : Placed[ss], letters : List<String>) -> String =
+  joinWith("/", drawRows(Z, w, h, cellLists(ss, p), letters))
+function spot(t : Turn, x : Int, y : Int) -> Spot = MkSpot(t, intToNat(x), intToNat(y))
+function placedOr(ss : List<Shape>, spots : List<Spot>) -> Placed[ss] = switch placeAll(ss, spots) { None => lay(ss, Nil); Some(p) => p; }
+
+// region 1: two presents of shape 4, turned a quarter each way
+const exPlaced1 : Placed[wanted(exShapes, exCounts1)] = placedOr(wanted(exShapes, exCounts1), Cons(spot(R1, 0, 0), Cons(spot(R3, 1, 1), Nil)));
+const exDrawn1 : Id<String>[drawn(four, four, wanted(exShapes, exCounts1), exPlaced1, Cons("A", Cons("B", Nil))), "AAA./ABAB/ABAB/.BBB"] = Refl;
+const exFits1 : IsTrue(packOk(four, four, wanted(exShapes, exCounts1), exPlaced1)) = trivial;
+// region 2: A has shape 0, F shape 2, B and D shape 4, C and E shape 5
+const exPlaced2 : Placed[wanted(exShapes, exCounts2)] = placedOr(wanted(exShapes, exCounts2),
+  Cons(spot(R0, 4, 0), Cons(spot(R0, 6, 0), Cons(spot(F0, 1, 1), Cons(spot(R0, 0, 2), Cons(spot(R1, 8, 2), Cons(spot(R1, 9, 0), Nil)))))));
+const exDrawn2 : Id<String>[drawn(twelve, five, wanted(exShapes, exCounts2), exPlaced2, Cons("A", Cons("F", Cons("B", Cons("D", Cons("C", Cons("E", Nil))))))),
+  "....AAAFFE.E/.BBBAAFFFEEE/DDDBAAFFCECE/DBBB....CCC./DDD.....C.C."] = Refl;
+// refused: both presents of region 1 in the same corner, and region 1's layout in a 4 × 3 region
+const exOverlap : IsTrue(not(packOk(four, four, wanted(exShapes, exCounts1), placedOr(wanted(exShapes, exCounts1), Cons(spot(R1, 0, 0), Cons(spot(R1, 0, 0), Nil)))))) = trivial;
+const exOutside : IsTrue(not(packOk(four, S(S(S(Z))), wanted(exShapes, exCounts1), exPlaced1))) = trivial;
+// region 3 is no matter of area: its 49 cells are fewer than 60, and only four boxes fit
+const exArea3 : IsTrue(both(natLeq(need(wanted(exShapes, exCounts3)), natMul(five, twelve)), not(natLeq(lengthNat(wanted(exShapes, exCounts3)), natMul(S(Z), four))))) = trivial;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day12/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { None => ""; Some(t) => t; });
+  print(switch readDoc<Summary>(write, guess, text) {
+    None => "refused: not a list of 3 x 3 shapes numbered from 0 and a list of regions";
+    Some(doc) => report(doc.doc)!;
+  });
+  return {};
+}
