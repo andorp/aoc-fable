@@ -1,0 +1,562 @@
+// 2025 Day 11, part 1: how many different paths lead from the device `you` to the device `out`.
+//
+//   fable run 2025/day11/part1.fab 2025/day11/example   # 5
+//   fable run 2025/day11/part1.fab 2025/day11/input
+//
+// The tutorial is 2025/day11/README.md. Each definition below has a "Challenge:" note quoting the
+// sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2025/day11/part1.md)
+// ===========================================================================
+//
+//   (a) "a list of the devices and their outputs"; "bbb: ddd eee means that device bbb has two
+//        outputs, one leading to device ddd and the other leading to device eee"
+//                              -> a line is a `Device`: a name and the names of its outputs,
+//                                 read by printing back (lib/reading.fab)              (section 1)
+//   (b) the names ("you", "out", "bbb") -> a `Word` of lower-case letters (lib/letters.fab),
+//                                 whose equality test is proven to be equality         (section 1)
+//   (c) "Data only ever flows from a device through its outputs; it can't flow backwards"
+//                              -> `Wire(g)[a, b]`: a line of the list says a's output leads to b
+//                                                                                     (section 2)
+//   (d) "find every path from you to out"; "from you to bbb, then from bbb to ddd, then ..."
+//                              -> `Path(g, to)[d, ds]`: ds, the devices one after the other,
+//                                 is a path from d that ends at `to`                    (section 2)
+//   (e) "How many different paths lead from you to out?"
+//                              -> `HowMany<List<Word>>` (lib/howmany.fab): two paths are the same
+//                                 when they pass the same devices in the same order  (section 2)
+//
+// What the puzzle leaves open, and what the program does about it:
+//   - a cycle on the way would make the number infinite. The certificate asks for a rank that every
+//     output lowers, so a list with a cycle anywhere is refused (also one that no path from `you` to
+//     `out` touches: sound, not complete);
+//   - two lines for one device: the specification takes every line as it is, so two lines with
+//     the same outputs are harmless and two with different outputs are refused (the test asks every
+//     line to agree with the one the table holds);
+//   - an output listed twice on one line ("aaa: bbb bbb"): two connections, but the same devices
+//     in the same order, so the paths through them are the same paths. The test refuses such a
+//     line (the sum would count them twice);
+//   - a device without a line (`out` in the input): it has no outputs, so the only path from it
+//     is the one that has arrived, if it is `out`.
+//
+// The specification is an inductive relation and is never run. The program counts the paths from
+// every device in an order where every output comes first (Kahn's algorithm) and puts the counts in
+// a search table, each with the device's line and a rank. A test of each entry against its outputs
+// (a count is the sum of theirs, a rank is larger than theirs), and of each line of the input
+// against the table, is proven, by induction on the rank, to make every count exactly the number
+// of paths. The count of `you` is the answer.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit, indexOf, trim, isEmptyStr } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, filter, reverse } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLeq, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayFill, arrayLength, arrayGet, arrayGetOr, arraySet, arrayPush, arrayFromList } from "fable:array"
+import { hashMapNew, hashMapHas, hashMapGetOr, hashMapSet } from "fable:hashmap"
+import { both, not, andL, andR, idIsTrue, isTrueId, Or, InL, InR } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natLeqTrans, plusInt, leqSucc } from "../../lib/natprops.fab"
+import { Bin, BZ, B0, B1, toNat, add, addSound, binLt, binLtSound, sumIs, sumIsSound, binInt, binIntOk, inc } from "../../lib/bin.fab"
+import { HowMany, singleHowMany, sameHowMany, mapHowMany, addHowMany, Preimage, MkPreimage, oneHowMany } from "../../lib/howmany.fab"
+import { Elem, Here, There, Distinct, Listed, MkListed, listedAll, Whole } from "../../lib/elem.fab"
+import { allWith, allPairs, allWithElem, noneHowMany, howManyIs, distinctOf, AnyOf, MkAnyOf, AnyOfs, sumOf, unionHowMany } from "../../lib/pairs.fab"
+import { Tab, Leaf, Node, tabFind, tabAll, Hit, MkHit, tabFound, TabItem, MkTabItem, tabFromItems } from "../../lib/tab.fab"
+import { Read, MkRead, readBack, exactLines } from "../../lib/reading.fab"
+import { Letter, La, Lb, Lc, Ld, Le, Lf, Lg, Lh, Li, Lo, Lt, Lu, Ly, Word, wordText, wordEq, wordSound, wordRefl, wordsEq, wordsSound, wordCode, wordOf } from "../../lib/letters.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The input: devices and their outputs
+// ---------------------------------------------------------------------------
+
+// Challenge: "Each line gives the name of a device followed by a list of the devices to which its
+// outputs are attached."
+data Device { MkDevice(name : Word, outs : List<Word>) }
+
+// Challenge: "bbb: ddd eee". How a line is written: the printer is the grammar.
+function render(d : Device) -> String = switch d { MkDevice(n, outs) => strcat(wordText(n), strcat(":", outsText(outs))); }
+function outsText(os : List<Word>) -> String = switch os {
+  Nil => "";
+  Cons(o, rest) => strcat(" ", strcat(wordText(o), outsText(rest)));
+}
+
+// Helper (a guess, untrusted): the name before the colon, the words after it. Whatever it gets
+// wrong prints differently, and `readBack` refuses it.
+function guess(line : String) -> Device {
+  const colon = indexOf(line, ":");
+  const name = colon < 0 ? line : substr(line, 0, colon);
+  const rest = colon < 0 ? "" : substr(line, colon + 1, strlen(line));
+  return MkDevice(wordOf(name), map(wordOf, filter((w : String) => !isEmptyStr(w), stringSplit(trim(rest), " "))));
+}
+
+// Challenge: "the one next to you (... a label which just says you)", "the device with the label out"
+const you : Word = Cons(Ly, Cons(Lo, Cons(Lu, Nil)));
+const out : Word = Cons(Lo, Cons(Lu, Cons(Lt, Nil)));
+
+// ---------------------------------------------------------------------------
+// 2. The specification: a path, and how many there are
+// ---------------------------------------------------------------------------
+
+// Challenge: "Data only ever flows from a device through its outputs". A line of the list g says
+// that an output of a leads to b.
+prop Wire(g : List<Device>)[a : Word, b : Word] {
+  MkWire<a : Word, b : Word, outs : List<Word>>(line : Elem<Device>[MkDevice(a, outs), g], output : Elem<Word>[b, outs]) -> Wire(g)[a, b]
+}
+
+// Challenge: "Data could take the connection from you to bbb, then from bbb to ddd, then from ddd to
+// ggg, then from ggg to out." `Path(g, to)[d, ds]`: ds lists the devices of a path from d to `to`,
+// d first and `to` last. It has arrived, or it takes a wire and goes on from there.
+prop Path(g : List<Device>, to : Word)[d : Word, ds : List<Word>] {
+    Arrive -> Path(g, to)[to, Cons(to, Nil)]
+  | Hop<d : Word, o : Word, ds : List<Word>>(wire : Wire(g)[d, o], rest : Path(g, to)[o, ds]) -> Path(g, to)[d, Cons(d, ds)]
+}
+function Paths(g : List<Device>, to : Word, d : Word) -> (List<Word>) -> Prop = (ds : List<Word>) => Path(g, to)[d, ds]
+
+// Challenge: "How many different paths lead from you to out?" The number, with the proof that
+// exactly so many paths lead from `from` to `to`.
+data Answer(g : List<Device>, from : Word, to : Word) { MkAnswer(n : Int, erased ok : HowMany<List<Word>>(Paths(g, to, from), n)) }
+
+// Helper: the number, as text. Whatever number of paths the specification allows, that is what
+// gets printed.
+function shown(erased g : List<Device>, erased from : Word, erased to : Word, answer : Answer(g, from, to)) -> String = showInt(answer.n)
+erased function printed(g : List<Device>, from : Word, to : Word, answer : Answer(g, from, to), n : Int, spec : HowMany<List<Word>>(Paths(g, to, from), n))
+    -> Id<String>[shown(g, from, to, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<List<Word>>(Paths(g, to, from), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 3. The certificate: a table of counts and ranks, and its tests
+// ---------------------------------------------------------------------------
+
+// Helper: an entry of the table. The device's line, as an element of the input (`Listed`, with an
+// erased proof that it is one), the number of paths from it (in binary, lib/bin.fab), and its rank.
+data Info(g : List<Device>) { MkInfo(line : Listed<Device>(g), count : Bin, rank : Bin) }
+function lineOf(erased g : List<Device>, i : Info(g)) -> Device = switch i { MkInfo(l, c, r) => l.i; }
+function countOf(erased g : List<Device>, i : Info(g)) -> Bin = switch i { MkInfo(l, c, r) => c; }
+function rankOf(erased g : List<Device>, i : Info(g)) -> Bin = switch i { MkInfo(l, c, r) => r; }
+function outsOf(d : Device) -> List<Word> = switch d { MkDevice(n, os) => os; }
+
+// Helper: the table is a search tree by name (lib/tab.fab). The code only routes the search; a hit
+// is a hit only if the names are equal.
+function find(erased g : List<Device>, t : Tab<Word, Info(g)>, q : Word) -> Option<Info(g)> = tabFind<Word, Info(g)>(wordEq, t, wordCode(q), q)
+
+const one : Bin = B1(BZ);
+const one2 : Bin = B1(one);
+// Challenge: "ending with the main output to the reactor (which is the device with the label out)".
+// From a device without a line there is one path if it is `to` (the one that has arrived), else none.
+function arrives(to : Word, o : Word) -> Bin = wordEq(o, to) ? one : BZ
+// Helper: the number of paths from o by the table: its count if it has an entry, else `arrives`
+function onward(erased g : List<Device>, to : Word, f : Option<Info(g)>, o : Word) -> Bin = switch f { None => arrives(to, o); Some(i) => countOf(g, i); }
+// Helper: an output's rank is below r (a device without an entry has no outputs to rank)
+function ranksBelow(erased g : List<Device>, r : Bin, f : Option<Info(g)>) -> Bool = switch f { None => true; Some(i) => binLt(rankOf(g, i), r); }
+function outsSum(erased g : List<Device>, t : Tab<Word, Info(g)>, to : Word, os : List<Word>) -> Bin = switch os {
+  Nil => BZ;
+  Cons(o, rest) => add(onward(g, to, find(g, t, o), o), outsSum(g, t, to, rest));
+}
+
+// Helper: the test of an entry under the key k: it is k's line, no output is listed twice, every
+// output's rank is lower, and the count is the sum of the outputs' (one more if k is `to`).
+function differ(x : Word, y : Word) -> Bool = not(wordEq(x, y))
+function entryOk(erased g : List<Device>, t : Tab<Word, Info(g)>, to : Word, k : Word, i : Info(g)) -> Bool = switch i {
+  MkInfo(l, c, r) => deviceOk(g, t, to, k, l.i, c, r);
+}
+function deviceOk(erased g : List<Device>, t : Tab<Word, Info(g)>, to : Word, k : Word, d : Device, c : Bin, r : Bin) -> Bool = switch d {
+  MkDevice(n, outs) => both(wordEq(k, n), both(allPairs<Word>(differ, outs),
+    both(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), outs), sumIs(c, arrives(to, n), outsSum(g, t, to, outs)))));
+}
+function tableOk(erased g : List<Device>, t : Tab<Word, Info(g)>, to : Word) -> Bool = tabAll<Word, Info(g)>((k : Word, i : Info(g)) => entryOk(g, t, to, k, i), t)
+
+// Helper: the test of a line of the input: the table has an entry for its device, whose line has
+// the same outputs. So no line is missing from the table, and two lines of one device agree.
+function lineOk(erased g : List<Device>, t : Tab<Word, Info(g)>, d : Device) -> Bool = switch d { MkDevice(n, outs) => found(g, find(g, t, n), outs); }
+function found(erased g : List<Device>, f : Option<Info(g)>, outs : List<Word>) -> Bool = switch f { None => false; Some(i) => wordsEq(outsOf(lineOf(g, i)), outs); }
+function linesOk(g : List<Device>, t : Tab<Word, Info(g)>) -> Bool = allWith<Device>((d : Device) => lineOk(g, t, d), g)
+
+// ---------------------------------------------------------------------------
+// 4. The proof: the count of an entry is the number of paths from its device
+// ---------------------------------------------------------------------------
+
+// ARRIVED: the paths that have arrived at d (one if d is `to`, none otherwise)
+prop Ends(to : Word)[d : Word, ds : List<Word>] { Ended -> Ends(to)[to, Cons(to, Nil)] }
+function Endings(to : Word, d : Word) -> (List<Word>) -> Prop = (ds : List<Word>) => Ends(to)[d, ds]
+
+erased function endsCount(to : Word, d : Word) -> HowMany<List<Word>>(Endings(to, d), natToInt(toNat(arrives(to, d)))) = endsBy(to, d, wordEq(d, to), Refl)
+erased function endsBy(to : Word, d : Word, s : Bool, e : Id<Bool>[wordEq(d, to), s]) -> HowMany<List<Word>>(Endings(to, d), natToInt(toNat(s ? one : BZ))) {
+  if (s) {
+    return transportT<Word>((z : Word) => HowMany<List<Word>>(Endings(to, z), 1), sym(wordSound(d, to, idIsTrue(wordEq(d, to), e))))(
+      singleHowMany<List<Word>>(Endings(to, to), Cons(to, Nil), Ended(to), (ds, h) => endedOnly(to, ds, h)));
+  }
+  return noneHowMany<List<Word>>(Endings(to, d), (ds, h) => notEnded(to, d, ds, h)(e));
+}
+erased function endedOnly(to : Word, ds : List<Word>, h : Ends(to)[to, ds]) -> Elem<List<Word>>[ds, Cons(Cons(to, Nil), Nil)] = switch h { Ended => Here; }
+erased function notEnded(to : Word, d : Word, ds : List<Word>, h : Ends(to)[d, ds]) -> (e : Id<Bool>[wordEq(d, to), false]) -> Absurd = switch h {
+  Ended => (e) => transport((b : Bool) => IsTrue(b), e)(wordRefl(to));
+}
+
+// NO LINE: a device whose name the table doesn't find has no line, since every line was found
+erased function lineAt(g : List<Device>, t : Tab<Word, Info(g)>, ok : IsTrue(linesOk(g, t)), d : Device, line : Elem<Device>[d, g]) -> IsTrue(lineOk(g, t, d)) =
+  allWithElem<Device>((x : Device) => lineOk(g, t, x), g, d, line)(ok)
+erased function noWire(g : List<Device>, t : Tab<Word, Info(g)>, ok : IsTrue(linesOk(g, t)), o : Word, b : Word, w : Wire(g)[o, b])
+    -> (e : Id<Option<Info(g)>>[find(g, t, o), None]) -> Absurd = switch w {
+  MkWire<a, b1, outs>(line, output) => (e) => transport((f : Option<Info(g)>) => IsTrue(found(g, f, outs)), e)(lineAt(g, t, ok, MkDevice(a, outs), line));
+}
+// so the paths from it are the ones that have arrived
+erased function missCount(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, ok : IsTrue(linesOk(g, t)), o : Word, e : Id<Option<Info(g)>>[find(g, t, o), None])
+    -> HowMany<List<Word>>(Paths(g, to, o), natToInt(toNat(arrives(to, o)))) =
+  sameHowMany<List<Word>>(Endings(to, o), Paths(g, to, o), natToInt(toNat(arrives(to, o))), endsCount(to, o),
+    (ds, h) => endedPath(g, to, o, ds, h), (ds, h) => onlyEnded(g, t, to, ok, o, ds, h)(e))
+erased function endedPath(g : List<Device>, to : Word, d : Word, ds : List<Word>, h : Ends(to)[d, ds]) -> Path(g, to)[d, ds] = switch h { Ended => Arrive(g, to); }
+erased function onlyEnded(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, ok : IsTrue(linesOk(g, t)), o : Word, ds : List<Word>, h : Path(g, to)[o, ds])
+    -> (e : Id<Option<Info(g)>>[find(g, t, o), None]) -> Ends(to)[o, ds] = switch h {
+  Arrive => (e) => Ended(to);
+  Hop<d, o2, ds2>(wire, rest) => (e) => switch noWire(g, t, ok, d, o2, wire)(e) { };
+}
+
+// ONE STEP: the paths from o, with q in front (`Cons(q, ·)` is one-to-one)
+prop Step(g : List<Device>, to : Word, q : Word, o : Word)[ds : List<Word>] {
+  MkStep<ps : List<Word>>(rest : Path(g, to)[o, ps]) -> Step(g, to, q, o)[Cons(q, ps)]
+}
+function Steps(g : List<Device>, to : Word, q : Word) -> (Word) -> (List<Word>) -> Prop = (o : Word) => (ds : List<Word>) => Step(g, to, q, o)[ds]
+function tailOf(ds : List<Word>) -> List<Word> = switch ds { Nil => Nil; Cons(d, rest) => rest; }
+
+erased function stepCount(g : List<Device>, to : Word, q : Word, o : Word, n : Int, a : HowMany<List<Word>>(Paths(g, to, o), n))
+    -> HowMany<List<Word>>(Steps(g, to, q)(o), n) =
+  mapHowMany<List<Word>, List<Word>>(Paths(g, to, o), Steps(g, to, q)(o), n, a, (ps : List<Word>) => Cons(q, ps),
+    (x, y, e) => cong((z : List<Word>) => tailOf(z), e), (x, h) => MkStep(g, to, q, o, h), (y, h) => stepBack(g, to, q, o, y, h))
+erased function stepBack(g : List<Device>, to : Word, q : Word, o : Word, y : List<Word>, h : Step(g, to, q, o)[y])
+    -> Preimage<List<Word>, List<Word>>(Paths(g, to, o), (ps : List<Word>) => Cons(q, ps), y) = switch h {
+  MkStep<ps>(rest) => MkPreimage(Paths(g, to, o), (z : List<Word>) => Cons(q, z), Cons(q, ps), ps, rest, Refl);
+}
+
+// a path starts at its device: two paths with the same devices start at the same one. In Leibniz's
+// form, what holds of the one holds of the other: the cases of the two derivations give it
+erased function sameStart(g : List<Device>, to : Word, k : Word, j : Word, ps : List<Word>, pk : Path(g, to)[k, ps])
+    -> (pj : Path(g, to)[j, ps]) -> (P : (Word) -> Prop) -> (p : P(j)) -> P(k) = switch pk {
+  Arrive => (pj) => startArrived(g, to, j, pj);
+  Hop<d, o, ds>(wire, rest) => (pj) => startHop(g, to, d, j, ds, pj);
+}
+erased function startArrived(g : List<Device>, to : Word, j : Word, pj : Path(g, to)[j, Cons(to, Nil)]) -> (P : (Word) -> Prop) -> (p : P(j)) -> P(to) = switch pj {
+  Arrive => (P) => (p) => p;
+  Hop<d, o, ds>(wire, rest) => impossible "a path from o with no device";
+}
+erased function startHop(g : List<Device>, to : Word, d : Word, j : Word, ds : List<Word>, pj : Path(g, to)[j, Cons(d, ds)]) -> (P : (Word) -> Prop) -> (p : P(j)) -> P(d) = switch pj {
+  Arrive => (P) => (p) => p;
+  Hop<d2, o, ds2>(wire, rest) => (P) => (p) => p;
+}
+erased function oneStep(g : List<Device>, to : Word, q : Word, k : Word, j : Word, x : List<Word>, hk : Step(g, to, q, k)[x])
+    -> (hj : Step(g, to, q, j)[x]) -> (P : (Word) -> Prop) -> (p : P(j)) -> P(k) = switch hk {
+  MkStep<ps>(pk) => (hj) => oneStepAt(g, to, q, k, j, ps, pk, hj);
+}
+erased function oneStepAt(g : List<Device>, to : Word, q : Word, k : Word, j : Word, ps : List<Word>, pk : Path(g, to)[k, ps], hj : Step(g, to, q, j)[Cons(q, ps)])
+    -> (P : (Word) -> Prop) -> (p : P(j)) -> P(k) = switch hj {
+  MkStep<ps2>(pj) => sameStart(g, to, k, j, ps, pk)(pj);
+}
+
+// a path that has arrived has taken no step: a path is never empty
+erased function arrivedNoStep(g : List<Device>, to : Word, q : Word, os : List<Word>, d : Word, ds : List<Word>, h : Ends(to)[d, ds])
+    -> (hv : AnyOf<List<Word>, Word>(Steps(g, to, q), os, ds)) -> Absurd = switch h {
+  Ended => (hv) => anyNoStep(g, to, q, os, hv);
+}
+erased function anyNoStep(g : List<Device>, to : Word, q : Word, os : List<Word>, hv : AnyOf<List<Word>, Word>(Steps(g, to, q), os, Cons(to, Nil))) -> Absurd = switch hv {
+  MkAnyOf(o, m, hs) => stepNotOne(g, to, q, o, hs);
+}
+erased function stepNotOne(g : List<Device>, to : Word, q : Word, o : Word, hs : Step(g, to, q, o)[Cons(to, Nil)]) -> Absurd = switch hs {
+  MkStep<ps>(rest) => impossible "a path from o with no device";
+}
+
+// THE SPLIT of the paths from q: arrived, or a step to an output of q's line. Every wire from q
+// is on that line: the input's line of q has the same outputs (the line test, `wordsSound`)
+erased function wiresOf(g : List<Device>, t : Tab<Word, Info(g)>, ok : IsTrue(linesOk(g, t)), q : Word, i : Info(g), os : List<Word>,
+    eo : Id<List<Word>>[outsOf(lineOf(g, i)), os], outs : List<Word>, line : Elem<Device>[MkDevice(q, outs), g])
+    -> (e : Id<Option<Info(g)>>[find(g, t, q), Some(i)]) -> Id<List<Word>>[outs, os] =
+  (e) => sym(trans(sym(eo), wordsSound(outsOf(lineOf(g, i)), outs,
+    transport((f : Option<Info(g)>) => IsTrue(found(g, f, outs)), e)(lineAt(g, t, ok, MkDevice(q, outs), line)))))
+erased function pathSplit(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, ok : IsTrue(linesOk(g, t)), i : Info(g), os : List<Word>,
+    eo : Id<List<Word>>[outsOf(lineOf(g, i)), os], q : Word, ds : List<Word>, h : Path(g, to)[q, ds])
+    -> (e : Id<Option<Info(g)>>[find(g, t, q), Some(i)]) -> Or(Ends(to)[q, ds], AnyOf<List<Word>, Word>(Steps(g, to, q), os, ds)) = switch h {
+  Arrive => (e) => InL(Ends(to)[to, Cons(to, Nil)], AnyOf<List<Word>, Word>(Steps(g, to, to), os, Cons(to, Nil)), Ended(to));
+  Hop<d, o, ds2>(wire, rest) => (e) => hopSplit(g, t, to, ok, i, os, eo, d, o, ds2, wire, rest)(e);
+}
+erased function hopSplit(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, ok : IsTrue(linesOk(g, t)), i : Info(g), os : List<Word>,
+    eo : Id<List<Word>>[outsOf(lineOf(g, i)), os], d : Word, o : Word, ds : List<Word>, wire : Wire(g)[d, o], rest : Path(g, to)[o, ds])
+    -> (e : Id<Option<Info(g)>>[find(g, t, d), Some(i)]) -> Or(Ends(to)[d, Cons(d, ds)], AnyOf<List<Word>, Word>(Steps(g, to, d), os, Cons(d, ds))) = switch wire {
+  MkWire<a, b, outs>(line, output) => (e) => InR(Ends(to)[a, Cons(a, ds)], AnyOf<List<Word>, Word>(Steps(g, to, a), os, Cons(a, ds)),
+    MkAnyOf(Steps(g, to, a), os, Cons(a, ds), b, transport((z : List<Word>) => Elem<Word>[b, z], wiresOf(g, t, ok, a, i, os, eo, outs, line)(e))(output), MkStep(g, to, a, b, rest)));
+}
+// and both kinds are paths from q, when q's line lists os
+erased function stepPath(g : List<Device>, to : Word, q : Word, os : List<Word>, given : Elem<Device>[MkDevice(q, os), g], ds : List<Word>,
+    h : AnyOf<List<Word>, Word>(Steps(g, to, q), os, ds)) -> Path(g, to)[q, ds] = switch h {
+  MkAnyOf(o, m, hs) => stepPathAt(g, to, q, os, given, o, m, ds, hs);
+}
+erased function stepPathAt(g : List<Device>, to : Word, q : Word, os : List<Word>, given : Elem<Device>[MkDevice(q, os), g], o : Word, m : Elem<Word>[o, os],
+    ds : List<Word>, hs : Step(g, to, q, o)[ds]) -> Path(g, to)[q, ds] = switch hs {
+  MkStep<ps>(rest) => Hop(g, to, MkWire(g, given, m), rest);
+}
+
+// the sum of the outputs' counts, as `Int`s
+function cntOf(erased g : List<Device>, t : Tab<Word, Info(g)>, to : Word) -> (Word) -> Int = (o : Word) => natToInt(toNat(onward(g, to, find(g, t, o), o)))
+erased function outsSumIs(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, os : List<Word>)
+    -> Id<Int>[natToInt(toNat(outsSum(g, t, to, os))), sumOf<Word>(cntOf(g, t, to), os)] = switch os {
+  Nil => Refl;
+  Cons(o, rest) => trans(cong((m : Nat) => natToInt(m), addSound(onward(g, to, find(g, t, o), o), outsSum(g, t, to, rest))),
+    trans(plusInt(toNat(onward(g, to, find(g, t, o), o)), toNat(outsSum(g, t, to, rest))),
+      cong((z : Int) => natToInt(toNat(onward(g, to, find(g, t, o), o))) + z, outsSumIs(g, t, to, rest))));
+}
+
+// THE INDUCTION: every entry whose rank is below k counts the paths from its device
+function Claim(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, k : Nat) -> Type =
+  (q : Word, i : Info(g), e : Id<Option<Info(g)>>[find(g, t, q), Some(i)], lt : IsTrue(natLeq(S(toNat(rankOf(g, i))), k)))
+    -> HowMany<List<Word>>(Paths(g, to, q), natToInt(toNat(countOf(g, i))))
+
+// an output: below the rank, so the induction knows it, or without an entry
+erased function onwardCount(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okL : IsTrue(linesOk(g, t)), k : Nat, ih : Claim(g, t, to, k),
+    r : Bin, lt : IsTrue(natLeq(toNat(r), k)), o : Word, f : Option<Info(g)>, ef : Id<Option<Info(g)>>[find(g, t, o), f])
+    -> (hb : IsTrue(ranksBelow(g, r, f))) -> HowMany<List<Word>>(Paths(g, to, o), natToInt(toNat(onward(g, to, f, o)))) = switch f {
+  None => (hb) => missCount(g, t, to, okL, o, ef);
+  Some(io) => (hb) => ih(o, io, ef, idIsTrue(natLeq(S(toNat(rankOf(g, io))), k),
+    natLeqTrans(S(toNat(rankOf(g, io))), toNat(r), k, binLtSound(rankOf(g, io), r, hb), isTrueId(natLeq(toNat(r), k), lt))));
+}
+erased function eachOut(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okL : IsTrue(linesOk(g, t)), k : Nat, ih : Claim(g, t, to, k),
+    r : Bin, lt : IsTrue(natLeq(toNat(r), k)), q : Word, os : List<Word>, ho : IsTrue(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os)),
+    o : Word, m : Elem<Word>[o, os]) -> HowMany<List<Word>>(Steps(g, to, q)(o), cntOf(g, t, to)(o)) =
+  stepCount(g, to, q, o, cntOf(g, t, to)(o),
+    onwardCount(g, t, to, okL, k, ih, r, lt, o, find(g, t, o), Refl)(allWithElem<Word>((x : Word) => ranksBelow(g, r, find(g, t, x)), os, o, m)(ho)))
+
+// THE STEP: an entry of q, its tests passed, counts the paths from q
+erased function countAt(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okL : IsTrue(linesOk(g, t)), k : Nat, ih : Claim(g, t, to, k),
+    q : Word, i : Info(g), e : Id<Option<Info(g)>>[find(g, t, q), Some(i)], os : List<Word>, eo : Id<List<Word>>[outsOf(lineOf(g, i)), os],
+    given : Elem<Device>[MkDevice(q, os), g], c : Bin, r : Bin, lt : IsTrue(natLeq(toNat(r), k)),
+    hd : IsTrue(allPairs<Word>(differ, os)), ho : IsTrue(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os)),
+    hs : IsTrue(sumIs(c, arrives(to, q), outsSum(g, t, to, os))))
+    -> HowMany<List<Word>>(Paths(g, to, q), natToInt(toNat(c))) =
+  howManyIs<List<Word>>(Paths(g, to, q), natToInt(toNat(arrives(to, q))) + sumOf<Word>(cntOf(g, t, to), os), natToInt(toNat(c)),
+    addHowMany<List<Word>>(Endings(to, q), AnyOfs<List<Word>, Word>(Steps(g, to, q), os), Paths(g, to, q),
+      natToInt(toNat(arrives(to, q))), sumOf<Word>(cntOf(g, t, to), os),
+      endsCount(to, q),
+      unionHowMany<List<Word>, Word>(Steps(g, to, q), cntOf(g, t, to), os, distinctOf<Word>(wordEq, (x : Word) => wordRefl(x), os)(hd),
+        (o, m) => eachOut(g, t, to, okL, k, ih, r, lt, q, os, ho, o, m),
+        (o, j, x, h, hj, P, p) => oneStep(g, to, q, o, j, x, h)(hj)(P)(p)),
+      (x, hp, hq) => arrivedNoStep(g, to, q, os, q, x, hp)(hq),
+      (x, h) => endedPath(g, to, q, x, h),
+      (x, h) => stepPath(g, to, q, os, given, x, h),
+      (x, h) => pathSplit(g, t, to, okL, i, os, eo, q, x, h)(e)),
+    sym(trans(cong((m : Nat) => natToInt(m), sumIsSound(c, arrives(to, q), outsSum(g, t, to, os), hs)),
+      trans(plusInt(toNat(arrives(to, q)), toNat(outsSum(g, t, to, os))),
+        cong((z : Int) => natToInt(toNat(arrives(to, q))) + z, outsSumIs(g, t, to, os))))))
+
+// the entry found for q: its key is q, and the line it holds is q's (the names are tested equal)
+erased function entryAt(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okL : IsTrue(linesOk(g, t)), k : Nat, ih : Claim(g, t, to, k),
+    q : Word, key : Word, ek : Id<Word>[key, q], i : Info(g))
+    -> (e : Id<Option<Info(g)>>[find(g, t, q), Some(i)]) -> (lt : IsTrue(natLeq(S(toNat(rankOf(g, i))), S(k)))) -> (ok : IsTrue(entryOk(g, t, to, key, i)))
+    -> HowMany<List<Word>>(Paths(g, to, q), natToInt(toNat(countOf(g, i)))) = switch i {
+  MkInfo(l, c, r) => switch l {
+    MkListed(d, given) => switch d {
+      MkDevice(n, os) => (e) => (lt) => (ok) => deviceAt(g, t, to, okL, k, ih, q, key, ek, MkInfo(g, MkListed(g, MkDevice(n, os), given), c, r), e, n, os, Refl, given, c, r, lt, ok);
+    };
+  };
+}
+erased function deviceAt(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okL : IsTrue(linesOk(g, t)), k : Nat, ih : Claim(g, t, to, k),
+    q : Word, key : Word, ek : Id<Word>[key, q], i : Info(g), e : Id<Option<Info(g)>>[find(g, t, q), Some(i)],
+    n : Word, os : List<Word>, eo : Id<List<Word>>[outsOf(lineOf(g, i)), os], given : Elem<Device>[MkDevice(n, os), g], c : Bin, r : Bin,
+    lt : IsTrue(natLeq(toNat(r), k)), ok : IsTrue(deviceOk(g, t, to, key, MkDevice(n, os), c, r))) -> HowMany<List<Word>>(Paths(g, to, q), natToInt(toNat(c))) =
+  nameAt(g, t, to, okL, k, ih, q, i, e, n, trans(sym(wordSound(key, n, andL(wordEq(key, n), both(allPairs<Word>(differ, os),
+      both(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os), sumIs(c, arrives(to, n), outsSum(g, t, to, os)))), ok))), ek),
+    os, eo, given, c, r, lt,
+    andR(wordEq(key, n), both(allPairs<Word>(differ, os), both(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os), sumIs(c, arrives(to, n), outsSum(g, t, to, os)))), ok))
+erased function nameAt(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okL : IsTrue(linesOk(g, t)), k : Nat, ih : Claim(g, t, to, k),
+    q : Word, i : Info(g), e : Id<Option<Info(g)>>[find(g, t, q), Some(i)], n : Word, en : Id<Word>[n, q],
+    os : List<Word>, eo : Id<List<Word>>[outsOf(lineOf(g, i)), os], given : Elem<Device>[MkDevice(n, os), g], c : Bin, r : Bin, lt : IsTrue(natLeq(toNat(r), k)),
+    h : IsTrue(both(allPairs<Word>(differ, os), both(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os), sumIs(c, arrives(to, n), outsSum(g, t, to, os))))))
+    -> HowMany<List<Word>>(Paths(g, to, q), natToInt(toNat(c))) =
+  countAt(g, t, to, okL, k, ih, q, i, e, os, eo, transport((z : Word) => Elem<Device>[MkDevice(z, os), g], en)(given), c, r, lt,
+    andL(allPairs<Word>(differ, os), both(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os), sumIs(c, arrives(to, n), outsSum(g, t, to, os))), h),
+    andL(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os), sumIs(c, arrives(to, n), outsSum(g, t, to, os)),
+      andR(allPairs<Word>(differ, os), both(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os), sumIs(c, arrives(to, n), outsSum(g, t, to, os))), h)),
+    transport((z : Word) => IsTrue(sumIs(c, arrives(to, z), outsSum(g, t, to, os))), en)(
+      andR(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os), sumIs(c, arrives(to, n), outsSum(g, t, to, os)),
+        andR(allPairs<Word>(differ, os), both(allWith<Word>((o : Word) => ranksBelow(g, r, find(g, t, o)), os), sumIs(c, arrives(to, n), outsSum(g, t, to, os))), h))))
+
+// what the lookup found: an entry that passed its test, under a key equal to q
+erased function hitAt(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okL : IsTrue(linesOk(g, t)), k : Nat, ih : Claim(g, t, to, k),
+    q : Word, i : Info(g), e : Id<Option<Info(g)>>[find(g, t, q), Some(i)], lt : IsTrue(natLeq(S(toNat(rankOf(g, i))), S(k))),
+    hit : Hit<Word, Info(g)>(wordEq, (key : Word, v : Info(g)) => entryOk(g, t, to, key, v), q, i))
+    -> HowMany<List<Word>>(Paths(g, to, q), natToInt(toNat(countOf(g, i)))) = switch hit {
+  MkHit(key, eq, ok) => entryAt(g, t, to, okL, k, ih, q, key, wordSound(key, q, eq), i)(e)(lt)(ok);
+}
+
+erased function claims(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okT : IsTrue(tableOk(g, t, to)), okL : IsTrue(linesOk(g, t)), k : Nat)
+    -> Claim(g, t, to, k) = switch k {
+  Z => (q, i, e, lt) => switch lt { };
+  S(j) => (q, i, e, lt) => hitAt(g, t, to, okL, j, claims(g, t, to, okT, okL, j), q, i, e, lt,
+    tabFound<Word, Info(g)>(wordEq, (key : Word, v : Info(g)) => entryOk(g, t, to, key, v), t, wordCode(q), q, i)(okT)(e));
+}
+
+// THE ANSWER'S PROOF: the paths from `from` are as many as the table says
+erased function fromCount(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okT : IsTrue(tableOk(g, t, to)), okL : IsTrue(linesOk(g, t)),
+    from : Word, f : Option<Info(g)>, ef : Id<Option<Info(g)>>[find(g, t, from), f])
+    -> HowMany<List<Word>>(Paths(g, to, from), natToInt(toNat(onward(g, to, f, from)))) = switch f {
+  None => missCount(g, t, to, okL, from, ef);
+  Some(i) => claims(g, t, to, okT, okL, S(S(toNat(rankOf(g, i)))))(from, i, ef, idIsTrue(natLeq(toNat(rankOf(g, i)), S(toNat(rankOf(g, i)))), leqSucc(toNat(rankOf(g, i)))));
+}
+erased function answerOk(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okT : IsTrue(tableOk(g, t, to)), okL : IsTrue(linesOk(g, t)), from : Word)
+    -> HowMany<List<Word>>(Paths(g, to, from), binInt(onward(g, to, find(g, t, from), from))) =
+  transportT<Int>((n : Int) => HowMany<List<Word>>(Paths(g, to, from), n), sym(binIntOk(onward(g, to, find(g, t, from), from))))(
+    fromCount(g, t, to, okT, okL, from, find(g, t, from), Refl))
+
+// ---------------------------------------------------------------------------
+// 5. The program: count in an order where every output comes first, then let the test decide
+// ---------------------------------------------------------------------------
+
+// the certified answer if the table passes both tests, or which test it failed
+data Outcome(g : List<Device>, from : Word, to : Word) { Certified(answer : Answer(g, from, to)) | Refused(why : String) }
+const refusedTable : String = "refused: an entry of the table doesn't fit its outputs";
+const refusedLines : String = "refused: a line of the input has no entry in the table, or its device has another line";
+function certify(g : List<Device>, from : Word, to : Word, t : Tab<Word, Info(g)>) -> Outcome(g, from, to) =
+  whenTrue(tableOk(g, t, to), (okT) =>
+    whenTrue(linesOk(g, t), (okL) =>
+      Certified(g, from, to, MkAnswer(g, from, to, binInt(onward(g, to, find(g, t, from), from)), answerOk(g, t, to, okT, okL, from))),
+      Refused(g, from, to, refusedLines)), Refused(g, from, to, refusedTable))
+
+// Helper (the algorithm, not trusted): Kahn's algorithm on the reversed wires. A device is ready
+// when all its outputs with a line are counted; its count is the sum of theirs (one for `to`, none
+// for another device without a line), and its rank is its place in that order. A device on a cycle
+// is never ready and gets no entry, so its line fails `linesOk`. O(devices + wires) steps, each a
+// hash-map look-up or an addition in binary; then the table, sorted by code, O(n log n).
+effect function table(g : List<Device>, to : Word) -{IO}-> Tab<Word, Info(g)> {
+  const lines = arrayFromList(reverse(listedAll<Device>(g, g, Whole<Device>(g), Nil)))!;
+  const n = arrayLength(lines)!;
+  const devs = arrayFromList(g)!;
+  const at = hashMapNew()!;
+  const first = arrayFill(n, false)!;
+  for (let i = 0; i < n; i = i + 1) {
+    const code = wordCode(deviceName(arrayGetOr(devs, i, MkDevice(Nil, Nil))!));
+    if (!hashMapHas(at, code)!) { hashMapSet(at, code, i)!; arraySet(first, i, true)!; }
+  }
+  const pending = arrayFill(n, 0)!;
+  const parents = arrayFill(n, Nil<Int>)!;
+  for (let i = 0; i < n; i = i + 1) {
+    if (arrayGetOr(first, i, false)!) {
+      for (o of outsOf(arrayGetOr(devs, i, MkDevice(Nil, Nil))!)) {
+        const p = hashMapGetOr(at, wordCode(o), -1)!;
+        if (p >= 0) {
+          arraySet(pending, i, arrayGetOr(pending, i, 0)! + 1)!;
+          arraySet(parents, p, Cons(i, arrayGetOr(parents, p, Nil<Int>)!))!;
+        }
+      }
+    }
+  }
+  const ready = arrayNew()!;
+  for (let i = 0; i < n; i = i + 1) {
+    if (arrayGetOr(first, i, false)! && arrayGetOr(pending, i, 0)! === 0) { arrayPush(ready, i)!; }
+  }
+  const counts = arrayFill(n, BZ)!;
+  const items = arrayNew()!;
+  let rank = BZ;
+  let head = 0;
+  while (head < arrayLength(ready)!) {
+    const i = arrayGetOr(ready, head, 0)!;
+    head = head + 1;
+    const d = arrayGetOr(devs, i, MkDevice(Nil, Nil))!;
+    let c = arrives(to, deviceName(d));
+    for (o of outsOf(d)) {
+      const p = hashMapGetOr(at, wordCode(o), -1)!;
+      c = add(c, p >= 0 ? arrayGetOr(counts, p, BZ)! : arrives(to, o));
+    }
+    arraySet(counts, i, c)!;
+    switch arrayGet(lines, i)! {
+      None => { }
+      Some(l) => { arrayPush(items, MkTabItem(wordCode(deviceName(d)), deviceName(d), MkInfo(g, l, c, rank)))!; }
+    }
+    rank = inc(rank);
+    for (p of arrayGetOr(parents, i, Nil<Int>)!) {
+      arraySet(pending, p, arrayGetOr(pending, p, 0)! - 1)!;
+      if (arrayGetOr(pending, p, 0)! === 0) { arrayPush(ready, p)!; }
+    }
+  }
+  return tabFromItems<Word, Info(g)>(items)!;
+}
+function deviceName(d : Device) -> Word = switch d { MkDevice(n, os) => n; }
+
+effect function report(text : List<String>) -{IO}-> String = switch readBack<Device>(render, guess, text) {
+  None => "refused: a line is not a device, a colon and its outputs (lower-case names)";
+  Some(rd) => reportOn(rd.items, table(rd.items, out)!);
+}
+function reportOn(g : List<Device>, t : Tab<Word, Info(g)>) -> String = switch certify(g, you, out, t) {
+  Refused(why) => why;
+  Certified(answer) => shown(g, you, out, answer);
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day11/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch txt { Some(x) => x; None => ""; }))!);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`Wire`, `Path`) and the printer. The proofs say the
+// program meets the specification as written; the pins say it is the puzzle's.
+
+// Challenge: the example's ten lines, printed back by `render` (this pins the printer)
+function w3(x : Letter) -> Word = Cons(x, Cons(x, Cons(x, Nil)))
+const aaa : Word = w3(La);
+const bbb : Word = w3(Lb);
+const ccc : Word = w3(Lc);
+const ddd : Word = w3(Ld);
+const eee : Word = w3(Le);
+const fff : Word = w3(Lf);
+const ggg : Word = w3(Lg);
+const hhh : Word = w3(Lh);
+const iii : Word = w3(Li);
+function two(x : Word, y : Word) -> List<Word> = Cons(x, Cons(y, Nil))
+function single(x : Word) -> List<Word> = Cons(x, Nil)
+const exampleRack : List<Device> =
+  Cons(MkDevice(aaa, two(you, hhh)), Cons(MkDevice(you, two(bbb, ccc)), Cons(MkDevice(bbb, two(ddd, eee)), Cons(MkDevice(ccc, Cons(ddd, two(eee, fff))),
+  Cons(MkDevice(ddd, single(ggg)), Cons(MkDevice(eee, single(out)), Cons(MkDevice(fff, single(out)), Cons(MkDevice(ggg, single(out)),
+  Cons(MkDevice(hhh, Cons(ccc, two(fff, iii))), Cons(MkDevice(iii, single(out)), Nil))))))))));
+const exampleLines : List<String> =
+  Cons("aaa: you hhh", Cons("you: bbb ccc", Cons("bbb: ddd eee", Cons("ccc: ddd eee fff", Cons("ddd: ggg",
+  Cons("eee: out", Cons("fff: out", Cons("ggg: out", Cons("hhh: ccc fff iii", Cons("iii: out", Nil))))))))));
+const exampleRead : Read<Device>(render, exampleLines) = MkRead(render, exampleLines, exampleRack, trivial);
+
+// Challenge: "these are all of the paths from you to out", the puzzle's five, as paths of the
+// specification. Each wire names its line of the example and the output on it.
+function Route(ds : List<Word>) -> Prop = Path(exampleRack, out)[you, ds]
+erased function viaBbbDddGgg() -> Route(Cons(you, Cons(bbb, Cons(ddd, Cons(ggg, single(out)))))) =
+  Hop(exampleRack, out, MkWire(exampleRack, There(Here), Here), Hop(exampleRack, out, MkWire(exampleRack, There(There(Here)), Here),
+    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(Here)))), Here), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(There(There(Here))))))), Here),
+      Arrive(exampleRack, out)))))
+erased function viaBbbEee() -> Route(Cons(you, Cons(bbb, Cons(eee, single(out))))) =
+  Hop(exampleRack, out, MkWire(exampleRack, There(Here), Here), Hop(exampleRack, out, MkWire(exampleRack, There(There(Here)), There(Here)),
+    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(Here))))), Here), Arrive(exampleRack, out))))
+erased function viaCccDddGgg() -> Route(Cons(you, Cons(ccc, Cons(ddd, Cons(ggg, single(out)))))) =
+  Hop(exampleRack, out, MkWire(exampleRack, There(Here), There(Here)), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(Here))), Here),
+    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(Here)))), Here), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(There(There(Here))))))), Here),
+      Arrive(exampleRack, out)))))
+erased function viaCccEee() -> Route(Cons(you, Cons(ccc, Cons(eee, single(out))))) =
+  Hop(exampleRack, out, MkWire(exampleRack, There(Here), There(Here)), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(Here))), There(Here)),
+    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(Here))))), Here), Arrive(exampleRack, out))))
+erased function viaCccFff() -> Route(Cons(you, Cons(ccc, Cons(fff, single(out))))) =
+  Hop(exampleRack, out, MkWire(exampleRack, There(Here), There(Here)), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(Here))), There(There(Here))),
+    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(There(Here)))))), Here), Arrive(exampleRack, out))))
+
+// A small rack, certified at compile time with the table the program would build: two paths,
+// you -> out and you -> aaa -> out. `out` has no line; aaa's entry has rank 0, you's rank 1.
+//   you: aaa out
+//   aaa: out
+const smallRack : List<Device> = Cons(MkDevice(you, two(aaa, out)), Cons(MkDevice(aaa, single(out)), Nil));
+function smallTab(cy : Bin, ry : Bin, ca : Bin, ra : Bin) -> Tab<Word, Info(smallRack)> =
+  Node(Node(Leaf, wordCode(aaa), aaa, MkInfo(smallRack, MkListed(smallRack, MkDevice(aaa, single(out)), There(Here)), ca, ra), Leaf),
+    wordCode(you), you, MkInfo(smallRack, MkListed(smallRack, MkDevice(you, two(aaa, out)), Here), cy, ry), Leaf)
+const smallTwo : Id<String>[reportOn(smallRack, smallTab(B0(one), one, one, BZ)), "2"] = Refl;
+// a count too high, and a rank that an output doesn't lower, are refused
+const smallThree : Id<String>[reportOn(smallRack, smallTab(one2, one, one, BZ)), refusedTable] = Refl;
+const smallFlat : Id<String>[reportOn(smallRack, smallTab(B0(one), BZ, one, BZ)), refusedTable] = Refl;
+
+export { Device, MkDevice, render, outsText, guess, you, out, Wire, MkWire, Path, Arrive, Hop, Paths, Info, MkInfo, find, arrives, onward, one }

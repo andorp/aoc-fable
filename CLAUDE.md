@@ -154,6 +154,10 @@ with its linearity `comboAdd`/`comboZero`/`comboBump`, `lowHalfV`, `oddV`, `chil
 sum, built one addition at a time, proven complete), `cube.fab` C4 (`cubeUpdate`, `corners` + `cornersAll`, `cubeGroup` + `cubeGroupIn`: a bucket per
 corner, proven to miss nothing), `odd` (`nat.fab`), `natprops.fab` N19 (`lowHalf`, `oddPlusDouble`, `subPlus`, `halfDouble`, `halfFuel`: a measure for
 halving), `elemRevOnto` (`elem.fab`).
+From 2025 Day 11: `letters.fab` (`Letter`, `La` … `Lz` with the derived `eq` proven sound by computation; `Word`, words of them, with `wordEq` +
+`wordSound`/`wordRefl`/`wordApart`, `wordsEq` + `wordsSound`; `wordCode` to route a search, `wordOf` a guess for printing back: names a proof can compare),
+`pairs.fab` P9 (`distinctOf`: a pairwise test gives `Distinct`; `AnyOf`, `sumOf`, `unionHowMany`: a union of disjoint parts over a list of distinct keys has
+the sum of their counts, the overlap excluded in Leibniz's form).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -334,7 +338,9 @@ refuting every box it lies in, with tests in binary proven *equal* to the specif
 `Cube` indexed by the states themselves), zero at the goal and lowered by at most one per step: the search's distances as a potential (2025 Day 10),
 "the order doesn't matter" as a theorem (a plan adds the matrix times its counts), a recursion that halves as an induction on the presses with a
 measure lemma, the recursion's memo table as the certificate, each state tested against a bucket proven to hold every candidate, and the same table
-with "no plan" at the root as a proof that nothing works (2025 Day 10 part 2).
+with "no plan" at the root as a proof that nothing works (2025 Day 10 part 2), the recurrence of a graph certified by a table with a rank per entry (each
+output of lower rank, so an induction on the rank replaces the topological order, and a cycle can't pass), each line of the input tested against the table so
+that a miss is proven to have no line, and the paths from a device as a union over its outputs, disjoint in Leibniz's form (2025 Day 11).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1411,6 +1417,27 @@ effect function main() -{IO}-> Unit {
 - **`scripts/build-js.py 2026` rewrites 2026 Days 4–6's `results.md`** with the release's failure (they need the development checkout): restore them with
   `git checkout`, or rebuild the 2026 days from 7 on, one at a time (`/rebuild-days` skips them). A rebuild of every day that imports `lib/` takes
   over an hour (2–7 minutes a day): run it only when an existing definition changed.
+
+### The release, 0.48.0 (2025 Day 11)
+
+- **A constructor named like an imported one makes every use ambiguous**: `data Letter { A | … | Z }` in a module turned each `Z` of
+  `fable:nat` in an importing file into ``scope error: ambiguous name `Z` ``. Constructors share one namespace across modules (2025 Day 5's
+  `Whole`); give an enumeration's constructors a prefix (`La` … `Lz`).
+- **Soundness of a derived `eq` by computation scales**: 676 cases for a 26-constructor enumeration, written in 26 lines with or-patterns
+  (`La => switch b { La => (h) => Refl; Lb | … | Lz => (h) => switch h { }; };`), check in about a second. Comparing positions in the
+  alphabet as `Nat`s needs 26 cases but builds unary numbers at run time: a third of the time on 20,000 devices (1.31 s against 0.87 s).
+- **"Equal" from a `prop`, in Leibniz's form.** A lemma that switches on a derivation (a `prop`) can't conclude `Id<K>[k, j]`
+  (``a proposition eliminates only into a proposition``). State it as `(P : (K) -> Prop) -> (p : P(j)) -> P(k)`, a `Prop`, and let the
+  consumer pick the one `P` it needs (`unionHowMany`'s `one`, used with `P = (z) => Elem<K>[z, rest]`).
+- **An order the program found, as a rank in the certificate.** A table that asks each entry's outputs to have a lower rank (`binLt`) turns
+  "computed in a topological order" into an induction on a `Nat` bound of the rank, and a cycle can't pass. The order itself is never trusted.
+- **A table needs a test from the input's side too.** A test of each entry can't see an entry that is missing, and a missing device would count
+  as having no outputs. Test every line of the input against the table (found, with the same outputs): then a miss proves "no line".
+- **A function parameter applied in a `prop`-switch arm, again**: in `lib/pairs.fab`'s `anySplit` the arm called `elemCase<K, Or(F(k)(x), …)>(…)`
+  with `F(k)(x)` in its type and lambda arguments, and was refused (`` `F` is applied in an `erased` argument … ``). Moving the arm's body to a helper
+  that takes the binders as parameters (`splitAt`) checks.
+- **A term that the input never needs can be wrong unseen**: the arrival term of a device with a line, and the count of a missing output, matter
+  only for `out` with a line or a missing device other than `out`. Both bugs printed 5 and 552; `cases/out-with-line` and `cases/dangling` refuse them.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

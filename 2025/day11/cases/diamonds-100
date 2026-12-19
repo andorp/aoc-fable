@@ -1,0 +1,301 @@
+you: qbaa qbab
+qbaa: qbac
+qbab: qbac
+qbac: qbad qbae
+qbad: qbaf
+qbae: qbaf
+qbaf: qbag qbah
+qbag: qbai
+qbah: qbai
+qbai: qbaj qbak
+qbaj: qbal
+qbak: qbal
+qbal: qbam qban
+qbam: qbao
+qban: qbao
+qbao: qbap qbaq
+qbap: qbar
+qbaq: qbar
+qbar: qbas qbat
+qbas: qbau
+qbat: qbau
+qbau: qbav qbaw
+qbav: qbax
+qbaw: qbax
+qbax: qbay qbaz
+qbay: qbba
+qbaz: qbba
+qbba: qbbb qbbc
+qbbb: qbbd
+qbbc: qbbd
+qbbd: qbbe qbbf
+qbbe: qbbg
+qbbf: qbbg
+qbbg: qbbh qbbi
+qbbh: qbbj
+qbbi: qbbj
+qbbj: qbbk qbbl
+qbbk: qbbm
+qbbl: qbbm
+qbbm: qbbn qbbo
+qbbn: qbbp
+qbbo: qbbp
+qbbp: qbbq qbbr
+qbbq: qbbs
+qbbr: qbbs
+qbbs: qbbt qbbu
+qbbt: qbbv
+qbbu: qbbv
+qbbv: qbbw qbbx
+qbbw: qbby
+qbbx: qbby
+qbby: qbbz qbca
+qbbz: qbcb
+qbca: qbcb
+qbcb: qbcc qbcd
+qbcc: qbce
+qbcd: qbce
+qbce: qbcf qbcg
+qbcf: qbch
+qbcg: qbch
+qbch: qbci qbcj
+qbci: qbck
+qbcj: qbck
+qbck: qbcl qbcm
+qbcl: qbcn
+qbcm: qbcn
+qbcn: qbco qbcp
+qbco: qbcq
+qbcp: qbcq
+qbcq: qbcr qbcs
+qbcr: qbct
+qbcs: qbct
+qbct: qbcu qbcv
+qbcu: qbcw
+qbcv: qbcw
+qbcw: qbcx qbcy
+qbcx: qbcz
+qbcy: qbcz
+qbcz: qbda qbdb
+qbda: qbdc
+qbdb: qbdc
+qbdc: qbdd qbde
+qbdd: qbdf
+qbde: qbdf
+qbdf: qbdg qbdh
+qbdg: qbdi
+qbdh: qbdi
+qbdi: qbdj qbdk
+qbdj: qbdl
+qbdk: qbdl
+qbdl: qbdm qbdn
+qbdm: qbdo
+qbdn: qbdo
+qbdo: qbdp qbdq
+qbdp: qbdr
+qbdq: qbdr
+qbdr: qbds qbdt
+qbds: qbdu
+qbdt: qbdu
+qbdu: qbdv qbdw
+qbdv: qbdx
+qbdw: qbdx
+qbdx: qbdy qbdz
+qbdy: qbea
+qbdz: qbea
+qbea: qbeb qbec
+qbeb: qbed
+qbec: qbed
+qbed: qbee qbef
+qbee: qbeg
+qbef: qbeg
+qbeg: qbeh qbei
+qbeh: qbej
+qbei: qbej
+qbej: qbek qbel
+qbek: qbem
+qbel: qbem
+qbem: qben qbeo
+qben: qbep
+qbeo: qbep
+qbep: qbeq qber
+qbeq: qbes
+qber: qbes
+qbes: qbet qbeu
+qbet: qbev
+qbeu: qbev
+qbev: qbew qbex
+qbew: qbey
+qbex: qbey
+qbey: qbez qbfa
+qbez: qbfb
+qbfa: qbfb
+qbfb: qbfc qbfd
+qbfc: qbfe
+qbfd: qbfe
+qbfe: qbff qbfg
+qbff: qbfh
+qbfg: qbfh
+qbfh: qbfi qbfj
+qbfi: qbfk
+qbfj: qbfk
+qbfk: qbfl qbfm
+qbfl: qbfn
+qbfm: qbfn
+qbfn: qbfo qbfp
+qbfo: qbfq
+qbfp: qbfq
+qbfq: qbfr qbfs
+qbfr: qbft
+qbfs: qbft
+qbft: qbfu qbfv
+qbfu: qbfw
+qbfv: qbfw
+qbfw: qbfx qbfy
+qbfx: qbfz
+qbfy: qbfz
+qbfz: qbga qbgb
+qbga: qbgc
+qbgb: qbgc
+qbgc: qbgd qbge
+qbgd: qbgf
+qbge: qbgf
+qbgf: qbgg qbgh
+qbgg: qbgi
+qbgh: qbgi
+qbgi: qbgj qbgk
+qbgj: qbgl
+qbgk: qbgl
+qbgl: qbgm qbgn
+qbgm: qbgo
+qbgn: qbgo
+qbgo: qbgp qbgq
+qbgp: qbgr
+qbgq: qbgr
+qbgr: qbgs qbgt
+qbgs: qbgu
+qbgt: qbgu
+qbgu: qbgv qbgw
+qbgv: qbgx
+qbgw: qbgx
+qbgx: qbgy qbgz
+qbgy: qbha
+qbgz: qbha
+qbha: qbhb qbhc
+qbhb: qbhd
+qbhc: qbhd
+qbhd: qbhe qbhf
+qbhe: qbhg
+qbhf: qbhg
+qbhg: qbhh qbhi
+qbhh: qbhj
+qbhi: qbhj
+qbhj: qbhk qbhl
+qbhk: qbhm
+qbhl: qbhm
+qbhm: qbhn qbho
+qbhn: qbhp
+qbho: qbhp
+qbhp: qbhq qbhr
+qbhq: qbhs
+qbhr: qbhs
+qbhs: qbht qbhu
+qbht: qbhv
+qbhu: qbhv
+qbhv: qbhw qbhx
+qbhw: qbhy
+qbhx: qbhy
+qbhy: qbhz qbia
+qbhz: qbib
+qbia: qbib
+qbib: qbic qbid
+qbic: qbie
+qbid: qbie
+qbie: qbif qbig
+qbif: qbih
+qbig: qbih
+qbih: qbii qbij
+qbii: qbik
+qbij: qbik
+qbik: qbil qbim
+qbil: qbin
+qbim: qbin
+qbin: qbio qbip
+qbio: qbiq
+qbip: qbiq
+qbiq: qbir qbis
+qbir: qbit
+qbis: qbit
+qbit: qbiu qbiv
+qbiu: qbiw
+qbiv: qbiw
+qbiw: qbix qbiy
+qbix: qbiz
+qbiy: qbiz
+qbiz: qbja qbjb
+qbja: qbjc
+qbjb: qbjc
+qbjc: qbjd qbje
+qbjd: qbjf
+qbje: qbjf
+qbjf: qbjg qbjh
+qbjg: qbji
+qbjh: qbji
+qbji: qbjj qbjk
+qbjj: qbjl
+qbjk: qbjl
+qbjl: qbjm qbjn
+qbjm: qbjo
+qbjn: qbjo
+qbjo: qbjp qbjq
+qbjp: qbjr
+qbjq: qbjr
+qbjr: qbjs qbjt
+qbjs: qbju
+qbjt: qbju
+qbju: qbjv qbjw
+qbjv: qbjx
+qbjw: qbjx
+qbjx: qbjy qbjz
+qbjy: qbka
+qbjz: qbka
+qbka: qbkb qbkc
+qbkb: qbkd
+qbkc: qbkd
+qbkd: qbke qbkf
+qbke: qbkg
+qbkf: qbkg
+qbkg: qbkh qbki
+qbkh: qbkj
+qbki: qbkj
+qbkj: qbkk qbkl
+qbkk: qbkm
+qbkl: qbkm
+qbkm: qbkn qbko
+qbkn: qbkp
+qbko: qbkp
+qbkp: qbkq qbkr
+qbkq: qbks
+qbkr: qbks
+qbks: qbkt qbku
+qbkt: qbkv
+qbku: qbkv
+qbkv: qbkw qbkx
+qbkw: qbky
+qbkx: qbky
+qbky: qbkz qbla
+qbkz: qblb
+qbla: qblb
+qblb: qblc qbld
+qblc: qble
+qbld: qble
+qble: qblf qblg
+qblf: qblh
+qblg: qblh
+qblh: qbli qblj
+qbli: qblk
+qblj: qblk
+qblk: qbll qblm
+qbll: qbln
+qblm: qbln
+qbln: out

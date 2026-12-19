@@ -1,0 +1,206 @@
+// lib/letters.fab: words of the 26 lower-case letters, with an equality test proven to be equality.
+//
+//     import { Letter, La, …, Lz, letterText, letterOf, letterEq, letterSound, letterRefl,
+//              Word, wordText, wordEq, wordSound, wordRefl, wordApart, wordsEq, wordsSound, wordCode, wordOf } from "../../lib/letters.fab"
+//
+// Written here (2025 Day 11). Names in a puzzle input ("you", "out", "svr") are compared by a program, and a
+// proof that uses such a comparison needs it as an equation: `eq` on `String` can't be turned into an `Id` in
+// the release. So a name is a `Word`, a list of `Letter`s, a type with exactly 26 values: a character that is
+// not a lower-case letter can't be written, and `letterText` prints each letter as one character of its own,
+// so two different words print differently.
+//
+// `letterEq` is the derived `eq` of `Letter`, and `letterSound` proves it sound by computation: a case for every
+// two letters, 676, which or-patterns write in 26 lines and the checker evaluates in about a second. (Comparing
+// positions in the alphabet as `Nat`s needs only 26 cases, but builds the numbers at run time: on a rack of
+// 20,000 devices that was a third of the program's time.) `wordEq`, `wordSound` and `wordRefl` lift this to
+// words by induction, and `wordApart` turns a test that says "not the same" into a refutation of `Id<Word>[a, b]`.
+//
+// `wordCode` is a number for each word (base 27), to route a search (lib/tab.fab): it is trusted for nothing.
+// `wordOf` reads a word from text without checking anything (an unknown character becomes `a`): a guess, for
+// lib/reading.fab's print-back, which refuses what it misread.
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { stringCodeAt } from "fable:string"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, not, andL, andR, isTrueId } from "./prop.fab"
+import { transport } from "./id.fab"
+import { charsOf } from "./reading.fab"
+
+// ---------------------------------------------------------------------------
+// W1. Letters
+// ---------------------------------------------------------------------------
+
+// the 26 lower-case letters
+data Letter { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz } has <Eq>
+
+// how a letter is written
+function letterText(l : Letter) -> String = switch l {
+  La => "a";
+  Lb => "b";
+  Lc => "c";
+  Ld => "d";
+  Le => "e";
+  Lf => "f";
+  Lg => "g";
+  Lh => "h";
+  Li => "i";
+  Lj => "j";
+  Lk => "k";
+  Ll => "l";
+  Lm => "m";
+  Ln => "n";
+  Lo => "o";
+  Lp => "p";
+  Lq => "q";
+  Lr => "r";
+  Ls => "s";
+  Lt => "t";
+  Lu => "u";
+  Lv => "v";
+  Lw => "w";
+  Lx => "x";
+  Ly => "y";
+  Lz => "z";
+}
+
+// the same letter: the derived `eq`, sound and reflexive by computation
+function letterEq(a : Letter, b : Letter) -> Bool = eq(a, b)
+erased function letterSound(a : Letter, b : Letter, h : IsTrue(letterEq(a, b))) -> Id<Letter>[a, b] = letterSoundBy(a, b)(h)
+erased function letterSoundBy(a : Letter, b : Letter) -> (h : IsTrue(eq(a, b))) -> Id<Letter>[a, b] = switch a {
+  La => switch b { La => (h) => Refl; Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lb => switch b { Lb => (h) => Refl; La | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lc => switch b { Lc => (h) => Refl; La | Lb | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Ld => switch b { Ld => (h) => Refl; La | Lb | Lc | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Le => switch b { Le => (h) => Refl; La | Lb | Lc | Ld | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lf => switch b { Lf => (h) => Refl; La | Lb | Lc | Ld | Le | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lg => switch b { Lg => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lh => switch b { Lh => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Li => switch b { Li => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lj => switch b { Lj => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lk => switch b { Lk => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Ll => switch b { Ll => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lm => switch b { Lm => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Ln => switch b { Ln => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lo => switch b { Lo => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lp => switch b { Lp => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lq => switch b { Lq => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lr => switch b { Lr => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Ls => switch b { Ls => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Lt | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lt => switch b { Lt => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lu | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lu => switch b { Lu => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lv | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lv => switch b { Lv => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lw | Lx | Ly | Lz => (h) => switch h { }; };
+  Lw => switch b { Lw => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lx | Ly | Lz => (h) => switch h { }; };
+  Lx => switch b { Lx => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Ly | Lz => (h) => switch h { }; };
+  Ly => switch b { Ly => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Lz => (h) => switch h { }; };
+  Lz => switch b { Lz => (h) => Refl; La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly => (h) => switch h { }; };
+}
+erased function letterRefl(a : Letter) -> IsTrue(letterEq(a, a)) = switch a { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; }
+
+// Helper (untrusted, routing only): the letter's place in the alphabet, a = 1
+function letterNum(l : Letter) -> Int = switch l {
+  La => 1;
+  Lb => 2;
+  Lc => 3;
+  Ld => 4;
+  Le => 5;
+  Lf => 6;
+  Lg => 7;
+  Lh => 8;
+  Li => 9;
+  Lj => 10;
+  Lk => 11;
+  Ll => 12;
+  Lm => 13;
+  Ln => 14;
+  Lo => 15;
+  Lp => 16;
+  Lq => 17;
+  Lr => 18;
+  Ls => 19;
+  Lt => 20;
+  Lu => 21;
+  Lv => 22;
+  Lw => 23;
+  Lx => 24;
+  Ly => 25;
+  Lz => 26;
+}
+
+// Helper (a guess, untrusted): the letter written as c; anything else is `a`
+const alphabet : List<Letter> = Cons(La, Cons(Lb, Cons(Lc, Cons(Ld, Cons(Le, Cons(Lf, Cons(Lg, Cons(Lh, Cons(Li, Cons(Lj, Cons(Lk, Cons(Ll, Cons(Lm, Cons(Ln, Cons(Lo, Cons(Lp, Cons(Lq, Cons(Lr, Cons(Ls, Cons(Lt, Cons(Lu, Cons(Lv, Cons(Lw, Cons(Lx, Cons(Ly, Cons(Lz, Nil))))))))))))))))))))))))));
+function letterOf(c : String) -> Letter = switch stringCodeAt(c, 0) { None => La; Some(k) => letterIn(alphabet, k - 97); }
+function letterIn(ls : List<Letter>, k : Int) -> Letter = switch ls { Nil => La; Cons(l, rest) => k === 0 ? l : (k < 0 ? La : letterIn(rest, k - 1)); }
+
+// ---------------------------------------------------------------------------
+// W2. Words
+// ---------------------------------------------------------------------------
+
+const Word : Type = List<Letter>;
+
+// how a word is written: its letters, one character each
+function wordText(w : Word) -> String = switch w {
+  Nil => "";
+  Cons(l, rest) => strcat(letterText(l), wordText(rest));
+}
+
+// the same word: the same letters, and as many
+function wordEq(a : Word, b : Word) -> Bool = switch a {
+  Nil => switch b { Nil => true; Cons(l, s) => false; };
+  Cons(k, r) => switch b { Nil => false; Cons(l, s) => letterEq(k, l) ? wordEq(r, s) : false; };
+}
+erased function consSame(k : Letter, l : Letter, r : Word, s : Word, e1 : Id<Letter>[k, l], e2 : Id<Word>[r, s]) -> Id<Word>[Cons(k, r), Cons(l, s)] =
+  trans(cong((x : Letter) => Cons(x, r), e1), cong((y : Word) => Cons(l, y), e2))
+erased function wordSound(a : Word, b : Word, h : IsTrue(wordEq(a, b))) -> Id<Word>[a, b] = switch a {
+  Nil => switch b { Nil => Refl; Cons(l, s) => switch h { }; };
+  Cons(k, r) => switch b {
+    Nil => switch h { };
+    Cons(l, s) => consSame(k, l, r, s, letterSound(k, l, andL(letterEq(k, l), wordEq(r, s), h)), wordSound(r, s, andR(letterEq(k, l), wordEq(r, s), h)));
+  };
+}
+erased function wordRefl(a : Word) -> IsTrue(wordEq(a, a)) = switch a {
+  Nil => trivial;
+  Cons(k, r) => wordReflBy(letterEq(k, k), letterRefl(k), wordEq(r, r), wordRefl(r));
+}
+erased function wordReflBy(x : Bool, hx : IsTrue(x), y : Bool, hy : IsTrue(y)) -> IsTrue(x ? y : false) {
+  if (x) { return hy; }
+  return hx;
+}
+// a test that says "not the same" refutes the equation
+erased function wordApart(a : Word, b : Word, h : IsTrue(not(wordEq(a, b))), e : Id<Word>[a, b]) -> Absurd =
+  notBoth(wordEq(a, b), transport((z : Word) => IsTrue(wordEq(a, z)), e)(wordRefl(a)), h)
+erased function notBoth(x : Bool, h : IsTrue(x), n : IsTrue(not(x))) -> Absurd {
+  if (x) { return n; }
+  return h;
+}
+
+// the same words, in the same order
+function wordsEq(a : List<Word>, b : List<Word>) -> Bool = switch a {
+  Nil => switch b { Nil => true; Cons(w, s) => false; };
+  Cons(v, r) => switch b { Nil => false; Cons(w, s) => wordEq(v, w) ? wordsEq(r, s) : false; };
+}
+erased function wordsSound(a : List<Word>, b : List<Word>, h : IsTrue(wordsEq(a, b))) -> Id<List<Word>>[a, b] = switch a {
+  Nil => switch b { Nil => Refl; Cons(w, s) => switch h { }; };
+  Cons(v, r) => switch b {
+    Nil => switch h { };
+    Cons(w, s) => trans(cong((x : Word) => Cons(x, r), wordSound(v, w, andL(wordEq(v, w), wordsEq(r, s), h))),
+      cong((y : List<Word>) => Cons(w, y), wordsSound(r, s, andR(wordEq(v, w), wordsEq(r, s), h))));
+  };
+}
+
+// Helper (untrusted, routing only): a number for each word, base 27, so that words of different lengths differ too
+function wordCode(w : Word) -> Int = codeOnto(w, 0)
+function codeOnto(w : Word, acc : Int) -> Int = switch w {
+  Nil => acc;
+  Cons(l, rest) => codeOnto(rest, acc * 27 + letterNum(l));
+}
+
+// Helper (a guess, untrusted): the word written as s
+function wordOf(s : String) -> Word = lettersOf(charsOf(s))
+function lettersOf(cs : List<String>) -> Word = switch cs {
+  Nil => Nil;
+  Cons(c, rest) => Cons(letterOf(c), lettersOf(rest));
+}
+
+export { Letter, La, Lb, Lc, Ld, Le, Lf, Lg, Lh, Li, Lj, Lk, Ll, Lm, Ln, Lo, Lp, Lq, Lr, Ls, Lt, Lu, Lv, Lw, Lx, Ly, Lz, letterText, letterEq, letterSound, letterSoundBy, letterRefl, letterNum, alphabet, letterOf, letterIn,
+  Word, wordText, wordEq, consSame, wordSound, wordRefl, wordReflBy, wordApart, notBoth, wordsEq, wordsSound, wordCode, codeOnto, wordOf, lettersOf }

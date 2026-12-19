@@ -1,7 +1,8 @@
 // lib/pairs.fab: the positions of a list that pass a test, and the pairs of positions, counted and tested.
 //
 //     import { passesOpt, atPasses, passing, tallyIs, tallyAcc, tallyAccIs, pairOpt, pairAt, pairsOf, countPairs, countPairsIs,
-//              countPairsAcc, countPairsAccIs, allWith, allPairs, pairOk, allPairsAt, noneHowMany, howManyIs } from "../../lib/pairs.fab"
+//              countPairsAcc, countPairsAccIs, allWith, allPairs, pairOk, allPairsAt, noneHowMany, howManyIs,
+//              distinctOf, AnyOf, AnyOfs, sumOf, unionHowMany } from "../../lib/pairs.fab"
 //
 // Written here (2025 Day 8). A position of a list is a `Nat` (as `nth` in lib/list.fab reads it), a pair of
 // positions a `Pair<Nat, Nat>` (fable:pair) with the first before the second, i < j.
@@ -23,6 +24,12 @@
 //     and `anyFound` gives it, as a `Found` (the element, where it is, and that it passes).
 //   - (2025 Day 9 part 2) `hintedPairs(t, xs, hss)`: every two elements pass t with a hint of their own, one
 //     check per pair; `hintedSub` gives the hint that passed at two elements in their order, as a `Hinted`.
+//   - (2025 Day 11) `distinctOf(same, refl, xs)`: no two elements are the same by a test `same` that is
+//     reflexive, so the list is `Distinct` (lib/elem.fab). `unionHowMany(F, cnt, ks, …)`: x has the property of
+//     some key k of a list (`AnyOf`); if the keys are distinct, each key's part has `cnt(k)` things, and no
+//     thing is in two parts, the union has `sumOf(cnt, ks)`. "No thing is in two parts" says that the two keys
+//     are equal in Leibniz's form (every property of the one holds of the other), since a part given by a `prop`
+//     can only prove propositions.
 //
 // `tally` and `countPairs` recurse as deep as the list is long. `tallyAcc` and `countPairsAcc` are the same
 // counts as loops, for long lists (`tallyAccIs`, `countPairsAccIs`).
@@ -36,12 +43,13 @@ import { Pair, MkPair, fst, snd } from "fable:pair"
 import { Nat, Z, S, natAdd, natLt, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Or, InL, InR, andL, andR, idIsTrueI } from "./prop.fab"
+import { Or, InL, InR, andL, andR, idIsTrueI, not } from "./prop.fab"
+import { transport } from "./id.fab"
 import { succIf, predN } from "./nat.fab"
 import { plusZero, plusSucc, plusSwap, plusAssoc, plusInt, predEq } from "./natprops.fab"
 import { nth, tally } from "./list.fab"
-import { Elem, Here, There, Distinct, DNil, Sub, Keep, Leave, subHead } from "./elem.fab"
-import { HowMany, MkHowMany, singleHowMany, mapHowMany, addHowMany, Preimage, MkPreimage, notInNil } from "./howmany.fab"
+import { Elem, Here, There, elemCase, Distinct, DNil, Sub, Keep, Leave, subHead } from "./elem.fab"
+import { HowMany, MkHowMany, singleHowMany, mapHowMany, addHowMany, Preimage, MkPreimage, notInNil, dconsOf, restOf, freshOf } from "./howmany.fab"
 
 // ---------------------------------------------------------------------------
 // P1. Two small pieces about `HowMany`
@@ -429,7 +437,69 @@ erased function hintedSub<A, H>(t : (H, A, A) -> Bool, xs : List<A>, hss : List<
   };
 }
 
+// ---------------------------------------------------------------------------
+// P9. Different elements, and a union over them (2025 Day 11)
+// ---------------------------------------------------------------------------
+
+// no two elements of xs are the same by a test that holds of every element with itself: then none occurs
+// twice. `allPairs` with `not(same(x, y))` is the test, O(k²) for a list of k
+erased function distinctOf<A>(same : (A, A) -> Bool, refl : (x : A) -> IsTrue(same(x, x)), xs : List<A>)
+    -> (h : IsTrue(allPairs<A>((x : A, y : A) => not(same(x, y)), xs))) -> Distinct<A>[xs] = switch xs {
+  Nil => (h) => DNil;
+  Cons(x, rest) => (h) => dconsOf<A>(x, rest,
+    (m) => notSame<A>(same(x, x), refl(x), allWithElem<A>((y : A) => not(same(x, y)), rest, x, m)(andL(allWith<A>((y : A) => not(same(x, y)), rest), allPairs<A>((u : A, v : A) => not(same(u, v)), rest), h))),
+    distinctOf<A>(same, refl, rest)(andR(allWith<A>((y : A) => not(same(x, y)), rest), allPairs<A>((u : A, v : A) => not(same(u, v)), rest), h)));
+}
+erased function notSame<A>(b : Bool, yes : IsTrue(b), no : IsTrue(not(b))) -> Absurd {
+  if (b) { return no; }
+  return yes;
+}
+
+// x has the property F(k) of some k in ks
+prop AnyOf<A, K>(F : (K) -> (A) -> Prop, ks : List<K>, x : A) { MkAnyOf(k : K, m : Elem<K>[k, ks], h : F(k)(x)) }
+function AnyOfs<A, K>(F : (K) -> (A) -> Prop, ks : List<K>) -> (A) -> Prop = (x : A) => AnyOf<A, K>(F, ks, x)
+
+// the sum of cnt(k) over ks
+function sumOf<K>(cnt : (K) -> Int, ks : List<K>) -> Int = switch ks { Nil => 0; Cons(k, rest) => cnt(k) + sumOf<K>(cnt, rest); }
+
+// THE UNION: cnt(k) things have F(k), for each k of ks, no k twice, and a thing has F(k) for one k only, so
+// as many things have F(k) for some k as the sum. "One k only" is Leibniz's form of k = j: what holds of j holds
+// of k. A proof by cases on derivations can give that, where it can't give `Id<K>[k, j]`
+erased function unionHowMany<A, K>(F : (K) -> (A) -> Prop, cnt : (K) -> Int, ks : List<K>, d : Distinct<K>[ks],
+    each : (k : K, m : Elem<K>[k, ks]) -> HowMany<A>(F(k), cnt(k)),
+    one : (k : K, j : K, x : A, h : F(k)(x), hj : F(j)(x), P : (K) -> Prop, p : P(j)) -> P(k))
+    -> HowMany<A>(AnyOfs<A, K>(F, ks), sumOf<K>(cnt, ks)) = switch ks {
+  Nil => noneHowMany<A>(AnyOfs<A, K>(F, Nil<K>), (x, h) => noneOf<A, K>(F, x, h));
+  Cons(k, rest) => addHowMany<A>(F(k), AnyOfs<A, K>(F, rest), AnyOfs<A, K>(F, Cons(k, rest)), cnt(k), sumOf<K>(cnt, rest),
+    each(k, Here),
+    unionHowMany<A, K>(F, cnt, rest, restOf<K>(k, rest, d), (j, m) => each(j, There(m)), one),
+    (x, hp, hq) => apartOf<A, K>(F, k, rest, x, hq)((j, hj, m) => freshOf<K>(k, rest, d)(one(k, j, x, hp, hj, (z : K) => Elem<K>[z, rest], m))),
+    (x, h) => MkAnyOf(F, Cons(k, rest), x, k, Here, h),
+    (x, h) => anyThere<A, K>(F, k, rest, x, h),
+    (x, h) => anySplit<A, K>(F, k, rest, x, h));
+}
+erased function noneOf<A, K>(F : (K) -> (A) -> Prop, x : A, h : AnyOf<A, K>(F, Nil<K>, x)) -> Absurd = switch h {
+  MkAnyOf(k, m, hk) => impossible "nothing is in Nil";
+}
+erased function apartOf<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x : A, hq : AnyOf<A, K>(F, rest, x))
+    -> (no : (j : K, hj : F(j)(x), m : Elem<K>[j, rest]) -> Absurd) -> Absurd = switch hq {
+  MkAnyOf(j, m, hj) => (no) => no(j, hj, m);
+}
+erased function anyThere<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x : A, h : AnyOf<A, K>(F, rest, x)) -> AnyOf<A, K>(F, Cons(k, rest), x) = switch h {
+  MkAnyOf(j, m, hj) => MkAnyOf(F, Cons(k, rest), x, j, There(m), hj);
+}
+erased function anySplit<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x : A, h : AnyOf<A, K>(F, Cons(k, rest), x))
+    -> Or(F(k)(x), AnyOf<A, K>(F, rest, x)) = switch h {
+  MkAnyOf(j, m, hj) => splitAt<A, K>(F, k, rest, x, j, m, hj);
+}
+erased function splitAt<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x : A, j : K, m : Elem<K>[j, Cons(k, rest)], hj : F(j)(x))
+    -> Or(F(k)(x), AnyOf<A, K>(F, rest, x)) =
+  elemCase<K, Or(F(k)(x), AnyOf<A, K>(F, rest, x))>(j, k, rest, m)
+    ((e) => InL(F(k)(x), AnyOf<A, K>(F, rest, x), transport((z : K) => F(z)(x), e)(hj)))
+    ((later) => InR(F(k)(x), AnyOf<A, K>(F, rest, x), MkAnyOf(F, rest, x, j, later, hj)))
+
 export {
+  distinctOf, notSame, AnyOf, MkAnyOf, AnyOfs, sumOf, unionHowMany, noneOf, apartOf, anyThere, anySplit, splitAt,
   hintedWith, hintedPairs, Hinted, MkHinted, hintedOf, hintedHere, hintedWithElem, hintedSub,
   allHead, allRest, allWithElem, allPairsSub, crossAll, crossHead, crossRest, crossAt, anyWith, Found, MkFound, foundHere, foundLater, anyFound, anyCons,
   noneHowMany, noneElem, howManyIs,
