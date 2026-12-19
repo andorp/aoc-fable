@@ -1610,7 +1610,7 @@ effect function main() -{IO}-> Unit {
 
 - **A proof can't split on a `String`, so classify the characters first.** `eq(c, "m")` doesn't compute for an unknown `c`. Map each
   character once to a small `data` (`Tok { Sym(m : Mark) | Dig(d : Digit) | Junk }`), state the specification over the tokens, and a
-  state machine's correctness is a case split on constructors with every leaf `Refl` (`step`, 12 states × 8 tokens, about 0.2 s).
+  state machine's correctness is a case split on constructors with every leaf `Refl` (`step`, 12 states × 8 tokens, about 0.2 s; 13 tokens since part 2, no slower).
 - **A one-pass scanner is proven by a potential** (`lib/scan.fab`): give each state what the match begun is still worth (the
   specification's reader resumed there), and prove only the local law, one state and one token with the rest unknown. The induction is
   the library's. Restarting at the character that broke a match, not after it, is one of the law's cases (`byToken`, `M`): forgetting it
@@ -1632,9 +1632,9 @@ effect function main() -{IO}-> Unit {
 ### The release, 0.48.0 (2024 Day 3 part 2)
 
 - **`g(a, rest)` against `g(b, rest)` is a budget error** for a recursive `g` whose recursive call is under `+` or a constructor, and an
-  unknown `rest`: `cong((c : Int) => g(c, rest), e)` with `e : Id<Int>[a, b]` is ``budget error: definitions force too deeply (force budget
+  unknown `rest` (2026 Day 7 part 2's `times(k, u)` against `times(k, v)`, on a list, and more of it): `cong((c : Int) => g(c, rest), e)` with `e : Id<Int>[a, b]` is ``budget error: definitions force too deeply (force budget
   103)`` (or ``conversion nested too deeply``), and so is `switch e { Refl => Refl; }`, even when `g` ignores its first argument
-  (`g(c, xs) = … S(g(c, rest))`). A different list (`g(a, xs)`, `g(a, ys)`), a tail-recursive `g`, a non-recursive one, or the equation only
+  (`g(c, xs) = … S(g(c, rest))`), but a tail-recursive `g` is fine. A different list (`g(a, xs)`, `g(a, ys)`), a tail-recursive `g`, a non-recursive one, or the equation only
   passed on check. So a lemma that moves such an argument takes it as a variable with an equation, and uses the equation only where
   the variable meets something non-recursive (`lib/scan.fab`'s `modeIs`).
 - **Hand on a value, not an unevaluated update.** A fold that passes `upd(c, x)` to its recursive call makes a pin re-read the whole
@@ -1644,13 +1644,11 @@ effect function main() -{IO}-> Unit {
 - **An expression `if` holds expressions, not `return`s**: `= if (c) { return a; } else { return b; }` as a body is
   ``parse error: an `if` branch in expression position holds a single expression — its value; a branch with statements belongs to a
   statement `if` ``. A proof that splits a `Bool` with `if` is a block body with statement `if`s (`zeroBoth`, `onStep`).
-- **`--opt` keeps every exported function**, called or not: part 1's `export { … }` for part 2 put its specification and potential back
-  into `part1.opt.js` (455 lines became 703). Harmless, but the optimized bundle of a part that exports is no longer a picture of what runs.
+- **`--opt` keeps every exported function**, called or not (a control: an uncalled function is dropped, the same one exported is kept):
+  part 1's `export { … }` for part 2 put its specification and potential back into `part1.opt.js` (455 lines became 703). Harmless, but the optimized bundle of a part that exports is no longer a picture of what runs.
 - **A refusal can be about states that never meet.** A lemma stated for every pair of states of two machines run side by side covers
-  pairs the pass never reaches (part 1's `Y1` with `DoOpen`), so a variant that is right on every text (`gain2` at the mode after the
-  character) is a type error without an invariant tying the machines together. Work out which kind a refusal is.
-- **Adding constructors to an enumeration enlarges every case split over it**: part 1's `step` with five more marks (13 tokens instead
-  of 8) took its `fable check` from about 6 s to 6.8 s. The or-pattern lines only grow longer.
+  pairs the pass never reaches (part 1's `Y1` with `DoOpen`), so a variant we expect to be right on every text (`gain2` at the mode after
+  the character: right on the example and the input) is a type error without an invariant tying the machines together. Work out which kind a refusal is.
 - **A part's own example goes in `cases/`** (`cases/example2`): `scripts/build-js.py` runs `example`, `input` and every case under each part.
 
 ### Our library, `lib/` (Days 7–9 refactor)

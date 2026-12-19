@@ -357,9 +357,10 @@ scripts/run.sh 2024 3 1                               # both bundles, timed
 python3 2024/day03/reference/sweep.py                 # 300 random inputs against the reference
 ```
 
-`fable check` takes about 7 s, of which 4.6 s are the imported `lib/` modules (`decimal.fab` brings `bin.fab` and `natprops.fab` along, for
-`Digit` and `digitOf`). The day's proofs cost about 0.2 s, the pins about 0.8 s. (That was 6 s with eight kinds of token; part 2's five
-marks made `step` larger.) `fable run` pays the same before it starts.
+`fable check` takes about 6.6 s, of which 5.3 s go to the imported `lib/` modules (`decimal.fab` brings `bin.fab` and `natprops.fab` along,
+for `Digit` and `digitOf`) and sections 1–3. The day's proofs cost well under half a second, the pins about a second. Part 2's five marks
+changed none of this: the file before and after them, timed back to back, checks in the same time. `fable run` pays the same before it
+starts.
 
 Both bundles take about 60 ms on the input, 90–100 ms on it three times over and 0.21 s on it ten times over (192,120 characters). The pass,
 `charsOf` and `map` are loops in the emitted JavaScript (`while (true)`, the lists built front first), so nothing grows the stack: the
@@ -382,7 +383,7 @@ product, CRLF, no newline at the end, an empty input and a long one. [`results.m
 both bundles: they agree. The sweep ([`reference/sweep.py`](reference/sweep.py)) draws memory from pieces of instructions, runs of one to
 five digits and a little junk, so that near-misses are common: 300 inputs, 1,443 instructions, 173 inputs where a broken instruction runs
 into a real one, 76 with a factor of four or more digits; 0 differences. (Part 2 added toggles to its pieces, so its counts are now
-part 2's, in section 13.)
+part 2's, in section 14.)
 
 ## What is *not* proven
 
@@ -603,6 +604,7 @@ Each variant was checked in the scratchpad, with the pins and with them deleted.
 | `gain2` ignores the mode | `step2` |
 | `mode2` without the toggle begun (the potential is the pass's mode) | `step2` |
 | `modeKeeps` without `closeIdle` | `modeKeeps`, the case `Close` |
+| `instrMode` without its `m` case (`zeroBoth` there too) | `instrMode`: ``cannot unify Id<Int>[at(Cons<Tok>(Sym(M), rest)), at(Cons<Tok>(Sym(M), rest))] with Id<Int>[at(Cons<Tok>(Sym(m), rest)), 0]`` |
 
 The `togStep` errors name the toggle state and the token. For `do()` doing nothing, the first line is
 ``cannot unify Id<Bool>[withDefault<Bool>(setMode(DoOpen, Sym(Close), on), …), …] with Id<Bool>[…, withDefault<Bool>(withDefault<Bool>(on,
@@ -638,8 +640,8 @@ python3 2024/day03/reference/sweep.py                      # both parts, 300 ran
 
 The example of part 2 is not part 1's, so it lives in `cases/example2`, and `results.md` runs both parts on both examples.
 
-`fable check` takes about 7.7 s, of which about 6.8 s are `part1.fab` checked again (its pins included) with the `lib/` modules. Part 2's
-own proofs and pins cost under a second. Both bundles take 60–70 ms on the input, about 100 ms on it three times over and 0.21–0.22 s on
+`fable check` takes about 7.8 s, of which about 6.5 s are `part1.fab` checked again (its pins included) with the `lib/` modules. Part 2's
+own proofs and pins cost about 1.3 s. Both bundles take 60–70 ms on the input, about 100 ms on it three times over and 0.21–0.22 s on
 it ten times over: the same as part 1. The pass is `scan`'s `while (true)`, calling `next2` and `gain2`, and
 `togPending`, `mode2`, `pending2` and `modeSum` are gone from the optimized bundle; the plain one keeps them, uncalled.
 
