@@ -1,0 +1,503 @@
+// 2024 Day 8, part 1: how many places of the map hold an antinode.
+//
+//   fable run 2024/day08/part1.fab 2024/day08/example   # 14
+//   fable run 2024/day08/part1.fab 2024/day08/input
+//
+// The tutorial is 2024/day08/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day08/part1.md)
+// ===========================================================================
+//
+//   (a) "You create a map (your puzzle input) of these antennas"
+//                              -> `Grid`: the map's characters, row by row, read as they are
+//                                 (lib/reading.fab's `exactLines`, `charsOf`)          (section 1)
+//   (b) "Each antenna is tuned to a specific frequency indicated by a single lowercase letter,
+//        uppercase letter, or digit"
+//                              -> `antenna`: a character other than `.`; its frequency is the
+//                                 character itself. A character that is neither `.`, a letter
+//                                 nor a digit is refused while reading                (section 1)
+//   (c) "an antinode occurs at any point that is perfectly in line with two antennas of the same
+//        frequency - but only when one of the antennas is twice as far away as the other"
+//                              -> `twiceAsFar(p, a, b)`: a - p = 2 (b - p) as vectors, which in
+//                                 natural numbers is a + p = 2b (b halfway between a and p)
+//                                                                                     (section 2)
+//   (d) "for any pair of antennas with the same frequency, there are two antinodes, one on either
+//        side of them"         -> the same: p on b's side, a twice as far. The two places a third
+//                                 of the way between them are in line and twice as far too, but
+//                                 not "on either side"; they are left out, and pinned (section 7)
+//   (e) "A and a count as different frequencies" -> `sameFrequency`: the same character (`eq`)
+//   (f) "antinodes can occur at locations that contain antennas"
+//                              -> `Antinode` asks only that p is a place of the map (`onMap`)
+//   (g) "How many unique locations within the bounds of the map contain an antinode?"
+//                              -> `Answer(g)`: a number with the proof that exactly so many
+//                                 places are antinodes (`HowMany`, lib/howmany.fab): a place,
+//                                 not a pair, so an antinode of several pairs counts once
+//
+// Assumed by the puzzle, nothing to check: the map is a rectangle (a place is a character of the
+// map, so ragged rows mean what they say), and two antennas are two different places.
+//
+// The program finds the antinodes the quick way, from the pairs (section 3, plain code): each ordered
+// pair (a, b) of one frequency puts its antinode at 2b - a. It marks every antinode found on a copy
+// of the map, with the pair that made it, and the marks are a hint. Two tests make them exactly the
+// specification's antinodes (section 4): every mark's pair is one the specification accepts at that
+// place (nothing made up), and every pair of antennas of one frequency has its antinode marked, or
+// off the map (nothing missing). A walk then counts the marked places (lib/around.fab's
+// `countPasses`), and section 5 proves that the count is the specification's. A wrong hint is a
+// refusal, never a wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map } from "fable:list"
+import { Option, None, Some, isSome, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natSub, intToNat } from "fable:nat"
+import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayPush, arrayGet, arraySet, arrayLength } from "fable:array"
+import { hashMapNew, hashMapGet, hashMapSet, hashMapKeys } from "fable:hashmap"
+import { isAlphaNum } from "fable:string"
+import { not, mp, andL, andR, bothWays, idIsTrue } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natEq, dbl } from "../../lib/nat.fab"
+import { natSound, subAdd } from "../../lib/natprops.fab"
+import { Elem, elemMap } from "../../lib/elem.fab"
+import { crossAll, crossAt } from "../../lib/pairs.fab"
+import { Pos, MkPos, nth2, atPos, posEq, posSound, posRefl, Labelled, MkLabelled, labelGrid, itemOf, labelAt,
+         gridIx, gridIxAt, where, whereIn, holdsAt } from "../../lib/grid.fab"
+import { HowMany, sameHowMany } from "../../lib/howmany.fab"
+import { around, passAt, passes, countPasses, countIs } from "../../lib/around.fab"
+import { exactLines, charsOf } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The map
+// ---------------------------------------------------------------------------
+
+// Challenge: "a map (your puzzle input) of these antennas": its characters, row by row, top row first
+const Grid : Type = List<List<String>>;
+
+// Helper: the map, one row of characters per line
+function gridOf(lines : List<String>) -> Grid = map(charsOf, lines)
+
+// Challenge: "Each antenna is tuned to a specific frequency indicated by a single lowercase letter,
+// uppercase letter, or digit": every character but `.` is an antenna, its frequency the character
+function antenna(x : String) -> Bool = not(eq(x, "."))
+
+// Helper (reading, not trusted): a character the puzzle allows, `.`, a letter or a digit
+function allowed(x : String) -> Bool = eq(x, ".") ? true : (eq(x, "_") ? false : isAlphaNum(x))
+function rowAllowed(row : List<String>) -> Bool = switch row { Nil => true; Cons(x, rest) => allowed(x) ? rowAllowed(rest) : false; }
+function gridAllowed(g : Grid) -> Bool = switch g { Nil => true; Cons(row, rest) => rowAllowed(row) ? gridAllowed(rest) : false; }
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "two antennas of the same frequency", "A and a count as different frequencies": two
+// places that both hold an antenna, the same character
+function sameFrequency(oa : Option<String>, ob : Option<String>) -> Bool = switch oa {
+  None => false;
+  Some(u) => switch ob { None => false; Some(v) => antenna(u) ? (antenna(v) ? eq(u, v) : false) : false; };
+}
+
+// Challenge: "perfectly in line with two antennas ... one of the antennas is twice as far away as the
+// other", "one on either side of them": seen from p, a lies twice as far as b, in b's direction:
+// a - p = 2 (b - p) in each coordinate. Without negative numbers that is a + p = 2b.
+function twiceAsFar(p : Pos, a : Pos, b : Pos) -> Bool = switch p {
+  MkPos(pr, pc) => switch a {
+    MkPos(ar, ac) => switch b { MkPos(br, bc) => natEq(natAdd(ar, pr), dbl(br)) ? natEq(natAdd(ac, pc), dbl(bc)) : false; };
+  };
+}
+
+// Challenge: "an antinode occurs at any point that is perfectly in line with two antennas of the same
+// frequency", "within the bounds of the map", "antinodes can occur at locations that contain antennas":
+// p is a place of the map, and two different places a and b hold antennas of one frequency with a
+// twice as far from p as b
+prop Antinode(g : Grid)[p : Pos] {
+  MkAntinode<p : Pos>(a : Pos, b : Pos, onMap : IsTrue(isSome(atPos<String>(g, p))), same : IsTrue(sameFrequency(atPos<String>(g, a), atPos<String>(g, b))),
+    two : (e : Id<Pos>[a, b]) -> Absurd, far : IsTrue(twiceAsFar(p, a, b))) -> Antinode(g)[p]
+}
+function IsAntinode(g : Grid) -> (Pos) -> Prop = (p : Pos) => Antinode(g)[p]
+
+// Challenge: "How many unique locations within the bounds of the map contain an antinode?": n, and the
+// proof that exactly n places are antinodes
+data Answer(g : Grid) { MkAnswer(n : Int, erased ok : HowMany<Pos>(IsAntinode(g), n)) }
+
+// ---------------------------------------------------------------------------
+// 3. The hint: the antinodes, each with its pair (plain code, not trusted)
+// ---------------------------------------------------------------------------
+
+// Helper: a place with no antinode found, or one found from the pair (a, b)
+data Mark { Clear | By(a : Pos, b : Pos) }
+
+// Helper: a position from two numbers known to be at least 0
+function posOf(r : Int, c : Int) -> Pos = MkPos(intToNat(r), intToNat(c))
+
+// the antennas of each frequency, and for every ordered pair (a, b) of them the place 2b - a, marked if
+// it is on the map (with the first pair found: a place is marked once). O(places + sum of k^2) for k
+// antennas of a frequency.
+effect function hintOf(g : Grid) -{IO}-> List<List<Mark>> {
+  const rows : Array<Array<Mark>> = arrayNew()!;
+  const groups : HashMap<String, Array<Int>> = hashMapNew()!;
+  const antR : Array<Int> = arrayNew()!;
+  const antC : Array<Int> = arrayNew()!;
+  let r = 0;
+  for (row of g) {
+    let c = 0;
+    const marks : Array<Mark> = arrayNew()!;
+    for (x of row) {
+      arrayPush(marks, Clear)!;
+      if (antenna(x)) {
+        const k = arrayLength(antR)!;
+        arrayPush(antR, r)!;
+        arrayPush(antC, c)!;
+        switch hashMapGet(groups, x)! {
+          None => { const ks : Array<Int> = arrayNew()!; arrayPush(ks, k)!; hashMapSet(groups, x, ks)!; }
+          Some(ks) => { arrayPush(ks, k)!; }
+        }
+      }
+      c = c + 1;
+    }
+    arrayPush(rows, marks)!;
+    r = r + 1;
+  }
+  for (f of hashMapKeys(groups)!) {
+    const ks = switch hashMapGet(groups, f)! { None => arrayNew()!; Some(ks) => ks; };
+    const n = arrayLength(ks)!;
+    for (let i = 0; i < n; i = i + 1) {
+      for (let j = 0; j < n; j = j + 1) {
+        if (i !== j) {
+          const ka = switch arrayGet(ks, i)! { None => 0; Some(k) => k; };
+          const kb = switch arrayGet(ks, j)! { None => 0; Some(k) => k; };
+          const ar = switch arrayGet(antR, ka)! { None => 0; Some(v) => v; };
+          const ac = switch arrayGet(antC, ka)! { None => 0; Some(v) => v; };
+          const br = switch arrayGet(antR, kb)! { None => 0; Some(v) => v; };
+          const bc = switch arrayGet(antC, kb)! { None => 0; Some(v) => v; };
+          const pr = 2 * br - ar;
+          const pc = 2 * bc - ac;
+          if (pr >= 0 && pc >= 0) {
+            switch arrayGet(rows, pr)! {
+              None => { }
+              Some(marks) => {
+                switch arrayGet(marks, pc)! {
+                  None => { }
+                  Some(m) => {
+                    switch m {
+                      Clear => { arraySet(marks, pc, By(posOf(ar, ac), posOf(br, bc)))!; }
+                      By(a0, b0) => { }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  let out : List<List<Mark>> = Nil;
+  for (let i = arrayLength(rows)! - 1; i >= 0; i = i - 1) {
+    const marks = switch arrayGet(rows, i)! { None => arrayNew()!; Some(ms) => ms; };
+    let line : List<Mark> = Nil;
+    for (let j = arrayLength(marks)! - 1; j >= 0; j = j - 1) {
+      line = Cons(switch arrayGet(marks, j)! { None => Clear; Some(m) => m; }, line);
+    }
+    out = Cons(line, out);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 4. The two tests
+// ---------------------------------------------------------------------------
+
+// Helper: a character of the map with its mark (lib/grid.fab's `labelGrid` lays the hint over the map,
+// so the characters are the input's whatever the hint is)
+const Cell : Type = Labelled<String, Mark>;
+function laid(g : Grid, h : List<List<Mark>>) -> List<List<Cell>> = labelGrid<String, Mark>(g, h)
+
+// Helper: a cell marked with a pair
+function markedCell(x : Cell) -> Bool = switch x {
+  MkLabelled(item, l) => switch l { None => false; Some(m) => switch m { Clear => false; By(a, b) => true; }; };
+}
+
+// TEST 1, nothing made up: a mark's pair is two different antennas of one frequency, the place
+// p = (r, c) on b's side with a twice as far (`gridIx` gives the test the place of each cell)
+function pairMeets(g : Grid, p : Pos, a : Pos, b : Pos) -> Bool =
+  sameFrequency(atPos<String>(g, a), atPos<String>(g, b)) ? (posEq(a, b) ? false : twiceAsFar(p, a, b)) : false
+function markOk(g : Grid, r : Nat, c : Nat, x : Cell) -> Bool = switch x {
+  MkLabelled(item, l) => switch l { None => true; Some(m) => switch m { Clear => true; By(a, b) => pairMeets(g, MkPos(r, c), a, b); }; };
+}
+function marksOk(g : Grid) -> (Nat, Nat, Cell) -> Bool = (r : Nat, c : Nat, x : Cell) => markOk(g, r, c, x)
+
+// TEST 2, nothing missing: for every two different antennas a, b of one frequency, the place
+// 2b - a is marked, or off the map. `mirror` computes it with truncating subtraction, so the test
+// first asks the specification's own question there (`twiceAsFar`): when 2b < a it fails, there is
+// no such place, and nothing is asked.
+function mirror(a : Pos, b : Pos) -> Pos = switch a {
+  MkPos(ar, ac) => switch b { MkPos(br, bc) => MkPos(natSub(dbl(br), ar), natSub(dbl(bc), ac)); };
+}
+// Helper: off the map, or a marked cell
+function markedAt(o : Option<Cell>) -> Bool = switch o { None => true; Some(x) => markedCell(x); }
+function landed(lg : List<List<Cell>>, a : Pos, b : Pos, q : Pos) -> Bool = twiceAsFar(q, a, b) ? markedAt(atPos<Cell>(lg, q)) : true
+function apartCovered(lg : List<List<Cell>>, same : Bool, a : Pos, b : Pos) -> Bool = same ? true : landed(lg, a, b, mirror(a, b))
+function covered(lg : List<List<Cell>>, sf : Bool, a : Pos, b : Pos) -> Bool = sf ? apartCovered(lg, posEq(a, b), a, b) : true
+
+// Helper: an antenna's place with what is there, looked up once
+data Ant { MkAnt(at : Pos, what : Option<String>) }
+function tag(g : Grid) -> (Pos) -> Ant = (p : Pos) => MkAnt(p, atPos<String>(g, p))
+function antsOf(g : Grid) -> List<Ant> = map(tag(g), where<String>(antenna, g))
+function pairCovered(lg : List<List<Cell>>, x : Ant, y : Ant) -> Bool = switch x {
+  MkAnt(a, oa) => switch y { MkAnt(b, ob) => covered(lg, sameFrequency(oa, ob), a, b); };
+}
+function pairsCovered(lg : List<List<Cell>>) -> (Ant, Ant) -> Bool = (x : Ant, y : Ant) => pairCovered(lg, x, y)
+
+// ---------------------------------------------------------------------------
+// 5. What the tests prove
+// ---------------------------------------------------------------------------
+
+// the three facts in `pairMeets`
+erased function meetsSame(sf : Bool, pe : Bool, tf : Bool, h : IsTrue(sf ? (pe ? false : tf) : false)) -> IsTrue(sf) {
+  if (sf) { return trivial; }
+  return switch h { };
+}
+erased function meetsApart(sf : Bool, pe : Bool, tf : Bool, h : IsTrue(sf ? (pe ? false : tf) : false)) -> IsFalse(pe) {
+  if (sf) { if (pe) { return switch h { }; } return trivial; }
+  return switch h { };
+}
+erased function meetsFar(sf : Bool, pe : Bool, tf : Bool, h : IsTrue(sf ? (pe ? false : tf) : false)) -> IsTrue(tf) {
+  if (sf) { if (pe) { return switch h { }; } return h; }
+  return switch h { };
+}
+
+// two places the test calls different are different
+erased function apartOf(a : Pos, b : Pos, h : IsFalse(posEq(a, b))) -> (e : Id<Pos>[a, b]) -> Absurd =
+  (e) => bothWays(posEq(a, b), transport((z : Pos) => IsTrue(posEq(a, z)), e)(posRefl(a)), h)
+
+// and different places are different to the test
+erased function apartBy(a : Pos, b : Pos, two : (e : Id<Pos>[a, b]) -> Absurd, s : Bool, e : Id<Bool>[posEq(a, b), s]) -> IsFalse(posEq(a, b)) {
+  if (s) { return switch two(posSound(a, b)(idIsTrue(posEq(a, b), e))) { }; }
+  return transport((z : Bool) => IsFalse(z), sym(e))(trivial);
+}
+
+// THE FIRST HALF: a marked place is an antinode. Test 1 at the place gives the mark's pair, and the map
+// under the marks is the input (`labelAt`).
+erased function markedIs(g : Grid, h : List<List<Mark>>, ok1 : IsTrue(gridIx<Cell>(marksOk(g), laid(g, h))), r : Nat, c : Nat,
+    o : Option<Cell>, e : Id<Option<Cell>>[nth2<Cell>(laid(g, h), r, c), o], link : Id<Option<String>>[itemOf<String, Mark>(o), nth2<String>(g, r, c)])
+    -> (t : IsTrue(passAt<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), o, around<Cell>(laid(g, h), MkPos(r, c))))) -> Antinode(g)[MkPos(r, c)] = switch o {
+  None => (t) => switch t { };
+  Some(x) => switch x {
+    MkLabelled(item, l) => switch l {
+      None => (t) => switch t { };
+      Some(m) => switch m {
+        Clear => (t) => switch t { };
+        By(a, b) => (t) => pairIs(g, r, c, a, b, transport((z : Option<String>) => IsTrue(isSome(z)), link)(trivial),
+          gridIxAt<Cell>(marksOk(g), laid(g, h), r, c, MkLabelled(item, Some(By(a, b))))(e)(ok1));
+      };
+    };
+  };
+}
+erased function pairIs(g : Grid, r : Nat, c : Nat, a : Pos, b : Pos, onMap : IsTrue(isSome(nth2<String>(g, r, c))), t : IsTrue(pairMeets(g, MkPos(r, c), a, b)))
+    -> Antinode(g)[MkPos(r, c)] =
+  MkAntinode(g, a, b, onMap,
+    meetsSame(sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), posEq(a, b), twiceAsFar(MkPos(r, c), a, b), t),
+    apartOf(a, b, meetsApart(sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), posEq(a, b), twiceAsFar(MkPos(r, c), a, b), t)),
+    meetsFar(sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), posEq(a, b), twiceAsFar(MkPos(r, c), a, b), t))
+
+// both places of a pair of one frequency hold an antenna
+erased function firstAntenna(oa : Option<String>, ob : Option<String>) -> (h : IsTrue(sameFrequency(oa, ob))) -> IsTrue(holdsAt<String>(antenna, oa)) = switch oa {
+  None => (h) => switch h { };
+  Some(u) => switch ob { None => (h) => switch h { }; Some(v) => (h) => meetsSame(antenna(u), false, antenna(v) ? eq(u, v) : false, h); };
+}
+erased function secondAntenna(oa : Option<String>, ob : Option<String>) -> (h : IsTrue(sameFrequency(oa, ob))) -> IsTrue(holdsAt<String>(antenna, ob)) = switch oa {
+  None => (h) => switch h { };
+  Some(u) => switch ob {
+    None => (h) => switch h { };
+    Some(v) => (h) => meetsSame(antenna(v), false, eq(u, v), meetsFar(antenna(u), false, antenna(v) ? eq(u, v) : false, h));
+  };
+}
+
+// an antenna's place is in the list test 2 walks, with what is there
+erased function antIn(g : Grid, a : Pos, h : IsTrue(holdsAt<String>(antenna, atPos<String>(g, a)))) -> Elem<Ant>[MkAnt(a, atPos<String>(g, a)), antsOf(g)] =
+  elemMap<Pos, Ant>(tag(g), a, where<String>(antenna, g), whereIn<String>(antenna, g, a)(h))
+
+// the place 2b - a, when a + p = 2b: p itself
+erased function mirrorIs(p : Pos, a : Pos, b : Pos) -> (far : IsTrue(twiceAsFar(p, a, b))) -> Id<Pos>[mirror(a, b), p] = switch p {
+  MkPos(pr, pc) => switch a {
+    MkPos(ar, ac) => switch b {
+      MkPos(br, bc) => (far) => trans(
+        cong((z : Nat) => MkPos(z, natSub(dbl(bc), ac)), halfwayIs(ar, pr, br, andL(natEq(natAdd(ar, pr), dbl(br)), natEq(natAdd(ac, pc), dbl(bc)), far))),
+        cong((z : Nat) => MkPos(pr, z), halfwayIs(ac, pc, bc, andR(natEq(natAdd(ar, pr), dbl(br)), natEq(natAdd(ac, pc), dbl(bc)), far))));
+    };
+  };
+}
+erased function halfwayIs(x : Nat, y : Nat, m : Nat, h : IsTrue(natEq(natAdd(x, y), dbl(m)))) -> Id<Nat>[natSub(dbl(m), x), y] =
+  trans(cong((z : Nat) => natSub(z, x), sym(natSound(natAdd(x, y), dbl(m), h))), subAdd(x, y))
+
+// the walk's test at a marked place of the map
+erased function passHere(g : Grid, h : List<List<Mark>>, r : Nat, c : Nat, o : Option<Cell>, link : Id<Option<String>>[itemOf<String, Mark>(o), nth2<String>(g, r, c)])
+    -> (onMap : IsTrue(isSome(nth2<String>(g, r, c)))) -> (mk : IsTrue(markedAt(o)))
+    -> IsTrue(passAt<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), o, around<Cell>(laid(g, h), MkPos(r, c)))) = switch o {
+  None => (onMap) => (mk) => switch transport((z : Option<String>) => IsTrue(isSome(z)), sym(link))(onMap) { };
+  Some(x) => (onMap) => (mk) => mk;
+}
+erased function passAtPlace(g : Grid, h : List<List<Mark>>, p : Pos) -> (onMap : IsTrue(isSome(atPos<String>(g, p)))) -> (mk : IsTrue(markedAt(atPos<Cell>(laid(g, h), p))))
+    -> IsTrue(passes<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), laid(g, h), p)) = switch p {
+  MkPos(r, c) => passHere(g, h, r, c, nth2<Cell>(laid(g, h), r, c), labelAt<String, Mark>(g, h, r, c));
+}
+
+// THE SECOND HALF: an antinode is marked. Its pair is in test 2's list twice over (`whereIn`), test 2
+// at the pair marks 2b - a, and that place is p (`mirrorIs`).
+erased function antinodeMarked(g : Grid, h : List<List<Mark>>, ok2 : IsTrue(crossAll<Ant, Ant>(pairsCovered(laid(g, h)), antsOf(g), antsOf(g))), p : Pos, w : Antinode(g)[p])
+    -> IsTrue(passes<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), laid(g, h), p)) = switch w {
+  MkAntinode<q>(a, b, onMap, same, two, far) => passAtPlace(g, h, q)(onMap)(
+    mp(twiceAsFar(q, a, b), markedAt(atPos<Cell>(laid(g, h), q)),
+      transport((z : Pos) => IsTrue(landed(laid(g, h), a, b, z)), mirrorIs(q, a, b)(far))(
+        coveredAt(laid(g, h), a, b, two, sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), same,
+          crossAt<Ant, Ant>(pairsCovered(laid(g, h)), antsOf(g), antsOf(g), MkAnt(a, atPos<String>(g, a)), MkAnt(b, atPos<String>(g, b)),
+            antIn(g, a, firstAntenna(atPos<String>(g, a), atPos<String>(g, b))(same)), antIn(g, b, secondAntenna(atPos<String>(g, a), atPos<String>(g, b))(same)))(ok2))),
+      far));
+}
+// test 2 at a pair of different antennas of one frequency
+erased function coveredAt(lg : List<List<Cell>>, a : Pos, b : Pos, two : (e : Id<Pos>[a, b]) -> Absurd, sf : Bool, hs : IsTrue(sf), t : IsTrue(covered(lg, sf, a, b)))
+    -> IsTrue(landed(lg, a, b, mirror(a, b))) =
+  apartAt(lg, a, b, posEq(a, b), apartBy(a, b, two, posEq(a, b), Refl), mp(sf, apartCovered(lg, posEq(a, b), a, b), t, hs))
+erased function apartAt(lg : List<List<Cell>>, a : Pos, b : Pos, pe : Bool, hp : IsFalse(pe), t : IsTrue(apartCovered(lg, pe, a, b))) -> IsTrue(landed(lg, a, b, mirror(a, b))) {
+  if (pe) { return switch hp { }; }
+  return t;
+}
+
+// THE THEOREM: if the marks pass both tests, the walk counts exactly the antinodes
+function marksCount(lg : List<List<Cell>>) -> Int = countPasses<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), lg)
+erased function counted(g : Grid, h : List<List<Mark>>, ok1 : IsTrue(gridIx<Cell>(marksOk(g), laid(g, h))),
+    ok2 : IsTrue(crossAll<Ant, Ant>(pairsCovered(laid(g, h)), antsOf(g), antsOf(g)))) -> HowMany<Pos>(IsAntinode(g), marksCount(laid(g, h))) =
+  sameHowMany<Pos>((p : Pos) => IsTrue(passes<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), laid(g, h), p)), IsAntinode(g), marksCount(laid(g, h)),
+    countIs<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), laid(g, h)),
+    (p, t) => markedAt2(g, h, ok1, p)(t),
+    (p, w) => antinodeMarked(g, h, ok2, p, w))
+erased function markedAt2(g : Grid, h : List<List<Mark>>, ok1 : IsTrue(gridIx<Cell>(marksOk(g), laid(g, h))), p : Pos)
+    -> (t : IsTrue(passes<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), laid(g, h), p))) -> Antinode(g)[p] = switch p {
+  MkPos(r, c) => (t) => markedIs(g, h, ok1, r, c, nth2<Cell>(laid(g, h), r, c), Refl, labelAt<String, Mark>(g, h, r, c))(t);
+}
+
+// ---------------------------------------------------------------------------
+// 6. The program
+// ---------------------------------------------------------------------------
+
+data Outcome(g : Grid) { Certified(answer : Answer(g)) | Refused(why : String) }
+
+// the certified answer, if the marks pass both tests. The labelled map and the list of antennas are
+// built once: `el` and `ea` say they are the ones the proofs speak of.
+function certify(g : Grid, h : List<List<Mark>>) -> Outcome(g) = certifyOn(g, h, laid(g, h), Refl, antsOf(g), Refl)
+function certifyOn(g : Grid, erased h : List<List<Mark>>, lg : List<List<Cell>>, erased el : Id<List<List<Cell>>>[laid(g, h), lg],
+    ants : List<Ant>, erased ea : Id<List<Ant>>[antsOf(g), ants]) -> Outcome(g) =
+  whenTrue(gridIx<Cell>(marksOk(g), lg),
+    (ok1) => whenTrue(crossAll<Ant, Ant>(pairsCovered(lg), ants, ants),
+      (ok2) => Certified(g, MkAnswer(g, marksCount(lg), answerOk(g, h, lg, el, ants, ea, ok1, ok2))),
+      Refused(g, "an antinode of a pair of antennas is not marked")),
+    Refused(g, "a mark's pair doesn't make an antinode there"))
+erased function answerOk(g : Grid, h : List<List<Mark>>, lg : List<List<Cell>>, el : Id<List<List<Cell>>>[laid(g, h), lg],
+    ants : List<Ant>, ea : Id<List<Ant>>[antsOf(g), ants], ok1 : IsTrue(gridIx<Cell>(marksOk(g), lg)), ok2 : IsTrue(crossAll<Ant, Ant>(pairsCovered(lg), ants, ants)))
+    -> HowMany<Pos>(IsAntinode(g), marksCount(lg)) =
+  transportT<List<List<Cell>>>((z : List<List<Cell>>) => HowMany<Pos>(IsAntinode(g), marksCount(z)), el)(
+    counted(g, h, transport((z : List<List<Cell>>) => IsTrue(gridIx<Cell>(marksOk(g), z)), sym(el))(ok1),
+      transport((z : List<List<Cell>>) => IsTrue(crossAll<Ant, Ant>(pairsCovered(z), antsOf(g), antsOf(g))), sym(el))(
+        transport((z : List<Ant>) => IsTrue(crossAll<Ant, Ant>(pairsCovered(lg), z, z)), sym(ea))(ok2))))
+
+effect function report(lines : List<String>) -{IO}-> String {
+  const g = gridOf(lines);
+  if (!gridAllowed(g)) { return "refused: a character of the map is neither '.', a letter nor a digit"; }
+  return switch certify(g, hintOf(g)!) {
+    Refused(why) => strcat("refused: ", why);
+    Certified(answer) => showInt(answer.n);
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day08/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch txt { Some(t) => t; None => ""; }))!);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`antenna`, `sameFrequency`, `twiceAsFar`, `Antinode`, the
+// reading of the characters). The proofs say that the program meets it as written; the pins say that
+// it is the puzzle's. They count with a brute force over the specification's own tests: every place
+// against every ordered pair of antennas.
+
+// Helper for the pins (the program doesn't use it): some pair of antennas makes p an antinode. The arithmetic
+// first: it rules out almost every pair without looking the map up (the checker re-reads the map at every
+// look-up, since it doesn't share a computed value: the example's pin cost 43 s of checking with the look-ups first, 6 s so)
+function anyB(g : Grid, p : Pos, a : Pos, bs : List<Pos>) -> Bool = switch bs {
+  Nil => false;
+  Cons(b, rest) => (twiceAsFar(p, a, b) ? (posEq(a, b) ? false : sameFrequency(atPos<String>(g, a), atPos<String>(g, b))) : false) ? true : anyB(g, p, a, rest);
+}
+function anyA(g : Grid, p : Pos, as : List<Pos>, bs : List<Pos>) -> Bool = switch as {
+  Nil => false;
+  Cons(a, rest) => anyB(g, p, a, bs) ? true : anyA(g, p, rest, bs);
+}
+// counted row by row, so that no sum nests deeper than a row is long (a sum over all places of a 10 x 10 map is
+// over the checker's force budget)
+function countRow(g : Grid, ants : List<Pos>, r : Nat, c : Nat, row : List<String>) -> Int = switch row {
+  Nil => 0;
+  Cons(x, rest) => (anyA(g, MkPos(r, c), ants, ants) ? 1 : 0) + countRow(g, ants, r, S(c), rest);
+}
+function countRows(g : Grid, ants : List<Pos>, r : Nat, rows : List<List<String>>) -> Int = switch rows {
+  Nil => 0;
+  Cons(row, rest) => countRow(g, ants, r, Z, row) + countRows(g, ants, S(r), rest);
+}
+// every place against every pair of the given places (a pin gives the antennas written out, and pins them
+// once against `where(antenna, g)`: the checker doesn't share a value, so a computed list would be listed
+// again at every place, 10 s against 2 s on a 10 x 10 map)
+function bruteCount(g : Grid, ants : List<Pos>) -> Int = countRows(g, ants, Z, g)
+function bruteAt(g : Grid, ants : List<Pos>, r : Int, c : Int) -> Bool = anyA(g, posOf(r, c), ants, ants)
+// Helper: places written as numbers
+function places(ps : List<(r : Int) * Int>) -> List<Pos> = switch ps { Nil => Nil; Cons(q, rest) => Cons(posOf(q.1, q.2), places(rest)); }
+
+// the characters as they are, and `.` is no antenna
+erased function charsRead() -> Id<Grid>[gridOf(Cons("a.0", Nil)), Cons(Cons("a", Cons(".", Cons("0", Nil))), Nil)] = Refl
+erased function dotIsNone() -> Id<Bool>[antenna("."), false] = Refl
+
+// Challenge: "for these two antennas with frequency a, they create the two antinodes marked with #"
+const twoA : Grid = gridOf(Cons("..........", Cons("..........", Cons("..........", Cons("....a.....", Cons("..........",
+  Cons(".....a....", Cons("..........", Cons("..........", Cons("..........", Cons("..........", Nil)))))))))));
+const twoAnts : List<Pos> = places(Cons([3, 4], Cons([5, 5], Nil)));
+erased function twoAntennas() -> Id<List<Pos>>[where<String>(antenna, twoA), twoAnts] = Refl
+erased function twoAntinodes() -> Id<Int>[bruteCount(twoA, twoAnts), 2] = Refl
+erased function twoPlaces() -> Id<Bool>[bruteAt(twoA, twoAnts, 1, 3) ? bruteAt(twoA, twoAnts, 7, 6) : false, true] = Refl
+
+// Challenge: "Adding a third antenna with the same frequency ... adds only two", and "the lone antenna with
+// frequency capital A creates no antinodes but has a lowercase-a-frequency antinode at its location"
+const threeA : Grid = gridOf(Cons("..........", Cons("..........", Cons("..........", Cons("....a.....", Cons("........a.",
+  Cons(".....a....", Cons("..........", Cons("......A...", Cons("..........", Cons("..........", Nil)))))))))));
+const threeAnts : List<Pos> = places(Cons([3, 4], Cons([4, 8], Cons([5, 5], Cons([7, 6], Nil)))));
+erased function threeAntennas() -> Id<List<Pos>>[where<String>(antenna, threeA), threeAnts] = Refl
+erased function fourAntinodes() -> Id<Int>[bruteCount(threeA, threeAnts), 4] = Refl
+erased function onTheA() -> Id<Bool>[bruteAt(threeA, threeAnts, 7, 6), true] = Refl
+
+// "two antennas": one antenna alone is no pair with itself
+erased function aloneNone() -> Id<Int>[bruteCount(gridOf(Cons("...", Cons(".a.", Cons("...", Nil)))), places(Cons([1, 1], Nil))), 0] = Refl
+// "A and a count as different frequencies"
+erased function caseMatters() -> Id<Int>[bruteCount(gridOf(Cons("a....", Cons(".A...", Cons(".....", Nil)))), places(Cons([0, 0], Cons([1, 1], Nil)))), 0] = Refl
+// "one on either side of them": the places a third of the way between two antennas are in line, and one
+// antenna is twice as far from them as the other, but they are not antinodes. Of (0, 0) and (3, 3) on
+// a 7 x 7 map only (6, 6) is.
+const farApart : Grid = gridOf(Cons("a......", Cons(".......", Cons(".......", Cons("...a...", Cons(".......", Cons(".......", Cons(".......", Nil))))))));
+const farAnts : List<Pos> = places(Cons([0, 0], Cons([3, 3], Nil)));
+erased function farAntennas() -> Id<List<Pos>>[where<String>(antenna, farApart), farAnts] = Refl
+erased function notBetween() -> Id<Bool>[bruteAt(farApart, farAnts, 1, 1) ? true : (bruteAt(farApart, farAnts, 2, 2) ? true : !bruteAt(farApart, farAnts, 6, 6)), false] = Refl
+erased function onlyOutside() -> Id<Int>[bruteCount(farApart, farAnts), 1] = Refl
+
+// Challenge: "there are 14 total unique locations that contain an antinode within the bounds of the map"
+const example : Grid = gridOf(Cons("............", Cons("........0...", Cons(".....0......", Cons(".......0....", Cons("....0.......", Cons("......A.....",
+  Cons("............", Cons("............", Cons("........A...", Cons(".........A..", Cons("............", Cons("............", Nil)))))))))))));
+const exampleAnts : List<Pos> = places(Cons([1, 8], Cons([2, 5], Cons([3, 7], Cons([4, 4], Cons([5, 6], Cons([8, 8], Cons([9, 9], Nil))))))));
+erased function exampleAntennas() -> Id<List<Pos>>[where<String>(antenna, example), exampleAnts] = Refl
+erased function exampleFourteen() -> Id<Int>[bruteCount(example, exampleAnts), 14] = Refl
+
+export { Grid, gridOf, antenna, sameFrequency, twiceAsFar, Antinode, MkAntinode, IsAntinode }

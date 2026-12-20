@@ -39,7 +39,8 @@
 // the element of xs an element of it comes from (`From`).
 //
 // Membership in `filter(p, xs)` (2025 Day 11 part 2): `elemFilter` puts an element that passes into it, `filterIn` and
-// `filterPasses` say that an element of it is in xs and passes (`distinctFilter` is in lib/howmany.fab).
+// `filterPasses` say that an element of it is in xs and passes (`distinctFilter` is in lib/howmany.fab). `hereIf` and
+// `thereIf` (2024 Day 8): membership in a list that may get an element in front, `s ? Cons(y, ys) : ys`.
 
 import { List, Cons, Nil, map, filter, reverse, reverseOnto, lengthNat, appendList } from "fable:list"
 import { Nat, Z, S, natLeq } from "fable:nat"
@@ -227,6 +228,17 @@ function pickTwo<A>(xs : List<A>, i : Nat, k : Nat) -> Option<Picked<A>(xs)> = s
   };
 }
 
+// Membership in a list that may get y in front, `s ? Cons(y, ys) : zs` (2024 Day 8, for lib/grid.fab's `whereIn`): y is in it
+// when s holds, and anything in zs = ys stays in it either way.
+erased function hereIf<A>(s : Bool, h : IsTrue(s), y : A, ys : List<A>, zs : List<A>) -> Elem<A>[y, s ? Cons(y, ys) : zs] {
+  if (s) { return Here; }
+  return switch h { };
+}
+erased function thereIf<A>(s : Bool, y : A, z : A, zs : List<A>, m : Elem<A>[z, zs]) -> Elem<A>[z, s ? Cons(y, zs) : zs] {
+  if (s) { return There(m); }
+  return m;
+}
+
 export { elemFilter, filterIn, filterPasses, subHead, subTail, PickedOne, MkPickedOne, Picked, MkPicked, pickOne, pickTwo,
   Elem, Here, There, elemCase, elemStep, elemHead, elemRevOnto, elemFst, elemSnd, elemSplit, elemMap, From, MkFrom, elemUnmap, fromThere, Distinct, DNil, DCons, Counted, CNil, CCons, Suffix, Whole, Drop, widen, Listed, MkListed, listedAll,
-  Sub, SubNil, Keep, Leave, subNone, subShorter, subRevOnto, subReverse }
+  Sub, SubNil, Keep, Leave, subNone, subShorter, subRevOnto, subReverse, hereIf, thereIf }

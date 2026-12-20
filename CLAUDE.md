@@ -203,6 +203,8 @@ From 2024 Day 7: `natprops.fab` N22 (`mulZero`, `mulComm`, `quotUnique` + `remZe
 uniqueness of division), `sumTried` (`pairs.fab`; `sumDecided` for decisions that may give up, `Option<Decided(f(x))>`).
 From its part 2: `natprops.fab` N23 (`divUnique`, `remUnique`: a · m + r = b · m + s with r, s < m gives a = b and r = s), `tensBin` + `tensBinIs`
 (`decimal.fab`; 10 to the number of digits, in binary, proven to be `tens`), `bothMono`, `bothCase` (`prop.fab`; a test a flag switches on, `c ? a : false`).
+From 2024 Day 8: `whereIn` with `holdsAt` (`grid.fab` G10; `where` misses nothing: every position whose element is there and passes is listed),
+`hereIf`, `thereIf` (`elem.fab`; membership in `s ? Cons(y, ys) : ys`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -418,7 +420,10 @@ goal a parameter so that a placement cuts in two at the last number, each step c
 certified by a hint and the uniqueness of quotient and remainder, so that a nonzero remainder is a refutation (2024 Day 7), and the operator set
 as a flag of the specification and the program, its branch placed where it computes away when the flag is down, so that part 1 is the
 instance without the new operator and part 2 the one with it, a theorem carrying part 1's verdicts over, and concatenation specified by
-its digits and undone as division by a power of ten whose remainder must be the number itself (2024 Day 7 part 2).
+its digits and undone as division by a power of ten whose remainder must be the number itself (2024 Day 7 part 2), and "exactly these places" from a hint that names a witness per mark (a pair of antennas, so a mark is justified by the
+input and needs no rank), tested in two halves: each mark's pair makes it an antinode, and every pair of the input has its antinode marked or off
+the map, walked over a list proven to miss no antenna, with the specification's own equation as a guard where truncated subtraction would
+make up a place (2024 Day 8).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1868,6 +1873,28 @@ effect function main() -{IO}-> Unit {
   was 21 s to 22 s.
 - **A failing pin hides an error of an imported part**: with `joined` swapped, `part1.fab` fails at `joinedDigits`, and `part2.fab`'s check
   reports only its own pin `sixFifteen` (2026 Day 11's rule, for a part as for a `lib/` module).
+
+### The release, 0.48.0 (2024 Day 8)
+
+- **A computed list inside a pin's brute force is computed again at every use.** A pin counting antinodes over a 10 × 10 map with
+  `where(antenna, g)` as the list of antennas cost +10 s of `fable check`; the same list written out, +2 s, and one pin that the literal list
+  *is* `where(antenna, g)` (`Id<List<Pos>>[…] = Refl`) is nearly free. A literal grid in place of `gridOf(lines)` saved less (+7 s).
+- **Order a brute force's tests cheapest first, in a pin.** With the map look-ups (`atPos`, `sameFrequency`) before the arithmetic on literal
+  positions (`twiceAsFar`), the example's pin cost 43 s; with the arithmetic first, which rules out almost every pair, 6 s. node doesn't care.
+- **A structural sum over more than about 100 elements is over the force budget**: `(t ? 1 : 0) + countAt(rest)` over the 100 places of a
+  10 × 10 map is `budget error: definitions force too deeply (force budget 103)`. In a control, `count(xs) = (x ? 1 : 0) + count(rest)` over
+  `trues(intToNat(n))` checks at 99 and fails from 102 on, while the accumulator form `countAcc(rest, (x ? 1 : 0) + acc)` checks at 1,000
+  (a list *literal* 100 deep is refused either way, with `conversion nested too deeply (kernel depth budget 103)`). Sum each row, then the
+  rows (`countRows`): no sum nests deeper than a row. (2025 Day 7 found an accumulator walk the slower one: time both.) Here
+  `fable check --force-depth=300` makes the sum of 150 check, but `scripts/` and the readers run plain `fable check`: don't rely on it.
+- **A guard that only keeps a test complete**: `natSub(2b, a)` truncates, so where 2b < a the test would demand a mark at a made-up place.
+  Asking the specification's own equation there first (`twiceAsFar(q, a, b) ? … : true`) costs the proof nothing, since it only uses the test
+  where the equation holds; deleting the guard still checks, and refuses the example. Work out which tests a proof needs and which only make
+  the certificate pass.
+- **A count of places, not pairs**: the antinodes of several pairs can coincide, so count the marked places with a walk and certify each mark by
+  one witness pair; the second half ("every pair's antinode is marked") is the one that needs every pair, in any order the specification has it
+  (`crossAll` of the list with itself, not `allPairs`, which gives i < j only and is a type error at the use).
+- `fable:string`'s `isAlphaNum` accepts `_`: a guard for "a letter or a digit" excludes it by hand.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

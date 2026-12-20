@@ -7,6 +7,7 @@
 //     import { posEq, posSound, posListEq, posListSound, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../../lib/grid.fab"
 //     import { turnRight, turnLeft, rightLeft, leftRight, nbReturns } from "../../lib/grid.fab"
 //     import { setAt, atSetIs, atSetSame, atSetApart, atSetHere } from "../../lib/grid.fab"
+//     import { holdsAt, whereIn } from "../../lib/grid.fab"
 //
 // Written here (Day 9; G5 for Day 10). A grid is a `List<List<A>>` (rows, top first), and `nth2(g, r, c)` is the
 // element at row r, column c, or `None` off the grid (ragged rows are fine). `nb(r, c, d)` is the
@@ -50,13 +51,16 @@
 // each once: `rectLength` (w·h of them, as `natMul(h, w)`), `rectIn` (every position inside is listed),
 // `rectInside` (every listed one is inside) and `rectDistinct`. A claim "at most w·h things fit" is then
 // lib/howmany.fab's `fits` against `rect(w, h)`. The list is for proofs: nothing needs to build it.
+//
+// G10 (2024 Day 8) says that `where(f, g)` misses nothing: `whereIn`, every position whose element is there and passes f
+// (`holdsAt`) is listed. A test over the list then holds at every such position, by induction on the `Elem`.
 
 import { List, Cons, Nil, appendList, lengthNat } from "fable:list"
 import { Option, None, Some, isSome } from "fable:option"
 import { Nat, Z, S, natAdd, natMul, natLt } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue, Absurd, trivial } from "fable:prop"
-import { Elem, Here, There, Distinct, DNil, elemFst, elemSnd, elemSplit } from "./elem.fab"
+import { Elem, Here, There, Distinct, DNil, elemFst, elemSnd, elemSplit, hereIf, thereIf } from "./elem.fab"
 import { both, andL, andR, andI, andLI, andRI, orCase, refute, isTrueId, pickTrue, pickFalse } from "./prop.fab"
 import { distinctAppend, dconsOf } from "./howmany.fab"
 import { transport } from "./id.fab"
@@ -549,6 +553,39 @@ erased function atSetApart<A>(g : List<List<A>>, p : Pos, v : A, q : Pos, h : Id
 erased function atSetHere<A>(g : List<List<A>>, p : Pos, v : A) -> Id<Option<A>>[atPos<A>(setAt<A>(g, p, v), p), refill<A>(atPos<A>(g, p), v)] =
   atSetSame<A>(g, p, v, p, posRefl(p))
 
+// ---------------------------------------------------------------------------
+// G10. `where` misses nothing (2024 Day 8)
+// ---------------------------------------------------------------------------
+
+// there is an element, and it passes f (the opposite of `atSome`, where a missing element passes)
+function holdsAt<A>(f : (A) -> Bool, o : Option<A>) -> Bool = switch o { None => false; Some(x) => f(x); }
+
+// the position of an element of a row that passes f is listed by `rowWhere`, counted from c0
+erased function rowWhereIn<A>(f : (A) -> Bool, r : Nat, c0 : Nat, row : List<A>, c : Nat)
+    -> (h : IsTrue(holdsAt<A>(f, nth<A>(row, c)))) -> Elem<Pos>[MkPos(r, shift(c, c0)), rowWhere<A>(f, r, c0, row)] = switch row {
+  Nil => (h) => switch h { };
+  Cons(x, rest) => switch c {
+    Z => (h) => hereIf<Pos>(f(x), h, MkPos(r, c0), rowWhere<A>(f, r, S(c0), rest), rowWhere<A>(f, r, S(c0), rest));
+    S(j) => (h) => thereIf<Pos>(f(x), MkPos(r, c0), MkPos(r, shift(j, S(c0))), rowWhere<A>(f, r, S(c0), rest), rowWhereIn(f, r, S(c0), rest, j)(h));
+  };
+}
+
+// and of the grid by `whereFrom`, its rows counted from r0
+erased function whereFromIn<A>(f : (A) -> Bool, r0 : Nat, g : List<List<A>>, r : Nat, c : Nat)
+    -> (h : IsTrue(holdsAt<A>(f, nth2<A>(g, r, c)))) -> Elem<Pos>[MkPos(shift(r, r0), c), whereFrom<A>(f, r0, g)] = switch g {
+  Nil => (h) => switch h { };
+  Cons(row, rest) => switch r {
+    Z => (h) => elemFst<Pos>(MkPos(r0, c), rowWhere<A>(f, r0, Z, row), whereFrom<A>(f, S(r0), rest),
+      transport((z : Nat) => Elem<Pos>[MkPos(r0, z), rowWhere<A>(f, r0, Z, row)], shiftZ(c))(rowWhereIn<A>(f, r0, Z, row, c)(h)));
+    S(k) => (h) => elemSnd<Pos>(MkPos(shift(k, S(r0)), c), rowWhere<A>(f, r0, Z, row), whereFrom<A>(f, S(r0), rest), whereFromIn(f, S(r0), rest, k, c)(h));
+  };
+}
+
+// THE LEMMA: every position whose element passes f is listed by `where(f, g)`
+erased function whereIn<A>(f : (A) -> Bool, g : List<List<A>>, p : Pos) -> (h : IsTrue(holdsAt<A>(f, atPos<A>(g, p)))) -> Elem<Pos>[p, where<A>(f, g)] = switch p {
+  MkPos(r, c) => (h) => transport((z : Nat) => Elem<Pos>[MkPos(z, c), where<A>(f, g)], shiftZ(r))(whereFromIn<A>(f, Z, g, r, c)(h));
+}
+
 export {
   Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb,
   orNil, nth2, nbAt,
@@ -558,5 +595,6 @@ export {
   nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn,
   rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct,
   turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo,
-  setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, atSetSame, atSetApart, atSetHere
+  setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, atSetSame, atSetApart, atSetHere,
+  holdsAt, rowWhereIn, whereFromIn, whereIn
 }
