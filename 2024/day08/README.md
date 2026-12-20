@@ -479,11 +479,11 @@ gone.
 | side by side ×10, 50 × 500 | 1,450 | 54,450 | 24825 | 12 s, 350 MB |
 
 Test 2 is O(pairs × rows), and stacking multiplies both: ×10 is 100 times the pairs and 10 times the rows. Side by side has the same pairs
-and a tenth of the rows, and takes a quarter of the time. The first version took 81 s on
-it. A profile put most of the time in reading the remainder into unary (`intToNat`, up to d, which is up to 500 there) and in `binInt` of X
-and Y at every row. The remainder is now read into binary (`binOfFuel`) and compared with `binLt`, and X − Y travels along as an `Int`.
-That gave 49 s. What remains is the binary arithmetic of each row (`add`, `sumIs`, `natBin` of the quotient). A test that jumps from one
-place of the line to the next, as the algorithm does, would need a proof that the gcd step misses no place (Bézout). We kept the rows.
+and a tenth of the rows, and takes a quarter of the time. The first version took 81 s on the stacked ×10 input. It read the remainder into unary (`intToNat`, up to d, which is up to 500 there), compared it with `natLeq`, and computed X − Y with
+`binInt` at every row. A profile on the ×3 input put 27% of the time in `hintedAt` and 10% in `binInt`. Two changes together, the
+remainder read into binary (`binOfFuel`) and compared with `binLt` and `binEq`, and X − Y carried along the walk as an `Int`, gave 49 s;
+on ×3 the profile is then 22% `add`, 18% `hintedAt`, 13% `rowsAll`, 12% `natBin` of the quotient, and `binInt` is gone. What remains is the
+binary arithmetic of each row. A test that jumps from one place of the line to the next, as the algorithm does, would need a proof that the gcd step misses no place (Bézout). We kept the rows.
 
 ## 16. Pins
 

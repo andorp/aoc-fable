@@ -1909,9 +1909,10 @@ effect function main() -{IO}-> Unit {
   `RowLemma(t, …) = (row, r, x, y, …, ok : IsTrue(t(row, x, y, di))) -> RowGood(…)`, prove the walk (`rowsAll(t, …)`) for every `t` that
   has it, and prove the lemma for each test (`zeroLemma`, `succLemma`). The walk's `t(row0, …)` in a hypothesis needs `andLI`/`andRI`
   with the implicits written out (2026 Day 10 part 2's rule).
-- **A remainder kept small in unary is still too large.** `intToNat` of a remainder up to d and `natLeq(S(s), d)` were most of the run
-  at 500 rows; read into binary (`binOfFuel`) and compared with `binLt`/`binEq` (proven equal to `natLt`/`natEq`), the stacked input
-  went from 81 s to 49 s. Carry the untrusted `Int` that the hint needs (X − Y) along the walk instead of `binInt` at every row.
+- **A small remainder in unary still costs.** A row test read its remainder (up to d) into unary and computed X − Y with `binInt` at every
+  row; a profile at 150 rows had 27% in the test and 10% in `binInt`. With the remainder read into binary (`binOfFuel`) and compared
+  with `binLt`/`binEq` (proven equal to `natLt`/`natEq`), and X − Y carried along the walk as an `Int`, both changes together took the
+  500-row input from 81 s to 49 s.
 - **A hint bug the input lets through needs a case each.** Walking by b − a without the gcd, and stopping at the first place off a ragged
   map, both print 927 on our input (no pair there has a common factor, no line leaves a row and comes back); `cases/common-factor`
   and `cases/reentry` refuse them.
