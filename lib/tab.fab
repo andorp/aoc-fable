@@ -1,6 +1,6 @@
 // lib/tab.fab: a pure search table with a sound lookup, for certificates that look a key up.
 //
-//     import { Tab, Leaf, Node, tabFind, tabFindBy, tabAll, Hit, MkHit, tabFound, TabItem, MkTabItem, tabFromSorted, tabFromItems } from "../../lib/tab.fab"
+//     import { Tab, Leaf, Node, tabFind, tabFindBy, tabAll, Hit, MkHit, tabFound, tabMissApart, TabItem, MkTabItem, tabFromSorted, tabFromItems } from "../../lib/tab.fab"
 //
 // Written here (Day 10 part 2). A certificate often needs "the value stored for this key" in a
 // specification: a potential over the states a search settled, a distance per position. `Array`
@@ -15,18 +15,23 @@
 // certificate that relies on a found value then fails its test: a refusal, never a wrong result.
 // No ordering lemma for `Int` is needed (the release has none).
 //
+// A MISS can be sound too (2024 Day 5): a lookup sees the query only through `same` and the code, so two queries that
+// `same` can't tell apart, with one code, are both found or both missed (`tabFoundSame`). If a test run once found
+// every key of a list, a miss proves that no element of the list is `same`-equal to the query (`tabMissApart`).
+//
 // `tabAll(test, t)` runs a test on every entry; it recurses into both subtrees, so its depth is
 // the tree's (O(log n) for a tree from `tabFromItems`). `tabFromItems` sorts the entries by code
 // and builds a balanced tree (`tabFromSorted` takes them already sorted): plain code, trusted for
 // nothing either.
 
 import { List, Cons, Nil } from "fable:list"
-import { Option, None, Some } from "fable:option"
+import { Option, None, Some, isSome } from "fable:option"
 import { Id, Refl, cong } from "fable:id"
 import { IsTrue, trivial } from "fable:prop"
 import { arrayLength, arrayGet, arraySortBy } from "fable:array"
 import { both, andL, andR, andLI, andRI, idIsTrueI } from "./prop.fab"
 import { someInj, noneSome } from "./option.fab"
+import { transport } from "./id.fab"
 
 // a binary search tree, ordered by `code` (smaller codes to the left)
 data Tab<K, V> { Leaf | Node(left : Tab<K, V>, code : Int, key : K, value : V, right : Tab<K, V>) }
@@ -87,6 +92,31 @@ erased function tabFoundBy<K, V>(same : (K, K) -> Bool, test : (K, V) -> Bool, l
 }
 
 // ---------------------------------------------------------------------------
+// A lookup sees the query only through `same` (2024 Day 5)
+// ---------------------------------------------------------------------------
+// Two queries that `same` can't tell apart, looked up with one code: if one is found, so is the other. So if a test
+// ran once found every key of a list, a miss proves that no element of the list is `same`-equal to the query with
+// that code (`tabMissApart`): a lookup's miss is sound too, for the keys the test ran over. The caller supplies the
+// code equation; computed from what `same` compares, it comes for free. (Stated as an implication: an equation
+// between the two lookups, `tabFind(…, q)` against `tabFind(…, p)`, is a budget error in the release's checker.)
+erased function tabFoundSame<K, V>(same : (K, K) -> Bool, t : Tab<K, V>, c : Int, q : K, p : K, s : (k : K) -> Id<Bool>[same(k, q), same(k, p)])
+    -> (h : IsTrue(isSome<V>(tabFind<K, V>(same, t, c, q)))) -> IsTrue(isSome<V>(tabFind<K, V>(same, t, c, p))) = switch t {
+  Leaf => (h) => h;
+  Node(l, k, key, v, r) => (h) => tabFoundBySame<K, V>(same, c < k, k < c, l, key, v, r, c, q, p, s)(h);
+}
+erased function tabFoundBySame<K, V>(same : (K, K) -> Bool, lt : Bool, gt : Bool, l : Tab<K, V>, key : K, v : V, r : Tab<K, V>, c : Int, q : K, p : K,
+    s : (k : K) -> Id<Bool>[same(k, q), same(k, p)])
+    -> (h : IsTrue(isSome<V>(tabFindBy<K, V>(same, lt, gt, l, key, v, r, c, q)))) -> IsTrue(isSome<V>(tabFindBy<K, V>(same, lt, gt, l, key, v, r, c, p))) {
+  if (lt) { return (h) => tabFoundSame<K, V>(same, l, c, q, p, s)(h); }
+  if (gt) { return (h) => tabFoundSame<K, V>(same, r, c, q, p, s)(h); }
+  return (h) => transport<Bool, same(key, q), same(key, p)>((b : Bool) => IsTrue(isSome<V>(b ? Some<V>(v) : None<V>)), s(key))(h);
+}
+// q was found, p missed with the same code: then `same` tells them apart somewhere
+erased function tabMissApart<K, V>(same : (K, K) -> Bool, t : Tab<K, V>, c : Int, q : K, p : K, s : (k : K) -> Id<Bool>[same(k, q), same(k, p)],
+    found : IsTrue(isSome<V>(tabFind<K, V>(same, t, c, q))), miss : Id<Option<V>>[tabFind<K, V>(same, t, c, p), None<V>]) -> IsTrue(false) =
+  transport<Option<V>, tabFind<K, V>(same, t, c, p), None<V>>((o : Option<V>) => IsTrue(isSome<V>(o)), miss)(tabFoundSame<K, V>(same, t, c, q, p, s)(found))
+
+// ---------------------------------------------------------------------------
 // Building a balanced table (plain code, trusted for nothing)
 // ---------------------------------------------------------------------------
 
@@ -116,5 +146,5 @@ effect function tabFromItems<K, V>(items : Array<TabItem<K, V>>) -{IO}-> Tab<K, 
   return buildRange<K, V>(items, 0, arrayLength(items)!)!;
 }
 
-export { Tab, Leaf, Node, tabFind, tabFindBy, tabAll, Hit, MkHit, tabFound, tabFoundBy, hitOf, hitAt,
+export { Tab, Leaf, Node, tabFind, tabFindBy, tabAll, Hit, MkHit, tabFound, tabFoundBy, hitOf, hitAt, tabFoundSame, tabFoundBySame, tabMissApart,
          TabItem, MkTabItem, byCode, buildRange, tabFromSorted, tabFromItems }

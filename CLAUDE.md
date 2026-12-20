@@ -185,6 +185,10 @@ From 2024 Day 4: `ways.fab` (`Way`, the eight ways in the order of `around.fab`'
 `wayOn`; `ringAt` + `ringAtIs`: the ring's neighbour that way is the cell at `wayStep`; `Ray`, a start and a way; `byWays`: counts of positions,
 one per way, add up to a count of rays). From its part 2: `wayBack` with `wayBackBack` and `wayReturns` (`ways.fab`; the opposite way, a step
 there and back returns).
+From 2024 Day 5: `tabFoundSame` + `tabMissApart` (`tab.fab`; a lookup sees its query only through the code and `same`, so after a test that
+found every key of a list a miss is sound), `pairs.fab` P11 (`allWithOf`, `allSwap`, `pairsAllOut`/`pairsAllIn`: every pair with every r is every
+r at every pair; `decideAllWith`, `decideAllPairs`: decisions per element or pair joined in a loop; `sumWhere` + `Summed` + `sumDecided`: a sum over
+the elements that pass a test, computed from decisions).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -385,7 +389,9 @@ toggle begun is read, so that a pass that learns the mode late is proven by loca
 because a ray names its way, with a property three cells long checked one cell at a time by flags laid over the input, each tested against
 its neighbour that way, and an induction from the end of the word unrolled into one lemma per letter (2024 Day 4), and no certificate at all when the property fits in the window of a walk: a
 test proven equal to the specification at every position, the specification's reading order turned into the test's by a lemma over independent
-`Bool`s (2024 Day 4 part 2).
+`Bool`s (2024 Day 4 part 2), and a search table with no order in its type whose misses are proven, from a test run once that it finds every key
+and a lemma that a lookup sees its query only through the code and the key test, with "every rule at every pair" and "every pair with every rule"
+exchanged by a theorem for any test (2024 Day 5).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1642,7 +1648,9 @@ effect function main() -{IO}-> Unit {
 - **`g(a, rest)` against `g(b, rest)` is a budget error** for a recursive `g` whose recursive call is under `+` or a constructor, and an
   unknown `rest` (2026 Day 7 part 2's `times(k, u)` against `times(k, v)`, on a list, and more of it): `cong((c : Int) => g(c, rest), e)` with `e : Id<Int>[a, b]` is ``budget error: definitions force too deeply (force budget
   103)`` (or ``conversion nested too deeply``), and so is `switch e { Refl => Refl; }`, even when `g` ignores its first argument
-  (`g(c, xs) = … S(g(c, rest))`), but a tail-recursive `g` is fine. A different list (`g(a, xs)`, `g(a, ys)`), a tail-recursive `g`, a non-recursive one, or the equation only
+  (`g(c, xs) = … S(g(c, rest))`). A tail-recursive `g` is not always fine (2024 Day 5): `h(xs, q)` with `Nil => 0` and
+  `Cons(x, rest) => h(rest, q)` is refused too, while the same with `Nil => q`, or with `x === q ? … : h(rest, q)`, checks; a tree walk
+  with a dead query is refused whichever form. A different list (`g(a, xs)`, `g(a, ys)`), a non-recursive `g`, or the equation only
   passed on check. So a lemma that moves such an argument takes it as a variable with an equation, and uses the equation only where
   the variable meets something non-recursive (`lib/scan.fab`'s `modeIs`).
 - **Hand on a value, not an unevaluated update.** A fold that passes `upd(c, x)` to its recursive call makes a pin re-read the whole
@@ -1694,6 +1702,29 @@ effect function main() -{IO}-> Unit {
 - **A joint mistake in specification and test is the pins' job, again**: a plus in both `crossAt` and `xTest` checks, and prints 0 and 36.
 - **Importing a part pays for its pins, measured once more**: part 2's check is 13.5 s, of which part 1 is 12.4 s; part 2's proofs are below
   the noise.
+
+### The release, 0.48.0 (2024 Day 5)
+
+- **A pin's form changes its cost, and which form is cheaper depends on the shape: time both.** Here `IsTrue(b) = trivial` cost about five
+  times `Id<Bool>[b, true] = Refl` for the same `b`: one verdict of the example (an update against 21 rules) 21 s against 4.4 s, and in a
+  control all pairs of 28 numbers with a structural `natEq` 3.6 s against 0.7 s; the six verdicts as `Id<List<Bool>>[map(…), …] = Refl`
+  13 s. On 2025 Day 6 it went the other way (an `Id` between two lists of strings was the slow form, the `Bool` test the fast one).
+- **A miss of a search table can be sound** with no order in its type (`lib/tab.fab`'s `tabMissApart`): test once that every key of the list
+  is found, and prove that the query and the key it would have to be have the same code and can't be told apart by the key test. Compute
+  the code from what the key test compares (`binInt` of the values, with `binIntOk`), and that half is a `cong`.
+- **An equation between two lookups with different queries is a budget error** (`Id<Option<V>>[tabFind(…, q), tabFind(…, p)]`), even
+  `switch e { Refl => Refl; }` with `e : Id<Int>[q, p]`, and even for a walk that ignores its query (`find(t, q) = … find(l, q)`). On a list
+  it depends on whether the query is read anywhere: `has(xs, q)` with `Nil => 0` is refused, with `Nil => q` accepted. The implication
+  "if q is found, so is p", as a goal lambda, checks (`tabFoundSame`).
+- **`natToInt` of more than about 100 in a type is over the force budget** (``budget error: definitions force too deeply (force budget 103)``
+  at 103, not at 100): `natToInt` recurses once per unit. Pin a `Nat` (`S(S(…))`) or use `natToIntAcc(n, 0)`.
+- **A rule set need not be an order.** Every page of our input has 24 of the 48 others after it (a regular tournament, 4,900 cyclic triples),
+  so "each page before the next" is not "every pair" in general. Within each update there is a rule for every pair and no cycle (measured: none
+  of the 200 holds a cyclic triple), so there the rules are a total order and the neighbour test gives the same 4774. `cases/not-neighbours`
+  tells them apart.
+- **A stand-in that prints differently refuses by printing back.** A guess that can't build a value (an even-length update has no middle) puts
+  one that prints differently from the line it stands for (`00` has no comma, an even-length line has one), and `readDoc` refuses; no
+  `Option` in the guess.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

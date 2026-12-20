@@ -1,0 +1,394 @@
+// 2024 Day 5, part 1: the sum of the middle page numbers of the updates that are already in the right order.
+//
+//   fable run 2024/day05/part1.fab 2024/day05/example   # 143
+//   fable run 2024/day05/part1.fab 2024/day05/input
+//
+// The tutorial is 2024/day05/README.md. Each definition below has a "Challenge:" note quoting the sentence of
+// the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day05/part1.md)
+// ===========================================================================
+//
+//   (a) "The notation X|Y means that if both page number X and page number Y are to be produced as part of an
+//       update, page number X must be printed at some point before page number Y."
+//                              -> `says(r, x, y)`: r is the rule x|y; `obeys(r, ps)`: no page Y of the rule
+//                                 is printed before a page X                          (section 1)
+//   (b) "it would print 75 before 97, which violates the rule 97|75"
+//                              -> the same reading of a broken rule: its Y earlier than its X (section 1)
+//   (c) "the ordering rules involving those missing page numbers are ignored"
+//                              -> nothing to write: with X or Y missing, no pair of pages breaks the
+//                                 rule, so `obeys` holds; a pin checks it              (section 6)
+//   (d) "identifying which updates are already in the right order"
+//                              -> `rightOrder(rules, ps)`: every rule obeyed            (section 1)
+//   (e) "the middle page number of each update"
+//                              -> `Update`: pages before the middle, the middle page, pages after it, as
+//                                 many before as after (an erased equation), so an update of even length
+//                                 can't be written and the reading refuses it          (sections 1, 2)
+//   (f) "add up the middle page number from those correctly-ordered updates"
+//                              -> `answer(m)`: `sumWhere` (lib/pairs.fab) of the middle values over the
+//                                 updates in the right order                            (section 1)
+//
+// What the puzzle leaves open, and how the specification reads it: a page printed twice in an update (the
+// rule X|Y is broken if any Y comes before any X), and a rule X|X (broken only by an update that prints X
+// twice). Neither occurs in the input. Suggested by the puzzle and not needed here: that the rules form an order.
+// Ours don't, globally: every page of the input has 24 of the 48 others after it, so the rules go round in circles.
+// Within each update of the input they happen to (a rule for every pair, no cycle), so "each page and the next"
+// gives the same answer there; the sentence is about every pair, and so is the specification (a pin shows the
+// difference).
+//
+// The program (sections 3 to 5) puts the rules into a search table (lib/tab.fab) and looks up every pair of pages
+// of an update, b printed after a, for the rule b|a that it would break. A hit is a rule of the input; a miss is
+// proven to mean "no such rule", because a test run once found every rule in the table, and a lookup sees the
+// pages only through their values. So each update's verdict is decided both ways (`Decided`), and the sum is
+// the specification's, proven: no run-time check, no refusal but the reading's and the table's.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, appendList, lengthNat, joinWith } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S, natToInt } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayPush } from "fable:array"
+import { both, not, andL, andR, isTrueId, idIsTrue, falseBy, Decided, Passes, Fails, decideBool, decidedIff } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natEq, half } from "../../lib/nat.fab"
+import { natSound, natEqRefl } from "../../lib/natprops.fab"
+import { takeNat, dropNat } from "../../lib/list.fab"
+import { Elem, Whole, Listed, MkListed, listedAll } from "../../lib/elem.fab"
+import { allWith, allPairs, allWithElem, allWithOf, pairsAllOut, pairsAllIn, decideAllPairs, sumWhere, Summed, MkSummed, sumDecided } from "../../lib/pairs.fab"
+import { Tab, tabFind, tabAll, Hit, MkHit, tabFound, tabMissApart, TabItem, MkTabItem, tabFromItems } from "../../lib/tab.fab"
+import { Bin, toNat, binEq, binSound, binComplete, binEqIs, binEqSym, binEqTrans, binInt, binIntOk } from "../../lib/bin.fab"
+import { Num, Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, numValue, numText, numGuess, numOfDigits, numBinIs } from "../../lib/decimal.fab"
+import { Doc, MkDoc, readDoc, sameLines, exactLines, beforeBlank, afterBlank, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "X|Y": the rule that page X is printed before page Y. A page is a number as the input writes it,
+// carried with its value (`Num`, lib/decimal.fab).
+data Rule { MkRule(first : Num, then : Num) }
+
+// Challenge: "the middle page number of each update": the pages before the middle one, the middle page, and the
+// pages after it, as many before as after. An update of even length has no middle page and can't be written.
+data Update { MkUpdate(front : List<Num>, mid : Num, back : List<Num>, erased evenly : Id<Nat>[lengthNat(front), lengthNat(back)]) }
+
+// Challenge: "the page numbers of each update", in printing order
+function pages(u : Update) -> List<Num> = appendList(u.front, Cons(u.mid, u.back))
+
+// Challenge: "the page ordering rules and the pages to produce in each update (your puzzle input)"
+data Manual { MkManual(rules : List<Rule>, updates : List<Update>) }
+
+// Challenge: "page number X": two pages are the same page when their numbers are equal
+function samePage(x : Num, y : Num) -> Bool = natEq(numValue(x), numValue(y))
+
+// Challenge: "X|Y": r is the rule x|y
+function says(r : Rule, x : Num, y : Num) -> Bool = samePage(r.first, x) ? samePage(r.then, y) : false
+
+// Challenge: "page number X must be printed at some point before page number Y", and "it would print 75 before 97,
+// which violates the rule 97|75": no two pages, a printed before b, are the rule's Y and X
+function obeys(r : Rule, ps : List<Num>) -> Bool = allPairs<Num>((a : Num, b : Num) => not(says(r, b, a)), ps)
+
+// Challenge: "which updates are already in the right order": the update obeys every rule
+function rightOrder(rules : List<Rule>, ps : List<Num>) -> Bool = allWith<Rule>((r : Rule) => obeys(r, ps), rules)
+function inOrder(rules : List<Rule>) -> (Update) -> Bool = (u : Update) => rightOrder(rules, pages(u))
+
+// Challenge: "the middle page number"
+function middle(u : Update) -> Nat = numValue(u.mid)
+
+// Challenge: "What do you get if you add up the middle page number from those correctly-ordered updates?"
+function answer(m : Manual) -> Nat = sumWhere<Update>(inOrder(m.rules), middle, m.updates)
+
+// ---------------------------------------------------------------------------
+// 2. Reading: printed back (lib/reading.fab's `Doc`)
+// ---------------------------------------------------------------------------
+
+// Challenge: "47|53", then an empty line, then "75,47,61,53,29": the printer is the grammar. A reading that
+// doesn't print back as the input's lines is refused, so `guess` checks nothing.
+function showRule(r : Rule) -> String = strcat(numText(r.first), strcat("|", numText(r.then)))
+function showUpdate(u : Update) -> String = joinWith(",", map(numText, pages(u)))
+function write(m : Manual) -> List<String> = appendList(map(showRule, m.rules), updatesPart(map(showUpdate, m.updates)))
+// Helper: the empty line and the updates; with no updates, nothing (a text's trailing empty lines are dropped)
+function updatesPart(ls : List<String>) -> List<String> = switch ls { Nil => Nil; Cons(l, rest) => Cons("", ls); }
+
+function ruleOf(s : String) -> Rule = MkRule(numGuess(word(stringSplit(s, "|"), 0)), numGuess(word(stringSplit(s, "|"), 1)))
+
+// Helper: a stand-in for a line that has no middle page; it prints as "00", which such a line isn't
+const noUpdate : Update = MkUpdate(Nil, numOfDigits(D0, Cons(D0, Nil)), Nil, Refl);
+
+// Challenge: "the middle page number": the list cut after half its length, kept if the two sides are equally long.
+// The equation comes from a test of the lengths (`natSound`), no arithmetic about `half` is needed.
+function middleOf(xs : List<Num>) -> Update = cutAt(takeNat(half(lengthNat(xs)), xs), dropNat(half(lengthNat(xs)), xs))
+function cutAt(front : List<Num>, rest : List<Num>) -> Update = switch rest {
+  Nil => noUpdate;
+  Cons(m, back) => evenly(front, m, back, decideBool(natEq(lengthNat(front), lengthNat(back))));
+}
+function evenly(front : List<Num>, m : Num, back : List<Num>, d : Decided(natEq(lengthNat(front), lengthNat(back)))) -> Update = switch d {
+  Passes(yes) => MkUpdate(front, m, back, natSound(lengthNat(front), lengthNat(back), idIsTrue(natEq(lengthNat(front), lengthNat(back)), yes)));
+  Fails(no) => noUpdate;
+}
+function updateOf(s : String) -> Update = middleOf(map(numGuess, stringSplit(s, ",")))
+
+function guess(ls : List<String>) -> Manual = MkManual(map(ruleOf, beforeBlank(ls)), map(updateOf, afterBlank(ls)))
+
+// ---------------------------------------------------------------------------
+// 3. The table of rules
+// ---------------------------------------------------------------------------
+
+// Helper (the challenge doesn't ask for it): a rule's code, to route the search: x · m + y, from the pages' values.
+// It is a function of the values only (`binInt` reads a `Bin` as the number it stands for), which the proof that
+// a miss is sound needs; a code that collides only makes lookups miss, and the completeness test then refuses.
+function pageCode(x : Num) -> Int = binInt(x.bin)
+function ruleCode(m : Int, r : Rule) -> Int = pageCode(r.first) * m + pageCode(r.then)
+
+// Helper: the key test of the table, in binary (`binEq`, proven equal to comparing the values)
+function sameRule(k : Rule, q : Rule) -> Bool = binEq(k.first.bin, q.first.bin) ? binEq(k.then.bin, q.then.bin) : false
+
+// Helper: the table maps each rule to itself as a rule of the input (`Listed`: with where it is in the list)
+function lookup(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, q : Rule) -> Option<Listed<Rule>(rules)> =
+  tabFind<Rule, Listed<Rule>(rules)>(sameRule, t, ruleCode(m, q), q)
+// what each entry must pass: its key is its rule
+function keyOk(erased rules : List<Rule>) -> (Rule, Listed<Rule>(rules)) -> Bool = (k : Rule, w : Listed<Rule>(rules)) => sameRule(k, w.i)
+// and what the whole table must pass: every rule of the input is found
+function found(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int) -> (Rule) -> Bool =
+  (r : Rule) => isSome<Listed<Rule>(rules)>(lookup(rules, t, m, r))
+
+// Helper: a table with both tests passed, the proofs erased
+data Table(rules : List<Rule>) {
+  MkTable(t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+          erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)))
+}
+function tableOf(rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int) -> Option<Table(rules)> =
+  whenTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t),
+    (sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t))) => whenTrue(allWith<Rule>(found(rules, t, m), rules),
+      (complete : IsTrue(allWith<Rule>(found(rules, t, m), rules))) => Some(MkTable(rules, t, m, sound, complete)), None), None)
+
+// ---------------------------------------------------------------------------
+// 4. One pair of pages, decided
+// ---------------------------------------------------------------------------
+
+// Helper: a page printed before another breaks none of the rules (the test the program decides per pair)
+function fine(rules : List<Rule>, a : Num, b : Num) -> Bool = allWith<Rule>((r : Rule) => not(says(r, b, a)), rules)
+
+// Helper: equal in binary is the same page
+erased function samePageOf(x : Num, y : Num, h : IsTrue(binEq(x.bin, y.bin))) -> IsTrue(samePage(x, y)) =
+  transport<Nat, numValue(x), numValue(y)>((n : Nat) => IsTrue(natEq(numValue(x), n)),
+    trans(sym(numBinIs(x)), trans(binSound(x.bin, y.bin, h), numBinIs(y))))(natEqRefl(numValue(x)))
+// ... and the same page has the same value in binary
+erased function valueOf(x : Num, y : Num, h : IsTrue(samePage(x, y))) -> Id<Nat>[toNat(x.bin), toNat(y.bin)] =
+  trans(numBinIs(x), trans(natSound(numValue(x), numValue(y), h), sym(numBinIs(y))))
+
+// THE HIT: a rule found for q = b|a is a rule of the input that says b|a, so a before b is not fine
+erased function hitBreaks(rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    a : Num, b : Num, w : Listed<Rule>(rules), e : Id<Option<Listed<Rule>(rules)>>[lookup(rules, t, m, MkRule(b, a)), Some(w)])
+    -> Id<Bool>[fine(rules, a, b), false] =
+  breaksBy(rules, a, b, w, tabFound<Rule, Listed<Rule>(rules)>(sameRule, keyOk(rules), t, ruleCode(m, MkRule(b, a)), MkRule(b, a), w)(sound)(e))
+erased function breaksBy(rules : List<Rule>, a : Num, b : Num, w : Listed<Rule>(rules), hit : Hit<Rule, Listed<Rule>(rules)>(sameRule, keyOk(rules), MkRule(b, a), w))
+    -> Id<Bool>[fine(rules, a, b), false] = switch hit {
+  MkHit(key, eq, ok) => falseBy(fine(rules, a, b), not(says(w.i, b, a)),
+    (h) => allWithElem<Rule>((r : Rule) => not(says(r, b, a)), rules, w.i, w.given)(h),
+    cong((z : Bool) => not(z), isTrueId(says(w.i, b, a), saysOf(key, w.i, a, b, eq, ok))));
+}
+// Helper: the key test passed against the query and against the entry's rule, so the entry's rule says b|a
+erased function saysOf(key : Rule, r : Rule, a : Num, b : Num, eq : IsTrue(sameRule(key, MkRule(b, a))), ok : IsTrue(sameRule(key, r))) -> IsTrue(says(r, b, a)) =
+  andI2(samePage(r.first, b), samePage(r.then, a),
+    samePageOf(r.first, b, binEqTrans(r.first.bin, key.first.bin, b.bin, binEqSym(key.first.bin, r.first.bin, andL(binEq(key.first.bin, r.first.bin), binEq(key.then.bin, r.then.bin), ok)),
+      andL(binEq(key.first.bin, b.bin), binEq(key.then.bin, a.bin), eq))),
+    samePageOf(r.then, a, binEqTrans(r.then.bin, key.then.bin, a.bin, binEqSym(key.then.bin, r.then.bin, andR(binEq(key.first.bin, r.first.bin), binEq(key.then.bin, r.then.bin), ok)),
+      andR(binEq(key.first.bin, b.bin), binEq(key.then.bin, a.bin), eq))))
+erased function andI2(x : Bool, y : Bool, p : IsTrue(x), q : IsTrue(y)) -> IsTrue(x ? y : false) {
+  if (x) { return q; } else { return switch p { }; }
+}
+
+// THE MISS: no rule is found for q = b|a, so no rule of the input says b|a: one that did would have been found too,
+// since the completeness test found it, and its code and key test can't tell it from q (`tabMissApart`)
+erased function missFine(rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)),
+    a : Num, b : Num, e : Id<Option<Listed<Rule>(rules)>>[lookup(rules, t, m, MkRule(b, a)), None<Listed<Rule>(rules)>]) -> Id<Bool>[fine(rules, a, b), true] =
+  isTrueId(fine(rules, a, b), allWithOf<Rule>((r : Rule) => not(says(r, b, a)), rules)((r : Rule, mr : Elem<Rule>[r, rules]) =>
+    notSays(rules, t, m, a, b, r, allWithElem<Rule>(found(rules, t, m), rules, r, mr)(complete), e, says(r, b, a), Refl)))
+erased function notSays(rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, a : Num, b : Num, r : Rule,
+    fr : IsTrue(isSome<Listed<Rule>(rules)>(lookup(rules, t, m, r))),
+    e : Id<Option<Listed<Rule>(rules)>>[lookup(rules, t, m, MkRule(b, a)), None<Listed<Rule>(rules)>], s : Bool, es : Id<Bool>[says(r, b, a), s]) -> IsTrue(not(says(r, b, a))) {
+  if (s) {
+    return switch tabMissApart<Rule, Listed<Rule>(rules)>(sameRule, t, ruleCode(m, r), r, MkRule(b, a),
+        sameKeys(r, a, b, idIsTrue(says(r, b, a), es)), fr,
+        transportT<Int, ruleCode(m, MkRule(b, a)), ruleCode(m, r)>(
+          (c : Int) => Id<Option<Listed<Rule>(rules)>>[tabFind<Rule, Listed<Rule>(rules)>(sameRule, t, c, MkRule(b, a)), None<Listed<Rule>(rules)>],
+          sym(sameCode(m, r, a, b, idIsTrue(says(r, b, a), es))))(e)) { };
+  }
+  return transport<Bool, false, says(r, b, a)>((z : Bool) => IsTrue(not(z)), sym(es))(trivial);
+}
+// Helper: a rule that says b|a has the code of b|a ...
+erased function sameCode(m : Int, r : Rule, a : Num, b : Num, h : IsTrue(says(r, b, a))) -> Id<Int>[ruleCode(m, r), ruleCode(m, MkRule(b, a))] =
+  trans(cong((z : Int) => z * m + pageCode(r.then), sameInt(r.first, b, andL(samePage(r.first, b), samePage(r.then, a), h))),
+    cong((z : Int) => pageCode(b) * m + z, sameInt(r.then, a, andR(samePage(r.first, b), samePage(r.then, a), h))))
+erased function sameInt(x : Num, y : Num, h : IsTrue(samePage(x, y))) -> Id<Int>[pageCode(x), pageCode(y)] =
+  trans(binIntOk(x.bin), trans(cong((n : Nat) => natToInt(n), valueOf(x, y, h)), sym(binIntOk(y.bin))))
+// ... and the key test can't tell them apart
+erased function sameKeys(r : Rule, a : Num, b : Num, h : IsTrue(says(r, b, a))) -> (k : Rule) -> Id<Bool>[sameRule(k, r), sameRule(k, MkRule(b, a))] =
+  (k : Rule) => trans(cong((u : Bool) => u ? binEq(k.then.bin, r.then.bin) : false, sameBin(k.first.bin, r.first, b, andL(samePage(r.first, b), samePage(r.then, a), h))),
+    cong((v : Bool) => binEq(k.first.bin, b.bin) ? v : false, sameBin(k.then.bin, r.then, a, andR(samePage(r.first, b), samePage(r.then, a), h))))
+erased function sameBin(z : Bin, x : Num, y : Num, h : IsTrue(samePage(x, y))) -> Id<Bool>[binEq(z, x.bin), binEq(z, y.bin)] =
+  trans(binEqIs(z, x.bin), trans(cong((n : Nat) => natEq(toNat(z), n), valueOf(x, y, h)), sym(binEqIs(z, y.bin))))
+
+// a pair of pages decided: look up b|a, and split on what came back
+function pairOk(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), a : Num, b : Num) -> Decided(fine(rules, a, b)) =
+  pairBy(rules, t, m, sound, complete, a, b, lookup(rules, t, m, MkRule(b, a)), Refl)
+function pairBy(erased rules : List<Rule>, erased t : Tab<Rule, Listed<Rule>(rules)>, erased m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), erased a : Num, erased b : Num, o : Option<Listed<Rule>(rules)>,
+    erased e : Id<Option<Listed<Rule>(rules)>>[lookup(rules, t, m, MkRule(b, a)), o]) -> Decided(fine(rules, a, b)) = switch o {
+  Some(w) => Fails(fine(rules, a, b), hitBreaks(rules, t, m, sound, a, b, w, e));
+  None => Passes(fine(rules, a, b), missFine(rules, t, m, complete, a, b, e));
+}
+
+// ---------------------------------------------------------------------------
+// 5. An update decided, and the sum
+// ---------------------------------------------------------------------------
+
+// Challenge: "which updates are already in the right order": every pair decided (lib/pairs.fab's `decideAllPairs`),
+// then carried to the specification, which asks rule by rule: "every pair is fine with every rule" and "every rule
+// is obeyed by every pair" are one statement, two "every"s exchanged (`pairsAllOut`, `pairsAllIn`)
+function decideUpdate(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), u : Update) -> Decided(inOrder(rules)(u)) =
+  decidedIff(allPairs<Num>((a : Num, b : Num) => fine(rules, a, b), pages(u)), rightOrder(rules, pages(u)),
+    decideAllPairs<Num>((a : Num, b : Num) => fine(rules, a, b), (a : Num, b : Num) => pairOk(rules, t, m, sound, complete, a, b), pages(u)),
+    (h) => pairsAllOut<Rule, Num>((r : Rule, a : Num, b : Num) => not(says(r, b, a)), rules, pages(u))(h),
+    (h) => pairsAllIn<Rule, Num>((r : Rule, a : Num, b : Num) => not(says(r, b, a)), rules, pages(u))(h))
+
+// Helper: the middle page as an `Int`, and that it is the value the specification adds
+function midInt(u : Update) -> Int = binInt(u.mid.bin)
+erased function midIntIs(u : Update) -> Id<Int>[midInt(u), natToInt(middle(u))] =
+  trans(binIntOk(u.mid.bin), cong((n : Nat) => natToInt(n), numBinIs(u.mid)))
+
+// Challenge: "add up the middle page number from those correctly-ordered updates": the answer with the proof that
+// it is the specification's sum
+data Answer(text : List<String>) { MkAnswer(m : Doc<Manual>(write, text), total : Int, erased ok : Id<Int>[total, natToInt(answer(m.doc))]) }
+
+function summed(text : List<String>, m : Doc<Manual>(write, text), tb : Table(m.doc.rules)) -> Answer(text) = switch tb {
+  MkTable(t, k, sound, complete) => answerOf(text, m, sumDecided<Update>(inOrder(m.doc.rules), middle, midInt, midIntIs,
+    (u : Update) => decideUpdate(m.doc.rules, t, k, sound, complete, u), m.doc.updates));
+}
+function answerOf(text : List<String>, m : Doc<Manual>(write, text), s : Summed<Update>(inOrder(m.doc.rules), middle, m.doc.updates)) -> Answer(text) = switch s {
+  MkSummed(total, ok) => MkAnswer(text, m, total, ok);
+}
+
+// the text printed is the specification's number, for every answer
+function shown(erased text : List<String>, a : Answer(text)) -> String = showInt(a.total)
+erased function printed(text : List<String>, a : Answer(text)) -> Id<String>[shown(text, a), showInt(natToInt(answer(a.m.doc)))] =
+  cong((z : Int) => showInt(z), a.ok)
+
+// ---------------------------------------------------------------------------
+// 6. Pins: the specification on the puzzle's example, and what it leaves open
+// ---------------------------------------------------------------------------
+
+// Helper: a page number of one or two digits, written out (the reading's `stringSplit` doesn't compute in types)
+function p1(d : Digit) -> Num = numOfDigits(d, Nil)
+function p2(d : Digit, e : Digit) -> Num = numOfDigits(d, Cons(e, Nil))
+function rule(x : Num, y : Num) -> Rule = MkRule(x, y)
+
+const n13 : Num = p2(D1, D3);
+const n29 : Num = p2(D2, D9);
+const n47 : Num = p2(D4, D7);
+const n53 : Num = p2(D5, D3);
+const n61 : Num = p2(D6, D1);
+const n75 : Num = p2(D7, D5);
+const n97 : Num = p2(D9, D7);
+
+// the example's rules, in the puzzle's order
+const exampleRules : List<Rule> =
+  Cons(rule(n47, n53), Cons(rule(n97, n13), Cons(rule(n97, n61), Cons(rule(n97, n47), Cons(rule(n75, n29), Cons(rule(n61, n13), Cons(rule(n75, n53),
+  Cons(rule(n29, n13), Cons(rule(n97, n29), Cons(rule(n53, n29), Cons(rule(n61, n53), Cons(rule(n97, n53), Cons(rule(n61, n29), Cons(rule(n47, n13),
+  Cons(rule(n75, n47), Cons(rule(n97, n75), Cons(rule(n47, n61), Cons(rule(n75, n61), Cons(rule(n47, n29), Cons(rule(n75, n13), Cons(rule(n53, n13),
+  Nil)))))))))))))))))))));
+
+// the example's updates, each cut at its middle page
+const u1 : Update = MkUpdate(Cons(n75, Cons(n47, Nil)), n61, Cons(n53, Cons(n29, Nil)), Refl);
+const u2 : Update = MkUpdate(Cons(n97, Cons(n61, Nil)), n53, Cons(n29, Cons(n13, Nil)), Refl);
+const u3 : Update = MkUpdate(Cons(n75, Nil), n29, Cons(n13, Nil), Refl);
+const u4 : Update = MkUpdate(Cons(n75, Cons(n97, Nil)), n47, Cons(n61, Cons(n53, Nil)), Refl);
+const u5 : Update = MkUpdate(Cons(n61, Nil), n13, Cons(n29, Nil), Refl);
+const u6 : Update = MkUpdate(Cons(n97, Cons(n13, Nil)), n75, Cons(n29, Cons(n47, Nil)), Refl);
+// "the first update (75,47,61,53,29) is in the right order", and so are the second and third; "The fourth update
+// ... is not in the correct order", nor the fifth and the last. (As an `Id … = Refl` this pin costs the checker 13 s;
+// written as `IsTrue(both(…)) = trivial` it cost 71 s.)
+const exampleVerdicts : Id<List<Bool>>[map(inOrder(exampleRules), Cons(u1, Cons(u2, Cons(u3, Cons(u4, Cons(u5, Cons(u6, Nil))))))),
+  Cons(true, Cons(true, Cons(true, Cons(false, Cons(false, Cons(false, Nil))))))] = Refl;
+
+// "Adding these page numbers together": the middles of the updates in the right order, and only those. On one-digit
+// pages: the puzzle's own 61 + 53 + 29 = 143 costs another 13 s, and `fable run` prints it on the example.
+const four : Num = p1(D4);
+const smallManual : Manual = MkManual(Cons(rule(p1(D1), p1(D2)), Cons(rule(p1(D3), four), Nil)),
+  Cons(MkUpdate(Cons(p1(D1), Nil), p1(D5), Cons(p1(D2), Nil), Refl),
+  Cons(MkUpdate(Cons(p1(D2), Nil), p1(D6), Cons(p1(D1), Nil), Refl),
+  Cons(MkUpdate(Cons(p1(D3), Cons(p1(D7), Nil)), four, Cons(p1(D8), Cons(p1(D9), Nil)), Refl), Nil))));
+const smallAnswer : Id<Nat>[answer(smallManual), S(S(S(S(S(S(S(S(S(Z)))))))))] = Refl;
+
+// the printer: pages in their order, the middle one in the middle, and a rule with X first
+const printsUpdate : IsTrue(eq(showUpdate(u1), "75,47,61,53,29")) = trivial;
+const printsRule : IsTrue(eq(showRule(rule(n47, n53)), "47|53")) = trivial;
+// the cut: five pages give two, the middle, two; two pages give the stand-in, which prints as something else
+const cutsFive : IsTrue(eq(showUpdate(middleOf(Cons(n75, Cons(n47, Cons(n61, Cons(n53, Cons(n29, Nil))))))), "75,47,61,53,29")) = trivial;
+const cutsMiddle : IsTrue(samePage(middleOf(Cons(n75, Cons(n47, Cons(n61, Cons(n53, Cons(n29, Nil)))))).mid, n61)) = trivial;
+const refusesTwo : IsTrue(not(eq(showUpdate(middleOf(Cons(n47, Cons(n53, Nil)))), "47,53"))) = trivial;
+
+// which side of `|` comes first: with 1|2, the order 1, 2 is right and 2, 1 isn't
+const one : Num = p1(D1);
+const two : Num = p1(D2);
+const three : Num = p1(D3);
+const firstIsBefore : IsTrue(both(rightOrder(Cons(rule(one, two), Nil), Cons(one, Cons(two, Nil))),
+  not(rightOrder(Cons(rule(one, two), Nil), Cons(two, Cons(one, Nil)))))) = trivial;
+// "the ordering rules involving those missing page numbers are ignored": 3|1 says nothing about 1, 2, 5
+const missingIgnored : IsTrue(rightOrder(Cons(rule(three, one), Nil), Cons(one, Cons(two, Cons(p1(D5), Nil))))) = trivial;
+// not only neighbours: with 3|1 alone, 1, 2, 3 is wrong, though each page and the next break no rule
+const notOnlyNeighbours : IsTrue(not(rightOrder(Cons(rule(three, one), Nil), Cons(one, Cons(two, Cons(three, Nil)))))) = trivial;
+// values, not spellings: the rule 1|2 binds the page written 01
+const byValue : IsTrue(not(rightOrder(Cons(rule(one, two), Nil), Cons(two, Cons(numOfDigits(D0, Cons(D1, Nil)), Nil))))) = trivial;
+
+// ---------------------------------------------------------------------------
+// 7. The plain program: reading, building the table, printing
+// ---------------------------------------------------------------------------
+
+// Helper: m, one more than every page code of a rule, so that x · m + y gives different rules different codes
+function codeBound(rules : List<Rule>, acc : Int) -> Int = switch rules {
+  Nil => acc + 1;
+  Cons(r, rest) => codeBound(rest, maxInt(acc, maxInt(pageCode(r.first), pageCode(r.then))));
+}
+function maxInt(a : Int, b : Int) -> Int = a < b ? b : a
+
+// Helper: the table, from every rule with its place in the list (plain code, trusted for nothing)
+effect function buildTab(rules : List<Rule>, m : Int) -{IO}-> Tab<Rule, Listed<Rule>(rules)> {
+  const items : Array<TabItem<Rule, Listed<Rule>(rules)>> = arrayNew()!;
+  for (w of listedAll<Rule>(rules, rules, Whole(rules), Nil)) {
+    arrayPush(items, MkTabItem(ruleCode(m, w.i), w.i, w))!;
+  }
+  return tabFromItems<Rule, Listed<Rule>(rules)>(items)!;
+}
+
+effect function solve(lines : List<String>, m : Doc<Manual>(write, lines)) -{IO}-> String {
+  const rules = m.doc.rules;
+  const k = codeBound(rules, 0);
+  const t = buildTab(rules, k)!;
+  return switch tableOf(rules, t, k) {
+    None => "refused: the table of rules doesn't hold every rule";
+    Some(tb) => shown(lines, summed(lines, m, tb));
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day05/input"; };
+  const txt = switch readText(path)! { Some(s) => s; None => ""; };
+  const lines = exactLines(txt);
+  print(switch readDoc<Manual>(write, guess, lines) {
+    None => "refused: the input doesn't read as rules, an empty line, and updates of odd length";
+    Some(m) => solve(lines, m)!;
+  });
+}
+
+export { Rule, MkRule, Update, MkUpdate, pages, Manual, MkManual, samePage, says, obeys, rightOrder, inOrder, middle, answer,
+         showRule, showUpdate, write, guess, middleOf, pageCode, ruleCode, sameRule, lookup, keyOk, found, Table, MkTable, tableOf,
+         fine, pairOk, codeBound, buildTab, p1, p2, rule }

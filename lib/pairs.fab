@@ -38,6 +38,10 @@
 // `either` (`anyEitherOut`: some x passes p or q, so some x passes p or some x passes q), and over `removals`
 // (lib/list.fab): `removedFirst`, `removedSecond` (xs without one of its elements is among them), `removalsMapOut`,
 // `removalsMapIn` (the removals of a mapped list are the mapped removals, as two implications).
+// From 2024 Day 5 (P11): `allWithOf` (every element passes, from the test at each member), `allSwap` (two "every"s
+// exchanged), `pairsAllOut` + `pairsAllIn` (every pair passes every r's test, exactly when every r passes at every pair),
+// `decideAllWith` + `decideAllPairs` (decided from a decision per element or pair, as loops), and `sumWhere` with
+// `Summed` + `sumDecided` (g summed over the elements that pass f, computed in a loop from decisions of f).
 // `noneHowMany` (nothing has the property: none) and `howManyIs` (the number written another way) are small
 // pieces of lib/howmany.fab's kind that the proofs here needed.
 // Every lemma is `erased`: a program that uses them has only the walks in its JavaScript.
@@ -48,7 +52,7 @@ import { Pair, MkPair, fst, snd } from "fable:pair"
 import { Nat, Z, S, natAdd, natLt, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Or, InL, InR, andL, andR, idIsTrueI, not, either, Decided, Passes, Fails, firstTrue, laterTrue, eitherMono, eitherBoth } from "./prop.fab"
+import { Or, InL, InR, andL, andR, andI, idIsTrueI, not, either, Decided, Passes, Fails, firstTrue, laterTrue, eitherMono, eitherBoth } from "./prop.fab"
 import { transport } from "./id.fab"
 import { succIf, predN } from "./nat.fab"
 import { plusZero, plusSucc, plusSwap, plusAssoc, plusInt, predEq } from "./natprops.fab"
@@ -617,7 +621,142 @@ erased function removalsMapIn<A, B>(p : (List<B>) -> Bool, f : (A) -> B, xs : Li
     h);
 }
 
+
+// ---------------------------------------------------------------------------
+// P11. "Every" introduced, two "every"s exchanged, both decided; a sum over the elements that pass (2024 Day 5)
+// ---------------------------------------------------------------------------
+//
+// `allWithElem` and `allPairsSub` (P7) take "every" apart; `allWithOf` builds it, from the test at each element. With
+// them two "every"s exchange (`allSwap`), and so do "every pair" and "every r of another list" (`pairsAllOut`,
+// `pairsAllIn`): "every rule holds of every pair" and "every pair satisfies every rule" are one statement, as two
+// implications (an equation between two different recursive functions sends the release's checker into a loop).
+// `decideAllWith` and `decideAllPairs` decide them from a decision at each element or pair, loops that stop at the
+// first failure. `sumWhere(f, g, xs)` is g summed over the elements that pass f, and `sumDecided` computes it from
+// decisions of f, as `tallyDecided` (P2) counts them; the terms are `Int`s, each proven equal to its `Nat`.
+
+// every element passes p, if p holds at each element
+erased function allWithOf<A>(p : (A) -> Bool, xs : List<A>) -> (each : (x : A, m : Elem<A>[x, xs]) -> IsTrue(p(x))) -> IsTrue(allWith<A>(p, xs)) = switch xs {
+  Nil => (each) => trivial;
+  Cons(y, rest) => (each) => andI(p(y), allWith<A>(p, rest), each(y, Here),
+    allWithOf<A>(p, rest)((x : A, m : Elem<A>[x, rest]) => each(x, There(m))));
+}
+
+// every x with every y is every y with every x
+erased function allSwap<A, B>(f : (A, B) -> Bool, xs : List<A>, ys : List<B>)
+    -> (h : IsTrue(allWith<A>((x : A) => allWith<B>((y : B) => f(x, y), ys), xs))) -> IsTrue(allWith<B>((y : B) => allWith<A>((x : A) => f(x, y), xs), ys)) =
+  (h) => allWithOf<B>((y : B) => allWith<A>((x : A) => f(x, y), xs), ys)((y : B, my : Elem<B>[y, ys]) =>
+    allWithOf<A>((x : A) => f(x, y), xs)((x : A, mx : Elem<A>[x, xs]) =>
+      allWithElem<B>((z : B) => f(x, z), ys, y, my)(allWithElem<A>((w : A) => allWith<B>((z : B) => f(w, z), ys), xs, x, mx)(h))))
+
+// every element passes p and every element passes q: every element passes both, and back
+erased function allBoth<A>(p : (A) -> Bool, q : (A) -> Bool, xs : List<A>)
+    -> (hp : IsTrue(allWith<A>(p, xs))) -> (hq : IsTrue(allWith<A>(q, xs))) -> IsTrue(allWith<A>((x : A) => p(x) ? q(x) : false, xs)) =
+  (hp) => (hq) => allWithOf<A>((x : A) => p(x) ? q(x) : false, xs)((x : A, m : Elem<A>[x, xs]) =>
+    andI(p(x), q(x), allWithElem<A>(p, xs, x, m)(hp), allWithElem<A>(q, xs, x, m)(hq)))
+erased function allBothL<A>(p : (A) -> Bool, q : (A) -> Bool, xs : List<A>)
+    -> (h : IsTrue(allWith<A>((x : A) => p(x) ? q(x) : false, xs))) -> IsTrue(allWith<A>(p, xs)) =
+  (h) => allWithOf<A>(p, xs)((x : A, m : Elem<A>[x, xs]) => andL(p(x), q(x), allWithElem<A>((z : A) => p(z) ? q(z) : false, xs, x, m)(h)))
+erased function allBothR<A>(p : (A) -> Bool, q : (A) -> Bool, xs : List<A>)
+    -> (h : IsTrue(allWith<A>((x : A) => p(x) ? q(x) : false, xs))) -> IsTrue(allWith<A>(q, xs)) =
+  (h) => allWithOf<A>(q, xs)((x : A, m : Elem<A>[x, xs]) => andR(p(x), q(x), allWithElem<A>((z : A) => p(z) ? q(z) : false, xs, x, m)(h)))
+
+// THE EXCHANGE: every pair (a before b) passes every r's test g(r, a, b), exactly when every r passes its test at every pair
+erased function pairsAllOut<R, A>(g : (R, A, A) -> Bool, rs : List<R>, xs : List<A>)
+    -> (h : IsTrue(allPairs<A>((a : A, b : A) => allWith<R>((r : R) => g(r, a, b), rs), xs)))
+    -> IsTrue(allWith<R>((r : R) => allPairs<A>((a : A, b : A) => g(r, a, b), xs), rs)) = switch xs {
+  Nil => (h) => allWithOf<R>((r : R) => allPairs<A>((a : A, b : A) => g(r, a, b), Nil<A>), rs)((r : R, m : Elem<R>[r, rs]) => trivial);
+  Cons(x, rest) => (h) => allBoth<R>((r : R) => allWith<A>((y : A) => g(r, x, y), rest), (r : R) => allPairs<A>((a : A, b : A) => g(r, a, b), rest), rs)(
+      allSwap<A, R>((y : A, r : R) => g(r, x, y), rest, rs)(
+        andL(allWith<A>((y : A) => allWith<R>((r : R) => g(r, x, y), rs), rest), allPairs<A>((a : A, b : A) => allWith<R>((r : R) => g(r, a, b), rs), rest), h)))(
+      pairsAllOut<R, A>(g, rs, rest)(
+        andR(allWith<A>((y : A) => allWith<R>((r : R) => g(r, x, y), rs), rest), allPairs<A>((a : A, b : A) => allWith<R>((r : R) => g(r, a, b), rs), rest), h)));
+}
+erased function pairsAllIn<R, A>(g : (R, A, A) -> Bool, rs : List<R>, xs : List<A>)
+    -> (h : IsTrue(allWith<R>((r : R) => allPairs<A>((a : A, b : A) => g(r, a, b), xs), rs)))
+    -> IsTrue(allPairs<A>((a : A, b : A) => allWith<R>((r : R) => g(r, a, b), rs), xs)) = switch xs {
+  Nil => (h) => trivial;
+  Cons(x, rest) => (h) => andI(allWith<A>((y : A) => allWith<R>((r : R) => g(r, x, y), rs), rest), allPairs<A>((a : A, b : A) => allWith<R>((r : R) => g(r, a, b), rs), rest),
+      allSwap<R, A>((r : R, y : A) => g(r, x, y), rs, rest)(
+        allBothL<R>((r : R) => allWith<A>((y : A) => g(r, x, y), rest), (r : R) => allPairs<A>((a : A, b : A) => g(r, a, b), rest), rs)(h)),
+      pairsAllIn<R, A>(g, rs, rest)(
+        allBothR<R>((r : R) => allWith<A>((y : A) => g(r, x, y), rest), (r : R) => allPairs<A>((a : A, b : A) => g(r, a, b), rest), rs)(h)));
+}
+
+// Helper: one element decided, inside `allWith`
+erased function allYes<A>(p : (A) -> Bool, x : A, more : List<A>, yes : Id<Bool>[p(x), true]) -> Id<Bool>[allWith<A>(p, Cons(x, more)), allWith<A>(p, more)] =
+  cong((z : Bool) => z ? allWith<A>(p, more) : false, yes)
+erased function allNo<A>(p : (A) -> Bool, x : A, more : List<A>, no : Id<Bool>[p(x), false]) -> Id<Bool>[allWith<A>(p, Cons(x, more)), false] =
+  cong((z : Bool) => z ? allWith<A>(p, more) : false, no)
+
+// every element passes p, decided: a loop that stops at the first element that fails. `e` says that the answer for
+// the whole list is the answer for what is left
+function decideAllWith<A>(erased p : (A) -> Bool, d : (x : A) -> Decided(p(x)), xs : List<A>) -> Decided(allWith<A>(p, xs)) =
+  decideAllFrom<A>(p, d, xs, xs, Refl)
+function decideAllFrom<A>(erased p : (A) -> Bool, d : (x : A) -> Decided(p(x)), erased xs : List<A>, rest : List<A>,
+    erased e : Id<Bool>[allWith<A>(p, xs), allWith<A>(p, rest)]) -> Decided(allWith<A>(p, xs)) = switch rest {
+  Nil => Passes(allWith<A>(p, xs), e);
+  Cons(x, more) => switch d(x) {
+    Passes(yes) => decideAllFrom<A>(p, d, xs, more, trans(e, allYes<A>(p, x, more, yes)));
+    Fails(no) => Fails(allWith<A>(p, xs), trans(e, allNo<A>(p, x, more, no)));
+  };
+}
+
+// Helper: one element's pairs decided, inside `allPairs`
+erased function pairsYes<A>(g : (A, A) -> Bool, x : A, more : List<A>, yes : Id<Bool>[allWith<A>((y : A) => g(x, y), more), true])
+    -> Id<Bool>[allPairs<A>(g, Cons(x, more)), allPairs<A>(g, more)] = cong((z : Bool) => z ? allPairs<A>(g, more) : false, yes)
+erased function pairsNo<A>(g : (A, A) -> Bool, x : A, more : List<A>, no : Id<Bool>[allWith<A>((y : A) => g(x, y), more), false])
+    -> Id<Bool>[allPairs<A>(g, Cons(x, more)), false] = cong((z : Bool) => z ? allPairs<A>(g, more) : false, no)
+
+// every pair passes g, decided from a decision at each pair: two loops, stopping at the first pair that fails
+function decideAllPairs<A>(erased g : (A, A) -> Bool, d : (x : A, y : A) -> Decided(g(x, y)), xs : List<A>) -> Decided(allPairs<A>(g, xs)) =
+  decidePairsFrom<A>(g, d, xs, xs, Refl)
+function decidePairsFrom<A>(erased g : (A, A) -> Bool, d : (x : A, y : A) -> Decided(g(x, y)), erased xs : List<A>, rest : List<A>,
+    erased e : Id<Bool>[allPairs<A>(g, xs), allPairs<A>(g, rest)]) -> Decided(allPairs<A>(g, xs)) = switch rest {
+  Nil => Passes(allPairs<A>(g, xs), e);
+  Cons(x, more) => switch decideAllWith<A>((y : A) => g(x, y), (y : A) => d(x, y), more) {
+    Passes(yes) => decidePairsFrom<A>(g, d, xs, more, trans(e, pairsYes<A>(g, x, more, yes)));
+    Fails(no) => Fails(allPairs<A>(g, xs), trans(e, pairsNo<A>(g, x, more, no)));
+  };
+}
+
+// g summed over the elements that pass f
+function sumWhere<A>(f : (A) -> Bool, g : (A) -> Nat, xs : List<A>) -> Nat = switch xs {
+  Nil => Z;
+  Cons(x, rest) => f(x) ? natAdd(g(x), sumWhere<A>(f, g, rest)) : sumWhere<A>(f, g, rest);
+}
+
+// the sum from decisions: `decide` answers f(x) with the evidence both ways, `w(x)` is g(x) as an `Int` (`wOk`), and a
+// loop adds the terms. The result is the sum of the specification, whatever `decide` computes on the way
+data Summed<A>(f : (A) -> Bool, g : (A) -> Nat, xs : List<A>) { MkSummed(total : Int, erased ok : Id<Int>[total, natToInt(sumWhere<A>(f, g, xs))]) }
+// Helper: the sum of what is left, after an element that passes, or fails. The parameters are passed, not applied: an
+// applied parameter is refused in an erased argument of the loop
+erased function sumPass<A>(f : (A) -> Bool, g : (A) -> Nat, w : (A) -> Int, wOk : (x : A) -> Id<Int>[w(x), natToInt(g(x))], xs : List<A>, x : A,
+    more : List<A>, acc : Int, inv : Id<Int>[natToInt(sumWhere<A>(f, g, xs)), acc + natToInt(sumWhere<A>(f, g, Cons(x, more)))], yes : Id<Bool>[f(x), true])
+    -> Id<Int>[natToInt(sumWhere<A>(f, g, xs)), (acc + w(x)) + natToInt(sumWhere<A>(f, g, more))] =
+  trans(inv, trans(cong((z : Bool) => acc + natToInt(z ? natAdd(g(x), sumWhere<A>(f, g, more)) : sumWhere<A>(f, g, more)), yes),
+    trans(cong((z : Int) => acc + z, plusInt(g(x), sumWhere<A>(f, g, more))),
+      cong((z : Int) => acc + z + natToInt(sumWhere<A>(f, g, more)), sym(wOk(x))))))
+erased function sumFail<A>(f : (A) -> Bool, g : (A) -> Nat, xs : List<A>, x : A, more : List<A>, acc : Int,
+    inv : Id<Int>[natToInt(sumWhere<A>(f, g, xs)), acc + natToInt(sumWhere<A>(f, g, Cons(x, more)))], no : Id<Bool>[f(x), false])
+    -> Id<Int>[natToInt(sumWhere<A>(f, g, xs)), acc + natToInt(sumWhere<A>(f, g, more))] =
+  trans(inv, cong((z : Bool) => acc + natToInt(z ? natAdd(g(x), sumWhere<A>(f, g, more)) : sumWhere<A>(f, g, more)), no))
+// Helper: the loop, with acc summed so far
+function sumWalk<A>(erased f : (A) -> Bool, erased g : (A) -> Nat, w : (A) -> Int, erased wOk : (x : A) -> Id<Int>[w(x), natToInt(g(x))],
+    decide : (x : A) -> Decided(f(x)), erased xs : List<A>, rest : List<A>, acc : Int,
+    erased inv : Id<Int>[natToInt(sumWhere<A>(f, g, xs)), acc + natToInt(sumWhere<A>(f, g, rest))]) -> Summed<A>(f, g, xs) = switch rest {
+  Nil => MkSummed(f, g, xs, acc, sym(inv));
+  Cons(x, more) => switch decide(x) {
+    Passes(yes) => sumWalk<A>(f, g, w, wOk, decide, xs, more, acc + w(x), sumPass<A>(f, g, w, wOk, xs, x, more, acc, inv, yes));
+    Fails(no) => sumWalk<A>(f, g, w, wOk, decide, xs, more, acc, sumFail<A>(f, g, xs, x, more, acc, inv, no));
+  };
+}
+function sumDecided<A>(erased f : (A) -> Bool, erased g : (A) -> Nat, w : (A) -> Int, erased wOk : (x : A) -> Id<Int>[w(x), natToInt(g(x))],
+    decide : (x : A) -> Decided(f(x)), xs : List<A>) -> Summed<A>(f, g, xs) =
+  sumWalk<A>(f, g, w, wOk, decide, xs, xs, 0, Refl)
+
 export {
+  allWithOf, allSwap, allBoth, allBothL, allBothR, pairsAllOut, pairsAllIn, allYes, allNo, decideAllWith, decideAllFrom,
+  pairsYes, pairsNo, decideAllPairs, decidePairsFrom, sumWhere, Summed, MkSummed, sumPass, sumFail, sumWalk, sumDecided,
   Tallied, MkTallied, passStep, failStep, tallyWalk, tallyDecided,
   anyMapOut, anyMapIn, anyImp, anyEitherOut, eitherStep, removedFirst, removedSecond, removedStep, removalsMapOut, removalsMapIn,
   distinctOf, notSame, AnyOf, MkAnyOf, AnyOfs, sumOf, unionHowMany, noneOf, apartOf, anyThere, anySplit, splitAt,
