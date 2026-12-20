@@ -6,7 +6,7 @@
 //     import { nbP, sidePos, dirSound, dirRefl, posRefl, Four, MkFour, pick, allDirs, dirIn } from "../../lib/grid.fab"
 //     import { posEq, posSound, posListEq, posListSound, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../../lib/grid.fab"
 //     import { turnRight, turnLeft, rightLeft, leftRight, nbReturns } from "../../lib/grid.fab"
-//     import { setAt, atSetIs, atSetSame, atSetApart, atSetHere, chooseThen, chooseElse } from "../../lib/grid.fab"
+//     import { setAt, atSetIs, atSetSame, atSetApart, atSetHere } from "../../lib/grid.fab"
 //
 // Written here (Day 9; G5 for Day 10). A grid is a `List<List<A>>` (rows, top first), and `nth2(g, r, c)` is the
 // element at row r, column c, or `None` off the grid (ragged rows are fine). `nb(r, c, d)` is the
@@ -57,7 +57,7 @@ import { Nat, Z, S, natAdd, natMul, natLt } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Elem, Here, There, Distinct, DNil, elemFst, elemSnd, elemSplit } from "./elem.fab"
-import { both, andL, andR, andI, andLI, andRI, orCase, refute } from "./prop.fab"
+import { both, andL, andR, andI, andLI, andRI, orCase, refute, isTrueId, pickTrue, pickFalse } from "./prop.fab"
 import { distinctAppend, dconsOf } from "./howmany.fab"
 import { transport } from "./id.fab"
 import { natEq, shift } from "./nat.fab"
@@ -539,23 +539,13 @@ erased function nth2Nil<A>(r : Nat, c : Nat) -> Id<Option<A>>[nth2<A>(Nil, r, c)
 erased function nilAt<A>(b : Bool, v : A, o : Option<A>, e : Id<Option<A>>[o, None]) -> Id<Option<A>>[o, b ? refill<A>(o, v) : o] =
   switch e { Refl => nilSet<A>(b, v); }
 
-// the branch a known test selects
-erased function chooseThen<A>(b : Bool, x : A, y : A, h : IsTrue(b)) -> Id<A>[b ? x : y, x] {
-  if (b) { return Refl; }
-  return switch h { };
-}
-erased function chooseElse<A>(b : Bool, x : A, y : A, h : Id<Bool>[b, false]) -> Id<A>[b ? x : y, y] {
-  if (b) { return switch transport((z : Bool) => IsTrue(z), h)(trivial) { }; }
-  return Refl;
-}
-
 // at a place the test calls p: v, where there was something; at any other place: what was there
 erased function atSetSame<A>(g : List<List<A>>, p : Pos, v : A, q : Pos, h : IsTrue(posEq(q, p)))
     -> Id<Option<A>>[atPos<A>(setAt<A>(g, p, v), q), refill<A>(atPos<A>(g, q), v)] =
-  trans(atSetIs<A>(g, p, v, q), chooseThen<Option<A>>(posEq(q, p), refill<A>(atPos<A>(g, q), v), atPos<A>(g, q), h))
+  trans(atSetIs<A>(g, p, v, q), pickTrue<Option<A>>(posEq(q, p), refill<A>(atPos<A>(g, q), v), atPos<A>(g, q), isTrueId(posEq(q, p), h)))
 erased function atSetApart<A>(g : List<List<A>>, p : Pos, v : A, q : Pos, h : Id<Bool>[posEq(q, p), false])
     -> Id<Option<A>>[atPos<A>(setAt<A>(g, p, v), q), atPos<A>(g, q)] =
-  trans(atSetIs<A>(g, p, v, q), chooseElse<Option<A>>(posEq(q, p), refill<A>(atPos<A>(g, q), v), atPos<A>(g, q), h))
+  trans(atSetIs<A>(g, p, v, q), pickFalse<Option<A>>(posEq(q, p), refill<A>(atPos<A>(g, q), v), atPos<A>(g, q), h))
 erased function atSetHere<A>(g : List<List<A>>, p : Pos, v : A) -> Id<Option<A>>[atPos<A>(setAt<A>(g, p, v), p), refill<A>(atPos<A>(g, p), v)] =
   atSetSame<A>(g, p, v, p, posRefl(p))
 
@@ -568,5 +558,5 @@ export {
   nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn,
   rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct,
   turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo,
-  setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, chooseThen, chooseElse, atSetSame, atSetApart, atSetHere
+  setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, atSetSame, atSetApart, atSetHere
 }

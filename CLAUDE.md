@@ -1799,6 +1799,11 @@ effect function main() -{IO}-> Unit {
   ever, before the test of the table could refuse it. Cap the hint walk (4 · places legs) and let the tests refuse instead of hanging.
 - **Unary numbers in hints: build them once.** `intToNat` per hint built a fresh `Nat` per leg count, 1.5 GB on a 410 × 410 spiral; one array
   of every natural up to the bound, whose entries share their tails, took it to 588 MB (the input: 219 MB to 163 MB, at the same speed).
+- **A lambda that performs an effect needs the effect in its type.** In `main`, `const add = (x : Int) => arrayPush(a, x)!;` is
+  ``type error: effect `-{IO}->` is performed but is not in the ambient effect row `-{}->` — declare it on the enclosing arrow …``.
+  Annotate it, `const add : (Int) -{IO}-> Unit = (x : Int) => arrayPush(a, x)!;`, and call it with `!` (`add(1)!`; without the `!` it is
+  ``this call performs the effect `-{IO}->` but is not marked with `!` ``). A lambda that only `print`s needs neither. Or write a top-level
+  `effect function`, as part 2's `runAt` and `cellAt` are.
 - **`scanGrid` (`lib/around.fab`) handles 169,000 positions** in both bundles without overflowing node's stack, so a list of every place is fine
   as `countVerdicts`' list.
 - **A failing pin hides a proof error, again** (Days 8, 9, 2025 Day 8): a `put` with row and column swapped was reported only at `putPinned`;

@@ -573,7 +573,8 @@ Both bundles take 0.6 s on the input, about what the same algorithm without proo
 stacked has several guards, so [`reference/gen.py`](reference/gen.py)'s spiral is the large test: every place of her walk is a candidate, and
 each candidate's walk goes round most of the spiral, O(n) legs for O(n²) candidates. At 130 × 130 (1,953 places trap her) 0.75 s, at 225 × 225
 (6,050) 2.6 s, at 410 × 410 (20,503) 18.5 s, in both bundles. The reference's jumps take 0.18 s, 1.2 s and 15.8 s there. A profile at 225
-puts a quarter of the time in `legRun`: `posEq` and `natLt` compare unary numbers, O(n) per leg. That is a factor the input doesn't feel.
+puts 26% of the time in `legRun` itself, which compares the stops with `posEq` and the steps left with `natLt`, both on unary numbers
+(O(n) per leg). We haven't measured what binary comparisons would save there; on the input the whole run is already the skeleton's time.
 
 ## 17. Pins (part 2)
 
