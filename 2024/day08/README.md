@@ -312,3 +312,236 @@ sparse to full, and compares both bundles with the reference: 600 runs, no refus
 - **That the marks pass.** The certificate is sound, not complete. If `hintOf` were wrong, the program would refuse a map it should answer.
   The cases and the sweep saw no such refusal.
 - **The compiler** and node.
+
+# Part 2
+
+**Puzzle.** Now an antinode is any place *exactly in line* with two antennas of one frequency, at any distance. The antennas themselves
+count, unless an antenna is the only one of its frequency. The puzzle's T example has **9**, the first example **34**. On our input the
+reference ([`reference/part2.py`](reference/part2.py)) answers **927**, both the literal way (every place against every pair, by the cross
+product) and by walking the lines.
+
+**Plan.** The map, the frequencies, the hint grid, the walk that counts the marks and half of the proof are part 1's, imported from
+[`part1.fab`](part1.fab). What changes is the relation between a place and a pair, and with it the second test. In part 1 a pair had one
+antinode, and test 2 asked for one mark per pair. A line has as many places as the map is high, and the proof must find each of them.
+
+Today's ideas:
+
+- **Collinear without subtraction.** The cross product (a − p) × (b − p) = 0, multiplied out, is the shoelace sum of the triangle p, a, b
+  one way round against the other way round. All of it is in `Nat`.
+- **A line seen one row at a time.** Down row r, the line meets at most one column c, and it is the solution of X(r) = Y(r) + d·c. X and Y
+  are two linear functions of r, carried in binary from row to row by one addition each. The program finds c by `Int` division, as a hint.
+  The uniqueness of quotient and remainder (`quotUnique`, `remZero`, 2024 Day 7) turns the hint's test into "c is that column, or there is
+  none". Test 2 then costs a few binary operations per pair and per row, and never needs the gcd that the algorithm uses.
+
+## 10. The specification
+
+The sentence is "p is exactly in line with a and b". Three points are collinear when the cross product of a − p and b − p is zero:
+(ar − pr)(bc − pc) = (ac − pc)(br − pr). With natural numbers there is no a − p. Multiply both sides out, and move every negative term to
+the other side. The terms pr·pc cancel, and what is left is twice the triangle's area, counted one way round against the other way round:
+
+```fable
+function lineAt(pr : Nat, pc : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat) -> Bool =
+  natEq(natAdd(natAdd(natMul(pr, ac), natMul(ar, bc)), natMul(br, pc)), natAdd(natAdd(natMul(ar, pc), natMul(pr, bc)), natMul(br, ac)))
+```
+
+`Antinode` is part 1's with `line : IsTrue(inLine(p, a, b))` in place of `far`. Nothing in it says "in whole steps of b − a". On (0, 0) and
+(2, 2) the place (1, 1) is in line, and it counts (pinned, section 16). That is the puzzle's reading: "exactly in line … regardless of
+distance". It is also where the obvious algorithm goes wrong (next section). Our input has no such pair: none of its 207 pairs has
+differences with a common factor (`reference/part2.py --trace`).
+
+## 11. The algorithm: walking the lines
+
+**The naive way** is the sentence again: every place against every pair. That is 2,500 × 207 cross products on the input, fine for the
+reference, and quadratic in the map.
+
+**The quick way** walks each line. From a pair a, b the places of the line on the grid are a + t·(b − a)/g for every integer t, where g is
+the gcd of the two differences. Without the division by g, the walk would step over the places in between: on (0, 0) and (2, 4) it would
+miss (1, 2). `hintOf` walks back from a to the edge of the box (all rows × the widest row), then forward across it, and marks every place it
+meets with `By(a, b)`:
+
+```fable
+        const steps = gcd(absI(br - ar), absI(bc - ac));
+        while (inBox(pr - sr, pc - sc, height, wide)) { pr = pr - sr; pc = pc - sc; }
+        while (inBox(pr, pc, height, wide)) { markAt(rows, pr, pc, m)!; pr = pr + sr; pc = pc + sc; }
+```
+
+The box, and not "until the first place off the map", is for ragged maps. A line can leave a short row and come back in a longer one below
+it (`cases/reentry`). `markAt` changes nothing off the map (`arraySet` out of range answers `false`). The walk is O(Σ k² · (rows + widest row)) for k
+antennas of a frequency. Each pair overwrites the marks it passes, so the last pair through a place names it. Any pair whose line it is on
+will do.
+
+## 12. The certificate
+
+**Test 1, nothing made up**, is part 1's with `inLine` for `twiceAsFar`. Six products in unary would cost the run their size (2,500 at
+50 × 50), so the test computes the shoelace in binary, `lineBin`, over `natBin` of the coordinates. Section 13 proves it means `lineAt`.
+
+**Test 2, nothing missing**, can't ask the specification's question at every place for every pair: that is the naive algorithm again. Name
+the antennas so that ar ≤ br, with d = br − ar. Put p = (r, c) into the shoelace and solve for c. The terms with c are br·c on one side and
+ar·c on the other, so what is left is
+
+  X(r) = Y(r) + d·c,  with  X(r) = r·bc + br·ac  and  Y(r) = r·ac + ar·bc.
+
+So down each row there is at most one column on the line (when d > 0), and every row of a horizontal line (d = 0) is all or nothing. X and Y
+grow by bc and by ac from one row to the next. The walk carries both in binary, plus their difference as an untrusted `Int` for the hint:
+
+```fable
+  Cons(row, rest) => t(row, x, y, di) ? rowsAll(t, rest, add(bcB, x), add(acB, y), acB, bcB, di + dd, dd) : false;
+```
+
+A row passes:
+
+- **d = 0**: if X = Y, every cell of the row is marked; else none of it is on the line (`zeroRow`);
+- **d > 0**: X < Y (the column would be negative), or X ≥ Y + W·d where W is the widest row (the column would be past every row), or
+  else the hint's quotient q and remainder s, from `Int` division, with X = Y + q·d + s and s < d. Then column q must be marked if s = 0:
+
+```fable
+function hinted(row : List<Cell>, x : Bin, y : Bin, dB : Bin, q : Nat, s : Bin) -> Bool =
+  sumIs(x, add(y, mul(natBin(q), dB)), s) ? (binLt(s, dB) ? lands(row, q, binEq(s, BZ)) : false) : false
+```
+
+`sumIs` (2026 Day 12, `lib/bin.fab`) tests the sum without building it. If the hint is wrong, the test refuses. It can't make the proof
+believe a wrong column. The ordered pairs come from `crossAll` as in part 1, and each walks with its lower antenna first:
+
+```fable
+  MkPos(ar, ac) => switch b { MkPos(br, bc) => natLeq(ar, br) ? walkFrom(lg, wB, ar, ac, br, bc) : walkFrom(lg, wB, br, bc, ar, ac); };
+```
+
+Each unordered pair is walked twice. Testing only one order would need `sameFrequency` to be symmetric, and that is `eq` on `String`, which
+the release can't prove symmetric.
+
+**What it costs.** One walk per ordered pair of one frequency, one row test per row: 414 × 50 on the input, with three or four binary
+additions and comparisons each, and in the rows the line crosses a quotient read into unary (`intToNat`, at most W) and back (`natBin`).
+That is the algorithm's order: its walk visits rows / step places per pair.
+
+## 13. The proof
+
+**The algebra.** `lineRow` turns "(r, c) is in line" and br = ar + d into X(r) = Y(r) + d·c. It is the paper calculation above, done once
+over opaque numbers. `lineCore` takes Y + m = u + X with m = u + k, and gives X = Y + k with `plusSwap` and `plusCancelL`. `mulSplit` gives
+br·c = ar·c + d·c (`plusMul`, transported along `ed`):
+
+```fable
+erased function lineRow(r : Nat, c : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat, d : Nat, ed : Id<Nat>[br, natAdd(ar, d)],
+    l : IsTrue(lineAt(r, c, ar, ac, br, bc))) -> Id<Nat>[lineX(r, ac, br, bc), natAdd(lineY(r, ac, ar, bc), natMul(d, c))] =
+```
+
+The left side of the shoelace at p = (r, c) *is* Y(r) + br·c, by computation. The right side is ar·c + X(r) after one `plusAssoc`. So the
+specification was written with its terms in the order the proof wants, and each still reads as the shoelace. `lineSym` swaps a and b. Each
+side of the one is the other side of the other turned round, `rot` (u + v) + w = (v + w) + u, twice. That is what lets the walk
+start from the lower antenna whatever the order of the pair.
+
+**Test 1.** `lineBinSound` reads the binary shoelace in `Nat` (`binSound`, `addSound`, `mulSound` through `sum3`), and `lineNat` takes
+the six `natBin`s off one at a time with `transport` along `natBinSound`. The rest is part 1's `markedIs`, with the new `MkAntinode`.
+
+**Test 2 at one row** is three cases, each closed by the equation from `lineRow`:
+
+- X < Y, but X = Y + d·c ≥ Y (`leqPlusFst`, `leqLtAbsurd`);
+- X ≥ Y + W·d, but c < length(row) ≤ W gives (c + 1)·d ≤ W·d, more than d·c (`nthLt`, new in `lib/list.fab`; `mulMonoL`; `beyond`);
+- the hint: Y + d·c = Y + q·d + s, so c·d = q·d + s (`divides`), and with s < d the uniqueness of division says c = q and s = 0
+  (`hintedBy`). The test looked at column q = c.
+
+**Test 2 down the rows** is one induction, `rowsAllOk`, for any row test `t`. The invariant is X and Y in binary (two equations, carried
+by `stepNat`), and that every row left is at most W long (`natLeq(widest(rows), w)`, from `maxL`/`maxR`; `widest` is new in
+`lib/grid.fab`). What a row test must do is a type, so the induction is written once for both:
+
+```fable
+function RowLemma(t : (List<Cell>, Bin, Bin, Int) -> Bool, ar : Nat, ac : Nat, br : Nat, bc : Nat, w : Nat) -> Prop =
+```
+
+`zeroLemma` and `succLemma` prove it for `zeroRow` and for the hinted test. The row index moves by `shift`, as in Day 9's sweeps: row j of
+the rows after r is row `shift(j, r)`, and `shift(S(j), r)` is `shift(j, S(r))` by computation.
+
+**The second half** is part 1's, with `lineMarked` in place of `mirrorIs`. It splits on `natLeq(ar, br)` (the `Bool` passed as a variable
+with its `Refl`, so that `if` refines the test), applies `walkFromOk` (d = br − ar, br = ar + d by `subBack`), and reads the row of p.
+The theorem `counted` is part 1's statement for the new `Antinode`.
+
+None of these lemmas is recursive except `rowsAllOk`. `fable check 2024/day08/part2.fab` takes 27 s: 22 s without part 2's pins, and
+of these about 18 s are part 1, which the import checks again, pins included (2025 Day 7 part 2 measured the same).
+
+## 14. The program
+
+`certify` computes the labelled map, the list of antennas and W in binary once, and hands each on with an erased `Refl`, as part 1 does:
+
+```fable
+function certifyLaid(g : Grid, erased h : List<List<Mark>>, lg : List<List<Cell>>, erased el : Id<List<List<Cell>>>[laid(g, h), lg]) -> Outcome(g) =
+  certifyOn(g, h, lg, el, antsOf(g), Refl, natBin(widest<Cell>(lg)), Refl)
+```
+
+In the JavaScript the answer is `MkAnswer(n)` again, and `rowsAll` is a `while (true)` loop. The proofs, `RowLemma` and the equations are
+gone.
+
+## 15. Timing
+
+| input | antennas | same-frequency pairs (ordered) | answer | `js/part2.opt.js` |
+|---|---|---|---|---|
+| ours, 50 × 50 | 145 | 414 | 927 | 0.08 s |
+| stacked ×3, 150 × 50 | 435 | 4,596 | 7197 | 1.2 s |
+| stacked ×10, 500 × 50 | 1,450 | 54,450 | 24572 | 49 s, 350 MB |
+| side by side ×10, 50 × 500 | 1,450 | 54,450 | 24825 | 12 s, 350 MB |
+
+Test 2 is O(pairs × rows), and stacking multiplies both: ×10 is 100 times the pairs and 10 times the rows. Side by side has the same pairs
+and a tenth of the rows, and takes a quarter of the time. The first version took 81 s on
+it. A profile put most of the time in reading the remainder into unary (`intToNat`, up to d, which is up to 500 there) and in `binInt` of X
+and Y at every row. The remainder is now read into binary (`binOfFuel`) and compared with `binLt`, and X − Y travels along as an `Int`.
+That gave 49 s. What remains is the binary arithmetic of each row (`add`, `sumIs`, `natBin` of the quotient). A test that jumps from one
+place of the line to the next, as the algorithm does, would need a proof that the gcd step misses no place (Bézout). We kept the rows.
+
+## 16. Pins
+
+The brute force is part 1's with `inLine`. Here the frequency test comes first: the shoelace is six products in unary, which cost the checker
+more than two look-ups of the map. The pins:
+
+- the T example's 9 (`tNine`), and that the three Ts are antinodes themselves (`tOnAntennas`);
+- (0, 0) and (2, 2) on a 3 × 3 map: three places, (1, 1) among them (`diagonalThree`, `middleToo`). A specification in whole steps of b − a
+  would give two;
+- a lone antenna makes none (`aloneNone`).
+
+The first example's 34 is not pinned. Its brute force over 144 places and 49 ordered pairs, with the products in unary, added 83 s to `fable
+check` with the frequency test first and 117 s with the arithmetic first, and every `fable run` would pay for it. `results.md` checks it by
+running.
+
+## 17. Try breaking it
+
+| change | what happens |
+|---|---|
+| the shoelace with `pr·bc` for `pr·ac` | `cannot unify IsTrue(lineAt(r, c, ar, ac, br, bc)) with IsTrue(natEq(natAdd(lineY(r, ac, ar, bc), natMul(br, c)), …))`, at `lineRow`: the algebra no longer holds |
+| test 1 without `inLineBin` | `cannot unify IsTrue(pairMeets(g, MkPos(r, c), a, b)) with IsTrue(sameFrequency(…) ? posEq(a, b) ? false : inLineBin(MkPos(r, c), a, b) : false)`, at `pairIs` |
+| a horizontal line's rows pass unseen (`zeroRow` = `true`) | `cannot unify IsTrue(zeroRow(row, x, y, di)) with IsTrue(binEq(x, y) ? allOk<Cell>(markedAt, row) : true)`, at `zeroLemma` |
+| the hinted rows pass unseen | `cannot unify IsTrue(succTest(dB, wd, dI)(row, x, y, di)) with IsTrue(binLt(x, y) ? true : binLeq(add(y, wd), x) ? true : hintedAt(…))`, at `succLemma` |
+| "past every row" as X ≥ Y, not X ≥ Y + W·d | the same message, at `succLemma` |
+| the hint's remainder not compared with d | `cannot unify IsTrue(hinted(row, x, y, dB, q, s)) with IsTrue(both(sumIs(…), binLt(s, dB) ? lands(…) : false))`, at `hintedOk` |
+| a nonzero remainder lands too (`lands` = `true`) | `cannot unify IsTrue(lands(row, q, true)) with IsTrue(markedAt(nth<Cell>(row, q)))`, at `hintedBy` |
+| the walk skips the first row | `cannot unify IsTrue(rowsAll(t, Cons<List<Cell>>(row0, rest), …)) with IsTrue(both(t(row0, x, y, di), rowsAll(…)))`, at `rowsAllOk` |
+| X steps by ac, Y by bc | the same message, at the same place |
+| pairs with the upper antenna first not walked | `cannot unify IsTrue(lineCovered(…)) with IsTrue(natLeq(ar, br) ? walkFrom(…) : walkFrom(…))`, at `lineMarked` |
+
+The type errors land where the proof needs what was taken away: a weaker test passes rows the proof must rule out. Three bugs in the hint
+are refused at run time, each by the case made for it, while the input lets two of them through:
+
+| hint bug | refused on | the input |
+|---|---|---|
+| no division by the gcd (`steps = 1`) | `cases/common-factor` | 927: no pair has a common factor |
+| no walk back from a | the example, the input | refused |
+| stop at the first place off the map, not at the box | `cases/reentry` | 927: no line comes back into a longer row |
+
+## 18. Running it
+
+```
+fable run 2024/day08/part2.fab 2024/day08/example   # 34
+fable run 2024/day08/part2.fab 2024/day08/input     # 927
+scripts/run.sh 2024 8 2
+python3 2024/day08/reference/part2.py 2024/day08/input [--walk|--steps|--trace]
+python3 2024/day08/reference/sweep.py                # both parts, 300 random maps
+```
+
+Part 2's cases are a pair with a common factor (`common-factor`), a horizontal and a vertical line, a pair given with the lower antenna
+second (`upward`), and a line that leaves a short row and comes back (`reentry`). Part 1's cases run under part 2 too. The sweep now gives every map to both parts: 300 maps, 1,200 runs of the
+bundles, no refusal and no difference. 215 of the maps have a pair with a common factor, and 68 a line that comes back into a longer row.
+
+## What is *not* proven (part 2)
+
+- **The specification**: `lineAt`, `inLine` and `Antinode`, with part 1's reading of the map and of a frequency. They are pinned on the T
+  example, the diagonal and a lone antenna (section 16).
+- **The reading**, as in part 1.
+- **That the marks pass.** The certificate is sound, not complete: a hint walk that misses a place is a refusal (section 17), and the cases
+  and the sweep saw none from the real one.
+- **The compiler** and node.

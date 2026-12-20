@@ -54,19 +54,22 @@
 //
 // G10 (2024 Day 8) says that `where(f, g)` misses nothing: `whereIn`, every position whose element is there and passes f
 // (`holdsAt`) is listed. A test over the list then holds at every such position, by induction on the `Elem`.
+//
+// G11 (2024 Day 8 part 2): `widest(g)`, the length of the longest row, with `widestAt`: no row is longer. A bound that
+// holds for every row of a ragged grid, computed once.
 
 import { List, Cons, Nil, appendList, lengthNat } from "fable:list"
 import { Option, None, Some, isSome } from "fable:option"
-import { Nat, Z, S, natAdd, natMul, natLt } from "fable:nat"
+import { Nat, Z, S, natAdd, natMul, natLt, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Elem, Here, There, Distinct, DNil, elemFst, elemSnd, elemSplit, hereIf, thereIf } from "./elem.fab"
 import { both, andL, andR, andI, andLI, andRI, orCase, refute, isTrueId, pickTrue, pickFalse } from "./prop.fab"
 import { distinctAppend, dconsOf } from "./howmany.fab"
-import { transport } from "./id.fab"
-import { natEq, shift } from "./nat.fab"
+import { transport, transportT } from "./id.fab"
+import { natEq, shift, maxN } from "./nat.fab"
 import { someInj, refill } from "./option.fab"
-import { shiftZ, natSound, natEqRefl, natLtIrr, ltSucc, ltStep, ltOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
+import { maxL, maxR, natLeqTrans, shiftZ, natSound, natEqRefl, natLtIrr, ltSucc, ltStep, ltOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
 import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, lenAppend, setNth, nthSet, nilSet } from "./list.fab"
 
 // ---------------------------------------------------------------------------
@@ -586,6 +589,24 @@ erased function whereIn<A>(f : (A) -> Bool, g : List<List<A>>, p : Pos) -> (h : 
   MkPos(r, c) => (h) => transport((z : Nat) => Elem<Pos>[MkPos(z, c), where<A>(f, g)], shiftZ(r))(whereFromIn<A>(f, Z, g, r, c)(h));
 }
 
+// ---------------------------------------------------------------------------
+// G11. The widest row (2024 Day 8 part 2)
+// ---------------------------------------------------------------------------
+
+function widest<A>(g : List<List<A>>) -> Nat = switch g { Nil => Z; Cons(row, rest) => maxN(lengthNat(row), widest(rest)); }
+
+// no row is longer than the widest
+erased function widestAt<A>(g : List<List<A>>, r : Nat, row : List<A>)
+    -> (e : Id<Option<List<A>>>[nth<List<A>>(g, r), Some(row)]) -> Id<Bool>[natLeq(lengthNat(row), widest<A>(g)), true] = switch g {
+  Nil => (e) => switch e { };
+  Cons(top, rest) => switch r {
+    Z => (e) => transportT((z : List<A>) => Id<Bool>[natLeq(lengthNat(z), maxN(lengthNat(top), widest<A>(rest))), true],
+      someInj<List<A>>(top, row, e))(maxL(lengthNat(top), widest<A>(rest)));
+    S(k) => (e) => natLeqTrans(lengthNat(row), widest<A>(rest), maxN(lengthNat(top), widest<A>(rest)), widestAt(rest, k, row)(e),
+      maxR(lengthNat(top), widest<A>(rest)));
+  };
+}
+
 export {
   Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb,
   orNil, nth2, nbAt,
@@ -596,5 +617,5 @@ export {
   rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct,
   turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo,
   setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, atSetSame, atSetApart, atSetHere,
-  holdsAt, rowWhereIn, whereFromIn, whereIn
+  holdsAt, rowWhereIn, whereFromIn, whereIn, widest, widestAt
 }

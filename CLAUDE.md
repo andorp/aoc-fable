@@ -205,6 +205,7 @@ From its part 2: `natprops.fab` N23 (`divUnique`, `remUnique`: a · m + r = b ·
 (`decimal.fab`; 10 to the number of digits, in binary, proven to be `tens`), `bothMono`, `bothCase` (`prop.fab`; a test a flag switches on, `c ? a : false`).
 From 2024 Day 8: `whereIn` with `holdsAt` (`grid.fab` G10; `where` misses nothing: every position whose element is there and passes is listed),
 `hereIf`, `thereIf` (`elem.fab`; membership in `s ? Cons(y, ys) : ys`).
+From its part 2: `nthLt` (`list.fab` L12; a found index is in range), `widest` + `widestAt` (`grid.fab` G11; the longest row, none longer).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -423,7 +424,9 @@ instance without the new operator and part 2 the one with it, a theorem carrying
 its digits and undone as division by a power of ten whose remainder must be the number itself (2024 Day 7 part 2), and "exactly these places" from a hint that names a witness per mark (a pair of antennas, so a mark is justified by the
 input and needs no rank), tested in two halves: each mark's pair makes it an antinode, and every pair of the input has its antinode marked or off
 the map, walked over a list proven to miss no antenna, with the specification's own equation as a guard where truncated subtraction would
-make up a place (2024 Day 8).
+make up a place (2024 Day 8), and "every place of a line" tested one row at a time, the line's column in a row the solution of a linear
+equation whose quotient and remainder are a hint, so that the uniqueness of division turns a nonzero remainder into "no place in this
+row", with the induction over the rows written once for any row test as a Π type (2024 Day 8 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1895,6 +1898,23 @@ effect function main() -{IO}-> Unit {
   one witness pair; the second half ("every pair's antinode is marked") is the one that needs every pair, in any order the specification has it
   (`crossAll` of the list with itself, not `allPairs`, which gives i < j only and is a type error at the use).
 - `fable:string`'s `isAlphaNum` accepts `_`: a guard for "a letter or a digit" excludes it by hand.
+
+### The release, 0.48.0 (2024 Day 8 part 2)
+
+- **A brute force over unary products in a pin is costly.** The shoelace is six `natMul`s: the example's 34 over 144 places and 49
+  ordered pairs added 83 s to `fable check` with the frequency test first, and 117 s with the arithmetic first (part 1's doubling was
+  the cheap test there, so the order that wins depends on what each test costs). Pin small maps (the T example, 3 × 3), and let
+  `results.md` hold the large example.
+- **An induction written once for any row test.** State what a row test must give as a Π type over the test,
+  `RowLemma(t, …) = (row, r, x, y, …, ok : IsTrue(t(row, x, y, di))) -> RowGood(…)`, prove the walk (`rowsAll(t, …)`) for every `t` that
+  has it, and prove the lemma for each test (`zeroLemma`, `succLemma`). The walk's `t(row0, …)` in a hypothesis needs `andLI`/`andRI`
+  with the implicits written out (2026 Day 10 part 2's rule).
+- **A remainder kept small in unary is still too large.** `intToNat` of a remainder up to d and `natLeq(S(s), d)` were most of the run
+  at 500 rows; read into binary (`binOfFuel`) and compared with `binLt`/`binEq` (proven equal to `natLt`/`natEq`), the stacked input
+  went from 81 s to 49 s. Carry the untrusted `Int` that the hint needs (X − Y) along the walk instead of `binInt` at every row.
+- **A hint bug the input lets through needs a case each.** Walking by b − a without the gcd, and stopping at the first place off a ragged
+  map, both print 927 on our input (no pair there has a common factor, no line leaves a row and comes back); `cases/common-factor`
+  and `cases/reentry` refuse them.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

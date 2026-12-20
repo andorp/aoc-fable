@@ -1,0 +1,652 @@
+// 2024 Day 8, part 2: how many places of the map lie in line with two antennas of one frequency.
+//
+//   fable run 2024/day08/part2.fab 2024/day08/example   # 34
+//   fable run 2024/day08/part2.fab 2024/day08/input
+//
+// The tutorial is 2024/day08/README.md (Part 2). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day08/part2.md)
+// ===========================================================================
+//
+//   (a) "an antinode occurs at any grid position exactly in line with at least two antennas of the
+//        same frequency, regardless of distance"
+//                              -> `inLine(p, a, b)`: the three places are collinear, (a - p) x (b - p) = 0,
+//                                 written without subtraction as the shoelace sum of the triangle
+//                                 p, a, b in both directions (`lineAt`)                  (section 1)
+//   (b) "This means that some of the new antinodes will occur at the position of each antenna (unless
+//        that antenna is the only one of its frequency)"
+//                              -> nothing to write: p = a is in line with a and b; a lone antenna
+//                                 has no second one. Both pinned                         (section 6)
+//   (c) "exactly in line": every place of the line, also between the antennas and between two
+//        places one step apart -> the specification asks for collinearity, not for whole steps
+//                                 of b - a. Pinned on (0,0), (2,2), whose line holds (1,1) (section 6)
+//   (d) "Calculate the impact of the signal using this updated model. How many unique locations
+//        within the bounds of the map contain an antinode?"
+//                              -> `Answer(g)`: a number with the proof that exactly so many places
+//                                 are antinodes (`HowMany`), as in part 1
+//
+// Unchanged from part 1 and imported from it: the map, what an antenna is, "the same frequency", and
+// the tests' building blocks (a hint of marks laid over the map, the walk that counts the marks).
+//
+// The program walks each line the quick way (section 2, plain code): from a pair a, b it steps by
+// (b - a) / gcd, both ways to the edge, and marks what it meets with the pair. Two tests make the marks
+// exactly the specification's antinodes (section 3): every mark's pair is in line with it (nothing
+// made up), and for every pair of antennas of one frequency, every place of the map on its line is
+// marked (nothing missing). The second test can't look at every place for every pair; it goes down
+// the rows, where the line crosses row r at one column c, c = (X(r) - Y(r)) / d, and asks the hint
+// for the quotient and the remainder. Section 4 proves that this finds every place of the line.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, lengthNat } from "fable:list"
+import { Option, None, Some, isSome, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natMul, natSub, natLeq, intToNat } from "fable:nat"
+import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayPush, arrayGet, arraySet, arrayLength } from "fable:array"
+import { hashMapNew, hashMapGet, hashMapSet, hashMapKeys } from "fable:hashmap"
+import { mp, andL, andR, andLI, andRI, idIsTrue, isTrueId } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natEq, shift, maxN } from "../../lib/nat.fab"
+import { natSound, natEqOf, natLeqRefl, natLeqTrans, plusSwap, plusAssoc, plusComm, plusCancelL, plusMul, plusZero,
+         mulComm, mulMonoL, leqPlusFst, leqPlusSelf, leqAdd, leqLtAbsurd, subBack, otherWay, quotUnique, remZero,
+         maxL, maxR, shiftZ } from "../../lib/natprops.fab"
+import { someInj } from "../../lib/option.fab"
+import { nth, allOk, allAt, nthLt } from "../../lib/list.fab"
+import { Bin, BZ, toNat, natBin, natBinSound, add, mul, binEq, binLt, binLeq, binInt, binOfFuel, sumIs, sumIsSound,
+         addSound, mulSound, binSound, binLtIs, binLeqIs, binEqIs } from "../../lib/bin.fab"
+import { Elem } from "../../lib/elem.fab"
+import { crossAll, crossAt } from "../../lib/pairs.fab"
+import { Pos, MkPos, orNil, nth2, atPos, posEq, Labelled, MkLabelled, itemOf, labelAt, gridIx, gridIxAt, where, widest } from "../../lib/grid.fab"
+import { HowMany, sameHowMany } from "../../lib/howmany.fab"
+import { around, passAt, passes, countIs } from "../../lib/around.fab"
+import { exactLines } from "../../lib/reading.fab"
+import { Grid, gridOf, antenna, sameFrequency, gridAllowed, Mark, Clear, By, posOf, places, Cell, laid, markedCell, markedAt,
+         Ant, MkAnt, antsOf, marksCount, meetsSame, meetsApart, meetsFar, apartOf, apartBy,
+         firstAntenna, secondAntenna, antIn, passAtPlace } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "exactly in line with at least two antennas": p, a and b are collinear. The cross product
+// (a - p) x (b - p) is zero; multiplied out, with every negative term moved to the other side, that is
+// the shoelace sum of the triangle p, a, b one way round against the other way round:
+//   pr ac + ar bc + br pc  =  ar pc + pr bc + br ac
+function lineAt(pr : Nat, pc : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat) -> Bool =
+  natEq(natAdd(natAdd(natMul(pr, ac), natMul(ar, bc)), natMul(br, pc)), natAdd(natAdd(natMul(ar, pc), natMul(pr, bc)), natMul(br, ac)))
+function inLine(p : Pos, a : Pos, b : Pos) -> Bool = switch p {
+  MkPos(pr, pc) => switch a { MkPos(ar, ac) => switch b { MkPos(br, bc) => lineAt(pr, pc, ar, ac, br, bc); }; };
+}
+
+// Challenge: "an antinode occurs at any grid position exactly in line with at least two antennas of the
+// same frequency, regardless of distance": p is a place of the map, a and b two different places holding
+// antennas of one frequency, and p is in line with them
+prop Antinode(g : Grid)[p : Pos] {
+  MkAntinode<p : Pos>(a : Pos, b : Pos, onMap : IsTrue(isSome(atPos<String>(g, p))), same : IsTrue(sameFrequency(atPos<String>(g, a), atPos<String>(g, b))),
+    two : (e : Id<Pos>[a, b]) -> Absurd, line : IsTrue(inLine(p, a, b))) -> Antinode(g)[p]
+}
+function IsAntinode(g : Grid) -> (Pos) -> Prop = (p : Pos) => Antinode(g)[p]
+
+// Challenge: "How many unique locations within the bounds of the map contain an antinode?"
+data Answer(g : Grid) { MkAnswer(n : Int, erased ok : HowMany<Pos>(IsAntinode(g), n)) }
+
+// ---------------------------------------------------------------------------
+// 2. The hint: every line walked in whole steps (plain code, not trusted)
+// ---------------------------------------------------------------------------
+
+// Helper: the greatest common divisor, Euclid's algorithm
+function gcd(a : Int, b : Int) -> Int = b === 0 ? a : gcd(b, a % b)
+function absI(a : Int) -> Int = a < 0 ? 0 - a : a
+function inBox(r : Int, c : Int, rows : Int, wide : Int) -> Bool = r >= 0 && r < rows && c >= 0 && c < wide
+
+// Helper: mark place (r, c) with a pair, if the map has it (`arraySet` out of range changes nothing)
+effect function markAt(rows : Array<Array<Mark>>, r : Int, c : Int, m : Mark) -{IO}-> Bool =
+  switch arrayGet(rows, r)! { None => false; Some(marks) => arraySet(marks, c, m)!; }
+
+// the antennas of each frequency, and for every two of them the places of their line: the step
+// (b - a) / gcd is the shortest whole step along it, so the line's places are a + t step for every
+// integer t. Walked back to the edge of the box (rows x widest row), then forward across it: a ragged
+// line may leave a short row and come back. O(places + sum over the pairs of the box's size).
+effect function hintOf(g : Grid) -{IO}-> List<List<Mark>> {
+  const rows : Array<Array<Mark>> = arrayNew()!;
+  const groups : HashMap<String, Array<Int>> = hashMapNew()!;
+  const antR : Array<Int> = arrayNew()!;
+  const antC : Array<Int> = arrayNew()!;
+  let r = 0;
+  let wide = 0;
+  for (row of g) {
+    let c = 0;
+    const marks : Array<Mark> = arrayNew()!;
+    for (x of row) {
+      arrayPush(marks, Clear)!;
+      if (antenna(x)) {
+        const k = arrayLength(antR)!;
+        arrayPush(antR, r)!;
+        arrayPush(antC, c)!;
+        switch hashMapGet(groups, x)! {
+          None => { const ks : Array<Int> = arrayNew()!; arrayPush(ks, k)!; hashMapSet(groups, x, ks)!; }
+          Some(ks) => { arrayPush(ks, k)!; }
+        }
+      }
+      c = c + 1;
+    }
+    if (c > wide) { wide = c; }
+    arrayPush(rows, marks)!;
+    r = r + 1;
+  }
+  const height = r;
+  for (f of hashMapKeys(groups)!) {
+    const ks = switch hashMapGet(groups, f)! { None => arrayNew()!; Some(ks) => ks; };
+    const n = arrayLength(ks)!;
+    for (let i = 0; i < n; i = i + 1) {
+      for (let j = i + 1; j < n; j = j + 1) {
+        const ka = switch arrayGet(ks, i)! { None => 0; Some(k) => k; };
+        const kb = switch arrayGet(ks, j)! { None => 0; Some(k) => k; };
+        const ar = switch arrayGet(antR, ka)! { None => 0; Some(v) => v; };
+        const ac = switch arrayGet(antC, ka)! { None => 0; Some(v) => v; };
+        const br = switch arrayGet(antR, kb)! { None => 0; Some(v) => v; };
+        const bc = switch arrayGet(antC, kb)! { None => 0; Some(v) => v; };
+        const steps = gcd(absI(br - ar), absI(bc - ac));
+        const sr = (br - ar) / steps;
+        const sc = (bc - ac) / steps;
+        const m = By(posOf(ar, ac), posOf(br, bc));
+        let pr = ar;
+        let pc = ac;
+        while (inBox(pr - sr, pc - sc, height, wide)) { pr = pr - sr; pc = pc - sc; }
+        while (inBox(pr, pc, height, wide)) { markAt(rows, pr, pc, m)!; pr = pr + sr; pc = pc + sc; }
+      }
+    }
+  }
+  let out : List<List<Mark>> = Nil;
+  for (let i = arrayLength(rows)! - 1; i >= 0; i = i - 1) {
+    const marks = switch arrayGet(rows, i)! { None => arrayNew()!; Some(ms) => ms; };
+    let line : List<Mark> = Nil;
+    for (let j = arrayLength(marks)! - 1; j >= 0; j = j - 1) {
+      line = Cons(switch arrayGet(marks, j)! { None => Clear; Some(m) => m; }, line);
+    }
+    out = Cons(line, out);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 3. The two tests
+// ---------------------------------------------------------------------------
+
+// TEST 1, nothing made up: a mark's pair is two different antennas of one frequency in line with the
+// place. Products in unary would cost their size, so the test computes the shoelace in binary
+// (`lineBin`); section 4 proves it means `lineAt`.
+function lineBin(pr : Bin, pc : Bin, ar : Bin, ac : Bin, br : Bin, bc : Bin) -> Bool =
+  binEq(add(add(mul(pr, ac), mul(ar, bc)), mul(br, pc)), add(add(mul(ar, pc), mul(pr, bc)), mul(br, ac)))
+function inLineBin(p : Pos, a : Pos, b : Pos) -> Bool = switch p {
+  MkPos(pr, pc) => switch a {
+    MkPos(ar, ac) => switch b { MkPos(br, bc) => lineBin(natBin(pr), natBin(pc), natBin(ar), natBin(ac), natBin(br), natBin(bc)); };
+  };
+}
+function pairMeets(g : Grid, p : Pos, a : Pos, b : Pos) -> Bool =
+  sameFrequency(atPos<String>(g, a), atPos<String>(g, b)) ? (posEq(a, b) ? false : inLineBin(p, a, b)) : false
+function markOk(g : Grid, r : Nat, c : Nat, x : Cell) -> Bool = switch x {
+  MkLabelled(item, l) => switch l { None => true; Some(m) => switch m { Clear => true; By(a, b) => pairMeets(g, MkPos(r, c), a, b); }; };
+}
+function marksOk(g : Grid) -> (Nat, Nat, Cell) -> Bool = (r : Nat, c : Nat, x : Cell) => markOk(g, r, c, x)
+
+// TEST 2, nothing missing: for every two different antennas a, b of one frequency, every place of the
+// map on their line is marked. Name them so that ar <= br, with d = br - ar. Down row r, the shoelace
+// with p = (r, c) says X(r) = Y(r) + d c (`lineRow`), for
+function lineX(r : Nat, ac : Nat, br : Nat, bc : Nat) -> Nat = natAdd(natMul(r, bc), natMul(br, ac))
+function lineY(r : Nat, ac : Nat, ar : Nat, bc : Nat) -> Nat = natAdd(natMul(r, ac), natMul(ar, bc))
+// both kept in binary from row to row by one addition each (X(r + 1) = bc + X(r)). A row passes:
+//   d = 0 (a horizontal line): if X = Y every column is on the line, else none is;
+//   d > 0: X < Y (no column), X >= Y + W d with W the widest row (a column past every row), or else
+//          the hint's quotient q and remainder s with X = Y + q d + s, s < d: column q if s = 0.
+// The walk carries X - Y along as an `Int` too (it moves by bc - ac a row), for the hint only.
+function rowsAll(t : (List<Cell>, Bin, Bin, Int) -> Bool, rows : List<List<Cell>>, x : Bin, y : Bin, acB : Bin, bcB : Bin, di : Int, dd : Int)
+    -> Bool = switch rows {
+  Nil => true;
+  Cons(row, rest) => t(row, x, y, di) ? rowsAll(t, rest, add(bcB, x), add(acB, y), acB, bcB, di + dd, dd) : false;
+}
+function zeroRow(row : List<Cell>, x : Bin, y : Bin, di : Int) -> Bool = binEq(x, y) ? allOk<Cell>(markedAt, row) : true
+function lands(row : List<Cell>, q : Nat, zero : Bool) -> Bool = zero ? markedAt(nth<Cell>(row, q)) : true
+function hinted(row : List<Cell>, x : Bin, y : Bin, dB : Bin, q : Nat, s : Bin) -> Bool =
+  sumIs(x, add(y, mul(natBin(q), dB)), s) ? (binLt(s, dB) ? lands(row, q, binEq(s, BZ)) : false) : false
+// Helper (plain code, not trusted): the quotient and the remainder from integer division
+const fuel64 : Nat = intToNat(64);
+function hintedAt(row : List<Cell>, x : Bin, y : Bin, dB : Bin, di : Int, dI : Int) -> Bool =
+  hinted(row, x, y, dB, intToNat(di / dI), binOfFuel(di % dI, fuel64))
+function succRow(row : List<Cell>, x : Bin, y : Bin, dB : Bin, wd : Bin, dI : Int, di : Int) -> Bool =
+  binLt(x, y) ? true : (binLeq(add(y, wd), x) ? true : hintedAt(row, x, y, dB, di, dI))
+function succTest(dB : Bin, wd : Bin, dI : Int) -> (List<Cell>, Bin, Bin, Int) -> Bool =
+  (row : List<Cell>, x : Bin, y : Bin, di : Int) => succRow(row, x, y, dB, wd, dI, di)
+
+// Helper: the walk for one pair with ar <= br, from row 0, where X = br ac and Y = ar bc
+function walkBy(lg : List<List<Cell>>, wB : Bin, d : Nat, arB : Bin, acB : Bin, brB : Bin, bcB : Bin) -> Bool = switch d {
+  Z => rowsAll(zeroRow, lg, mul(brB, acB), mul(arB, bcB), acB, bcB, 0, 0);
+  S(k) => walkSucc(lg, wB, natBin(S(k)), arB, acB, brB, bcB);
+}
+function walkSucc(lg : List<List<Cell>>, wB : Bin, dB : Bin, arB : Bin, acB : Bin, brB : Bin, bcB : Bin) -> Bool =
+  rowsAll(succTest(dB, mul(wB, dB), binInt(dB)), lg, mul(brB, acB), mul(arB, bcB), acB, bcB,
+    binInt(brB) * binInt(acB) - binInt(arB) * binInt(bcB), binInt(bcB) - binInt(acB))
+function walkFrom(lg : List<List<Cell>>, wB : Bin, ar : Nat, ac : Nat, br : Nat, bc : Nat) -> Bool =
+  walkBy(lg, wB, natSub(br, ar), natBin(ar), natBin(ac), natBin(br), natBin(bc))
+function lineCovered(lg : List<List<Cell>>, wB : Bin, a : Pos, b : Pos) -> Bool = switch a {
+  MkPos(ar, ac) => switch b { MkPos(br, bc) => natLeq(ar, br) ? walkFrom(lg, wB, ar, ac, br, bc) : walkFrom(lg, wB, br, bc, ar, ac); };
+}
+function apartCovered(lg : List<List<Cell>>, wB : Bin, same : Bool, a : Pos, b : Pos) -> Bool = same ? true : lineCovered(lg, wB, a, b)
+function covered(lg : List<List<Cell>>, wB : Bin, sf : Bool, a : Pos, b : Pos) -> Bool = sf ? apartCovered(lg, wB, posEq(a, b), a, b) : true
+function pairCovered(lg : List<List<Cell>>, wB : Bin, x : Ant, y : Ant) -> Bool = switch x {
+  MkAnt(a, oa) => switch y { MkAnt(b, ob) => covered(lg, wB, sameFrequency(oa, ob), a, b); };
+}
+function pairsCovered(lg : List<List<Cell>>, wB : Bin) -> (Ant, Ant) -> Bool = (x : Ant, y : Ant) => pairCovered(lg, wB, x, y)
+
+// ---------------------------------------------------------------------------
+// 4. What the tests prove
+// ---------------------------------------------------------------------------
+
+// 4a. The algebra of a line
+
+// X = Y + k, from Y + m = u + X with m = u + k (all of them opaque)
+erased function lineCore(y : Nat, u : Nat, k : Nat, x : Nat, m : Nat, eb : Id<Nat>[m, natAdd(u, k)], ef : Id<Nat>[natAdd(y, m), natAdd(u, x)])
+    -> Id<Nat>[x, natAdd(y, k)] =
+  sym(plusCancelL(u, natAdd(y, k), x, trans(sym(plusSwap(u, y, k)), trans(cong((z : Nat) => natAdd(y, z), sym(eb)), ef))))
+erased function mulSplit(br : Nat, ar : Nat, d : Nat, c : Nat, ed : Id<Nat>[br, natAdd(ar, d)]) -> Id<Nat>[natMul(br, c), natAdd(natMul(ar, c), natMul(d, c))] =
+  transportT((z : Nat) => Id<Nat>[natMul(z, c), natAdd(natMul(ar, c), natMul(d, c))], sym(ed))(plusMul(ar, d, c))
+
+// THE LINE ACROSS A ROW: a place (r, c) in line with a and b, br = ar + d, has X(r) = Y(r) + d c
+erased function lineRow(r : Nat, c : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat, d : Nat, ed : Id<Nat>[br, natAdd(ar, d)],
+    l : IsTrue(lineAt(r, c, ar, ac, br, bc))) -> Id<Nat>[lineX(r, ac, br, bc), natAdd(lineY(r, ac, ar, bc), natMul(d, c))] =
+  lineCore(lineY(r, ac, ar, bc), natMul(ar, c), natMul(d, c), lineX(r, ac, br, bc), natMul(br, c), mulSplit(br, ar, d, c, ed),
+    trans(natSound(natAdd(lineY(r, ac, ar, bc), natMul(br, c)), natAdd(natAdd(natMul(ar, c), natMul(r, bc)), natMul(br, ac)), l),
+      plusAssoc(natMul(ar, c), natMul(r, bc), natMul(br, ac))))
+
+// in line with a and b is in line with b and a: each side of the one is the other side of the other,
+// turned round
+erased function rot(u : Nat, v : Nat, w : Nat) -> Id<Nat>[natAdd(natAdd(u, v), w), natAdd(natAdd(v, w), u)] =
+  trans(plusAssoc(u, v, w), plusComm(u, natAdd(v, w)))
+erased function lineSym(pr : Nat, pc : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat, l : IsTrue(lineAt(pr, pc, ar, ac, br, bc)))
+    -> IsTrue(lineAt(pr, pc, br, bc, ar, ac)) =
+  natEqOf(natAdd(natAdd(natMul(pr, bc), natMul(br, ac)), natMul(ar, pc)), natAdd(natAdd(natMul(br, pc), natMul(pr, ac)), natMul(ar, bc)),
+    trans(sym(rot(natMul(ar, pc), natMul(pr, bc), natMul(br, ac))),
+      trans(sym(natSound(natAdd(natAdd(natMul(pr, ac), natMul(ar, bc)), natMul(br, pc)), natAdd(natAdd(natMul(ar, pc), natMul(pr, bc)), natMul(br, ac)), l)),
+        sym(rot(natMul(br, pc), natMul(pr, ac), natMul(ar, bc))))))
+
+// 4b. Test 1: the binary shoelace is the specification's
+
+erased function sum3(a1 : Bin, b1 : Bin, a2 : Bin, b2 : Bin, a3 : Bin, b3 : Bin)
+    -> Id<Nat>[toNat(add(add(mul(a1, b1), mul(a2, b2)), mul(a3, b3))),
+               natAdd(natAdd(natMul(toNat(a1), toNat(b1)), natMul(toNat(a2), toNat(b2))), natMul(toNat(a3), toNat(b3)))] =
+  trans(addSound(add(mul(a1, b1), mul(a2, b2)), mul(a3, b3)),
+    trans(cong((z : Nat) => natAdd(z, toNat(mul(a3, b3))),
+            trans(addSound(mul(a1, b1), mul(a2, b2)),
+              trans(cong((z : Nat) => natAdd(z, toNat(mul(a2, b2))), mulSound(a1, b1)),
+                    cong((z : Nat) => natAdd(natMul(toNat(a1), toNat(b1)), z), mulSound(a2, b2))))),
+          cong((z : Nat) => natAdd(natAdd(natMul(toNat(a1), toNat(b1)), natMul(toNat(a2), toNat(b2))), z), mulSound(a3, b3))))
+erased function lineBinSound(pr : Bin, pc : Bin, ar : Bin, ac : Bin, br : Bin, bc : Bin, h : IsTrue(lineBin(pr, pc, ar, ac, br, bc)))
+    -> IsTrue(lineAt(toNat(pr), toNat(pc), toNat(ar), toNat(ac), toNat(br), toNat(bc))) =
+  natEqOf(natAdd(natAdd(natMul(toNat(pr), toNat(ac)), natMul(toNat(ar), toNat(bc))), natMul(toNat(br), toNat(pc))),
+    natAdd(natAdd(natMul(toNat(ar), toNat(pc)), natMul(toNat(pr), toNat(bc))), natMul(toNat(br), toNat(ac))),
+    trans(sym(sum3(pr, ac, ar, bc, br, pc)),
+      trans(binSound(add(add(mul(pr, ac), mul(ar, bc)), mul(br, pc)), add(add(mul(ar, pc), mul(pr, bc)), mul(br, ac)), h),
+        sum3(ar, pc, pr, bc, br, ac))))
+// the six numbers back from binary, one at a time
+erased function lineNat(pr : Nat, pc : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat,
+    h : IsTrue(lineAt(toNat(natBin(pr)), toNat(natBin(pc)), toNat(natBin(ar)), toNat(natBin(ac)), toNat(natBin(br)), toNat(natBin(bc)))))
+    -> IsTrue(lineAt(pr, pc, ar, ac, br, bc)) =
+  transport((z : Nat) => IsTrue(lineAt(pr, pc, ar, ac, br, z)), natBinSound(bc))(
+  transport((z : Nat) => IsTrue(lineAt(pr, pc, ar, ac, z, toNat(natBin(bc)))), natBinSound(br))(
+  transport((z : Nat) => IsTrue(lineAt(pr, pc, ar, z, toNat(natBin(br)), toNat(natBin(bc)))), natBinSound(ac))(
+  transport((z : Nat) => IsTrue(lineAt(pr, pc, z, toNat(natBin(ac)), toNat(natBin(br)), toNat(natBin(bc)))), natBinSound(ar))(
+  transport((z : Nat) => IsTrue(lineAt(pr, z, toNat(natBin(ar)), toNat(natBin(ac)), toNat(natBin(br)), toNat(natBin(bc)))), natBinSound(pc))(
+  transport((z : Nat) => IsTrue(lineAt(z, toNat(natBin(pc)), toNat(natBin(ar)), toNat(natBin(ac)), toNat(natBin(br)), toNat(natBin(bc)))), natBinSound(pr))(h))))))
+erased function inLineBinSound(p : Pos, a : Pos, b : Pos) -> (h : IsTrue(inLineBin(p, a, b))) -> IsTrue(inLine(p, a, b)) = switch p {
+  MkPos(pr, pc) => switch a {
+    MkPos(ar, ac) => switch b {
+      MkPos(br, bc) => (h) => lineNat(pr, pc, ar, ac, br, bc, lineBinSound(natBin(pr), natBin(pc), natBin(ar), natBin(ac), natBin(br), natBin(bc), h));
+    };
+  };
+}
+
+// THE FIRST HALF: a marked place is an antinode (part 1's proof, with the line for the distance)
+erased function markedIs(g : Grid, h : List<List<Mark>>, ok1 : IsTrue(gridIx<Cell>(marksOk(g), laid(g, h))), r : Nat, c : Nat,
+    o : Option<Cell>, e : Id<Option<Cell>>[nth2<Cell>(laid(g, h), r, c), o], link : Id<Option<String>>[itemOf<String, Mark>(o), nth2<String>(g, r, c)])
+    -> (t : IsTrue(passAt<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), o, around<Cell>(laid(g, h), MkPos(r, c))))) -> Antinode(g)[MkPos(r, c)] = switch o {
+  None => (t) => switch t { };
+  Some(x) => switch x {
+    MkLabelled(item, l) => switch l {
+      None => (t) => switch t { };
+      Some(m) => switch m {
+        Clear => (t) => switch t { };
+        By(a, b) => (t) => pairIs(g, r, c, a, b, transport((z : Option<String>) => IsTrue(isSome(z)), link)(trivial),
+          gridIxAt<Cell>(marksOk(g), laid(g, h), r, c, MkLabelled(item, Some(By(a, b))))(e)(ok1));
+      };
+    };
+  };
+}
+erased function pairIs(g : Grid, r : Nat, c : Nat, a : Pos, b : Pos, onMap : IsTrue(isSome(nth2<String>(g, r, c))), t : IsTrue(pairMeets(g, MkPos(r, c), a, b)))
+    -> Antinode(g)[MkPos(r, c)] =
+  MkAntinode(g, a, b, onMap,
+    meetsSame(sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), posEq(a, b), inLineBin(MkPos(r, c), a, b), t),
+    apartOf(a, b, meetsApart(sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), posEq(a, b), inLineBin(MkPos(r, c), a, b), t)),
+    inLineBinSound(MkPos(r, c), a, b)(meetsFar(sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), posEq(a, b), inLineBin(MkPos(r, c), a, b), t)))
+
+// 4c. Test 2, one row
+
+// Helper: what the second half needs of a row: every place of it in line with a and b is marked
+function RowGood(row : List<Cell>, r : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat) -> Prop =
+  (c : Nat, cell : Cell, e2 : Id<Option<Cell>>[nth<Cell>(row, c), Some(cell)], l : IsTrue(lineAt(r, c, ar, ac, br, bc))) -> IsTrue(markedCell(cell))
+
+// a horizontal line (d = 0): X = Y on the line's row, and there every cell is marked
+erased function zeroRowOk(row : List<Cell>, r : Nat, c : Nat, cell : Cell, ar : Nat, ac : Nat, br : Nat, bc : Nat, x : Bin, y : Bin,
+    ex : Id<Nat>[toNat(x), lineX(r, ac, br, bc)], ey : Id<Nat>[toNat(y), lineY(r, ac, ar, bc)], ed : Id<Nat>[br, natAdd(ar, Z)],
+    e2 : Id<Option<Cell>>[nth<Cell>(row, c), Some(cell)], l : IsTrue(lineAt(r, c, ar, ac, br, bc)),
+    s : Bool, es : Id<Bool>[binEq(x, y), s], ok : IsTrue(s ? allOk<Cell>(markedAt, row) : true)) -> IsTrue(markedCell(cell)) {
+  if (s) { return transport((o : Option<Cell>) => IsTrue(markedAt(o)), e2)(allAt<Cell>(markedAt, trivial, row, c)(ok)); }
+  return switch transport((z : Bool) => IsTrue(z), trans(sym(binEqIs(x, y)), es))(
+    natEqOf(toNat(x), toNat(y), trans(ex, trans(trans(lineRow(r, c, ar, ac, br, bc, Z, ed, l), plusZero(lineY(r, ac, ar, bc))), sym(ey))))) { };
+}
+
+// Helper: Y + q d in binary, read in unary
+erased function addMulNat(y : Bin, qB : Bin, dB : Bin, q : Nat, d : Nat, eq : Id<Nat>[toNat(qB), q], ed : Id<Nat>[toNat(dB), d])
+    -> Id<Nat>[toNat(add(y, mul(qB, dB))), natAdd(toNat(y), natMul(q, d))] =
+  trans(addSound(y, mul(qB, dB)), cong((z : Nat) => natAdd(toNat(y), z),
+    trans(mulSound(qB, dB), trans(cong((z : Nat) => natMul(z, toNat(dB)), eq), cong((z : Nat) => natMul(q, z), ed)))))
+
+// the hinted column: X = Y + q d + s with s < d and X = Y + d c, so c = q and s = 0 (the uniqueness of
+// quotient and remainder), and the test looked at column c
+erased function hintedOk(row : List<Cell>, x : Bin, y : Bin, d : Nat, dB : Bin, q : Nat, s : Bin, c : Nat, cell : Cell,
+    e2 : Id<Option<Cell>>[nth<Cell>(row, c), Some(cell)], exy : Id<Nat>[toNat(x), natAdd(toNat(y), natMul(d, c))], edB : Id<Nat>[toNat(dB), d],
+    h : IsTrue(hinted(row, x, y, dB, q, s))) -> IsTrue(markedCell(cell)) =
+  hintedBy(row, d, q, s, c, cell, e2,
+    divides(x, y, d, dB, q, s, c, exy, edB,
+      andL(sumIs(x, add(y, mul(natBin(q), dB)), s), binLt(s, dB) ? lands(row, q, binEq(s, BZ)) : false, h)),
+    transportT((z : Nat) => Id<Bool>[natLeq(S(toNat(s)), z), true], edB)(trans(sym(binLtIs(s, dB)), isTrueId(binLt(s, dB),
+      andL(binLt(s, dB), lands(row, q, binEq(s, BZ)), andR(sumIs(x, add(y, mul(natBin(q), dB)), s), binLt(s, dB) ? lands(row, q, binEq(s, BZ)) : false, h))))),
+    andR(binLt(s, dB), lands(row, q, binEq(s, BZ)), andR(sumIs(x, add(y, mul(natBin(q), dB)), s), binLt(s, dB) ? lands(row, q, binEq(s, BZ)) : false, h)))
+erased function hintedBy(row : List<Cell>, d : Nat, q : Nat, s : Bin, c : Nat, cell : Cell, e2 : Id<Option<Cell>>[nth<Cell>(row, c), Some(cell)],
+    dv : Id<Nat>[natMul(c, d), natAdd(natMul(q, d), toNat(s))], lt : Id<Bool>[natLeq(S(toNat(s)), d), true],
+    h3 : IsTrue(lands(row, q, binEq(s, BZ)))) -> IsTrue(markedCell(cell)) =
+  transport((o : Option<Cell>) => IsTrue(markedAt(o)), e2)(
+    transport((z : Nat) => IsTrue(markedAt(nth<Cell>(row, z))), sym(quotUnique(c, d, q, toNat(s), dv, lt)))(
+      transport((z : Bool) => IsTrue(lands(row, q, z)),
+        trans(binEqIs(s, BZ), transportT((z : Nat) => Id<Bool>[natEq(z, Z), true], sym(remZero(c, d, q, toNat(s), dv, lt)))(Refl)))(h3)))
+// c d = q d + s, from the sum test
+erased function divides(x : Bin, y : Bin, d : Nat, dB : Bin, q : Nat, s : Bin, c : Nat,
+    exy : Id<Nat>[toNat(x), natAdd(toNat(y), natMul(d, c))], edB : Id<Nat>[toNat(dB), d], h : IsTrue(sumIs(x, add(y, mul(natBin(q), dB)), s)))
+    -> Id<Nat>[natMul(c, d), natAdd(natMul(q, d), toNat(s))] =
+  trans(mulComm(c, d), plusCancelL(toNat(y), natMul(d, c), natAdd(natMul(q, d), toNat(s)),
+    trans(sym(exy), trans(sumIsSound(x, add(y, mul(natBin(q), dB)), s, h),
+      trans(cong((z : Nat) => natAdd(z, toNat(s)), addMulNat(y, natBin(q), dB, q, d, natBinSound(q), edB)),
+        plusAssoc(toNat(y), natMul(q, d), toNat(s)))))))
+
+// a sloped line (d > 0): no row passes it by mistake. X < Y contradicts X = Y + d c; X >= Y + W d puts
+// c at W or beyond, past every row; and otherwise the hinted column is c.
+erased function succRowOk(row : List<Cell>, r : Nat, c : Nat, cell : Cell, ar : Nat, ac : Nat, br : Nat, bc : Nat, k : Nat, w : Nat,
+    x : Bin, y : Bin, dB : Bin, wd : Bin, dI : Int, di : Int,
+    ex : Id<Nat>[toNat(x), lineX(r, ac, br, bc)], ey : Id<Nat>[toNat(y), lineY(r, ac, ar, bc)], ed : Id<Nat>[br, natAdd(ar, S(k))],
+    edB : Id<Nat>[toNat(dB), S(k)], ewd : Id<Nat>[toNat(wd), natMul(w, S(k))], wl : Id<Bool>[natLeq(lengthNat(row), w), true],
+    e2 : Id<Option<Cell>>[nth<Cell>(row, c), Some(cell)], l : IsTrue(lineAt(r, c, ar, ac, br, bc)),
+    s1 : Bool, e1 : Id<Bool>[binLt(x, y), s1], s2 : Bool, e2b : Id<Bool>[binLeq(add(y, wd), x), s2],
+    ok : IsTrue(s1 ? true : (s2 ? true : hintedAt(row, x, y, dB, di, dI)))) -> IsTrue(markedCell(cell)) {
+  if (s1) {
+    return switch leqLtAbsurd(toNat(y), toNat(x),
+      transportT((z : Nat) => Id<Bool>[natLeq(toNat(y), z), true], sym(rowEq(r, c, ar, ac, br, bc, S(k), x, y, ex, ey, ed, l)))(leqPlusFst(toNat(y), natMul(S(k), c))),
+      trans(sym(binLtIs(x, y)), e1)) { };
+  }
+  if (s2) {
+    return switch beyond(c, k, w, natMul(w, S(k)), natLeqTrans(S(c), lengthNat(row), w, nthLt<Cell>(row, c, cell)(e2), wl),
+      transportT((z : Bool) => Id<Bool>[z, true], leqAdd(toNat(y), natMul(w, S(k)), natMul(S(k), c)))(
+        transportT((z : Nat) => Id<Bool>[natLeq(natAdd(toNat(y), natMul(w, S(k))), z), true], rowEq(r, c, ar, ac, br, bc, S(k), x, y, ex, ey, ed, l))(
+          transportT((z : Nat) => Id<Bool>[natLeq(z, toNat(x)), true], trans(addSound(y, wd), cong((z : Nat) => natAdd(toNat(y), z), ewd)))(
+            trans(sym(binLeqIs(add(y, wd), x)), e2b))))) { };
+  }
+  return hintedOk(row, x, y, S(k), dB, intToNat(di / dI), binOfFuel(di % dI, fuel64), c, cell, e2,
+    rowEq(r, c, ar, ac, br, bc, S(k), x, y, ex, ey, ed, l), edB, ok);
+}
+// Helper: X = Y + d c in binary
+erased function rowEq(r : Nat, c : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat, d : Nat, x : Bin, y : Bin,
+    ex : Id<Nat>[toNat(x), lineX(r, ac, br, bc)], ey : Id<Nat>[toNat(y), lineY(r, ac, ar, bc)], ed : Id<Nat>[br, natAdd(ar, d)],
+    l : IsTrue(lineAt(r, c, ar, ac, br, bc))) -> Id<Nat>[toNat(x), natAdd(toNat(y), natMul(d, c))] =
+  trans(ex, trans(lineRow(r, c, ar, ac, br, bc, d, ed, l), cong((z : Nat) => natAdd(z, natMul(d, c)), sym(ey))))
+// c < W, so (c + 1) d <= W d, which is more than d c
+erased function beyond(c : Nat, k : Nat, w : Nat, wd : Nat, cw : Id<Bool>[natLeq(S(c), w), true], far : Id<Bool>[natLeq(natMul(w, S(k)), natMul(S(k), c)), true]) -> Absurd =
+  leqLtAbsurd(natMul(c, S(k)), natAdd(k, natMul(c, S(k))), leqPlusSelf(k, natMul(c, S(k))),
+    transportT((z : Nat) => Id<Bool>[natLeq(S(natAdd(k, natMul(c, S(k)))), z), true], mulComm(S(k), c))(
+      natLeqTrans(natMul(S(c), S(k)), natMul(w, S(k)), natMul(S(k), c), mulMonoL(S(c), w, S(k), cw), far)))
+
+// 4d. Test 2, down the rows
+
+// Helper: a row test that does what the second half needs, at every row with X and Y right
+function RowLemma(t : (List<Cell>, Bin, Bin, Int) -> Bool, ar : Nat, ac : Nat, br : Nat, bc : Nat, w : Nat) -> Prop =
+  (row : List<Cell>, r : Nat, x : Bin, y : Bin, di : Int, ex : Id<Nat>[toNat(x), lineX(r, ac, br, bc)], ey : Id<Nat>[toNat(y), lineY(r, ac, ar, bc)],
+   wl : Id<Bool>[natLeq(lengthNat(row), w), true], ok : IsTrue(t(row, x, y, di))) -> RowGood(row, r, ar, ac, br, bc)
+// Helper: every row j of a list of rows starting at row r is good
+function RowsGood(rows : List<List<Cell>>, r : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat) -> Prop =
+  (j : Nat, row : List<Cell>, e1 : Id<Option<List<Cell>>>[nth<List<Cell>>(rows, j), Some(row)]) -> RowGood(row, shift(j, r), ar, ac, br, bc)
+
+// X(r + 1) = bc + X(r) and Y(r + 1) = ac + Y(r): one addition carries each to the next row
+erased function stepNat(ub : Bin, xb : Bin, u : Nat, v : Nat, t : Nat, eu : Id<Nat>[toNat(ub), u], ex : Id<Nat>[toNat(xb), natAdd(v, t)])
+    -> Id<Nat>[toNat(add(ub, xb)), natAdd(natAdd(u, v), t)] =
+  trans(addSound(ub, xb), trans(cong((z : Nat) => natAdd(z, toNat(xb)), eu), trans(cong((z : Nat) => natAdd(u, z), ex), sym(plusAssoc(u, v, t)))))
+
+// THE WALK: a row test that does its part, passed at every row, makes every row good
+erased function rowsAllOk(t : (List<Cell>, Bin, Bin, Int) -> Bool, rows : List<List<Cell>>, r : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat, w : Nat,
+    x : Bin, y : Bin, acB : Bin, bcB : Bin, di : Int, dd : Int, eac : Id<Nat>[toNat(acB), ac], ebc : Id<Nat>[toNat(bcB), bc],
+    ex : Id<Nat>[toNat(x), lineX(r, ac, br, bc)], ey : Id<Nat>[toNat(y), lineY(r, ac, ar, bc)],
+    wb : Id<Bool>[natLeq(widest<Cell>(rows), w), true], lem : RowLemma(t, ar, ac, br, bc, w))
+    -> (ok : IsTrue(rowsAll(t, rows, x, y, acB, bcB, di, dd))) -> RowsGood(rows, r, ar, ac, br, bc) = switch rows {
+  Nil => (ok) => (j, row, e1) => switch e1 { };
+  Cons(row0, rest) => (ok) => (j, row, e1) => switch j {
+    Z => (c, cell, e2, l) => lem(row0, r, x, y, di, ex, ey,
+        natLeqTrans(lengthNat(row0), maxN(lengthNat(row0), widest<Cell>(rest)), w, maxL(lengthNat(row0), widest<Cell>(rest)), wb),
+        andLI<t(row0, x, y, di), rowsAll(t, rest, add(bcB, x), add(acB, y), acB, bcB, di + dd, dd)>(ok))(
+      c, cell, transportT((z : List<Cell>) => Id<Option<Cell>>[nth<Cell>(z, c), Some(cell)], sym(someInj<List<Cell>>(row0, row, e1)))(e2), l);
+    S(j1) => (c, cell, e2, l) => rowsAllOk(t, rest, S(r), ar, ac, br, bc, w, add(bcB, x), add(acB, y), acB, bcB, di + dd, dd, eac, ebc,
+        stepNat(bcB, x, bc, natMul(r, bc), natMul(br, ac), ebc, ex), stepNat(acB, y, ac, natMul(r, ac), natMul(ar, bc), eac, ey),
+        natLeqTrans(widest<Cell>(rest), maxN(lengthNat(row0), widest<Cell>(rest)), w, maxR(lengthNat(row0), widest<Cell>(rest)), wb), lem)(
+      andRI<t(row0, x, y, di), rowsAll(t, rest, add(bcB, x), add(acB, y), acB, bcB, di + dd, dd)>(ok))(j1, row, e1)(c, cell, e2, l);
+  };
+}
+
+// the two row tests do their part
+erased function zeroLemma(ar : Nat, ac : Nat, br : Nat, bc : Nat, w : Nat, ed : Id<Nat>[br, natAdd(ar, Z)]) -> RowLemma(zeroRow, ar, ac, br, bc, w) =
+  (row, r, x, y, di, ex, ey, wl, ok) => (c, cell, e2, l) => zeroRowOk(row, r, c, cell, ar, ac, br, bc, x, y, ex, ey, ed, e2, l, binEq(x, y), Refl, ok)
+erased function succLemma(ar : Nat, ac : Nat, br : Nat, bc : Nat, k : Nat, w : Nat, dB : Bin, wd : Bin, dI : Int, ed : Id<Nat>[br, natAdd(ar, S(k))],
+    edB : Id<Nat>[toNat(dB), S(k)], ewd : Id<Nat>[toNat(wd), natMul(w, S(k))]) -> RowLemma(succTest(dB, wd, dI), ar, ac, br, bc, w) =
+  (row, r, x, y, di, ex, ey, wl, ok) => (c, cell, e2, l) =>
+    succRowOk(row, r, c, cell, ar, ac, br, bc, k, w, x, y, dB, wd, dI, di, ex, ey, ed, edB, ewd, wl, e2, l, binLt(x, y), Refl, binLeq(add(y, wd), x), Refl, ok)
+
+// Helper: the products in binary, read in unary
+erased function mulNat(m : Nat, n : Nat) -> Id<Nat>[toNat(mul(natBin(m), natBin(n))), natMul(m, n)] =
+  trans(mulSound(natBin(m), natBin(n)), trans(cong((z : Nat) => natMul(z, toNat(natBin(n))), natBinSound(m)), cong((z : Nat) => natMul(m, z), natBinSound(n))))
+
+// one pair, ar <= br: the walk from row 0 makes every row good
+erased function walkByOk(lg : List<List<Cell>>, ar : Nat, ac : Nat, br : Nat, bc : Nat, d : Nat, ed : Id<Nat>[br, natAdd(ar, d)])
+    -> (t : IsTrue(walkBy(lg, natBin(widest<Cell>(lg)), d, natBin(ar), natBin(ac), natBin(br), natBin(bc)))) -> RowsGood(lg, Z, ar, ac, br, bc) = switch d {
+  Z => (t) => rowsAllOk(zeroRow, lg, Z, ar, ac, br, bc, widest<Cell>(lg), mul(natBin(br), natBin(ac)), mul(natBin(ar), natBin(bc)), natBin(ac), natBin(bc),
+      0, 0, natBinSound(ac), natBinSound(bc), mulNat(br, ac), mulNat(ar, bc), natLeqRefl(widest<Cell>(lg)), zeroLemma(ar, ac, br, bc, widest<Cell>(lg), ed))(t);
+  S(k) => (t) => rowsAllOk(succTest(natBin(S(k)), mul(natBin(widest<Cell>(lg)), natBin(S(k))), binInt(natBin(S(k)))),
+      lg, Z, ar, ac, br, bc, widest<Cell>(lg), mul(natBin(br), natBin(ac)), mul(natBin(ar), natBin(bc)), natBin(ac), natBin(bc),
+      binInt(natBin(br)) * binInt(natBin(ac)) - binInt(natBin(ar)) * binInt(natBin(bc)), binInt(natBin(bc)) - binInt(natBin(ac)), natBinSound(ac), natBinSound(bc), mulNat(br, ac), mulNat(ar, bc), natLeqRefl(widest<Cell>(lg)),
+      succLemma(ar, ac, br, bc, k, widest<Cell>(lg), natBin(S(k)), mul(natBin(widest<Cell>(lg)), natBin(S(k))), binInt(natBin(S(k))), ed,
+        natBinSound(S(k)), mulNat(widest<Cell>(lg), S(k))))(t);
+}
+erased function walkFromOk(lg : List<List<Cell>>, ar : Nat, ac : Nat, br : Nat, bc : Nat, le : Id<Bool>[natLeq(ar, br), true],
+    t : IsTrue(walkFrom(lg, natBin(widest<Cell>(lg)), ar, ac, br, bc))) -> RowsGood(lg, Z, ar, ac, br, bc) =
+  walkByOk(lg, ar, ac, br, bc, natSub(br, ar), trans(sym(subBack(ar, br, le)), plusComm(natSub(br, ar), ar)))(t)
+
+// a place in line with a pair whose rows are all good is marked, or off the map
+erased function markedFrom(lg : List<List<Cell>>, pr : Nat, pc : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat, good : RowsGood(lg, Z, ar, ac, br, bc),
+    l : IsTrue(lineAt(pr, pc, ar, ac, br, bc))) -> IsTrue(markedAt(atPos<Cell>(lg, MkPos(pr, pc)))) =
+  markedRow(lg, pr, pc, ar, ac, br, bc, good, l, nth<List<Cell>>(lg, pr), Refl)
+erased function markedRow(lg : List<List<Cell>>, pr : Nat, pc : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat, good : RowsGood(lg, Z, ar, ac, br, bc),
+    l : IsTrue(lineAt(pr, pc, ar, ac, br, bc)), o : Option<List<Cell>>, eo : Id<Option<List<Cell>>>[nth<List<Cell>>(lg, pr), o])
+    -> IsTrue(markedAt(atPos<Cell>(lg, MkPos(pr, pc)))) =
+  transport((z : Option<List<Cell>>) => IsTrue(markedAt(nth<Cell>(orNil<Cell>(z), pc))), sym(eo))(markedIn(lg, pr, pc, ar, ac, br, bc, good, l, o, eo))
+erased function markedIn(lg : List<List<Cell>>, pr : Nat, pc : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat, good : RowsGood(lg, Z, ar, ac, br, bc),
+    l : IsTrue(lineAt(pr, pc, ar, ac, br, bc)), o : Option<List<Cell>>, eo : Id<Option<List<Cell>>>[nth<List<Cell>>(lg, pr), o])
+    -> IsTrue(markedAt(nth<Cell>(orNil<Cell>(o), pc))) = switch o {
+  None => trivial;
+  Some(row) => markedCell2(row, pc, nth<Cell>(row, pc), Refl,
+    (cell, e2) => good(pr, row, eo)(pc, cell, e2, transport((z : Nat) => IsTrue(lineAt(z, pc, ar, ac, br, bc)), sym(shiftZ(pr)))(l)));
+}
+erased function markedCell2(row : List<Cell>, pc : Nat, oc : Option<Cell>, ec : Id<Option<Cell>>[nth<Cell>(row, pc), oc],
+    f : (cell : Cell, e2 : Id<Option<Cell>>[nth<Cell>(row, pc), Some(cell)]) -> IsTrue(markedCell(cell))) -> IsTrue(markedAt(nth<Cell>(row, pc))) =
+  transport((z : Option<Cell>) => IsTrue(markedAt(z)), sym(ec))(markedOpt(row, pc, oc, ec, f))
+erased function markedOpt(row : List<Cell>, pc : Nat, oc : Option<Cell>, ec : Id<Option<Cell>>[nth<Cell>(row, pc), oc],
+    f : (cell : Cell, e2 : Id<Option<Cell>>[nth<Cell>(row, pc), Some(cell)]) -> IsTrue(markedCell(cell))) -> IsTrue(markedAt(oc)) = switch oc {
+  None => trivial;
+  Some(cell) => f(cell, ec);
+}
+
+// a pair in either order: the walk ran with the lower antenna first, and the line is the same line
+erased function lineMarked(lg : List<List<Cell>>, a : Pos, b : Pos, q : Pos)
+    -> (line : IsTrue(inLine(q, a, b))) -> (t : IsTrue(lineCovered(lg, natBin(widest<Cell>(lg)), a, b))) -> IsTrue(markedAt(atPos<Cell>(lg, q))) = switch q {
+  MkPos(pr, pc) => switch a {
+    MkPos(ar, ac) => switch b { MkPos(br, bc) => (line) => (t) => lineBy(lg, pr, pc, ar, ac, br, bc, line, natLeq(ar, br), Refl, t); };
+  };
+}
+erased function lineBy(lg : List<List<Cell>>, pr : Nat, pc : Nat, ar : Nat, ac : Nat, br : Nat, bc : Nat, line : IsTrue(lineAt(pr, pc, ar, ac, br, bc)),
+    s : Bool, e : Id<Bool>[natLeq(ar, br), s],
+    t : IsTrue(s ? walkFrom(lg, natBin(widest<Cell>(lg)), ar, ac, br, bc) : walkFrom(lg, natBin(widest<Cell>(lg)), br, bc, ar, ac)))
+    -> IsTrue(markedAt(atPos<Cell>(lg, MkPos(pr, pc)))) {
+  if (s) { return markedFrom(lg, pr, pc, ar, ac, br, bc, walkFromOk(lg, ar, ac, br, bc, e, t), line); }
+  return markedFrom(lg, pr, pc, br, bc, ar, ac, walkFromOk(lg, br, bc, ar, ac, otherWay(ar, br, e), t), lineSym(pr, pc, ar, ac, br, bc, line));
+}
+
+// test 2 at a pair of different antennas of one frequency
+erased function coveredAt(lg : List<List<Cell>>, wB : Bin, a : Pos, b : Pos, two : (e : Id<Pos>[a, b]) -> Absurd, sf : Bool, hs : IsTrue(sf), t : IsTrue(covered(lg, wB, sf, a, b)))
+    -> IsTrue(lineCovered(lg, wB, a, b)) =
+  apartAt(lg, wB, a, b, posEq(a, b), apartBy(a, b, two, posEq(a, b), Refl), mp(sf, apartCovered(lg, wB, posEq(a, b), a, b), t, hs))
+erased function apartAt(lg : List<List<Cell>>, wB : Bin, a : Pos, b : Pos, pe : Bool, hp : IsFalse(pe), t : IsTrue(apartCovered(lg, wB, pe, a, b)))
+    -> IsTrue(lineCovered(lg, wB, a, b)) {
+  if (pe) { return switch hp { }; }
+  return t;
+}
+
+// THE SECOND HALF: an antinode is marked. Its pair is in test 2's list twice over, and test 2 at the
+// pair walked every row of its line.
+erased function antinodeMarked(g : Grid, h : List<List<Mark>>,
+    ok2 : IsTrue(crossAll<Ant, Ant>(pairsCovered(laid(g, h), natBin(widest<Cell>(laid(g, h)))), antsOf(g), antsOf(g))), p : Pos, w : Antinode(g)[p])
+    -> IsTrue(passes<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), laid(g, h), p)) = switch w {
+  MkAntinode<q>(a, b, onMap, same, two, line) => passAtPlace(g, h, q)(onMap)(
+    lineMarked(laid(g, h), a, b, q)(line)(
+      coveredAt(laid(g, h), natBin(widest<Cell>(laid(g, h))), a, b, two, sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), same,
+        crossAt<Ant, Ant>(pairsCovered(laid(g, h), natBin(widest<Cell>(laid(g, h)))), antsOf(g), antsOf(g), MkAnt(a, atPos<String>(g, a)), MkAnt(b, atPos<String>(g, b)),
+          antIn(g, a, firstAntenna(atPos<String>(g, a), atPos<String>(g, b))(same)), antIn(g, b, secondAntenna(atPos<String>(g, a), atPos<String>(g, b))(same)))(ok2))));
+}
+
+// THE THEOREM: if the marks pass both tests, the walk counts exactly the antinodes
+erased function counted(g : Grid, h : List<List<Mark>>, ok1 : IsTrue(gridIx<Cell>(marksOk(g), laid(g, h))),
+    ok2 : IsTrue(crossAll<Ant, Ant>(pairsCovered(laid(g, h), natBin(widest<Cell>(laid(g, h)))), antsOf(g), antsOf(g))))
+    -> HowMany<Pos>(IsAntinode(g), marksCount(laid(g, h))) =
+  sameHowMany<Pos>((p : Pos) => IsTrue(passes<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), laid(g, h), p)), IsAntinode(g), marksCount(laid(g, h)),
+    countIs<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), laid(g, h)),
+    (p, t) => markedAt2(g, h, ok1, p)(t),
+    (p, w) => antinodeMarked(g, h, ok2, p, w))
+erased function markedAt2(g : Grid, h : List<List<Mark>>, ok1 : IsTrue(gridIx<Cell>(marksOk(g), laid(g, h))), p : Pos)
+    -> (t : IsTrue(passes<Cell>((x : Cell, ns : List<Option<Cell>>) => markedCell(x), laid(g, h), p))) -> Antinode(g)[p] = switch p {
+  MkPos(r, c) => (t) => markedIs(g, h, ok1, r, c, nth2<Cell>(laid(g, h), r, c), Refl, labelAt<String, Mark>(g, h, r, c))(t);
+}
+
+// ---------------------------------------------------------------------------
+// 5. The program
+// ---------------------------------------------------------------------------
+
+data Outcome(g : Grid) { Certified(answer : Answer(g)) | Refused(why : String) }
+
+// the certified answer, if the marks pass both tests. The labelled map, the list of antennas and the
+// widest row in binary are computed once: `el`, `ea` and `ew` say they are the ones the proofs speak of.
+function certify(g : Grid, h : List<List<Mark>>) -> Outcome(g) = certifyLaid(g, h, laid(g, h), Refl)
+function certifyLaid(g : Grid, erased h : List<List<Mark>>, lg : List<List<Cell>>, erased el : Id<List<List<Cell>>>[laid(g, h), lg]) -> Outcome(g) =
+  certifyOn(g, h, lg, el, antsOf(g), Refl, natBin(widest<Cell>(lg)), Refl)
+function certifyOn(g : Grid, erased h : List<List<Mark>>, lg : List<List<Cell>>, erased el : Id<List<List<Cell>>>[laid(g, h), lg],
+    ants : List<Ant>, erased ea : Id<List<Ant>>[antsOf(g), ants], wB : Bin, erased ew : Id<Bin>[natBin(widest<Cell>(lg)), wB]) -> Outcome(g) =
+  whenTrue(gridIx<Cell>(marksOk(g), lg),
+    (ok1) => whenTrue(crossAll<Ant, Ant>(pairsCovered(lg, wB), ants, ants),
+      (ok2) => Certified(g, MkAnswer(g, marksCount(lg), answerOk(g, h, lg, el, ants, ea, wB, ew, ok1, ok2))),
+      Refused(g, "a place on the line of a pair of antennas is not marked")),
+    Refused(g, "a mark's pair is not in line with it"))
+erased function answerOk(g : Grid, h : List<List<Mark>>, lg : List<List<Cell>>, el : Id<List<List<Cell>>>[laid(g, h), lg],
+    ants : List<Ant>, ea : Id<List<Ant>>[antsOf(g), ants], wB : Bin, ew : Id<Bin>[natBin(widest<Cell>(lg)), wB],
+    ok1 : IsTrue(gridIx<Cell>(marksOk(g), lg)), ok2 : IsTrue(crossAll<Ant, Ant>(pairsCovered(lg, wB), ants, ants)))
+    -> HowMany<Pos>(IsAntinode(g), marksCount(lg)) =
+  transportT<List<List<Cell>>>((z : List<List<Cell>>) => HowMany<Pos>(IsAntinode(g), marksCount(z)), el)(
+    counted(g, h, transport((z : List<List<Cell>>) => IsTrue(gridIx<Cell>(marksOk(g), z)), sym(el))(ok1),
+      transport((z : List<List<Cell>>) => IsTrue(crossAll<Ant, Ant>(pairsCovered(z, natBin(widest<Cell>(z))), antsOf(g), antsOf(g))), sym(el))(
+        transport((z : List<Ant>) => IsTrue(crossAll<Ant, Ant>(pairsCovered(lg, natBin(widest<Cell>(lg))), z, z)), sym(ea))(
+          transport((z : Bin) => IsTrue(crossAll<Ant, Ant>(pairsCovered(lg, z), ants, ants)), sym(ew))(ok2)))))
+
+effect function report(lines : List<String>) -{IO}-> String {
+  const g = gridOf(lines);
+  if (!gridAllowed(g)) { return "refused: a character of the map is neither '.', a letter nor a digit"; }
+  return switch certify(g, hintOf(g)!) {
+    Refused(why) => strcat("refused: ", why);
+    Certified(answer) => showInt(answer.n);
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day08/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch txt { Some(t) => t; None => ""; }))!);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`lineAt`, `inLine`, `Antinode`, and part 1's reading of the map
+// and of a frequency). The pins say that it is the puzzle's, with a brute force over its own tests: every
+// place against every ordered pair of antennas. Here the frequency first: part 1's arithmetic was a doubling,
+// this one is six products in unary, which cost the checker more than two look-ups of the map.
+
+// Helper for the pins (the program doesn't use it): some pair of antennas puts p in line
+function anyB(g : Grid, p : Pos, a : Pos, bs : List<Pos>) -> Bool = switch bs {
+  Nil => false;
+  Cons(b, rest) => (sameFrequency(atPos<String>(g, a), atPos<String>(g, b)) ? (posEq(a, b) ? false : inLine(p, a, b)) : false) ? true : anyB(g, p, a, rest);
+}
+function anyA(g : Grid, p : Pos, as : List<Pos>, bs : List<Pos>) -> Bool = switch as {
+  Nil => false;
+  Cons(a, rest) => anyB(g, p, a, bs) ? true : anyA(g, p, rest, bs);
+}
+// Helper: the count, a row at a time (a sum over more than about 100 places nests past the checker's budget)
+function countRow(g : Grid, ants : List<Pos>, r : Nat, c : Nat, row : List<String>) -> Int = switch row {
+  Nil => 0;
+  Cons(x, rest) => (anyA(g, MkPos(r, c), ants, ants) ? 1 : 0) + countRow(g, ants, r, S(c), rest);
+}
+function countRows(g : Grid, ants : List<Pos>, r : Nat, rows : List<List<String>>) -> Int = switch rows {
+  Nil => 0;
+  Cons(row, rest) => countRow(g, ants, r, Z, row) + countRows(g, ants, S(r), rest);
+}
+function bruteCount(g : Grid, ants : List<Pos>) -> Int = countRows(g, ants, Z, g)
+function bruteAt(g : Grid, ants : List<Pos>, r : Int, c : Int) -> Bool = anyA(g, posOf(r, c), ants, ants)
+
+// Challenge: "three T-frequency antennas are all exactly in line with two antennas, so they are all also
+// antinodes! This brings the total number of antinodes in the above example to 9."
+const tMap : Grid = gridOf(Cons("T.........", Cons("...T......", Cons(".T........", Cons("..........", Cons("..........",
+  Cons("..........", Cons("..........", Cons("..........", Cons("..........", Cons("..........", Nil)))))))))));
+const tAnts : List<Pos> = places(Cons([0, 0], Cons([1, 3], Cons([2, 1], Nil))));
+erased function tAntennas() -> Id<List<Pos>>[where<String>(antenna, tMap), tAnts] = Refl
+erased function tNine() -> Id<Int>[bruteCount(tMap, tAnts), 9] = Refl
+erased function tOnAntennas() -> Id<Bool>[bruteAt(tMap, tAnts, 0, 0) ? (bruteAt(tMap, tAnts, 1, 3) ? bruteAt(tMap, tAnts, 2, 1) : false) : false, true] = Refl
+
+// Challenge: "exactly in line ... regardless of distance": also between two antennas, and between two
+// places one whole step apart. (1, 1) lies on the line of (0, 0) and (2, 2); walking in steps of
+// (2, 2) would miss it.
+const diagonal : Grid = gridOf(Cons("a..", Cons("...", Cons("..a", Nil))));
+const diagonalAnts : List<Pos> = places(Cons([0, 0], Cons([2, 2], Nil)));
+erased function diagonalAntennas() -> Id<List<Pos>>[where<String>(antenna, diagonal), diagonalAnts] = Refl
+erased function diagonalThree() -> Id<Int>[bruteCount(diagonal, diagonalAnts), 3] = Refl
+erased function middleToo() -> Id<Bool>[bruteAt(diagonal, diagonalAnts, 1, 1), true] = Refl
+
+// Challenge: "unless that antenna is the only one of its frequency"
+erased function aloneNone() -> Id<Int>[bruteCount(gridOf(Cons("...", Cons(".a.", Cons("...", Nil)))), places(Cons([1, 1], Nil))), 0] = Refl
+
+// The puzzle's original example (34) is not pinned: the brute force over its 144 places and 49 ordered pairs, with
+// the products in unary, added 83 s to `fable check` with the frequency test first and 117 s with the arithmetic
+// first, and every `fable run` would pay for it. results.md checks it by running.

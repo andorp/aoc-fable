@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5333 lines, `js/part1.opt.js`: 1121 lines.
+`js/part1.js`: 5343 lines, `js/part1.opt.js`: 1124 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -16,15 +16,47 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/bad-char` | `refused: a character of the map is neither '.', a letter nor a digit` | same | same |
 | `cases/between` | `1` | same | same |
 | `cases/case` | `0` | same | same |
+| `cases/common-factor` | `0` | same | same |
 | `cases/crlf` | `1` | same | same |
 | `cases/dense` | `144` | same | same |
 | `cases/empty` | `0` | same | same |
+| `cases/horizontal` | `0` | same | same |
 | `cases/kinds` | `0` | same | same |
 | `cases/off-map` | `0` | same | same |
 | `cases/one-antenna` | `0` | same | same |
 | `cases/ragged` | `0` | same | same |
+| `cases/reentry` | `0` | same | same |
 | `cases/same-place` | `1` | same | same |
 | `cases/truncated` | `0` | same | same |
 | `cases/underscore` | `refused: a character of the map is neither '.', a letter nor a digit` | same | same |
+| `cases/upward` | `1` | same | same |
+| `cases/vertical` | `1` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6546 lines, `js/part2.opt.js`: 1671 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `34` | same | same |
+| `input` | `927` | same | same |
+| `cases/bad-char` | `refused: a character of the map is neither '.', a letter nor a digit` | same | same |
+| `cases/between` | `7` | same | same |
+| `cases/case` | `0` | same | same |
+| `cases/common-factor` | `4` | same | same |
+| `cases/crlf` | `3` | same | same |
+| `cases/dense` | `144` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/horizontal` | `8` | same | same |
+| `cases/kinds` | `0` | same | same |
+| `cases/off-map` | `3` | same | same |
+| `cases/one-antenna` | `0` | same | same |
+| `cases/ragged` | `2` | same | same |
+| `cases/reentry` | `4` | same | same |
+| `cases/same-place` | `5` | same | same |
+| `cases/truncated` | `2` | same | same |
+| `cases/underscore` | `refused: a character of the map is neither '.', a letter nor a digit` | same | same |
+| `cases/upward` | `3` | same | same |
+| `cases/vertical` | `5` | same | same |
 
 **All builds agree with `fable run`.**

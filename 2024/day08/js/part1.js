@@ -4250,6 +4250,16 @@ function holdsAt(f, o) {
   }
 }
 
+function widest(g) {
+  {
+    const $sw = g;
+    switch ($sw.tag) {
+      case "Nil": { return Z; }
+      default: { let row = $sw.head; let rest = $sw.tail; return maxN(lengthNat(row), widest(rest)); }
+    }
+  }
+}
+
 function andThen(o, d) {
   {
     const $sw = o;

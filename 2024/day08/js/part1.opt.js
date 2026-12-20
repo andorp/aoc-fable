@@ -27,15 +27,16 @@ const KeyString = { tag: "KeyString" };
 
 const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
+const Labelled = () => "Labelled";
 const MkLabelled = (item, label) => ({ tag: "MkLabelled", item, label });
-
-const Antinode = (g, p) => "Antinode";
 
 const MkAnswer = (n) => ({ tag: "MkAnswer", n });
 
+const Mark = "Mark";
 const Clear = { tag: "Clear" };
 const By = (a, b) => ({ tag: "By", a, b });
 
+const Ant = "Ant";
 const MkAnt = (at, what) => ({ tag: "MkAnt", at, what });
 
 const part1$m$Certified = (answer) => ({ tag: "part1.Certified", answer });
@@ -683,10 +684,6 @@ function twiceAsFar(p, a, b) {
   return natEq(natAdd(a.r, p.r), dbl(b.r)) ? natEq(natAdd(a.c, p.c), dbl(b.c)) : false;
 }
 
-function IsAntinode(g) {
-  return (p) => Antinode(g, p);
-}
-
 function posOf(r, c) {
   return MkPos(intToNat(r), intToNat(c));
 }
@@ -954,6 +951,12 @@ function hintOf(g) {
     }
   }
   return out;
+}
+
+const Cell = Labelled;
+
+function laid(g, h) {
+  return labelGrid(g, h);
 }
 
 function markedCell(x) {

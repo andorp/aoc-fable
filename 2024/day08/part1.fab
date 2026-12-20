@@ -500,4 +500,6 @@ const exampleAnts : List<Pos> = places(Cons([1, 8], Cons([2, 5], Cons([3, 7], Co
 erased function exampleAntennas() -> Id<List<Pos>>[where<String>(antenna, example), exampleAnts] = Refl
 erased function exampleFourteen() -> Id<Int>[bruteCount(example, exampleAnts), 14] = Refl
 
-export { Grid, gridOf, antenna, sameFrequency, twiceAsFar, Antinode, MkAntinode, IsAntinode }
+export { Grid, gridOf, antenna, sameFrequency, gridAllowed, Mark, Clear, By, posOf, places, Cell, laid, markedCell, markedAt,
+         Ant, MkAnt, antsOf, marksCount, meetsSame, meetsApart, meetsFar, apartOf, apartBy, firstAntenna, secondAntenna, antIn,
+         passAtPlace }
