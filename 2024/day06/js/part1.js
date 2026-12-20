@@ -98,6 +98,15 @@ const Without = (x, ys) => "Without";
 
 const Preimage = (P, f, y) => "Preimage";
 
+const Verdict = (P, x) => "Verdict";
+const Holds = { tag: "Holds" };
+const Lacks = { tag: "Lacks" };
+const Open = (why) => ({ tag: "Open", why });
+
+const CountOf = (P) => "CountOf";
+const Counts = (n) => ({ tag: "Counts", n });
+const Unsettled = (why) => ({ tag: "Unsettled", why });
+
 const $d$d$d$d$d$d$d$d$d$dlib$dgrid$m$Dir = "..........lib.grid.Dir";
 const Up = { tag: "Up" };
 const Right = { tag: "Right" };
@@ -121,6 +130,12 @@ const B1 = (h) => ({ tag: "B1", h });
 const Reach = (start, step, x) => "Reach";
 
 const Before = (step, M, rank, x) => "Before";
+
+const Path = (step, a, b) => "Path";
+
+const Path1 = (step, a, b) => "Path1";
+
+const Goes = (step, x) => "Goes";
 
 const Read = (render, text) => "Read";
 const MkRead = (items) => ({ tag: "MkRead", items });
@@ -2537,6 +2552,16 @@ function orElse(x, y) {
   }
 }
 
+function refill(o, x) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: return Some(x);
+    }
+  }
+}
+
 function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
@@ -2941,6 +2966,52 @@ function removals(xs) {
 
 function Kept(P, t) {
   return (x) => And(P(x), IsTrue(t(x)));
+}
+
+function Among(P, seen) {
+  return (x) => And(P(x), Elem(x, seen));
+}
+
+function countVerdicts(decide, xs, hs) {
+  return countWalk(decide, xs, hs, 0n);
+}
+
+function countWalk($p0, $p1, $p2, $p3) {
+  while (true) {
+    let decide = $p0;
+    let rest = $p1;
+    let hs = $p2;
+    let n = $p3;
+    let $v = rest;
+    switch ($v.tag) {
+      case "Nil": { return Counts(n); }
+      default: { let x = $v.head; let more = $v.tail; let $v1 = decide(headOpt(hs), x); switch ($v1.tag) {
+  case "Holds": { $p0 = decide; $p1 = more; $p2 = tailOr(hs); $p3 = n + 1n; continue; }
+  case "Lacks": { $p0 = decide; $p1 = more; $p2 = tailOr(hs); $p3 = n; continue; }
+  default: return Unsettled($v1.why);
+} }
+    }
+  }
+}
+
+function headOpt(hs) {
+  {
+    const $sw = hs;
+    switch ($sw.tag) {
+      case "Nil": { return None; }
+      default: { let h = $sw.head; return Some(h); }
+    }
+  }
+}
+
+function tailOr(hs) {
+  {
+    const $sw = hs;
+    switch ($sw.tag) {
+      case "Nil": { return Nil; }
+      default: return $sw.tail;
+    }
+  }
 }
 
 function $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
@@ -3471,6 +3542,48 @@ function turnLeft(d) {
       case "Down": { return Right; }
       default: return Down;
     }
+  }
+}
+
+function setRow($p0, $p1, $p2, $p3) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let g = $p0;
+    let r = $p1;
+    let c = $p2;
+    let v = $p3;
+    let $v = g;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let row = $v.head; let rest = $v.tail; let $v1 = r; switch ($v1.tag) {
+  case "Z": { let $b = Cons(setNth(row, c, v), rest); if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+  default: { let k = $v1.pred; let $n = Cons(row, undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = rest; $p1 = k; $p2 = c; $p3 = v; continue; }
+} }
+    }
+  }
+}
+
+function setAt(g, p, v) {
+  {
+    const $sw = p;
+    let r = $sw.r;
+    let c = $sw.c;
+    return setRow(g, r, c, v);
   }
 }
 
@@ -4377,6 +4490,10 @@ function sides(ns) {
 } }
     }
   }
+}
+
+function Functional(step) {
+  return "(y : A, t : A, z : A, step(y, t), step(y, z), P : (A) -> Prop, P(t)) -> P(z)";
 }
 
 function stringCodeAt(s, i) {

@@ -1,6 +1,7 @@
 // lib/reach.fab: what can be reached from some starts by some steps, as the least set closed under them.
 //
 //     import { Reach, Begin, Next, reachIn, Before, MkBefore, reachAll } from "../../lib/reach.fab"
+//     import { Path, Stay, Then, Path1, MkPath1, pathJoin, path1Join, pathSnoc, pathReach, Functional, Goes, MkGoes, trapped } from "../../lib/reach.fab"
 //
 // Written here (2025 Day 7). `Reach<A>(start, step)[x]`: x can be reached, from a start (`start : (A) -> Prop`) by steps
 // (`step : (A, A) -> Prop`, from the first to the second). An inductive relation: a proof is a derivation, the way there.
@@ -14,6 +15,13 @@
 //     reasons go somewhere: without it, two marked things could each be the other's reason. Induction on the rank.
 // Both hypotheses are local (one thing and its neighbours), so a program can test them in one pass. Together they say
 // that M is exactly the reachable set.
+//
+// H4 (2024 Day 6 part 2) is for walks with one way on: `Path<A>(step)[a, b]`, steps from a to b (none or more), `Path1` with at
+// least one, joined by `pathJoin`/`path1Join` and walked from a reachable start by `pathReach`. A step relation is `Functional`
+// when it allows at most one step on from each thing (in Leibniz's form: what holds of one successor holds of the other). Then
+// `trapped`: if every start has a path to some e, and e a path of one step or more back to itself, everything that can be
+// reached has a step on (`Goes`): the walk never ends. The proof: having a path to e is closed under steps (functional:
+// the step taken is the path's first), and holds at the starts (`reachIn`).
 //
 // Everything is in types and `erased` lemmas: a program that uses it has none of it in the JavaScript.
 
@@ -94,4 +102,79 @@ erased function reachAll<A>(start : (A) -> Prop, step : (A, A) -> Prop, M : (A) 
     x : A, m : M(x)) -> Reach<A>(start, step)[x] =
   reachBelow<A>(start, step, M, rank, why, rank(x), x, m, leqSelf(rank(x)))
 
-export { Reach, Begin, Next, reachInBy, reachIn, nextOf, Before, MkBefore, ltDown, reachBelow, fromBefore, noneBefore, reachAll }
+// ---------------------------------------------------------------------------
+// H4. Paths, and a walk that returns (2024 Day 6 part 2)
+// ---------------------------------------------------------------------------
+
+// steps from a to b: none, or a first step and a path on
+prop Path<A>(step : (A, A) -> Prop)[a : A, b : A] {
+    Stay<a : A>() -> Path<A>(step)[a, a]
+  | Then<a : A, m : A, b : A>(first : step(a, m), rest : Path<A>(step)[m, b]) -> Path<A>(step)[a, b]
+}
+// at least one step
+prop Path1<A>(step : (A, A) -> Prop)[a : A, b : A] {
+  MkPath1<a : A, m : A, b : A>(first : step(a, m), rest : Path<A>(step)[m, b]) -> Path1<A>(step)[a, b]
+}
+
+// the constructors as lemmas: an argument of a `prop`'s constructor may not apply a parameter (release 0.48.0)
+erased function thenOf<A>(step : (A, A) -> Prop, a : A, m : A, b : A, first : step(a, m), rest : Path<A>(step)[m, b]) -> Path<A>(step)[a, b] =
+  Then(step, first, rest)
+erased function path1Of<A>(step : (A, A) -> Prop, a : A, m : A, b : A, first : step(a, m), rest : Path<A>(step)[m, b]) -> Path1<A>(step)[a, b] =
+  MkPath1(step, first, rest)
+erased function stayOf<A>(step : (A, A) -> Prop, a : A) -> Path<A>(step)[a, a] = Stay(step)
+
+// one path, then another
+erased function pathJoin<A>(step : (A, A) -> Prop, a : A, m : A, b : A, p : Path<A>(step)[a, m]) -> (q : Path<A>(step)[m, b]) -> Path<A>(step)[a, b] = switch p {
+  Stay<z>() => (q) => q;
+  Then<z, k, w>(first, rest) => (q) => thenOf<A>(step, a, k, b, first, pathJoin<A>(step, k, m, b, rest)(q));
+}
+erased function path1Join<A>(step : (A, A) -> Prop, a : A, m : A, b : A, p : Path1<A>(step)[a, m]) -> (q : Path<A>(step)[m, b]) -> Path1<A>(step)[a, b] = switch p {
+  MkPath1<z, k, w>(first, rest) => (q) => path1Of<A>(step, a, k, b, first, pathJoin<A>(step, k, m, b, rest)(q));
+}
+erased function path1Path<A>(step : (A, A) -> Prop, a : A, b : A, p : Path1<A>(step)[a, b]) -> Path<A>(step)[a, b] = switch p {
+  MkPath1<z, k, w>(first, rest) => thenOf<A>(step, a, k, b, first, rest);
+}
+
+// a path, then one more step: at least one step
+erased function pathSnoc<A>(step : (A, A) -> Prop, a : A, m : A, b : A, p : Path<A>(step)[a, m]) -> (st : step(m, b)) -> Path1<A>(step)[a, b] = switch p {
+  Stay<z>() => (st) => path1Of<A>(step, a, b, b, st, stayOf<A>(step, b));
+  Then<z, k, w>(first, rest) => (st) => path1Of<A>(step, a, k, b, first, pathJoin<A>(step, k, m, b, rest)(thenOf<A>(step, m, b, b, st, stayOf<A>(step, b))));
+}
+
+// from something that can be reached, along a path: the end can be reached
+erased function pathReach<A>(start : (A) -> Prop, step : (A, A) -> Prop, a : A, b : A, p : Path<A>(step)[a, b])
+    -> (r : Reach<A>(start, step)[a]) -> Reach<A>(start, step)[b] = switch p {
+  Stay<z>() => (r) => r;
+  Then<z, k, w>(first, rest) => (r) => pathReach<A>(start, step, k, b, rest)(nextOf<A>(start, step, a, k, r, first));
+}
+
+// at most one step on from each thing: what holds of one successor holds of any other
+function Functional<A>(step : (A, A) -> Prop) -> Prop 1 =
+  (y : A, t : A, z : A, s1 : step(y, t), s2 : step(y, z), P : (A) -> Prop, h : P(t)) -> P(z)
+
+// there is a step on from x
+prop Goes<A>(step : (A, A) -> Prop, x : A) { MkGoes<y : A>(st : step(x, y)) }
+erased function goesOf<A>(step : (A, A) -> Prop, x : A, y : A, st : step(x, y)) -> Goes<A>(step, x) = MkGoes(step, x, st)
+
+// a path to e, after one more step from its start: still one, by functionality (a path from e goes on along the cycle)
+erased function stillToBy<A>(step : (A, A) -> Prop, e : A, once : Functional<A>(step), m : A, first : step(e, m), back : Path<A>(step)[m, e],
+    y : A, p : Path<A>(step)[y, e]) -> (z : A, st : step(y, z)) -> Path<A>(step)[z, e] = switch p {
+  Stay<w>() => (z, st) => once(e, m, z, first, st, (u : A) => Path<A>(step)[u, e], back);
+  Then<w, k, v>(f, rest) => (z, st) => once(y, k, z, f, st, (u : A) => Path<A>(step)[u, e], rest);
+}
+erased function goesBy<A>(step : (A, A) -> Prop, e : A, m : A, first : step(e, m), x : A, p : Path<A>(step)[x, e]) -> Goes<A>(step, x) = switch p {
+  Stay<w>() => goesOf<A>(step, e, m, first);
+  Then<w, k, v>(f, rest) => goesOf<A>(step, x, k, f);
+}
+
+// a functional walk whose starts all lead to e, with e on a cycle: everything that can be reached has a step on
+erased function trapped<A>(start : (A) -> Prop, step : (A, A) -> Prop, e : A, once : Functional<A>(step),
+    toE : (s : A, h : start(s)) -> Path<A>(step)[s, e], cycle : Path1<A>(step)[e, e], x : A, r : Reach<A>(start, step)[x]) -> Goes<A>(step, x) =
+  switch cycle {
+    MkPath1<a, m, b>(first, back) =>
+      goesBy<A>(step, e, m, first, x, reachIn<A>(start, step, (u : A) => Path<A>(step)[u, e], toE,
+        (y : A, z : A, p : Path<A>(step)[y, e], st : step(y, z)) => stillToBy<A>(step, e, once, m, first, back, y, p)(z, st), x, r));
+  }
+
+export { Reach, Begin, Next, reachInBy, reachIn, nextOf, Before, MkBefore, ltDown, reachBelow, fromBefore, noneBefore, reachAll,
+  Path, Stay, Then, Path1, MkPath1, thenOf, path1Of, stayOf, pathJoin, path1Join, path1Path, pathSnoc, pathReach, Functional, Goes, MkGoes, goesOf, stillToBy, goesBy, trapped }

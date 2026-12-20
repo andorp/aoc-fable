@@ -360,3 +360,277 @@ three; no wrong number and no other refusal.
 - **That `walk` ends.** It is a `while` loop, untrusted, with no measure. A walk that didn't stop would give no answer, never a wrong one (it
   stops at the latest when a state repeats, after at most four steps per place).
 - **The compiler** and node.
+
+# Part 2
+
+**Puzzle.** Put one new obstruction somewhere so that the guard walks in a loop for ever. It must go on floor, not where she stands. How many
+places would do? In the example, **6**. On our input the reference ([`reference/part2.py`](reference/part2.py)) prints **1655**. Its brute
+force, which blocks each of the 16,077 floor places and walks her step by step, gives the same number in 42 s. Its fast version starts each walk
+where she would first step onto the place, and jumps from obstruction to obstruction with a binary search.
+
+**What carries over, and what doesn't.** Part 1 proved where she can be on *one* map. Part 2 asks about 16,077 maps, one per floor place, and the
+count needs every one of them settled both ways: the places that trap her are counted, and every other place must be proven *not* to. A loop is
+easy to certify: a cycle of states she reaches. Leaving is easy too: a path to the edge. The question is how to settle 16,077 maps in well under a
+second, and with what proofs.
+
+**Plan.**
+
+1. The specification is part 1's, on another map: a place is `Stuck` when it is floor and, with a block there (`put`), she never `Leaves`.
+2. Every place gets a *verdict* with its proof: holds, lacks, or open (a refusal). A loop that counts the verdicts, over a list of every place
+   once, is proven to give exactly the number of places with the property (`countVerdicts`, new in [`lib/howmany.fab`](../../lib/howmany.fab) M6).
+3. A floor place that part 1's marks never reach changes nothing: every state of the old map is a state of the new one, so she still leaves. One
+   theorem, from part 1's closed marks, settles 11,195 of the 16,077 floor places at O(1) each.
+4. On the 4,882 places of her walk, she walks the new map one straight run at a time. A table of runs (where she stops, walking straight on
+   from every place in every way) is tested once against the map. Then a leg of the walk is decided in O(1), and proven step by step by an
+   erased induction along the run.
+5. A walk that comes back to a state proves she never leaves: the rules allow one move per state, so from her start she can only go round the
+   cycle (`trapped`, new in [`lib/reach.fab`](../../lib/reach.fab) H4).
+
+Today's ideas:
+
+- **A count of a property decided place by place.** `Verdict<A>(P, x)` carries a proof that `P(x)` holds or a refutation, and `countVerdicts`
+  turns a walk over a list into a `HowMany`. The list need not be computed by anything proven, only shown to hold each place once and to hold
+  every place with the property.
+- **A theorem instead of 11,195 simulations.** "Off her walk, nothing changes" is `reachIn` applied to the pair (reached on the old map,
+  reached on the new one): every step of the old map is a step of the new one, unless it enters x, which no marked state does.
+- **A loop from a cycle, for a deterministic system.** If every state has at most one move (`Functional`), every start reaches e and e
+  returns to itself, then every state she can be in is on that path or that cycle, so each has a move: none faces off the map.
+- **Jumps proven by erased induction.** The run table makes a leg O(1) at run time. The proof that she really walks that run, step by step,
+  is an erased recursion that the JavaScript never sees.
+
+## 10. The specification: one more obstruction
+
+```fable
+function put(g : List<List<Cell>>, x : Pos) -> List<List<Cell>> = setAt<Cell>(g, x, Block)
+```
+
+```fable
+function Stuck(g : List<List<Cell>>) -> (Pos) -> Prop =
+  (x : Pos) => And(IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd)
+```
+
+```fable
+data Answer2(text : List<String>) {
+  MkAnswer2(lab : Lab(text), n : Int, erased ok : HowMany<Pos>(Stuck(rowsOf(text, lab)), n))
+}
+```
+
+`setAt` is new in [`lib/grid.fab`](../../lib/grid.fab) (G9), with what it does as an equation: `atSetIs` says that the cell at q of the new
+grid is a block if q is x and there was a cell there, and the old cell otherwise. It is proven from `nthSet` (a list lemma, new in
+[`lib/list.fab`](../../lib/list.fab)) and holds off the map too, where nothing changes (`refill` of `None` is `None`, [`lib/option.fab`](../../lib/option.fab)).
+`isFloor` is the puzzle's "can't be placed at the guard's starting position", and a little more: an obstruction already there is no new one.
+
+`Stuck(g)` is a predicate, so `Answer2` counts with 2025 Day 4's `HowMany`. The number printed is the one the specification allows
+(`printed2`, `oneHowMany`), and `Leaves` is part 1's: "she never leaves" is `Leaves(…) -> Absurd`, a function no program runs.
+
+## 11. Three kinds of place, one verdict each
+
+```fable
+data Verdict<A>(P : (A) -> Prop, x : A) { Holds(erased yes : P(x)) | Lacks(erased no : (h : P(x)) -> Absurd) | Open(why : String) }
+```
+
+A `Verdict` is a proof that P holds at x (`Holds`), a refutation (`Lacks`), or a reason to refuse (`Open`), and `countVerdicts` asks one per
+element of a list:
+
+```fable
+function countVerdicts<A, H>(erased P : (A) -> Prop, decide : (h : Option<H>, x : A) -> Verdict<A>(P, x), xs : List<A>, hs : List<H>,
+    erased once : Distinct<A>[xs], erased cover : (x : A, h : P(x)) -> Elem<A>[x, xs]) -> CountOf<A>(P) =
+```
+
+Its loop keeps what it has seen newest first, and `reverseOnto(seen, rest)` is the list at every step by computation. The invariant is a
+`HowMany` of the places with P *among those seen*, so at the end `cover` turns it into one of all of them. The hints (`hs`, one per element)
+are passed to `decide` and trusted for nothing. The list here is lib/around.fab's `scanGrid` of every place, with `gridOnce` for "each once"
+and `gridEvery` for "every place on the map". A place with `Stuck` is floor, so it is on the map (`cover`).
+
+`decideAt` then splits on the cell. Anything but floor is refuted by the `isFloor` half of `Stuck` (`notFloor`). Floor goes to `onFloor`, which
+splits on part 1's marks.
+
+## 12. Away from her walk, nothing changes
+
+Part 1 proved the marks closed: every state she can be in is marked (`closedAll`). A floor place x with no mark in any way is therefore never
+stood on, and the steps that never enter x are the same on the new map:
+
+```fable
+function Both(g : List<List<Cell>>, x : Pos) -> (Stand) -> Prop = (s : Stand) => And(Patrol(g)(s), Patrol(put(g, x))(s))
+```
+
+`transfer` applies part 1's `reachIn` to `Both`. The start is a start of the new map (`startStays`: x is floor, so she isn't there). A turn is
+still a turn, since a block stays a block (`blockAhead`). A step forward into q is still allowed, since q is marked (closed), so it isn't x
+(`notThere`), and away from x the map is the same (`freeStays`, from `atSetApart`). Then `leavesStays` carries part 1's exit over: she
+leaves the new map at the same place, since off the map stays off the map (`noneAhead`). 11,195 of our 16,077 floor places are settled by one
+look at their four marks and this theorem. The simulation it replaces would be 11,195 walks of the whole route.
+
+The theorem is about the map with x blocked. It needs no claim about her new walk. Part 1's certificate (`okOn`, `leavesOn`, exported for
+this) is run once and reused for every place.
+
+## 13. Runs: where she stops, walking straight on
+
+On her walk the new block matters, and her new walk must be proven. Step by step that is up to 4 · 16,900 steps per place. The standard
+technique is to move by jumps: from a state, she walks straight to the place before the next obstruction, or off the map. We precompute that
+for every place and way, as a label laid over the map (part 1's `labelGrid`):
+
+```fable
+data Run { MkRun(stop : Pos, k : Nat, off : Bool) }
+```
+
+`k` is the number of steps to `stop`, and `off` says whether the map ends in front of the stop (else an obstruction stands there). Like part 1's
+marks, the labels are a hint tested place by place against the neighbour in that way:
+
+```fable
+function runOk(o : Option<Run>, n : Option<L2>, d : Dir) -> Bool = switch o {
+```
+
+A run of no steps has the map's end or an obstruction in front, as `off` says. A longer one has a free neighbour whose run that way has the
+same stop, one step shorter. And a run of no steps stops where it is (`stopOk`, a `gridIx` test, since it needs the position). From these,
+`runStep` gives the next place of a run with its label, and `runEnd` what is in front at its end.
+
+One more fact is needed, and it is about the table, not the map. **Two places with the same stop and the same number of steps left are one
+place** (`runInj`): by induction on k, the places in front are one place, and a step can be taken back (`nbBack`, from
+`nbReturns`, lib/grid.fab G8, written for part 1). That is what lets a label say where x is on a run without looking at the run.
+
+## 14. Legs: is the new block on her way?
+
+x is on the run from p exactly when x's own run that way has the same stop and fewer steps left:
+
+```fable
+function hitBy(b : Bool, kx : Nat, k : Nat) -> Bool = b ? natLt(kx, k) : false
+```
+
+Two labels and two comparisons decide it. Both outcomes are proven by an induction along the run that only the checker runs:
+
+- **The run misses x** (`walkFree`, ending in `RanTo`): every place of the run is free on the new map, since a place that were x would have x's
+  label, and the test would have found it (`notXFree`). She walks to the stop, and what is in front there is what was.
+- **The run meets x** (`walkHit`, ending in `HitAt`): she walks until the place whose number of steps left is x's plus one. The place in front
+  of it has x's stop and number, so by `runInj` it *is* x, and she turns there (`hitTurn`). The place where she turns is computed from x, one
+  step back (`nbP(x, opp(d))`), so the program needn't know how far she walked.
+
+A leg (`legAt`) returns `Gone` with an `Escape` (a path to a state facing off the new map), `Onto` with a `Path1` (a path of at least one
+move to the next state), or `Lost` when labels are missing (a refusal). The paths are `prop`s, new in lib/reach.fab: `Path` (none or more
+moves) and `Path1`, with `pathJoin`, `pathSnoc`, `pathReach`. In the JavaScript a leg is
+
+```
+function legRun(x, p, d, stop, k, off, rest, sx, kx, ox) {
+  {
+    const $sw = decideBool(hitBy(posEq(sx, stop), kx, k));
+```
+
+with every proof gone, and `walkFree`, `walkHit`, `runInj` absent.
+
+**The route.** Until the new block is on her way, she walks part 1's walk. `routeFrom` lays its legs out once, each with its run's label and
+an erased proof that it is the label. A candidate's walk takes them in order until one meets x, and looks up labels after that: 74% of the
+418,142 legs on our input come from the route. A leg's next leg starts where it turns, which `Route`'s index says:
+
+```fable
+  | RLeg(p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool, erased e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, k, off))],
+```
+
+## 15. Leaving, and never leaving
+
+Leaving is a path from her start to an `Escape` (`leavesOf`): `pathReach` makes the end reachable, and its state faces off the map.
+
+Never leaving is lib/reach.fab's new theorem:
+
+```fable
+erased function trapped<A>(start : (A) -> Prop, step : (A, A) -> Prop, e : A, once : Functional<A>(step),
+```
+
+with the rules' determinism stated in Leibniz's form, since a `prop` eliminates only into a proposition (2025 Day 11):
+
+```fable
+function Functional<A>(step : (A, A) -> Prop) -> Prop 1 =
+```
+
+`Prop 1`, not `Prop`: the type quantifies over every predicate `P : (A) -> Prop`, so it lives one universe up (the universes are
+predicative, Hitchhiker §9). Written `-> Prop`, it is
+`cannot unify Prop 1 with Prop`. If every start has a path to e, e has a path of at least one move back to e, and each state has at most one
+move, then every state reached is on that path or that cycle, so it has a move (`Goes`). A state facing off the map has none (part 1's
+`noMoveOut`), so she never leaves (`trappedExit`). The proof is `reachIn` with the invariant "has a path to e": it holds at the
+starts, and a step keeps it, since by `once` the step taken is the path's first (at e itself, the cycle's first).
+
+The day proves `moveOnce`, that part 1's `Move` is functional on any map: two `Forward`s go to one place (`someInj`), and a `Turn` and a
+`Forward` can't both apply (`blockFree`). Every start of the new map is hers: a `gridIx` test that every guard on the map is at her place,
+facing her way (`guardsAt`), run once.
+
+The hint for a cycle is `Cycles(j, m)`: j legs to a state e, then m legs back to e, compared with `sameStand`, proven sound (`standSound`).
+
+## 16. The program
+
+`plan` is plain code with arrays. It computes the run table by one sweep per way, from the side she walks towards (a run is its neighbour's
+plus one step), in O(places). Then, for each of the 4,882 candidates, it walks with jumps and stamps every state with the candidate's number and
+the leg, so a state met again gives `Cycles(j, m)` and an edge gives `Exits(n)`: O(legs), 418,142 on our input, 155 at most. It walks the
+same legs as the proven walkers, and nothing it says is believed. A wrong hint makes the walker fall short or overshoot, and the place is
+refused. The walk is capped at 4 · places legs: a run table wrong by one (each run two steps too long) made the hint walk off the arrays
+and loop for ever, before the test of the table could refuse it.
+
+The certificate's order is part 1's certificate (her marks closed, her exit), her start and its uniqueness, the run table's two tests, the
+route, and then `countVerdicts`. Every test is O(places), and a verdict is O(legs) on the walk and O(1) elsewhere.
+
+**Natural numbers built once.** Stops, step counts and leg counts are `Nat`s, unary. Built per hint with `intToNat`, the leg counts of the
+spiral below took 1.5 GB at 410 × 410; taken from one array of every number up to the number of states (`nats`, whose entries share their
+tails), 588 MB.
+
+Both bundles take 0.6 s on the input, about what the same algorithm without proofs took (0.61 s, a skeleton we timed first). The input
+stacked has several guards, so [`reference/gen.py`](reference/gen.py)'s spiral is the large test: every place of her walk is a candidate, and
+each candidate's walk goes round most of the spiral, O(n) legs for O(n²) candidates. At 130 × 130 (1,953 places trap her) 0.75 s, at 225 × 225
+(6,050) 2.6 s, at 410 × 410 (20,503) 18.5 s, in both bundles. The reference's jumps take 0.18 s, 1.2 s and 15.8 s there. A profile at 225
+puts a quarter of the time in `legRun`: `posEq` and `natLt` compare unary numbers, O(n) per leg. That is a factor the input doesn't feel.
+
+## 17. Pins (part 2)
+
+What part 2 adds to the specification is `put` and `isFloor`. The rules and `Leaves` are part 1's, pinned there.
+
+```fable
+const putPinned : Id<List<String>>[map(render, put(smallRows, MkPos(S(Z), S(S(Z))))), Cons(".#.", Cons(".^#", Nil))] = Refl;
+const putOffMap : Id<List<String>>[map(render, put(smallRows, MkPos(S(S(Z)), Z))), Cons(".#.", Cons(".^.", Nil))] = Refl;
+```
+
+A `put` that swapped row and column fails `putPinned`, and also `putIs`'s proof. Only the pin is reported, until the pins are deleted
+(the gotcha of 2026 Days 8 and 9). `floorOnly` pins that only floor counts. The pins cost no measurable check time.
+
+## 18. Try breaking it (part 2)
+
+Every variant below was checked in the scratchpad (`fable check`, then `fable run` on the example and the input when it checks):
+
+| variant | result |
+|---|---|
+| the run test doesn't compare the neighbour (`S(k1) => true`) | `cannot unify IsTrue(runOk(Some<Run>(MkRun(stop, S(k), off)), …)) with IsTrue(sameRun(runIn(…), stop, k, off))` in `runStep` |
+| `hitBy` with `natLeq` for `natLt` (x one step further counts as met) | `cannot unify Id<Bool>[hitBy(b, kx, S(r1)), false] with Id<Bool>[natLt(kx, S(r1)), false]` in `hitDown` |
+| `stopHere` accepts any stop | `cannot unify IsTrue(stopHere(r, c, Some<Run>(MkRun(stop, Z, off)))) with IsTrue(posEq(stop, MkPos(r, c)))` |
+| `guardIs` accepts any guard | `cannot unify IsTrue(guardIs(p0, d0, r, c, Guard(e))) with IsTrue(both(posEq(MkPos(r, c), p0), eq(e, d0)))` |
+| `sameStand` compares places only | `cannot unify IsTrue(sameStand(At(p, d), At(q, e))) with IsTrue(both(posEq(p, q), eq(d, e)))` |
+| an off-path place settled without its marks (`trivial` for `unOf(…)`) | `cannot unify Truth with IsTrue(unmarked(here1(g, h, x)))` |
+| `Stuck` without `isFloor` | `cannot unify Stuck(g)(x) with And(IsTrue(isFloor(…)), …)` in `notFloor` |
+| the plan: runs one step too long | `refused: a run doesn't fit the map` (after the cap of section 16; before it, a hang) |
+| the plan: a cycle one leg too long | `refused: she doesn't come back where the hint says` |
+| the plan: x met only before the last step of a run (`t < k`) | `refused: she doesn't leave after the legs the hint says` |
+| the plan: no hint for row 0 | `6` on the example (no candidate there), `refused: the hint skips a place of her walk` on the input |
+
+The cases [`cases/trap-front`](cases/trap-front) (the block right in front of her start, 1), [`trap-double`](cases/trap-double) (a loop with a
+double turn, 1), [`trap-ragged`](cases/trap-ragged) (rows of different lengths, 1) and [`trap-many`](cases/trap-many) (4) were drawn by a search
+over small random maps for those features. Part 1's cases give 0 or part 1's refusals; a map she never leaves is refused (`cases/loop`), since
+part 1's certificate is what settles the places off her walk.
+
+## 19. Running it (part 2)
+
+```
+fable run 2024/day06/part2.fab 2024/day06/example     # 6
+fable run 2024/day06/part2.fab 2024/day06/input       # 1655
+scripts/run.sh 2024 6 2                               # both bundles, timed
+python3 2024/day06/reference/sweep2.py                # random maps: the brute force, the fast reference and both bundles
+```
+
+`fable check` takes 30 s, most of it part 1 with its pins, checked again on import; against a copy of part 1 without its pins, 11.5 s.
+The walkers (`escapes`, `toLoop`, `cycleOn`) and `countVerdicts`' loop are `while (true)` loops in both bundles. `routeFrom` is a plain recursion
+under a constructor, as deep as part 1's walk has legs (141 on the input).
+
+The sweep ([`reference/sweep2.py`](reference/sweep2.py)) draws part 1's random maps and ten spirals, and compares the brute force, the fast
+reference and both bundles: on 310 maps (seed 1) 303 were answered, 32 with a place that traps her, and 7 were loops refused by all; on 510 (seed
+7) 503 answered, 48 with such a place, 7 loops. No wrong number and no refusal.
+
+## What is *not* proven (part 2)
+
+- **The specification** of part 1, and `put` and `isFloor` (pinned, section 17).
+- **That the certificate passes** (completeness). Part 1's certificate must pass, so a map she never leaves is refused, though part 2's question
+  makes sense there. The plan must give hints the walkers accept. The sweep, the cases and the spirals saw no refusal of a map she leaves.
+- **That `plan` ends.** It is plain code with `while` loops; its hint walk is capped, its sweeps are bounded `for` loops.
+- The reading, the compiler and node, as in part 1.

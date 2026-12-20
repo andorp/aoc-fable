@@ -1,0 +1,1011 @@
+// 2024 Day 6, part 2: how many places one new obstruction would make the guard walk in a loop.
+//
+//   fable run 2024/day06/part2.fab 2024/day06/example   # 6
+//   fable run 2024/day06/part2.fab 2024/day06/input
+//
+// The tutorial is 2024/day06/README.md (part 2). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day06/part2.md)
+// ===========================================================================
+//
+//   (a) "adding a single new obstruction"
+//                              -> `put`: the map with a block at one place (lib/grid.fab's `setAt`) (section 1)
+//   (b) "The new obstruction can't be placed at the guard's starting position"
+//                              -> `Stuck` asks for floor: not her place, and not an obstruction already there,
+//                                 which would be no new one                                   (section 1)
+//   (c) "the guard will get stuck in a loop"
+//                              -> on the new map she never leaves: `Leaves` (part 1) is refuted  (section 1)
+//   (d) "How many different positions could you choose for this obstruction?"
+//                              -> `HowMany` of the places with `Stuck`                         (section 1)
+//
+// The rules are part 1's, run on another map: the specification is part 1's `Leaves`, refuted. Nothing new is
+// said about how she walks.
+//
+// The program has three kinds of place to settle. A place that is not floor is not counted. A floor place
+// she never stands on in part 1's walk changes nothing: every state she can be in on the old map she can be in
+// on the new one (`transfer`), so she still leaves. Only the places of her walk need a look, 4,882 on our
+// input. For those, a table laid over the map gives, for every place and way, where she would stop walking
+// straight on (a run: the place before the next obstruction, or the edge). A test of each place against its
+// neighbour proves the table. A candidate's walk then takes one step per straight line, a leg, and a leg can
+// be proven in one go: the new block is on the line or not, which the table tells in O(1). The legs come
+// with the paths of the rules (lib/reach.fab's `Path`), so a walk that comes back to a state it was in is a
+// proof that she is trapped there (`trapped`), and one that ends facing off the map is a proof that she leaves.
+// A walk without proofs, in arrays, says how many legs to take: the hint. A wrong hint is a refusal.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, map } from "fable:list"
+import { Option, None, Some, isNone, isSome } from "fable:option"
+import { Nat, Z, S, natLt, natLeq, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFromList, arrayLength, arrayGet, arrayGetOr, arraySet, arrayFill, arrayNew, arrayPush } from "fable:array"
+import { both, not, andL, andR, idIsTrue, refute, And, andOf, andFst, andSnd, eqB, boolSame, notBoth, Decided, Passes, Fails, decideBool } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natEq } from "../../lib/nat.fab"
+import { natSound, natEqRefl, ltSucc, ltStep, shiftZ } from "../../lib/natprops.fab"
+import { someInj, noneSome, refill } from "../../lib/option.fab"
+import { Elem } from "../../lib/elem.fab"
+import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nbP, nth2, nbAt, atPos, Labelled, MkLabelled, labelGrid, itemOf, labelAt,
+  Four, MkFour, pick, allDirs, dirIn, turnRight, posEq, posSound, posRefl, dirSound, nbReturns, gridIx, gridIxAt,
+  setAt, atSetIs, atSetApart, atSetHere } from "../../lib/grid.fab"
+import { HowMany, oneHowMany, Verdict, Holds, Lacks, Open, CountOf, Counts, Unsettled, countVerdicts } from "../../lib/howmany.fab"
+import { around, allPass, allPassAt, sides, sidesIs, scanGrid, gridEvery, gridOnce } from "../../lib/around.fab"
+import { Reach, Begin, nextOf, reachIn, Path, Path1, stayOf, pathJoin, path1Join, path1Path, pathSnoc, pathReach, thenOf,
+  Functional, Goes, MkGoes, trapped } from "../../lib/reach.fab"
+import { readBack, exactLines } from "../../lib/reading.fab"
+import { Bin } from "../../lib/bin.fab"
+import { Cell, Floor, Block, Guard, render, guess, isBlock, isFree, facesAt, Lab, rowsOf, labOf, Stand, At, ahead, Starts, Move, Turn, Forward,
+  Moves, Patrol, Leaves, Exit, noMoveOut, Steps, L, stepAt, fits, OK, closedAll, Walked, Out, Loops, walk, exitIn, okOn, leavesOn } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification: a place where one more obstruction traps her
+// ---------------------------------------------------------------------------
+
+// Challenge: "adding a single new obstruction". The map with a block at x (lib/grid.fab's `setAt`; off the
+// map nothing changes).
+function put(g : List<List<Cell>>, x : Pos) -> List<List<Cell>> = setAt<Cell>(g, x, Block)
+
+// Challenge: "The new obstruction can't be placed at the guard's starting position". Floor: not where she
+// stands, and not where an obstruction already is (that would be no new one).
+function isFloor(o : Option<Cell>) -> Bool = switch o { None => false; Some(c) => switch c { Floor => true; Block => false; Guard(d) => false; }; }
+
+// Challenge: "the guard will get stuck in a loop". On floor, and with a block there she never leaves.
+// Part 1's rules and part 1's `Leaves`, on the new map.
+function Stuck(g : List<List<Cell>>) -> (Pos) -> Prop =
+  (x : Pos) => And(IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd)
+
+// Challenge: "How many different positions could you choose for this obstruction?" The map, and the number
+// with the proof that exactly so many places trap her.
+data Answer2(text : List<String>) {
+  MkAnswer2(lab : Lab(text), n : Int, erased ok : HowMany<Pos>(Stuck(rowsOf(text, lab)), n))
+}
+
+// Helper: the number, as text. Whatever number of places the specification allows, that is what gets printed.
+function shown2(erased text : List<String>, answer : Answer2(text)) -> String = showInt(answer.n)
+erased function printed2(text : List<String>, answer : Answer2(text), n : Int, spec : HowMany<Pos>(Stuck(rowsOf(text, answer.lab)), n))
+    -> Id<String>[shown2(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<Pos>(Stuck(rowsOf(text, answer.lab)), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 2. The new map: what changes, and what doesn't
+// ---------------------------------------------------------------------------
+
+// Helper: what is at q on the new map (lib/grid.fab's `atSetIs`): a block at x, if there was something.
+erased function putIs(g : List<List<Cell>>, x : Pos, q : Pos)
+    -> Id<Option<Cell>>[atPos<Cell>(put(g, x), q), posEq(q, x) ? refill<Cell>(atPos<Cell>(g, q), Block) : atPos<Cell>(g, q)] =
+  atSetIs<Cell>(g, x, Block, q)
+
+// a block stays a block, nothing stays nothing
+erased function blockKeepsAt(b : Bool, c : Cell, h : IsTrue(isBlock(Some(c)))) -> IsTrue(isBlock(b ? Some(Block) : Some(c))) {
+  if (b) { return trivial; }
+  return h;
+}
+erased function blockKeeps(b : Bool, o : Option<Cell>, h : IsTrue(isBlock(o))) -> IsTrue(isBlock(b ? refill<Cell>(o, Block) : o)) = switch o {
+  None => switch h { };
+  Some(c) => blockKeepsAt(b, c, h);
+}
+erased function blockStays(g : List<List<Cell>>, x : Pos, q : Pos, h : IsTrue(isBlock(atPos<Cell>(g, q)))) -> IsTrue(isBlock(atPos<Cell>(put(g, x), q))) =
+  transport((z : Option<Cell>) => IsTrue(isBlock(z)), sym(putIs(g, x, q)))(blockKeeps(posEq(q, x), atPos<Cell>(g, q), h))
+erased function blockAhead(g : List<List<Cell>>, x : Pos, o : Option<Pos>, h : IsTrue(isBlock(nbAt<Cell>(g, o)))) -> IsTrue(isBlock(nbAt<Cell>(put(g, x), o))) = switch o {
+  None => h;
+  Some(q) => switch q { MkPos(r, c) => blockStays(g, x, MkPos(r, c), h); };
+}
+erased function noneKeepsAt(b : Bool) -> IsTrue(isNone<Cell>(b ? refill<Cell>(None<Cell>, Block) : None<Cell>)) {
+  if (b) { return trivial; }
+  return trivial;
+}
+erased function noneKeeps(b : Bool, o : Option<Cell>, h : IsTrue(isNone<Cell>(o))) -> IsTrue(isNone<Cell>(b ? refill<Cell>(o, Block) : o)) = switch o {
+  None => noneKeepsAt(b);
+  Some(c) => switch h { };
+}
+erased function noneAhead(g : List<List<Cell>>, x : Pos, o : Option<Pos>, h : IsTrue(isNone<Cell>(nbAt<Cell>(g, o)))) -> IsTrue(isNone<Cell>(nbAt<Cell>(put(g, x), o))) = switch o {
+  None => h;
+  Some(q) => switch q {
+    MkPos(r, c) => transport((z : Option<Cell>) => IsTrue(isNone<Cell>(z)), sym(putIs(g, x, MkPos(r, c))))(noneKeeps(posEq(MkPos(r, c), x), atPos<Cell>(g, MkPos(r, c)), h));
+  };
+}
+// away from x nothing changes
+erased function freeStays(g : List<List<Cell>>, x : Pos, q : Pos, f : IsTrue(isFree(atPos<Cell>(g, q))), apart : Id<Bool>[posEq(q, x), false])
+    -> IsTrue(isFree(atPos<Cell>(put(g, x), q))) =
+  transport((z : Option<Cell>) => IsTrue(isFree(z)), sym(atSetApart<Cell>(g, x, Block, q, apart)))(f)
+// at x, on floor, a block
+erased function floorRefill(o : Option<Cell>, f : IsTrue(isFloor(o))) -> IsTrue(isBlock(refill<Cell>(o, Block))) = switch o {
+  None => switch f { };
+  Some(c) => trivial;
+}
+erased function blockAtX(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x)))) -> IsTrue(isBlock(atPos<Cell>(put(g, x), x))) =
+  transport((z : Option<Cell>) => IsTrue(isBlock(z)), sym(atSetHere<Cell>(g, x, Block)))(floorRefill(atPos<Cell>(g, x), fx))
+
+// floor is not where she starts
+erased function floorNotFaces(o : Option<Cell>, d : Dir, f : IsTrue(isFloor(o)), h : IsTrue(facesAt(o, d))) -> Absurd = switch o {
+  None => switch f { };
+  Some(c) => switch c { Floor => switch h { }; Block => switch f { }; Guard(e) => switch f { }; };
+}
+// her start is her start on the new map, and the new map has no other
+erased function startStays(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), s : Stand)
+    -> (h : Starts(g)(s)) -> Starts(put(g, x))(s) = switch s {
+  At(p, d) => (h) => switch decideBool(posEq(p, x)) {
+    Passes(yes) => switch floorNotFaces(atPos<Cell>(g, x), d, fx,
+      transport((z : Pos) => IsTrue(facesAt(atPos<Cell>(g, z), d)), posSound(p, x)(idIsTrue(posEq(p, x), yes)))(h)) { };
+    Fails(no) => transport((z : Option<Cell>) => IsTrue(facesAt(z, d)), sym(atSetApart<Cell>(g, x, Block, p, no)))(h);
+  };
+}
+erased function facesRefill(o : Option<Cell>, d : Dir, h : IsTrue(facesAt(refill<Cell>(o, Block), d))) -> IsTrue(facesAt(o, d)) = switch o {
+  None => h;
+  Some(c) => switch h { };
+}
+erased function facesBack(b : Bool, o : Option<Cell>, d : Dir, h : IsTrue(facesAt(b ? refill<Cell>(o, Block) : o, d))) -> IsTrue(facesAt(o, d)) {
+  if (b) { return facesRefill(o, d, h); }
+  return h;
+}
+
+// THE RULES ALLOW ONE STEP AT A TIME: from each state at most one move, on any map (lib/reach.fab's `Functional`)
+erased function blockFree(o : Option<Cell>, b : IsTrue(isBlock(o)), f : IsTrue(isFree(o))) -> Absurd = switch o {
+  None => switch b { };
+  Some(c) => switch c { Floor => switch b { }; Block => switch f { }; Guard(e) => switch b { }; };
+}
+erased function turnNotForward(g : List<List<Cell>>, p : Pos, d : Dir, q : Pos, b : IsTrue(isBlock(ahead(g, p, d))),
+    next : Id<Option<Pos>>[nbP(p, d), Some(q)], free : IsTrue(isFree(atPos<Cell>(g, q)))) -> Absurd =
+  blockFree(atPos<Cell>(g, q), transport((o : Option<Pos>) => IsTrue(isBlock(nbAt<Cell>(g, o))), next)(b), free)
+erased function moveOnceBy(g : List<List<Cell>>, y : Stand, t : Stand, z : Stand, s1 : Move(g)[y, t], s2 : Move(g)[y, z], P : (Stand) -> Prop)
+    -> (h : P(t)) -> P(z) = switch s1 {
+  Turn<p, d>(b1) => switch s2 {
+    Turn<p2, d2>(b2) => (h) => h;
+    Forward<p2, d2, q>(next, free) => (h) => switch turnNotForward(g, p, d, q, b1, next, free) { };
+  };
+  Forward<p, d, q>(next, free) => switch s2 {
+    Turn<p2, d2>(b2) => (h) => switch turnNotForward(g, p, d, q, b2, next, free) { };
+    Forward<p2, d2, q2>(next2, free2) => (h) => transport((w : Pos) => P(At(w, d)), someInj<Pos>(q, q2, trans(sym(next), next2)))(h);
+  };
+}
+erased function moveOnce(g : List<List<Cell>>) -> Functional<Stand>(Moves(g)) =
+  (y : Stand, t : Stand, z : Stand, s1 : Move(g)[y, t], s2 : Move(g)[y, z], P : (Stand) -> Prop, h : P(t)) => moveOnceBy(g, y, t, z, s1, s2, P)(h)
+
+// AWAY FROM HER WALK NOTHING CHANGES: a place part 1's marks never reach (no way marked there) is not on
+// her walk, so every state she can be in on the old map she can be in on the new one.
+function here1(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos) -> Option<L> = atPos<L>(labelGrid<Cell, Steps>(g, h), p)
+function unmarked(o : Option<L>) -> Bool = allDirs((d : Dir) => isNone<Bin>(stepAt(o, d)))
+erased function someNone<A>(o : Option<A>, a : IsTrue(isSome<A>(o)), b : IsTrue(isNone<A>(o))) -> Absurd = switch o { None => a; Some(v) => b; }
+erased function notThere(g : List<List<Cell>>, h : List<List<Steps>>, x : Pos, q : Pos, d : Dir, un : IsTrue(unmarked(here1(g, h, x))),
+    m : IsTrue(isSome<Bin>(stepAt(here1(g, h, q), d)))) -> Id<Bool>[posEq(q, x), false] = switch decideBool(posEq(q, x)) {
+  Passes(yes) => switch someNone<Bin>(stepAt(here1(g, h, x), d),
+    transport((z : Pos) => IsTrue(isSome<Bin>(stepAt(here1(g, h, z), d))), posSound(q, x)(idIsTrue(posEq(q, x), yes)))(m),
+    dirIn((c : Dir) => isNone<Bin>(stepAt(here1(g, h, x), c)), d)(un)) { };
+  Fails(no) => no;
+}
+erased function moveStays(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), x : Pos, un : IsTrue(unmarked(here1(g, h, x))),
+    y : Stand, z : Stand, st : Move(g)[y, z]) -> (rz : Patrol(g)(z)) -> Move(put(g, x))[y, z] = switch st {
+  Turn<p, d>(blocked) => (rz) => Turn(put(g, x), blockAhead(g, x, nbP(p, d), blocked));
+  Forward<p, d, q>(next, free) => (rz) => Forward(put(g, x), next, freeStays(g, x, q, free, notThere(g, h, x, q, d, un, closedAll(g, h, ok, At(q, d), rz))));
+}
+function Both(g : List<List<Cell>>, x : Pos) -> (Stand) -> Prop = (s : Stand) => And(Patrol(g)(s), Patrol(put(g, x))(s))
+erased function bothStep(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), x : Pos, un : IsTrue(unmarked(here1(g, h, x))),
+    y : Stand, z : Stand, m : Both(g, x)(y), st : Move(g)[y, z]) -> Both(g, x)(z) =
+  andOf<Patrol(g)(z), Patrol(put(g, x))(z)>(
+    nextOf<Stand>(Starts(g), Moves(g), y, z, andFst<Patrol(g)(y), Patrol(put(g, x))(y)>(m), st),
+    nextOf<Stand>(Starts(put(g, x)), Moves(put(g, x)), y, z, andSnd<Patrol(g)(y), Patrol(put(g, x))(y)>(m),
+      moveStays(g, h, ok, x, un, y, z, st)(nextOf<Stand>(Starts(g), Moves(g), y, z, andFst<Patrol(g)(y), Patrol(put(g, x))(y)>(m), st))))
+erased function bothStart(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), y : Stand, hs : Starts(g)(y)) -> Both(g, x)(y) =
+  andOf<Patrol(g)(y), Patrol(put(g, x))(y)>(Begin(Starts(g), Moves(g), hs), Begin(Starts(put(g, x)), Moves(put(g, x)), startStays(g, x, fx, y)(hs)))
+erased function transfer(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    un : IsTrue(unmarked(here1(g, h, x))), s : Stand, r : Patrol(g)(s)) -> Patrol(put(g, x))(s) =
+  andSnd<Patrol(g)(s), Patrol(put(g, x))(s)>(reachIn<Stand>(Starts(g), Moves(g), Both(g, x),
+    (y : Stand, hs : Starts(g)(y)) => bothStart(g, x, fx, y, hs),
+    (y : Stand, z : Stand, m : Both(g, x)(y), st : Move(g)[y, z]) => bothStep(g, h, ok, x, un, y, z, m, st), s, r))
+// so she still leaves
+erased function leavesStays(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    un : IsTrue(unmarked(here1(g, h, x))), l : Leaves(g)) -> Leaves(put(g, x)) = switch l {
+  Exit(p, d, r, out) => Exit(put(g, x), p, d, transfer(g, h, ok, x, fx, un, At(p, d), r), noneAhead(g, x, nbP(p, d), out));
+}
+
+// ---------------------------------------------------------------------------
+// 3. Runs: where she stops, walking straight on
+// ---------------------------------------------------------------------------
+
+// Helper (a hint the test checks): for a place and a way, the run she makes from there while nothing is in
+// front of her: k steps to the place `stop`, where the map ends in front of her (`off`) or an obstruction
+// stands. Four per place, laid over the map like part 1's step numbers.
+data Run { MkRun(stop : Pos, k : Nat, off : Bool) }
+const Runs : Type = Four<Run>;
+const L2 : Type = Labelled<Cell, Runs>;
+
+// the run of a free place one way, if there is a label
+function labRun(lab : Option<Runs>, d : Dir) -> Option<Run> = switch lab { None => None; Some(f) => Some(pick<Run>(d, f)); }
+function runIn(o : Option<L2>, d : Dir) -> Option<Run> = switch o {
+  None => None;
+  Some(y) => switch y { MkLabelled(c, lab) => isFree(Some(c)) ? labRun(lab, d) : None<Run>; };
+}
+
+// The test of one way at a free place, with its neighbour n that way: a run of no steps has the map's end
+// or an obstruction in front, as it says; a longer one has a free neighbour with the same run, one step shorter.
+function sameRun(o : Option<Run>, stop : Pos, k : Nat, off : Bool) -> Bool = switch o {
+  None => false;
+  Some(u) => switch u { MkRun(s2, k2, o2) => posEq(s2, stop) ? (natEq(k2, k) ? eqB(o2, off) : false) : false; };
+}
+function runOk(o : Option<Run>, n : Option<L2>, d : Dir) -> Bool = switch o {
+  None => true;
+  Some(u) => switch u {
+    MkRun(stop, k, off) => switch k {
+      Z => off ? isNone<Cell>(itemOf<Cell, Runs>(n)) : isBlock(itemOf<Cell, Runs>(n));
+      S(k1) => sameRun(runIn(n, d), stop, k1, off);
+    };
+  };
+}
+function jfitsBy(y : L2, f : Four<Option<L2>>) -> Bool = allDirs((d : Dir) => runOk(runIn(Some(y), d), pick<Option<L2>>(d, f), d))
+function jfits(y : L2, ns : List<Option<L2>>) -> Bool = switch sides<L2>(ns) { MkFour(u, r, dn, l) => jfitsBy(y, MkFour(u, r, dn, l)); }
+// and a run of no steps stops where it starts (a test that knows the position, lib/grid.fab's `gridIx`)
+function stopHere(r : Nat, c : Nat, o : Option<Run>) -> Bool = switch o {
+  None => true;
+  Some(u) => switch u { MkRun(stop, k, off) => switch k { Z => posEq(stop, MkPos(r, c)); S(j) => true; }; };
+}
+function stopOk(r : Nat, c : Nat, y : L2) -> Bool = allDirs((d : Dir) => stopHere(r, c, runIn(Some(y), d)))
+
+function here2(g : List<List<Cell>>, J : List<List<Runs>>, p : Pos) -> Option<L2> = atPos<L2>(labelGrid<Cell, Runs>(g, J), p)
+function round2(g : List<List<Cell>>, J : List<List<Runs>>, p : Pos) -> Four<Option<L2>> = sides<L2>(around<L2>(labelGrid<Cell, Runs>(g, J), p))
+function RunsOk(g : List<List<Cell>>, J : List<List<Runs>>) -> Prop = IsTrue(allPass<L2>(jfits, labelGrid<Cell, Runs>(g, J)))
+function StopsOk(g : List<List<Cell>>, J : List<List<Runs>>) -> Prop = IsTrue(gridIx<L2>(stopOk, labelGrid<Cell, Runs>(g, J)))
+
+// what the labelled map has at a place, or across a side, is the map's
+erased function kind2At(g : List<List<Cell>>, J : List<List<Runs>>, p : Pos) -> Id<Option<Cell>>[itemOf<Cell, Runs>(here2(g, J, p)), atPos<Cell>(g, p)] =
+  switch p { MkPos(r, c) => labelAt<Cell, Runs>(g, J, r, c); }
+erased function kind2Nb(g : List<List<Cell>>, J : List<List<Runs>>, o : Option<Pos>)
+    -> Id<Option<Cell>>[itemOf<Cell, Runs>(nbAt<L2>(labelGrid<Cell, Runs>(g, J), o)), nbAt<Cell>(g, o)] = switch o {
+  None => Refl;
+  Some(q) => kind2At(g, J, q);
+}
+
+// a place with a run is free
+erased function runFreeBy(b : Bool, o : Option<Run>, u : Run, e : Id<Option<Run>>[b ? o : None<Run>, Some(u)]) -> IsTrue(b) {
+  if (b) { return trivial; }
+  return switch noneSome<Run>(u, e) { };
+}
+erased function runFreeAt(o : Option<L2>, d : Dir, u : Run) -> (e : Id<Option<Run>>[runIn(o, d), Some(u)]) -> IsTrue(isFree(itemOf<Cell, Runs>(o))) = switch o {
+  None => (e) => switch noneSome<Run>(u, e) { };
+  Some(y) => switch y { MkLabelled(c, lab) => (e) => runFreeBy(isFree(Some(c)), labRun(lab, d), u, e); };
+}
+erased function runFree(g : List<List<Cell>>, J : List<List<Runs>>, p : Pos, d : Dir, u : Run, e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(u)])
+    -> IsTrue(isFree(atPos<Cell>(g, p))) =
+  transport((z : Option<Cell>) => IsTrue(isFree(z)), kind2At(g, J, p))(runFreeAt(here2(g, J, p), d, u)(e))
+
+// the test, read at a place with a run
+erased function runTestBy(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), p : Pos, d : Dir, u : Run, o : Option<L2>,
+    eo : Id<Option<L2>>[here2(g, J, p), o]) -> (e : Id<Option<Run>>[runIn(o, d), Some(u)]) -> IsTrue(runOk(Some(u), pick<Option<L2>>(d, round2(g, J, p)), d)) = switch o {
+  None => (e) => switch noneSome<Run>(u, e) { };
+  Some(y) => (e) => transport((z : Option<Run>) => IsTrue(runOk(z, pick<Option<L2>>(d, round2(g, J, p)), d)), e)(
+    dirIn((c : Dir) => runOk(runIn(Some(y), c), pick<Option<L2>>(c, round2(g, J, p)), c), d)(allPassAt<L2>(jfits, labelGrid<Cell, Runs>(g, J), okJ, p, y)(eo)));
+}
+erased function runTest(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), p : Pos, d : Dir, u : Run, e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(u)])
+    -> IsTrue(runOk(Some(u), nbAt<L2>(labelGrid<Cell, Runs>(g, J), nbP(p, d)), d)) =
+  transport((z : Option<L2>) => IsTrue(runOk(Some(u), z, d)), sidesIs<L2>(labelGrid<Cell, Runs>(g, J), p, d))(runTestBy(g, J, okJ, p, d, u, here2(g, J, p), Refl)(e))
+
+// ONE STEP OF A RUN: the place in front, with the same run one step shorter
+data RunNext(g : List<List<Cell>>, J : List<List<Runs>>, p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool) {
+  MkNext(q : Pos, nx : Id<Option<Pos>>[nbP(p, d), Some(q)], lab : Id<Option<Run>>[runIn(here2(g, J, q), d), Some(MkRun(stop, k, off))])
+}
+erased function runEq(s2 : Pos, k2 : Nat, o2 : Bool, stop : Pos, k : Nat, off : Bool, es : Id<Pos>[s2, stop], ek : Id<Nat>[k2, k], eo : Id<Bool>[o2, off])
+    -> Id<Option<Run>>[Some(MkRun(s2, k2, o2)), Some(MkRun(stop, k, off))] =
+  trans(cong((z : Pos) => Some<Run>(MkRun(z, k2, o2)), es), trans(cong((z : Nat) => Some<Run>(MkRun(stop, z, o2)), ek), cong((z : Bool) => Some<Run>(MkRun(stop, k, z)), eo)))
+erased function sameRunIs(o : Option<Run>, stop : Pos, k : Nat, off : Bool) -> (h : IsTrue(sameRun(o, stop, k, off))) -> Id<Option<Run>>[o, Some(MkRun(stop, k, off))] = switch o {
+  None => (h) => switch h { };
+  Some(u) => switch u {
+    MkRun(s2, k2, o2) => (h) => runEq(s2, k2, o2, stop, k, off,
+      posSound(s2, stop)(andL(posEq(s2, stop), natEq(k2, k) ? eqB(o2, off) : false, h)),
+      natSound(k2, k, andL(natEq(k2, k), eqB(o2, off), andR(posEq(s2, stop), natEq(k2, k) ? eqB(o2, off) : false, h))),
+      boolSame(o2, off)(andR(natEq(k2, k), eqB(o2, off), andR(posEq(s2, stop), natEq(k2, k) ? eqB(o2, off) : false, h))));
+  };
+}
+erased function runStepBy(g : List<List<Cell>>, J : List<List<Runs>>, p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool, o : Option<Pos>, eo : Id<Option<Pos>>[nbP(p, d), o])
+    -> (t : IsTrue(sameRun(runIn(nbAt<L2>(labelGrid<Cell, Runs>(g, J), o), d), stop, k, off))) -> RunNext(g, J, p, d, stop, k, off) = switch o {
+  None => (t) => switch t { };
+  Some(q) => switch q {
+    MkPos(r, c) => (t) => MkNext(g, J, p, d, stop, k, off, MkPos(r, c), eo, sameRunIs(runIn(here2(g, J, MkPos(r, c)), d), stop, k, off)(t));
+  };
+}
+erased function runStep(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool,
+    e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, S(k), off))]) -> RunNext(g, J, p, d, stop, k, off) =
+  runStepBy(g, J, p, d, stop, k, off, nbP(p, d), Refl)(runTest(g, J, okJ, p, d, MkRun(stop, S(k), off), e))
+
+// THE END OF A RUN: the map's end or an obstruction in front, and it is where the run stops
+erased function runEnd(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), p : Pos, d : Dir, stop : Pos, off : Bool,
+    e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, Z, off))]) -> IsTrue(off ? isNone<Cell>(ahead(g, p, d)) : isBlock(ahead(g, p, d))) =
+  transport((z : Option<Cell>) => IsTrue(off ? isNone<Cell>(z) : isBlock(z)), kind2Nb(g, J, nbP(p, d)))(runTest(g, J, okJ, p, d, MkRun(stop, Z, off), e))
+erased function stopAtBy(g : List<List<Cell>>, J : List<List<Runs>>, okS : StopsOk(g, J), r : Nat, c : Nat, d : Dir, stop : Pos, off : Bool, o : Option<L2>,
+    eo : Id<Option<L2>>[nth2<L2>(labelGrid<Cell, Runs>(g, J), r, c), o]) -> (e : Id<Option<Run>>[runIn(o, d), Some(MkRun(stop, Z, off))]) -> Id<Pos>[stop, MkPos(r, c)] = switch o {
+  None => (e) => switch noneSome<Run>(MkRun(stop, Z, off), e) { };
+  Some(y) => (e) => posSound(stop, MkPos(r, c))(transport((z : Option<Run>) => IsTrue(stopHere(r, c, z)), e)(
+    dirIn((t : Dir) => stopHere(r, c, runIn(Some(y), t)), d)(gridIxAt<L2>(stopOk, labelGrid<Cell, Runs>(g, J), r, c, y)(eo)(okS))));
+}
+erased function stopAt(g : List<List<Cell>>, J : List<List<Runs>>, okS : StopsOk(g, J), p : Pos, d : Dir, stop : Pos, off : Bool)
+    -> (e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, Z, off))]) -> Id<Pos>[stop, p] = switch p {
+  MkPos(r, c) => (e) => stopAtBy(g, J, okS, r, c, d, stop, off, here2(g, J, MkPos(r, c)), Refl)(e);
+}
+
+// ONE RUN, ONE PLACE PER LENGTH: two places with the same stop and the same number of steps are one place.
+// The places in front are, by induction, and a step can be taken back (lib/grid.fab's `nbReturns`).
+erased function oppOpp(d : Dir) -> Id<Dir>[opp(opp(d)), d] = switch d { Up | Right | Down | Left => Refl; }
+erased function nbBack(a : Pos, d : Dir, b : Pos, e : Id<Option<Pos>>[nbP(a, d), Some(b)]) -> Id<Option<Pos>>[nbP(b, opp(d)), Some(a)] =
+  nbReturns(a, opp(d), b, transportT((z : Dir) => Id<Option<Pos>>[nbP(a, z), Some(b)], sym(oppOpp(d)))(e))
+erased function nbInj(q1 : Pos, q2 : Pos, d : Dir, n : Pos, e1 : Id<Option<Pos>>[nbP(q1, d), Some(n)], e2 : Id<Option<Pos>>[nbP(q2, d), Some(n)]) -> Id<Pos>[q1, q2] =
+  someInj<Pos>(q1, q2, trans(sym(nbBack(q1, d, n, e1)), nbBack(q2, d, n, e2)))
+erased function runInj(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), okS : StopsOk(g, J), d : Dir, r : Nat, q1 : Pos, q2 : Pos, s : Pos, o1 : Bool, o2 : Bool,
+    e1 : Id<Option<Run>>[runIn(here2(g, J, q1), d), Some(MkRun(s, r, o1))], e2 : Id<Option<Run>>[runIn(here2(g, J, q2), d), Some(MkRun(s, r, o2))]) -> Id<Pos>[q1, q2] = switch r {
+  Z => trans(sym(stopAt(g, J, okS, q1, d, s, o1)(e1)), stopAt(g, J, okS, q2, d, s, o2)(e2));
+  S(r1) => injNext(g, J, okJ, okS, d, r1, q1, q2, s, o1, o2, runStep(g, J, okJ, q1, d, s, r1, o1, e1), runStep(g, J, okJ, q2, d, s, r1, o2, e2));
+}
+erased function injNext(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), okS : StopsOk(g, J), d : Dir, r1 : Nat, q1 : Pos, q2 : Pos, s : Pos, o1 : Bool, o2 : Bool,
+    n1 : RunNext(g, J, q1, d, s, r1, o1), n2 : RunNext(g, J, q2, d, s, r1, o2)) -> Id<Pos>[q1, q2] = switch n1 {
+  MkNext(a, nx1, lab1) => switch n2 {
+    MkNext(b, nx2, lab2) => nbInj(q1, q2, d, a, nx1,
+      transportT((z : Pos) => Id<Option<Pos>>[nbP(q2, d), Some(z)], sym(runInj(g, J, okJ, okS, d, r1, a, b, s, o1, o2, lab1, lab2)))(nx2));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 4. Legs: a run on the new map, with the block x on it or not
+// ---------------------------------------------------------------------------
+
+// Helper: x is on the run from a place with `k` steps to `stop` when x's own run that way has the same stop
+// and fewer steps (`kx`). O(1), from the two labels: no step of the run is looked at.
+function hitBy(b : Bool, kx : Nat, k : Nat) -> Bool = b ? natLt(kx, k) : false
+
+// one step shorter: still not on it
+erased function ltDownFalse(a : Nat, m : Nat, h : Id<Bool>[natLt(a, S(m)), false]) -> Id<Bool>[natLt(a, m), false] = switch decideBool(natLt(a, m)) {
+  Passes(yes) => switch refute(natLt(a, S(m)), h, ltStep(a, m)(idIsTrue(natLt(a, m), yes))) { };
+  Fails(no) => no;
+}
+erased function hitDown(b : Bool, kx : Nat, r1 : Nat, h : Id<Bool>[hitBy(b, kx, S(r1)), false]) -> Id<Bool>[hitBy(b, kx, r1), false] {
+  if (b) { return ltDownFalse(kx, r1, h); }
+  return Refl;
+}
+erased function hitTrue(b : Bool, kx : Nat, k : Nat, hb : IsTrue(b), hl : IsTrue(natLt(kx, k))) -> IsTrue(hitBy(b, kx, k)) {
+  if (b) { return hl; }
+  return switch hb { };
+}
+// fewer steps, and not as many: fewer than one less
+erased function ltDown2(a : Nat, m : Nat, lt : IsTrue(natLt(a, S(m))), no : Id<Bool>[natEq(m, a), false]) -> IsTrue(natLt(a, m)) = switch a {
+  Z => switch m { Z => impossible "natEq(Z, Z) is true"; S(m1) => trivial; };
+  S(a1) => switch m { Z => switch lt { }; S(m1) => ltDown2(a1, m1, lt, no); };
+}
+
+// the run read off a label
+function stopOfRun(o : Option<Run>, dflt : Pos) -> Pos = switch o { None => dflt; Some(u) => switch u { MkRun(s, k, f) => s; }; }
+function kOfRun(o : Option<Run>) -> Nat = switch o { None => Z; Some(u) => switch u { MkRun(s, k, f) => k; }; }
+// a place of the run that is x has x's run
+erased function labelsMeet(g : List<List<Cell>>, J : List<List<Runs>>, d : Dir, x : Pos, sx : Pos, kx : Nat, ox : Bool, q : Pos, stop : Pos, r1 : Nat, off : Bool,
+    eqx : Id<Pos>[q, x], lab : Id<Option<Run>>[runIn(here2(g, J, q), d), Some(MkRun(stop, r1, off))], ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))])
+    -> Id<Option<Run>>[Some(MkRun(sx, kx, ox)), Some(MkRun(stop, r1, off))] =
+  trans(sym(ex), trans(cong((z : Pos) => runIn(here2(g, J, z), d), sym(eqx)), lab))
+// so the test would have found x
+erased function metHitOf(sx : Pos, kx : Nat, ox : Bool, stop : Pos, r1 : Nat, off : Bool, meet : Id<Option<Run>>[Some(MkRun(sx, kx, ox)), Some(MkRun(stop, r1, off))])
+    -> IsTrue(hitBy(posEq(sx, stop), kx, S(r1))) =
+  transport((z : Nat) => IsTrue(hitBy(posEq(sx, stop), z, S(r1))), sym(cong((o : Option<Run>) => kOfRun(o), meet)))(
+    transport((z : Pos) => IsTrue(hitBy(posEq(z, stop), r1, S(r1))), sym(cong((o : Option<Run>) => stopOfRun(o, sx), meet)))(
+      hitTrue(posEq(stop, stop), r1, S(r1), posRefl(stop), ltSucc(r1))))
+// a place q of a run that misses x is not x
+erased function notXFree(g : List<List<Cell>>, J : List<List<Runs>>, d : Dir, x : Pos, sx : Pos, kx : Nat, ox : Bool,
+    ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], q : Pos, stop : Pos, r1 : Nat, off : Bool,
+    lab : Id<Option<Run>>[runIn(here2(g, J, q), d), Some(MkRun(stop, r1, off))], clr : Id<Bool>[hitBy(posEq(sx, stop), kx, S(r1)), false])
+    -> Id<Bool>[posEq(q, x), false] = switch decideBool(posEq(q, x)) {
+  Passes(yes) => switch refute(hitBy(posEq(sx, stop), kx, S(r1)), clr,
+    metHitOf(sx, kx, ox, stop, r1, off, labelsMeet(g, J, d, x, sx, kx, ox, q, stop, r1, off, posSound(q, x)(idIsTrue(posEq(q, x), yes)), lab, ex))) { };
+  Fails(no) => no;
+}
+// a place q with another number of steps left than x has is not x
+erased function notXHit(g : List<List<Cell>>, J : List<List<Runs>>, d : Dir, x : Pos, sx : Pos, kx : Nat, ox : Bool,
+    ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], q : Pos, stop : Pos, r1 : Nat, off : Bool,
+    lab : Id<Option<Run>>[runIn(here2(g, J, q), d), Some(MkRun(stop, r1, off))], no : Id<Bool>[natEq(r1, kx), false])
+    -> Id<Bool>[posEq(q, x), false] = switch decideBool(posEq(q, x)) {
+  Passes(yes) => switch refute(natEq(r1, kx), no,
+    transport((z : Nat) => IsTrue(natEq(r1, z)), sym(cong((o : Option<Run>) => kOfRun(o),
+      labelsMeet(g, J, d, x, sx, kx, ox, q, stop, r1, off, posSound(q, x)(idIsTrue(posEq(q, x), yes)), lab, ex))))(natEqRefl(r1))) { };
+  Fails(no2) => no2;
+}
+
+// A RUN THAT MISSES x: on the new map she walks it to its stop, and what is in front there is what was
+prop RanTo(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir, stop : Pos, off : Bool) {
+  MkRanTo(path : Path<Stand>(Moves(put(g, x)))[At(a, d), At(stop, d)], end : IsTrue(off ? isNone<Cell>(ahead(g, stop, d)) : isBlock(ahead(g, stop, d))))
+}
+erased function ranEnd(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir, stop : Pos, off : Bool, es : Id<Pos>[stop, a],
+    end : IsTrue(off ? isNone<Cell>(ahead(g, a, d)) : isBlock(ahead(g, a, d)))) -> RanTo(g, x, a, d, stop, off) =
+  transport((z : Pos) => RanTo(g, x, a, d, z, off), sym(es))(MkRanTo(g, x, a, d, a, off, stayOf<Stand>(Moves(put(g, x)), At(a, d)), end))
+erased function ranStep(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir, q : Pos, stop : Pos, off : Bool, st : Move(put(g, x))[At(a, d), At(q, d)],
+    rest : RanTo(g, x, q, d, stop, off)) -> RanTo(g, x, a, d, stop, off) = switch rest {
+  MkRanTo(path, end) => MkRanTo(g, x, a, d, stop, off, thenOf<Stand>(Moves(put(g, x)), At(a, d), At(q, d), At(stop, d), st, path), end);
+}
+erased function walkFree(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), okS : StopsOk(g, J), x : Pos, d : Dir, sx : Pos, kx : Nat, ox : Bool,
+    ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], stop : Pos, off : Bool, r : Nat, a : Pos,
+    e : Id<Option<Run>>[runIn(here2(g, J, a), d), Some(MkRun(stop, r, off))], clr : Id<Bool>[hitBy(posEq(sx, stop), kx, r), false]) -> RanTo(g, x, a, d, stop, off) = switch r {
+  Z => ranEnd(g, x, a, d, stop, off, stopAt(g, J, okS, a, d, stop, off)(e), runEnd(g, J, okJ, a, d, stop, off, e));
+  S(r1) => walkFreeNext(g, J, okJ, okS, x, d, sx, kx, ox, ex, stop, off, r1, a, clr, runStep(g, J, okJ, a, d, stop, r1, off, e));
+}
+erased function walkFreeNext(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), okS : StopsOk(g, J), x : Pos, d : Dir, sx : Pos, kx : Nat, ox : Bool,
+    ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], stop : Pos, off : Bool, r1 : Nat, a : Pos,
+    clr : Id<Bool>[hitBy(posEq(sx, stop), kx, S(r1)), false], n : RunNext(g, J, a, d, stop, r1, off)) -> RanTo(g, x, a, d, stop, off) = switch n {
+  MkNext(q, nx, lab) => ranStep(g, x, a, d, q, stop, off,
+    Forward(put(g, x), nx, freeStays(g, x, q, runFree(g, J, q, d, MkRun(stop, r1, off), lab), notXFree(g, J, d, x, sx, kx, ox, ex, q, stop, r1, off, lab, clr))),
+    walkFree(g, J, okJ, okS, x, d, sx, kx, ox, ex, stop, off, r1, q, lab, hitDown(posEq(sx, stop), kx, r1, clr)));
+}
+
+// A RUN THROUGH x: she walks to the place b in front of x, and no further
+prop HitAt(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir) {
+  MkHitAt<b : Pos>(path : Path<Stand>(Moves(put(g, x)))[At(a, d), At(b, d)], nx : Id<Option<Pos>>[nbP(b, d), Some(x)])
+}
+erased function hitStep(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir, q : Pos, st : Move(put(g, x))[At(a, d), At(q, d)], h : HitAt(g, x, q, d)) -> HitAt(g, x, a, d) = switch h {
+  MkHitAt<b>(path, nxb) => MkHitAt(g, x, a, d, thenOf<Stand>(Moves(put(g, x)), At(a, d), At(q, d), At(b, d), st, path), nxb);
+}
+erased function walkHit(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), okS : StopsOk(g, J), x : Pos, d : Dir, sx : Pos, kx : Nat, ox : Bool,
+    ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], stop : Pos, off : Bool, r : Nat, a : Pos,
+    e : Id<Option<Run>>[runIn(here2(g, J, a), d), Some(MkRun(stop, r, off))], es : Id<Pos>[sx, stop], lt : IsTrue(natLt(kx, r))) -> HitAt(g, x, a, d) = switch r {
+  Z => switch lt { };
+  S(r1) => walkHitNext(g, J, okJ, okS, x, d, sx, kx, ox, ex, stop, off, r1, a, es, lt, runStep(g, J, okJ, a, d, stop, r1, off, e));
+}
+erased function walkHitNext(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), okS : StopsOk(g, J), x : Pos, d : Dir, sx : Pos, kx : Nat, ox : Bool,
+    ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], stop : Pos, off : Bool, r1 : Nat, a : Pos,
+    es : Id<Pos>[sx, stop], lt : IsTrue(natLt(kx, S(r1))), n : RunNext(g, J, a, d, stop, r1, off)) -> HitAt(g, x, a, d) = switch n {
+  MkNext(q, nx, lab) => switch decideBool(natEq(r1, kx)) {
+    Passes(yes) => MkHitAt(g, x, a, d, stayOf<Stand>(Moves(put(g, x)), At(a, d)),
+      trans(nx, cong((z : Pos) => Some<Pos>(z), runInj(g, J, okJ, okS, d, r1, q, x, stop, off, ox, lab,
+        trans(ex, runEq(sx, kx, ox, stop, r1, ox, es, sym(natSound(r1, kx, idIsTrue(natEq(r1, kx), yes))), Refl))))));
+    Fails(no) => hitStep(g, x, a, d, q,
+      Forward(put(g, x), nx, freeStays(g, x, q, runFree(g, J, q, d, MkRun(stop, r1, off), lab), notXHit(g, J, d, x, sx, kx, ox, ex, q, stop, r1, off, lab, no))),
+      walkHit(g, J, okJ, okS, x, d, sx, kx, ox, ex, stop, off, r1, q, lab, es, ltDown2(kx, r1, lt, no)));
+  };
+}
+
+// what a leg ends in: the map's end in front (she leaves), or an obstruction (she turns right)
+prop Escape(g : List<List<Cell>>, x : Pos, s : Stand) {
+  MkEscape<q : Pos, d : Dir>(path : Path<Stand>(Moves(put(g, x)))[s, At(q, d)], out : IsTrue(isNone<Cell>(ahead(put(g, x), q, d))))
+}
+erased function escOf(g : List<List<Cell>>, x : Pos, p : Pos, d : Dir, stop : Pos, ran : RanTo(g, x, p, d, stop, true)) -> Escape(g, x, At(p, d)) = switch ran {
+  MkRanTo(path, end) => MkEscape(g, x, At(p, d), path, noneAhead(g, x, nbP(stop, d), end));
+}
+erased function turnOf(g : List<List<Cell>>, x : Pos, p : Pos, d : Dir, stop : Pos, ran : RanTo(g, x, p, d, stop, false))
+    -> Path1<Stand>(Moves(put(g, x)))[At(p, d), At(stop, turnRight(d))] = switch ran {
+  MkRanTo(path, end) => pathSnoc<Stand>(Moves(put(g, x)), At(p, d), At(stop, d), At(stop, turnRight(d)), path)(Turn(put(g, x), blockAhead(g, x, nbP(stop, d), end)));
+}
+// stopped by x: she turns right in front of it, at the place behind x (found from x, by a step back)
+erased function blockedByX(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), b : Pos, d : Dir, nxb : Id<Option<Pos>>[nbP(b, d), Some(x)])
+    -> IsTrue(isBlock(ahead(put(g, x), b, d))) =
+  transport((o : Option<Pos>) => IsTrue(isBlock(nbAt<Cell>(put(g, x), o))), sym(nxb))(blockAtX(g, x, fx))
+erased function hitTurnAt(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), p : Pos, d : Dir, a : Pos, b : Pos,
+    path : Path<Stand>(Moves(put(g, x)))[At(p, d), At(b, d)], nxb : Id<Option<Pos>>[nbP(b, d), Some(x)], eb : Id<Pos>[b, a])
+    -> Path1<Stand>(Moves(put(g, x)))[At(p, d), At(a, turnRight(d))] =
+  transport((z : Pos) => Path1<Stand>(Moves(put(g, x)))[At(p, d), At(z, turnRight(d))], eb)(
+    pathSnoc<Stand>(Moves(put(g, x)), At(p, d), At(b, d), At(b, turnRight(d)), path)(Turn(put(g, x), blockedByX(g, x, fx, b, d, nxb))))
+erased function hitTurn(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), p : Pos, d : Dir, a : Pos,
+    ea : Id<Option<Pos>>[nbP(x, opp(d)), Some(a)], hit : HitAt(g, x, p, d)) -> Path1<Stand>(Moves(put(g, x)))[At(p, d), At(a, turnRight(d))] = switch hit {
+  MkHitAt<b>(path, nxb) => hitTurnAt(g, x, fx, p, d, a, b, path, nxb, someInj<Pos>(b, a, trans(sym(nbBack(b, d, x, nxb)), ea)));
+}
+erased function hitStop(sx : Pos, kx : Nat, stop : Pos, k : Nat, yes : Id<Bool>[hitBy(posEq(sx, stop), kx, k), true]) -> Id<Pos>[sx, stop] =
+  posSound(sx, stop)(andL(posEq(sx, stop), natLt(kx, k), idIsTrue(hitBy(posEq(sx, stop), kx, k), yes)))
+erased function hitLt(sx : Pos, kx : Nat, stop : Pos, k : Nat, yes : Id<Bool>[hitBy(posEq(sx, stop), kx, k), true]) -> IsTrue(natLt(kx, k)) =
+  andR(posEq(sx, stop), natLt(kx, k), idIsTrue(hitBy(posEq(sx, stop), kx, k), yes))
+
+// ---------------------------------------------------------------------------
+// 5. A candidate's walk, leg by leg
+// ---------------------------------------------------------------------------
+
+// Helper (speed): the legs of part 1's walk, with their runs looked up once. A candidate's walk follows them
+// until x is on one, with no look-up; 74% of all legs on our input are taken from here. A leg's next leg
+// starts where it turns, which the index says.
+data Route(g : List<List<Cell>>, J : List<List<Runs>>)[s : Stand] {
+    REnd<s : Stand>() -> Route(g, J)[s]
+  | RLeg(p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool, erased e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, k, off))],
+         rest : Route(g, J)[At(stop, turnRight(d))]) -> Route(g, J)[At(p, d)]
+}
+// a look-up in the labelled map built at run time is one in the map the proofs name
+erased function onGrid(g : List<List<Cell>>, J : List<List<Runs>>, lj : List<List<L2>>, ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj], p : Pos, d : Dir, u : Run,
+    eo : Id<Option<Run>>[runIn(atPos<L2>(lj, p), d), Some(u)]) -> Id<Option<Run>>[runIn(here2(g, J, p), d), Some(u)] =
+  trans(cong((z : List<List<L2>>) => runIn(atPos<L2>(z, p), d), ej), eo)
+function routeFrom(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    n : Nat, s : Stand) -> Route(g, J)[s] = switch n {
+  Z => REnd(g, J);
+  S(m) => switch s { At(p, d) => routeAt(g, J, lj, ej, m, p, d, runIn(atPos<L2>(lj, p), d), Refl); };
+}
+function routeAt(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    m : Nat, p : Pos, d : Dir, o : Option<Run>, erased eo : Id<Option<Run>>[runIn(atPos<L2>(lj, p), d), o]) -> Route(g, J)[At(p, d)] = switch o {
+  None => REnd(g, J);
+  Some(u) => switch u {
+    MkRun(stop, k, off) => RLeg(g, J, p, d, stop, k, off, onGrid(g, J, lj, ej, p, d, MkRun(stop, k, off), eo),
+      off ? REnd(g, J) : routeFrom(g, J, lj, ej, m, At(stop, turnRight(d))));
+  };
+}
+
+// Helper: what one leg from s comes to: she leaves, she turns somewhere (with the route from there, if
+// still on it), or the labels are missing (a refusal).
+data Went(g : List<List<Cell>>, J : List<List<Runs>>, x : Pos, s : Stand) {
+    Gone(erased out : Escape(g, x, s))
+  | Onto(t : Stand, rt : Route(g, J)[t], erased p1 : Path1<Stand>(Moves(put(g, x)))[s, t])
+  | Lost(why : String)
+}
+
+// the leg, given the run from her place and x's run that way
+function legEnd(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased x : Pos, p : Pos, d : Dir, stop : Pos, off : Bool,
+    rest : Route(g, J)[At(stop, turnRight(d))], erased ran : RanTo(g, x, p, d, stop, off)) -> Went(g, J, x, At(p, d)) {
+  if (off) { return Gone(g, J, x, At(p, d), escOf(g, x, p, d, stop, ran)); }
+  return Onto(g, J, x, At(p, d), At(stop, turnRight(d)), rest, turnOf(g, x, p, d, stop, ran));
+}
+function legHit(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    p : Pos, d : Dir, erased stop : Pos, erased k : Nat, erased off : Bool, erased e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, k, off))],
+    erased sx : Pos, erased kx : Nat, erased ox : Bool, erased ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))],
+    erased yes : Id<Bool>[hitBy(posEq(sx, stop), kx, k), true], o : Option<Pos>, erased eo : Id<Option<Pos>>[nbP(x, opp(d)), o]) -> Went(g, J, x, At(p, d)) = switch o {
+  None => Lost(g, J, x, At(p, d), "refused: an obstruction on her way with no place in front of it");
+  Some(a) => Onto(g, J, x, At(p, d), At(a, turnRight(d)), REnd(g, J),
+    hitTurn(g, x, fx, p, d, a, eo, walkHit(g, J, okJ, okS, x, d, sx, kx, ox, ex, stop, off, k, p, e, hitStop(sx, kx, stop, k, yes), hitLt(sx, kx, stop, k, yes))));
+}
+function legRun(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool, erased e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, k, off))], rest : Route(g, J)[At(stop, turnRight(d))],
+    sx : Pos, kx : Nat, ox : Bool, erased ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))]) -> Went(g, J, x, At(p, d)) =
+  switch decideBool(hitBy(posEq(sx, stop), kx, k)) {
+    Passes(yes) => legHit(g, J, okJ, okS, x, fx, p, d, stop, k, off, e, sx, kx, ox, ex, yes, nbP(x, opp(d)), Refl);
+    Fails(no) => legEnd(g, J, x, p, d, stop, off, rest, walkFree(g, J, okJ, okS, x, d, sx, kx, ox, ex, stop, off, k, p, e, no));
+  }
+// x's run that way, from x's label
+function legXBy(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2,
+    erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool, erased e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, k, off))], rest : Route(g, J)[At(stop, turnRight(d))],
+    o : Option<Run>, erased eo : Id<Option<Run>>[runIn(Some(yx), d), o]) -> Went(g, J, x, At(p, d)) = switch o {
+  None => Lost(g, J, x, At(p, d), "refused: no run at the new obstruction");
+  Some(u) => switch u {
+    MkRun(sx, kx, ox) => legRun(g, J, okJ, okS, x, fx, p, d, stop, k, off, e, rest, sx, kx, ox, trans(cong((z : Option<L2>) => runIn(z, d), exl), eo));
+  };
+}
+function legX(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2,
+    erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool, erased e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, k, off))], rest : Route(g, J)[At(stop, turnRight(d))])
+    -> Went(g, J, x, At(p, d)) =
+  legXBy(g, J, okJ, okS, x, yx, exl, fx, p, d, stop, k, off, e, rest, runIn(Some(yx), d), Refl)
+// off the route: look the run up
+function legLook(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2, erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    p : Pos, d : Dir, o : Option<Run>, erased eo : Id<Option<Run>>[runIn(atPos<L2>(lj, p), d), o]) -> Went(g, J, x, At(p, d)) = switch o {
+  None => Lost(g, J, x, At(p, d), "refused: no run where she stands");
+  Some(u) => switch u {
+    MkRun(stop, k, off) => legX(g, J, okJ, okS, x, yx, exl, fx, p, d, stop, k, off, onGrid(g, J, lj, ej, p, d, MkRun(stop, k, off), eo), REnd(g, J));
+  };
+}
+function legAt(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2, erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    s : Stand, rt : Route(g, J)[s]) -> Went(g, J, x, s) = switch rt {
+  REnd<t>() => switch s { At(p, d) => legLook(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p, d, runIn(atPos<L2>(lj, p), d), Refl); };
+  RLeg(p, d, stop, k, off, e, rest) => legX(g, J, okJ, okS, x, yx, exl, fx, p, d, stop, k, off, e, rest);
+}
+
+// THE START IS THE ONLY START: a test of every place, that a guard there is the one found
+function guardIs(p0 : Pos, d0 : Dir, r : Nat, c : Nat, y : Cell) -> Bool = switch y {
+  Floor => true;
+  Block => true;
+  Guard(e) => posEq(MkPos(r, c), p0) ? eq(e, d0) : false;
+}
+function guardsAt(p0 : Pos, d0 : Dir) -> (Nat, Nat, Cell) -> Bool = (r : Nat, c : Nat, y : Cell) => guardIs(p0, d0, r, c, y)
+function OnlyStart(g : List<List<Cell>>, p0 : Pos, d0 : Dir) -> Prop = IsTrue(gridIx<Cell>(guardsAt(p0, d0), g))
+erased function standEq(p : Pos, d : Dir, q : Pos, e : Dir, ep : Id<Pos>[p, q], ed : Id<Dir>[d, e]) -> Id<Stand>[At(p, d), At(q, e)] =
+  trans(cong((z : Pos) => At(z, d), ep), cong((z : Dir) => At(q, z), ed))
+erased function guardAt(p0 : Pos, d0 : Dir, r : Nat, c : Nat, d : Dir, y : Cell)
+    -> (t : IsTrue(guardIs(p0, d0, r, c, y))) -> (f : IsTrue(facesAt(Some(y), d))) -> Id<Stand>[At(MkPos(r, c), d), At(p0, d0)] = switch y {
+  Floor => (t) => (f) => switch f { };
+  Block => (t) => (f) => switch f { };
+  Guard(e) => (t) => (f) => standEq(MkPos(r, c), d, p0, d0, posSound(MkPos(r, c), p0)(andL(posEq(MkPos(r, c), p0), eq(e, d0), t)),
+    trans(sym(dirSound(e, d)(f)), dirSound(e, d0)(andR(posEq(MkPos(r, c), p0), eq(e, d0), t))));
+}
+erased function startAt(g : List<List<Cell>>, p0 : Pos, d0 : Dir, okU : OnlyStart(g, p0, d0), r : Nat, c : Nat, d : Dir, o : Option<Cell>, eo : Id<Option<Cell>>[nth2<Cell>(g, r, c), o])
+    -> (f : IsTrue(facesAt(o, d))) -> Id<Stand>[At(MkPos(r, c), d), At(p0, d0)] = switch o {
+  None => (f) => switch f { };
+  Some(y) => (f) => guardAt(p0, d0, r, c, d, y)(gridIxAt<Cell>(guardsAt(p0, d0), g, r, c, y)(eo)(okU))(f);
+}
+erased function startOnly(g : List<List<Cell>>, x : Pos, p0 : Pos, d0 : Dir, okU : OnlyStart(g, p0, d0), s : Stand)
+    -> (h : Starts(put(g, x))(s)) -> Id<Stand>[s, At(p0, d0)] = switch s {
+  At(p, d) => switch p {
+    MkPos(r, c) => (h) => startAt(g, p0, d0, okU, r, c, d, nth2<Cell>(g, r, c), Refl)(
+      facesBack(posEq(MkPos(r, c), x), atPos<Cell>(g, MkPos(r, c)), d, transport((z : Option<Cell>) => IsTrue(facesAt(z, d)), putIs(g, x, MkPos(r, c)))(h)));
+  };
+}
+
+// SHE LEAVES: a path from her start to a state facing off the new map
+erased function leavesOf(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), p0 : Pos, d0 : Dir, sg : Starts(g)(At(p0, d0)), s : Stand,
+    toS : Path<Stand>(Moves(put(g, x)))[At(p0, d0), s], es : Escape(g, x, s)) -> Leaves(put(g, x)) = switch es {
+  MkEscape<q, d>(path, out) => Exit(put(g, x), q, d,
+    pathReach<Stand>(Starts(put(g, x)), Moves(put(g, x)), At(p0, d0), At(q, d), pathJoin<Stand>(Moves(put(g, x)), At(p0, d0), s, At(q, d), toS)(path))(
+      Begin(Starts(put(g, x)), Moves(put(g, x)), startStays(g, x, fx, At(p0, d0))(sg))), out);
+}
+// SHE NEVER LEAVES: from her start to a state e, and from e back to e. Every start is hers, so everything
+// she can be in has a move on (lib/reach.fab's `trapped`), and a state facing off the map has none.
+erased function startPath(g : List<List<Cell>>, x : Pos, p0 : Pos, d0 : Dir, okU : OnlyStart(g, p0, d0), e : Stand, toE : Path<Stand>(Moves(put(g, x)))[At(p0, d0), e],
+    s : Stand, h : Starts(put(g, x))(s)) -> Path<Stand>(Moves(put(g, x)))[s, e] =
+  transport((z : Stand) => Path<Stand>(Moves(put(g, x)))[z, e], sym(startOnly(g, x, p0, d0, okU, s)(h)))(toE)
+erased function goesOut(g : List<List<Cell>>, p : Pos, d : Dir, out : IsTrue(isNone<Cell>(ahead(g, p, d))), gs : Goes<Stand>(Moves(g), At(p, d))) -> Absurd = switch gs {
+  MkGoes<y>(st) => noMoveOut(g, p, d, out, y, st);
+}
+erased function trappedExit(g : List<List<Cell>>, x : Pos, p0 : Pos, d0 : Dir, okU : OnlyStart(g, p0, d0), e : Stand, toE : Path<Stand>(Moves(put(g, x)))[At(p0, d0), e],
+    cyc : Path1<Stand>(Moves(put(g, x)))[e, e], l : Leaves(put(g, x))) -> Absurd = switch l {
+  Exit(p, d, r, out) => goesOut(put(g, x), p, d, out, trapped<Stand>(Starts(put(g, x)), Moves(put(g, x)), e, moveOnce(put(g, x)),
+    (s : Stand, h : Starts(put(g, x))(s)) => startPath(g, x, p0, d0, okU, e, toE, s, h), cyc, At(p, d), r));
+}
+erased function standSound(a : Stand, b : Stand) -> (h : IsTrue(sameStand(a, b))) -> Id<Stand>[a, b] = switch a {
+  At(p, d) => switch b {
+    At(q, e) => (h) => standEq(p, d, q, e, posSound(p, q)(andL(posEq(p, q), eq(d, e), h)), dirSound(d, e)(andR(posEq(p, q), eq(d, e), h)));
+  };
+}
+function sameStand(a : Stand, b : Stand) -> Bool = switch a { At(p, d) => switch b { At(q, e) => posEq(p, q) ? eq(d, e) : false; }; }
+
+// Helper: what a candidate's walk proves
+data Fate(g : List<List<Cell>>, x : Pos) {
+    Free(erased l : Leaves(put(g, x)))
+  | Caught(erased nv : (l : Leaves(put(g, x))) -> Absurd)
+  | Unsure(why : String)
+}
+
+// Helper (the hint `Exits(n)`): n legs, then she leaves. Any leg that leaves is proof enough.
+function escapes(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2, erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    erased p0 : Pos, erased d0 : Dir, erased sg : Starts(g)(At(p0, d0)),
+    n : Nat, s : Stand, rt : Route(g, J)[s], erased toS : Path<Stand>(Moves(put(g, x)))[At(p0, d0), s]) -> Fate(g, x) = switch legAt(g, J, lj, ej, okJ, okS, x, yx, exl, fx, s, rt) {
+  Gone(out) => Free(g, x, leavesOf(g, x, fx, p0, d0, sg, s, toS, out));
+  Onto(t, rt2, p1) => switch n {
+    Z => Unsure(g, x, "refused: she doesn't leave after the legs the hint says");
+    S(m) => escapes(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, m, t, rt2,
+      pathJoin<Stand>(Moves(put(g, x)), At(p0, d0), s, t, toS)(path1Path<Stand>(Moves(put(g, x)), s, t, p1)));
+  };
+  Lost(why) => Unsure(g, x, why);
+}
+// Helper (the hint `Cycles(j, m)`): j legs to a state e, then m more back to e
+function toLoop(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2, erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    erased p0 : Pos, erased d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
+    j : Nat, m : Nat, s : Stand, rt : Route(g, J)[s], erased toS : Path<Stand>(Moves(put(g, x)))[At(p0, d0), s]) -> Fate(g, x) = switch j {
+  Z => cycleStart(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, okU, m, s, rt, toS);
+  S(i) => switch legAt(g, J, lj, ej, okJ, okS, x, yx, exl, fx, s, rt) {
+    Gone(out) => Free(g, x, leavesOf(g, x, fx, p0, d0, sg, s, toS, out));
+    Onto(t, rt2, p1) => toLoop(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, okU, i, m, t, rt2,
+      pathJoin<Stand>(Moves(put(g, x)), At(p0, d0), s, t, toS)(path1Path<Stand>(Moves(put(g, x)), s, t, p1)));
+    Lost(why) => Unsure(g, x, why);
+  };
+}
+function cycleStart(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2, erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    erased p0 : Pos, erased d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
+    m : Nat, e : Stand, rt : Route(g, J)[e], erased toE : Path<Stand>(Moves(put(g, x)))[At(p0, d0), e]) -> Fate(g, x) = switch m {
+  Z => Unsure(g, x, "refused: a hint of a loop with no legs");
+  S(m1) => switch legAt(g, J, lj, ej, okJ, okS, x, yx, exl, fx, e, rt) {
+    Gone(out) => Free(g, x, leavesOf(g, x, fx, p0, d0, sg, e, toE, out));
+    Onto(t, rt2, p1) => cycleOn(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, okU, m1, e, toE, t, rt2, p1);
+    Lost(why) => Unsure(g, x, why);
+  };
+}
+function cycleOn(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2, erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    erased p0 : Pos, erased d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
+    m : Nat, e : Stand, erased toE : Path<Stand>(Moves(put(g, x)))[At(p0, d0), e], w : Stand, rt : Route(g, J)[w],
+    erased acc : Path1<Stand>(Moves(put(g, x)))[e, w]) -> Fate(g, x) = switch m {
+  Z => switch decideBool(sameStand(w, e)) {
+    Passes(yes) => Caught(g, x, (l : Leaves(put(g, x))) => trappedExit(g, x, p0, d0, okU, e, toE,
+      transport((z : Stand) => Path1<Stand>(Moves(put(g, x)))[e, z], standSound(w, e)(idIsTrue(sameStand(w, e), yes)))(acc), l));
+    Fails(no) => Unsure(g, x, "refused: she doesn't come back where the hint says");
+  };
+  S(m1) => switch legAt(g, J, lj, ej, okJ, okS, x, yx, exl, fx, w, rt) {
+    Gone(out) => Free(g, x, leavesOf(g, x, fx, p0, d0, sg, w, pathJoin<Stand>(Moves(put(g, x)), At(p0, d0), e, w, toE)(path1Path<Stand>(Moves(put(g, x)), e, w, acc)), out));
+    Onto(t, rt2, p1) => cycleOn(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, okU, m1, e, toE, t, rt2,
+      path1Join<Stand>(Moves(put(g, x)), e, w, t, acc)(path1Path<Stand>(Moves(put(g, x)), w, t, p1)));
+    Lost(why) => Unsure(g, x, why);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 6. Every place, with a verdict
+// ---------------------------------------------------------------------------
+
+// Helper: the hint for a place, from the walk in arrays (section 7): she leaves after n legs; after j legs
+// she is in a state she is in again m legs later; or not a candidate.
+data Hint { Exits(n : Nat) | Cycles(j : Nat, m : Nat) | Skip }
+
+// not floor: no place for a new obstruction
+erased function notFloor(g : List<List<Cell>>, x : Pos, o : Option<Cell>, eo : Id<Option<Cell>>[atPos<Cell>(g, x), o], nf : IsTrue(not(isFloor(o))))
+    -> (st : Stuck(g)(x)) -> Absurd =
+  (st : Stuck(g)(x)) => notBoth(isFloor(o), transport((z : Option<Cell>) => IsTrue(isFloor(z)), eo)(andFst<IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd>(st)), nf)
+erased function floorOf(g : List<List<Cell>>, x : Pos, eo : Id<Option<Cell>>[atPos<Cell>(g, x), Some(Floor)]) -> IsTrue(isFloor(atPos<Cell>(g, x))) =
+  transport((z : Option<Cell>) => IsTrue(isFloor(z)), sym(eo))(trivial)
+// off her walk: she still leaves
+erased function offPath(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), l : Leaves(g), x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    un : IsTrue(unmarked(here1(g, h, x)))) -> (st : Stuck(g)(x)) -> Absurd =
+  (st : Stuck(g)(x)) => andSnd<IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd>(st)(leavesStays(g, h, ok, x, fx, un, l))
+erased function unOf(g : List<List<Cell>>, h : List<List<Steps>>, lg : List<List<L>>, e : Id<List<List<L>>>[labelGrid<Cell, Steps>(g, h), lg], x : Pos,
+    yes : Id<Bool>[unmarked(atPos<L>(lg, x)), true]) -> IsTrue(unmarked(here1(g, h, x))) =
+  transport((z : List<List<L>>) => IsTrue(unmarked(atPos<L>(z, x))), sym(e))(idIsTrue(unmarked(atPos<L>(lg, x)), yes))
+function verdictOf(erased g : List<List<Cell>>, erased x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x))), f : Fate(g, x)) -> Verdict<Pos>(Stuck(g), x) = switch f {
+  Free(l) => Lacks(Stuck(g), x, (st : Stuck(g)(x)) => andSnd<IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd>(st)(l));
+  Caught(nv) => Holds(Stuck(g), x, andOf<IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd>(fx, nv));
+  Unsure(why) => Open(Stuck(g), x, why);
+}
+
+// Challenge: "How many different positions could you choose for this obstruction?" The verdict at x: not
+// floor; off her walk; or her walk on the new map, leg by leg as the hint says.
+function onPath(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), p0 : Pos, d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
+    route : Route(g, J)[At(p0, d0)], ho : Option<Hint>, x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
+    o : Option<L2>, erased eo : Id<Option<L2>>[atPos<L2>(lj, x), o]) -> Verdict<Pos>(Stuck(g), x) = switch o {
+  None => Open(Stuck(g), x, "refused: no runs at the new obstruction");
+  Some(yx) => switch ho {
+    None => Open(Stuck(g), x, "refused: no hint for a place of her walk");
+    Some(hint) => switch hint {
+      Exits(n) => verdictOf(g, x, fx, escapes(g, J, lj, ej, okJ, okS, x, yx, trans(cong((z : List<List<L2>>) => atPos<L2>(z, x), ej), eo), fx, p0, d0, sg,
+        n, At(p0, d0), route, stayOf<Stand>(Moves(put(g, x)), At(p0, d0))));
+      Cycles(j, m) => verdictOf(g, x, fx, toLoop(g, J, lj, ej, okJ, okS, x, yx, trans(cong((z : List<List<L2>>) => atPos<L2>(z, x), ej), eo), fx, p0, d0, sg, okU,
+        j, m, At(p0, d0), route, stayOf<Stand>(Moves(put(g, x)), At(p0, d0))));
+      Skip => Open(Stuck(g), x, "refused: the hint skips a place of her walk");
+    };
+  };
+}
+function onFloor(erased g : List<List<Cell>>, erased h : List<List<Steps>>, lg1 : List<List<L>>, erased e1 : Id<List<List<L>>>[labelGrid<Cell, Steps>(g, h), lg1],
+    erased ok1 : OK(g, h), erased l1 : Leaves(g), erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), p0 : Pos, d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
+    route : Route(g, J)[At(p0, d0)], ho : Option<Hint>, x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x)))) -> Verdict<Pos>(Stuck(g), x) =
+  switch decideBool(unmarked(atPos<L>(lg1, x))) {
+    Passes(yes) => Lacks(Stuck(g), x, offPath(g, h, ok1, l1, x, fx, unOf(g, h, lg1, e1, x, yes)));
+    Fails(no) => onPath(g, J, lj, ej, okJ, okS, p0, d0, sg, okU, route, ho, x, fx, atPos<L2>(lj, x), Refl);
+  }
+function decideAt(g : List<List<Cell>>, erased h : List<List<Steps>>, lg1 : List<List<L>>, erased e1 : Id<List<List<L>>>[labelGrid<Cell, Steps>(g, h), lg1],
+    erased ok1 : OK(g, h), erased l1 : Leaves(g), erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), p0 : Pos, d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
+    route : Route(g, J)[At(p0, d0)], ho : Option<Hint>, x : Pos, o : Option<Cell>, erased eo : Id<Option<Cell>>[atPos<Cell>(g, x), o]) -> Verdict<Pos>(Stuck(g), x) = switch o {
+  None => Lacks(Stuck(g), x, notFloor(g, x, None, eo, trivial));
+  Some(c) => switch c {
+    Floor => onFloor(g, h, lg1, e1, ok1, l1, J, lj, ej, okJ, okS, p0, d0, sg, okU, route, ho, x, floorOf(g, x, eo));
+    Block => Lacks(Stuck(g), x, notFloor(g, x, Some(Block), eo, trivial));
+    Guard(d) => Lacks(Stuck(g), x, notFloor(g, x, Some(Guard(d)), eo, trivial));
+  };
+}
+
+// Every place of the map is listed once (lib/around.fab's `scanGrid`), and a place with `Stuck` is on the map.
+function anyPos(p : Pos) -> Bool = true
+erased function coverAt(g : List<List<Cell>>, r : Nat, c : Nat, o : Option<Cell>, eo : Id<Option<Cell>>[nth2<Cell>(g, r, c), o], f : IsTrue(isFloor(o)))
+    -> Elem<Pos>[MkPos(r, c), scanGrid<Cell>(anyPos, Z, g)] = switch o {
+  None => switch f { };
+  Some(y) => transport((z : Nat) => Elem<Pos>[MkPos(z, c), scanGrid<Cell>(anyPos, Z, g)], shiftZ(r))(gridEvery<Cell>(anyPos, Z, g, r, c, y, eo, trivial));
+}
+erased function cover(g : List<List<Cell>>, x : Pos) -> (st : Stuck(g)(x)) -> Elem<Pos>[x, scanGrid<Cell>(anyPos, Z, g)] = switch x {
+  MkPos(r, c) => (st) => coverAt(g, r, c, nth2<Cell>(g, r, c), Refl, andFst<IsTrue(isFloor(atPos<Cell>(g, MkPos(r, c)))), (l : Leaves(put(g, MkPos(r, c)))) -> Absurd>(st));
+}
+
+function countAll(text : List<String>, lab : Lab(text), erased h : List<List<Steps>>, lg1 : List<List<L>>, erased e1 : Id<List<List<L>>>[labelGrid<Cell, Steps>(rowsOf(text, lab), h), lg1],
+    erased ok1 : OK(rowsOf(text, lab), h), erased l1 : Leaves(rowsOf(text, lab)), erased J : List<List<Runs>>, lj : List<List<L2>>,
+    erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(rowsOf(text, lab), J), lj], erased okJ : RunsOk(rowsOf(text, lab), J), erased okS : StopsOk(rowsOf(text, lab), J),
+    p0 : Pos, d0 : Dir, erased sg : Starts(rowsOf(text, lab))(At(p0, d0)), erased okU : OnlyStart(rowsOf(text, lab), p0, d0),
+    route : Route(rowsOf(text, lab), J)[At(p0, d0)], hints : List<Hint>) -> String =
+  switch countVerdicts<Pos, Hint>(Stuck(rowsOf(text, lab)),
+      (ho : Option<Hint>, x : Pos) => decideAt(rowsOf(text, lab), h, lg1, e1, ok1, l1, J, lj, ej, okJ, okS, p0, d0, sg, okU, route, ho, x, atPos<Cell>(rowsOf(text, lab), x), Refl),
+      scanGrid<Cell>(anyPos, Z, rowsOf(text, lab)), hints, gridOnce<Cell>(anyPos, Z, rowsOf(text, lab)),
+      (x : Pos, st : Stuck(rowsOf(text, lab))(x)) => cover(rowsOf(text, lab), x)(st)) {
+    Counts(n, ok) => shown2(text, MkAnswer2(text, lab, n, ok));
+    Unsettled(why) => why;
+  }
+
+// ---------------------------------------------------------------------------
+// 7. The program: the runs, and a walk per candidate in arrays
+// ---------------------------------------------------------------------------
+
+// Helper (the algorithm, not trusted): the runs of every place and way, by one sweep per way from the
+// side she walks towards (a run is its neighbour's plus one step, or none before an obstruction or the
+// edge): O(places). Then, for each floor place of part 1's walk, her walk with a block there, one run at a
+// time, with a stamp per state to see a state again: the hint. O(candidates · legs).
+data Plan { MkPlan(runs : List<List<Runs>>, hints : List<Hint>, p0 : Pos, d0 : Dir, fuel : Nat) }
+
+function dirIx(d : Dir) -> Int = switch d { Up => 0; Right => 1; Down => 2; Left => 3; }
+function dr(d : Dir) -> Int = switch d { Up => -1; Right => 0; Down => 1; Left => 0; }
+function dc(d : Dir) -> Int = switch d { Up => 0; Right => 1; Down => 0; Left => -1; }
+
+effect function runAt(nats : Array<Nat>, sid : Array<Int>, sk : Array<Int>, soff : Array<Bool>, w : Int, key : Int) -{IO}-> Run {
+  const id = arrayGetOr(sid, key, 0)!;
+  return MkRun(MkPos(arrayGetOr(nats, id / w, Z)!, arrayGetOr(nats, id % w, Z)!), arrayGetOr(nats, arrayGetOr(sk, key, 0)!, Z)!, arrayGetOr(soff, key, false)!);
+}
+effect function cellAt(cells : Array<Array<Cell>>, h : Int, r : Int, c : Int) -{IO}-> Option<Cell> {
+  if (r < 0 || r >= h || c < 0) { return None; }
+  return switch arrayGet(cells, r)! { None => None<Cell>; Some(a) => arrayGet(a, c)!; };
+}
+function marked(st : Steps) -> Bool = switch st { MkFour(u, r, d, l) => isSome<Bin>(u) || isSome<Bin>(r) || isSome<Bin>(d) || isSome<Bin>(l); }
+
+effect function plan(rows : List<List<Cell>>, marks : List<List<Steps>>) -{IO}-> Plan {
+  const cells = arrayNew()!;
+  let h = 0;
+  let w = 1;
+  let r0 = 0;
+  let c0 = 0;
+  let d0 = Up;
+  for (row of rows) {
+    const a = arrayFromList(row)!;
+    arrayPush(cells, a)!;
+    const n = arrayLength(a)!;
+    if (n > w) { w = n; }
+    for (let j = 0; j < n; j = j + 1) {
+      switch arrayGetOr(a, j, Floor)! { Guard(f) => { r0 = h; c0 = j; d0 = f; }; Floor => { }; Block => { }; }
+    }
+    h = h + 1;
+  }
+  // every natural number up to the number of states, built once: they share their tails
+  const nats = arrayNew()!;
+  let nn = Z;
+  for (let q = 0; q <= 4 * h * w + h + w + 2; q = q + 1) { arrayPush(nats, nn)!; nn = S(nn); }
+  // the runs: the stop as a code r · w + c, the steps, and whether the map ends in front of the stop
+  const sid = arrayFill(4 * h * w, 0)!;
+  const sk = arrayFill(4 * h * w, 0)!;
+  const soff = arrayFill(4 * h * w, false)!;
+  for (d of Cons(Up, Cons(Right, Cons(Down, Cons(Left, Nil))))) {
+    const rs = dr(d) > 0 ? h - 1 : 0;
+    const re = dr(d) > 0 ? -1 : h;
+    const rstep = dr(d) > 0 ? -1 : 1;
+    for (let r = rs; r !== re; r = r + rstep) {
+      const rw = switch arrayGet(cells, r)! { None => 0; Some(a) => arrayLength(a)!; };
+      const cs = dc(d) > 0 ? rw - 1 : 0;
+      const ce = dc(d) > 0 ? -1 : rw;
+      const cstep = dc(d) > 0 ? -1 : 1;
+      for (let c = cs; c !== ce; c = c + cstep) {
+        const key = 4 * (r * w + c) + dirIx(d);
+        const nr = r + dr(d);
+        const nc = c + dc(d);
+        switch cellAt(cells, h, nr, nc)! {
+          None => { arraySet(sid, key, r * w + c)!; arraySet(sk, key, 0)!; arraySet(soff, key, true)!; };
+          Some(nx) => {
+            if (isBlock(Some(nx))) { arraySet(sid, key, r * w + c)!; arraySet(sk, key, 0)!; arraySet(soff, key, false)!; }
+            else {
+              const nk = 4 * (nr * w + nc) + dirIx(d);
+              arraySet(sid, key, arrayGetOr(sid, nk, 0)!)!;
+              arraySet(sk, key, arrayGetOr(sk, nk, 0)! + 1)!;
+              arraySet(soff, key, arrayGetOr(soff, nk, false)!)!;
+            }
+          };
+        }
+      }
+    }
+  }
+  let runs : List<List<Runs>> = Nil;
+  for (let r = h - 1; r >= 0; r = r - 1) {
+    const rw = switch arrayGet(cells, r)! { None => 0; Some(a) => arrayLength(a)!; };
+    let line : List<Runs> = Nil;
+    for (let c = rw - 1; c >= 0; c = c - 1) {
+      const b = 4 * (r * w + c);
+      line = Cons(MkFour(runAt(nats, sid, sk, soff, w, b)!, runAt(nats, sid, sk, soff, w, b + 1)!, runAt(nats, sid, sk, soff, w, b + 2)!, runAt(nats, sid, sk, soff, w, b + 3)!), line);
+    }
+    runs = Cons(line, runs);
+  }
+  // the hints, one per place in reading order: her walk with x blocked, a run at a time, until she
+  // leaves or a state comes again (`legAt`: the leg at which she was in it)
+  const stamp = arrayFill(4 * h * w, -1)!;
+  const legAt = arrayFill(4 * h * w, 0)!;
+  let hints : List<Hint> = Nil;
+  let mr = 0;
+  let cand = 0;
+  for (mrow of marks) {
+    let mc = 0;
+    for (st of mrow) {
+      if (isFloor(cellAt(cells, h, mr, mc)!) && marked(st)) {
+        let r = r0;
+        let c = c0;
+        let d = d0;
+        let legs = 0;
+        let going = true;
+        let hint = Skip;
+        while (going) {
+          const key = 4 * (r * w + c) + dirIx(d);
+          if (legs > 4 * h * w) { going = false; }   // a wrong run table can walk her off the arrays: stop, and let the test refuse
+          else if (arrayGetOr(stamp, key, -1)! === cand) {
+            const j = arrayGetOr(legAt, key, 0)!;
+            hint = Cycles(arrayGetOr(nats, j, Z)!, arrayGetOr(nats, legs - j, Z)!);
+            going = false;
+          } else {
+            arraySet(stamp, key, cand)!;
+            arraySet(legAt, key, legs)!;
+            const k = arrayGetOr(sk, key, 0)!;
+            const t = (dr(d) === 0) ? (mr === r ? (mc - c) * dc(d) : -1) : (mc === c ? (mr - r) * dr(d) : -1);
+            if (t >= 1 && t <= k) { r = r + (t - 1) * dr(d); c = c + (t - 1) * dc(d); d = turnRight(d); legs = legs + 1; }
+            else {
+              if (arrayGetOr(soff, key, false)!) { hint = Exits(arrayGetOr(nats, legs, Z)!); going = false; }
+              else { r = r + k * dr(d); c = c + k * dc(d); d = turnRight(d); legs = legs + 1; }
+            }
+          }
+        }
+        hints = Cons(hint, hints);
+        cand = cand + 1;
+      } else {
+        hints = Cons(Skip, hints);
+      }
+      mc = mc + 1;
+    }
+    mr = mr + 1;
+  }
+  return MkPlan(runs, reverse(hints), MkPos(arrayGetOr(nats, r0, Z)!, arrayGetOr(nats, c0, Z)!), d0, arrayGetOr(nats, 4 * h * w, Z)!);
+}
+
+// The tests, read as the propositions that name the labelled map the proofs use
+erased function jOn(g : List<List<Cell>>, J : List<List<Runs>>, lj : List<List<L2>>, ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    t : IsTrue(allPass<L2>(jfits, lj))) -> RunsOk(g, J) =
+  transport<List<List<L2>>>((z : List<List<L2>>) => IsTrue(allPass<L2>(jfits, z)), sym(ej))(t)
+erased function sOn(g : List<List<Cell>>, J : List<List<Runs>>, lj : List<List<L2>>, ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
+    t : IsTrue(gridIx<L2>(stopOk, lj))) -> StopsOk(g, J) =
+  transport<List<List<L2>>>((z : List<List<L2>>) => IsTrue(gridIx<L2>(stopOk, z)), sym(ej))(t)
+
+// Challenge: "How many different positions could you choose for this obstruction?" Her start tested, the
+// runs and their stops tested, the route built, then a verdict at every place.
+function runsOn(text : List<String>, lab : Lab(text), erased h : List<List<Steps>>, lg1 : List<List<L>>, erased e1 : Id<List<List<L>>>[labelGrid<Cell, Steps>(rowsOf(text, lab), h), lg1],
+    erased ok1 : OK(rowsOf(text, lab), h), erased l1 : Leaves(rowsOf(text, lab)), erased J : List<List<Runs>>, hints : List<Hint>, p0 : Pos, d0 : Dir, fuel : Nat,
+    lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(rowsOf(text, lab), J), lj]) -> String =
+  whenTrue(facesAt(atPos<Cell>(rowsOf(text, lab), p0), d0), (sg) =>
+    whenTrue(gridIx<Cell>(guardsAt(p0, d0), rowsOf(text, lab)), (okU) =>
+      whenTrue(allPass<L2>(jfits, lj), (tj) =>
+        whenTrue(gridIx<L2>(stopOk, lj), (ts) =>
+          countAll(text, lab, h, lg1, e1, ok1, l1, J, lj, ej, jOn(rowsOf(text, lab), J, lj, ej, tj), sOn(rowsOf(text, lab), J, lj, ej, ts), p0, d0, sg, okU,
+            routeFrom(rowsOf(text, lab), J, lj, ej, fuel, At(p0, d0)), hints),
+          "refused: a run doesn't stop where it ends"),
+        "refused: a run doesn't fit the map"),
+      "refused: a second guard on the map"),
+    "refused: the guard is not where the plan says")
+// part 1's certificate: she leaves the map as it is, and her marks are closed
+function startOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>, exit : Stand, lg1 : List<List<L>>,
+    erased e1 : Id<List<List<L>>>[labelGrid<Cell, Steps>(rowsOf(text, lab), h), lg1], pl : Plan) -> String = switch pl {
+  MkPlan(J, hints, p0, d0, fuel) =>
+    whenTrue(allPass<L>(fits, lg1), (ok) =>
+      whenTrue(exitIn(rowsOf(text, lab), lg1, exit), (x) =>
+        runsOn(text, lab, h, lg1, e1, okOn(rowsOf(text, lab), h, lg1, e1, ok), leavesOn(rowsOf(text, lab), h, lg1, e1, ok, exit, x),
+          J, hints, p0, d0, fuel, labelGrid<Cell, Runs>(rowsOf(text, lab), J), Refl),
+        "refused: part 1's walk doesn't leave the map"),
+      "refused: part 1's walk doesn't fit the rules");
+}
+
+effect function report2(text : List<String>) -{IO}-> String {
+  const read = readBack<List<Cell>>(render, guess, text);
+  return switch read {
+    None => "refused: not a map of ., # and one of ^ > v <";
+    Some(rd) => switch labOf(text, rd) {
+      None => "refused: not exactly one guard";
+      Some(lab) => switch walk(rowsOf(text, lab))! {
+        Loops(h) => "refused: she never leaves the map as it is";
+        Out(h, exit) => startOn(text, lab, h, exit, labelGrid<Cell, Steps>(rowsOf(text, lab), h), Refl, plan(rowsOf(text, lab), h)!);
+      };
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The rules and `Leaves` are part 1's, pinned there. What part 2 adds to the specification is `put` and
+// `isFloor`: the proofs say the count is of the places with `Stuck`, not that `Stuck` is the puzzle's.
+
+// Challenge: "adding a single new obstruction": a block at the place named (row 1, column 2), nothing else
+// changes, and a place off the map changes nothing.
+const smallRows : List<List<Cell>> = Cons(Cons(Floor, Cons(Block, Cons(Floor, Nil))), Cons(Cons(Floor, Cons(Guard(Up), Cons(Floor, Nil))), Nil));
+const putPinned : Id<List<String>>[map(render, put(smallRows, MkPos(S(Z), S(S(Z))))), Cons(".#.", Cons(".^#", Nil))] = Refl;
+const putOffMap : Id<List<String>>[map(render, put(smallRows, MkPos(S(S(Z)), Z))), Cons(".#.", Cons(".^.", Nil))] = Refl;
+// Challenge: "can't be placed at the guard's starting position": floor only, not her place, not an obstruction.
+const floorOnly : IsTrue(both(isFloor(Some(Floor)), both(not(isFloor(Some(Guard(Up)))), both(not(isFloor(Some(Block))), not(isFloor(None<Cell>)))))) = trivial;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day06/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report2(exactLines(switch txt { Some(t) => t; None => ""; }))!);
+  return {};
+}

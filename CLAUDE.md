@@ -195,6 +195,10 @@ neighbours is the only list with its counts that `ok` allows, for any relation; 
 From 2024 Day 6: `grid.fab` G8 (`turnRight`, `turnLeft` with `rightLeft`/`leftRight`, `nbReturns`: a step back and forth returns), `sides` +
 `sidesIs` (`around.fab`; the four neighbours across the sides out of the eight, the one across side d at `nbP(p, d)`), `condThen` and
 `condElse` (`prop.fab`; the branch of `b ? u : v` that a known `b` selects, for a `b` that is an expression).
+From its part 2: `grid.fab` G9 (`setAt`, a grid with one cell replaced, with `atSetIs`: what is at every position after it, and its cases
+`atSetSame`/`atSetApart`/`atSetHere`), `nthSet` (`list.fab`) and `refill` (`option.fab`), `reach.fab` H4 (`Path`/`Path1` with `pathJoin`, `pathSnoc`,
+`pathReach`; `Functional`, a step relation with one step on, and `trapped`: a start that reaches a cycle never ends), and `howmany.fab` M6 (`Verdict`,
+holds with a proof, lacks with a refutation, or open; `countVerdicts`: one verdict per place of a list that covers, counted into a `HowMany`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -402,7 +406,10 @@ answer's type proving that every fitting list has the printed sum, from a linear
 uniqueness theorem for any relation, no transitivity needed, the list itself from an untrusted topological sort steering a proven sort
 (2024 Day 5 part 2), and a simulation certified by its own trace: the step at which each state was first met, laid over the map and tested to be
 closed under the rules and to give each mark a reason with an earlier step, so the marks are exactly the reachable states (the step numbers
-break a made-up circle of marks), with "she never leaves" proven from the same closed marks when none faces off the map (2024 Day 6).
+break a made-up circle of marks), with "she never leaves" proven from the same closed marks when none faces off the map (2024 Day 6), and a count over 16,077 maps settled
+place by place with a verdict each, the places off her walk by one theorem (every state of the old map is one of the new, from part 1's closed
+marks), the others by a walk in jumps from a table of runs tested once, each jump proven step by step in erased code, and a loop from a cycle
+of a deterministic system (2024 Day 6 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1774,6 +1781,29 @@ effect function main() -{IO}-> Unit {
   count the drawing with a structural tally.
 - **Count the input's luck**: none of our input's 140 turns is a double turn, so a walk that turned and stepped in one go would be right there; the
   certificate refuses it anyway (a turned state left unmarked breaks closure), and `cases/corner` has one.
+
+### The release, 0.48.0 (2024 Day 6 part 2)
+
+- **A type that quantifies over predicates lives one universe up.** `Functional<A>(step) = (…, P : (A) -> Prop, h : P(t)) -> P(z)` declared
+  `-> Prop` is `cannot unify Prop 1 with Prop`; write `-> Prop 1` (the universes are predicative, HANDBOOK §9). It is still usable as an erased
+  parameter's type (`once : Functional<A>(step)`).
+- **`!=` is not an operator**: write `!==` (on `Int`). The message doesn't say so: as a function body `= a != b` it is
+  ``parse error: expected a declaration — `function`, `data`, …`` at the `!`, in a statement ``expected ';' to end the statement``.
+- **A theorem can replace most of the simulations.** Blocking a place she never stands on changes none of her steps: `reachIn` over the pair
+  (reached on the old map, reached on the new) carries part 1's exit over, and 11,195 of 16,077 maps need no walk. Look for what a closed
+  certificate of one input says about its variants before simulating them.
+- **Jumps proven in erased code.** A table of runs tested once against the map makes a leg of the walk O(1) at run time, and the proof that
+  she walks it, step by step by induction along the run (`walkFree`, `walkHit`), is erased: in the JavaScript a leg is one test. What makes the
+  test sound is a fact about the *table*, not the map: two places with the same stop and as many steps left are one place (`runInj`).
+- **Bound the untrusted loops.** A run table wrong by one made the plan's hint walk leave its arrays, where no stamp is ever found, and loop for
+  ever, before the test of the table could refuse it. Cap the hint walk (4 · places legs) and let the tests refuse instead of hanging.
+- **Unary numbers in hints: build them once.** `intToNat` per hint built a fresh `Nat` per leg count, 1.5 GB on a 410 × 410 spiral; one array
+  of every natural up to the bound, whose entries share their tails, took it to 588 MB (the input: 219 MB to 163 MB, at the same speed).
+- **`scanGrid` (`lib/around.fab`) handles 169,000 positions** in both bundles without overflowing node's stack, so a list of every place is fine
+  as `countVerdicts`' list.
+- **A failing pin hides a proof error, again** (Days 8, 9, 2025 Day 8): a `put` with row and column swapped was reported only at `putPinned`;
+  without the pins, at `putIs`.
+- **Run scratch variants in parallel only with a file each**: four `fable check`s of one rewritten file raced, and all four "reported" the last one's error.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -6,6 +6,7 @@
 //     import { nbP, sidePos, dirSound, dirRefl, posRefl, Four, MkFour, pick, allDirs, dirIn } from "../../lib/grid.fab"
 //     import { posEq, posSound, posListEq, posListSound, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../../lib/grid.fab"
 //     import { turnRight, turnLeft, rightLeft, leftRight, nbReturns } from "../../lib/grid.fab"
+//     import { setAt, atSetIs, atSetSame, atSetApart, atSetHere, chooseThen, chooseElse } from "../../lib/grid.fab"
 //
 // Written here (Day 9; G5 for Day 10). A grid is a `List<List<A>>` (rows, top first), and `nth2(g, r, c)` is the
 // element at row r, column c, or `None` off the grid (ragged rows are fine). `nb(r, c, d)` is the
@@ -41,6 +42,9 @@
 // G8 (2024 Day 6) is for walkers that turn: `turnRight`, `turnLeft` (a quarter turn each way) with `rightLeft` and
 // `leftRight` (one undoes the other), and `nbReturns`: a step back (`opp`) and a step forward return.
 //
+// G9 (2024 Day 6 part 2) changes one place: `setAt(g, p, v)` puts v at p, and `atSetIs` says what is at every place afterwards
+// (`refill`, lib/option.fab: v where there was something), with `atSetSame`/`atSetApart`/`atSetHere` for a known test `posEq(q, p)`.
+//
 // G7 (2025 Day 12) lists the positions of a w × h rectangle, `rect(w, h)` (rows 0 to h - 1, each from the right),
 // with the test `inRect(w, h, q)` (column below w, row below h), and proves the list is exactly those positions,
 // each once: `rectLength` (w·h of them, as `natMul(h, w)`), `rectIn` (every position inside is listed),
@@ -57,9 +61,9 @@ import { both, andL, andR, andI, andLI, andRI, orCase, refute } from "./prop.fab
 import { distinctAppend, dconsOf } from "./howmany.fab"
 import { transport } from "./id.fab"
 import { natEq, shift } from "./nat.fab"
-import { someInj } from "./option.fab"
+import { someInj, refill } from "./option.fab"
 import { shiftZ, natSound, natEqRefl, natLtIrr, ltSucc, ltStep, ltOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
-import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, lenAppend } from "./list.fab"
+import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, lenAppend, setNth, nthSet, nilSet } from "./list.fab"
 
 // ---------------------------------------------------------------------------
 // G1. Directions and positions
@@ -502,6 +506,59 @@ erased function nbReturnsAt(r : Nat, c : Nat, d : Dir, q : Pos, e : Id<Option<Po
 erased function nbReturnsTo(m : Pos, q : Pos, d : Dir, p : Pos, e : Id<Pos>[m, q], fwd : Id<Option<Pos>>[nbP(m, d), Some(p)])
     -> Id<Option<Pos>>[nbP(q, d), Some(p)] = switch e { Refl => fwd; }
 
+// ---------------------------------------------------------------------------
+// G9. One place changed (2024 Day 6 part 2)
+// ---------------------------------------------------------------------------
+
+// the grid with v put at p (off the grid: unchanged)
+function setRow<A>(g : List<List<A>>, r : Nat, c : Nat, v : A) -> List<List<A>> = switch g {
+  Nil => Nil;
+  Cons(row, rest) => switch r { Z => Cons(setNth<A>(row, c, v), rest); S(k) => Cons(row, setRow<A>(rest, k, c, v)); };
+}
+function setAt<A>(g : List<List<A>>, p : Pos, v : A) -> List<List<A>> = switch p { MkPos(r, c) => setRow<A>(g, r, c, v); }
+
+// what is at q afterwards: v where q is p and there was something, else what was there. One lemma, by induction on
+// the rows, and three readings of it below
+erased function atSetIs<A>(g : List<List<A>>, p : Pos, v : A, q : Pos)
+    -> Id<Option<A>>[atPos<A>(setAt<A>(g, p, v), q), posEq(q, p) ? refill<A>(atPos<A>(g, q), v) : atPos<A>(g, q)] = switch p {
+  MkPos(pr, pc) => switch q { MkPos(qr, qc) => setRowIs<A>(g, pr, pc, v, qr, qc); };
+}
+erased function setRowIs<A>(g : List<List<A>>, pr : Nat, pc : Nat, v : A, qr : Nat, qc : Nat)
+    -> Id<Option<A>>[nth2<A>(setRow<A>(g, pr, pc, v), qr, qc),
+                     (natEq(qr, pr) ? natEq(qc, pc) : false) ? refill<A>(nth2<A>(g, qr, qc), v) : nth2<A>(g, qr, qc)] = switch g {
+  Nil => nilAt<A>(natEq(qr, pr) ? natEq(qc, pc) : false, v, nth2<A>(Nil, qr, qc), nth2Nil<A>(qr, qc));
+  Cons(row, rest) => switch pr {
+    Z => switch qr { Z => nthSet<A>(row, pc, v, qc); S(k) => Refl; };
+    S(m) => switch qr { Z => Refl; S(k) => setRowIs<A>(rest, m, pc, v, k, qc); };
+  };
+}
+erased function nth2Nil<A>(r : Nat, c : Nat) -> Id<Option<A>>[nth2<A>(Nil, r, c), None] = switch r {
+  Z => switch c { Z => Refl; S(j) => Refl; };
+  S(k) => switch c { Z => Refl; S(j) => Refl; };
+}
+erased function nilAt<A>(b : Bool, v : A, o : Option<A>, e : Id<Option<A>>[o, None]) -> Id<Option<A>>[o, b ? refill<A>(o, v) : o] =
+  switch e { Refl => nilSet<A>(b, v); }
+
+// the branch a known test selects
+erased function chooseThen<A>(b : Bool, x : A, y : A, h : IsTrue(b)) -> Id<A>[b ? x : y, x] {
+  if (b) { return Refl; }
+  return switch h { };
+}
+erased function chooseElse<A>(b : Bool, x : A, y : A, h : Id<Bool>[b, false]) -> Id<A>[b ? x : y, y] {
+  if (b) { return switch transport((z : Bool) => IsTrue(z), h)(trivial) { }; }
+  return Refl;
+}
+
+// at a place the test calls p: v, where there was something; at any other place: what was there
+erased function atSetSame<A>(g : List<List<A>>, p : Pos, v : A, q : Pos, h : IsTrue(posEq(q, p)))
+    -> Id<Option<A>>[atPos<A>(setAt<A>(g, p, v), q), refill<A>(atPos<A>(g, q), v)] =
+  trans(atSetIs<A>(g, p, v, q), chooseThen<Option<A>>(posEq(q, p), refill<A>(atPos<A>(g, q), v), atPos<A>(g, q), h))
+erased function atSetApart<A>(g : List<List<A>>, p : Pos, v : A, q : Pos, h : Id<Bool>[posEq(q, p), false])
+    -> Id<Option<A>>[atPos<A>(setAt<A>(g, p, v), q), atPos<A>(g, q)] =
+  trans(atSetIs<A>(g, p, v, q), chooseElse<Option<A>>(posEq(q, p), refill<A>(atPos<A>(g, q), v), atPos<A>(g, q), h))
+erased function atSetHere<A>(g : List<List<A>>, p : Pos, v : A) -> Id<Option<A>>[atPos<A>(setAt<A>(g, p, v), p), refill<A>(atPos<A>(g, p), v)] =
+  atSetSame<A>(g, p, v, p, posRefl(p))
+
 export {
   Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb,
   orNil, nth2, nbAt,
@@ -510,5 +567,6 @@ export {
   posEq, posSound, posListEq, posListSound, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, allIxSomeFrom, allIxSome, rowWhere, whereFrom, where,
   nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn,
   rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct,
-  turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo
+  turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo,
+  setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, chooseThen, chooseElse, atSetSame, atSetApart, atSetHere
 }

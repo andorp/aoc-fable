@@ -27,11 +27,12 @@
 //
 // The number is an `Int`, since a program counts with `Int`: `fable:nat`'s `natToInt` is only in the proof.
 
-import { List, Cons, Nil, map, filter, lengthNat, appendList } from "fable:list"
+import { List, Cons, Nil, map, filter, lengthNat, appendList, reverseOnto } from "fable:list"
+import { Option, None, Some } from "fable:option"
 import { Nat, Z, S, natLeq, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Or, isTrueId, orCase, And, MkAnd, andOf, andFst, andSnd, decideBy, notBoth, not } from "./prop.fab"
+import { Or, InL, InR, isTrueId, orCase, And, MkAnd, andOf, andFst, andSnd, decideBy, notBoth, not } from "./prop.fab"
 import { transport, transportT } from "./id.fab"
 import { natLeqAntisym, upTo, leqSelf, plusInt } from "./natprops.fab"
 import { lenAppend, lenMap } from "./list.fab"
@@ -221,4 +222,92 @@ erased function restHowMany<A>(P : (A) -> Prop, t : (A) -> Bool, n : Int, m : In
         (x, h) => andFst<P(x), IsTrue(not(t(x)))>(h),
         (x, h) => decideBy<P(x)>(h, t(x))), a)))(c)
 
+// ---------------------------------------------------------------------------
+// M6. Counting by verdicts (2024 Day 6 part 2)
+// ---------------------------------------------------------------------------
+//
+// A property that is not a `Bool` (a proposition: "she never leaves") can still be counted, if each candidate comes with a
+// verdict and its evidence: `Holds`, `Lacks` (a refutation), or `Open` with a reason, when the program couldn't settle
+// it. `countVerdicts` walks a list with no element twice that holds everything with P, asks for a verdict at each (with
+// an untrusted hint from a list beside it, `None` once that runs out), and counts the `Holds`. The count is a `HowMany`
+// of P itself; one `Open` and the whole count is `Unsettled`, with its reason. A loop, for long lists.
+
+data Verdict<A>(P : (A) -> Prop, x : A) { Holds(erased yes : P(x)) | Lacks(erased no : (h : P(x)) -> Absurd) | Open(why : String) }
+data CountOf<A>(P : (A) -> Prop) { Counts(n : Int, erased ok : HowMany<A>(P, n)) | Unsettled(why : String) }
+
+// P, among the things seen so far
+function Among<A>(P : (A) -> Prop, seen : List<A>) -> (A) -> Prop = (x : A) => And(P(x), Elem<A>[x, seen])
+
+function countVerdicts<A, H>(erased P : (A) -> Prop, decide : (h : Option<H>, x : A) -> Verdict<A>(P, x), xs : List<A>, hs : List<H>,
+    erased once : Distinct<A>[xs], erased cover : (x : A, h : P(x)) -> Elem<A>[x, xs]) -> CountOf<A>(P) =
+  countWalk<A, H>(P, decide, Nil, xs, hs, 0, once, cover, noneAmong<A>(P))
+
+// seen (newest first) and rest make up the list: reverseOnto(seen, rest) is the list at every step, by computation
+function countWalk<A, H>(erased P : (A) -> Prop, decide : (h : Option<H>, x : A) -> Verdict<A>(P, x), erased seen : List<A>, rest : List<A>, hs : List<H>,
+    n : Int, erased once : Distinct<A>[reverseOnto(seen, rest)], erased cover : (x : A, h : P(x)) -> Elem<A>[x, reverseOnto(seen, rest)],
+    erased hm : HowMany<A>(Among<A>(P, seen), n)) -> CountOf<A>(P) = switch rest {
+  Nil => Counts(P, n, amongAll<A>(P, seen, n, hm, cover));
+  Cons(x, more) => switch decide(headOpt<H>(hs), x) {
+    Holds(yes) => countWalk<A, H>(P, decide, Cons(x, seen), more, tailOr<H>(hs), n + 1, once, cover, addHolds<A>(P, seen, x, more, n, once, yes, hm));
+    Lacks(no) => countWalk<A, H>(P, decide, Cons(x, seen), more, tailOr<H>(hs), n, once, cover, addLacks<A>(P, seen, x, n, no, hm));
+    Open(why) => Unsettled(P, why);
+  };
+}
+function headOpt<H>(hs : List<H>) -> Option<H> = switch hs { Nil => None; Cons(h, t) => Some(h); }
+function tailOr<H>(hs : List<H>) -> List<H> = switch hs { Nil => Nil; Cons(h, t) => t; }
+
+// nothing seen, nothing counted
+erased function noneAmong<A>(P : (A) -> Prop) -> HowMany<A>(Among<A>(P, Nil), 0) =
+  MkHowMany(Among<A>(P, Nil), 0, Nil, DNil, (x, e) => notInNil<A, Among<A>(P, Nil)(x)>(x, e), (x, h) => notInNil<A, Elem<A>[x, Nil]>(x, andSnd(h)), Refl)
+
+// x has P: one more
+erased function addHolds<A>(P : (A) -> Prop, seen : List<A>, x : A, more : List<A>, n : Int, once : Distinct<A>[reverseOnto(seen, Cons(x, more))],
+    yes : P(x), hm : HowMany<A>(Among<A>(P, seen), n)) -> HowMany<A>(Among<A>(P, Cons(x, seen)), n + 1) = switch hm {
+  MkHowMany(ys, d, only, every, size) =>
+    MkHowMany(Among<A>(P, Cons(x, seen)), n + 1, Cons(x, ys),
+      dconsOf<A>(x, ys, (e) => revApart<A>(seen, Cons(x, more), x, andSnd(only(x, e)))(once)(Here), d),
+      (y, e) => elemCase<A, Among<A>(P, Cons(x, seen))(y)>(y, x, ys, e)((s) => transport(Among<A>(P, Cons(x, seen)), sym(s))(andOf(yes, Here)))(
+        (later) => andOf(andFst(only(y, later)), elemStepOf<A>(y, x, seen, andSnd(only(y, later))))),
+      (y, h) => elemCase<A, Elem<A>[y, Cons(x, ys)]>(y, x, seen, andSnd(h))((s) => elemHead<A>(y, x, ys, s))(
+        (later) => elemStepOf<A>(y, x, ys, every(y, andOf(andFst(h), later)))),
+      cong((z : Int) => 1 + z, size));
+}
+// x lacks P: the same count
+erased function addLacks<A>(P : (A) -> Prop, seen : List<A>, x : A, n : Int, no : (h : P(x)) -> Absurd,
+    hm : HowMany<A>(Among<A>(P, seen), n)) -> HowMany<A>(Among<A>(P, Cons(x, seen)), n) = switch hm {
+  MkHowMany(ys, d, only, every, size) =>
+    MkHowMany(Among<A>(P, Cons(x, seen)), n, ys, d,
+      (y, e) => andOf(andFst(only(y, e)), elemStepOf<A>(y, x, seen, andSnd(only(y, e)))),
+      (y, h) => elemCase<A, Elem<A>[y, ys]>(y, x, seen, andSnd(h))((s) => switch no(transport(P, s)(andFst(h))) { })(
+        (later) => every(y, andOf(andFst(h), later))),
+      size);
+}
+erased function elemStepOf<A>(y : A, x : A, t : List<A>, m : Elem<A>[y, t]) -> Elem<A>[y, Cons(x, t)] = There(m)
+
+// at the end everything with P was seen
+erased function amongAll<A>(P : (A) -> Prop, seen : List<A>, n : Int, hm : HowMany<A>(Among<A>(P, seen), n),
+    cover : (x : A, h : P(x)) -> Elem<A>[x, reverseOnto(seen, Nil)]) -> HowMany<A>(P, n) =
+  sameHowMany<A>(Among<A>(P, seen), P, n, hm, (x, h) => andFst(h),
+    (x, h) => andOf(h, orCase<Elem<A>[x, seen], Elem<A>[x, Nil], Elem<A>[x, seen]>(elemRevBack<A>(x, seen, Nil, cover(x, h)))((m) => m)((m) => notInNil<A, Elem<A>[x, seen]>(x, m))))
+
+// a member of reverseOnto(s, l) is a member of s or of l
+erased function elemRevBack<A>(y : A, s : List<A>, l : List<A>, m : Elem<A>[y, reverseOnto(s, l)]) -> Or(Elem<A>[y, s], Elem<A>[y, l]) = switch s {
+  Nil => InR(Elem<A>[y, Nil], Elem<A>[y, l], m);
+  Cons(z, t) => orCase<Elem<A>[y, t], Elem<A>[y, Cons(z, l)], Or(Elem<A>[y, Cons(z, t)], Elem<A>[y, l])>(elemRevBack<A>(y, t, Cons(z, l), m))(
+    (a) => InL(Elem<A>[y, Cons(z, t)], Elem<A>[y, l], elemStepOf<A>(y, z, t, a)))(
+    (b) => elemCase<A, Or(Elem<A>[y, Cons(z, t)], Elem<A>[y, l])>(y, z, l, b)((e) => InL(Elem<A>[y, Cons(z, t)], Elem<A>[y, l], elemHead<A>(y, z, t, e)))(
+      (later) => InR(Elem<A>[y, Cons(z, t)], Elem<A>[y, l], later)));
+}
+
+// in a list with no element twice, put together from the reversed s and l, nothing is in both
+erased function revDistinctTail<A>(s : List<A>, l : List<A>, d : Distinct<A>[reverseOnto(s, l)]) -> Distinct<A>[l] = switch s {
+  Nil => d;
+  Cons(z, t) => restOf<A>(z, l, revDistinctTail<A>(t, Cons(z, l), d));
+}
+erased function revApart<A>(s : List<A>, l : List<A>, y : A, ms : Elem<A>[y, s]) -> (d : Distinct<A>[reverseOnto(s, l)]) -> (ml : Elem<A>[y, l]) -> Absurd = switch ms {
+  Here<z, t> => (d) => (ml) => freshOf<A>(y, l, revDistinctTail<A>(t, Cons(y, l), d))(ml);
+  There<z, w, t>(later) => (d) => (ml) => revApart<A>(t, Cons(w, l), y, later)(d)(elemStepOf<A>(y, w, l, ml));
+}
+
+export { Verdict, Holds, Lacks, Open, CountOf, Counts, Unsettled, Among, countVerdicts, countWalk, headOpt, tailOr, noneAmong, addHolds, addLacks, elemStepOf, amongAll, elemRevBack, revDistinctTail, revApart }
 export { Kept, distinctFilter, keptHowMany, splitHowMany, keptSame, keptSwap, swapAnd, HowMany, MkHowMany, singleHowMany, notInNil, Preimage, MkPreimage, distinctMap, freshMapped, mapHowMany, onlyMapped, everyMapped, addHowMany, distinctAppend, dconsOf, sameHowMany, Without, MkWithout, without, fits, restOf, freshOf, sameLength, oneHowMany }

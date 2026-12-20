@@ -1,12 +1,13 @@
 // lib/option.fab: statements about a result that may be missing.
 //
-//     import { Done, Settles, orElse, someInj, noneSome } from "../../lib/option.fab"
+//     import { Done, Settles, orElse, someInj, noneSome, refill } from "../../lib/option.fab"
 //
 // Written here (Days 7 and 8). A function that may give `None` promises something only about the
 // `Some` case; its promise is a type computed from the result, `Done` (nothing to prove) when it is
 // `None`. Day 7's `SubOk`/`HalfOk`/`Means` (lib/bits.fab) and Day 8's `Settles` are of this shape.
 // `someInj` and `noneSome` (Days 10 and 12) are the two facts about `Some` and `None` that a proof about
-// a lookup needs.
+// a lookup needs. `refill` (2024 Day 6 part 2): a value put where there was one, what a lookup after replacing an element
+// finds.
 
 import { Option, None, Some, withDefault, isNone } from "fable:option"
 import { Id, cong } from "fable:id"
@@ -28,4 +29,7 @@ erased function someInj<A>(x : A, y : A, e : Id<Option<A>>[Some(x), Some(y)]) ->
 erased function noneSome<A>(y : A, e : Id<Option<A>>[None, Some(y)]) -> IsTrue(false) =
   transport((o : Option<A>) => IsTrue(isNone<A>(o)), e)(trivial)
 
-export { Done, Settles, orElse, someInj, noneSome }
+// x where o had a value, nothing where it had none: what is found at a place after putting x there (2024 Day 6 part 2)
+function refill<A>(o : Option<A>, x : A) -> Option<A> = switch o { None => None; Some(y) => Some(x); }
+
+export { Done, Settles, orElse, someInj, noneSome, refill }

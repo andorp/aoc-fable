@@ -757,7 +757,7 @@ const twoGuards : IsTrue(not(oneGuard(Cons(Cons(Guard(Up), Nil), Cons(Cons(Guard
 export { Cell, Floor, Block, Guard, render, guess, isBlock, isFree, facesAt, oneGuard, Lab, MkLab, rowsOf, labOf,
   Stand, At, ahead, Starts, Move, Turn, Forward, Moves, Patrol, Visited, Seen, Visits, Leaves, Exit, noMoveOut,
   Steps, L, noSteps, stepAt, kind, fits, stays, exitOk, OK, marked, closedAll, justified, visitsIs, leavesBy, neverLeaves,
-  Walked, Out, Loops, walk, Trapped, MkTrapped, never }
+  Walked, Out, Loops, walk, Trapped, MkTrapped, never, exitIn, okOn, leavesOn }
 
 effect function main() -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day06/input"; };

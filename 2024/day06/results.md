@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5510 lines, `js/part1.opt.js`: 1482 lines.
+`js/part1.js`: 5627 lines, `js/part1.opt.js`: 1482 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -22,6 +22,33 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/loop` | `refused: the guard walks in a loop and never leaves` | same | same |
 | `cases/no-guard` | `refused: not exactly one guard` | same | same |
 | `cases/ragged` | `3` | same | same |
+| `cases/trap-double` | `15` | same | same |
+| `cases/trap-front` | `2` | same | same |
+| `cases/trap-many` | `11` | same | same |
+| `cases/trap-ragged` | `3` | same | same |
+| `cases/two-guards` | `refused: not exactly one guard` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6580 lines, `js/part2.opt.js`: 2193 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `6` | same | same |
+| `input` | `1655` | same | same |
+| `cases/bad-char` | `refused: not a map of ., # and one of ^ > v <` | same | same |
+| `cases/blank-row` | `0` | same | same |
+| `cases/corner` | `0` | same | same |
+| `cases/edge` | `0` | same | same |
+| `cases/empty` | `refused: not exactly one guard` | same | same |
+| `cases/facing-left` | `0` | same | same |
+| `cases/loop` | `refused: she never leaves the map as it is` | same | same |
+| `cases/no-guard` | `refused: not exactly one guard` | same | same |
+| `cases/ragged` | `0` | same | same |
+| `cases/trap-double` | `1` | same | same |
+| `cases/trap-front` | `1` | same | same |
+| `cases/trap-many` | `4` | same | same |
+| `cases/trap-ragged` | `1` | same | same |
 | `cases/two-guards` | `refused: not exactly one guard` | same | same |
 
 **All builds agree with `fable run`.**

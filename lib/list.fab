@@ -11,7 +11,7 @@
 //   - `filled` (Day 8), and the tests over a list `allOk`/`pairsOk`/`zipOk` with what they give at
 //     every position, past the end included (`allAt`, `pairsAt`, `zipAt`, `nthBeyond`): Day 9;
 //   - `setNth` (replace one element), `sumNat`, and `sumSet` (lowering one term by at most one lowers
-//     the sum by at most one): Day 10; `allSome` (a list of options, if none is missing): Day 12;
+//     the sum by at most one): Day 10; `nthSet` (what is at each position after replacing one): 2024 Day 6 part 2; `allSome` (a list of options, if none is missing): Day 12;
 //   - `tally` (how many elements pass a test) and `tallyLeq` (when f of one reading of a list implies g of another): 2025 Day 4 part 2;
 //     `tallyMap` (a test of the images is a test of the elements): 2024 Day 1; `sumCong` (functions equal at every element sum alike): its part 2;
 //     `tallyCong` (tests equal at every element count alike): 2024 Day 2;
@@ -32,10 +32,10 @@ import { Pair, MkPair } from "fable:pair"
 import { Nat, Z, S, natAdd, natSub, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue } from "fable:prop"
-import { minN, shift, succIf } from "./nat.fab"
+import { natEq, minN, shift, succIf } from "./nat.fab"
 import { predEq, succIfMono, plusZero, plusSucc, leqPlusL, leqPlusR, shiftS } from "./natprops.fab"
 import { transportT } from "./id.fab"
-import { Settles } from "./option.fab"
+import { Settles, refill } from "./option.fab"
 import { andL, andR } from "./prop.fab"
 
 // ---------------------------------------------------------------------------
@@ -326,6 +326,21 @@ function setNth<A>(xs : List<A>, i : Nat, x : A) -> List<A> = switch xs {
   Cons(y, rest) => switch i { Z => Cons(x, rest); S(j) => Cons(y, setNth(rest, j, x)); };
 }
 
+// what is at position j after replacing the element at i by x: x if j is i (and the list reaches it), else what was
+// there (2024 Day 6 part 2). `natEq` recurses on both, as the induction does.
+erased function nthSet<A>(xs : List<A>, i : Nat, x : A, j : Nat)
+    -> Id<Option<A>>[nth<A>(setNth<A>(xs, i, x), j), natEq(j, i) ? refill<A>(nth<A>(xs, j), x) : nth<A>(xs, j)] = switch xs {
+  Nil => nilSet<A>(natEq(j, i), x);
+  Cons(y, rest) => switch i {
+    Z => switch j { Z => Refl; S(k) => Refl; };
+    S(m) => switch j { Z => Refl; S(k) => nthSet<A>(rest, m, x, k); };
+  };
+}
+erased function nilSet<A>(b : Bool, x : A) -> Id<Option<A>>[None<A>, b ? refill<A>(None<A>, x) : None<A>] {
+  if (b) { return Refl; }
+  return Refl;
+}
+
 // the sum of f over the list
 function sumNat<A>(f : (A) -> Nat, xs : List<A>) -> Nat = switch xs {
   Nil => Z;
@@ -466,7 +481,7 @@ export {
   allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, nthNext, nthBeyond,
   reverseOntoTwice, appendNil, reverseReverse,
   Run, MkRun, sort, sortBy, mergeBy, pushRuns, carryRun, mergeRuns,
-  setNth, sumNat, sumCong, sumSet, tally, tallyLeq, tallyMap, tallyCong,
+  setNth, nthSet, nilSet, sumNat, sumCong, sumSet, tally, tallyLeq, tallyMap, tallyCong,
   appendAssoc, foldlAppend, foldlPush, mapCong, lenMap, nthPast,
   numberFrom, tagOpt, numberAt,
   removals, removalsLength, revOntoAppend
