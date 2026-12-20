@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4865 lines, `js/part1.opt.js`: 1202 lines.
+`js/part1.js`: 4940 lines, `js/part1.opt.js`: 1441 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -15,6 +15,8 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `input` | `1153997401072` | same | same |
 | `cases/big` | `200000000000000000000000000001` | same | same |
 | `cases/blank-line` | `refused: not a list of equations (a number in digits, a colon, numbers one space apart, at least one)` | same | same |
+| `cases/concat` | `5` | same | same |
+| `cases/concat-ones` | `0` | same | same |
 | `cases/double-space` | `refused: not a list of equations (a number in digits, a colon, numbers one space apart, at least one)` | same | same |
 | `cases/edges` | `14` | same | same |
 | `cases/empty` | `0` | same | same |
@@ -26,6 +28,33 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/ones` | `0` | same | same |
 | `cases/ones-yes` | `8` | same | same |
 | `cases/order` | `20` | same | same |
+| `cases/unpinned` | `0` | same | same |
+| `cases/zero` | `19` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 4985 lines, `js/part2.opt.js`: 1265 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `11387` | same | same |
+| `input` | `97902809384118` | same | same |
+| `cases/big` | `200000000000000000000000000001` | same | same |
+| `cases/blank-line` | `refused: not a list of equations (a number in digits, a colon, numbers one space apart, at least one)` | same | same |
+| `cases/concat` | `15128` | same | same |
+| `cases/concat-ones` | `11111111111111` | same | same |
+| `cases/double-space` | `refused: not a list of equations (a number in digits, a colon, numbers one space apart, at least one)` | same | same |
+| `cases/edges` | `14` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/leading-zero` | `482` | same | same |
+| `cases/long-line` | `1000` | same | same |
+| `cases/no-colon` | `refused: not a list of equations (a number in digits, a colon, numbers one space apart, at least one)` | same | same |
+| `cases/no-numbers` | `refused: not a list of equations (a number in digits, a colon, numbers one space apart, at least one)` | same | same |
+| `cases/one-number` | `5` | same | same |
+| `cases/ones` | `0` | same | same |
+| `cases/ones-yes` | `8` | same | same |
+| `cases/order` | `20` | same | same |
+| `cases/unpinned` | `7290` | same | same |
 | `cases/zero` | `19` | same | same |
 
 **All builds agree with `fable run`.**

@@ -22,6 +22,8 @@
 // from the front, and `digitsLeqIs` proves that this is the order of their numbers, in both directions. With the
 // same digit in front of both, the order stays (`frontSame`, part 2).
 //
+// 10 to the number of digits in binary (2024 Day 7 part 2): `tensBin`, proven to be `tens` (`tensBinIs`).
+//
 // A number from the input as it is written, carried with its value in binary, read once (`Num`; written for 2025
 // Day 5, moved here for 2025 Day 9): its digits (at least one), the `Bin`, and the erased proof that the `Bin` is
 // the number the digits write. A specification names `numValue(x)`, a program computes with `x.bin`, and
@@ -406,10 +408,17 @@ function numGuess(s : String) -> Num = switch numeralOf(s) {
 }
 erased function numBinIs(x : Num) -> Id<Nat>[toNat(x.bin), numValue(x)] = x.binOk
 
+// 10 to the number of digits of ds, in binary (`tens` is the same in `Nat`)
+function tensBin(ds : List<Digit>) -> Bin = switch ds { Nil => B1(BZ); Cons(d, rest) => mul(tenBin, tensBin(rest)); }
+erased function tensBinIs(ds : List<Digit>) -> Id<Nat>[toNat(tensBin(ds)), tens(ds)] = switch ds {
+  Nil => Refl;
+  Cons(d, rest) => trans(mulSound(tenBin, tensBin(rest)), cong((z : Nat) => natMul(intToNat(10), z), tensBinIs(rest)));
+}
+
 export { Num, MkNum, numDigits, numValue, numOfDigits, numText, numGuess, numBinIs,
   Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
   binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit,
   write, digitIntIs, timesTenInt, writeInt, digitsIntIs,
   tens, numAppend, numSplit, numBelow, notZero, digitPos, leadBig, tensMono, tensPos, tensOfLeq, nextNumeral, nextNumeralIs,
   leads, nextLeads, tensAppend, appendIs, repeatTens, repeatMono, repeatMore,
-  digitLt, digitsLeq, digitLtIs, tensSame, digitsLeqIs, frontSame }
+  digitLt, digitsLeq, digitLtIs, tensSame, digitsLeqIs, frontSame, tensBin, tensBinIs }

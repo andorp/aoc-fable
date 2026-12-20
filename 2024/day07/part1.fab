@@ -17,15 +17,15 @@
 //                                 can't be written; read by printing back (sections 1, 5)
 //   (b) "Operators are always evaluated left-to-right, not according to
 //        precedence rules", "add (+) and multiply (*)"
-//                              -> `reaches`: the value so far, then + or * with
-//                                 the next number, every choice tried     (section 1)
+//                              -> `reaches(false, …)`: the value so far, then + or *
+//                                 with the next number, every choice tried (section 1)
 //   (c) "determine whether the remaining numbers can be combined with operators
 //        to produce the test value"
-//                              -> `possible`                              (section 1)
+//                              -> `possible(false)`                       (section 1)
 //   (d) "the sum of the test values from just the equations that could possibly
 //        be true"
-//                              -> `Answer(es)`: a number with the proof that it
-//                                 is `sumWhere(possible, testValue, es)`  (sections 1, 4)
+//                              -> `Answer(false, es)`: a number with the proof that
+//                                 it is `sumWhere(possible(false), testValue, es)` (sections 1, 4)
 //
 // Assumed by the puzzle, checked here: each line is a number in digits, a colon, and
 // numbers separated by single spaces (printed back, refused otherwise), with at least one
@@ -40,6 +40,10 @@
 // difference and the quotient come from plain code and are tested in binary; section 3
 // proves that the search then decides `possible`, both ways. An untested hint is a
 // refusal, never a wrong sum.
+//
+// Part 2 adds a third operator, ||. The operator set is a flag, `cat`, of the specification and the
+// program: part 1 is `cat` = false, where the || branch computes away (section 1), and part2.fab
+// runs the same code with `true`.
 
 import { readText } from "fable:fs"
 import { args } from "fable:env"
@@ -51,16 +55,17 @@ import { Nat, Z, S, natAdd, natMul, natLeq, intToNat, natToInt } from "fable:nat
 import { IsTrue, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { both, either, andL, andR, idIsTrue, isTrueId, refute, falseBy, firstTrue, laterTrue, eitherBoth, eitherCase, Decided, Passes, Fails, decideBool, decidedIff,
-  decidedOr, orYes } from "../../lib/prop.fab"
+  decidedOr, orYes, eitherMono, neither, bothMono, bothCase } from "../../lib/prop.fab"
 import { transport } from "../../lib/id.fab"
 import { natEq, natToIntAcc } from "../../lib/nat.fab"
 import { natSound, natEqOf, natLeqTrans, plusCancel, plusZero, leqPlusSelf, leqOfEq, leqLtAbsurd, mulZero, mulComm, quotUnique,
-  remZero } from "../../lib/natprops.fab"
+  remZero, divUnique, remUnique } from "../../lib/natprops.fab"
 import { revOntoAppend, reverseReverse } from "../../lib/list.fab"
 import { sumWhere, Summed, MkSummed, sumTried } from "../../lib/pairs.fab"
 import { Bin, BZ, B0, B1, toNat, mul, sub, isZero, binEq, binLt, sumIs, binInt, binIntOk, binOfFuel, binEqIs, binLtIs, sumIsSound,
   mulSound, zeroSound, zeroOf } from "../../lib/bin.fab"
-import { Num, Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, numValue, numText, numGuess, numOfDigits, numBinIs } from "../../lib/decimal.fab"
+import { Num, Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, numValue, numText, numGuess, numOfDigits, numBinIs, numDigits,
+  numeral, tens, tensBin, tensBinIs, numBelow, appendIs } from "../../lib/decimal.fab"
 import { Read, MkRead, readBack, exactLines } from "../../lib/reading.fab"
 
 // ---------------------------------------------------------------------------
@@ -73,47 +78,66 @@ import { Read, MkRead, readBack, exactLines } from "../../lib/reading.fab"
 // written. Each number is carried with its value in binary, read once (`Num`, lib/decimal.fab).
 data Equation { MkEquation(test : Num, first : Num, rest : List<Num>) }
 
+// Challenge (part 2): "The concatenation operator (||) combines the digits from its left and right
+// inputs into a single number. For example, 12 || 345 would become 12345." The value so far, then
+// the digits of x as written: v · 10^(number of digits of x) + x. For two written numbers that is the
+// numeral of their digits one after the other (`joinedDigits`).
+function joined(v : Nat, x : Num) -> Nat = natAdd(natMul(v, tens(numDigits(x))), numValue(x))
+erased function joinedDigits(a : Num, b : Num) -> Id<Nat>[joined(numValue(a), b), numeral(appendList(numDigits(a), numDigits(b)))] =
+  sym(appendIs(numDigits(a), numDigits(b)))
+
 // Challenge: "Operators are always evaluated left-to-right, not according to precedence rules.
 // Furthermore, numbers in the equations cannot be rearranged", "add (+) and multiply (*)",
-// "placing any combination of operators". Some placement of + and * between the numbers xs,
-// evaluated from the left starting with the value acc, ends at a value that `goal` accepts:
-// each number is added to or multiplied with the value so far, and every choice is tried.
-// The goal is a parameter so that section 3 can cut a placement in two.
-function reaches(goal : (Nat) -> Bool, acc : Nat, xs : List<Num>) -> Bool = switch xs {
+// "placing any combination of operators"; part 2: "a third type of operator", "All operators are
+// still evaluated left-to-right". Some placement of the operators between the numbers xs,
+// evaluated from the left starting with the value acc, ends at a value that `goal` accepts: each
+// number is added to or multiplied with the value so far, or, when `cat` (part 2), written after
+// it, and every choice is tried. Part 1 is `cat` = false: the || branch comes first, so that
+// `either(false ? … : false, rest)` is `rest` by computation. The goal is a parameter so that
+// section 3 can cut a placement in two.
+function reaches(cat : Bool, goal : (Nat) -> Bool, acc : Nat, xs : List<Num>) -> Bool = switch xs {
   Nil => goal(acc);
-  Cons(x, rest) => either(reaches(goal, natAdd(acc, numValue(x)), rest), reaches(goal, natMul(acc, numValue(x)), rest));
+  Cons(x, rest) => either(cat ? reaches(cat, goal, joined(acc, x), rest) : false,
+    either(reaches(cat, goal, natAdd(acc, numValue(x)), rest), reaches(cat, goal, natMul(acc, numValue(x)), rest)));
 }
 // Challenge: "to produce the test value": the goal of a whole equation
 function hits(t : Nat) -> (Nat) -> Bool = (v : Nat) => natEq(v, t)
 
 // Challenge: "determine whether the remaining numbers can be combined with operators to produce
 // the test value"
-function possible(e : Equation) -> Bool = switch e { MkEquation(t, f, r) => reaches(hits(numValue(t)), numValue(f), r); }
+function possible(cat : Bool) -> (Equation) -> Bool = (e : Equation) => switch e { MkEquation(t, f, r) => reaches(cat, hits(numValue(t)), numValue(f), r); }
 
 // Challenge: "The engineers just need the total calibration result, which is the sum of the test
 // values from just the equations that could possibly be true." A number with the proof that it is
 // that sum (lib/pairs.fab's `Summed`, of `sumWhere`). Only the number reaches the JavaScript.
 function testValue(e : Equation) -> Nat = switch e { MkEquation(t, f, r) => numValue(t); }
-function Answer(es : List<Equation>) -> Type = Summed<Equation>(possible, testValue, es)
+function Answer(cat : Bool, es : List<Equation>) -> Type = Summed<Equation>(possible(cat), testValue, es)
 
 // ---------------------------------------------------------------------------
 // 2. The program: undo the last operator
 // ---------------------------------------------------------------------------
 //
-// `decideAt(first, back, t)` decides whether the numbers `first` and then `reverse(back)` can make
+// `decideAt(cat, first, back, t)` decides whether the numbers `first` and then `reverse(back)` can make
 // t: `back` holds them last first, so the last number is at hand. If it is n, the value before it
-// must be v with v + n = t or v * n = t:
+// must be v with v || n = t (part 2), v + n = t or v * n = t:
 //   - v + n = t: no v when t < n; else v = t - n (a hint, tested: t = p + n), and the question
 //     goes on with p and one number fewer;
 //   - v * n = t: for n = 0, every v makes 0, so the answer is t = 0 for any placement before it;
 //     else t = n·q + r with r < n (q, r hints from plain `Int` division, tested in binary), and
-//     there is no v when r > 0, and v = q when r = 0.
+//     there is no v when r > 0, and v = q when r = 0;
+//   - v || n = t (part 2): with p = 10^d for the d digits of n, v || n is v·p + n, and n < p; so with
+//     t = p·q + r and r < p (hints, tested), there is no v when r is not n, and v = q when it is.
 // Each branch returns a decision with its evidence (`Decided`, lib/prop.fab), or `None` when a hint
-// fails its test. The first branch that passes is enough: the other isn't searched.
+// fails its test. The first branch that passes is enough: the others aren't searched.
 
 // the goals one operator back: v + n is t; v · n is t
 function plusHits(n : Nat, t : Nat) -> (Nat) -> Bool = (v : Nat) => natEq(natAdd(v, n), t)
 function timesHits(n : Nat, t : Nat) -> (Nat) -> Bool = (v : Nat) => natEq(natMul(v, n), t)
+// ... and v || n is t, when || is in play
+function catHits(cat : Bool, n : Num, t : Nat) -> (Nat) -> Bool = (v : Nat) => cat ? natEq(joined(v, n), t) : false
+// the three, for the numbers before n
+function lastOps(cat : Bool, n : Num, t : Nat, a : Nat, b : List<Num>) -> Bool =
+  either(reaches(cat, catHits(cat, n, t), a, reverse(b)), either(reaches(cat, plusHits(numValue(n), t), a, reverse(b)), reaches(cat, timesHits(numValue(n), t), a, reverse(b))))
 
 // Helper (plain code, not trusted): the number of bits of t, enough for a hint at most t
 function width(b : Bin) -> Nat = switch b { BZ => Z; B0(h) => S(width(h)); B1(h) => S(width(h)); }
@@ -122,85 +146,131 @@ function hint(x : Int, t : Bin) -> Bin = binOfFuel(x, width(t))
 
 // Challenge: "determine whether the remaining numbers can be combined with operators to produce
 // the test value", for the numbers before the current one.
-function decideAt(first : Num, back : List<Num>, t : Bin) -> Option<Decided(reaches(hits(toNat(t)), numValue(first), reverse(back)))> = switch back {
+function decideAt(cat : Bool, first : Num, back : List<Num>, t : Bin) -> Option<Decided(reaches(cat, hits(toNat(t)), numValue(first), reverse(back)))> = switch back {
   Nil => Some(decidedIff(binEq(first.bin, t), natEq(numValue(first), toNat(t)), decideBool(binEq(first.bin, t)),
     (h) => transport((z : Bool) => IsTrue(z), firstIs(first, t))(h), (h) => transport((z : Bool) => IsTrue(z), sym(firstIs(first, t)))(h)));
-  Cons(n, b) => switch lastOp(first, n, b, t) {
+  Cons(n, b) => switch lastOp(cat, first, n, b, t) {
     None => None;
-    Some(d) => Some(decidedIff(either(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))),
-      reaches(hits(toNat(t)), numValue(first), reverse(Cons(n, b))), d, (h) => peelIn(first, n, b, toNat(t))(h), (h) => peelOut(first, n, b, toNat(t))(h)));
+    Some(d) => Some(decidedIff(lastOps(cat, n, toNat(t), numValue(first), b),
+      reaches(cat, hits(toNat(t)), numValue(first), reverse(Cons(n, b))), d, (h) => peelIn(cat, first, n, b, toNat(t))(h), (h) => peelOut(cat, first, n, b, toNat(t))(h)));
   };
 }
-// Helper: the last operator was + or *, decided; * only if + fails
-function lastOp(first : Num, n : Num, b : List<Num>, t : Bin)
-    -> Option<Decided(either(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))))> =
-  switch plusAt(first, n, b, t) {
+// Helper: the last operator was ||, + or *, decided: + first, then *, then ||
+function lastOp(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin) -> Option<Decided(lastOps(cat, n, toNat(t), numValue(first), b))> =
+  switch plusAt(cat, first, n, b, t) {
     None => None;
     Some(dp) => switch dp {
-      Passes(yes) => Some(Passes(either(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))),
-        orYes(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), yes)));
-      Fails(no) => switch timesAt(first, n, b, t) {
+      Passes(yes) => Some(Passes(lastOps(cat, n, toNat(t), numValue(first), b), isTrueId(lastOps(cat, n, toNat(t), numValue(first), b),
+        laterTrue(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)), either(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))),
+          firstTrue(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)),
+            idIsTrue(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), yes))))));
+      Fails(no) => switch timesAt(cat, first, n, b, t) {
         None => None;
-        Some(dt) => Some(decidedOr(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)),
-          Fails(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), no), dt));
+        Some(dt) => switch dt {
+          Passes(yes) => Some(Passes(lastOps(cat, n, toNat(t), numValue(first), b), isTrueId(lastOps(cat, n, toNat(t), numValue(first), b),
+            laterTrue(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)), either(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))),
+              laterTrue(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)),
+                idIsTrue(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), yes))))));
+          Fails(no2) => switch catAt(cat, first, n, b, t) {
+            None => None;
+            Some(dc) => Some(decidedOr(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)),
+              either(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))), dc,
+              Fails(either(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))),
+                neither(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), no, no2))));
+          };
+        };
       };
     };
   }
 
 // Challenge: "add (+)", undone: t < n, or t - n
-function plusAt(first : Num, n : Num, b : List<Num>, t : Bin) -> Option<Decided(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
-  plusBy(first, n, b, t, binLt(t, n.bin), Refl)
-function plusBy(first : Num, n : Num, b : List<Num>, t : Bin, s : Bool, erased e : Id<Bool>[binLt(t, n.bin), s])
-    -> Option<Decided(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
-  if (s) { return Some(Fails(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), plusNever(first, n, b, t, e))); }
-  return plusThen(first, n, b, t, sub(t, n.bin));
+function plusAt(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin) -> Option<Decided(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
+  plusBy(cat, first, n, b, t, binLt(t, n.bin), Refl)
+function plusBy(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, s : Bool, erased e : Id<Bool>[binLt(t, n.bin), s])
+    -> Option<Decided(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
+  if (s) { return Some(Fails(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), plusNever(cat, first, n, b, t, e))); }
+  return plusThen(cat, first, n, b, t, sub(t, n.bin));
 }
 // Helper: the difference p = t - n (a hint), tested: t = p + n
-function plusThen(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin) -> Option<Decided(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
-  plusIf(first, n, b, t, p, sumIs(t, p, n.bin), Refl)
-function plusIf(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, s : Bool, erased e : Id<Bool>[sumIs(t, p, n.bin), s])
-    -> Option<Decided(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
+function plusThen(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, p : Bin) -> Option<Decided(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
+  plusIf(cat, first, n, b, t, p, sumIs(t, p, n.bin), Refl)
+function plusIf(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, s : Bool, erased e : Id<Bool>[sumIs(t, p, n.bin), s])
+    -> Option<Decided(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
   if (s) {
-    return switch decideAt(first, b, p) {
+    return switch decideAt(cat, first, b, p) {
       None => None;
-      Some(d) => Some(decidedIff(reaches(hits(toNat(p)), numValue(first), reverse(b)), reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), d,
-        (h) => plusOn(first, n, b, t, p, e)(h), (h) => plusBack(first, n, b, t, p, e)(h)));
+      Some(d) => Some(decidedIff(reaches(cat, hits(toNat(p)), numValue(first), reverse(b)), reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), d,
+        (h) => plusOn(cat, first, n, b, t, p, e)(h), (h) => plusBack(cat, first, n, b, t, p, e)(h)));
     };
   }
   return None;
 }
 
 // Challenge: "multiply (*)", undone: n = 0, or t = n·q + r with r < n
-function timesAt(first : Num, n : Num, b : List<Num>, t : Bin) -> Option<Decided(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
-  timesBy(first, n, b, t, isZero(n.bin), Refl)
-function timesBy(first : Num, n : Num, b : List<Num>, t : Bin, z : Bool, erased ez : Id<Bool>[isZero(n.bin), z])
-    -> Option<Decided(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
+function timesAt(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin) -> Option<Decided(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
+  timesBy(cat, first, n, b, t, isZero(n.bin), Refl)
+function timesBy(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, z : Bool, erased ez : Id<Bool>[isZero(n.bin), z])
+    -> Option<Decided(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
   if (z) {
-    return Some(decidedIff(isZero(t), reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), decideBool(isZero(t)),
-      (h) => zeroOn(first, n, b, t, ez)(h), (h) => zeroBack(first, n, b, t, ez)(h)));
+    return Some(decidedIff(isZero(t), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), decideBool(isZero(t)),
+      (h) => zeroOn(cat, first, n, b, t, ez)(h), (h) => zeroBack(cat, first, n, b, t, ez)(h)));
   }
-  return timesDiv(first, n, b, t, binInt(t), binInt(n.bin));
+  return timesDiv(cat, first, n, b, t, binInt(t), binInt(n.bin));
 }
 // Helper: quotient and remainder (hints) from `Int` division, here with n > 0
-function timesDiv(first : Num, n : Num, b : List<Num>, t : Bin, ti : Int, ni : Int) -> Option<Decided(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
-  timesIf(first, n, b, t, hint(ti / ni, t), hint(ti % ni, t))
-function timesIf(first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin) -> Option<Decided(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
-  timesTested(first, n, b, t, q, r, both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), Refl)
-function timesTested(first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, s : Bool, erased e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), s])
-    -> Option<Decided(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
-  if (s) { return timesRem(first, n, b, t, q, r, e, isZero(r), Refl); }
+function timesDiv(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, ti : Int, ni : Int) -> Option<Decided(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
+  timesIf(cat, first, n, b, t, hint(ti / ni, t), hint(ti % ni, t))
+function timesIf(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin) -> Option<Decided(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> =
+  timesTested(cat, first, n, b, t, q, r, both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), Refl)
+function timesTested(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, s : Bool, erased e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), s])
+    -> Option<Decided(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
+  if (s) { return timesRem(cat, first, n, b, t, q, r, e, isZero(r), Refl); }
   return None;
 }
-function timesRem(first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, erased e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), true],
-    z : Bool, erased ez : Id<Bool>[isZero(r), z]) -> Option<Decided(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
+function timesRem(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, erased e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), true],
+    z : Bool, erased ez : Id<Bool>[isZero(r), z]) -> Option<Decided(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
   if (z) {
-    return switch decideAt(first, b, q) {
+    return switch decideAt(cat, first, b, q) {
       None => None;
-      Some(d) => Some(decidedIff(reaches(hits(toNat(q)), numValue(first), reverse(b)), reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), d,
-        (h) => timesOn(first, n, b, t, q, r, e, ez)(h), (h) => timesBack(first, n, b, t, q, r, e)(h)));
+      Some(d) => Some(decidedIff(reaches(cat, hits(toNat(q)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), d,
+        (h) => timesOn(cat, first, n, b, t, q, r, e, ez)(h), (h) => timesBack(cat, first, n, b, t, q, r, e)(h)));
     };
   }
-  return Some(Fails(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), timesNever(first, n, b, t, q, r, e, ez)));
+  return Some(Fails(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), timesNever(cat, first, n, b, t, q, r, e, ez)));
+}
+
+// Challenge (part 2): "The concatenation operator (||)", undone: only when it is in play; then with
+// p = 10^d for the d digits of n, t = p·q + r with r < p, and r is n or not
+function catAt(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin) -> Option<Decided(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)))> {
+  if (cat) { return catBy(first, n, b, t, tensBin(numDigits(n)), tensBinIs(numDigits(n))); }
+  return Some(Fails(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)), catOff(first, n, b, t)));
+}
+// Helper: quotient and remainder (hints) from `Int` division by p
+function catBy(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, erased ep : Id<Nat>[toNat(p), tens(numDigits(n))])
+    -> Option<Decided(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)))> =
+  catDiv(first, n, b, t, p, ep, binInt(t), binInt(p))
+function catDiv(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, erased ep : Id<Nat>[toNat(p), tens(numDigits(n))], ti : Int, pi : Int)
+    -> Option<Decided(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)))> =
+  catIf(first, n, b, t, p, ep, hint(ti / pi, t), hint(ti % pi, t))
+function catIf(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, erased ep : Id<Nat>[toNat(p), tens(numDigits(n))], q : Bin, r : Bin)
+    -> Option<Decided(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)))> =
+  catTested(first, n, b, t, p, ep, q, r, both(sumIs(t, mul(p, q), r), binLt(r, p)), Refl)
+function catTested(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, erased ep : Id<Nat>[toNat(p), tens(numDigits(n))], q : Bin, r : Bin,
+    s : Bool, erased e : Id<Bool>[both(sumIs(t, mul(p, q), r), binLt(r, p)), s]) -> Option<Decided(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)))> {
+  if (s) { return catRem(first, n, b, t, p, ep, q, r, e, binEq(r, n.bin), Refl); }
+  return None;
+}
+function catRem(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, erased ep : Id<Nat>[toNat(p), tens(numDigits(n))], q : Bin, r : Bin,
+    erased e : Id<Bool>[both(sumIs(t, mul(p, q), r), binLt(r, p)), true], z : Bool, erased ez : Id<Bool>[binEq(r, n.bin), z])
+    -> Option<Decided(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)))> {
+  if (z) {
+    return switch decideAt(true, first, b, q) {
+      None => None;
+      Some(d) => Some(decidedIff(reaches(true, hits(toNat(q)), numValue(first), reverse(b)), reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)), d,
+        (h) => catOn(first, n, b, t, p, ep, q, r, e, ez)(h), (h) => catBack(first, n, b, t, p, ep, q, r, e)(h)));
+    };
+  }
+  return Some(Fails(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)), catNever(first, n, b, t, p, ep, q, r, e, ez)));
 }
 
 // ---------------------------------------------------------------------------
@@ -221,90 +291,108 @@ function timesRem(first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin
 // agree everywhere, checks too by the same induction; nothing here needs it.
 
 // goals that agree, one way
-erased function reachesMono(f : (Nat) -> Bool, g : (Nat) -> Bool, imp : (v : Nat) -> (h : IsTrue(f(v))) -> IsTrue(g(v)), a : Nat, xs : List<Num>)
-    -> (h : IsTrue(reaches(f, a, xs))) -> IsTrue(reaches(g, a, xs)) = switch xs {
+erased function reachesMono(cat : Bool, f : (Nat) -> Bool, g : (Nat) -> Bool, imp : (v : Nat) -> (h : IsTrue(f(v))) -> IsTrue(g(v)), a : Nat, xs : List<Num>)
+    -> (h : IsTrue(reaches(cat, f, a, xs))) -> IsTrue(reaches(cat, g, a, xs)) = switch xs {
   Nil => (h) => imp(a)(h);
-  Cons(x, rest) => (h) => eitherBoth(reaches(f, natAdd(a, numValue(x)), rest), reaches(f, natMul(a, numValue(x)), rest),
-    reaches(g, natAdd(a, numValue(x)), rest), reaches(g, natMul(a, numValue(x)), rest),
-    (k) => reachesMono(f, g, imp, natAdd(a, numValue(x)), rest)(k), (k) => reachesMono(f, g, imp, natMul(a, numValue(x)), rest)(k), h);
+  Cons(x, rest) => (h) => eitherBoth(cat ? reaches(cat, f, joined(a, x), rest) : false, either(reaches(cat, f, natAdd(a, numValue(x)), rest), reaches(cat, f, natMul(a, numValue(x)), rest)),
+    cat ? reaches(cat, g, joined(a, x), rest) : false, either(reaches(cat, g, natAdd(a, numValue(x)), rest), reaches(cat, g, natMul(a, numValue(x)), rest)),
+    (k) => bothMono(cat, reaches(cat, f, joined(a, x), rest), reaches(cat, g, joined(a, x), rest), (j) => reachesMono(cat, f, g, imp, joined(a, x), rest)(j), k),
+    (k) => eitherBoth(reaches(cat, f, natAdd(a, numValue(x)), rest), reaches(cat, f, natMul(a, numValue(x)), rest), reaches(cat, g, natAdd(a, numValue(x)), rest), reaches(cat, g, natMul(a, numValue(x)), rest), (j) => reachesMono(cat, f, g, imp, natAdd(a, numValue(x)), rest)(j), (j) => reachesMono(cat, f, g, imp, natMul(a, numValue(x)), rest)(j), k), h);
 }
 // a goal that gives c everywhere: some placement reaching it gives c
-erased function reachesOut(f : (Nat) -> Bool, c : Bool, imp : (v : Nat) -> (h : IsTrue(f(v))) -> IsTrue(c), a : Nat, xs : List<Num>)
-    -> (h : IsTrue(reaches(f, a, xs))) -> IsTrue(c) = switch xs {
+erased function reachesOut(cat : Bool, f : (Nat) -> Bool, c : Bool, imp : (v : Nat) -> (h : IsTrue(f(v))) -> IsTrue(c), a : Nat, xs : List<Num>)
+    -> (h : IsTrue(reaches(cat, f, a, xs))) -> IsTrue(c) = switch xs {
   Nil => (h) => imp(a)(h);
-  Cons(x, rest) => (h) => eitherCase(reaches(f, natAdd(a, numValue(x)), rest), reaches(f, natMul(a, numValue(x)), rest), c,
-    (k) => reachesOut(f, c, imp, natAdd(a, numValue(x)), rest)(k), (k) => reachesOut(f, c, imp, natMul(a, numValue(x)), rest)(k), h);
+  Cons(x, rest) => (h) => eitherCase(cat ? reaches(cat, f, joined(a, x), rest) : false, either(reaches(cat, f, natAdd(a, numValue(x)), rest), reaches(cat, f, natMul(a, numValue(x)), rest)), c,
+    (k) => bothCase(cat, reaches(cat, f, joined(a, x), rest), c, (j) => reachesOut(cat, f, c, imp, joined(a, x), rest)(j), k),
+    (k) => eitherCase(reaches(cat, f, natAdd(a, numValue(x)), rest), reaches(cat, f, natMul(a, numValue(x)), rest), c,
+      (j) => reachesOut(cat, f, c, imp, natAdd(a, numValue(x)), rest)(j), (j) => reachesOut(cat, f, c, imp, natMul(a, numValue(x)), rest)(j), k), h);
 }
 // a goal that c makes true everywhere: c makes some placement reach it (all +, say)
-erased function reachesAny(f : (Nat) -> Bool, c : Bool, all : (v : Nat) -> (h : IsTrue(c)) -> IsTrue(f(v)), a : Nat, xs : List<Num>)
-    -> (h : IsTrue(c)) -> IsTrue(reaches(f, a, xs)) = switch xs {
+erased function reachesAny(cat : Bool, f : (Nat) -> Bool, c : Bool, all : (v : Nat) -> (h : IsTrue(c)) -> IsTrue(f(v)), a : Nat, xs : List<Num>)
+    -> (h : IsTrue(c)) -> IsTrue(reaches(cat, f, a, xs)) = switch xs {
   Nil => (h) => all(a)(h);
-  Cons(x, rest) => (h) => firstTrue(reaches(f, natAdd(a, numValue(x)), rest), reaches(f, natMul(a, numValue(x)), rest),
-    reachesAny(f, c, all, natAdd(a, numValue(x)), rest)(h));
+  Cons(x, rest) => (h) => laterTrue(cat ? reaches(cat, f, joined(a, x), rest) : false, either(reaches(cat, f, natAdd(a, numValue(x)), rest), reaches(cat, f, natMul(a, numValue(x)), rest)),
+    firstTrue(reaches(cat, f, natAdd(a, numValue(x)), rest), reaches(cat, f, natMul(a, numValue(x)), rest), reachesAny(cat, f, c, all, natAdd(a, numValue(x)), rest)(h)));
 }
 
-// Helper: "a or c, or b or d" is "a or b, or c or d"
-erased function swapOr(a : Bool, b : Bool, c : Bool, d : Bool, h : IsTrue(either(either(a, c), either(b, d)))) -> IsTrue(either(either(a, b), either(c, d))) {
-  if (a) { return trivial; }
-  if (b) { return trivial; }
-  if (c) { return trivial; }
-  if (d) { return trivial; }
+// Helper: "||, + or * of (f or g)" is "||, + or * of f, or ||, + or * of g"
+erased function swapOr(c : Bool, fj : Bool, gj : Bool, fp : Bool, gp : Bool, fm : Bool, gm : Bool,
+    h : IsTrue(either(c ? either(fj, gj) : false, either(either(fp, gp), either(fm, gm))))) -> IsTrue(either(either(c ? fj : false, either(fp, fm)), either(c ? gj : false, either(gp, gm)))) {
+  if (c) {
+    if (fj) { return trivial; }
+    if (fp) { return trivial; }
+    if (fm) { return trivial; }
+    if (gj) { return trivial; }
+    if (gp) { return trivial; }
+    if (gm) { return trivial; }
+    return switch h { };
+  }
+  if (fp) { return trivial; }
+  if (fm) { return trivial; }
+  if (gp) { return trivial; }
+  if (gm) { return trivial; }
   return switch h { };
 }
 // an "or" of goals is an "or" of placements
-erased function orOut(f : (Nat) -> Bool, g : (Nat) -> Bool, a : Nat, xs : List<Num>)
-    -> (h : IsTrue(reaches((v : Nat) => either(f(v), g(v)), a, xs))) -> IsTrue(either(reaches(f, a, xs), reaches(g, a, xs))) = switch xs {
+erased function orOut(cat : Bool, f : (Nat) -> Bool, g : (Nat) -> Bool, a : Nat, xs : List<Num>)
+    -> (h : IsTrue(reaches(cat, (v : Nat) => either(f(v), g(v)), a, xs))) -> IsTrue(either(reaches(cat, f, a, xs), reaches(cat, g, a, xs))) = switch xs {
   Nil => (h) => h;
-  Cons(x, rest) => (h) => swapOr(reaches(f, natAdd(a, numValue(x)), rest), reaches(f, natMul(a, numValue(x)), rest),
-    reaches(g, natAdd(a, numValue(x)), rest), reaches(g, natMul(a, numValue(x)), rest),
-    eitherBoth(reaches((v : Nat) => either(f(v), g(v)), natAdd(a, numValue(x)), rest), reaches((v : Nat) => either(f(v), g(v)), natMul(a, numValue(x)), rest),
-      either(reaches(f, natAdd(a, numValue(x)), rest), reaches(g, natAdd(a, numValue(x)), rest)),
-      either(reaches(f, natMul(a, numValue(x)), rest), reaches(g, natMul(a, numValue(x)), rest)),
-      (k) => orOut(f, g, natAdd(a, numValue(x)), rest)(k), (k) => orOut(f, g, natMul(a, numValue(x)), rest)(k), h));
+  Cons(x, rest) => (h) => swapOr(cat, reaches(cat, f, joined(a, x), rest), reaches(cat, g, joined(a, x), rest),
+    reaches(cat, f, natAdd(a, numValue(x)), rest), reaches(cat, g, natAdd(a, numValue(x)), rest),
+    reaches(cat, f, natMul(a, numValue(x)), rest), reaches(cat, g, natMul(a, numValue(x)), rest),
+    eitherBoth(cat ? reaches(cat, (v : Nat) => either(f(v), g(v)), joined(a, x), rest) : false, either(reaches(cat, (v : Nat) => either(f(v), g(v)), natAdd(a, numValue(x)), rest), reaches(cat, (v : Nat) => either(f(v), g(v)), natMul(a, numValue(x)), rest)),
+    cat ? either(reaches(cat, f, joined(a, x), rest), reaches(cat, g, joined(a, x), rest)) : false, either(either(reaches(cat, f, natAdd(a, numValue(x)), rest), reaches(cat, g, natAdd(a, numValue(x)), rest)), either(reaches(cat, f, natMul(a, numValue(x)), rest), reaches(cat, g, natMul(a, numValue(x)), rest))),
+    (k) => bothMono(cat, reaches(cat, (v : Nat) => either(f(v), g(v)), joined(a, x), rest), either(reaches(cat, f, joined(a, x), rest), reaches(cat, g, joined(a, x), rest)), (j) => orOut(cat, f, g, joined(a, x), rest)(j), k),
+    (k) => eitherBoth(reaches(cat, (v : Nat) => either(f(v), g(v)), natAdd(a, numValue(x)), rest), reaches(cat, (v : Nat) => either(f(v), g(v)), natMul(a, numValue(x)), rest), either(reaches(cat, f, natAdd(a, numValue(x)), rest), reaches(cat, g, natAdd(a, numValue(x)), rest)), either(reaches(cat, f, natMul(a, numValue(x)), rest), reaches(cat, g, natMul(a, numValue(x)), rest)), (j) => orOut(cat, f, g, natAdd(a, numValue(x)), rest)(j), (j) => orOut(cat, f, g, natMul(a, numValue(x)), rest)(j), k), h));
 }
 // Helper: f, or g, gives "f or g", at a value
 erased function orL(f : (Nat) -> Bool, g : (Nat) -> Bool) -> (v : Nat) -> (h : IsTrue(f(v))) -> IsTrue(either(f(v), g(v))) =
   (v) => (h) => firstTrue(f(v), g(v), h)
 erased function orR(f : (Nat) -> Bool, g : (Nat) -> Bool) -> (v : Nat) -> (h : IsTrue(g(v))) -> IsTrue(either(f(v), g(v))) =
   (v) => (h) => laterTrue(f(v), g(v), h)
-erased function orIn(f : (Nat) -> Bool, g : (Nat) -> Bool, a : Nat, xs : List<Num>)
-    -> (h : IsTrue(either(reaches(f, a, xs), reaches(g, a, xs)))) -> IsTrue(reaches((v : Nat) => either(f(v), g(v)), a, xs)) =
-  (h) => eitherCase(reaches(f, a, xs), reaches(g, a, xs), reaches((v : Nat) => either(f(v), g(v)), a, xs),
-    (k) => reachesMono(f, (v : Nat) => either(f(v), g(v)), orL(f, g), a, xs)(k),
-    (k) => reachesMono(g, (v : Nat) => either(f(v), g(v)), orR(f, g), a, xs)(k), h)
+erased function orIn(cat : Bool, f : (Nat) -> Bool, g : (Nat) -> Bool, a : Nat, xs : List<Num>)
+    -> (h : IsTrue(either(reaches(cat, f, a, xs), reaches(cat, g, a, xs)))) -> IsTrue(reaches(cat, (v : Nat) => either(f(v), g(v)), a, xs)) =
+  (h) => eitherCase(reaches(cat, f, a, xs), reaches(cat, g, a, xs), reaches(cat, (v : Nat) => either(f(v), g(v)), a, xs),
+    (k) => reachesMono(cat, f, (v : Nat) => either(f(v), g(v)), orL(f, g), a, xs)(k),
+    (k) => reachesMono(cat, g, (v : Nat) => either(f(v), g(v)), orR(f, g), a, xs)(k), h)
 
 // THE PEEL: a placement over ys ++ zs, cut after ys
-erased function splitOut(goal : (Nat) -> Bool, a : Nat, ys : List<Num>, zs : List<Num>)
-    -> (h : IsTrue(reaches(goal, a, appendList(ys, zs)))) -> IsTrue(reaches((v : Nat) => reaches(goal, v, zs), a, ys)) = switch ys {
+erased function splitOut(cat : Bool, goal : (Nat) -> Bool, a : Nat, ys : List<Num>, zs : List<Num>)
+    -> (h : IsTrue(reaches(cat, goal, a, appendList(ys, zs)))) -> IsTrue(reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), a, ys)) = switch ys {
   Nil => (h) => h;
-  Cons(y, m) => (h) => eitherBoth(reaches(goal, natAdd(a, numValue(y)), appendList(m, zs)), reaches(goal, natMul(a, numValue(y)), appendList(m, zs)),
-    reaches((v : Nat) => reaches(goal, v, zs), natAdd(a, numValue(y)), m), reaches((v : Nat) => reaches(goal, v, zs), natMul(a, numValue(y)), m),
-    (k) => splitOut(goal, natAdd(a, numValue(y)), m, zs)(k), (k) => splitOut(goal, natMul(a, numValue(y)), m, zs)(k), h);
+  Cons(y, m) => (h) => eitherBoth(cat ? reaches(cat, goal, joined(a, y), appendList(m, zs)) : false, either(reaches(cat, goal, natAdd(a, numValue(y)), appendList(m, zs)), reaches(cat, goal, natMul(a, numValue(y)), appendList(m, zs))),
+    cat ? reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), joined(a, y), m) : false, either(reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), natAdd(a, numValue(y)), m), reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), natMul(a, numValue(y)), m)),
+    (k) => bothMono(cat, reaches(cat, goal, joined(a, y), appendList(m, zs)), reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), joined(a, y), m), (j) => splitOut(cat, goal, joined(a, y), m, zs)(j), k),
+    (k) => eitherBoth(reaches(cat, goal, natAdd(a, numValue(y)), appendList(m, zs)), reaches(cat, goal, natMul(a, numValue(y)), appendList(m, zs)), reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), natAdd(a, numValue(y)), m), reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), natMul(a, numValue(y)), m), (j) => splitOut(cat, goal, natAdd(a, numValue(y)), m, zs)(j), (j) => splitOut(cat, goal, natMul(a, numValue(y)), m, zs)(j), k), h);
 }
 // ... and joined back
-erased function splitIn(goal : (Nat) -> Bool, a : Nat, ys : List<Num>, zs : List<Num>)
-    -> (h : IsTrue(reaches((v : Nat) => reaches(goal, v, zs), a, ys))) -> IsTrue(reaches(goal, a, appendList(ys, zs))) = switch ys {
+erased function splitIn(cat : Bool, goal : (Nat) -> Bool, a : Nat, ys : List<Num>, zs : List<Num>)
+    -> (h : IsTrue(reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), a, ys))) -> IsTrue(reaches(cat, goal, a, appendList(ys, zs))) = switch ys {
   Nil => (h) => h;
-  Cons(y, m) => (h) => eitherBoth(reaches((v : Nat) => reaches(goal, v, zs), natAdd(a, numValue(y)), m), reaches((v : Nat) => reaches(goal, v, zs), natMul(a, numValue(y)), m),
-    reaches(goal, natAdd(a, numValue(y)), appendList(m, zs)), reaches(goal, natMul(a, numValue(y)), appendList(m, zs)),
-    (k) => splitIn(goal, natAdd(a, numValue(y)), m, zs)(k), (k) => splitIn(goal, natMul(a, numValue(y)), m, zs)(k), h);
+  Cons(y, m) => (h) => eitherBoth(cat ? reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), joined(a, y), m) : false, either(reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), natAdd(a, numValue(y)), m), reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), natMul(a, numValue(y)), m)),
+    cat ? reaches(cat, goal, joined(a, y), appendList(m, zs)) : false, either(reaches(cat, goal, natAdd(a, numValue(y)), appendList(m, zs)), reaches(cat, goal, natMul(a, numValue(y)), appendList(m, zs))),
+    (k) => bothMono(cat, reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), joined(a, y), m), reaches(cat, goal, joined(a, y), appendList(m, zs)), (j) => splitIn(cat, goal, joined(a, y), m, zs)(j), k),
+    (k) => eitherBoth(reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), natAdd(a, numValue(y)), m), reaches(cat, (v : Nat) => reaches(cat, goal, v, zs), natMul(a, numValue(y)), m), reaches(cat, goal, natAdd(a, numValue(y)), appendList(m, zs)), reaches(cat, goal, natMul(a, numValue(y)), appendList(m, zs)), (j) => splitIn(cat, goal, natAdd(a, numValue(y)), m, zs)(j), (j) => splitIn(cat, goal, natMul(a, numValue(y)), m, zs)(j), k), h);
 }
 
 // The last operator: the numbers `reverse(Cons(n, b))` reach t exactly when `reverse(b)` reaches
-// a v with v + n = t or v · n = t. `reverse(Cons(n, b))` is `reverseOnto(b, [n])` by computation,
-// which is `reverse(b) ++ [n]` (`revOntoAppend`).
-erased function peelOut(first : Num, n : Num, b : List<Num>, t : Nat)
-    -> (h : IsTrue(reaches(hits(t), numValue(first), reverse(Cons(n, b)))))
-    -> IsTrue(either(reaches(plusHits(numValue(n), t), numValue(first), reverse(b)), reaches(timesHits(numValue(n), t), numValue(first), reverse(b)))) =
-  (h) => orOut(plusHits(numValue(n), t), timesHits(numValue(n), t), numValue(first), reverse(b))(
-    splitOut(hits(t), numValue(first), reverse(b), Cons(n, Nil))(
-      transport((z : List<Num>) => IsTrue(reaches(hits(t), numValue(first), z)), revOntoAppend<Num>(b, Cons(n, Nil)))(h)))
-erased function peelIn(first : Num, n : Num, b : List<Num>, t : Nat)
-    -> (h : IsTrue(either(reaches(plusHits(numValue(n), t), numValue(first), reverse(b)), reaches(timesHits(numValue(n), t), numValue(first), reverse(b)))))
-    -> IsTrue(reaches(hits(t), numValue(first), reverse(Cons(n, b)))) =
-  (h) => transport((z : List<Num>) => IsTrue(reaches(hits(t), numValue(first), z)), sym(revOntoAppend<Num>(b, Cons(n, Nil))))(
-    splitIn(hits(t), numValue(first), reverse(b), Cons(n, Nil))(
-      orIn(plusHits(numValue(n), t), timesHits(numValue(n), t), numValue(first), reverse(b))(h)))
+// a v with v || n = t (when in play), v + n = t or v · n = t. `reverse(Cons(n, b))` is
+// `reverseOnto(b, [n])` by computation, which is `reverse(b) ++ [n]` (`revOntoAppend`).
+erased function peelOut(cat : Bool, first : Num, n : Num, b : List<Num>, t : Nat)
+    -> (h : IsTrue(reaches(cat, hits(t), numValue(first), reverse(Cons(n, b))))) -> IsTrue(lastOps(cat, n, t, numValue(first), b)) =
+  (h) => eitherMono(reaches(cat, catHits(cat, n, t), numValue(first), reverse(b)), reaches(cat, (v : Nat) => either(plusHits(numValue(n), t)(v), timesHits(numValue(n), t)(v)), numValue(first), reverse(b)), either(reaches(cat, plusHits(numValue(n), t), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), t), numValue(first), reverse(b))),
+    (k) => orOut(cat, plusHits(numValue(n), t), timesHits(numValue(n), t), numValue(first), reverse(b))(k),
+    orOut(cat, catHits(cat, n, t), (v : Nat) => either(plusHits(numValue(n), t)(v), timesHits(numValue(n), t)(v)), numValue(first), reverse(b))(
+      splitOut(cat, hits(t), numValue(first), reverse(b), Cons(n, Nil))(
+        transport((z : List<Num>) => IsTrue(reaches(cat, hits(t), numValue(first), z)), revOntoAppend<Num>(b, Cons(n, Nil)))(h))))
+erased function peelIn(cat : Bool, first : Num, n : Num, b : List<Num>, t : Nat)
+    -> (h : IsTrue(lastOps(cat, n, t, numValue(first), b))) -> IsTrue(reaches(cat, hits(t), numValue(first), reverse(Cons(n, b)))) =
+  (h) => transport((z : List<Num>) => IsTrue(reaches(cat, hits(t), numValue(first), z)), sym(revOntoAppend<Num>(b, Cons(n, Nil))))(
+    splitIn(cat, hits(t), numValue(first), reverse(b), Cons(n, Nil))(
+      orIn(cat, catHits(cat, n, t), (v : Nat) => either(plusHits(numValue(n), t)(v), timesHits(numValue(n), t)(v)), numValue(first), reverse(b))(
+        eitherMono(reaches(cat, catHits(cat, n, t), numValue(first), reverse(b)), either(reaches(cat, plusHits(numValue(n), t), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), t), numValue(first), reverse(b))), reaches(cat, (v : Nat) => either(plusHits(numValue(n), t)(v), timesHits(numValue(n), t)(v)), numValue(first), reverse(b)),
+          (k) => orIn(cat, plusHits(numValue(n), t), timesHits(numValue(n), t), numValue(first), reverse(b))(k), h))))
 
 // One number: the binary test is the specification's
 erased function firstIs(first : Num, t : Bin) -> Id<Bool>[binEq(first.bin, t), natEq(numValue(first), toNat(t))] =
@@ -316,10 +404,10 @@ erased function nIs(n : Num) -> Id<Nat>[toNat(n.bin), numValue(n)] = numBinIs(n)
 // + undone, t < n: nothing plus n is t
 erased function plusMiss(n : Nat, t : Nat, lt : Id<Bool>[natLeq(S(t), n), true], v : Nat, h : IsTrue(natEq(natAdd(v, n), t))) -> IsTrue(false) =
   switch leqLtAbsurd(n, t, natLeqTrans(n, natAdd(v, n), t, leqPlusSelf(v, n), leqOfEq(natAdd(v, n), t, natSound(natAdd(v, n), t, h))), lt) { }
-erased function plusNever(first : Num, n : Num, b : List<Num>, t : Bin, e : Id<Bool>[binLt(t, n.bin), true])
-    -> Id<Bool>[reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), false] =
-  falseBy(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), false,
-    (h) => reachesOut(plusHits(numValue(n), toNat(t)), false,
+erased function plusNever(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, e : Id<Bool>[binLt(t, n.bin), true])
+    -> Id<Bool>[reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), false] =
+  falseBy(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), false,
+    (h) => reachesOut(cat, plusHits(numValue(n), toNat(t)), false,
       (v : Nat) => (k) => plusMiss(numValue(n), toNat(t), trans(cong((z : Nat) => natLeq(S(toNat(t)), z), sym(nIs(n))), trans(sym(binLtIs(t, n.bin)), e)), v, k),
       numValue(first), reverse(b))(h),
     Refl)
@@ -332,13 +420,13 @@ erased function plusUn(n : Nat, t : Nat, p : Nat, et : Id<Nat>[t, natAdd(p, n)],
 // Helper: the tested sum, in numbers
 erased function plusSum(n : Num, t : Bin, p : Bin, e : Id<Bool>[sumIs(t, p, n.bin), true]) -> Id<Nat>[toNat(t), natAdd(toNat(p), numValue(n))] =
   trans(sumIsSound(t, p, n.bin, idIsTrue(sumIs(t, p, n.bin), e)), cong((z : Nat) => natAdd(toNat(p), z), nIs(n)))
-erased function plusOn(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, e : Id<Bool>[sumIs(t, p, n.bin), true])
-    -> (h : IsTrue(reaches(hits(toNat(p)), numValue(first), reverse(b)))) -> IsTrue(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b))) =
-  (h) => reachesMono(hits(toNat(p)), plusHits(numValue(n), toNat(t)),
+erased function plusOn(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, e : Id<Bool>[sumIs(t, p, n.bin), true])
+    -> (h : IsTrue(reaches(cat, hits(toNat(p)), numValue(first), reverse(b)))) -> IsTrue(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b))) =
+  (h) => reachesMono(cat, hits(toNat(p)), plusHits(numValue(n), toNat(t)),
     (v : Nat) => (k) => plusEq(numValue(n), toNat(t), toNat(p), plusSum(n, t, p, e), v)(k), numValue(first), reverse(b))(h)
-erased function plusBack(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, e : Id<Bool>[sumIs(t, p, n.bin), true])
-    -> (h : IsTrue(reaches(plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))) -> IsTrue(reaches(hits(toNat(p)), numValue(first), reverse(b))) =
-  (h) => reachesMono(plusHits(numValue(n), toNat(t)), hits(toNat(p)),
+erased function plusBack(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, e : Id<Bool>[sumIs(t, p, n.bin), true])
+    -> (h : IsTrue(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))) -> IsTrue(reaches(cat, hits(toNat(p)), numValue(first), reverse(b))) =
+  (h) => reachesMono(cat, plusHits(numValue(n), toNat(t)), hits(toNat(p)),
     (v : Nat) => (k) => plusUn(numValue(n), toNat(t), toNat(p), plusSum(n, t, p, e), v)(k), numValue(first), reverse(b))(h)
 
 // * undone, n = 0: v · 0 is t exactly when t is 0, whatever v
@@ -348,12 +436,12 @@ erased function zeroEq(n : Nat, t : Bin, en : Id<Nat>[n, Z], v : Nat) -> (h : Is
   (h) => natEqOf(natMul(v, n), toNat(t), trans(cong((z : Nat) => natMul(v, z), en), trans(mulZero(v), sym(zeroSound(t, h)))))
 erased function zeroUn(n : Nat, t : Bin, en : Id<Nat>[n, Z], v : Nat) -> (h : IsTrue(natEq(natMul(v, n), toNat(t)))) -> IsTrue(isZero(t)) =
   (h) => zeroOf(t)(trans(sym(natSound(natMul(v, n), toNat(t), h)), trans(cong((z : Nat) => natMul(v, z), en), mulZero(v))))
-erased function zeroOn(first : Num, n : Num, b : List<Num>, t : Bin, ez : Id<Bool>[isZero(n.bin), true])
-    -> (h : IsTrue(isZero(t))) -> IsTrue(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))) =
-  (h) => reachesAny(timesHits(numValue(n), toNat(t)), isZero(t), (v : Nat) => (k) => zeroEq(numValue(n), t, zeroN(n, ez), v)(k), numValue(first), reverse(b))(h)
-erased function zeroBack(first : Num, n : Num, b : List<Num>, t : Bin, ez : Id<Bool>[isZero(n.bin), true])
-    -> (h : IsTrue(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))) -> IsTrue(isZero(t)) =
-  (h) => reachesOut(timesHits(numValue(n), toNat(t)), isZero(t), (v : Nat) => (k) => zeroUn(numValue(n), t, zeroN(n, ez), v)(k), numValue(first), reverse(b))(h)
+erased function zeroOn(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, ez : Id<Bool>[isZero(n.bin), true])
+    -> (h : IsTrue(isZero(t))) -> IsTrue(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))) =
+  (h) => reachesAny(cat, timesHits(numValue(n), toNat(t)), isZero(t), (v : Nat) => (k) => zeroEq(numValue(n), t, zeroN(n, ez), v)(k), numValue(first), reverse(b))(h)
+erased function zeroBack(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, ez : Id<Bool>[isZero(n.bin), true])
+    -> (h : IsTrue(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))) -> IsTrue(isZero(t)) =
+  (h) => reachesOut(cat, timesHits(numValue(n), toNat(t)), isZero(t), (v : Nat) => (k) => zeroUn(numValue(n), t, zeroN(n, ez), v)(k), numValue(first), reverse(b))(h)
 
 // * undone, t = n·q + r with r < n: v · n = t gives v = q and r = 0 (lib/natprops.fab's `quotUnique`,
 // `remZero`), and v = q with r = 0 gives v · n = t
@@ -373,15 +461,15 @@ erased function timesLt(n : Num, t : Bin, q : Bin, r : Bin, e : Id<Bool>[both(su
     -> Id<Bool>[natLeq(S(toNat(r)), numValue(n)), true] =
   trans(cong((z : Nat) => natLeq(S(toNat(r)), z), sym(nIs(n))), trans(sym(binLtIs(r, n.bin)),
     isTrueId(binLt(r, n.bin), andR(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin), idIsTrue(both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), e)))))
-erased function timesOn(first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), true],
+erased function timesOn(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), true],
     ez : Id<Bool>[isZero(r), true])
-    -> (h : IsTrue(reaches(hits(toNat(q)), numValue(first), reverse(b)))) -> IsTrue(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))) =
-  (h) => reachesMono(hits(toNat(q)), timesHits(numValue(n), toNat(t)),
+    -> (h : IsTrue(reaches(cat, hits(toNat(q)), numValue(first), reverse(b)))) -> IsTrue(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))) =
+  (h) => reachesMono(cat, hits(toNat(q)), timesHits(numValue(n), toNat(t)),
     (v : Nat) => (k) => timesEq(numValue(n), toNat(t), toNat(q), toNat(r), timesSum(n, t, q, r, e), zeroSound(r, idIsTrue(isZero(r), ez)), v)(k),
     numValue(first), reverse(b))(h)
-erased function timesBack(first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), true])
-    -> (h : IsTrue(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))) -> IsTrue(reaches(hits(toNat(q)), numValue(first), reverse(b))) =
-  (h) => reachesMono(timesHits(numValue(n), toNat(t)), hits(toNat(q)),
+erased function timesBack(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), true])
+    -> (h : IsTrue(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)))) -> IsTrue(reaches(cat, hits(toNat(q)), numValue(first), reverse(b))) =
+  (h) => reachesMono(cat, timesHits(numValue(n), toNat(t)), hits(toNat(q)),
     (v : Nat) => (k) => natEqOf(v, toNat(q), quotUnique(v, numValue(n), toNat(q), toNat(r),
       timesUn(numValue(n), toNat(t), toNat(q), toNat(r), timesSum(n, t, q, r, e), timesLt(n, t, q, r, e), v, k), timesLt(n, t, q, r, e))),
     numValue(first), reverse(b))(h)
@@ -390,10 +478,61 @@ erased function remMiss(n : Num, t : Bin, q : Bin, r : Bin, e : Id<Bool>[both(su
     ez : Id<Bool>[isZero(r), false], v : Nat, k : IsTrue(natEq(natMul(v, numValue(n)), toNat(t)))) -> IsTrue(false) =
   refute(isZero(r), ez, zeroOf(r)(remZero(v, numValue(n), toNat(q), toNat(r),
     timesUn(numValue(n), toNat(t), toNat(q), toNat(r), timesSum(n, t, q, r, e), timesLt(n, t, q, r, e), v, k), timesLt(n, t, q, r, e))))
-erased function timesNever(first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), true],
-    ez : Id<Bool>[isZero(r), false]) -> Id<Bool>[reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), false] =
-  falseBy(reaches(timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), false,
-    (h) => reachesOut(timesHits(numValue(n), toNat(t)), false, (v : Nat) => (k) => remMiss(n, t, q, r, e, ez, v, k), numValue(first), reverse(b))(h),
+erased function timesNever(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, q : Bin, r : Bin, e : Id<Bool>[both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin)), true],
+    ez : Id<Bool>[isZero(r), false]) -> Id<Bool>[reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), false] =
+  falseBy(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), false,
+    (h) => reachesOut(cat, timesHits(numValue(n), toNat(t)), false, (v : Nat) => (k) => remMiss(n, t, q, r, e, ez, v, k), numValue(first), reverse(b))(h),
+    Refl)
+
+// || not in play (part 1): no placement ends with it
+erased function catOff(first : Num, n : Num, b : List<Num>, t : Bin) -> Id<Bool>[reaches(false, catHits(false, n, toNat(t)), numValue(first), reverse(b)), false] =
+  falseBy(reaches(false, catHits(false, n, toNat(t)), numValue(first), reverse(b)), false,
+    (h) => reachesOut(false, catHits(false, n, toNat(t)), false, (v : Nat) => (k) => k, numValue(first), reverse(b))(h), Refl)
+// || undone (part 2): v || n is v·p + n, and n < p (lib/decimal.fab's `numBelow`)
+erased function joinedIs(v : Nat, n : Num, p : Bin, ep : Id<Nat>[toNat(p), tens(numDigits(n))]) -> Id<Nat>[joined(v, n), natAdd(natMul(v, toNat(p)), numValue(n))] =
+  cong((z : Nat) => natAdd(natMul(v, z), numValue(n)), sym(ep))
+erased function nBelow(n : Num, p : Bin, ep : Id<Nat>[toNat(p), tens(numDigits(n))]) -> Id<Bool>[natLeq(S(numValue(n)), toNat(p)), true] =
+  trans(cong((z : Nat) => natLeq(S(numValue(n)), z), ep), numBelow(numDigits(n)))
+// Helper: the tested division, in numbers: t = q·p + r and r < p
+erased function catSum(t : Bin, p : Bin, q : Bin, r : Bin, e : Id<Bool>[both(sumIs(t, mul(p, q), r), binLt(r, p)), true])
+    -> Id<Nat>[toNat(t), natAdd(natMul(toNat(q), toNat(p)), toNat(r))] =
+  trans(sumIsSound(t, mul(p, q), r, andL(sumIs(t, mul(p, q), r), binLt(r, p), idIsTrue(both(sumIs(t, mul(p, q), r), binLt(r, p)), e))),
+    cong((z : Nat) => natAdd(z, toNat(r)), trans(mulSound(p, q), mulComm(toNat(p), toNat(q)))))
+erased function catLt(t : Bin, p : Bin, q : Bin, r : Bin, e : Id<Bool>[both(sumIs(t, mul(p, q), r), binLt(r, p)), true]) -> Id<Bool>[natLeq(S(toNat(r)), toNat(p)), true] =
+  trans(sym(binLtIs(r, p)), isTrueId(binLt(r, p), andR(sumIs(t, mul(p, q), r), binLt(r, p), idIsTrue(both(sumIs(t, mul(p, q), r), binLt(r, p)), e))))
+// Helper: v || n = t, as v·p + n = q·p + r
+erased function catUn(v : Nat, n : Num, t : Bin, p : Bin, ep : Id<Nat>[toNat(p), tens(numDigits(n))], q : Bin, r : Bin,
+    e : Id<Bool>[both(sumIs(t, mul(p, q), r), binLt(r, p)), true], h : IsTrue(natEq(joined(v, n), toNat(t))))
+    -> Id<Nat>[natAdd(natMul(v, toNat(p)), numValue(n)), natAdd(natMul(toNat(q), toNat(p)), toNat(r))] =
+  trans(sym(joinedIs(v, n, p, ep)), trans(natSound(joined(v, n), toNat(t), h), catSum(t, p, q, r, e)))
+// Helper: the remainder and n compared, in numbers
+erased function remIs(n : Num, r : Bin) -> Id<Bool>[binEq(r, n.bin), natEq(toNat(r), numValue(n))] =
+  trans(binEqIs(r, n.bin), cong((z : Nat) => natEq(toNat(r), z), nIs(n)))
+erased function catOn(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, ep : Id<Nat>[toNat(p), tens(numDigits(n))], q : Bin, r : Bin,
+    e : Id<Bool>[both(sumIs(t, mul(p, q), r), binLt(r, p)), true], ez : Id<Bool>[binEq(r, n.bin), true])
+    -> (h : IsTrue(reaches(true, hits(toNat(q)), numValue(first), reverse(b)))) -> IsTrue(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b))) =
+  (h) => reachesMono(true, hits(toNat(q)), catHits(true, n, toNat(t)),
+    (v : Nat) => (k) => natEqOf(joined(v, n), toNat(t), trans(joinedIs(v, n, p, ep),
+      trans(cong((z : Nat) => natAdd(natMul(z, toNat(p)), numValue(n)), natSound(v, toNat(q), k)),
+        trans(cong((z : Nat) => natAdd(natMul(toNat(q), toNat(p)), z), sym(natSound(toNat(r), numValue(n), idIsTrue(natEq(toNat(r), numValue(n)), trans(sym(remIs(n, r)), ez))))),
+          sym(catSum(t, p, q, r, e)))))),
+    numValue(first), reverse(b))(h)
+erased function catBack(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, ep : Id<Nat>[toNat(p), tens(numDigits(n))], q : Bin, r : Bin,
+    e : Id<Bool>[both(sumIs(t, mul(p, q), r), binLt(r, p)), true])
+    -> (h : IsTrue(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)))) -> IsTrue(reaches(true, hits(toNat(q)), numValue(first), reverse(b))) =
+  (h) => reachesMono(true, catHits(true, n, toNat(t)), hits(toNat(q)),
+    (v : Nat) => (k) => natEqOf(v, toNat(q), divUnique(v, toNat(q), toNat(p), numValue(n), toNat(r), catUn(v, n, t, p, ep, q, r, e, k), nBelow(n, p, ep), catLt(t, p, q, r, e))),
+    numValue(first), reverse(b))(h)
+// Helper: a remainder that isn't n rules every v out
+erased function catMiss(n : Num, t : Bin, p : Bin, ep : Id<Nat>[toNat(p), tens(numDigits(n))], q : Bin, r : Bin,
+    e : Id<Bool>[both(sumIs(t, mul(p, q), r), binLt(r, p)), true], ez : Id<Bool>[binEq(r, n.bin), false], v : Nat, k : IsTrue(natEq(joined(v, n), toNat(t)))) -> IsTrue(false) =
+  refute(binEq(r, n.bin), ez, transport((z : Bool) => IsTrue(z), sym(remIs(n, r)))(
+    natEqOf(toNat(r), numValue(n), sym(remUnique(v, toNat(q), toNat(p), numValue(n), toNat(r), catUn(v, n, t, p, ep, q, r, e, k), nBelow(n, p, ep), catLt(t, p, q, r, e))))))
+erased function catNever(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, ep : Id<Nat>[toNat(p), tens(numDigits(n))], q : Bin, r : Bin,
+    e : Id<Bool>[both(sumIs(t, mul(p, q), r), binLt(r, p)), true], ez : Id<Bool>[binEq(r, n.bin), false])
+    -> Id<Bool>[reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)), false] =
+  falseBy(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)), false,
+    (h) => reachesOut(true, catHits(true, n, toNat(t)), false, (v : Nat) => (k) => catMiss(n, t, p, ep, q, r, e, ez, v, k), numValue(first), reverse(b))(h),
     Refl)
 
 // ---------------------------------------------------------------------------
@@ -403,21 +542,21 @@ erased function timesNever(first : Num, n : Num, b : List<Num>, t : Bin, q : Bin
 // Challenge: "determine whether the remaining numbers can be combined with operators to produce
 // the test value". The search starts at the test value with every number but the first, last
 // first; `reverseReverse` and `numBinIs` carry its decision to `possible`.
-function decide(e : Equation) -> Option<Decided(possible(e))> = switch e {
-  MkEquation(t, f, r) => switch decideAt(f, reverse(r), t.bin) {
+function decide(cat : Bool, e : Equation) -> Option<Decided(possible(cat)(e))> = switch e {
+  MkEquation(t, f, r) => switch decideAt(cat, f, reverse(r), t.bin) {
     None => None;
-    Some(d) => Some(decidedIff(reaches(hits(toNat(t.bin)), numValue(f), reverse(reverse(r))), possible(MkEquation(t, f, r)), d,
-      (h) => toSpec(t, f, r)(h), (h) => fromSpec(t, f, r)(h)));
+    Some(d) => Some(decidedIff(reaches(cat, hits(toNat(t.bin)), numValue(f), reverse(reverse(r))), possible(cat)(MkEquation(t, f, r)), d,
+      (h) => toSpec(cat, t, f, r)(h), (h) => fromSpec(cat, t, f, r)(h)));
   };
 }
-erased function toSpec(t : Num, f : Num, r : List<Num>)
-    -> (h : IsTrue(reaches(hits(toNat(t.bin)), numValue(f), reverse(reverse(r))))) -> IsTrue(reaches(hits(numValue(t)), numValue(f), r)) =
-  (h) => transport((z : Nat) => IsTrue(reaches(hits(z), numValue(f), r)), nIs(t))(
-    transport((z : List<Num>) => IsTrue(reaches(hits(toNat(t.bin)), numValue(f), z)), reverseReverse<Num>(r))(h))
-erased function fromSpec(t : Num, f : Num, r : List<Num>)
-    -> (h : IsTrue(reaches(hits(numValue(t)), numValue(f), r))) -> IsTrue(reaches(hits(toNat(t.bin)), numValue(f), reverse(reverse(r)))) =
-  (h) => transport((z : List<Num>) => IsTrue(reaches(hits(toNat(t.bin)), numValue(f), z)), sym(reverseReverse<Num>(r)))(
-    transport((z : Nat) => IsTrue(reaches(hits(z), numValue(f), r)), sym(nIs(t)))(h))
+erased function toSpec(cat : Bool, t : Num, f : Num, r : List<Num>)
+    -> (h : IsTrue(reaches(cat, hits(toNat(t.bin)), numValue(f), reverse(reverse(r))))) -> IsTrue(reaches(cat, hits(numValue(t)), numValue(f), r)) =
+  (h) => transport((z : Nat) => IsTrue(reaches(cat, hits(z), numValue(f), r)), nIs(t))(
+    transport((z : List<Num>) => IsTrue(reaches(cat, hits(toNat(t.bin)), numValue(f), z)), reverseReverse<Num>(r))(h))
+erased function fromSpec(cat : Bool, t : Num, f : Num, r : List<Num>)
+    -> (h : IsTrue(reaches(cat, hits(numValue(t)), numValue(f), r))) -> IsTrue(reaches(cat, hits(toNat(t.bin)), numValue(f), reverse(reverse(r)))) =
+  (h) => transport((z : List<Num>) => IsTrue(reaches(cat, hits(toNat(t.bin)), numValue(f), z)), sym(reverseReverse<Num>(r)))(
+    transport((z : Nat) => IsTrue(reaches(cat, hits(z), numValue(f), r)), sym(nIs(t)))(h))
 
 // Helper: a test value as an `Int`, proven to be the number
 function testInt(e : Equation) -> Int = switch e { MkEquation(t, f, r) => binInt(t.bin); }
@@ -428,12 +567,13 @@ erased function testIntIs(e : Equation) -> Id<Int>[testInt(e), natToInt(testValu
 // Challenge: "What is their total calibration result?" lib/pairs.fab's `sumTried` adds the test
 // values that `decide` passes, in a loop, with the proof that the total is the specification's;
 // `None` if a hint failed its test.
-function certify(es : List<Equation>) -> Option<Answer(es)> = sumTried<Equation>(possible, testValue, testInt, (e : Equation) => testIntIs(e), decide, es)
+function certify(cat : Bool, es : List<Equation>) -> Option<Answer(cat, es)> =
+  sumTried<Equation>(possible(cat), testValue, testInt, (e : Equation) => testIntIs(e), (e : Equation) => decide(cat, e), es)
 
 // Helper: the number, as text. `printed` proves that it is the specification's sum, for every answer.
-function shown(erased es : List<Equation>, answer : Answer(es)) -> String = showInt(answer.total)
-erased function printed(es : List<Equation>, answer : Answer(es))
-    -> Id<String>[shown(es, answer), showInt(natToInt(sumWhere<Equation>(possible, testValue, es)))] = cong((z : Int) => showInt(z), answer.ok)
+function shown(erased cat : Bool, erased es : List<Equation>, answer : Answer(cat, es)) -> String = showInt(answer.total)
+erased function printed(cat : Bool, es : List<Equation>, answer : Answer(cat, es))
+    -> Id<String>[shown(cat, es, answer), showInt(natToInt(sumWhere<Equation>(possible(cat), testValue, es)))] = cong((z : Int) => showInt(z), answer.ok)
 
 // ---------------------------------------------------------------------------
 // 5. Reading the equations
@@ -460,13 +600,13 @@ function guessNums(t : Num, ws : List<String>) -> Equation = switch ws {
 }
 
 // Helper: the sum printed, for the lines of the input
-function report(text : List<String>) -> String = reportOn(text, readBack<Equation>(render, guess, text))
+function report(cat : Bool, text : List<String>) -> String = reportOn(cat, text, readBack<Equation>(render, guess, text))
 // Helper: the equations, if every line prints back
-function reportOn(erased text : List<String>, read : Option<Read<Equation>(render, text)>) -> String = switch read {
+function reportOn(cat : Bool, erased text : List<String>, read : Option<Read<Equation>(render, text)>) -> String = switch read {
   None => "refused: not a list of equations (a number in digits, a colon, numbers one space apart, at least one)";
-  Some(doc) => switch certify(doc.items) {
+  Some(doc) => switch certify(cat, doc.items) {
     None => "refused: a difference or quotient of the search failed its test";
-    Some(answer) => shown(doc.items, answer);
+    Some(answer) => shown(cat, doc.items, answer);
   };
 }
 
@@ -504,16 +644,16 @@ function n2(d : Digit, e : Digit) -> Num = nm(d, Cons(e, Nil))
 
 // Challenge: "190: 10 19 has only one position that accepts an operator: between 10 and 19.
 // Choosing + would give 29, but choosing * would give the test value (10 * 19 = 190)."
-const plus29 : Id<Bool>[reaches(hits(v(29)), v(10), Cons(n2(D1, D9), Nil)), true] = Refl;
+const plus29 : Id<Bool>[reaches(false, hits(v(29)), v(10), Cons(n2(D1, D9), Nil)), true] = Refl;
 // Challenge: "3267: 81 40 27 has two positions for operators. Of the four possible configurations of
 // the operators, two cause the right side to match the test value: 81 + 40 * 27 and 81 * 40 + 27
 // both equal 3267 (when evaluated left-to-right)!" Both, through the first operator chosen.
-const twoWays : Id<Bool>[both(reaches(hits(v(3267)), natAdd(v(81), v(40)), Cons(n2(D2, D7), Nil)), reaches(hits(v(3267)), natMul(v(81), v(40)), Cons(n2(D2, D7), Nil))), true] = Refl;
+const twoWays : Id<Bool>[both(reaches(false, hits(v(3267)), natAdd(v(81), v(40)), Cons(n2(D2, D7), Nil)), reaches(false, hits(v(3267)), natMul(v(81), v(40)), Cons(n2(D2, D7), Nil))), true] = Refl;
 // Challenge: "292: 11 6 16 20 can be solved in exactly one way: 11 + 6 * 16 + 20." It starts with +,
 // and nothing that starts with * works; after 11 + 6, neither + next nor * twice: only * then +.
-const oneWayPlus : Id<Bool>[reaches(hits(v(292)), natAdd(v(11), v(6)), Cons(n2(D1, D6), Cons(n2(D2, D0), Nil))), true] = Refl;
-const notTimesFirst : Id<Bool>[reaches(hits(v(292)), natMul(v(11), v(6)), Cons(n2(D1, D6), Cons(n2(D2, D0), Nil))), false] = Refl;
-const notPlusNext : Id<Bool>[reaches(hits(v(292)), natAdd(v(17), v(16)), Cons(n2(D2, D0), Nil)), false] = Refl;
+const oneWayPlus : Id<Bool>[reaches(false, hits(v(292)), natAdd(v(11), v(6)), Cons(n2(D1, D6), Cons(n2(D2, D0), Nil))), true] = Refl;
+const notTimesFirst : Id<Bool>[reaches(false, hits(v(292)), natMul(v(11), v(6)), Cons(n2(D1, D6), Cons(n2(D2, D0), Nil))), false] = Refl;
+const notPlusNext : Id<Bool>[reaches(false, hits(v(292)), natAdd(v(17), v(16)), Cons(n2(D2, D0), Nil)), false] = Refl;
 const notTimesTimes : Id<Bool>[natEq(natMul(natMul(v(17), v(16)), v(20)), v(292)), false] = Refl;
 // Challenge: "The engineers just need the total calibration result ... In the above example, the
 // sum of the test values for the three equations listed above is 3749." Six of the nine, with the
@@ -521,20 +661,23 @@ const notTimesTimes : Id<Bool>[natEq(natMul(natMul(v(17), v(16)), v(20)), v(292)
 // (7290, 161011 and 21037 are left out, all false: the checker's numbers are unary, and one at a
 // time they cost it 8 s, about 100 s, and more than its evaluation budget: `natEq` walks 14,742,
 // the value of 9 * 7 * 18 * 13, and a walk of 8,000 is already refused.)
-const exampleSum : Id<Int>[natToIntAcc(sumWhere<Equation>(possible, testValue, Cons(e190, Cons(e3267, Cons(e83, Cons(e156, Cons(e192, Cons(e292, Nil))))))), 0), 3749] = Refl;
+const exampleSum : Id<Int>[natToIntAcc(sumWhere<Equation>(possible(false), testValue, Cons(e190, Cons(e3267, Cons(e83, Cons(e156, Cons(e192, Cons(e292, Nil))))))), 0), 3749] = Refl;
 
 // Challenge: "Operators are always evaluated left-to-right, not according to precedence rules": with
 // precedence 2 + 3 * 4 would be 14; left to right it is 20. "Furthermore, numbers in the equations
 // cannot be rearranged": 2 * 3 + 4 is 10, but 4 2 3 can't make it.
-const notPrecedence : Id<Bool>[reaches(hits(v(14)), v(2), Cons(n1(D3), Cons(n1(D4), Nil))), false] = Refl;
-const leftToRight : Id<Bool>[reaches(hits(v(20)), v(2), Cons(n1(D3), Cons(n1(D4), Nil))), true] = Refl;
-const noRearranging : Id<Bool>[reaches(hits(v(10)), v(4), Cons(n1(D2), Cons(n1(D3), Nil))), false] = Refl;
+const notPrecedence : Id<Bool>[reaches(false, hits(v(14)), v(2), Cons(n1(D3), Cons(n1(D4), Nil))), false] = Refl;
+const leftToRight : Id<Bool>[reaches(false, hits(v(20)), v(2), Cons(n1(D3), Cons(n1(D4), Nil))), true] = Refl;
+const noRearranging : Id<Bool>[reaches(false, hits(v(10)), v(4), Cons(n1(D2), Cons(n1(D3), Nil))), false] = Refl;
 
 effect function main() -{IO}-> Unit {
   const argv = args()!;
   const path = switch argv { Cons(p, rest) => p; Nil => "2024/day07/input"; };
   const read = readText(path)!;
   if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
-  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  print(report(false, exactLines(switch read { Some(t) => t; None => ""; })));
   return {};
 }
+
+export { Equation, MkEquation, joined, joinedDigits, reaches, hits, possible, testValue, Answer, certify, shown, printed, report, render, guess,
+  nm, eqn, v, n1, n2, e190, e3267, e83, e156, e7290, e192, e292, exampleLines, exampleRead }

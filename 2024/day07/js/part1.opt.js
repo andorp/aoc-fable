@@ -25,6 +25,7 @@ const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 const Passes = { tag: "Passes" };
 const Fails = { tag: "Fails" };
 
+const Summed = (f, g, xs) => "Summed";
 const MkSummed = (total) => ({ tag: "MkSummed", total });
 
 const BZ = { tag: "BZ" };
@@ -46,6 +47,7 @@ const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
 
 const MkRead = (items) => ({ tag: "MkRead", items });
 
+const Equation = "Equation";
 const MkEquation = (test, first, rest) => ({ tag: "MkEquation", test, first, rest });
 
 const String$whas$wEq = { eq: ($x0, $x1) => $x0 === $x1 };
@@ -67,6 +69,88 @@ function idiv(n, d) {
 
 function digit(d) {
   return "0123456789".slice(Number(d), Number(d + 1n));
+}
+
+function natAdd($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natMul($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $ap = b; while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function intToNat($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let n = $p0;
+    if (n <= 0n) {
+      let $b = Z;
+      if ($t === undefined) {
+        return $b;
+      } else {
+        $t.pred = $b;
+        return $h;
+      }
+    } else {
+      let $n = S(undefined);
+      if ($t === undefined) {
+        $h = $n;
+      } else {
+        $t.pred = $n;
+      }
+      $t = $n;
+      $p0 = n - 1n;
+      continue;
+    }
+  }
 }
 
 function map($p0, $p1) {
@@ -197,6 +281,24 @@ function decidedOr(db, dc) {
   case "Passes": { return Passes; }
   default: return Fails;
 } }
+  }
+}
+
+function natEq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $v1 = b; switch ($v1.tag) {
+  case "Z": { return true; }
+  default: return false;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
   }
 }
 
@@ -791,6 +893,18 @@ function digitBin(d) {
   }
 }
 
+function numFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), intToNat(digitInt(d))); $p1 = rest; continue; }
+    }
+  }
+}
+
 const tenBin = B0(B1(B0(B1(BZ))));
 
 function binFrom($p0, $p1) {
@@ -867,6 +981,14 @@ function digitsText(ds) {
   }
 }
 
+function tens(ds) {
+  const $s = ds;
+  switch ($s.tag) {
+    case "Nil": { return S(Z); }
+    default: return natMul(intToNat(10n), tens($s.tail));
+  }
+}
+
 function numDigits(x) {
   return Cons(x.first, x.more);
 }
@@ -883,6 +1005,14 @@ function numGuess(s) {
   case "Nil": { return numOfDigits(D0, Cons(D0, Nil)); }
   default: return numOfDigits($s$1.head, $s$1.tail);
 } }
+  }
+}
+
+function tensBin(ds) {
+  const $s = ds;
+  switch ($s.tag) {
+    case "Nil": { return B1(BZ); }
+    default: return mul(tenBin, tensBin($s.tail));
   }
 }
 
@@ -945,6 +1075,36 @@ function noReturn(l) {
   return endsWith(l, "\r") ? l.slice(Number(0n), Number(BigInt(l.length) - 1n)) : l;
 }
 
+function joined(v, x) {
+  const $cse0 = numDigits(x);
+  return natAdd(natMul(v, tens($cse0)), numFrom(Z, $cse0));
+}
+
+function reaches(cat, goal, acc, xs) {
+  const $s = xs;
+  switch ($s.tag) {
+    case "Nil": { return goal(acc); }
+    default: { let x = $s.head; let rest = $s.tail; const $cse0 = numDigits(x); const a = cat ? reaches(cat, goal, joined(acc, x), rest) : false; const b = (((a) => (((b) => a ? true : b))(reaches(cat, goal, natMul(acc, numFrom(Z, $cse0)), rest))))(reaches(cat, goal, natAdd(acc, numFrom(Z, $cse0)), rest)); return a ? true : b; }
+  }
+}
+
+function hits(t) {
+  return (v) => natEq(v, t);
+}
+
+function possible(cat) {
+  return (e) => reaches(cat, (((t) => (v) => natEq(v, t)))(numFrom(Z, numDigits(e.test))), numFrom(Z, numDigits(e.first)), e.rest);
+}
+
+function testValue(e) {
+  const ds = numDigits(e.test);
+  return numFrom(Z, ds);
+}
+
+function Answer(cat, es) {
+  return Summed(possible(cat), testValue, es);
+}
+
 function width($p0) {
   let $h = undefined;
   let $t = undefined;
@@ -972,7 +1132,7 @@ function width($p0) {
   }
 }
 
-function decideAt(first, back, t) {
+function decideAt(cat, first, back, t) {
   const $s = back;
   switch ($s.tag) {
     case "Nil": { return Some((((d) => ((($sw) => {
@@ -981,7 +1141,7 @@ function decideAt(first, back, t) {
     default: return Fails;
   }
 }))(d)))(decideBool(binEq(first.bin, t)))); }
-    default: { let n = $s.head; const $s$1 = lastOp(first, n, $s.tail, t); switch ($s$1.tag) {
+    default: { let n = $s.head; const $s$1 = lastOp(cat, first, n, $s.tail, t); switch ($s$1.tag) {
   case "None": { return None; }
   default: return Some(((($sw) => {
   switch ($sw.tag) {
@@ -993,39 +1153,45 @@ function decideAt(first, back, t) {
   }
 }
 
-function lastOp(first, n, b, t) {
-  const $s = plusAt(first, n, b, t);
+function lastOp(cat, first, n, b, t) {
+  const $s = plusAt(cat, first, n, b, t);
   switch ($s.tag) {
     case "None": { return None; }
     default: { const $s$1 = $s.value; switch ($s$1.tag) {
   case "Passes": { return Some(Passes); }
-  default: { const $s$2 = timesAt(first, n, b, t); switch ($s$2.tag) {
+  default: { const $s$2 = timesAt(cat, first, n, b, t); switch ($s$2.tag) {
   case "None": { return None; }
-  default: return Some(decidedOr(Fails, $s$2.value));
+  default: { const $s$3 = $s$2.value; switch ($s$3.tag) {
+  case "Passes": { return Some(Passes); }
+  default: { const $s$4 = catAt(cat, first, n, b, t); switch ($s$4.tag) {
+  case "None": { return None; }
+  default: return Some(decidedOr($s$4.value, Fails));
+} }
+} }
 } }
 } }
   }
 }
 
-function plusAt(first, n, b, t) {
-  return plusBy(first, n, b, t, binLeBy(t, n.bin, true));
+function plusAt(cat, first, n, b, t) {
+  return plusBy(cat, first, n, b, t, binLeBy(t, n.bin, true));
 }
 
-function plusBy(first, n, b, t, s) {
+function plusBy(cat, first, n, b, t, s) {
   if (s) {
     return Some(Fails);
   } else {
 }
-  return plusThen(first, n, b, t, subBy(t, n.bin, false));
+  return plusThen(cat, first, n, b, t, subBy(t, n.bin, false));
 }
 
-function plusThen(first, n, b, t, p) {
-  return plusIf(first, n, b, t, p, sumIs(t, p, n.bin));
+function plusThen(cat, first, n, b, t, p) {
+  return plusIf(cat, first, n, b, t, p, sumIs(t, p, n.bin));
 }
 
-function plusIf(first, n, b, t, p, s) {
+function plusIf(cat, first, n, b, t, p, s) {
   if (s) {
-    const $s = decideAt(first, b, p);
+    const $s = decideAt(cat, first, b, p);
     switch ($s.tag) {
       case "None": { return None; }
       default: return Some(((($sw) => {
@@ -1040,11 +1206,11 @@ function plusIf(first, n, b, t, p, s) {
   return None;
 }
 
-function timesAt(first, n, b, t) {
-  return timesBy(first, n, b, t, isZero(n.bin));
+function timesAt(cat, first, n, b, t) {
+  return timesBy(cat, first, n, b, t, isZero(n.bin));
 }
 
-function timesBy(first, n, b, t, z) {
+function timesBy(cat, first, n, b, t, z) {
   if (z) {
     return Some((((d) => ((($sw) => {
   switch ($sw.tag) {
@@ -1054,28 +1220,28 @@ function timesBy(first, n, b, t, z) {
 }))(d)))(decideBool(isZero(t))));
   } else {
 }
-  return timesDiv(first, n, b, t, binInt(t), binInt(n.bin));
+  return timesDiv(cat, first, n, b, t, binInt(t), binInt(n.bin));
 }
 
-function timesDiv(first, n, b, t, ti, ni) {
-  return timesIf(first, n, b, t, binOfFuel(ni === 0n ? 0n : ti / ni, width(t)), binOfFuel(ni === 0n ? 0n : ti % ni, width(t)));
+function timesDiv(cat, first, n, b, t, ti, ni) {
+  return timesIf(cat, first, n, b, t, binOfFuel(ni === 0n ? 0n : ti / ni, width(t)), binOfFuel(ni === 0n ? 0n : ti % ni, width(t)));
 }
 
-function timesIf(first, n, b, t, q, r) {
-  return timesTested(first, n, b, t, q, r, (((a) => (((b) => a ? b : false))(binLeBy(r, n.bin, true))))(sumIs(t, mul(n.bin, q), r)));
+function timesIf(cat, first, n, b, t, q, r) {
+  return timesTested(cat, first, n, b, t, q, r, (((a) => (((b) => a ? b : false))(binLeBy(r, n.bin, true))))(sumIs(t, mul(n.bin, q), r)));
 }
 
-function timesTested(first, n, b, t, q, r, s) {
+function timesTested(cat, first, n, b, t, q, r, s) {
   if (s) {
-    return timesRem(first, n, b, t, q, r, isZero(r));
+    return timesRem(cat, first, n, b, t, q, r, isZero(r));
   } else {
 }
   return None;
 }
 
-function timesRem(first, n, b, t, q, r, z) {
+function timesRem(cat, first, n, b, t, q, r, z) {
   if (z) {
-    const $s = decideAt(first, b, q);
+    const $s = decideAt(cat, first, b, q);
     switch ($s.tag) {
       case "None": { return None; }
       default: return Some(((($sw) => {
@@ -1090,8 +1256,53 @@ function timesRem(first, n, b, t, q, r, z) {
   return Some(Fails);
 }
 
-function decide(e) {
-  const $s = decideAt(e.first, reverseOnto(e.rest, Nil), e.test.bin);
+function catAt(cat, first, n, b, t) {
+  if (cat) {
+    return catBy(first, n, b, t, tensBin(numDigits(n)));
+  } else {
+}
+  return Some(Fails);
+}
+
+function catBy(first, n, b, t, p) {
+  return catDiv(first, n, b, t, p, binInt(t), binInt(p));
+}
+
+function catDiv(first, n, b, t, p, ti, pi) {
+  return catIf(first, n, b, t, p, binOfFuel(pi === 0n ? 0n : ti / pi, width(t)), binOfFuel(pi === 0n ? 0n : ti % pi, width(t)));
+}
+
+function catIf(first, n, b, t, p, q, r) {
+  return catTested(first, n, b, t, p, q, r, (((a) => (((b) => a ? b : false))(binLeBy(r, p, true))))(sumIs(t, mul(p, q), r)));
+}
+
+function catTested(first, n, b, t, p, q, r, s) {
+  if (s) {
+    return catRem(first, n, b, t, p, q, r, binEq(r, n.bin));
+  } else {
+}
+  return None;
+}
+
+function catRem(first, n, b, t, p, q, r, z) {
+  if (z) {
+    const $s = decideAt(true, first, b, q);
+    switch ($s.tag) {
+      case "None": { return None; }
+      default: return Some(((($sw) => {
+  switch ($sw.tag) {
+    case "Passes": { return Passes; }
+    default: return Fails;
+  }
+}))($s.value));
+    }
+  } else {
+}
+  return Some(Fails);
+}
+
+function decide(cat, e) {
+  const $s = decideAt(cat, e.first, reverseOnto(e.rest, Nil), e.test.bin);
   switch ($s.tag) {
     case "None": { return None; }
     default: return Some(((($sw) => {
@@ -1105,6 +1316,14 @@ function decide(e) {
 
 function testInt(e) {
   return binInt(e.test.bin);
+}
+
+function part1$m$certify(cat, es) {
+  return sumTried(testInt, (e) => decide(cat, e), es);
+}
+
+function shown(answer) {
+  return showInt(answer.total);
 }
 
 function render(e) {
@@ -1130,19 +1349,27 @@ function guessNums(t, ws) {
   }
 }
 
-function report(text) {
-  return reportOn(readBack(render, guess, text));
+function report(cat, text) {
+  return reportOn(cat, readBack(render, guess, text));
 }
 
-function reportOn(read) {
+function reportOn(cat, read) {
   const $s = read;
   switch ($s.tag) {
     case "None": { return "refused: not a list of equations (a number in digits, a colon, numbers one space apart, at least one)"; }
-    default: { const $s$1 = sumTried(testInt, decide, $s.value.items); switch ($s$1.tag) {
+    default: { const $s$1 = part1$m$certify(cat, $s.value.items); switch ($s$1.tag) {
   case "None": { return "refused: a difference or quotient of the search failed its test"; }
   default: return showInt($s$1.value.total);
 } }
   }
+}
+
+function nm(d, more) {
+  return numOfDigits(d, more);
+}
+
+function eqn(t, f, r) {
+  return MkEquation(t, f, r);
 }
 
 const e190 = ((($cse0) => MkEquation(numOfDigits(D1, Cons(D9, $cse0)), numOfDigits(D1, $cse0), Cons(numOfDigits(D1, Cons(D9, Nil)), Nil))))(Cons(D0, Nil));
@@ -1169,6 +1396,18 @@ const exampleLines = Cons("190: 10 19", Cons("3267: 81 40 27", Cons("83: 17 5", 
 
 const exampleRead = MkRead(exampleEquations);
 
+function v(x) {
+  return intToNat(x);
+}
+
+function n1(d) {
+  return numOfDigits(d, Nil);
+}
+
+function n2(d, e) {
+  return numOfDigits(d, Cons(e, Nil));
+}
+
 function main() {
   const argv = args();
   const path = ((($sw) => {
@@ -1191,7 +1430,7 @@ function main() {
     return {};
   } else {
 }
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(exactLines(((($sw) => {
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(false, exactLines(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";

@@ -59,4 +59,5 @@ def main():
         print(f"lines {len(eqs)}, possible {hits}, placements {sum(2 ** (len(ns) - 1) for t, ns in eqs)}, backward nodes {count[0]}")
 
 
-main()
+if __name__ == "__main__":
+    main()

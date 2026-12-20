@@ -18,7 +18,8 @@
 // N16, how far apart two numbers are (`apart`, lib/nat.fab), is from 2025 Day 9, and N17, halving an inequality, from its part 2;
 // N18, `natIsZero` sound, from 2025 Day 10, N19 (parity, halving, (a + c) - a = c, a measure for halving) from its part 2, and N20 (boxes of
 // side three: `thirdPlus`, `thriceBelow`; `plusCancelL`) from 2025 Day 12, N21 (`eqAbove`, `eqBelow`, `natEqSym`) from 2024 Day 1 part 2, N22 (`mulComm`, `quotUnique`, `remZero`: a quotient
-// and its remainder are the only ones) from 2024 Day 7. `natAdd` and `natMul` recurse on their left argument, so
+// and its remainder are the only ones) from 2024 Day 7, N23 (`divUnique`, `remUnique`: the same for any
+// remainders) from its part 2. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -847,6 +848,41 @@ erased function remZero(v : Nat, n : Nat, q : Nat, r : Nat, e : Id<Nat>[natMul(v
   plusCancelL(natMul(q, n), r, Z,
     trans(sym(trans(cong((z : Nat) => natMul(z, n), sym(quotUnique(v, n, q, r, e, lt))), e)), sym(plusZero(natMul(q, n)))))
 
+// ---------------------------------------------------------------------------
+// N23. Division with two remainders (2024 Day 7 part 2)
+// ---------------------------------------------------------------------------
+// If a·m + r = b·m + s with r < m and s < m, then a = b (`divUnique`) and r = s (`remUnique`): N22 is the case
+// r = 0. With a < b, (a + 1)·m = m + a·m would be above a·m + r and at most b·m ≤ b·m + s.
+
+// Helper: a < b contradicts a·m + r = b·m + s, for r < m
+erased function divBelow(a : Nat, b : Nat, m : Nat, r : Nat, s : Nat, e : Id<Nat>[natAdd(natMul(a, m), r), natAdd(natMul(b, m), s)],
+    lr : Id<Bool>[natLeq(S(r), m), true], p : Id<Bool>[natLeq(S(a), b), true]) -> Absurd =
+  leqLtAbsurd(natAdd(m, natMul(a, m)), natAdd(natMul(a, m), r),
+    natLeqTrans(natAdd(m, natMul(a, m)), natMul(b, m), natAdd(natMul(a, m), r), mulMonoL(S(a), b, m, p),
+      natLeqTrans(natMul(b, m), natAdd(natMul(b, m), s), natAdd(natMul(a, m), r), leqPlusFst(natMul(b, m), s),
+        leqOfEq(natAdd(natMul(b, m), s), natAdd(natMul(a, m), r), sym(e)))),
+    trans(cong((z : Nat) => natLeq(z, natAdd(m, natMul(a, m))), sym(plusSucc(natMul(a, m), r))),
+      trans(cong((z : Nat) => natLeq(natAdd(natMul(a, m), S(r)), z), plusComm(m, natMul(a, m))), leqPlusL(natMul(a, m), S(r), m, lr))))
+// Helper: the three cases, from the two comparisons
+erased function divBy(a : Nat, b : Nat, m : Nat, r : Nat, s : Nat, e : Id<Nat>[natAdd(natMul(a, m), r), natAdd(natMul(b, m), s)],
+    lr : Id<Bool>[natLeq(S(r), m), true], ls : Id<Bool>[natLeq(S(s), m), true],
+    s1 : Bool, e1 : Id<Bool>[natLeq(a, b), s1], s2 : Bool, e2 : Id<Bool>[natLeq(b, a), s2]) -> Id<Nat>[a, b] {
+  if (s1) {
+    if (s2) { return natLeqAntisym(a, b, e1, e2); }
+    return switch divBelow(a, b, m, r, s, e, lr, leqFalse(b, a, e2)) { };
+  }
+  return switch divBelow(b, a, m, s, r, sym(e), ls, leqFalse(a, b, e1)) { };
+}
+// a·m + r = b·m + s with r, s < m: a is b ...
+erased function divUnique(a : Nat, b : Nat, m : Nat, r : Nat, s : Nat, e : Id<Nat>[natAdd(natMul(a, m), r), natAdd(natMul(b, m), s)],
+    lr : Id<Bool>[natLeq(S(r), m), true], ls : Id<Bool>[natLeq(S(s), m), true]) -> Id<Nat>[a, b] =
+  divBy(a, b, m, r, s, e, lr, ls, natLeq(a, b), Refl, natLeq(b, a), Refl)
+// ... and r is s
+erased function remUnique(a : Nat, b : Nat, m : Nat, r : Nat, s : Nat, e : Id<Nat>[natAdd(natMul(a, m), r), natAdd(natMul(b, m), s)],
+    lr : Id<Bool>[natLeq(S(r), m), true], ls : Id<Bool>[natLeq(S(s), m), true]) -> Id<Nat>[r, s] =
+  plusCancelL(natMul(b, m), r, s, trans(sym(cong((z : Nat) => natAdd(natMul(z, m), r), divUnique(a, b, m, r, s, e, lr, ls))), e))
+
+
 export {
   natIsZeroSound,
   lowHalf, lowHalfS, oddDouble, oddDoubleS, oddPlusDouble, subPlus, halfDouble, plusSwap4, halfFuel,
@@ -868,5 +904,6 @@ export {
   upTo, leqSelf, otherWay, leqNotLt,
   plusCancelL, thirdPlus, thriceLt, thriceMono, thriceBelow,
   eqAbove, eqBelow, natEqSym,
-  mulZero, mulComm, quotBelow, quotAbove, quotBy, quotUnique, remZero
+  mulZero, mulComm, quotBelow, quotAbove, quotBy, quotUnique, remZero,
+  divBelow, divBy, divUnique, remUnique
 }

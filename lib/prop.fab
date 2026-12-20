@@ -32,7 +32,7 @@
 // decided; a `switch` on it splits a test inside a loop without a helper, which would make the loop a mutual recursion),
 // `decidedOr` (two decisions joined by `either`), `decidedIff` (a decision carried along two implications, to the
 // specification it is equivalent to), and lemmas about `either`: `eitherMono`, `eitherBoth`, `eitherCase`, `eitherSkip`,
-// `eitherDrop`, `bothEither`.
+// `eitherDrop`, `bothEither`. From 2024 Day 7 part 2: `bothMono`, `bothCase` (a test a flag switches on, `c ? a : false`).
 
 import { IsTrue, IsFalse, Absurd, trivial, whenTrue } from "fable:prop"
 import { Option, Some, None } from "fable:option"
@@ -396,6 +396,16 @@ erased function bothEither(u : Bool, d : Bool, g : Bool, h : IsTrue(both(either(
   return switch h { };
 }
 
+// (2024 Day 7 part 2) a test that a flag switches on, `c ? a : false`: mapped, and taken apart
+erased function bothMono(c : Bool, a : Bool, b : Bool, imp : (h : IsTrue(a)) -> IsTrue(b), h : IsTrue(c ? a : false)) -> IsTrue(c ? b : false) {
+  if (c) { return imp(h); }
+  return h;
+}
+erased function bothCase(c : Bool, a : Bool, d : Bool, imp : (h : IsTrue(a)) -> IsTrue(d), h : IsTrue(c ? a : false)) -> IsTrue(d) {
+  if (c) { return imp(h); }
+  return switch h { };
+}
+
 // an "or" written `a ? true : b` that is false: so are its two tests
 erased function eitherFalseL(a : Bool, b : Bool, e : Id<Bool>[a ? true : b, false]) -> Id<Bool>[a, false] {
   if (a) { return switch e { }; }
@@ -409,7 +419,7 @@ erased function eitherFalseR(a : Bool, b : Bool, e : Id<Bool>[a ? true : b, fals
 export {
   Or, InL, InR, orCase, And, MkAnd, andOf, andFst, andSnd, decideBy, notBoth,
   Certified, MkCertified, certify, Decided, Passes, Fails, decideBool, decidedIff, passIff, failIff, decidedOr, orYes, orLater,
-  eitherMono, eitherBoth, eitherCase, eitherSkip, eitherDrop, bothEither,
+  eitherMono, eitherBoth, eitherCase, eitherSkip, eitherDrop, bothEither, bothMono, bothCase,
   both, either, implies, not,
   andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,
   eqB, boolSame, eqTrans, eqSymm, eqRefl,

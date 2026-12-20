@@ -1,0 +1,107 @@
+// 2024 Day 7, part 2: the total calibration result, with concatenation.
+//
+//   fable run 2024/day07/part2.fab 2024/day07/example   # 11387
+//   fable run 2024/day07/part2.fab 2024/day07/input
+//
+// The tutorial is 2024/day07/README.md, "Part 2". Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day07/part2.md)
+// ===========================================================================
+//
+//   (a) "a third type of operator. The concatenation operator (||) combines the
+//        digits from its left and right inputs into a single number"
+//                              -> part1.fab's `joined`: v · 10^d + x for the d
+//                                 digits of x as written; `joinedDigits`: the
+//                                 digits one after the other     (part1.fab, section 1)
+//   (b) "All operators are still evaluated left-to-right"
+//                              -> part1.fab's `reaches` with `cat` = true: the
+//                                 value so far, then ||, + or * with the next
+//                                 number, every choice tried     (part1.fab, section 1)
+//   (c) "determine which equations could possibly be true. What is their total
+//        calibration result?"
+//                              -> `Answer(true, es)`, part 1's answer type with
+//                                 the operator set as its parameter
+//
+// Part 1 was written with the operator set as a parameter: `reaches(cat, …)` tries || only
+// when `cat` is true, and part 1 is the instance `cat` = false. So this file holds no new
+// definition but its pins and `main`. The search undoes a || n as it undid * n: with p =
+// 10^d for the d digits of n, v || n is v·p + n and n < p, so t = p·q + r with r < p (hints
+// from plain code, tested in binary) leaves v = q when r is n, and no v when it isn't
+// (part1.fab, `catAt` … `catNever`, with lib/natprops.fab's `divUnique`/`remUnique`).
+// The digits of n count as written: 1 || 05 is 105 (the input has no leading zeros).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { List, Cons, Nil, appendList } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, natAdd, natMul } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, Refl } from "fable:id"
+import { natEq, natToIntAcc } from "../../lib/nat.fab"
+import { sumWhere } from "../../lib/pairs.fab"
+import { both, either, laterTrue, eitherBoth } from "../../lib/prop.fab"
+import { Num, Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, numValue, numDigits } from "../../lib/decimal.fab"
+import { exactLines } from "../../lib/reading.fab"
+import { Equation, MkEquation, joined, reaches, hits, possible, testValue, report, nm, v, n1, n2,
+  e190, e3267, e83, e156, e192, e292 } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is part 1's, with `joined` and the || branch of `reaches`. The checker runs
+// them on the puzzle's own sentences.
+
+// Challenge: "For example, 12 || 345 would become 12345." part1.fab's `joinedDigits` proves that
+// joining is writing the digits one after the other (a numeral is its digits); here they are those
+// of 12345. (Not on the numbers: as a `const` with `Refl` it is over the checker's force budget, and
+// applying the lemma takes an `erased function`, which overflows the compiler's stack when its type
+// names a closed number of about 500 or more.)
+const digits12345 : Id<List<Digit>>[appendList(numDigits(n2(D1, D2)), numDigits(nm(D3, Cons(D4, Cons(D5, Nil))))), Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Nil)))))] = Refl;
+// ... in that order: 6 || 15 is 615, not 156; and the digits as written: 1 || 05 is 105
+const sixFifteen : Id<Bool>[natEq(joined(v(6), n2(D1, D5)), v(615)), true] = Refl;
+const notFifteenSix : Id<Bool>[natEq(joined(v(6), n2(D1, D5)), v(156)), false] = Refl;
+const zeroWritten : Id<Bool>[natEq(joined(v(1), n2(D0, D5)), v(105)), true] = Refl;
+
+// Challenge: "156: 15 6 can be made true through a single concatenation: 15 || 6 = 156." Not
+// without it (part 1).
+const cat156 : Id<Bool>[both(reaches(true, hits(v(156)), v(15), Cons(n1(D6), Nil)), reaches(false, hits(v(156)), v(15), Cons(n1(D6), Nil))), false] = Refl;
+const only156 : Id<Bool>[reaches(true, hits(v(156)), v(15), Cons(n1(D6), Nil)), true] = Refl;
+// Challenge: "192: 17 8 14 can be made true using 17 || 8 + 14." Through the first operator chosen.
+const cat192 : Id<Bool>[reaches(true, hits(v(192)), joined(v(17), n1(D8)), Cons(n2(D1, D4), Nil)), true] = Refl;
+// Challenge: "7290: 6 8 6 15 can be made true using 6 * 8 || 6 * 15." The steps one by one (the
+// checker's numbers are unary, and it refuses a walk of 8,000; 7,290 is close):
+const at486 : Id<Bool>[natEq(joined(natMul(v(6), v(8)), n1(D6)), v(486)), true] = Refl;
+// Challenge: "All operators are still evaluated left-to-right": 1 + 2 || 3 is 33, not 1 + 23 = 24.
+const catLeftToRight : Id<Bool>[reaches(true, hits(v(33)), v(1), Cons(n1(D2), Cons(n1(D3), Nil))), true] = Refl;
+const catNotFirst : Id<Bool>[reaches(true, hits(v(24)), v(1), Cons(n1(D2), Cons(n1(D3), Nil))), false] = Refl;
+// Challenge: "apart from the three equations that could be made true using only addition and
+// multiplication": a placement of + and * is a placement of ||, + and *, so every equation part 1
+// counts is counted here too.
+erased function catMore(goal : (Nat) -> Bool, a : Nat, xs : List<Num>) -> (h : IsTrue(reaches(false, goal, a, xs))) -> IsTrue(reaches(true, goal, a, xs)) = switch xs {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => laterTrue(reaches(true, goal, joined(a, x), rest), either(reaches(true, goal, natAdd(a, numValue(x)), rest), reaches(true, goal, natMul(a, numValue(x)), rest)),
+    eitherBoth(reaches(false, goal, natAdd(a, numValue(x)), rest), reaches(false, goal, natMul(a, numValue(x)), rest),
+      reaches(true, goal, natAdd(a, numValue(x)), rest), reaches(true, goal, natMul(a, numValue(x)), rest),
+      (k) => catMore(goal, natAdd(a, numValue(x)), rest)(k), (k) => catMore(goal, natMul(a, numValue(x)), rest)(k), h));
+}
+erased function possibleMore(e : Equation) -> (h : IsTrue(possible(false)(e))) -> IsTrue(possible(true)(e)) = switch e {
+  MkEquation(t, f, r) => (h) => catMore(hits(numValue(t)), numValue(f), r)(h);
+}
+
+// Challenge: "Adding up all six test values ... produces the new total calibration result of 11387."
+// Four of the nine, all true now but 83: 538, and only leaving out 83 gives that sum, so this pins
+// every verdict of the four. With three operators 3267 alone adds 29 s to the check, and the six of
+// part 1's sum are refused together; 3267 and 292 are pinned by part 1 without ||.
+const exampleSum2 : Id<Int>[natToIntAcc(sumWhere<Equation>(possible(true), testValue, Cons(e190, Cons(e83, Cons(e156, Cons(e192, Nil))))), 0), 538] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const argv = args()!;
+  const path = switch argv { Cons(p, rest) => p; Nil => "2024/day07/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(true, exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

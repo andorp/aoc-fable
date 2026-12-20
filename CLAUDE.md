@@ -201,6 +201,8 @@ From its part 2: `grid.fab` G9 (`setAt`, a grid with one cell replaced, with `at
 holds with a proof, lacks with a refutation, or open; `countVerdicts`: one verdict per place of a list that covers, counted into a `HowMany`).
 From 2024 Day 7: `natprops.fab` N22 (`mulZero`, `mulComm`, `quotUnique` + `remZero`: v · n = q · n + r with r < n gives v = q and r = 0, the
 uniqueness of division), `sumTried` (`pairs.fab`; `sumDecided` for decisions that may give up, `Option<Decided(f(x))>`).
+From its part 2: `natprops.fab` N23 (`divUnique`, `remUnique`: a · m + r = b · m + s with r, s < m gives a = b and r = s), `tensBin` + `tensBinIs`
+(`decimal.fab`; 10 to the number of digits, in binary, proven to be `tens`), `bothMono`, `bothCase` (`prop.fab`; a test a flag switches on, `c ? a : false`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -413,7 +415,10 @@ place by place with a verdict each, the places off her walk by one theorem (ever
 marks), the others by a walk in jumps from a table of runs tested once, each jump proven step by step in erased code, and a loop from a cycle
 of a deterministic system (2024 Day 6 part 2), and a backward search that decides a specification over every placement of operators, the
 goal a parameter so that a placement cuts in two at the last number, each step carried along two implications between goals, with division
-certified by a hint and the uniqueness of quotient and remainder, so that a nonzero remainder is a refutation (2024 Day 7).
+certified by a hint and the uniqueness of quotient and remainder, so that a nonzero remainder is a refutation (2024 Day 7), and the operator set
+as a flag of the specification and the program, its branch placed where it computes away when the flag is down, so that part 1 is the
+instance without the new operator and part 2 the one with it, a theorem carrying part 1's verdicts over, and concatenation specified by
+its digits and undone as division by a power of ten whose remainder must be the number itself (2024 Day 7 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1835,6 +1840,34 @@ effect function main() -{IO}-> Unit {
   (102 on the example): only a pin of the sum notices. Pin the read-out of the answer, not only verdicts.
 - **A failing pin hides a proof error, again** (Days 8, 9, 2025 Day 8, 2024 Day 6): `reaches` with `+` twice was reported at the pin `twoWays`;
   without the pins, at `splitOut`.
+
+### The release, 0.48.0 (2024 Day 7 part 2)
+
+- **A part that adds a case: make it a flag of the earlier part's code.** `reaches(cat, …)` tries the new operator only when `cat` is true,
+  and part 1 runs `certify(false, …)`, part 2 `certify(true, …)`. A script added `cat` to every call and the third case to every lemma, and
+  the file checked at the first try; part 1's check went from 21 s to 22 s (back to back), and node's time didn't move (old and new bundle
+  back to back).
+- **Put the optional branch where it computes away.** `either(cat ? … : false, rest)`: at `cat` = false that is `either(false, rest)`, which
+  is `rest` by computation, so `reaches(false, …)` *is* the old rule and a lemma about it (`catMore`) needs nothing to drop the branch. With
+  the branch last, `either(rest, false)` doesn't reduce for an unknown `rest`. Map and take apart `c ? a : false` with `bothMono`/`bothCase`.
+- **`if (flag)` on a run-time `Bool` parameter refines the types in its branch**: after `if (cat) { … }`, the helpers are written for `true`
+  alone (`catBy(…) -> Option<Decided(reaches(true, …))>`), and the code after it gets `false`. The flag stays in the JavaScript as a parameter.
+- **An `erased function` whose type names a closed number of about 500 or more overflows the compiler's stack.**
+  `erased function same() -> Id<Nat>[intToNat(500), intToNat(500)] = Refl` ends in ``budget error: the compiler ran out of JavaScript stack;
+  the program is not judged ill-typed (module too wide, or a term too deeply nested)`` (300 checks); the same type as a `const`, or on a
+  `function` that isn't `erased`, checks in 0.5 s, `intToNat(1000000)` included. A pin that applies a lemma must be an `erased function`, so
+  pin what a `const` can hold (the digits, `Id<List<Digit>>[…] = Refl`) and let the lemma (`joinedDigits`) say what they mean; `joined(12, 345)`
+  against 12,345 as a `const` is over the force budget. When timing such forms, look at each error: we first read this one as "the checker
+  writes identical unary numbers out".
+- **A third branch makes pins costly**: with three operators the verdict on `3267: 81 40 27` adds 29 s to the check and `292: 11 6 16 20`
+  11.5 s, and part 1's sum over six equations is refused with the evaluation-budget message (unexplained: each checks alone). Pin fewer. A
+  theorem (`possibleMore`: what part 1 counts, part 2 counts) carries the old verdicts over, but applying it at the two closed equations cost
+  90 s, more than the verdicts: proving at a closed instance is not free either.
+- **Time in parallel only to compare within a batch.** Six checks side by side reported 110 s for 3267 and 80 s for 292; one at a time they
+  add 29 s and 11.5 s to a 22 s file. Our first "21 s to 26 s" for part 1 compared a loaded machine with an earlier session; back to back it
+  was 21 s to 22 s.
+- **A failing pin hides an error of an imported part**: with `joined` swapped, `part1.fab` fails at `joinedDigits`, and `part2.fab`'s check
+  reports only its own pin `sixFifteen` (2026 Day 11's rule, for a part as for a `lib/` module).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
