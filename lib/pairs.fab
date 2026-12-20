@@ -45,6 +45,7 @@
 // From its part 2 (P12): `elemCount` (a member that passes q makes `tally(q, xs)` positive), `tallyFound` (a positive
 // count gives a witness, `Found`), `countSkip` (the count stays positive past an element that fails), and
 // `allWithMapIn`, `allPairsMapIn` (every pair passes a test of the images: every pair of the mapped list passes it).
+// From 2024 Day 7 (P11): `sumTried`, `sumDecided` for decisions that may give up (`Option<Decided(f(x))>`): the sum, or none.
 // `noneHowMany` (nothing has the property: none) and `howManyIs` (the number written another way) are small
 // pieces of lib/howmany.fab's kind that the proofs here needed.
 // Every lemma is `erased`: a program that uses them has only the walks in its JavaScript.
@@ -757,6 +758,24 @@ function sumDecided<A>(erased f : (A) -> Bool, erased g : (A) -> Nat, w : (A) ->
     decide : (x : A) -> Decided(f(x)), xs : List<A>) -> Summed<A>(f, g, xs) =
   sumWalk<A>(f, g, w, wOk, decide, xs, xs, 0, Refl)
 
+// (2024 Day 7) the same sum from decisions that may be missing: `decide` answers f(x) with the evidence both ways, or
+// gives up (`None`, a hint it could not confirm), and then so does the sum. A loop, like `sumWalk`
+function sumTriedWalk<A>(erased f : (A) -> Bool, erased g : (A) -> Nat, w : (A) -> Int, erased wOk : (x : A) -> Id<Int>[w(x), natToInt(g(x))],
+    decide : (x : A) -> Option<Decided(f(x))>, erased xs : List<A>, rest : List<A>, acc : Int,
+    erased inv : Id<Int>[natToInt(sumWhere<A>(f, g, xs)), acc + natToInt(sumWhere<A>(f, g, rest))]) -> Option<Summed<A>(f, g, xs)> = switch rest {
+  Nil => Some(MkSummed(f, g, xs, acc, sym(inv)));
+  Cons(x, more) => switch decide(x) {
+    None => None;
+    Some(d) => switch d {
+      Passes(yes) => sumTriedWalk<A>(f, g, w, wOk, decide, xs, more, acc + w(x), sumPass<A>(f, g, w, wOk, xs, x, more, acc, inv, yes));
+      Fails(no) => sumTriedWalk<A>(f, g, w, wOk, decide, xs, more, acc, sumFail<A>(f, g, xs, x, more, acc, inv, no));
+    };
+  };
+}
+function sumTried<A>(erased f : (A) -> Bool, erased g : (A) -> Nat, w : (A) -> Int, erased wOk : (x : A) -> Id<Int>[w(x), natToInt(g(x))],
+    decide : (x : A) -> Option<Decided(f(x))>, xs : List<A>) -> Option<Summed<A>(f, g, xs)> =
+  sumTriedWalk<A>(f, g, w, wOk, decide, xs, xs, 0, Refl)
+
 
 // ---------------------------------------------------------------------------
 // P12. An element from a count, and every pair through a map (2024 Day 5 part 2)
@@ -818,7 +837,7 @@ erased function allPairsMapIn<A, B>(g : (B, B) -> Bool, f : (A) -> B, xs : List<
 
 export {
   allWithOf, allSwap, allBoth, allBothL, allBothR, pairsAllOut, pairsAllIn, allYes, allNo, decideAllWith, decideAllFrom,
-  pairsYes, pairsNo, decideAllPairs, decidePairsFrom, sumWhere, Summed, MkSummed, sumPass, sumFail, sumWalk, sumDecided,
+  pairsYes, pairsNo, decideAllPairs, decidePairsFrom, sumWhere, Summed, MkSummed, sumPass, sumFail, sumWalk, sumDecided, sumTriedWalk, sumTried,
   Tallied, MkTallied, passStep, failStep, tallyWalk, tallyDecided,
   anyMapOut, anyMapIn, anyImp, anyEitherOut, eitherStep, removedFirst, removedSecond, removedStep, removalsMapOut, removalsMapIn,
   distinctOf, notSame, AnyOf, MkAnyOf, AnyOfs, sumOf, unionHowMany, noneOf, apartOf, anyThere, anySplit, splitAt,

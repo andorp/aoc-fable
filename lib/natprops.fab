@@ -17,7 +17,8 @@
 // multiplication with the order, from 2025 Day 2 (`mulMono` part 2); N13 is from 2025 Day 3, N14 from its part 2, and `succIfMono` (N9) from 2025 Day 4 part 2.
 // N16, how far apart two numbers are (`apart`, lib/nat.fab), is from 2025 Day 9, and N17, halving an inequality, from its part 2;
 // N18, `natIsZero` sound, from 2025 Day 10, N19 (parity, halving, (a + c) - a = c, a measure for halving) from its part 2, and N20 (boxes of
-// side three: `thirdPlus`, `thriceBelow`; `plusCancelL`) from 2025 Day 12, N21 (`eqAbove`, `eqBelow`, `natEqSym`) from 2024 Day 1 part 2. `natAdd` and `natMul` recurse on their left argument, so
+// side three: `thirdPlus`, `thriceBelow`; `plusCancelL`) from 2025 Day 12, N21 (`eqAbove`, `eqBelow`, `natEqSym`) from 2024 Day 1 part 2, N22 (`mulComm`, `quotUnique`, `remZero`: a quotient
+// and its remainder are the only ones) from 2024 Day 7. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -799,6 +800,53 @@ erased function natEqSym(a : Nat, b : Nat) -> Id<Bool>[natEq(a, b), natEq(b, a)]
   S(p) => switch b { Z => Refl; S(q) => natEqSym(p, q); };
 }
 
+// ---------------------------------------------------------------------------
+// N22. Multiplication commutes; a quotient and its remainder are the only ones (2024 Day 7)
+// ---------------------------------------------------------------------------
+// `natMul` recurses on its left argument, so `mulZero` and `mulComm` give the other side. If v·n = q·n + r with
+// r < n, then v = q (`quotUnique`) and r = 0 (`remZero`): the step that undoes a multiplication, for a quotient
+// and remainder that plain code computed and a test checked. With v < q, (v + 1)·n = n + v·n would already be
+// above v·n; with v > q, (q + 1)·n = n + q·n would be above q·n + r.
+
+erased function mulZero(a : Nat) -> Id<Nat>[natMul(a, Z), Z] = switch a { Z => Refl; S(p) => mulZero(p); }
+erased function mulComm(a : Nat, b : Nat) -> Id<Nat>[natMul(a, b), natMul(b, a)] = switch a {
+  Z => sym(mulZero(b));
+  S(p) => trans(cong((z : Nat) => natAdd(b, z), mulComm(p, b)), sym(mulSucc(b, p)));
+}
+// Helper: v < q contradicts v·n = q·n + r, for n of at least one
+erased function quotBelow(v : Nat, n : Nat, q : Nat, r : Nat, e : Id<Nat>[natMul(v, n), natAdd(natMul(q, n), r)],
+    lt : Id<Bool>[natLeq(S(r), n), true], p : Id<Bool>[natLeq(S(v), q), true]) -> Absurd =
+  leqLtAbsurd(natAdd(n, natMul(v, n)), natMul(v, n),
+    natLeqTrans(natAdd(n, natMul(v, n)), natAdd(natMul(q, n), r), natMul(v, n),
+      natLeqTrans(natAdd(n, natMul(v, n)), natMul(q, n), natAdd(natMul(q, n), r), mulMonoL(S(v), q, n, p), leqPlusFst(natMul(q, n), r)),
+      leqOfEq(natAdd(natMul(q, n), r), natMul(v, n), sym(e))),
+    leqPlusR(S(Z), n, natMul(v, n), natLeqTrans(S(Z), S(r), n, Refl, lt)))
+// Helper: v > q contradicts it, for r < n
+erased function quotAbove(v : Nat, n : Nat, q : Nat, r : Nat, e : Id<Nat>[natMul(v, n), natAdd(natMul(q, n), r)],
+    lt : Id<Bool>[natLeq(S(r), n), true], p : Id<Bool>[natLeq(S(q), v), true]) -> Absurd =
+  leqLtAbsurd(natAdd(n, natMul(q, n)), natAdd(natMul(q, n), r),
+    natLeqTrans(natAdd(n, natMul(q, n)), natMul(v, n), natAdd(natMul(q, n), r), mulMonoL(S(q), v, n, p), leqOfEq(natMul(v, n), natAdd(natMul(q, n), r), e)),
+    trans(cong((z : Nat) => natLeq(z, natAdd(n, natMul(q, n))), sym(plusSucc(natMul(q, n), r))),
+      trans(cong((z : Nat) => natLeq(natAdd(natMul(q, n), S(r)), z), plusComm(n, natMul(q, n))), leqPlusL(natMul(q, n), S(r), n, lt))))
+// Helper: the three cases, from the two comparisons
+erased function quotBy(v : Nat, n : Nat, q : Nat, r : Nat, e : Id<Nat>[natMul(v, n), natAdd(natMul(q, n), r)], lt : Id<Bool>[natLeq(S(r), n), true],
+    s1 : Bool, e1 : Id<Bool>[natLeq(v, q), s1], s2 : Bool, e2 : Id<Bool>[natLeq(q, v), s2]) -> Id<Nat>[v, q] {
+  if (s1) {
+    if (s2) { return natLeqAntisym(v, q, e1, e2); }
+    return switch quotBelow(v, n, q, r, e, lt, leqFalse(q, v, e2)) { };
+  }
+  return switch quotAbove(v, n, q, r, e, lt, leqFalse(v, q, e1)) { };
+}
+// v·n = q·n + r with r < n: v is q ...
+erased function quotUnique(v : Nat, n : Nat, q : Nat, r : Nat, e : Id<Nat>[natMul(v, n), natAdd(natMul(q, n), r)],
+    lt : Id<Bool>[natLeq(S(r), n), true]) -> Id<Nat>[v, q] =
+  quotBy(v, n, q, r, e, lt, natLeq(v, q), Refl, natLeq(q, v), Refl)
+// ... and r is 0
+erased function remZero(v : Nat, n : Nat, q : Nat, r : Nat, e : Id<Nat>[natMul(v, n), natAdd(natMul(q, n), r)],
+    lt : Id<Bool>[natLeq(S(r), n), true]) -> Id<Nat>[r, Z] =
+  plusCancelL(natMul(q, n), r, Z,
+    trans(sym(trans(cong((z : Nat) => natMul(z, n), sym(quotUnique(v, n, q, r, e, lt))), e)), sym(plusZero(natMul(q, n)))))
+
 export {
   natIsZeroSound,
   lowHalf, lowHalfS, oddDouble, oddDoubleS, oddPlusDouble, subPlus, halfDouble, plusSwap4, halfFuel,
@@ -819,5 +867,6 @@ export {
   ltNotLeq, leqAdd,
   upTo, leqSelf, otherWay, leqNotLt,
   plusCancelL, thirdPlus, thriceLt, thriceMono, thriceBelow,
-  eqAbove, eqBelow, natEqSym
+  eqAbove, eqBelow, natEqSym,
+  mulZero, mulComm, quotBelow, quotAbove, quotBy, quotUnique, remZero
 }

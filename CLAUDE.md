@@ -199,6 +199,8 @@ From its part 2: `grid.fab` G9 (`setAt`, a grid with one cell replaced, with `at
 `atSetSame`/`atSetApart`/`atSetHere`), `nthSet` (`list.fab`) and `refill` (`option.fab`), `reach.fab` H4 (`Path`/`Path1` with `pathJoin`, `pathSnoc`,
 `pathReach`; `Functional`, a step relation with one step on, and `trapped`: a start that reaches a cycle never ends), and `howmany.fab` M6 (`Verdict`,
 holds with a proof, lacks with a refutation, or open; `countVerdicts`: one verdict per place of a list that covers, counted into a `HowMany`).
+From 2024 Day 7: `natprops.fab` N22 (`mulZero`, `mulComm`, `quotUnique` + `remZero`: v · n = q · n + r with r < n gives v = q and r = 0, the
+uniqueness of division), `sumTried` (`pairs.fab`; `sumDecided` for decisions that may give up, `Option<Decided(f(x))>`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -409,7 +411,9 @@ closed under the rules and to give each mark a reason with an earlier step, so t
 break a made-up circle of marks), with "she never leaves" proven from the same closed marks when none faces off the map (2024 Day 6), and a count over 16,077 maps settled
 place by place with a verdict each, the places off her walk by one theorem (every state of the old map is one of the new, from part 1's closed
 marks), the others by a walk in jumps from a table of runs tested once, each jump proven step by step in erased code, and a loop from a cycle
-of a deterministic system (2024 Day 6 part 2).
+of a deterministic system (2024 Day 6 part 2), and a backward search that decides a specification over every placement of operators, the
+goal a parameter so that a placement cuts in two at the last number, each step carried along two implications between goals, with division
+certified by a hint and the uniqueness of quotient and remainder, so that a nonzero remainder is a refutation (2024 Day 7).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1809,6 +1813,28 @@ effect function main() -{IO}-> Unit {
 - **A failing pin hides a proof error, again** (Days 8, 9, 2025 Day 8): a `put` with row and column swapped was reported only at `putPinned`;
   without the pins, at `putIs`.
 - **Run scratch variants in parallel only with a file each**: four `fable check`s of one rewritten file raced, and all four "reported" the last one's error.
+
+### The release, 0.48.0 (2024 Day 7)
+
+- **A unary number walked 8,000 deep in a pin is refused, with a wrong message.** `natEq(intToNat(8000), intToNat(8000))` in a `Refl` pin is
+  ``totality error: type-level evaluation exceeded its budget: a type-level definition may not terminate (it reduces without reaching a
+  constructor)`` in 0.6 s; at 7,000 it checks. Every function involved is structural: it is a depth limit, and no flag (`--force-depth`
+  included) raises it. A large product is fine when the walk stops early (`natEq(natMul(intToNat(3240), intToNat(27)), intToNat(3267))`, 0.9 s).
+  The example's `21037: 9 7 18 13` fails so (14,742 against 21,037); `161011: 16 10 13` took about 100 s, `7290: …` 8 s, unexplained. Pin the
+  small equations, and a sum that pins several verdicts at once (`exampleSum`, when no other choice of them has the same sum).
+- **A goal as a parameter turns a search's moving target into one function.** `reaches(goal : (Nat) -> Bool, acc, xs)`: "the numbers before n reach
+  a v with v + n = t" is `reaches((v) => …, a, b)`, and `splitOut`/`splitIn` cut a placement anywhere. Prove every step as two implications
+  between goals (`reachesMono`), as `decidedIff` takes them. An `Id` between `reaches` at two goals that agree everywhere checks too, by induction
+  with a congruence for `either`: the 2024 Day 2 budget error is about two *different* recursive functions.
+- **Division as a tested hint.** `Int` `/` and `%` propose q and r, `both(sumIs(t, mul(n.bin, q), r), binLt(r, n.bin))` tests them, and
+  `quotUnique`/`remZero` (`lib/natprops.fab` N22) turn the test into "v · n = t exactly when v = q and r = 0". Bound the hint's size by the
+  number it divides (`binOfFuel(x, width(t))`): a wrong hint is then small and refused, not a huge number.
+- **`x / 0` and `x % 0` are 0 on `Int`** at run time (Hitchhiker §1), not an exception: a branch that divides needs its own test of the divisor.
+- **The plain build emits an empty `else`** after an `if` whose branch returns (`if (s) { return …; } else {` and a lone `}`): valid, harmless.
+- **A consistent mistake in the specification's weight** (`testValue` reading the first number, `testInt` with it) checks and prints a wrong sum
+  (102 on the example): only a pin of the sum notices. Pin the read-out of the answer, not only verdicts.
+- **A failing pin hides a proof error, again** (Days 8, 9, 2025 Day 8, 2024 Day 6): `reaches` with `+` twice was reported at the pin `twoWays`;
+  without the pins, at `splitOut`.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
