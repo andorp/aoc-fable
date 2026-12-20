@@ -183,7 +183,8 @@ From its part 2: `scan.fab` S3 (`modeSum(set, f, c, xs)`: f at every position wi
 `ModeLaw` + `ModeMoves`, a second potential, the specification's mode seen from the pass; `modeIs`/`modeTotal`: the pass is that sum).
 From 2024 Day 4: `ways.fab` (`Way`, the eight ways in the order of `around.fab`'s `eight`, with `waySound`, `wayIn`, `waysDistinct`; `wayStep`,
 `wayOn`; `ringAt` + `ringAtIs`: the ring's neighbour that way is the cell at `wayStep`; `Ray`, a start and a way; `byWays`: counts of positions,
-one per way, add up to a count of rays).
+one per way, add up to a count of rays). From its part 2: `wayBack` with `wayBackBack` and `wayReturns` (`ways.fab`; the opposite way, a step
+there and back returns).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -382,7 +383,9 @@ worth, the specification's reader resumed where the state is), with the restart 
 recent applying, as a fold from the left inside that sum, with a second potential, the mode the specification will have once the
 toggle begun is read, so that a pass that learns the mode late is proven by local laws, the lag included (2024 Day 3 part 2), and an occurrence of a word as a ray (a start and one of eight ways), counted one way at a time and added up
 because a ray names its way, with a property three cells long checked one cell at a time by flags laid over the input, each tested against
-its neighbour that way, and an induction from the end of the word unrolled into one lemma per letter (2024 Day 4).
+its neighbour that way, and an induction from the end of the word unrolled into one lemma per letter (2024 Day 4), and no certificate at all when the property fits in the window of a walk: a
+test proven equal to the specification at every position, the specification's reading order turned into the test's by a lemma over independent
+`Bool`s (2024 Day 4 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1677,6 +1680,20 @@ effect function main() -{IO}-> Unit {
   here; a walk over the cells alone would be the cheaper count.
 - **Time cuts of a file back to back, several runs each.** The same cut took 11.9 s once and 8.3–9.1 s three times in a row later; a pin
   measured as +0.05 s and +1.3 s in two sessions. A difference below a second between single runs is noise.
+
+### The release, 0.48.0 (2024 Day 4 part 2)
+
+- **A property that fits in the window needs no certificate.** A test of a cell and its eight neighbours (lib/around.fab's `countPasses`) proven
+  *equal* to the specification at every position, with `countIs` and `sameHowMany`, gives the count by a total function: no hint, no run-time
+  test, no `Option`. Part 1's flags were needed only because the word reaches past the ring.
+- **"A step back, then forward" computes after splitting the row and the column** into `Z` and `S` (`wayStep(MkPos(S(k), S(j)), NorthWest)` is
+  `Some(MkPos(k, j))`, and the step back from there is p). With the split, `reads` on a literal word and `ringAt(around(g, p), w)` unfold, and
+  each of the four cases is one call of a lemma over the cell and its ring. No rewriting inside a recursive function is needed.
+- **Reorder a specification's questions with a lemma over independent `Bool`s.** "M, then A, then S, either way" and "A, then the ends paired"
+  are equal for any five `Bool`s, so the lemma (`dgIs`, 32 leaves of `if`, generated) needs no case split on letters; `cong` puts it in place.
+- **A joint mistake in specification and test is the pins' job, again**: a plus in both `crossAt` and `xTest` checks, and prints 0 and 36.
+- **Importing a part pays for its pins, measured once more**: part 2's check is 13.5 s, of which part 1 is 12.4 s; part 2's proofs are below
+  the noise.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

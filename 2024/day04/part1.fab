@@ -365,3 +365,5 @@ erased function noWrap() -> IsTrue(bruteCount(gridOf(Cons("..XM", Cons("AS..", N
 // Challenge: "In this word search, XMAS occurs a total of 18 times"
 erased function exampleEighteen() -> IsTrue(bruteCount(gridOf(Cons("MMMSXXMASM", Cons("MSAMXMSMSA", Cons("AMXSXMAAMM", Cons("MSAMASMSMX", Cons("XMASAMXAMM",
   Cons("XXAMMXXAMA", Cons("SMSMSASXSS", Cons("SAXAMASAAA", Cons("MAMMMXMMMM", Cons("MXMXAXMASX", Nil)))))))))))) === 18) = trivial
+
+export { Letter, LX, LM, LA, LS, Junk, Grid, letterOf, rowOf, gridOf, isAt, reads }

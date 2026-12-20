@@ -2,7 +2,7 @@
 // many rays have a property, counted one way at a time.
 //
 //     import { Way, NorthWest, North, NorthEast, West, East, SouthWest, South, SouthEast, allWays, wayIn, waySound,
-//              wayRefl, waysDistinct, wayStep, wayOn, ringAt, ringAtIs, Ray, MkRay, rayFrom, rayWay, AlongRay, byWays } from "../../lib/ways.fab"
+//              wayRefl, waysDistinct, wayStep, wayOn, wayBack, wayBackBack, wayReturns, ringAt, ringAtIs, Ray, MkRay, rayFrom, rayWay, AlongRay, byWays } from "../../lib/ways.fab"
 //
 // Written here (2024 Day 4). A grid is a `List<List<A>>` read by position, as in lib/grid.fab and lib/around.fab.
 //
@@ -11,6 +11,8 @@
 //     `waysDistinct`).
 //   - `wayStep(p, w)`: the next position from p that way, `None` above the top row and left of the left column (like
 //     `nb`); `wayOn(o, w)` goes on from a position that may be missing.
+//   - `wayBack(w)`: the opposite way (2024 Day 4 part 2), with `wayBackBack` (back twice is the way) and `wayReturns`
+//     (where a step that way reaches q, a step back from q reaches the start).
 //   - `ringAt(ns, w)`: the entry of an `around` list for way w; `ringAtIs`: around a position, it is what is at the next
 //     position that way. A local test (lib/around.fab's `allPass`) can thus speak of one way at a time.
 //   - `Ray`: a position and a way, the start of a line of reading. `byWays(P, cnt, each)`: if cnt(w) positions have
@@ -28,6 +30,7 @@ import { Id, Refl, cong, trans, sym } from "fable:id"
 import { And, MkAnd, andOf, andFst, andSnd } from "./prop.fab"
 import { transport } from "./id.fab"
 import { nth } from "./list.fab"
+import { someInj } from "./option.fab"
 import { Up, Right, Down, Left, Pos, MkPos, nbP, nbAt } from "./grid.fab"
 import { Elem, Here, There, Distinct } from "./elem.fab"
 import { HowMany, sameHowMany, mapHowMany, Preimage, MkPreimage } from "./howmany.fab"
@@ -86,6 +89,36 @@ function wayStep(p : Pos, w : Way) -> Option<Pos> = switch w {
 }
 // on from a position that may be missing
 function wayOn(o : Option<Pos>, w : Way) -> Option<Pos> = switch o { None => None; Some(p) => wayStep(p, w); }
+
+// the opposite way: a step back
+function wayBack(w : Way) -> Way = switch w {
+  NorthWest => SouthEast; North => South; NorthEast => SouthWest; West => East;
+  East => West; SouthWest => NorthEast; South => North; SouthEast => NorthWest;
+}
+// back of back is the way itself
+erased function wayBackBack(w : Way) -> Id<Way>[wayBack(wayBack(w)), w] = switch w {
+  NorthWest | North | NorthEast | West | East | SouthWest | South | SouthEast => Refl;
+}
+// a step that way and a step back return: where `wayStep(p, w)` is a position q, `wayStep(q, wayBack(w))` is p
+erased function wayReturns(p : Pos, w : Way, q : Pos, e : Id<Option<Pos>>[wayStep(p, w), Some(q)]) -> Id<Option<Pos>>[wayStep(q, wayBack(w)), Some(p)] =
+  switch p { MkPos(r, c) => returnsAt(r, c, w, q, e); }
+erased function returnsAt(r : Nat, c : Nat, w : Way, q : Pos, e : Id<Option<Pos>>[wayStep(MkPos(r, c), w), Some(q)])
+    -> Id<Option<Pos>>[wayStep(q, wayBack(w)), Some(MkPos(r, c))] = switch w {
+  NorthWest => switch r {
+    Z => impossible "no row above the top";
+    S(k) => switch c { Z => impossible "no column left of the left"; S(j) => returnsTo(MkPos(k, j), q, SouthEast, MkPos(r, c), someInj<Pos>(MkPos(k, j), q, e), Refl); };
+  };
+  North => switch r { Z => impossible "no row above the top"; S(k) => returnsTo(MkPos(k, c), q, South, MkPos(r, c), someInj<Pos>(MkPos(k, c), q, e), Refl); };
+  NorthEast => switch r { Z => impossible "no row above the top"; S(k) => returnsTo(MkPos(k, S(c)), q, SouthWest, MkPos(r, c), someInj<Pos>(MkPos(k, S(c)), q, e), Refl); };
+  West => switch c { Z => impossible "no column left of the left"; S(j) => returnsTo(MkPos(r, j), q, East, MkPos(r, c), someInj<Pos>(MkPos(r, j), q, e), Refl); };
+  East => returnsTo(MkPos(r, S(c)), q, West, MkPos(r, c), someInj<Pos>(MkPos(r, S(c)), q, e), Refl);
+  SouthWest => switch c { Z => impossible "no column left of the left"; S(j) => returnsTo(MkPos(S(r), j), q, NorthEast, MkPos(r, c), someInj<Pos>(MkPos(S(r), j), q, e), Refl); };
+  South => returnsTo(MkPos(S(r), c), q, North, MkPos(r, c), someInj<Pos>(MkPos(S(r), c), q, e), Refl);
+  SouthEast => returnsTo(MkPos(S(r), S(c)), q, NorthWest, MkPos(r, c), someInj<Pos>(MkPos(S(r), S(c)), q, e), Refl);
+}
+// the step back from the position the step reached, carried to q
+erased function returnsTo(m : Pos, q : Pos, b : Way, p : Pos, e : Id<Pos>[m, q], back : Id<Option<Pos>>[wayStep(m, b), Some(p)])
+    -> Id<Option<Pos>>[wayStep(q, b), Some(p)] = switch e { Refl => back; }
 
 // where the way is in the ring
 function wayIx(w : Way) -> Nat = switch w {
@@ -152,6 +185,6 @@ erased function byWays(P : (Way) -> (Pos) -> Prop, cnt : (Way) -> Int, each : (w
 
 export {
   Way, NorthWest, North, NorthEast, West, East, SouthWest, South, SouthEast, allWays, wayIn, wayRefl, waysDistinct, waySound,
-  wayStep, wayOn, wayIx, joinOpt, ringAt, ringAtIs,
+  wayStep, wayOn, wayBack, wayBackBack, wayReturns, wayIx, joinOpt, ringAt, ringAtIs,
   Ray, MkRay, rayFrom, rayWay, AlongRay, OnWay, onWayHowMany, oneWay, alongOf, anyOfAlong, byWays
 }

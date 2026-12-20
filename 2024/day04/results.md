@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5000 lines, `js/part1.opt.js`: 832 lines.
+`js/part1.js`: 5016 lines, `js/part1.opt.js`: 936 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -17,11 +17,46 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/column` | `1` | same | same |
 | `cases/crlf` | `18` | same | same |
 | `cases/empty` | `0` | same | same |
+| `cases/example2` | `0` | same | same |
 | `cases/junk` | `1` | same | same |
 | `cases/no-wrap` | `0` | same | same |
 | `cases/overlap` | `2` | same | same |
 | `cases/picture` | `4` | same | same |
+| `cases/plus` | `0` | same | same |
 | `cases/ragged` | `2` | same | same |
+| `cases/ragged-cut` | `0` | same | same |
+| `cases/ragged-x` | `0` | same | same |
+| `cases/same-ends` | `0` | same | same |
+| `cases/shared-corners` | `0` | same | same |
 | `cases/star` | `8` | same | same |
+| `cases/turns` | `0` | same | same |
+| `cases/wrap-x` | `0` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5105 lines, `js/part2.opt.js`: 426 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `9` | same | same |
+| `input` | `1809` | same | same |
+| `cases/blank-row` | `0` | same | same |
+| `cases/column` | `0` | same | same |
+| `cases/crlf` | `9` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/example2` | `9` | same | same |
+| `cases/junk` | `0` | same | same |
+| `cases/no-wrap` | `0` | same | same |
+| `cases/overlap` | `0` | same | same |
+| `cases/picture` | `0` | same | same |
+| `cases/plus` | `0` | same | same |
+| `cases/ragged` | `0` | same | same |
+| `cases/ragged-cut` | `0` | same | same |
+| `cases/ragged-x` | `1` | same | same |
+| `cases/same-ends` | `0` | same | same |
+| `cases/shared-corners` | `2` | same | same |
+| `cases/star` | `0` | same | same |
+| `cases/turns` | `4` | same | same |
+| `cases/wrap-x` | `0` | same | same |
 
 **All builds agree with `fable run`.**

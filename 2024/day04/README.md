@@ -280,3 +280,207 @@ difference and no refusal.
   sweep and the cases saw no refusal.
 - **Getting to the characters**: reading the file, `exactLines`, and `charsOf`.
 - **The compiler** and node.
+
+# Part 2
+
+The word search was an X-MAS puzzle after all: an X-MAS is two MAS in the shape of an X, an A whose two diagonals read MAS, each forwards or
+backwards. The answer is how many there are: 9 for the example, **1809** for our input. The reference
+([`reference/part2.py`](reference/part2.py)) tries every position as the centre.
+
+```
+M.S
+.A.
+M.S
+```
+
+Today's ideas:
+
+- **No certificate when the property fits in the window.** Part 1's word reaches three cells away, so the program needed a hint, and the
+  answer a test of it. An X-MAS is a cell and four of its neighbours: the test of a cell and its ring *is* the specification. So the program is
+  one walk with a test proven equal to the specification at every position. It returns an answer, never a refusal, and nothing runs that a
+  type doesn't need.
+- **A `Bool` identity that reorders a specification.** The specification asks the letters in reading order (M, A, S along a ray), and the
+  test asks the centre first. They are equal as `Bool`s, which a lemma of 32 cases proves once, for any five `Bool`s.
+
+## 9. What part 1 carries over, and what not
+
+Part 1's letters, its grid and its `reads` carry over: `part1.fab` exports them, and `part2.fab` imports them. Its flags don't. They exist
+because XMAS is longer than the window that lib/around.fab's walk shows a test (a cell and its eight neighbours). They are a dynamic program
+that a test can check one neighbour at a time.
+
+The thing counted changes too. Part 1 counted rays, since one X can start eight words. An X-MAS is counted by its *centre*: the X is five cells,
+its centre fixes the other four, and the grid fixes their letters, so two X-MASes with one centre are the same X. The answer is a `HowMany<Pos>`.
+
+## 10. The specification: two MAS crossing at their A
+
+```fable
+const mas : List<Letter> = Cons(LM, Cons(LA, Cons(LS, Nil)));
+function masThrough(g : Grid, p : Pos, w : Way) -> Bool = reads(g, wayStep(p, wayBack(w)), w, mas)
+function diagonal(g : Grid, p : Pos, w : Way) -> Bool = masThrough(g, p, w) ? true : masThrough(g, p, wayBack(w))
+function crossAt(g : Grid, p : Pos) -> Bool = diagonal(g, p, SouthEast) ? diagonal(g, p, SouthWest) : false
+data Answer2(g : Grid) { MkAnswer2(n : Int, erased ok : HowMany<Pos>(XmasAt(g), n)) }
+```
+
+`masThrough(g, p, w)` is part 1's reading of a ray, MAS along w, from one step back, so that its A is at p. "Forwards or backwards" is the
+same ray read the other way (`diagonal`), and "the shape of an X" is the two diagonals through p (`crossAt`). Nothing here talks about
+corners: they are where a ray through p starts and ends.
+
+`wayBack` is new in [`lib/ways.fab`](../../lib/ways.fab), the opposite way. Two lemmas come with it, so that it can be used in proofs:
+- `wayBackBack`: going back twice is the way itself;
+- `wayReturns`: a step one way and a step back return, `wayStep(q, wayBack(w))` is `Some(p)` wherever `wayStep(p, w)` is `Some(q)`.
+
+A typo in `wayBack`'s table is a type error in the library. With `NorthEast => SouthEast`, `wayBackBack` fails:
+``type error: cannot unify Id<Way>[wayBack(wayBack(NorthEast)), wayBack(wayBack(NorthEast))] (that is, Id<Way>[NorthWest, NorthWest], …) with …``.
+A wrong table that is still its own inverse (`NorthWest` and `SouthWest` swapped, `NorthEast` and `SouthEast` swapped) passes `wayBackBack`, and
+`wayReturns` refuses it:
+``type error: cannot unify Id<Option<Pos>>[wayStep(q, SouthEast), Some<Pos>(MkPos(S(k), S(j)))] with Id<Option<Pos>>[wayStep(q, wayBack(NorthWest)), …]``.
+
+## 11. The algorithm: one walk over the cells
+
+```fable
+function ends(a : Option<Letter>, b : Option<Letter>) -> Bool =
+  (isAt(a, LM) ? isAt(b, LS) : false) ? true : (isAt(b, LM) ? isAt(a, LS) : false)
+function xTest(x : Letter, ns : List<Option<Letter>>) -> Bool =
+  eq(x, LA) ? (ends(ringAt<Letter>(ns, NorthWest), ringAt<Letter>(ns, SouthEast)) ? ends(ringAt<Letter>(ns, NorthEast), ringAt<Letter>(ns, SouthWest)) : false) : false
+function solve(g : Grid) -> Answer2(g) = MkAnswer2(g, countPasses<Letter>(xTest, g), counted(g))
+```
+
+This is the competitive programmer's test: an A, and at the two ends of each diagonal an M and an S, in either order. `countPasses`
+(lib/around.fab, from 2025 Day 4) walks the grid once, giving each cell its ring of eight neighbours, so the whole program is O(cells): 19,600
+tests on our input. `ringAt` picks a neighbour out of the ring by way (part 1).
+
+The specification run on every position costs more. Each of its look-ups walks the grid's lists to the row and the column. On our input that is
+0.08 s against the walk's 0.04 s, and on the input stacked ten times (1,400 rows) 2.70 s against 0.13 s (both measured on the `--opt` bundle).
+There is nothing to speed up beyond the walk: every cell has to be read once.
+
+`solve` returns an `Answer2(g)`, not an `Option`. There is no test whose failure the program would have to report, because the proof is about
+every grid.
+
+## 12. The proof: the test is the specification
+
+`countIs` (lib/around.fab) proves the walk for any test: it counts the positions where `passes(t, g, p)`. So all that is left is that
+`passes(xTest, g, p)` and `crossAt(g, p)` are the same `Bool` at every position:
+
+```fable
+erased function crossIs(g : Grid, r : Nat, c : Nat) -> Id<Bool>[crossAt(g, MkPos(r, c)), passes<Letter>(xTest, g, MkPos(r, c))] = switch r {
+  Z => switch c {
+    Z => crossRing(atPos<Letter>(g, MkPos(r, c)), around<Letter>(g, MkPos(r, c)));
+    S(j) => crossRing(atPos<Letter>(g, MkPos(r, c)), around<Letter>(g, MkPos(r, c)));
+  };
+```
+
+An equation, not an implication, as in part 1: the test's `false` answers count too. Two things stand between the two sides.
+
+**A step back and a step forward.** The specification reads from `wayStep(p, NorthWest)` and steps `SouthEast` from there. That
+computes back to p only once the checker knows that the row and the column are successors; at zero there is no first step, and `reads` is
+`false` at once. So `crossIs` splits r and c into `Z` and `S`, and in each of the four cases everything computes:
+- `reads` on the literal word unfolds to `read3`;
+- `around(g, p)` is a `map` over the literal list `eight(p)`, so `ringAt(around(g, p), w)` is the cell at `wayStep(p, w)`, part 1's `ringAtIs`
+  by `Refl`.
+
+`wayReturns` says the same for every way without a split, but using it would mean rewriting the start of `reads` along an equation;
+after the split there is nothing to rewrite, so we didn't need it here.
+
+**The order of the questions.** After the split, the specification is `spec5`, two diagonals of `read3`, each a chain "M here? then A? then S?",
+tried in both directions. The test asks the A first, then pairs the ends. They are the same function of the five cells, but not the same term,
+so a lemma reorders them:
+
+```fable
+erased function dgIs(am : Bool, sa : Bool, mA : Bool, mb : Bool, sb : Bool)
+    -> Id<Bool>[(am ? (mA ? (sb ? true : false) : false) : false) ? true : (mb ? (mA ? (sa ? true : false) : false) : false),
+                mA ? ((am ? sb : false) ? true : (mb ? sa : false)) : false] {
+  if (am) {
+```
+
+It is stated over five independent `Bool`s: "M at this end", "S at this end", "A in the middle", and so on. The identity holds even when a cell
+would be both M and S, which a letter can't, so the lemma needs no case split on letters. The proof splits every variable with a statement `if`
+and closes each of the 32 leaves with `Refl`. A script wrote it (2025 Day 9 part 2's advice: split every variable, even where the branches
+look alike).
+
+Three small lemmas assemble the rest:
+- `crossBy` applies `dgIs` to both diagonals through `cong`;
+- `sharedMiddle` asks the A once for both;
+- `centreIs` meets the test where the centre may be missing (`passAt`'s `None`).
+
+Then `sameHowMany` turns `countIs`'s count into a count of `XmasAt(g)`, with `crossIs` carried both ways by `transport` (`toSpec`, `toTest`):
+
+```fable
+erased function counted(g : Grid) -> HowMany<Pos>(XmasAt(g), countPasses<Letter>(xTest, g)) =
+  sameHowMany<Pos>((p : Pos) => IsTrue(passes<Letter>(xTest, g, p)), XmasAt(g), countPasses<Letter>(xTest, g), countIs<Letter>(xTest, g),
+    (p, h) => toSpec(g, p)(h), (p, h) => toTest(g, p)(h))
+```
+
+All of this checked on the first try, and costs nothing measurable in the checker (below). In the JavaScript only the walk and the test are
+left: `MkAnswer2 = (n) => …`, `xTest` a line of ternaries.
+
+## 13. Pins
+
+The proof says that the program meets `crossAt`; the pins say that `crossAt` is the puzzle's. They run the specification at every position
+(`bruteCount2`), not the program, whose walk loops with an accumulator, which a pin can't afford (2025 Day 7):
+
+- `shapeWays`: on the puzzle's drawing, MAS is read down right and up right through the A, and not down left (which diagonal is which);
+- `fourTurns`: the drawing turned four ways, one X-MAS each;
+- `sameEnds`: `M.S / .A. / S.M` has MAM and SAS on its diagonals, so it is no X-MAS. This is the classic part 2 bug, a test that only counts two Ms
+  and two Ss among the corners;
+- `plusNot`: two MAS crossing as a plus are no X-MAS;
+- `keptNine` and `exampleNine`: the puzzle's drawing with only the X-MASes kept, and the example, 9 each.
+
+A wrong pairing in the test alone can't pass the proof (section 14). The pins are for mistakes made in the specification and the test
+*together*, which the proof can't see. Both changed to a plus (`East` and `South` in `crossAt`, the four orthogonal neighbours in `xTest`),
+the proof still checks. Then `fourTurns` is the first pin to fail, with
+``type error: cannot unify Truth with IsTrue(false) (that is, Absurd, within the printer's evaluation budget)``. Without the pins this variant
+prints 0 for the example and 36 for our input.
+
+## 14. Try breaking it
+
+Each variant is a copy of `part2.fab` with one change, checked in the scratchpad:
+
+| change | result |
+|---|---|
+| `ends` asks for M or S at each end, without pairing them | type error in `crossBy`, at `sharedMiddle(…)`: ``cannot unify Id<Bool>[isAt(m, LA) ? ends(a, b) : false ? …] with Id<Bool>[… isAt(c, LM) ? isAt(d, LS) : false ? true : …]`` |
+| `xTest` pairs the top corners and the bottom ones (NW with NE) | type error in `centreIs`, at `Some(x) => Refl`, where the test meets the specification's corners |
+| `xTest` checks one diagonal | the same type error in `centreIs` |
+| `xTest` doesn't ask for the A in the middle | the same type error in `centreIs` |
+| `masThrough` reads from p instead of one step back | type error in `crossIs`: ``cannot unify Id<Bool>[spec5(atPos<Letter>(g, MkPos(Z, Z)), …), …]`` |
+| `wayBack(NorthEast)` is `SouthEast` (in lib/ways.fab) | type error in `wayBackBack` (section 10) |
+| `wayBack` swaps `NorthWest` with `SouthWest` and `NorthEast` with `SouthEast` | type error in `wayReturns` (section 10) |
+| `solve` returns `countPasses(xTest, g) + 1` | ``type error: cannot unify HowMany<Pos>(XmasAt(g), countPasses<Letter>(xTest, g)) with HowMany<Pos>(XmasAt(g), countPasses<Letter>(xTest, g)+1)`` |
+| a plus in both `crossAt` and `xTest` | checks; only the pins refuse it (section 13) |
+| the pin of the example says 10 | ``type error: cannot unify Truth with IsTrue(false) …`` at `exampleNine` |
+
+## 15. Running it
+
+```
+fable run 2024/day04/part2.fab 2024/day04/example     # 9
+fable run 2024/day04/part2.fab 2024/day04/input       # 1809
+scripts/run.sh 2024 4 2                               # both bundles, timed
+python3 2024/day04/reference/sweep.py                 # both parts, 300 random grids against the references
+```
+
+`fable check` takes about 13.5 s, of which about 12.4 s are part 1 with its pins: `part2.fab` checks `part1.fab` again, as on 2025 Day 7 part 2.
+Part 2's own definitions and proofs are below the run-to-run noise, and its pins cost about 1.1 s. These are three runs of each cut, back to back.
+`fable run` pays the same before it starts.
+
+Both bundles take 0.04 s on the input, 0.06 s on it stacked three times and 0.13 s on it stacked ten times. The walk is the same loop as part 1's, so
+nothing grows the stack: one row of 200,000 letters takes 0.2 s, one column of 100,000 rows 0.15 s, and three random rows of 100,000 M, A and S
+(1,664 X-MASes, as the reference finds) 0.27 s. Exporting from `part1.fab` puts its
+exported functions back into `part1.opt.js` (`--opt` keeps every exported function), 104 lines more; part 1's answers are the same.
+
+The new cases in [`cases/`](cases/) are the drawing turned four ways in one row (4), MAM and SAS (0), a plus (0), two X-MASes sharing two corners
+(2), a short middle row that the diagonals don't need (1) and a short bottom row that cuts one (0). Also an A at the left edge whose
+"neighbours" would wrap into the rows around it (0), and the puzzle's drawing with only the X-MASes kept (`example2`, 9). Both parts run on every
+case: part 2 gives 9 on the CRLF copy of the example and 0 on the other part 1 cases. [`results.md`](results.md) has each under `fable run` and
+both bundles: they agree, and with the references. The sweep now plants up to six X-MASes in random turns in each grid as well: 600 grids with
+two seeds, 439 X-MASes and 969 words, no difference.
+
+## What is *not* proven (part 2)
+
+- **The specification**: `masThrough`, `diagonal`, `crossAt`, part 1's `reads` and reading of the letters, and that counting centres counts X-MASes
+  (section 9). They are pinned on the puzzle's drawings and example (section 13); a mistake made in the specification and the test together is
+  caught only by the pins. `wayBack` is not trusted: `wayReturns` proves it the opposite step.
+- **`bruteCount2`**, which the pins of counts are about, is not proven to be the `HowMany` count: it is `crossAt` tried at every position of the
+  grid, by its reading. `shapeWays` is about `masThrough` itself.
+- **Getting to the characters**: reading the file, `exactLines`, `charsOf` (part 1's).
+- **The compiler** and node.
+
+Nothing is checked at run time, and nothing can be refused.

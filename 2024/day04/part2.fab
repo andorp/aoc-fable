@@ -1,0 +1,308 @@
+// 2024 Day 4, part 2: how many times an X-MAS appears in the word search.
+//
+//   fable run 2024/day04/part2.fab 2024/day04/example   # 9
+//   fable run 2024/day04/part2.fab 2024/day04/input
+//
+// The tutorial is 2024/day04/README.md, section "Part 2". Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day04/part2.md)
+// ===========================================================================
+//
+//   (a) "find two MAS in the shape of an X"
+//                              -> `crossAt(g, p)`: the two diagonals through p, the X's centre,
+//                                 each read as MAS (`diagonal`)                     (section 1)
+//   (b) "Within the X, each MAS can be written forwards or backwards"
+//                              -> `diagonal(g, p, w)`: MAS along w or along the way back, with
+//                                 its A at p (`masThrough`, part 1's `reads`)       (section 1)
+//   (c) "Flip the word search ... back over to the word search side"
+//                              -> the same grid as part 1, read by part 1's `gridOf` (section 1)
+//   (d) "How many times does an X-MAS appear?"
+//                              -> `Answer2(g)`: a number with the proof that exactly so many
+//                                 positions are the centre of an X-MAS (`HowMany`)  (section 1)
+//
+// An X-MAS is counted by its centre: an X is five cells, its centre fixes the other four, and the grid
+// fixes their letters, so two X-MASes with one centre are the same X. Assumed by the puzzle, nothing to
+// check: the rows have one length (a diagonal step off a short row reads nothing).
+//
+// Part 1 needed a hint, flags laid over the grid, because a word four cells long doesn't fit in the
+// window of a cell and its eight neighbours. An X-MAS does: its five cells are a cell and four of its
+// neighbours. So part 2 has no hint and no run-time test. One walk (lib/around.fab's `countPasses`)
+// counts the cells whose test passes, `countIs` proves that walk for any test, and section 3 proves the
+// test *equal* to the specification at every position. The program can't refuse; there is nothing to check.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { transport } from "../../lib/id.fab"
+import { Pos, MkPos, atPos } from "../../lib/grid.fab"
+import { HowMany, sameHowMany } from "../../lib/howmany.fab"
+import { around, passAt, passes, countPasses, countIs } from "../../lib/around.fab"
+import { Way, NorthWest, NorthEast, SouthWest, SouthEast, wayStep, wayBack, ringAt } from "../../lib/ways.fab"
+import { exactLines } from "../../lib/reading.fab"
+import { Letter, LX, LM, LA, LS, Junk, Grid, gridOf, isAt, reads } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "two MAS"
+const mas : List<Letter> = Cons(LM, Cons(LA, Cons(LS, Nil)));
+
+// Challenge: "in the shape of an X": MAS read along way w with its A at p. Part 1's `reads`, from one
+// step back (`wayBack`, lib/ways.fab); above the top row or left of the left column there is no such step.
+function masThrough(g : Grid, p : Pos, w : Way) -> Bool = reads(g, wayStep(p, wayBack(w)), w, mas)
+
+// Challenge: "each MAS can be written forwards or backwards"
+function diagonal(g : Grid, p : Pos, w : Way) -> Bool = masThrough(g, p, w) ? true : masThrough(g, p, wayBack(w))
+
+// Challenge: "an X-MAS": both diagonals through p, down right (`\`) and down left (`/`)
+function crossAt(g : Grid, p : Pos) -> Bool = diagonal(g, p, SouthEast) ? diagonal(g, p, SouthWest) : false
+function XmasAt(g : Grid) -> (Pos) -> Prop = (p : Pos) => IsTrue(crossAt(g, p))
+
+// Challenge: "How many times does an X-MAS appear?": n, and the proof that exactly n positions are the
+// centre of one
+data Answer2(g : Grid) { MkAnswer2(n : Int, erased ok : HowMany<Pos>(XmasAt(g), n)) }
+
+// Helper for the pins (the program doesn't use it): every position of the grid tried
+function tryRow2(g : Grid, r : Nat, c : Nat, row : List<Letter>) -> Int = switch row {
+  Nil => 0;
+  Cons(x, rest) => (crossAt(g, MkPos(r, c)) ? 1 : 0) + tryRow2(g, r, S(c), rest);
+}
+function tryRows2(g : Grid, r : Nat, rows : List<List<Letter>>) -> Int = switch rows {
+  Nil => 0;
+  Cons(row, rest) => tryRow2(g, r, Z, row) + tryRows2(g, S(r), rest);
+}
+function bruteCount2(g : Grid) -> Int = tryRows2(g, Z, g)
+
+// ---------------------------------------------------------------------------
+// 2. The program: a test of a cell and its eight neighbours
+// ---------------------------------------------------------------------------
+
+// Helper: one end of a diagonal is M and the other S, in either order
+function ends(a : Option<Letter>, b : Option<Letter>) -> Bool =
+  (isAt(a, LM) ? isAt(b, LS) : false) ? true : (isAt(b, LM) ? isAt(a, LS) : false)
+
+// Helper: an A, with M and S at the ends of both diagonals of its ring (lib/ways.fab's `ringAt`)
+function xTest(x : Letter, ns : List<Option<Letter>>) -> Bool =
+  eq(x, LA) ? (ends(ringAt<Letter>(ns, NorthWest), ringAt<Letter>(ns, SouthEast)) ? ends(ringAt<Letter>(ns, NorthEast), ringAt<Letter>(ns, SouthWest)) : false) : false
+
+// ---------------------------------------------------------------------------
+// 3. The proof: the test is the specification, at every position
+// ---------------------------------------------------------------------------
+
+// Helper: MAS read from a to b with m in the middle, the shape `reads` unfolds to on a literal word
+function read3(a : Option<Letter>, m : Option<Letter>, b : Option<Letter>) -> Bool =
+  isAt(a, LM) ? (isAt(m, LA) ? (isAt(b, LS) ? true : false) : false) : false
+// Helper: both diagonals, centre m, corners a and b on one, c and d on the other
+function spec5(m : Option<Letter>, a : Option<Letter>, b : Option<Letter>, c : Option<Letter>, d : Option<Letter>) -> Bool =
+  (read3(a, m, b) ? true : read3(b, m, a)) ? (read3(c, m, d) ? true : read3(d, m, c)) : false
+
+// Helper: the specification of one diagonal, its three letters as `Bool`s (M at one end, A in the middle,
+// S at the other), equal to the test's form: the middle first, then the ends. 32 cases.
+erased function dgIs(am : Bool, sa : Bool, mA : Bool, mb : Bool, sb : Bool)
+    -> Id<Bool>[(am ? (mA ? (sb ? true : false) : false) : false) ? true : (mb ? (mA ? (sa ? true : false) : false) : false),
+                mA ? ((am ? sb : false) ? true : (mb ? sa : false)) : false] {
+  if (am) {
+    if (sa) {
+      if (mA) {
+        if (mb) {
+          if (sb) {
+            return Refl;
+          }
+          return Refl;
+        }
+        if (sb) {
+          return Refl;
+        }
+        return Refl;
+      }
+      if (mb) {
+        if (sb) {
+          return Refl;
+        }
+        return Refl;
+      }
+      if (sb) {
+        return Refl;
+      }
+      return Refl;
+    }
+    if (mA) {
+      if (mb) {
+        if (sb) {
+          return Refl;
+        }
+        return Refl;
+      }
+      if (sb) {
+        return Refl;
+      }
+      return Refl;
+    }
+    if (mb) {
+      if (sb) {
+        return Refl;
+      }
+      return Refl;
+    }
+    if (sb) {
+      return Refl;
+    }
+    return Refl;
+  }
+  if (sa) {
+    if (mA) {
+      if (mb) {
+        if (sb) {
+          return Refl;
+        }
+        return Refl;
+      }
+      if (sb) {
+        return Refl;
+      }
+      return Refl;
+    }
+    if (mb) {
+      if (sb) {
+        return Refl;
+      }
+      return Refl;
+    }
+    if (sb) {
+      return Refl;
+    }
+    return Refl;
+  }
+  if (mA) {
+    if (mb) {
+      if (sb) {
+        return Refl;
+      }
+      return Refl;
+    }
+    if (sb) {
+      return Refl;
+    }
+    return Refl;
+  }
+  if (mb) {
+    if (sb) {
+      return Refl;
+    }
+    return Refl;
+  }
+  if (sb) {
+    return Refl;
+  }
+  return Refl;
+}
+
+// Helper: the middle asked once for both diagonals
+erased function sharedMiddle(mA : Bool, e1 : Bool, e2 : Bool)
+    -> Id<Bool>[(mA ? e1 : false) ? (mA ? e2 : false) : false, mA ? (e1 ? e2 : false) : false] {
+  if (mA) { return Refl; }
+  return Refl;
+}
+
+// Helper: with the middle asked first, the specification's form is the test at a cell that may be missing
+erased function centreIs(m : Option<Letter>, ns : List<Option<Letter>>)
+    -> Id<Bool>[isAt(m, LA) ? (ends(ringAt<Letter>(ns, NorthWest), ringAt<Letter>(ns, SouthEast)) ? ends(ringAt<Letter>(ns, NorthEast), ringAt<Letter>(ns, SouthWest)) : false) : false,
+                passAt<Letter>(xTest, m, ns)] = switch m {
+  None => Refl;
+  Some(x) => Refl;
+}
+
+// Helper: the specification's form is the test's, for any five cells, the corners from the ring
+erased function crossBy(m : Option<Letter>, a : Option<Letter>, b : Option<Letter>, c : Option<Letter>, d : Option<Letter>)
+    -> Id<Bool>[spec5(m, a, b, c, d), isAt(m, LA) ? (ends(a, b) ? ends(c, d) : false) : false] =
+  trans(cong((z : Bool) => z ? (read3(c, m, d) ? true : read3(d, m, c)) : false, dgIs(isAt(a, LM), isAt(a, LS), isAt(m, LA), isAt(b, LM), isAt(b, LS))),
+    trans(cong((z : Bool) => (isAt(m, LA) ? ends(a, b) : false) ? z : false, dgIs(isAt(c, LM), isAt(c, LS), isAt(m, LA), isAt(d, LM), isAt(d, LS))),
+      sharedMiddle(isAt(m, LA), ends(a, b), ends(c, d))))
+
+// Helper: around a position, the specification is the test
+erased function crossRing(m : Option<Letter>, ns : List<Option<Letter>>)
+    -> Id<Bool>[spec5(m, ringAt<Letter>(ns, NorthWest), ringAt<Letter>(ns, SouthEast), ringAt<Letter>(ns, NorthEast), ringAt<Letter>(ns, SouthWest)),
+                passAt<Letter>(xTest, m, ns)] =
+  trans(crossBy(m, ringAt<Letter>(ns, NorthWest), ringAt<Letter>(ns, SouthEast), ringAt<Letter>(ns, NorthEast), ringAt<Letter>(ns, SouthWest)), centreIs(m, ns))
+
+// THE LEMMA: at every position, the specification is the test. Once the row and the column are split
+// into zero and successor, a step back and a step forward compute to p, `reads` on the literal word
+// unfolds to `read3`, and `around`'s ring computes to the cells at `wayStep` (lib/ways.fab's `ringAtIs`
+// is `Refl`), so each case is `crossRing` at the cell and its ring.
+erased function crossIs(g : Grid, r : Nat, c : Nat) -> Id<Bool>[crossAt(g, MkPos(r, c)), passes<Letter>(xTest, g, MkPos(r, c))] = switch r {
+  Z => switch c {
+    Z => crossRing(atPos<Letter>(g, MkPos(r, c)), around<Letter>(g, MkPos(r, c)));
+    S(j) => crossRing(atPos<Letter>(g, MkPos(r, c)), around<Letter>(g, MkPos(r, c)));
+  };
+  S(k) => switch c {
+    Z => crossRing(atPos<Letter>(g, MkPos(r, c)), around<Letter>(g, MkPos(r, c)));
+    S(j) => crossRing(atPos<Letter>(g, MkPos(r, c)), around<Letter>(g, MkPos(r, c)));
+  };
+}
+
+// Helper: the two directions `sameHowMany` asks for
+erased function toSpec(g : Grid, p : Pos) -> (h : IsTrue(passes<Letter>(xTest, g, p))) -> IsTrue(crossAt(g, p)) = switch p {
+  MkPos(r, c) => (h) => transport((z : Bool) => IsTrue(z), sym(crossIs(g, r, c)))(h);
+}
+erased function toTest(g : Grid, p : Pos) -> (h : IsTrue(crossAt(g, p))) -> IsTrue(passes<Letter>(xTest, g, p)) = switch p {
+  MkPos(r, c) => (h) => transport((z : Bool) => IsTrue(z), crossIs(g, r, c))(h);
+}
+
+// ---------------------------------------------------------------------------
+// 4. The count
+// ---------------------------------------------------------------------------
+
+// THE THEOREM: the walk counts the X-MASes. lib/around.fab's `countIs` counts the positions that pass the
+// test, for any test; `crossIs` makes them the positions of the specification.
+erased function counted(g : Grid) -> HowMany<Pos>(XmasAt(g), countPasses<Letter>(xTest, g)) =
+  sameHowMany<Pos>((p : Pos) => IsTrue(passes<Letter>(xTest, g, p)), XmasAt(g), countPasses<Letter>(xTest, g), countIs<Letter>(xTest, g),
+    (p, h) => toSpec(g, p)(h), (p, h) => toTest(g, p)(h))
+
+// Challenge: "How many times does an X-MAS appear?": one walk, O(cells), and nothing to refuse
+function solve(g : Grid) -> Answer2(g) = MkAnswer2(g, countPasses<Letter>(xTest, g), counted(g))
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day04/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(showInt(solve(gridOf(exactLines(switch txt { Some(t) => t; None => ""; }))).n));
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// 5. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`masThrough`, `diagonal`, `crossAt`, and part 1's `reads` and reading of
+// the characters). The proof says that the program meets it as written; the pins say that it is the puzzle's.
+// They run the specification, through `bruteCount2` (every position tried), not the program: `countPasses`
+// loops with an accumulator, which a pin can't afford.
+
+// Challenge: the puzzle's drawing, "M.S / .A. / M.S": the down-right diagonal reads MAS forwards, the
+// down-left one backwards (MAS from the bottom left up), and nothing reads MAS down left
+const shape : Grid = gridOf(Cons("M.S", Cons(".A.", Cons("M.S", Nil))));
+erased function shapeWays() -> IsTrue(masThrough(shape, MkPos(S(Z), S(Z)), SouthEast) ? (masThrough(shape, MkPos(S(Z), S(Z)), NorthEast) ? !masThrough(shape, MkPos(S(Z), S(Z)), SouthWest) : false) : false) = trivial
+
+// Challenge: "each MAS can be written forwards or backwards": the drawing turned four ways, one X-MAS each
+erased function fourTurns() -> IsTrue(bruteCount2(shape) === 1 && bruteCount2(gridOf(Cons("M.M", Cons(".A.", Cons("S.S", Nil))))) === 1
+  && bruteCount2(gridOf(Cons("S.M", Cons(".A.", Cons("S.M", Nil))))) === 1 && bruteCount2(gridOf(Cons("S.S", Cons(".A.", Cons("M.M", Nil))))) === 1) = trivial
+
+// Challenge: "two MAS": M and S at the ends of each diagonal, not two Ms on one (MAM and SAS)
+erased function sameEnds() -> IsTrue(bruteCount2(gridOf(Cons("M.S", Cons(".A.", Cons("S.M", Nil))))) === 0) = trivial
+
+// Challenge: "in the shape of an X": two MAS crossing as a plus are not an X-MAS
+erased function plusNot() -> IsTrue(bruteCount2(gridOf(Cons(".M.", Cons("MAS", Cons(".S.", Nil))))) === 0) = trivial
+
+// Challenge: "In this example, an X-MAS appears 9 times", on the drawing with the X-MASes kept and on the example
+erased function keptNine() -> IsTrue(bruteCount2(gridOf(Cons(".M.S......", Cons("..A..MSMS.", Cons(".M.S.MAA..", Cons("..A.ASMSM.", Cons(".M.S.M....",
+  Cons("..........", Cons("S.S.S.S.S.", Cons(".A.A.A.A..", Cons("M.M.M.M.M.", Cons("..........", Nil)))))))))))) === 9) = trivial
+erased function exampleNine() -> IsTrue(bruteCount2(gridOf(Cons("MMMSXXMASM", Cons("MSAMXMSMSA", Cons("AMXSXMAAMM", Cons("MSAMASMSMX", Cons("XMASAMXAMM",
+  Cons("XXAMMXXAMA", Cons("SMSMSASXSS", Cons("SAXAMASAAA", Cons("MAMMMXMMMM", Cons("MXMXAXMASX", Nil)))))))))))) === 9) = trivial

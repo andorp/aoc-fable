@@ -19,8 +19,16 @@ const Some = (value) => ({ tag: "Some", value });
 const Z = { tag: "Z" };
 const S = (pred) => ({ tag: "S", pred });
 
+const List = () => "List";
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
+
+const Up = { tag: "Up" };
+const Right = { tag: "Right" };
+const Down = { tag: "Down" };
+const Left = { tag: "Left" };
+
+const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
 const MkLabelled = (item, label) => ({ tag: "MkLabelled", item, label });
 
@@ -33,6 +41,7 @@ const SouthWest = { tag: "SouthWest" };
 const South = { tag: "South" };
 const SouthEast = { tag: "SouthEast" };
 
+const Letter = "Letter";
 const LX = { tag: "LX" };
 const LM = { tag: "LM" };
 const LA = { tag: "LA" };
@@ -246,6 +255,39 @@ function sumOf(cnt, ks) {
   }
 }
 
+function nb(r, c, d) {
+  const $s = d;
+  switch ($s.tag) {
+    case "Up": { const $s$1 = r; switch ($s$1.tag) {
+  case "Z": { return None; }
+  default: return Some(MkPos($s$1.pred, c));
+} }
+    case "Right": { return Some(MkPos(r, S(c))); }
+    case "Down": { return Some(MkPos(S(r), c)); }
+    default: { const $s$1 = c; switch ($s$1.tag) {
+  case "Z": { return None; }
+  default: return Some(MkPos(r, $s$1.pred));
+} }
+  }
+}
+
+function nth2(g, r, c) {
+  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth((((o) => ((($sw) => {
+  switch ($sw.tag) {
+    case "None": { return Nil; }
+    default: return $sw.value;
+  }
+}))(o)))($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, r)), c);
+}
+
+function nbAt(g, o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: { let q = $s.value; return nth2(g, q.r, q.c); }
+  }
+}
+
 function labelRow($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
@@ -303,6 +345,18 @@ function labelGrid($p0, $p1) {
 } $t = $n; $p0 = rest; $p1 = more; continue; }
 } }
     }
+  }
+}
+
+function nbP(p, d) {
+  return nb(p.r, p.c, d);
+}
+
+function andThen(o, d) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: return nbP($s.value, d);
   }
 }
 
@@ -457,6 +511,28 @@ function gridAll($p0, $p1, $p2) {
 
 const allWays = Cons(NorthWest, Cons(North, Cons(NorthEast, Cons(West, Cons(East, Cons(SouthWest, Cons(South, Cons(SouthEast, Nil))))))));
 
+function wayStep(p, w) {
+  const $s = w;
+  switch ($s.tag) {
+    case "NorthWest": { return andThen(nbP(p, Up), Left); }
+    case "North": { return nbP(p, Up); }
+    case "NorthEast": { return andThen(nbP(p, Up), Right); }
+    case "West": { return nbP(p, Left); }
+    case "East": { return nbP(p, Right); }
+    case "SouthWest": { return andThen(nbP(p, Down), Left); }
+    case "South": { return nbP(p, Down); }
+    default: return andThen(nbP(p, Down), Right);
+  }
+}
+
+function wayOn(o, w) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: return wayStep($s.value, w);
+  }
+}
+
 function wayIx(w) {
   const $s = w;
   switch ($s.tag) {
@@ -582,6 +658,8 @@ function Letter$whas$wEq$m$eq($a, $b) {
   }
 }
 
+const Grid = List;
+
 function letterOf(c) {
   return String$whas$wEq.eq(c, "X") ? LX : String$whas$wEq.eq(c, "M") ? LM : String$whas$wEq.eq(c, "A") ? LA : String$whas$wEq.eq(c, "S") ? LS : Junk;
 }
@@ -590,11 +668,37 @@ function part1$m$rowOf(line) {
   return map(letterOf, charsOf(line));
 }
 
+function gridOf(lines) {
+  return map(part1$m$rowOf, lines);
+}
+
 function isAt(o, l) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return false; }
     default: return Letter$whas$wEq$m$eq($s.value, l);
+  }
+}
+
+function reads($p0, $p1, $p2, $p3) {
+  while (true) {
+    let g = $p0;
+    let o = $p1;
+    let w = $p2;
+    let ws = $p3;
+    let $v = ws;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let l = $v.head; let more = $v.tail; if (isAt(nbAt(g, o), l)) {
+  $p0 = g;
+  $p1 = wayOn(o, w);
+  $p2 = w;
+  $p3 = more;
+  continue;
+} else {
+  return false;
+} }
+    }
   }
 }
 

@@ -4199,6 +4199,22 @@ function wayOn(o, w) {
   }
 }
 
+function wayBack(w) {
+  {
+    const $sw = w;
+    switch ($sw.tag) {
+      case "NorthWest": { return SouthEast; }
+      case "North": { return South; }
+      case "NorthEast": { return SouthWest; }
+      case "West": { return East; }
+      case "East": { return West; }
+      case "SouthWest": { return NorthEast; }
+      case "South": { return North; }
+      default: return NorthWest;
+    }
+  }
+}
+
 function wayIx(w) {
   {
     const $sw = w;
