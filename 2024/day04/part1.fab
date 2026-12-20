@@ -1,0 +1,367 @@
+// 2024 Day 4, part 1: how many times XMAS appears in the word search.
+//
+//   fable run 2024/day04/part1.fab 2024/day04/example   # 18
+//   fable run 2024/day04/part1.fab 2024/day04/input
+//
+// The tutorial is 2024/day04/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day04/part1.md)
+// ===========================================================================
+//
+//   (a) "her word search (your puzzle input)"
+//                              -> `Grid`: rows of letters, each character classified once
+//                                 (`letterOf`); any other character is `Junk`      (section 1)
+//   (b) "This word search allows words to be horizontal, vertical, diagonal, written
+//        backwards"            -> `Way` (lib/ways.fab): the eight ways from a position;
+//                                 backwards is a way of its own, not a reversed word (section 2)
+//   (c) "She only has to find one word: XMAS."
+//                              -> `reads`, `xmas`: the four letters read from a start, one
+//                                 step that way per letter                          (section 2)
+//   (d) "or even overlapping other words" / "you need to find all of them"
+//                              -> an occurrence is a `Ray`, a start and a way: two words that
+//                                 share letters are two rays                        (section 2)
+//   (e) "How many times does XMAS appear?"
+//                              -> `Answer(g)`: a number with the proof that exactly so many
+//                                 rays read XMAS (`HowMany`, lib/howmany.fab)       (section 2)
+//
+// Assumed by the puzzle, nothing to check: the rows have one length (the program doesn't need it:
+// a step off a short row reads nothing), and an empty search has no XMAS (0).
+//
+// The specification looks each letter up in the grid's lists. The program doesn't: a dynamic program
+// in plain code (section 3) labels every cell with eight flags, "the rest of XMAS from my letter on
+// is read that way". The flags are a hint. One walk tests each cell's flags against its eight
+// neighbours' (lib/around.fab's `allPass`), and section 4 proves that flags that pass are exactly the
+// specification. Eight more walks count the X cells whose flag is up, one way at a time
+// (`countPasses`), and `byWays` (lib/ways.fab) adds them up into a count of rays. A wrong hint is a
+// refusal, never a wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayPush, arrayFromList, arrayGet, arrayLength } from "fable:array"
+import { eqB, boolSame, not } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { someInj } from "../../lib/option.fab"
+import { allWith, allWithElem, sumOf } from "../../lib/pairs.fab"
+import { Pos, MkPos, nth2, nbAt, Labelled, MkLabelled, labelGrid, itemOf, labelOf, labelAt } from "../../lib/grid.fab"
+import { HowMany, sameHowMany } from "../../lib/howmany.fab"
+import { around, passAt, passes, allPass, allPassAt, countPasses, countIs } from "../../lib/around.fab"
+import { Way, NorthWest, North, NorthEast, West, East, SouthWest, South, SouthEast, allWays, wayIn,
+         wayStep, wayOn, ringAt, ringAtIs, Ray, MkRay, rayFrom, rayWay, AlongRay, byWays } from "../../lib/ways.fab"
+import { exactLines, charsOf } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The word search
+// ---------------------------------------------------------------------------
+
+// Challenge: "She only has to find one word: XMAS." The letters of the word, and every other character.
+data Letter { LX | LM | LA | LS | Junk } has <Eq>
+
+// Challenge: "her word search (your puzzle input)": rows of letters, top row first
+const Grid : Type = List<List<Letter>>;
+
+// Helper: the letter of one character
+function letterOf(c : String) -> Letter = eq(c, "X") ? LX : eq(c, "M") ? LM : eq(c, "A") ? LA : eq(c, "S") ? LS : Junk
+// Helper: one row, one letter per character
+function rowOf(line : String) -> List<Letter> = map(letterOf, charsOf(line))
+// Helper: the word search, one row per line
+function gridOf(lines : List<String>) -> Grid = map(rowOf, lines)
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Helper: there is a letter here, and it is l
+function isAt(o : Option<Letter>, l : Letter) -> Bool = switch o { None => false; Some(x) => eq(x, l); }
+
+// Challenge: "horizontal, vertical, diagonal, written backwards": the letters ws are read from o on,
+// one step in way w per letter. A step off the grid reads nothing (`nbAt` of a position off the grid,
+// or of `None` above the top row and left of the left column).
+function reads(g : Grid, o : Option<Pos>, w : Way, ws : List<Letter>) -> Bool = switch ws {
+  Nil => true;
+  Cons(l, more) => isAt(nbAt<Letter>(g, o), l) ? reads(g, wayOn(o, w), w, more) : false;
+}
+
+// Challenge: "one word: XMAS"
+const xmas : List<Letter> = Cons(LX, Cons(LM, Cons(LA, Cons(LS, Nil))));
+
+// Challenge: "you need to find all of them": XMAS read from the start of a ray, its way
+function found(g : Grid, x : Ray) -> Bool = reads(g, Some(rayFrom(x)), rayWay(x), xmas)
+function Appears(g : Grid) -> (Ray) -> Prop = (x : Ray) => IsTrue(found(g, x))
+
+// Challenge: "How many times does XMAS appear?": n, and the proof that exactly n rays read XMAS
+data Answer(g : Grid) { MkAnswer(n : Int, erased ok : HowMany<Ray>(Appears(g), n)) }
+
+// Helper for the pins (the program doesn't use it): every ray of the grid tried, the ones that read
+// XMAS counted. O(cells x 8 x 4) list look-ups of O(rows + columns) each.
+function tryWays(g : Grid, p : Pos, ws : List<Way>) -> Int = switch ws {
+  Nil => 0;
+  Cons(w, rest) => (found(g, MkRay(p, w)) ? 1 : 0) + tryWays(g, p, rest);
+}
+function tryRow(g : Grid, r : Nat, c : Nat, row : List<Letter>) -> Int = switch row {
+  Nil => 0;
+  Cons(x, rest) => tryWays(g, MkPos(r, c), allWays) + tryRow(g, r, S(c), rest);
+}
+function tryRows(g : Grid, r : Nat, rows : List<List<Letter>>) -> Int = switch rows {
+  Nil => 0;
+  Cons(row, rest) => tryRow(g, r, Z, row) + tryRows(g, S(r), rest);
+}
+function bruteCount(g : Grid) -> Int = tryRows(g, Z, g)
+
+// ---------------------------------------------------------------------------
+// 3. The hint: eight flags per cell (plain code, not trusted)
+// ---------------------------------------------------------------------------
+
+// Helper: one flag per way, in the order of `Way`
+data Flags { MkFlags(nw : Bool, nn : Bool, ne : Bool, ww : Bool, ee : Bool, sw : Bool, ss : Bool, se : Bool) }
+function flag(f : Flags, w : Way) -> Bool = switch f {
+  MkFlags(a, b, c, d, e, g, h, i) => switch w {
+    NorthWest => a; North => b; NorthEast => c; West => d; East => e; SouthWest => g; South => h; SouthEast => i;
+  };
+}
+// Helper: a missing label says no
+function flagOf(o : Option<Flags>, w : Way) -> Bool = switch o { None => false; Some(f) => flag(f, w); }
+
+// Helper (the algorithm, not trusted): what follows a letter in XMAS. `None` for a character that isn't in it.
+function restOf(l : Letter) -> Option<List<Letter>> = switch l {
+  LX => Some(Cons(LM, Cons(LA, Cons(LS, Nil)))); LM => Some(Cons(LA, Cons(LS, Nil))); LA => Some(Cons(LS, Nil)); LS => Some(Nil); Junk => None;
+}
+effect function letterAt(rows : Array<Array<Letter>>, r : Int, c : Int) -{IO}-> Option<Letter> = switch arrayGet(rows, r)! {
+  None => None;
+  Some(row) => arrayGet(row, c)!;
+}
+// the letters ws from (r, c) on, a step of (dr, dc) per letter. Indices off the grid read `None`
+effect function along(rows : Array<Array<Letter>>, r : Int, c : Int, dr : Int, dc : Int, ws : List<Letter>) -{IO}-> Bool = switch ws {
+  Nil => true;
+  Cons(l, more) => isAt(letterAt(rows, r, c)!, l) ? along(rows, r + dr, c + dc, dr, dc, more)! : false;
+}
+// the flag of (r, c) for the way (dr, dc): the rest of XMAS after its letter is read that way
+effect function goes(rows : Array<Array<Letter>>, r : Int, c : Int, dr : Int, dc : Int) -{IO}-> Bool = switch letterAt(rows, r, c)! {
+  None => false;
+  Some(l) => switch restOf(l) { None => false; Some(ws) => along(rows, r + dr, c + dc, dr, dc, ws)!; };
+}
+effect function flagsAt(rows : Array<Array<Letter>>, r : Int, c : Int) -{IO}-> Flags =
+  MkFlags(goes(rows, r, c, -1, -1)!, goes(rows, r, c, -1, 0)!, goes(rows, r, c, -1, 1)!, goes(rows, r, c, 0, -1)!,
+          goes(rows, r, c, 0, 1)!, goes(rows, r, c, 1, -1)!, goes(rows, r, c, 1, 0)!, goes(rows, r, c, 1, 1)!)
+// every cell's flags, in the grid's shape. O(cells x 8 x 4) array reads.
+effect function hintOf(g : Grid) -{IO}-> List<List<Flags>> {
+  const rows : Array<Array<Letter>> = arrayNew()!;
+  for (row of g) { arrayPush(rows, arrayFromList(row)!)!; }
+  let out : List<List<Flags>> = Nil;
+  for (let r = arrayLength(rows)! - 1; r >= 0; r = r - 1) {
+    const w = switch arrayGet(rows, r)! { None => 0; Some(row) => arrayLength(row)!; };
+    let line : List<Flags> = Nil;
+    for (let c = w - 1; c >= 0; c = c - 1) { line = Cons(flagsAt(rows, r, c)!, line); }
+    out = Cons(line, out);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 4. The test, and what it proves
+// ---------------------------------------------------------------------------
+
+// Helper: a letter of the grid with its flags (lib/grid.fab's `labelGrid` lays the hint over the grid,
+// so the letters are the input's whatever the hint is)
+const Cell : Type = Labelled<Letter, Flags>;
+function laid(g : Grid, h : List<List<Flags>>) -> List<List<Cell>> = labelGrid<Letter, Flags>(g, h)
+
+// Challenge: "XMAS": the next cell that way has the letter m, and its flag for that way is up
+function nextIs(m : Letter, o : Option<Cell>, w : Way) -> Bool = switch o {
+  None => false;
+  Some(y) => switch y { MkLabelled(l, f) => eq(l, m) ? flagOf(f, w) : false; };
+}
+// what a cell's flag must be, given its letter and its neighbour that way: an S ends the word, and the
+// X, M and A each need the next letter of XMAS next, with its flag up
+function expect(l : Letter, o : Option<Cell>, w : Way) -> Bool = switch l {
+  LX => nextIs(LM, o, w); LM => nextIs(LA, o, w); LA => nextIs(LS, o, w); LS => true; Junk => false;
+}
+// THE TEST of one cell: each flag is what its neighbour says. Equal both ways (`eqB`), so a flag
+// that is down is proven down too, which a count needs
+function wayOk(x : Cell, ns : List<Option<Cell>>, w : Way) -> Bool = switch x {
+  MkLabelled(l, f) => eqB(flagOf(f, w), expect(l, ringAt<Cell>(ns, w), w));
+}
+function cellOk(x : Cell, ns : List<Option<Cell>>) -> Bool = allWith<Way>((w : Way) => wayOk(x, ns, w), allWays)
+
+// the flag of the cell at (r, c)
+function flagAt(lg : List<List<Cell>>, r : Nat, c : Nat, w : Way) -> Bool = flagOf(labelOf<Letter, Flags>(nth2<Cell>(lg, r, c)), w)
+
+// what the flags of a letter m mean: XMAS from m on (ws) is read from the cell that way
+function Means(g : Grid, h : List<List<Flags>>, m : Letter, ws : List<Letter>) -> Type =
+  (r : Nat, c : Nat, w : Way, e : Id<Option<Letter>>[nth2<Letter>(g, r, c), Some(m)]) -> Id<Bool>[flagAt(laid(g, h), r, c, w), reads(g, Some(MkPos(r, c)), w, ws)]
+
+// the first letter is read where it is: what is left is read from the next cell
+erased function headSome(l : Letter, rest : Bool) -> Id<Bool>[isAt(Some(l), l) ? rest : false, rest] = switch l { LX | LM | LA | LS | Junk => Refl; }
+erased function readsHead(g : Grid, r : Nat, c : Nat, w : Way, l : Letter, ws : List<Letter>, e : Id<Option<Letter>>[nth2<Letter>(g, r, c), Some(l)])
+    -> Id<Bool>[reads(g, Some(MkPos(r, c)), w, Cons(l, ws)), reads(g, wayStep(MkPos(r, c), w), w, ws)] =
+  transportT<Option<Letter>>((z : Option<Letter>) => Id<Bool>[isAt(z, l) ? reads(g, wayStep(MkPos(r, c), w), w, ws) : false, reads(g, wayStep(MkPos(r, c), w), w, ws)], sym(e))(
+    headSome(l, reads(g, wayStep(MkPos(r, c), w), w, ws)))
+
+// the test at a cell with the letter l, read as an equation: its flag is what `expect` says of the next cell
+erased function testAt(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cell>(cellOk, laid(g, h))), r : Nat, c : Nat, w : Way, l : Letter,
+    e : Id<Option<Letter>>[nth2<Letter>(g, r, c), Some(l)])
+    -> Id<Bool>[flagAt(laid(g, h), r, c, w), expect(l, nbAt<Cell>(laid(g, h), wayStep(MkPos(r, c), w)), w)] =
+  testBy(g, h, ok, r, c, w, l, nth2<Cell>(laid(g, h), r, c), Refl, trans(labelAt<Letter, Flags>(g, h, r, c), e))
+erased function testBy(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cell>(cellOk, laid(g, h))), r : Nat, c : Nat, w : Way, l : Letter,
+    o : Option<Cell>, el : Id<Option<Cell>>[nth2<Cell>(laid(g, h), r, c), o], link : Id<Option<Letter>>[itemOf<Letter, Flags>(o), Some(l)])
+    -> Id<Bool>[flagOf(labelOf<Letter, Flags>(o), w), expect(l, nbAt<Cell>(laid(g, h), wayStep(MkPos(r, c), w)), w)] = switch o {
+  None => impossible "the labelled grid has the grid's letters";
+  Some(y) => switch y {
+    MkLabelled(l2, fo) => cellTestAt(g, h, r, c, w, l, l2, fo, someInj<Letter>(l2, l, link),
+      allPassAt<Cell>(cellOk, laid(g, h), ok, MkPos(r, c), MkLabelled(l2, fo))(el));
+  };
+}
+erased function cellTestAt(g : Grid, h : List<List<Flags>>, r : Nat, c : Nat, w : Way, l : Letter, l2 : Letter, fo : Option<Flags>, s : Id<Letter>[l2, l],
+    t : IsTrue(cellOk(MkLabelled(l2, fo), around<Cell>(laid(g, h), MkPos(r, c)))))
+    -> Id<Bool>[flagOf(fo, w), expect(l, nbAt<Cell>(laid(g, h), wayStep(MkPos(r, c), w)), w)] =
+  trans(boolSame(flagOf(fo, w), expect(l2, ringAt<Cell>(around<Cell>(laid(g, h), MkPos(r, c)), w), w))(
+      allWithElem<Way>((v : Way) => wayOk(MkLabelled(l2, fo), around<Cell>(laid(g, h), MkPos(r, c)), v), allWays, w, wayIn(w))(t)),
+    trans(cong((z : Option<Cell>) => expect(l2, z, w), ringAtIs<Cell>(laid(g, h), MkPos(r, c), w)),
+      cong((z : Letter) => expect(z, nbAt<Cell>(laid(g, h), wayStep(MkPos(r, c), w)), w), s)))
+
+// THE STEP: if the flags of m mean what they should, `nextIs(m, …)` at the cell that way is the rest
+// of the word read from there. Off the grid both say no.
+erased function nextMeans(g : Grid, h : List<List<Flags>>, m : Letter, tl : List<Letter>, ih : Means(g, h, m, Cons(m, tl)), o : Option<Pos>, w : Way)
+    -> Id<Bool>[nextIs(m, nbAt<Cell>(laid(g, h), o), w), reads(g, o, w, Cons(m, tl))] = switch o {
+  None => Refl;
+  Some(q) => switch q {
+    MkPos(r, c) => nextAt(m, w, reads(g, wayStep(MkPos(r, c), w), w, tl), nth2<Cell>(laid(g, h), r, c), nth2<Letter>(g, r, c),
+      trans(labelAt<Letter, Flags>(g, h, r, c), Refl), (e) => ih(r, c, w, e));
+  };
+}
+erased function nextAt(m : Letter, w : Way, rest : Bool, o : Option<Cell>, og : Option<Letter>, link : Id<Option<Letter>>[itemOf<Letter, Flags>(o), og],
+    ih : (e : Id<Option<Letter>>[og, Some(m)]) -> Id<Bool>[flagOf(labelOf<Letter, Flags>(o), w), isAt(og, m) ? rest : false])
+    -> Id<Bool>[nextIs(m, o, w), isAt(og, m) ? rest : false] = switch o {
+  None => switch og { None => Refl; Some(l2) => impossible "the labelled grid has the grid's letters"; };
+  Some(y) => switch y {
+    MkLabelled(l, fo) => switch og {
+      None => impossible "the labelled grid has the grid's letters";
+      Some(l2) => sameLetter(m, w, rest, l, fo, l2, someInj<Letter>(l, l2, link), (e) => ih(e));
+    };
+  };
+}
+erased function sameLetter(m : Letter, w : Way, rest : Bool, l : Letter, fo : Option<Flags>, l2 : Letter, s : Id<Letter>[l, l2],
+    ih : (e : Id<Option<Letter>>[Some(l2), Some(m)]) -> Id<Bool>[flagOf(fo, w), eq(l2, m) ? rest : false])
+    -> Id<Bool>[eq(l, m) ? flagOf(fo, w) : false, eq(l2, m) ? rest : false] = switch s {
+  Refl => letterCase(m, w, rest, l, fo, (e) => ih(e));
+}
+// by cases on the two letters: where they differ both sides say no
+erased function letterCase(m : Letter, w : Way, rest : Bool, l : Letter, fo : Option<Flags>,
+    ih : (e : Id<Option<Letter>>[Some(l), Some(m)]) -> Id<Bool>[flagOf(fo, w), eq(l, m) ? rest : false])
+    -> Id<Bool>[eq(l, m) ? flagOf(fo, w) : false, eq(l, m) ? rest : false] = switch l {
+  LX => switch m { LX => ih(Refl); LM | LA | LS | Junk => Refl; };
+  LM => switch m { LM => ih(Refl); LX | LA | LS | Junk => Refl; };
+  LA => switch m { LA => ih(Refl); LX | LM | LS | Junk => Refl; };
+  LS => switch m { LS => ih(Refl); LX | LM | LA | Junk => Refl; };
+  Junk => switch m { Junk => ih(Refl); LX | LM | LA | LS => Refl; };
+}
+
+// THE MEANING of the flags, letter by letter from the end of the word: each one uses the next one's
+erased function meansS(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cell>(cellOk, laid(g, h)))) -> Means(g, h, LS, Cons(LS, Nil)) =
+  (r, c, w, e) => trans(testAt(g, h, ok, r, c, w, LS, e), sym(readsHead(g, r, c, w, LS, Nil, e)))
+erased function meansA(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cell>(cellOk, laid(g, h)))) -> Means(g, h, LA, Cons(LA, Cons(LS, Nil))) =
+  (r, c, w, e) => trans(testAt(g, h, ok, r, c, w, LA, e),
+    trans(nextMeans(g, h, LS, Nil, meansS(g, h, ok), wayStep(MkPos(r, c), w), w), sym(readsHead(g, r, c, w, LA, Cons(LS, Nil), e))))
+erased function meansM(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cell>(cellOk, laid(g, h)))) -> Means(g, h, LM, Cons(LM, Cons(LA, Cons(LS, Nil)))) =
+  (r, c, w, e) => trans(testAt(g, h, ok, r, c, w, LM, e),
+    trans(nextMeans(g, h, LA, Cons(LS, Nil), meansA(g, h, ok), wayStep(MkPos(r, c), w), w), sym(readsHead(g, r, c, w, LM, Cons(LA, Cons(LS, Nil)), e))))
+erased function meansX(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cell>(cellOk, laid(g, h)))) -> Means(g, h, LX, xmas) =
+  (r, c, w, e) => trans(testAt(g, h, ok, r, c, w, LX, e),
+    trans(nextMeans(g, h, LM, Cons(LA, Cons(LS, Nil)), meansM(g, h, ok), wayStep(MkPos(r, c), w), w), sym(readsHead(g, r, c, w, LX, Cons(LM, Cons(LA, Cons(LS, Nil))), e))))
+
+// ---------------------------------------------------------------------------
+// 5. The count
+// ---------------------------------------------------------------------------
+
+// Helper: an X whose flag that way is up. A test of the cell only: the neighbours were the other test's
+function startsAt(x : Cell, w : Way) -> Bool = nextIs(LX, Some(x), w)
+function startsHere(w : Way) -> (Cell, List<Option<Cell>>) -> Bool = (x : Cell, ns : List<Option<Cell>>) => startsAt(x, w)
+
+// a cell passes `startsHere(w)` exactly when XMAS is read from it that way
+erased function passesNext(w : Way, o : Option<Cell>, ns : List<Option<Cell>>) -> Id<Bool>[passAt<Cell>(startsHere(w), o, ns), nextIs(LX, o, w)] = switch o {
+  None => Refl;
+  Some(y) => Refl;
+}
+erased function startIs(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cell>(cellOk, laid(g, h))), w : Way, p : Pos)
+    -> Id<Bool>[passes<Cell>(startsHere(w), laid(g, h), p), reads(g, Some(p), w, xmas)] = switch p {
+  MkPos(r, c) => trans(passesNext(w, nth2<Cell>(laid(g, h), r, c), around<Cell>(laid(g, h), MkPos(r, c))),
+    nextMeans(g, h, LX, Cons(LM, Cons(LA, Cons(LS, Nil))), meansX(g, h, ok), Some(MkPos(r, c)), w));
+}
+
+// the starts of XMAS that way, for each way
+function StartsXmas(g : Grid) -> (Way) -> (Pos) -> Prop = (w : Way) => (p : Pos) => IsTrue(reads(g, Some(p), w, xmas))
+function waysCount(lg : List<List<Cell>>) -> (Way) -> Int = (w : Way) => countPasses<Cell>(startsHere(w), lg)
+
+erased function wayCount(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cell>(cellOk, laid(g, h))), w : Way) -> HowMany<Pos>(StartsXmas(g)(w), waysCount(laid(g, h))(w)) =
+  sameHowMany<Pos>((p : Pos) => IsTrue(passes<Cell>(startsHere(w), laid(g, h), p)), StartsXmas(g)(w), waysCount(laid(g, h))(w), countIs<Cell>(startsHere(w), laid(g, h)),
+    (p, hp) => transport((z : Bool) => IsTrue(z), startIs(g, h, ok, w, p))(hp),
+    (p, hq) => transport((z : Bool) => IsTrue(z), sym(startIs(g, h, ok, w, p)))(hq))
+
+// THE THEOREM: if the flags pass the test, the sum of the eight counts is the number of rays that read XMAS
+erased function counted(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cell>(cellOk, laid(g, h)))) -> HowMany<Ray>(Appears(g), sumOf<Way>(waysCount(laid(g, h)), allWays)) =
+  byWays(StartsXmas(g), waysCount(laid(g, h)), (w) => wayCount(g, h, ok, w))
+
+// ---------------------------------------------------------------------------
+// 6. The program
+// ---------------------------------------------------------------------------
+
+// the certified answer, if the flags pass the test. The labelled grid is built once: `e` says it is the one the proofs speak of.
+function certify(g : Grid, h : List<List<Flags>>) -> Option<Answer(g)> = certifyOn(g, h, laid(g, h), Refl)
+function certifyOn(g : Grid, h : List<List<Flags>>, lg : List<List<Cell>>, erased e : Id<List<List<Cell>>>[laid(g, h), lg]) -> Option<Answer(g)> =
+  whenTrue(allPass<Cell>(cellOk, lg), (ok) => Some(MkAnswer(g, sumOf<Way>(waysCount(lg), allWays), answerOk(g, h, lg, e, ok))), None)
+erased function answerOk(g : Grid, h : List<List<Flags>>, lg : List<List<Cell>>, e : Id<List<List<Cell>>>[laid(g, h), lg], ok : IsTrue(allPass<Cell>(cellOk, lg)))
+    -> HowMany<Ray>(Appears(g), sumOf<Way>(waysCount(lg), allWays)) =
+  transportT<List<List<Cell>>>((z : List<List<Cell>>) => HowMany<Ray>(Appears(g), sumOf<Way>(waysCount(z), allWays)), e)(
+    counted(g, h, transport((z : List<List<Cell>>) => IsTrue(allPass<Cell>(cellOk, z)), sym(e))(ok)))
+
+effect function report(lines : List<String>) -{IO}-> String {
+  const g = gridOf(lines);
+  return switch certify(g, hintOf(g)!) {
+    None => "refused: the flags found don't pass the test";
+    Some(answer) => showInt(answer.n);
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day04/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch txt { Some(t) => t; None => ""; }))!);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`reads`, `xmas`, `found`, the reading of the characters). The
+// proofs say that the program meets it as written; the pins say that it is the puzzle's.
+
+// the letters, and anything else is junk (a lower-case x too)
+erased function lettersRead() -> Id<List<Letter>>[rowOf("XMAS.x"), Cons(LX, Cons(LM, Cons(LA, Cons(LS, Cons(Junk, Cons(Junk, Nil))))))] = Refl
+
+// Challenge: "Here are a few ways XMAS might appear": the puzzle's first picture has four, each one a way:
+// right on row 3, left on row 1 (written backwards), down and right from the top, and up from the bottom
+const picture : Grid = gridOf(Cons("..X...", Cons(".SAMX.", Cons(".A..A.", Cons("XMAS.S", Cons(".X....", Nil))))));
+erased function pictureRays() -> IsTrue(found(picture, MkRay(MkPos(S(S(S(Z))), Z), East)) && found(picture, MkRay(MkPos(S(Z), S(S(S(S(Z))))), West))
+  && found(picture, MkRay(MkPos(Z, S(S(Z))), SouthEast)) && found(picture, MkRay(MkPos(S(S(S(S(Z)))), S(Z)), North))
+  && !found(picture, MkRay(MkPos(S(S(S(Z))), Z), West)) && !found(picture, MkRay(MkPos(S(Z), S(S(S(S(Z))))), East))) = trivial
+erased function pictureFour() -> IsTrue(bruteCount(picture) === 4) = trivial
+
+// Challenge: "or even overlapping other words": XMASAMX is two, and one X can start eight
+erased function overlapTwo() -> IsTrue(bruteCount(gridOf(Cons("XMASAMX", Nil))) === 2) = trivial
+erased function starEight() -> IsTrue(bruteCount(gridOf(Cons("S..S..S", Cons(".A.A.A.", Cons("..MMM..", Cons("SAMXMAS", Cons("..MMM..", Cons(".A.A.A.", Cons("S..S..S", Nil))))))))) === 8) = trivial
+
+// a word doesn't go on from the end of a row to the start of the next
+erased function noWrap() -> IsTrue(bruteCount(gridOf(Cons("..XM", Cons("AS..", Nil)))) === 0) = trivial
+
+// Challenge: "In this word search, XMAS occurs a total of 18 times"
+erased function exampleEighteen() -> IsTrue(bruteCount(gridOf(Cons("MMMSXXMASM", Cons("MSAMXMSMSA", Cons("AMXSXMAAMM", Cons("MSAMASMSMX", Cons("XMASAMXAMM",
+  Cons("XXAMMXXAMA", Cons("SMSMSASXSS", Cons("SAXAMASAAA", Cons("MAMMMXMMMM", Cons("MXMXAXMASX", Nil)))))))))))) === 18) = trivial

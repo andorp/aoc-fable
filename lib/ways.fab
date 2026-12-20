@@ -1,0 +1,157 @@
+// lib/ways.fab: the eight ways one can look from a position of a grid, rays (a position and a way), and how
+// many rays have a property, counted one way at a time.
+//
+//     import { Way, NorthWest, North, NorthEast, West, East, SouthWest, South, SouthEast, allWays, wayIn, waySound,
+//              wayRefl, waysDistinct, wayStep, wayOn, ringAt, ringAtIs, Ray, MkRay, rayFrom, rayWay, AlongRay, byWays } from "../../lib/ways.fab"
+//
+// Written here (2024 Day 4). A grid is a `List<List<A>>` read by position, as in lib/grid.fab and lib/around.fab.
+//
+//   - `Way`: the eight ways, in the reading order of lib/around.fab's `eight` (up left first, down right last), with
+//     a derived `Eq` proven sound by computation (`waySound`, `wayRefl`). `allWays` lists each once (`wayIn`,
+//     `waysDistinct`).
+//   - `wayStep(p, w)`: the next position from p that way, `None` above the top row and left of the left column (like
+//     `nb`); `wayOn(o, w)` goes on from a position that may be missing.
+//   - `ringAt(ns, w)`: the entry of an `around` list for way w; `ringAtIs`: around a position, it is what is at the next
+//     position that way. A local test (lib/around.fab's `allPass`) can thus speak of one way at a time.
+//   - `Ray`: a position and a way, the start of a line of reading. `byWays(P, cnt, each)`: if cnt(w) positions have
+//     the property P(w), for each way w, then the rays with P of their way number the sum over the eight ways.
+//
+// The count over rays is lib/pairs.fab's `unionHowMany` over the eight ways, each part the image of a count of
+// positions (lib/howmany.fab's `mapHowMany`, p to the ray from p that way). A ray names its way, so no ray is in two
+// parts.
+
+import { List, Cons, Nil, map } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { And, MkAnd, andOf, andFst, andSnd } from "./prop.fab"
+import { transport } from "./id.fab"
+import { nth } from "./list.fab"
+import { Up, Right, Down, Left, Pos, MkPos, nbP, nbAt } from "./grid.fab"
+import { Elem, Here, There, Distinct } from "./elem.fab"
+import { HowMany, sameHowMany, mapHowMany, Preimage, MkPreimage } from "./howmany.fab"
+import { distinctOf, AnyOf, AnyOfs, MkAnyOf, sumOf, unionHowMany } from "./pairs.fab"
+import { andThen, around } from "./around.fab"
+
+// ---------------------------------------------------------------------------
+// W1. The eight ways
+// ---------------------------------------------------------------------------
+
+// the eight ways from a position, in the order of `eight`
+data Way { NorthWest | North | NorthEast | West | East | SouthWest | South | SouthEast } has <Eq>
+
+const allWays : List<Way> = Cons(NorthWest, Cons(North, Cons(NorthEast, Cons(West, Cons(East, Cons(SouthWest, Cons(South, Cons(SouthEast, Nil))))))));
+
+// each way is listed, once
+erased function wayIn(w : Way) -> Elem<Way>[w, allWays] = switch w {
+  NorthWest => Here;
+  North => There(Here);
+  NorthEast => There(There(Here));
+  West => There(There(There(Here)));
+  East => There(There(There(There(Here))));
+  SouthWest => There(There(There(There(There(Here)))));
+  South => There(There(There(There(There(There(Here))))));
+  SouthEast => There(There(There(There(There(There(There(Here)))))));
+}
+erased function wayRefl(w : Way) -> IsTrue(eq(w, w)) = switch w { NorthWest | North | NorthEast | West | East | SouthWest | South | SouthEast => trivial; }
+erased function waysDistinct() -> Distinct<Way>[allWays] = distinctOf<Way>((a : Way, b : Way) => eq(a, b), (w : Way) => wayRefl(w), allWays)(trivial)
+
+// the derived `eq` is equality: 64 cases, by computation
+erased function waySound(a : Way, b : Way) -> (h : IsTrue(eq(a, b))) -> Id<Way>[a, b] = switch a {
+  NorthWest => switch b { NorthWest => (h) => Refl; North | NorthEast | West | East | SouthWest | South | SouthEast => (h) => switch h { }; };
+  North => switch b { North => (h) => Refl; NorthWest | NorthEast | West | East | SouthWest | South | SouthEast => (h) => switch h { }; };
+  NorthEast => switch b { NorthEast => (h) => Refl; NorthWest | North | West | East | SouthWest | South | SouthEast => (h) => switch h { }; };
+  West => switch b { West => (h) => Refl; NorthWest | North | NorthEast | East | SouthWest | South | SouthEast => (h) => switch h { }; };
+  East => switch b { East => (h) => Refl; NorthWest | North | NorthEast | West | SouthWest | South | SouthEast => (h) => switch h { }; };
+  SouthWest => switch b { SouthWest => (h) => Refl; NorthWest | North | NorthEast | West | East | South | SouthEast => (h) => switch h { }; };
+  South => switch b { South => (h) => Refl; NorthWest | North | NorthEast | West | East | SouthWest | SouthEast => (h) => switch h { }; };
+  SouthEast => switch b { SouthEast => (h) => Refl; NorthWest | North | NorthEast | West | East | SouthWest | South => (h) => switch h { }; };
+}
+
+// ---------------------------------------------------------------------------
+// W2. A step that way, and the ring of neighbours read by way
+// ---------------------------------------------------------------------------
+
+// the next position from p that way: the same steps as `eight`
+function wayStep(p : Pos, w : Way) -> Option<Pos> = switch w {
+  NorthWest => andThen(nbP(p, Up), Left);
+  North => nbP(p, Up);
+  NorthEast => andThen(nbP(p, Up), Right);
+  West => nbP(p, Left);
+  East => nbP(p, Right);
+  SouthWest => andThen(nbP(p, Down), Left);
+  South => nbP(p, Down);
+  SouthEast => andThen(nbP(p, Down), Right);
+}
+// on from a position that may be missing
+function wayOn(o : Option<Pos>, w : Way) -> Option<Pos> = switch o { None => None; Some(p) => wayStep(p, w); }
+
+// where the way is in the ring
+function wayIx(w : Way) -> Nat = switch w {
+  NorthWest => Z; North => S(Z); NorthEast => S(S(Z)); West => S(S(S(Z)));
+  East => S(S(S(S(Z)))); SouthWest => S(S(S(S(S(Z))))); South => S(S(S(S(S(S(Z)))))); SouthEast => S(S(S(S(S(S(S(Z)))))));
+}
+function joinOpt<A>(o : Option<Option<A>>) -> Option<A> = switch o { None => None; Some(x) => x; }
+// the neighbour that way, in a list of eight in the order of `eight` (`None` if the list is too short)
+function ringAt<A>(ns : List<Option<A>>, w : Way) -> Option<A> = joinOpt<A>(nth<Option<A>>(ns, wayIx(w)))
+
+// THE LEMMA: around a position, the neighbour that way is what is at the next position that way
+erased function ringAtIs<A>(g : List<List<A>>, p : Pos, w : Way) -> Id<Option<A>>[ringAt<A>(around<A>(g, p), w), nbAt<A>(g, wayStep(p, w))] = switch w {
+  NorthWest | North | NorthEast | West | East | SouthWest | South | SouthEast => Refl;
+}
+
+// ---------------------------------------------------------------------------
+// W3. Rays, and how many have a property, one way at a time
+// ---------------------------------------------------------------------------
+
+// a position and a way to read on from it
+data Ray { MkRay(from : Pos, way : Way) }
+function rayFrom(x : Ray) -> Pos = switch x { MkRay(p, w) => p; }
+function rayWay(x : Ray) -> Way = switch x { MkRay(p, w) => w; }
+
+// the property of a ray, read off the property of its start for its way
+function AlongRay(P : (Way) -> (Pos) -> Prop) -> (Ray) -> Prop = (x : Ray) => P(rayWay(x))(rayFrom(x))
+// the part of way w: the rays of way w with that property
+function OnWay(P : (Way) -> (Pos) -> Prop) -> (Way) -> (Ray) -> Prop = (w : Way) => (x : Ray) => And(IsTrue(eq(rayWay(x), w)), P(w)(rayFrom(x)))
+
+// one part: the positions with P(w), each taken to its ray that way
+erased function onWayHowMany(P : (Way) -> (Pos) -> Prop, w : Way, n : Int, a : HowMany<Pos>(P(w), n)) -> HowMany<Ray>(OnWay(P)(w), n) =
+  mapHowMany<Pos, Ray>(P(w), OnWay(P)(w), n, a, (p : Pos) => MkRay(p, w),
+    (x, y, e) => cong((z : Ray) => rayFrom(z), e),
+    (x, h) => onWayInto(P, w, x, h),
+    (y, h) => onWayBack(P, w, y)(h))
+erased function onWayInto(P : (Way) -> (Pos) -> Prop, w : Way, x : Pos, h : P(w)(x)) -> And(IsTrue(eq(w, w)), P(w)(x)) = andOf<IsTrue(eq(w, w)), P(w)(x)>(wayRefl(w), h)
+erased function onWayBack(P : (Way) -> (Pos) -> Prop, w : Way, y : Ray) -> (h : OnWay(P)(w)(y)) -> Preimage<Pos, Ray>(P(w), (p : Pos) => MkRay(p, w), y) = switch y {
+  MkRay(q, v) => (h) => preimageOf(P, w, q, v, andSnd<IsTrue(eq(v, w)), P(w)(q)>(h), waySound(v, w)(andFst<IsTrue(eq(v, w)), P(w)(q)>(h)));
+}
+erased function preimageOf(P : (Way) -> (Pos) -> Prop, w : Way, q : Pos, v : Way, h : P(w)(q), e : Id<Way>[v, w]) -> Preimage<Pos, Ray>(P(w), (p : Pos) => MkRay(p, w), MkRay(q, v)) =
+  MkPreimage(P(w), (p : Pos) => MkRay(p, w), MkRay(q, v), q, h, cong((z : Way) => MkRay(q, z), sym(e)))
+
+// a ray is in one part only: two ways it is in are the same way (in Leibniz's form, as `unionHowMany` asks)
+erased function oneWay(P : (Way) -> (Pos) -> Prop, k : Way, j : Way, x : Ray, h : OnWay(P)(k)(x), hj : OnWay(P)(j)(x), Q : (Way) -> Prop, q : Q(j)) -> Q(k) =
+  transport(Q, trans(sym(waySound(rayWay(x), j)(andFst<IsTrue(eq(rayWay(x), j)), P(j)(rayFrom(x))>(hj))), waySound(rayWay(x), k)(andFst<IsTrue(eq(rayWay(x), k)), P(k)(rayFrom(x))>(h))))(q)
+
+// in some part is the property along the ray, and back
+erased function alongOf(P : (Way) -> (Pos) -> Prop, x : Ray, h : AnyOf<Ray, Way>(OnWay(P), allWays, x)) -> AlongRay(P)(x) = switch h {
+  MkAnyOf(k, m, hk) => alongBy(P, x, k, hk);
+}
+erased function alongBy(P : (Way) -> (Pos) -> Prop, x : Ray, k : Way, hk : OnWay(P)(k)(x)) -> AlongRay(P)(x) =
+  transport((z : Way) => P(z)(rayFrom(x)), sym(waySound(rayWay(x), k)(andFst<IsTrue(eq(rayWay(x), k)), P(k)(rayFrom(x))>(hk))))(andSnd<IsTrue(eq(rayWay(x), k)), P(k)(rayFrom(x))>(hk))
+erased function anyOfAlong(P : (Way) -> (Pos) -> Prop, x : Ray, h : AlongRay(P)(x)) -> AnyOf<Ray, Way>(OnWay(P), allWays, x) =
+  MkAnyOf(OnWay(P), allWays, x, rayWay(x), wayIn(rayWay(x)), onWayInto(P, rayWay(x), rayFrom(x), h))
+
+// THE COUNT: cnt(w) positions have P(w), for each way w, so the rays with P of their way are the sum of the eight
+erased function byWays(P : (Way) -> (Pos) -> Prop, cnt : (Way) -> Int, each : (w : Way) -> HowMany<Pos>(P(w), cnt(w))) -> HowMany<Ray>(AlongRay(P), sumOf<Way>(cnt, allWays)) =
+  sameHowMany<Ray>(AnyOfs<Ray, Way>(OnWay(P), allWays), AlongRay(P), sumOf<Way>(cnt, allWays),
+    unionHowMany<Ray, Way>(OnWay(P), cnt, allWays, waysDistinct(),
+      (k, m) => onWayHowMany(P, k, cnt(k), each(k)),
+      (k, j, x, h, hj, Q, q) => oneWay(P, k, j, x, h, hj, Q, q)),
+    (x, h) => alongOf(P, x, h),
+    (x, h) => anyOfAlong(P, x, h))
+
+export {
+  Way, NorthWest, North, NorthEast, West, East, SouthWest, South, SouthEast, allWays, wayIn, wayRefl, waysDistinct, waySound,
+  wayStep, wayOn, wayIx, joinOpt, ringAt, ringAtIs,
+  Ray, MkRay, rayFrom, rayWay, AlongRay, OnWay, onWayHowMany, oneWay, alongOf, anyOfAlong, byWays
+}

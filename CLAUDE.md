@@ -181,6 +181,9 @@ state machine with a gain per step, a loop; `ScanLaw` + `ScanEnds`, a potential 
 is the sum, so a scanner is proven by a case split on its states and the input symbols).
 From its part 2: `scan.fab` S3 (`modeSum(set, f, c, xs)`: f at every position with the mode that earlier positions set, the most recent applying;
 `ModeLaw` + `ModeMoves`, a second potential, the specification's mode seen from the pass; `modeIs`/`modeTotal`: the pass is that sum).
+From 2024 Day 4: `ways.fab` (`Way`, the eight ways in the order of `around.fab`'s `eight`, with `waySound`, `wayIn`, `waysDistinct`; `wayStep`,
+`wayOn`; `ringAt` + `ringAtIs`: the ring's neighbour that way is the cell at `wayStep`; `Ray`, a start and a way; `byWays`: counts of positions,
+one per way, add up to a count of rays).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -377,7 +380,9 @@ and carried to the specification along two implications (2024 Day 2 part 2), and
 position of an anchored reader, computed by a one-pass state machine proven equal to it by a potential (what the match begun is still
 worth, the specification's reader resumed where the state is), with the restart after a failed match a case of a local law (2024 Day 3), and a mode that earlier positions set, the most
 recent applying, as a fold from the left inside that sum, with a second potential, the mode the specification will have once the
-toggle begun is read, so that a pass that learns the mode late is proven by local laws, the lag included (2024 Day 3 part 2).
+toggle begun is read, so that a pass that learns the mode late is proven by local laws, the lag included (2024 Day 3 part 2), and an occurrence of a word as a ray (a start and one of eight ways), counted one way at a time and added up
+because a ray names its way, with a property three cells long checked one cell at a time by flags laid over the input, each tested against
+its neighbour that way, and an induction from the end of the word unrolled into one lemma per letter (2024 Day 4).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1650,6 +1655,28 @@ effect function main() -{IO}-> Unit {
   pairs the pass never reaches (part 1's `Y1` with `DoOpen`), so a variant we expect to be right on every text (`gain2` at the mode after
   the character: right on the example and the input) is a type error without an invariant tying the machines together. Work out which kind a refusal is.
 - **A part's own example goes in `cases/`** (`cases/example2`): `scripts/build-js.py` runs `example`, `input` and every case under each part.
+
+### The release, 0.48.0 (2024 Day 4)
+
+- **A property k cells long, checked one cell at a time.** Label every cell with what the rest of the pattern does from there (a flag per way,
+  "the rest of XMAS after my letter is read that way"), lay the labels over the input (`labelGrid`) and test each against its neighbour that way
+  with `allPass`. Test with an equation (`eqB`), not an implication: a count needs the flags that are down to be right too.
+- **A fixed, short induction unrolls into lemmas.** "The flags mean the word" is an induction on the letters left; for a four-letter word it is
+  four lemmas, each taking the next one's result as an argument (`meansS` … `meansX`), and none of them recursive. The day's proofs and program
+  check in about 1.2 s on top of the imports.
+- **`around(g, p)` computes for a variable `p`** at a literal index: it is `map` over the literal list `eight(p)`, so "the ring's entry for way w is
+  the cell at `wayStep(p, w)`" is one `Refl` per way, in one or-pattern arm (`ringAtIs`). That ties a direction type to the walk, and a step that
+  disagrees with `eight` is a type error at the way that differs.
+- **Count pairs one coordinate at a time.** Eight counts of positions from the same walk theorem (`countIs`) add up to a count of (position, way)
+  pairs (`byWays`: `unionHowMany` over the ways, each part the `mapHowMany` image of a count of positions). Counting positions where a word starts
+  would undercount: one X can start eight words.
+- **Grid look-ups in lists are quadratic in the rows.** The specification run on every ray took 0.24 s on a 140 × 140 input and 9.4 s on it stacked
+  ten times (each look-up walks the rows); the flags and walks, 0.16 s and 1.0 s. In the checker the same brute force is cheap at puzzle-example
+  size: 800 rays of a 10 × 10 grid in about 1.5 s, a pin worth keeping.
+- **`countPasses` builds each cell's ring even when the test ignores it**: eight walks with a test of the cell alone were 14% of the run. Fine
+  here; a walk over the cells alone would be the cheaper count.
+- **Time cuts of a file back to back, several runs each.** The same cut took 11.9 s once and 8.3–9.1 s three times in a row later; a pin
+  measured as +0.05 s and +1.3 s in two sessions. A difference below a second between single runs is noise.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
