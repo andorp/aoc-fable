@@ -5,6 +5,7 @@
 //     import { gridOk, cellOf, facingOf, allIx, allIxAt, gridIx, gridIxAt } from "../../lib/grid.fab"
 //     import { nbP, sidePos, dirSound, dirRefl, posRefl, Four, MkFour, pick, allDirs, dirIn } from "../../lib/grid.fab"
 //     import { posEq, posSound, posListEq, posListSound, atPos, Labelled, labelGrid, itemOf, labelOf, labelAt, where } from "../../lib/grid.fab"
+//     import { turnRight, turnLeft, rightLeft, leftRight, nbReturns } from "../../lib/grid.fab"
 //
 // Written here (Day 9; G5 for Day 10). A grid is a `List<List<A>>` (rows, top first), and `nth2(g, r, c)` is the
 // element at row r, column c, or `None` off the grid (ragged rows are fine). `nb(r, c, d)` is the
@@ -37,6 +38,9 @@
 // a side), the soundness of `eq` on `Dir`, `Four<A>` (a value per direction, read with `pick`) and
 // `allDirs` (a test of all four, read back with `dirIn`).
 //
+// G8 (2024 Day 6) is for walkers that turn: `turnRight`, `turnLeft` (a quarter turn each way) with `rightLeft` and
+// `leftRight` (one undoes the other), and `nbReturns`: a step back (`opp`) and a step forward return.
+//
 // G7 (2025 Day 12) lists the positions of a w × h rectangle, `rect(w, h)` (rows 0 to h - 1, each from the right),
 // with the test `inRect(w, h, q)` (column below w, row below h), and proves the list is exactly those positions,
 // each once: `rectLength` (w·h of them, as `natMul(h, w)`), `rectIn` (every position inside is listed),
@@ -53,6 +57,7 @@ import { both, andL, andR, andI, andLI, andRI, orCase, refute } from "./prop.fab
 import { distinctAppend, dconsOf } from "./howmany.fab"
 import { transport } from "./id.fab"
 import { natEq, shift } from "./nat.fab"
+import { someInj } from "./option.fab"
 import { shiftZ, natSound, natEqRefl, natLtIrr, ltSucc, ltStep, ltOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
 import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, lenAppend } from "./list.fab"
 
@@ -473,6 +478,30 @@ erased function rowApart(w : Nat, k : Nat, q : Pos, a : IsTrue(inRect(w, k, q)),
   MkPos(r, c) => ltSelf(k, transport((z : Nat) => IsTrue(natLt(z, k)), natSound(r, k, andL(natEq(r, k), natLt(c, w), b)))(andR(natLt(c, w), natLt(r, k), a)));
 }
 
+// ---------------------------------------------------------------------------
+// G8. Turning, and a step back (2024 Day 6)
+// ---------------------------------------------------------------------------
+
+// a quarter turn clockwise, and one counterclockwise
+function turnRight(d : Dir) -> Dir = switch d { Up => Right; Right => Down; Down => Left; Left => Up; }
+function turnLeft(d : Dir) -> Dir = switch d { Up => Left; Right => Up; Down => Right; Left => Down; }
+// each undoes the other
+erased function rightLeft(d : Dir) -> Id<Dir>[turnRight(turnLeft(d)), d] = switch d { Up | Right | Down | Left => Refl; }
+erased function leftRight(d : Dir) -> Id<Dir>[turnLeft(turnRight(d)), d] = switch d { Up | Right | Down | Left => Refl; }
+
+// a step back, then a step forward: where the position behind p (`opp(d)`) is q, the one ahead of q is p
+erased function nbReturns(p : Pos, d : Dir, q : Pos, e : Id<Option<Pos>>[nbP(p, opp(d)), Some(q)]) -> Id<Option<Pos>>[nbP(q, d), Some(p)] =
+  switch p { MkPos(r, c) => nbReturnsAt(r, c, d, q, e); }
+erased function nbReturnsAt(r : Nat, c : Nat, d : Dir, q : Pos, e : Id<Option<Pos>>[nb(r, c, opp(d)), Some(q)]) -> Id<Option<Pos>>[nbP(q, d), Some(MkPos(r, c))] = switch d {
+  Up => nbReturnsTo(MkPos(S(r), c), q, Up, MkPos(r, c), someInj<Pos>(MkPos(S(r), c), q, e), Refl);
+  Right => switch c { Z => impossible "no column left of the left"; S(j) => nbReturnsTo(MkPos(r, j), q, Right, MkPos(r, c), someInj<Pos>(MkPos(r, j), q, e), Refl); };
+  Down => switch r { Z => impossible "no row above the top"; S(k) => nbReturnsTo(MkPos(k, c), q, Down, MkPos(r, c), someInj<Pos>(MkPos(k, c), q, e), Refl); };
+  Left => nbReturnsTo(MkPos(r, S(c)), q, Left, MkPos(r, c), someInj<Pos>(MkPos(r, S(c)), q, e), Refl);
+}
+// the step forward from the position behind, carried to q
+erased function nbReturnsTo(m : Pos, q : Pos, d : Dir, p : Pos, e : Id<Pos>[m, q], fwd : Id<Option<Pos>>[nbP(m, d), Some(p)])
+    -> Id<Option<Pos>>[nbP(q, d), Some(p)] = switch e { Refl => fwd; }
+
 export {
   Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb,
   orNil, nth2, nbAt,
@@ -480,5 +509,6 @@ export {
   allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt,
   posEq, posSound, posListEq, posListSound, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, allIxSomeFrom, allIxSome, rowWhere, whereFrom, where,
   nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn,
-  rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct
+  rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct,
+  turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo
 }

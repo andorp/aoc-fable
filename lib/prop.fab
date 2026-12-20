@@ -24,7 +24,8 @@
 // Then `eqB`, Boolean equality, with its soundness and the laws of an equivalence (Day 9), and at the end lemmas about
 // `a ? true : b`, the "or" that a loop writes so that it stops at the first true test (2025 Day 5). From its part 2:
 // `trueBy` (`falseBy` the other way round), `oneOf2`/`oneOf3` (which test of such an "or" holds, as an `Or`),
-// `pickTrue`/`pickFalse` (`s ? x : y` when s is known).
+// `pickTrue`/`pickFalse` (`s ? x : y` when s is known). `condThen`/`condElse` (2024 Day 6): `IsTrue(b ? u : v)` read
+// as u when b holds, as v when it doesn't.
 // `xor` and its laws (2025 Day 9 part 2): a crossing count modulo 2, and `eitherFalseL`/`eitherFalseR` for an "or" that is false.
 // `Decided(b)` (2024 Day 2): a `Bool` with the evidence of its value both ways, `Passes` or `Fails`, for a test whose
 // "no" is an answer too (a count). `bothCong` rewrites both sides of a `both`. From its part 2: `decideBool` (any `Bool`,
@@ -255,6 +256,15 @@ erased function oneOf3(x : Bool, y : Bool, z : Bool, h : IsTrue(x ? true : (y ? 
   return InR(IsTrue(x), Or(IsTrue(y), IsTrue(z)), InR(IsTrue(y), IsTrue(z), h));
 }
 // a ternary whose test is known to be true, or false, is its first, or second, branch (2025 Day 5 part 2)
+// `b ? u : v` gives u when b holds, and v when it doesn't (2024 Day 6)
+erased function condThen(b : Bool, u : Bool, v : Bool, w : IsTrue(b ? u : v), hb : IsTrue(b)) -> IsTrue(u) {
+  if (b) { return w; }
+  return switch hb { };
+}
+erased function condElse(b : Bool, u : Bool, v : Bool, w : IsTrue(b ? u : v), eb : Id<Bool>[b, false]) -> IsTrue(v) {
+  if (b) { return switch eb { }; }
+  return w;
+}
 erased function pickTrue<A>(s : Bool, x : A, y : A, e : Id<Bool>[s, true]) -> Id<A>[s ? x : y, x] = switch e { Refl => Refl; }
 erased function pickFalse<A>(s : Bool, x : A, y : A, e : Id<Bool>[s, false]) -> Id<A>[s ? x : y, y] = switch e { Refl => Refl; }
 
@@ -404,5 +414,5 @@ export {
   andL, andR, andI, orL, orR, orFalse, orElim, mp, andFalseBy, bothWays, contraT, byCases, isTrueId, idIsTrue, refute, andLI, andRI, idIsTrueI,
   eqB, boolSame, eqTrans, eqSymm, eqRefl,
   xor, xorSelf, xorFalse, xorSym, xorSwap, xorCancel, xorSame, xorCong, sameBy, eitherFalseL, eitherFalseR, bothCong, bothSwap,
-  firstTrue, laterTrue, neither, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR, falseBy, trueBy, oneOf2, oneOf3, pickTrue, pickFalse
+  firstTrue, laterTrue, neither, noneOf, fstOf, sndOf, thdOf, bothFalseL, bothFalseR, falseBy, trueBy, oneOf2, oneOf3, pickTrue, pickFalse, condThen, condElse
 }

@@ -1,0 +1,768 @@
+// 2024 Day 6, part 1: how many distinct positions the guard visits before she leaves the map.
+//
+//   fable run 2024/day06/part1.fab 2024/day06/example   # 41
+//   fable run 2024/day06/part1.fab 2024/day06/input
+//
+// The tutorial is 2024/day06/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day06/part1.md)
+// ===========================================================================
+//
+//   (a) "You start by making a map (your puzzle input)"
+//                              -> `Cell`, `render`, `Lab`                        (section 1)
+//   (b) "the current position of the guard with ^ (to indicate the guard is
+//        currently facing up ...). Any obstructions ... are shown as #."
+//                              -> `Guard`, `Block`, one guard per map (`oneGuard`) (section 1)
+//   (c) "If there is something directly in front of you, turn right 90 degrees."
+//                              -> `Turn`                                          (section 2)
+//   (d) "Otherwise, take a step forward."
+//                              -> `Forward`                                       (section 2)
+//   (e) "the positions visited by the guard", "Including the guard's starting position"
+//                              -> a state (place and facing) she can be in is one `Reach`es
+//                                 from the start (lib/reach.fab); a position is visited if she
+//                                 stands there facing some way, `Visited`          (section 2)
+//   (f) "before leaving the mapped area"
+//                              -> `Leaves`: a state she is in, with the map ending in front of
+//                                 her (`noMoveOut`: no rule moves her on from there) (section 2)
+//   (g) "How many distinct positions will the guard visit"
+//                              -> `HowMany` (lib/howmany.fab): a count of positions, so a
+//                                 position crossed twice counts once               (section 3)
+//
+// The puzzle shows the guard as ^ only. The text explains ^ as "facing up", so the map also reads
+// >, v and < as a guard facing right, down and left; our input has a ^.
+//
+// The specification is the set of states (position, facing) she can be in: the least set with the
+// start that the two rules keep, never run. The program walks the map with arrays and writes down,
+// for every state, the step at which she first stood in it. A test of each place and its four
+// neighbours checks that these marks are closed under the rules (nothing missing) and that each
+// has a reason of lower rank (nothing made up), the step numbers being the ranks. Two theorems of
+// lib/reach.fab turn the test into "the marks are exactly the states she is in", and lib/around.fab's
+// `countIs` counts the places with a mark. A bug in the walk is a refusal, never a wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith, reverse } from "fable:list"
+import { Option, None, Some, isNone, isSome } from "fable:option"
+import { Nat, Z, S, natLeq, natLt, natAdd, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayFromList, arrayLength, arrayGet, arrayGetOr, arraySet, arrayFill, arrayNew, arrayPush } from "fable:array"
+import { both, not, andL, andR, andI, idIsTrue, isTrueId, firstTrue, laterTrue, Or, InL, InR, orCase, oneOf3, condThen, condElse, notBoth } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natEq, succIf } from "../../lib/nat.fab"
+import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nbP, nth2, nbAt, atPos, Labelled, MkLabelled, labelGrid, itemOf, labelOf, labelAt,
+  Four, MkFour, pick, allDirs, dirIn, turnRight, turnLeft, rightLeft, nbReturns } from "../../lib/grid.fab"
+import { Bin, BZ, B0, B1, toNat, inc, binLt, binLtSound } from "../../lib/bin.fab"
+import { HowMany, oneHowMany, sameHowMany } from "../../lib/howmany.fab"
+import { around, passAt, passes, allPass, allPassAt, countPasses, countIs, sides, sidesIs } from "../../lib/around.fab"
+import { Reach, Begin, Next, reachIn, Before, MkBefore, reachAll } from "../../lib/reach.fab"
+import { Read, MkRead, printsAs, readBack, exactLines, charsOf } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The map
+// ---------------------------------------------------------------------------
+
+// Challenge: "the current position of the guard with ^ (to indicate the guard is currently facing
+// up ...). Any obstructions - crates, desks, alchemical reactors, etc. - are shown as #." The
+// three things a place of the map can be. The guard stands on floor.
+data Cell { Floor | Block | Guard(facing : Dir) }
+
+// Challenge: "You start by making a map". How a row is written: the grammar we trust.
+function arrow(d : Dir) -> String = switch d { Up => "^"; Right => ">"; Down => "v"; Left => "<"; }
+function mark(x : Cell) -> String = switch x { Floor => "."; Block => "#"; Guard(d) => arrow(d); }
+function render(row : List<Cell>) -> String = joinWith("", map(mark, row))
+
+// Helper (parsing, not trusted): what a line most likely says. Any other character becomes floor,
+// which prints as ".", and the line is refused.
+function cellOf(s : String) -> Cell =
+  eq(s, "#") ? Block : eq(s, "^") ? Guard(Up) : eq(s, ">") ? Guard(Right) : eq(s, "v") ? Guard(Down) : eq(s, "<") ? Guard(Left) : Floor
+function guess(line : String) -> List<Cell> = map(cellOf, charsOf(line))
+
+// Helper: what is at a place, as tests. Off the map (`None`) is none of them.
+function isBlock(o : Option<Cell>) -> Bool = switch o { None => false; Some(x) => switch x { Floor => false; Block => true; Guard(d) => false; }; }
+function isFree(o : Option<Cell>) -> Bool = switch o { None => false; Some(x) => switch x { Floor => true; Block => false; Guard(d) => true; }; }
+function facesAt(o : Option<Cell>, d : Dir) -> Bool = switch o { None => false; Some(x) => switch x { Floor => false; Block => false; Guard(e) => eq(e, d); }; }
+function isGuard(o : Option<Cell>) -> Bool = switch o { None => false; Some(x) => switch x { Floor => false; Block => false; Guard(d) => true; }; }
+
+// Challenge: "the current position of the guard": one guard. (The rules below would make sense of
+// none or of several, a set of walks; the puzzle describes one.) A loop over the rows and one over each.
+function guardsIn(row : List<Cell>, acc : Nat) -> Nat = switch row { Nil => acc; Cons(x, rest) => guardsIn(rest, succIf(isGuard(Some(x)), acc)); }
+function guards(rows : List<List<Cell>>, acc : Nat) -> Nat = switch rows { Nil => acc; Cons(row, rest) => guards(rest, guardsIn(row, acc)); }
+function oneGuard(rows : List<List<Cell>>) -> Bool = natEq(guards(rows, Z), S(Z))
+
+// The rows of the map, with the proofs that they print back as the lines of the input, and that
+// there is one guard.
+data Lab(text : List<String>) { MkLab(read : Read<List<Cell>>(render, text), erased one : IsTrue(oneGuard(read.items))) }
+function rowsOf(erased text : List<String>, lab : Lab(text)) -> List<List<Cell>> = lab.read.items
+
+// ---------------------------------------------------------------------------
+// 2. The specification: where she can be
+// ---------------------------------------------------------------------------
+
+// Challenge: "the positions visited by the guard". What she is at a moment: a place, and the way
+// she faces. Two states at one place are one position.
+data Stand { At(p : Pos, d : Dir) }
+
+// Helper: what is directly in front of her, `None` off the map.
+function ahead(g : List<List<Cell>>, p : Pos, d : Dir) -> Option<Cell> = nbAt<Cell>(g, nbP(p, d))
+
+// Challenge: "the current position of the guard with ^ (to indicate the guard is currently facing up)".
+function startsAt(g : List<List<Cell>>, s : Stand) -> Bool = switch s { At(p, d) => facesAt(atPos<Cell>(g, p), d); }
+function Starts(g : List<List<Cell>>) -> (Stand) -> Prop = (s : Stand) => IsTrue(startsAt(g, s))
+
+// Challenge: "If there is something directly in front of you, turn right 90 degrees. Otherwise,
+// take a step forward." From the first state she goes on to the second. Each rule asks what is in
+// front of her: something (#), or floor on the map. When the map ends in front of her, neither
+// rule applies: she leaves.
+prop Move(g : List<List<Cell>>)[from : Stand, to : Stand] {
+    Turn<p : Pos, d : Dir>(blocked : IsTrue(isBlock(ahead(g, p, d))))
+      -> Move(g)[At(p, d), At(p, turnRight(d))]
+  | Forward<p : Pos, d : Dir, q : Pos>(next : Id<Option<Pos>>[nbP(p, d), Some(q)], free : IsTrue(isFree(atPos<Cell>(g, q))))
+      -> Move(g)[At(p, d), At(q, d)]
+}
+function Moves(g : List<List<Cell>>) -> (Stand, Stand) -> Prop = (s : Stand, t : Stand) => Move(g)[s, t]
+
+// Challenge: "Following the above protocol". A state she can be in: the least set with the start
+// that the rules keep (lib/reach.fab).
+function Patrol(g : List<List<Cell>>) -> (Stand) -> Prop = (s : Stand) => Reach<Stand>(Starts(g), Moves(g))[s]
+
+// Challenge: "the positions visited by the guard", "Including the guard's starting position". She
+// stands at p, facing some way.
+prop Visited(g : List<List<Cell>>, p : Pos) { Seen(d : Dir, r : Reach<Stand>(Starts(g), Moves(g))[At(p, d)]) }
+function Visits(g : List<List<Cell>>) -> (Pos) -> Prop = (p : Pos) => Visited(g, p)
+
+// Challenge: "before leaving the mapped area". She comes to a state with the map ending in front of
+// her. The puzzle promises it; a map where she walks in a loop has no answer.
+prop Leaves(g : List<List<Cell>>) {
+  Exit(p : Pos, d : Dir, r : Reach<Stand>(Starts(g), Moves(g))[At(p, d)], out : IsTrue(isNone(ahead(g, p, d))))
+}
+
+// A test of the specification: there she has no move, so the next thing she does is leave.
+erased function noneBlocked(o : Option<Cell>, out : IsTrue(isNone(o)), b : IsTrue(isBlock(o))) -> Absurd = switch o {
+  None => switch b { };
+  Some(x) => switch out { };
+}
+erased function noneFree(o : Option<Cell>, out : IsTrue(isNone(o)), f : IsTrue(isFree(o))) -> Absurd = switch o {
+  None => switch f { };
+  Some(x) => switch out { };
+}
+function outOf(g : List<List<Cell>>, s : Stand) -> Bool = switch s { At(p, d) => isNone(ahead(g, p, d)); }
+erased function noMoveBy(g : List<List<Cell>>, s : Stand, t : Stand, m : Move(g)[s, t]) -> (out : IsTrue(outOf(g, s))) -> Absurd = switch m {
+  Turn<p, d>(blocked) => (out) => noneBlocked(ahead(g, p, d), out, blocked);
+  Forward<p, d, q>(next, free) => (out) =>
+    noneFree(atPos<Cell>(g, q), transport<Option<Pos>>((z : Option<Pos>) => IsTrue(isNone(nbAt<Cell>(g, z))), next)(out), free);
+}
+erased function noMoveOut(g : List<List<Cell>>, p : Pos, d : Dir, out : IsTrue(isNone(ahead(g, p, d))), t : Stand, m : Move(g)[At(p, d), t]) -> Absurd =
+  noMoveBy(g, At(p, d), t, m)(out)
+
+// ---------------------------------------------------------------------------
+// 3. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many distinct positions will the guard visit before leaving the mapped area?"
+// The map, and the number with the proof that exactly so many positions are visited, and that she
+// leaves.
+data Answer(text : List<String>) {
+  MkAnswer(lab : Lab(text), n : Int, erased ok : HowMany<Pos>(Visits(rowsOf(text, lab)), n), erased gone : Leaves(rowsOf(text, lab)))
+}
+
+// Helper: the number, as text. Whatever number of positions the specification allows, that is
+// what gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : HowMany<Pos>(Visits(rowsOf(text, answer.lab)), n))
+    -> Id<String>[shown(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<Pos>(Visits(rowsOf(text, answer.lab)), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 4. The certificate: step numbers laid over the map, and a test of each place
+// ---------------------------------------------------------------------------
+
+// Helper: a place of the map with a label, the walk's guess: for each way she can face, the step
+// (in binary) at which she first stood here facing that way, or `None`. A missing label is no
+// step at all.
+const Steps : Type = Four<Option<Bin>>;
+const L : Type = Labelled<Cell, Steps>;
+const noSteps : Steps = MkFour(None<Bin>, None<Bin>, None<Bin>, None<Bin>);
+function stepsOf(o : Option<L>) -> Steps = switch labelOf<Cell, Steps>(o) { None => noSteps; Some(f) => f; }
+function stepAt(o : Option<L>, d : Dir) -> Option<Bin> = pick<Option<Bin>>(d, stepsOf(o))
+function kind(o : Option<L>) -> Option<Cell> = itemOf<Cell, Steps>(o)
+// a step before t
+function before(o : Option<Bin>, t : Bin) -> Bool = switch o { None => false; Some(s) => binLt(s, t); }
+
+// Helper: from a marked state the rules lead to a marked state, a (what is in front) deciding which.
+function onward(x : Option<L>, d : Dir, a : Option<L>) -> Bool =
+  isBlock(kind(a)) ? isSome(stepAt(x, turnRight(d))) : (isFree(kind(a)) ? isSome(stepAt(a, d)) : true)
+// Helper: a reason for the state at step t, of a lower rank: the start, a turn here from the way to
+// the left (with something in front that way), or a step forward from the place behind.
+function turned(x : Option<L>, d : Dir, t : Bin, f : Four<Option<L>>) -> Bool =
+  both(before(stepAt(x, turnLeft(d)), t), isBlock(kind(pick<Option<L>>(turnLeft(d), f))))
+function stepped(x : Option<L>, d : Dir, t : Bin, f : Four<Option<L>>) -> Bool =
+  both(isFree(kind(x)), before(stepAt(pick<Option<L>>(opp(d), f), d), t))
+function reason(x : Option<L>, d : Dir, t : Bin, f : Four<Option<L>>) -> Bool =
+  facesAt(kind(x), d) ? true : (turned(x, d, t, f) ? true : stepped(x, d, t, f))
+
+// The test of one way at a place, with its four neighbours f: if marked, she goes on to a marked
+// state and it has a reason; if not, it is not the start.
+function wayBy(o : Option<Bin>, x : Option<L>, f : Four<Option<L>>, d : Dir) -> Bool = switch o {
+  None => not(facesAt(kind(x), d));
+  Some(t) => both(onward(x, d, pick<Option<L>>(d, f)), reason(x, d, t, f));
+}
+function wayOk(x : Option<L>, f : Four<Option<L>>, d : Dir) -> Bool = wayBy(stepAt(x, d), x, f, d)
+// The test of a place: every way, with the neighbours across its sides taken apart once.
+function fitsBy(x : Option<L>, f : Four<Option<L>>) -> Bool = allDirs((d : Dir) => wayOk(x, f, d))
+// The neighbours are taken apart once: passing `sides(ns)` on unevaluated made the checker read
+// them again for every way (the example's pin took 12 s instead of 5).
+function fits(y : L, ns : List<Option<L>>) -> Bool = switch sides<L>(ns) { MkFour(u, r, dn, l) => fitsBy(Some(y), MkFour(u, r, dn, l)); }
+
+// Helper: what is counted, a place with a mark of any way. Its neighbours don't matter.
+function anyFour(f : Steps) -> Bool = switch f { MkFour(u, r, dn, l) => isSome(u) ? true : (isSome(r) ? true : (isSome(dn) ? true : isSome(l))); }
+function counted(y : L, ns : List<Option<L>>) -> Bool = anyFour(stepsOf(Some(y)))
+
+// Helper: no marked way at a place has the map ending in front of her (for a walk that loops).
+function inside(x : Option<L>, f : Four<Option<L>>, d : Dir) -> Bool = isSome(stepAt(x, d)) ? isSome(kind(pick<Option<L>>(d, f))) : true
+function stays(y : L, ns : List<Option<L>>) -> Bool = switch sides<L>(ns) { MkFour(u, r, dn, l) => allDirs((d : Dir) => inside(Some(y), MkFour(u, r, dn, l), d)); }
+
+// Helper: the walk ends at a marked state with the map ending in front of her (`lg` is the
+// labelled map).
+function exitIn(g : List<List<Cell>>, lg : List<List<L>>, s : Stand) -> Bool = switch s {
+  At(p, d) => isSome(stepAt(atPos<L>(lg, p), d)) ? isNone(ahead(g, p, d)) : false;
+}
+function exitOk(g : List<List<Cell>>, h : List<List<Steps>>, s : Stand) -> Bool = exitIn(g, labelGrid<Cell, Steps>(g, h), s)
+
+// ---------------------------------------------------------------------------
+// 5. The proof: the marks are exactly the states she is in
+// ---------------------------------------------------------------------------
+
+function here(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos) -> Option<L> = atPos<L>(labelGrid<Cell, Steps>(g, h), p)
+function round(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos) -> Four<Option<L>> = sides<L>(around<L>(labelGrid<Cell, Steps>(g, h), p))
+function markedB(g : List<List<Cell>>, h : List<List<Steps>>, s : Stand) -> Bool = switch s { At(p, d) => isSome(stepAt(here(g, h, p), d)); }
+function marked(g : List<List<Cell>>, h : List<List<Steps>>) -> (Stand) -> Prop = (s : Stand) => IsTrue(markedB(g, h, s))
+function rankOf(o : Option<Bin>) -> Nat = switch o { None => Z; Some(b) => toNat(b); }
+function rank(g : List<List<Cell>>, h : List<List<Steps>>) -> (Stand) -> Nat = (s : Stand) => switch s { At(p, d) => rankOf(stepAt(here(g, h, p), d)); }
+function OK(g : List<List<Cell>>, h : List<List<Steps>>) -> Prop = IsTrue(allPass<L>(fits, labelGrid<Cell, Steps>(g, h)))
+
+// what the labelled map has at a place, or across a side, without its label, is the map's
+erased function kindAt(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos) -> Id<Option<Cell>>[kind(here(g, h, p)), atPos<Cell>(g, p)] =
+  switch p { MkPos(r, c) => labelAt<Cell, Steps>(g, h, r, c); }
+erased function kindNb(g : List<List<Cell>>, h : List<List<Steps>>, o : Option<Pos>) -> Id<Option<Cell>>[kind(nbAt<L>(labelGrid<Cell, Steps>(g, h), o)), nbAt<Cell>(g, o)] =
+  switch o { None => Refl; Some(q) => kindAt(g, h, q); }
+// the neighbour the test reads across side d is the one at `nbP(p, d)`, and what is there is what is ahead
+erased function sideAt(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos, d : Dir) -> Id<Option<L>>[pick<Option<L>>(d, round(g, h, p)), nbAt<L>(labelGrid<Cell, Steps>(g, h), nbP(p, d))] =
+  sidesIs<L>(labelGrid<Cell, Steps>(g, h), p, d)
+erased function aheadAt(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos, d : Dir) -> Id<Option<Cell>>[kind(pick<Option<L>>(d, round(g, h, p))), ahead(g, p, d)] =
+  trans(cong((z : Option<L>) => kind(z), sideAt(g, h, p, d)), kindNb(g, h, nbP(p, d)))
+
+// a test of a cell carried from the labelled map to the map, and back
+erased function toCell(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos, t : (Option<Cell>) -> Bool, x : IsTrue(t(kind(here(g, h, p))))) -> IsTrue(t(atPos<Cell>(g, p))) =
+  transport<Option<Cell>>((z : Option<Cell>) => IsTrue(t(z)), kindAt(g, h, p))(x)
+erased function fromCell(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos, t : (Option<Cell>) -> Bool, x : IsTrue(t(atPos<Cell>(g, p)))) -> IsTrue(t(kind(here(g, h, p)))) =
+  transport<Option<Cell>>((z : Option<Cell>) => IsTrue(t(z)), sym(kindAt(g, h, p)))(x)
+erased function fromAhead(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos, d : Dir, t : (Option<Cell>) -> Bool, x : IsTrue(t(ahead(g, p, d))))
+    -> IsTrue(t(kind(pick<Option<L>>(d, round(g, h, p))))) =
+  transport<Option<Cell>>((z : Option<Cell>) => IsTrue(t(z)), sym(aheadAt(g, h, p, d)))(x)
+erased function toAhead(g : List<List<Cell>>, h : List<List<Steps>>, p : Pos, d : Dir, t : (Option<Cell>) -> Bool, x : IsTrue(t(kind(pick<Option<L>>(d, round(g, h, p))))))
+    -> IsTrue(t(ahead(g, p, d))) =
+  transport<Option<Cell>>((z : Option<Cell>) => IsTrue(t(z)), aheadAt(g, h, p, d))(x)
+
+// a place with a mark of some way is on the map
+erased function markedThere(o : Option<L>, d : Dir, m : IsTrue(isSome(stepAt(o, d)))) -> IsTrue(isSome(o)) = switch o {
+  None => switch d { Up | Right | Down | Left => switch m { }; };
+  Some(y) => trivial;
+}
+// so is the start
+erased function facesThere(o : Option<Cell>, d : Dir, s : IsTrue(facesAt(o, d))) -> IsTrue(isSome(o)) = switch o { None => s; Some(x) => trivial; }
+erased function kindThere(o : Option<L>, k : IsTrue(isSome(kind(o)))) -> IsTrue(isSome(o)) = switch o { None => k; Some(y) => trivial; }
+
+// the test, read at a place on the map, for one way
+erased function wayAtBy(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, d : Dir, o : Option<L>, e : Id<Option<L>>[here(g, h, p), o])
+    -> (there : IsTrue(isSome(o))) -> IsTrue(wayOk(o, round(g, h, p), d)) = switch o {
+  None => (there) => switch there { };
+  Some(y) => (there) => dirIn((c : Dir) => wayOk(Some(y), round(g, h, p), c), d)(allPassAt<L>(fits, labelGrid<Cell, Steps>(g, h), ok, p, y)(e));
+}
+erased function wayAt(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, d : Dir, there : IsTrue(isSome(here(g, h, p))))
+    -> IsTrue(wayOk(here(g, h, p), round(g, h, p), d)) =
+  wayAtBy(g, h, ok, p, d, here(g, h, p), Refl)(there)
+
+// NOTHING MISSING: the marks are closed under the rules
+
+// the start is marked
+erased function startMarked(o : Option<Bin>, x : Option<L>, f : Four<Option<L>>, d : Dir, w : IsTrue(wayBy(o, x, f, d)), s : IsTrue(facesAt(kind(x), d)))
+    -> IsTrue(isSome(o)) = switch o {
+  None => switch notBoth(facesAt(kind(x), d), s, w) { };
+  Some(t) => trivial;
+}
+// a marked state goes on to a marked one
+erased function onwardOf(o : Option<Bin>, x : Option<L>, f : Four<Option<L>>, d : Dir, w : IsTrue(wayBy(o, x, f, d)), m : IsTrue(isSome(o)))
+    -> IsTrue(onward(x, d, pick<Option<L>>(d, f))) = switch o {
+  None => switch m { };
+  Some(t) => andL(onward(x, d, pick<Option<L>>(d, f)), reason(x, d, t, f), w);
+}
+// free is not blocked
+erased function freeNotBlock(o : Option<Cell>) -> (f : IsTrue(isFree(o))) -> Id<Bool>[isBlock(o), false] = switch o {
+  None => (f) => switch f { };
+  Some(x) => switch x { Floor => (f) => Refl; Block => (f) => switch f { }; Guard(e) => (f) => Refl; };
+}
+
+erased function onwardHere(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, d : Dir, m : IsTrue(isSome(stepAt(here(g, h, p), d))))
+    -> IsTrue(onward(here(g, h, p), d, pick<Option<L>>(d, round(g, h, p)))) =
+  onwardOf(stepAt(here(g, h, p), d), here(g, h, p), round(g, h, p), d,
+    wayAt(g, h, ok, p, d, markedThere(here(g, h, p), d, m)), m)
+
+erased function closedStart(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), s : Stand) -> (hs : Starts(g)(s)) -> marked(g, h)(s) = switch s {
+  At(p, d) => (hs) => startMarked(stepAt(here(g, h, p), d), here(g, h, p), round(g, h, p), d,
+    wayAt(g, h, ok, p, d, kindThere(here(g, h, p), fromCell(g, h, p, (z : Option<Cell>) => isSome(z), facesThere(atPos<Cell>(g, p), d, hs)))),
+    fromCell(g, h, p, (z : Option<Cell>) => facesAt(z, d), hs));
+}
+
+// "turn right": the state turned is marked
+erased function closedTurn(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, d : Dir, blocked : IsTrue(isBlock(ahead(g, p, d))),
+    m : IsTrue(isSome(stepAt(here(g, h, p), d)))) -> IsTrue(isSome(stepAt(here(g, h, p), turnRight(d)))) =
+  condThen(isBlock(kind(pick<Option<L>>(d, round(g, h, p)))), isSome(stepAt(here(g, h, p), turnRight(d))),
+    isFree(kind(pick<Option<L>>(d, round(g, h, p)))) ? isSome(stepAt(pick<Option<L>>(d, round(g, h, p)), d)) : true,
+    onwardHere(g, h, ok, p, d, m), fromAhead(g, h, p, d, isBlock, blocked))
+
+// "take a step forward": the state one place on is marked
+erased function closedForward(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, d : Dir, q : Pos,
+    next : Id<Option<Pos>>[nbP(p, d), Some(q)], free : IsTrue(isFree(atPos<Cell>(g, q))),
+    m : IsTrue(isSome(stepAt(here(g, h, p), d)))) -> IsTrue(isSome(stepAt(here(g, h, q), d))) =
+  transport<Option<Pos>>((z : Option<Pos>) => IsTrue(isSome(stepAt(nbAt<L>(labelGrid<Cell, Steps>(g, h), z), d))), next)(
+    transport<Option<L>>((z : Option<L>) => IsTrue(isSome(stepAt(z, d))), sideAt(g, h, p, d))(
+      forwardOf(pick<Option<L>>(d, round(g, h, p)), here(g, h, p), d, onwardHere(g, h, ok, p, d, m),
+        fromAhead(g, h, p, d, isFree, transport<Option<Pos>>((z : Option<Pos>) => IsTrue(isFree(nbAt<Cell>(g, z))), sym(next))(free)))))
+erased function forwardOf(a : Option<L>, x : Option<L>, d : Dir, w : IsTrue(onward(x, d, a)), free : IsTrue(isFree(kind(a)))) -> IsTrue(isSome(stepAt(a, d))) =
+  condThen(isFree(kind(a)), isSome(stepAt(a, d)), true,
+    condElse(isBlock(kind(a)), isSome(stepAt(x, turnRight(d))), isFree(kind(a)) ? isSome(stepAt(a, d)) : true, w, freeNotBlock(kind(a))(free)), free)
+
+erased function closedMove(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), y : Stand, x : Stand, st : Move(g)[y, x])
+    -> (m : marked(g, h)(y)) -> marked(g, h)(x) = switch st {
+  Turn<p, d>(blocked) => (m) => closedTurn(g, h, ok, p, d, blocked, m);
+  Forward<p, d, q>(next, free) => (m) => closedForward(g, h, ok, p, d, q, next, free, m);
+}
+
+erased function closedAll(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), s : Stand, r : Patrol(g)(s)) -> marked(g, h)(s) =
+  reachIn<Stand>(Starts(g), Moves(g), marked(g, h), (x : Stand, hs : Starts(g)(x)) => closedStart(g, h, ok, x)(hs),
+    (y : Stand, x : Stand, m : marked(g, h)(y), st : Move(g)[y, x]) => closedMove(g, h, ok, y, x, st)(m), s, r)
+
+// NOTHING MADE UP: every mark has a reason of lower rank
+
+function Why(g : List<List<Cell>>, h : List<List<Steps>>, s : Stand) -> Prop = Or(Starts(g)(s), Before<Stand>(Moves(g), marked(g, h), rank(g, h), s))
+
+// a step before t is a lower rank, and a mark
+erased function beforeLt(a : Option<Bin>, b : Option<Bin>, t : Bin, e : Id<Option<Bin>>[b, Some(t)], lt : IsTrue(before(a, t)))
+    -> IsTrue(natLt(rankOf(a), rankOf(b))) = switch a {
+  None => switch lt { };
+  Some(s) => transport<Option<Bin>>((z : Option<Bin>) => IsTrue(natLt(toNat(s), rankOf(z))), sym(e))(idIsTrue(natLeq(S(toNat(s)), toNat(t)), binLtSound(s, t, lt)));
+}
+erased function beforeSome(a : Option<Bin>, t : Bin, lt : IsTrue(before(a, t))) -> IsTrue(isSome(a)) = switch a { None => lt; Some(s) => trivial; }
+
+// a turn here, from the way to the left
+erased function fromTurn(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[stepAt(here(g, h, q), d), Some(t)],
+    u : IsTrue(turned(here(g, h, q), d, t, round(g, h, q)))) -> Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)) =
+  MkBefore(Moves(g), marked(g, h), rank(g, h), At(q, d), At(q, turnLeft(d)),
+    beforeSome(stepAt(here(g, h, q), turnLeft(d)), t, andL(before(stepAt(here(g, h, q), turnLeft(d)), t), isBlock(kind(pick<Option<L>>(turnLeft(d), round(g, h, q)))), u)),
+    turnTo(g, q, d, toAhead(g, h, q, turnLeft(d), isBlock,
+      andR(before(stepAt(here(g, h, q), turnLeft(d)), t), isBlock(kind(pick<Option<L>>(turnLeft(d), round(g, h, q)))), u))),
+    beforeLt(stepAt(here(g, h, q), turnLeft(d)), stepAt(here(g, h, q), d), t, e,
+      andL(before(stepAt(here(g, h, q), turnLeft(d)), t), isBlock(kind(pick<Option<L>>(turnLeft(d), round(g, h, q)))), u)))
+// a turn right from the way to the left faces d again
+erased function turnTo(g : List<List<Cell>>, q : Pos, d : Dir, blocked : IsTrue(isBlock(ahead(g, q, turnLeft(d))))) -> Move(g)[At(q, turnLeft(d)), At(q, d)] =
+  transport<Dir>((z : Dir) => Move(g)[At(q, turnLeft(d)), At(q, z)], rightLeft(d))(Turn(g, blocked))
+
+// a step forward from the place behind
+erased function fromStep(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[stepAt(here(g, h, q), d), Some(t)],
+    u : IsTrue(stepped(here(g, h, q), d, t, round(g, h, q)))) -> Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)) =
+  fromBehind(g, h, q, d, t, e, andL(isFree(kind(here(g, h, q))), before(stepAt(pick<Option<L>>(opp(d), round(g, h, q)), d), t), u),
+    nbP(q, opp(d)), Refl,
+    transport<Option<L>>((z : Option<L>) => IsTrue(before(stepAt(z, d), t)), sideAt(g, h, q, opp(d)))(
+      andR(isFree(kind(here(g, h, q))), before(stepAt(pick<Option<L>>(opp(d), round(g, h, q)), d), t), u)))
+erased function fromBehind(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[stepAt(here(g, h, q), d), Some(t)],
+    free : IsTrue(isFree(kind(here(g, h, q)))), o : Option<Pos>, eo : Id<Option<Pos>>[nbP(q, opp(d)), o],
+    lt : IsTrue(before(stepAt(nbAt<L>(labelGrid<Cell, Steps>(g, h), o), d), t))) -> Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)) = switch o {
+  None => switch d { Up | Right | Down | Left => switch lt { }; };
+  Some(p) => MkBefore(Moves(g), marked(g, h), rank(g, h), At(q, d), At(p, d),
+    beforeSome(stepAt(here(g, h, p), d), t, lt),
+    Forward(g, nbReturns(q, d, p, eo), toCell(g, h, q, isFree, free)),
+    beforeLt(stepAt(here(g, h, p), d), stepAt(here(g, h, q), d), t, e, lt));
+}
+
+// the reason the test found, as a reason of the specification
+erased function whyBy(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[stepAt(here(g, h, q), d), Some(t)],
+    w : IsTrue(reason(here(g, h, q), d, t, round(g, h, q)))) -> Why(g, h, At(q, d)) =
+  orCase<IsTrue(facesAt(kind(here(g, h, q)), d)), Or(IsTrue(turned(here(g, h, q), d, t, round(g, h, q))), IsTrue(stepped(here(g, h, q), d, t, round(g, h, q)))), Why(g, h, At(q, d))>(
+    oneOf3(facesAt(kind(here(g, h, q)), d), turned(here(g, h, q), d, t, round(g, h, q)), stepped(here(g, h, q), d, t, round(g, h, q)), w))(
+    (s) => InL(Starts(g)(At(q, d)), Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)), toCell(g, h, q, (z : Option<Cell>) => facesAt(z, d), s)))(
+    (o) => InR(Starts(g)(At(q, d)), Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)), laterWhy(g, h, q, d, t, e, o)))
+erased function laterWhy(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[stepAt(here(g, h, q), d), Some(t)],
+    o : Or(IsTrue(turned(here(g, h, q), d, t, round(g, h, q))), IsTrue(stepped(here(g, h, q), d, t, round(g, h, q)))))
+    -> Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)) =
+  orCase<IsTrue(turned(here(g, h, q), d, t, round(g, h, q))), IsTrue(stepped(here(g, h, q), d, t, round(g, h, q))), Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d))>(o)(
+    (u) => fromTurn(g, h, q, d, t, e, u))(
+    (u) => fromStep(g, h, q, d, t, e, u))
+
+// the test at a marked state gives its reason
+erased function whyStep(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : Dir, o : Option<Bin>, e : Id<Option<Bin>>[stepAt(here(g, h, q), d), o],
+    w : IsTrue(wayBy(o, here(g, h, q), round(g, h, q), d))) -> (m : IsTrue(isSome(o))) -> Why(g, h, At(q, d)) = switch o {
+  None => (m) => switch m { };
+  Some(t) => (m) => whyBy(g, h, q, d, t, e, andR(onward(here(g, h, q), d, pick<Option<L>>(d, round(g, h, q))), reason(here(g, h, q), d, t, round(g, h, q)), w));
+}
+erased function whyOf(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), s : Stand) -> (m : marked(g, h)(s)) -> Why(g, h, s) = switch s {
+  At(q, d) => (m) => whyStep(g, h, q, d, stepAt(here(g, h, q), d), Refl, wayAt(g, h, ok, q, d, markedThere(here(g, h, q), d, m)))(m);
+}
+
+erased function justified(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), s : Stand, m : marked(g, h)(s)) -> Patrol(g)(s) =
+  reachAll<Stand>(Starts(g), Moves(g), marked(g, h), rank(g, h), (x : Stand, mx : marked(g, h)(x)) => whyOf(g, h, ok, x)(mx), s, m)
+
+// ---------------------------------------------------------------------------
+// 6. How many: the places with a mark, counted; and the exit
+// ---------------------------------------------------------------------------
+
+// one way with a mark, and which
+prop SomeWay(f : Steps) { MkSomeWay(d : Dir, s : IsTrue(isSome(pick<Option<Bin>>(d, f)))) }
+erased function someWay(f : Steps) -> (a : IsTrue(anyFour(f))) -> SomeWay(f) = switch f {
+  MkFour(u, r, dn, l) => switch u {
+    Some(x) => (a) => MkSomeWay(MkFour(u, r, dn, l), Up, trivial);
+    None => switch r {
+      Some(x) => (a) => MkSomeWay(MkFour(u, r, dn, l), Right, trivial);
+      None => switch dn {
+        Some(x) => (a) => MkSomeWay(MkFour(u, r, dn, l), Down, trivial);
+        None => switch l { Some(x) => (a) => MkSomeWay(MkFour(u, r, dn, l), Left, trivial); None => (a) => switch a { }; };
+      };
+    };
+  };
+}
+erased function anyOf(f : Steps, d : Dir, s : IsTrue(isSome(pick<Option<Bin>>(d, f)))) -> IsTrue(anyFour(f)) = switch f {
+  MkFour(u, r, dn, l) => switch d {
+    Up => firstTrue(isSome(u), isSome(r) ? true : (isSome(dn) ? true : isSome(l)), s);
+    Right => laterTrue(isSome(u), isSome(r) ? true : (isSome(dn) ? true : isSome(l)), fstOf3(isSome(r), isSome(dn), isSome(l), s));
+    Down => laterTrue(isSome(u), isSome(r) ? true : (isSome(dn) ? true : isSome(l)), laterTrue(isSome(r), isSome(dn) ? true : isSome(l), firstTrue(isSome(dn), isSome(l), s)));
+    Left => laterTrue(isSome(u), isSome(r) ? true : (isSome(dn) ? true : isSome(l)), laterTrue(isSome(r), isSome(dn) ? true : isSome(l), laterTrue(isSome(dn), isSome(l), s)));
+  };
+}
+erased function fstOf3(x : Bool, y : Bool, z : Bool, hx : IsTrue(x)) -> IsTrue(x ? true : (y ? true : z)) = firstTrue(x, y ? true : z, hx)
+
+// a counted place is visited, and the other way round
+erased function seenBy(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, w : SomeWay(stepsOf(here(g, h, p)))) -> Visited(g, p) = switch w {
+  MkSomeWay(d, s) => Seen(g, p, d, justified(g, h, ok, At(p, d), s));
+}
+erased function countedSeen(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, o : Option<L>, e : Id<Option<L>>[here(g, h, p), o])
+    -> (c : IsTrue(passAt<L>(counted, o, around<L>(labelGrid<Cell, Steps>(g, h), p)))) -> Visited(g, p) = switch o {
+  None => (c) => switch c { };
+  Some(y) => (c) => seenBy(g, h, ok, p, transport<Option<L>>((z : Option<L>) => SomeWay(stepsOf(z)), sym(e))(someWay(stepsOf(Some(y)))(c)));
+}
+erased function seenCounted(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, d : Dir, o : Option<L>, e : Id<Option<L>>[here(g, h, p), o],
+    m : IsTrue(isSome(stepAt(o, d)))) -> IsTrue(passAt<L>(counted, o, around<L>(labelGrid<Cell, Steps>(g, h), p))) = switch o {
+  None => switch d { Up | Right | Down | Left => switch m { }; };
+  Some(y) => anyOf(stepsOf(Some(y)), d, m);
+}
+erased function visitedCounted(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, v : Visited(g, p))
+    -> IsTrue(passes<L>(counted, labelGrid<Cell, Steps>(g, h), p)) = switch v {
+  Seen(d, r) => seenCounted(g, h, ok, p, d, here(g, h, p), Refl, closedAll(g, h, ok, At(p, d), r));
+}
+
+// THE THEOREM: if the marks pass the test, the count of marked places is the number of visited positions
+erased function visitsIs(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h))
+    -> HowMany<Pos>(Visits(g), countPasses<L>(counted, labelGrid<Cell, Steps>(g, h))) =
+  sameHowMany<Pos>((p : Pos) => IsTrue(passes<L>(counted, labelGrid<Cell, Steps>(g, h), p)), Visits(g), countPasses<L>(counted, labelGrid<Cell, Steps>(g, h)),
+    countIs<L>(counted, labelGrid<Cell, Steps>(g, h)),
+    (p : Pos, c : IsTrue(passes<L>(counted, labelGrid<Cell, Steps>(g, h), p))) => countedSeen(g, h, ok, p, here(g, h, p), Refl)(c),
+    (p : Pos, v : Visited(g, p)) => visitedCounted(g, h, ok, p, v))
+
+// AND SHE LEAVES: the exit the walk found is a state she is in, with the map ending in front of her
+erased function leavesBy(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), s : Stand) -> (x : IsTrue(exitOk(g, h, s))) -> Leaves(g) = switch s {
+  At(p, d) => (x) => Exit(g, p, d,
+    justified(g, h, ok, At(p, d), andL(isSome(stepAt(here(g, h, p), d)), isNone(ahead(g, p, d)), x)),
+    andR(isSome(stepAt(here(g, h, p), d)), isNone(ahead(g, p, d)), x));
+}
+
+// OR SHE NEVER LEAVES: closed marks with no way facing off the map. Every state she is in is marked
+// (`closedAll`), so none has the map ending in front of her.
+erased function someNone(o : Option<Cell>, a : IsTrue(isSome(o)), b : IsTrue(isNone(o))) -> Absurd = switch o { None => a; Some(x) => b; }
+erased function insideBy(g : List<List<Cell>>, h : List<List<Steps>>, stay : IsTrue(allPass<L>(stays, labelGrid<Cell, Steps>(g, h))), p : Pos, d : Dir,
+    o : Option<L>, e : Id<Option<L>>[here(g, h, p), o]) -> (m : IsTrue(isSome(stepAt(o, d)))) -> IsTrue(inside(o, round(g, h, p), d)) = switch o {
+  None => switch d { Up | Right | Down | Left => (m) => switch m { }; };
+  Some(y) => (m) => dirIn((c : Dir) => inside(Some(y), round(g, h, p), c), d)(allPassAt<L>(stays, labelGrid<Cell, Steps>(g, h), stay, p, y)(e));
+}
+erased function stillOn(g : List<List<Cell>>, h : List<List<Steps>>, stay : IsTrue(allPass<L>(stays, labelGrid<Cell, Steps>(g, h))), p : Pos, d : Dir,
+    m : IsTrue(isSome(stepAt(here(g, h, p), d)))) -> IsTrue(isSome(ahead(g, p, d))) =
+  toAhead(g, h, p, d, (z : Option<Cell>) => isSome(z),
+    condThen(isSome(stepAt(here(g, h, p), d)), isSome(kind(pick<Option<L>>(d, round(g, h, p)))), true, insideBy(g, h, stay, p, d, here(g, h, p), Refl)(m), m))
+erased function neverLeaves(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), stay : IsTrue(allPass<L>(stays, labelGrid<Cell, Steps>(g, h))), l : Leaves(g)) -> Absurd = switch l {
+  Exit(p, d, r, out) => someNone(ahead(g, p, d), stillOn(g, h, stay, p, d, closedAll(g, h, ok, At(p, d), r)), out);
+}
+
+// ---------------------------------------------------------------------------
+// 7. The program: walk the map, then let the test decide
+// ---------------------------------------------------------------------------
+
+// Helper (the algorithm, not trusted): the walk, with an array of steps per row (four per place,
+// one per way), and the step count in binary. A state seen twice is a loop: she never leaves.
+// O(states) = O(4 · places) steps, each O(1).
+data Walked { Out(steps : List<List<Steps>>, exit : Stand) | Loops(steps : List<List<Steps>>) }
+
+function dirIx(d : Dir) -> Int = switch d { Up => 0; Right => 1; Down => 2; Left => 3; }
+function dr(d : Dir) -> Int = switch d { Up => -1; Right => 0; Down => 1; Left => 0; }
+function dc(d : Dir) -> Int = switch d { Up => 0; Right => 1; Down => 0; Left => -1; }
+function facingOf(x : Cell) -> Option<Dir> = switch x { Floor => None; Block => None; Guard(d) => Some(d); }
+
+effect function walk(rows : List<List<Cell>>) -{IO}-> Walked {
+  const cells = arrayNew()!;
+  const marks = arrayNew()!;
+  let r = 0;
+  let c = 0;
+  let d = Up;
+  let i = 0;
+  for (row of rows) {
+    const a = arrayFromList(row)!;
+    const w = arrayLength(a)!;
+    arrayPush(cells, a)!;
+    arrayPush(marks, arrayFill(4 * w, None<Bin>)!)!;
+    for (let j = 0; j < w; j = j + 1) {
+      switch facingOf(arrayGetOr(a, j, Floor)!) { None => { }; Some(f) => { r = i; c = j; d = f; }; }
+    }
+    i = i + 1;
+  }
+  const n = i;
+  let t = BZ;
+  let going = true;
+  let looped = false;
+  while (going) {
+    const ms = switch arrayGet(marks, r)! { None => arrayNew()!; Some(m) => m; };
+    const k = 4 * c + dirIx(d);
+    if (isSome(arrayGetOr(ms, k, None<Bin>)!)) { looped = true; going = false; }
+    else {
+      arraySet(ms, k, Some(t))!;
+      t = inc(t);
+      const nr = r + dr(d);
+      const nc = c + dc(d);
+      const front = (nr < 0 || nr >= n || nc < 0) ? None<Cell> : switch arrayGet(cells, nr)! { None => None<Cell>; Some(a) => arrayGet(a, nc)!; };
+      switch front {
+        None => { going = false; };
+        Some(x) => { if (isBlock(Some(x))) { d = turnRight(d); } else { r = nr; c = nc; } };
+      }
+    }
+  }
+  let out : List<List<Steps>> = Nil;
+  for (let q = n - 1; q >= 0; q = q - 1) {
+    const ms = switch arrayGet(marks, q)! { None => arrayNew()!; Some(m) => m; };
+    const w = arrayLength(ms)! / 4;
+    let line : List<Steps> = Nil;
+    for (let j = w - 1; j >= 0; j = j - 1) {
+      line = Cons(MkFour(arrayGetOr(ms, 4 * j, None<Bin>)!, arrayGetOr(ms, 4 * j + 1, None<Bin>)!,
+        arrayGetOr(ms, 4 * j + 2, None<Bin>)!, arrayGetOr(ms, 4 * j + 3, None<Bin>)!), line);
+    }
+    out = Cons(line, out);
+  }
+  if (looped) { return Loops(out); }
+  return Out(out, At(MkPos(intToNat(r), intToNat(c)), d));
+}
+
+// Challenge: "How many distinct positions will the guard visit before leaving the mapped area?"
+// The certified answer, if the marks pass the test and the exit is one. The labelled map is built
+// once and handed on with the equation that says what it is (both tests and the count read it:
+// built three times, it was 12% of the run on a large map).
+function certify(text : List<String>, lab : Lab(text), h : List<List<Steps>>, exit : Stand) -> Option<Answer(text)> =
+  certifyOn(text, lab, h, exit, labelGrid<Cell, Steps>(rowsOf(text, lab), h), Refl)
+function certifyOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>, exit : Stand, lg : List<List<L>>,
+    erased e : Id<List<List<L>>>[labelGrid<Cell, Steps>(rowsOf(text, lab), h), lg]) -> Option<Answer(text)> =
+  whenTrue(allPass<L>(fits, lg),
+    (ok) => whenTrue(exitIn(rowsOf(text, lab), lg, exit),
+      (x) => Some(MkAnswer(text, lab, countPasses<L>(counted, lg), visitsOn(rowsOf(text, lab), h, lg, e, ok), leavesOn(rowsOf(text, lab), h, lg, e, ok, exit, x))), None), None)
+erased function okOn(g : List<List<Cell>>, h : List<List<Steps>>, lg : List<List<L>>, e : Id<List<List<L>>>[labelGrid<Cell, Steps>(g, h), lg],
+    ok : IsTrue(allPass<L>(fits, lg))) -> OK(g, h) =
+  transport<List<List<L>>>((z : List<List<L>>) => IsTrue(allPass<L>(fits, z)), sym(e))(ok)
+erased function visitsOn(g : List<List<Cell>>, h : List<List<Steps>>, lg : List<List<L>>, e : Id<List<List<L>>>[labelGrid<Cell, Steps>(g, h), lg],
+    ok : IsTrue(allPass<L>(fits, lg))) -> HowMany<Pos>(Visits(g), countPasses<L>(counted, lg)) =
+  transportT<List<List<L>>>((z : List<List<L>>) => HowMany<Pos>(Visits(g), countPasses<L>(counted, z)), e)(visitsIs(g, h, okOn(g, h, lg, e, ok)))
+erased function leavesOn(g : List<List<Cell>>, h : List<List<Steps>>, lg : List<List<L>>, e : Id<List<List<L>>>[labelGrid<Cell, Steps>(g, h), lg],
+    ok : IsTrue(allPass<L>(fits, lg)), s : Stand, x : IsTrue(exitIn(g, lg, s))) -> Leaves(g) =
+  leavesBy(g, h, okOn(g, h, lg, e, ok), s)(transport<List<List<L>>>((z : List<List<L>>) => IsTrue(exitIn(g, z, s)), sym(e))(x))
+
+// Challenge: "before leaving the mapped area": on a map where she never leaves there is no answer.
+// The marks of a loop are closed too; with none facing off the map, that is proven.
+data Trapped(text : List<String>) { MkTrapped(lab : Lab(text), erased stuck : (l : Leaves(rowsOf(text, lab))) -> Absurd) }
+function never(text : List<String>, lab : Lab(text), h : List<List<Steps>>) -> Option<Trapped(text)> =
+  neverOn(text, lab, h, labelGrid<Cell, Steps>(rowsOf(text, lab), h), Refl)
+function neverOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>, lg : List<List<L>>,
+    erased e : Id<List<List<L>>>[labelGrid<Cell, Steps>(rowsOf(text, lab), h), lg]) -> Option<Trapped(text)> =
+  whenTrue(allPass<L>(fits, lg),
+    (ok) => whenTrue(allPass<L>(stays, lg),
+      (stay) => Some(MkTrapped(text, lab, (l) => neverLeaves(rowsOf(text, lab), h, okOn(rowsOf(text, lab), h, lg, e, ok),
+        transport<List<List<L>>>((z : List<List<L>>) => IsTrue(allPass<L>(stays, z)), sym(e))(stay), l))), None), None)
+function loopOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>) -> String = switch never(text, lab, h) {
+  None => "refused: the walk found doesn't fit the rules";
+  Some(nv) => "refused: the guard walks in a loop and never leaves";
+}
+
+function labOf(text : List<String>, read : Read<List<Cell>>(render, text)) -> Option<Lab(text)> =
+  whenTrue(oneGuard(read.items), (one) => Some(MkLab(text, read, one)), None)
+
+effect function report(text : List<String>) -{IO}-> String {
+  const read = readBack<List<Cell>>(render, guess, text);
+  return switch read {
+    None => "refused: not a map of ., # and one of ^ > v <";
+    Some(rd) => switch labOf(text, rd) {
+      None => "refused: not exactly one guard";
+      Some(lab) => switch walk(rowsOf(text, lab))! {
+        Loops(h) => loopOn(text, lab, h);
+        Out(h, exit) => reportOn(text, lab, h, exit);
+      };
+    };
+  };
+}
+function reportOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>, exit : Stand) -> String = switch certify(text, lab, h, exit) {
+  None => "refused: the walk found doesn't fit the rules";
+  Some(answer) => shown(text, answer);
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`Starts`, `Move`, `Visited`, `Leaves`) and `render`. The
+// proofs say the program meets the specification as written; the pins say the specification is
+// the puzzle's.
+
+// Challenge: the example, and the puzzle's last drawing of it, with the positions visited (X).
+const exampleLines : List<String> = Cons("....#.....", Cons(".........#", Cons("..........", Cons("..#.......", Cons(".......#..",
+  Cons("..........", Cons(".#..^.....", Cons("........#.", Cons("#.........", Cons("......#...", Nil))))))))));
+const drawing : List<String> = Cons("....#.....", Cons("....XXXXX#", Cons("....X...X.", Cons("..#.X...X.", Cons("..XXXXX#X.",
+  Cons("..X.X.X.X.", Cons(".#XXXXXXX.", Cons(".XXXXXXX#.", Cons("#XXXXXXX..", Cons("......#X..", Nil))))))))));
+// The example's rows, written out: the checker doesn't share a `const`, so `map(guess, exampleLines)`
+// would be read again by every pin. That these are the example's rows is the printing back below.
+const exampleRows : List<List<Cell>> =
+  Cons(Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Block, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))))))))),
+  Cons(Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Block, Nil)))))))))),
+  Cons(Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))))))))),
+  Cons(Cons(Floor, Cons(Floor, Cons(Block, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))))))))),
+  Cons(Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Block, Cons(Floor, Cons(Floor, Nil)))))))))),
+  Cons(Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))))))))),
+  Cons(Cons(Floor, Cons(Block, Cons(Floor, Cons(Floor, Cons(Guard(Up), Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))))))))),
+  Cons(Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Block, Cons(Floor, Nil)))))))))),
+  Cons(Cons(Block, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))))))))),
+  Cons(Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Cons(Block, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))))))))),
+  Nil))))))))));
+const exampleRead : IsTrue(printsAs<List<Cell>>(render, exampleRows, exampleLines)) = trivial;
+const exampleOne : IsTrue(oneGuard(exampleRows)) = trivial;
+
+// Without its Xs, and without the guard, the drawing is the example.
+function unmark(l : String) -> String = joinWith("", map((x : String) => eq(x, "X") ? "." : eq(x, "^") ? "." : x, charsOf(l)))
+function sameText(xs : List<String>, ys : List<String>) -> Bool = switch xs {
+  Nil => switch ys { Nil => true; Cons(y, more) => false; };
+  Cons(x, rest) => switch ys { Nil => false; Cons(y, more) => eq(x, y) ? sameText(rest, more) : false; };
+}
+const drawingIsExample : IsTrue(sameText(map(unmark, drawing), map(unmark, exampleLines))) = trivial;
+
+// The steps of the example's walk, written out (by the reference's walk): 55 states, the last one
+// at row 9, column 7, facing down.
+const exampleSteps : List<List<Steps>> =
+  Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Nil)))))))))),
+  Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(MkFour(Some(B1(B0(B1(BZ)))), Some(B0(B1(B1(BZ)))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B1(B1(B1(BZ)))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B0(B0(B0(B1(BZ))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B1(B0(B0(B1(BZ))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B0(B1(B0(B1(BZ))))), Some(B1(B1(B0(B1(BZ))))), None<Bin>), Cons(noSteps, Nil)))))))))),
+  Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(MkFour(Some(B0(B0(B1(BZ)))), None<Bin>, None<Bin>, None<Bin>), Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(MkFour(None<Bin>, None<Bin>, Some(B0(B0(B1(B1(BZ))))), None<Bin>), Cons(noSteps, Nil)))))))))),
+  Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(MkFour(Some(B1(B1(BZ))), None<Bin>, None<Bin>, None<Bin>), Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(MkFour(None<Bin>, None<Bin>, Some(B1(B0(B1(B1(BZ))))), None<Bin>), Cons(noSteps, Nil)))))))))),
+  Cons(Cons(noSteps, Cons(noSteps, Cons(MkFour(Some(B0(B1(B0(B1(B1(BZ)))))), Some(B1(B1(B0(B1(B1(BZ)))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B0(B0(B1(B1(B1(BZ)))))), None<Bin>, None<Bin>), Cons(MkFour(Some(B0(B1(BZ))), Some(B1(B0(B1(B1(B1(BZ)))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B0(B1(B1(B1(B1(BZ)))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B1(B1(B1(B1(B1(BZ)))))), Some(B0(B0(B0(B0(B0(B1(BZ))))))), None<Bin>), Cons(noSteps, Cons(MkFour(None<Bin>, None<Bin>, Some(B0(B1(B1(B1(BZ))))), None<Bin>), Cons(noSteps, Nil)))))))))),
+  Cons(Cons(noSteps, Cons(noSteps, Cons(MkFour(Some(B1(B0(B0(B1(B1(BZ)))))), None<Bin>, None<Bin>, None<Bin>), Cons(noSteps, Cons(MkFour(Some(B1(BZ)), None<Bin>, None<Bin>, None<Bin>), Cons(noSteps, Cons(MkFour(None<Bin>, None<Bin>, Some(B1(B0(B0(B0(B0(B1(BZ))))))), None<Bin>), Cons(noSteps, Cons(MkFour(None<Bin>, None<Bin>, Some(B1(B1(B1(B1(BZ))))), None<Bin>), Cons(noSteps, Nil)))))))))),
+  Cons(Cons(noSteps, Cons(noSteps, Cons(MkFour(Some(B0(B0(B0(B1(B1(BZ)))))), None<Bin>, None<Bin>, Some(B1(B1(B1(B0(B1(BZ))))))), Cons(MkFour(None<Bin>, None<Bin>, None<Bin>, Some(B0(B1(B1(B0(B1(BZ))))))), Cons(MkFour(Some(BZ), None<Bin>, None<Bin>, Some(B1(B0(B1(B0(B1(BZ))))))), Cons(MkFour(None<Bin>, None<Bin>, None<Bin>, Some(B0(B0(B1(B0(B1(BZ))))))), Cons(MkFour(None<Bin>, None<Bin>, Some(B0(B1(B0(B0(B0(B1(BZ))))))), Some(B1(B1(B0(B0(B1(BZ))))))), Cons(MkFour(None<Bin>, None<Bin>, None<Bin>, Some(B0(B1(B0(B0(B1(BZ))))))), Cons(MkFour(None<Bin>, None<Bin>, Some(B0(B0(B0(B0(B1(BZ)))))), Some(B1(B0(B0(B0(B1(BZ))))))), Cons(noSteps, Nil)))))))))),
+  Cons(Cons(noSteps, Cons(MkFour(Some(B0(B0(B1(B1(B0(B1(BZ))))))), Some(B1(B0(B1(B1(B0(B1(BZ))))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B0(B1(B1(B1(B0(B1(BZ))))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B1(B1(B1(B1(B0(B1(BZ))))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B0(B0(B0(B0(B1(B1(BZ))))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B1(B0(B0(B0(B1(B1(BZ))))))), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B0(B1(B0(B0(B1(B1(BZ))))))), Some(B1(B1(B0(B0(B0(B1(BZ))))))), None<Bin>), Cons(MkFour(None<Bin>, Some(B1(B1(B0(B0(B1(B1(BZ))))))), Some(B0(B0(B1(B0(B1(B1(BZ))))))), None<Bin>), Cons(noSteps, Cons(noSteps, Nil)))))))))),
+  Cons(Cons(noSteps, Cons(MkFour(Some(B1(B1(B0(B1(B0(B1(BZ))))))), None<Bin>, None<Bin>, Some(B0(B1(B0(B1(B0(B1(BZ)))))))), Cons(MkFour(None<Bin>, None<Bin>, None<Bin>, Some(B1(B0(B0(B1(B0(B1(BZ)))))))), Cons(MkFour(None<Bin>, None<Bin>, None<Bin>, Some(B0(B0(B0(B1(B0(B1(BZ)))))))), Cons(MkFour(None<Bin>, None<Bin>, None<Bin>, Some(B1(B1(B1(B0(B0(B1(BZ)))))))), Cons(MkFour(None<Bin>, None<Bin>, None<Bin>, Some(B0(B1(B1(B0(B0(B1(BZ)))))))), Cons(MkFour(None<Bin>, None<Bin>, Some(B0(B0(B1(B0(B0(B1(BZ))))))), Some(B1(B0(B1(B0(B0(B1(BZ)))))))), Cons(MkFour(None<Bin>, None<Bin>, Some(B1(B0(B1(B0(B1(B1(BZ))))))), None<Bin>), Cons(noSteps, Cons(noSteps, Nil)))))))))),
+  Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(MkFour(None<Bin>, None<Bin>, Some(B0(B1(B1(B0(B1(B1(BZ))))))), None<Bin>), Cons(noSteps, Cons(noSteps, Nil)))))))))),
+  Nil))))))))));
+const exampleExit : Stand = At(MkPos(intToNat(9), intToNat(7)), Down);
+
+// Challenge: "In this example, the guard will visit 41 distinct positions on your map." The steps
+// pass the test and the exit is one, so `visitsIs` and `leavesBy` apply. The pins run the tests,
+// not `certify`: `countPasses` on this map costs the checker 28 s, and naming `visitsIs` at the
+// example, whose type holds that `countPasses`, 56 s.
+const exampleFits : OK(exampleRows, exampleSteps) = trivial;
+const exampleOut : IsTrue(exitOk(exampleRows, exampleSteps, exampleExit)) = trivial;
+erased function exampleLeaves() -> Leaves(exampleRows) = leavesBy(exampleRows, exampleSteps, exampleFits, exampleExit)(exampleOut)
+// Challenge: "the positions visited by the guard before leaving the area are marked with an X".
+// The places with a mark are the drawing's Xs. With the test passed they are the positions the
+// specification visits (`visitsIs`), so the specification draws the puzzle's picture.
+function sameBools(xs : List<Bool>, ys : List<Bool>) -> Bool = switch xs {
+  Nil => switch ys { Nil => true; Cons(y, more) => false; };
+  Cons(x, rest) => switch ys { Nil => false; Cons(y, more) => (x ? y : !y) ? sameBools(rest, more) : false; };
+}
+function sameGrid(xs : List<List<Bool>>, ys : List<List<Bool>>) -> Bool = switch xs {
+  Nil => switch ys { Nil => true; Cons(y, more) => false; };
+  Cons(x, rest) => switch ys { Nil => false; Cons(y, more) => sameBools(x, y) ? sameGrid(rest, more) : false; };
+}
+function drawn(l : String) -> List<Bool> = map((x : String) => eq(x, "X"), charsOf(l))
+function markRow(row : List<Steps>) -> List<Bool> = map(anyFour, row)
+const drawingIsMarked : IsTrue(sameGrid(map(drawn, drawing), map(markRow, exampleSteps))) = trivial;
+// and there are 41 of them, counted without an accumulator
+function tallyRow(row : List<Bool>) -> Nat = switch row { Nil => Z; Cons(x, rest) => succIf(x, tallyRow(rest)); }
+function tallyGrid(rows : List<List<Bool>>) -> Nat = switch rows { Nil => Z; Cons(row, rest) => natAdd(tallyRow(row), tallyGrid(rest)); }
+const fortyOne : Id<Nat>[tallyGrid(map(drawn, drawing)), intToNat(41)] = Refl;
+
+// Each rule on a small map. Something in front, turn right; something in front again, turn
+// right again; then a step down, and the map ends in front of her:
+//   .#.
+//   .^#
+//   ...
+const cornerLines : List<String> = Cons(".#.", Cons(".^#", Cons("...", Nil)));
+const cornerRows : List<List<Cell>> = Cons(Cons(Floor, Cons(Block, Cons(Floor, Nil))), Cons(Cons(Floor, Cons(Guard(Up), Cons(Block, Nil))),
+  Cons(Cons(Floor, Cons(Floor, Cons(Floor, Nil))), Nil)));
+const corner : Lab(cornerLines) = MkLab(cornerLines, MkRead(render, cornerLines, cornerRows, trivial), trivial);
+const mid : Pos = MkPos(S(Z), S(Z));
+const low : Pos = MkPos(S(S(Z)), S(Z));
+// her walk, a derivation per state, and the exit
+erased function cornerStart() -> Patrol(cornerRows)(At(mid, Up)) = Begin(Starts(cornerRows), Moves(cornerRows), trivial)
+erased function cornerRight() -> Patrol(cornerRows)(At(mid, Right)) = Next(Starts(cornerRows), Moves(cornerRows), cornerStart(), Turn(cornerRows, trivial))
+erased function cornerDown() -> Patrol(cornerRows)(At(mid, Down)) = Next(Starts(cornerRows), Moves(cornerRows), cornerRight(), Turn(cornerRows, trivial))
+erased function cornerWalk() -> Patrol(cornerRows)(At(low, Down)) = Next(Starts(cornerRows), Moves(cornerRows), cornerDown(), Forward(cornerRows, Refl, trivial))
+erased function cornerLeaves() -> Leaves(cornerRows) = Exit(cornerRows, low, Down, cornerWalk(), trivial)
+// the steps of that walk: at the middle up 0, right 1, down 2; below it down 3. The program says 2.
+const cornerSteps : List<List<Steps>> = Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Nil))),
+  Cons(Cons(noSteps, Cons(MkFour(Some(BZ), Some(B1(BZ)), Some(B0(B1(BZ))), None<Bin>), Cons(noSteps, Nil))),
+  Cons(Cons(noSteps, Cons(MkFour(None<Bin>, None<Bin>, Some(B1(B1(BZ))), None<Bin>), Cons(noSteps, Nil))), Nil)));
+const cornerTwo : Id<String>[reportOn(cornerLines, corner, cornerSteps, At(low, Down)), "2"] = Refl;
+// Challenge: "turn right 90 degrees". Never left, and never up from the place below: the closed
+// marks rule out every derivation.
+erased function noLeft(r : Patrol(cornerRows)(At(mid, Left))) -> Absurd = closedAll(cornerRows, cornerSteps, trivial, At(mid, Left), r)
+erased function noBack(r : Patrol(cornerRows)(At(low, Up))) -> Absurd = closedAll(cornerRows, cornerSteps, trivial, At(low, Up), r)
+// Steps that leave out a state are refused, and so are steps that make one up (at the top left,
+// facing down, with no reason), and an exit with something in front of her.
+const refusal : String = "refused: the walk found doesn't fit the rules";
+const cornerMissing : Id<String>[reportOn(cornerLines, corner, Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Nil))),
+  Cons(Cons(noSteps, Cons(MkFour(Some(BZ), Some(B1(BZ)), Some(B0(B1(BZ))), None<Bin>), Cons(noSteps, Nil))), Nil)), At(mid, Down)), refusal] = Refl;
+const cornerMadeUp : Id<String>[reportOn(cornerLines, corner, Cons(Cons(MkFour(None<Bin>, None<Bin>, Some(B0(B0(B1(BZ)))), None<Bin>), Cons(noSteps, Cons(noSteps, Nil))),
+  Cons(Cons(noSteps, Cons(MkFour(Some(BZ), Some(B1(BZ)), Some(B0(B1(BZ))), None<Bin>), Cons(noSteps, Nil))),
+  Cons(Cons(noSteps, Cons(MkFour(None<Bin>, None<Bin>, Some(B1(B1(BZ))), None<Bin>), Cons(noSteps, Nil))), Nil))), At(low, Down)), refusal] = Refl;
+const cornerNoExit : Id<String>[reportOn(cornerLines, corner, cornerSteps, At(mid, Up)), refusal] = Refl;
+
+// Challenge: "before leaving the mapped area". A map where she walks round a square for ever: the
+// marks of one round pass the test, and none faces off the map, so she never leaves.
+//   .#..
+//   .^.#
+//   #...
+//   ..#.
+const ringLines : List<String> = Cons(".#..", Cons(".^.#", Cons("#...", Cons("..#.", Nil))));
+const ringRows : List<List<Cell>> = Cons(Cons(Floor, Cons(Block, Cons(Floor, Cons(Floor, Nil)))), Cons(Cons(Floor, Cons(Guard(Up), Cons(Floor, Cons(Block, Nil)))),
+  Cons(Cons(Block, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))), Cons(Cons(Floor, Cons(Floor, Cons(Block, Cons(Floor, Nil)))), Nil))));
+const ring : Lab(ringLines) = MkLab(ringLines, MkRead(render, ringLines, ringRows, trivial), trivial);
+const ringSteps : List<List<Steps>> = Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Nil)))),
+  Cons(Cons(noSteps, Cons(MkFour(Some(BZ), Some(B1(BZ)), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B0(B1(BZ))), Some(B1(B1(BZ))), None<Bin>), Cons(noSteps, Nil)))),
+  Cons(Cons(noSteps, Cons(MkFour(Some(B1(B1(B1(BZ)))), None<Bin>, None<Bin>, Some(B0(B1(B1(BZ))))), Cons(MkFour(None<Bin>, None<Bin>, Some(B0(B0(B1(BZ)))), Some(B1(B0(B1(BZ))))), Cons(noSteps, Nil)))),
+  Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Nil)))), Nil))));
+erased function ringNever(l : Leaves(ringRows)) -> Absurd = neverLeaves(ringRows, ringSteps, trivial, trivial, l)
+const ringLoops : Id<String>[loopOn(ringLines, ring, ringSteps), "refused: the guard walks in a loop and never leaves"] = Refl;
+
+// Challenge: "the current position of the guard". A map without one, or with two, is refused.
+const noGuard : IsTrue(not(oneGuard(Cons(Cons(Floor, Cons(Block, Nil)), Nil)))) = trivial;
+const twoGuards : IsTrue(not(oneGuard(Cons(Cons(Guard(Up), Nil), Cons(Cons(Guard(Left), Nil), Nil))))) = trivial;
+
+export { Cell, Floor, Block, Guard, render, guess, isBlock, isFree, facesAt, oneGuard, Lab, MkLab, rowsOf, labOf,
+  Stand, At, ahead, Starts, Move, Turn, Forward, Moves, Patrol, Visited, Seen, Visits, Leaves, Exit, noMoveOut,
+  Steps, L, noSteps, stepAt, kind, fits, stays, exitOk, OK, marked, closedAll, justified, visitsIs, leavesBy, neverLeaves,
+  Walked, Out, Loops, walk, Trapped, MkTrapped, never }
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day06/input"; };
+  const txt = readText(path)!;
+  if (isNone(txt)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch txt { Some(t) => t; None => ""; }))!);
+  return {};
+}

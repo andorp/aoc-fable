@@ -192,6 +192,9 @@ the elements that pass a test, computed from decisions).
 From its part 2: `sorted.fab` S9 (`forced(eq, ok)`, neighbours equal or the second forced behind the first; `chainUnique`: a list of forced
 neighbours is the only list with its counts that `ok` allows, for any relation; `decideInOrder`, the chain test decided from decisions per pair),
 `pairs.fab` P12 (`elemCount`, `tallyFound`, `countSkip`: a member and a positive count give each other; `allPairsMapIn`).
+From 2024 Day 6: `grid.fab` G8 (`turnRight`, `turnLeft` with `rightLeft`/`leftRight`, `nbReturns`: a step back and forth returns), `sides` +
+`sidesIs` (`around.fab`; the four neighbours across the sides out of the eight, the one across side d at `nbP(p, d)`), `condThen` and
+`condElse` (`prop.fab`; the branch of `b ? u : v` that a known `b` selects, for a `b` that is an expression).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -397,7 +400,9 @@ and a lemma that a lookup sees its query only through the code and the key test,
 exchanged by a theorem for any test (2024 Day 5), and "the right order" as a description that may fit several lists, with the
 answer's type proving that every fitting list has the printed sum, from a linear test of the one list built (its neighbours forced) and a
 uniqueness theorem for any relation, no transitivity needed, the list itself from an untrusted topological sort steering a proven sort
-(2024 Day 5 part 2).
+(2024 Day 5 part 2), and a simulation certified by its own trace: the step at which each state was first met, laid over the map and tested to be
+closed under the rules and to give each mark a reason with an earlier step, so the marks are exactly the reachable states (the step numbers
+break a made-up circle of marks), with "she never leaves" proven from the same closed marks when none faces off the map (2024 Day 6).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1749,6 +1754,26 @@ effect function main() -{IO}-> Unit {
   rules and some others (106 fixed updates in 150 manuals, 43 with a pair with no rule).
 - **Check what a uniqueness test asks against what the specification needs.** One order is more than one middle: the chain test refuses updates
   whose right orders share their middle page. A reference that refuses on the same criterion hides that; let it tell such refusals apart.
+
+### The release, 0.48.0 (2024 Day 6)
+
+- **`Never` is a reserved builtin name** (the empty type, Hitchhiker §5): `data Never { … }` is
+  ``type error: `Never` is a reserved builtin name and cannot be redefined``. Day 6's type is `Trapped`.
+- **A derivation written as one nested term can't infer a step's source through a function.** `Next(…, Next(…, Begin(…, trivial), Turn(g, trivial)), Turn(g, trivial))`
+  at `Patrol(g)(At(mid, Down))` is ``cannot unify Truth with Starts(cornerRows)(At(?p, ?d))``: `Turn` lands on `At(p, turnRight(d))`, and
+  `turnRight(?d) = Down` has no solution the unifier can find. Give each step its own definition with its type (`cornerStart`, `cornerRight`, …).
+  With linear `Int` indices (`Step[a, a + 1]`) the nested form checks.
+- **`switch` on an `Id` whose side is an expression** (`switch isTrueId(f(n), s) { Refl => … }`) is ``cannot refine index `true` against `n>3` of constructor
+  Refl — no without-K unification rule decides this equation …``. Two contradicting facts about one `Bool` expression: `notBoth(b, s, w)` (`lib/prop.fab`).
+- **A conditional whose condition is an expression** (`isBlock(kind(a)) ? … : …`) can't be split by `if`. `condThen(b, u, v, w, hb)` and `condElse(…, eb)`
+  (`lib/prop.fab`) take the branch from a fact about `b`, called with the expressions.
+- **Take a constructor-valued call apart before handing it on.** `fits(y, ns) = fitsBy(Some(y), sides(ns))`, with `fitsBy` reading the four sides once per way,
+  made a pin of the test on the 10 × 10 example cost 12 s; `switch sides(ns) { MkFour(u, r, dn, l) => fitsBy(Some(y), MkFour(u, r, dn, l)); }`, 5 s.
+- **A pin through the whole certificate can cost much more than the test.** On the 10 × 10 example `countPasses` costs the checker 28 s, and an erased
+  pin naming the theorem at the example (whose type holds that `countPasses`) 56 s; the tests themselves 5 s. Pin the tests and the drawing, and
+  count the drawing with a structural tally.
+- **Count the input's luck**: none of our input's 140 turns is a double turn, so a walk that turned and stepped in one go would be right there; the
+  certificate refuses it anyway (a turned state left unmarked breaks closure), and `cases/corner` has one.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
