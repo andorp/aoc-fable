@@ -7,13 +7,14 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5021 lines, `js/part1.opt.js`: 1455 lines.
+`js/part1.js`: 5025 lines, `js/part1.opt.js`: 1459 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `143` | same | same |
 | `input` | `4774` | same | same |
 | `cases/big-pages` | `7` | same | same |
+| `cases/chain` | `2` | same | same |
 | `cases/cycle` | `2` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/even` | `refused: the input doesn't read as rules, an empty line, and updates of odd length` | same | same |
@@ -22,7 +23,34 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/no-rules` | `8` | same | same |
 | `cases/no-updates` | `0` | same | same |
 | `cases/not-neighbours` | `5` | same | same |
+| `cases/open-order` | `0` | same | same |
 | `cases/repeats` | `8` | same | same |
+| `cases/repeats-fixed` | `2` | same | same |
+| `cases/same-middle` | `0` | same | same |
+| `cases/two-blanks` | `refused: the input doesn't read as rules, an empty line, and updates of odd length` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5685 lines, `js/part2.opt.js`: 1674 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `123` | same | same |
+| `input` | `6004` | same | same |
+| `cases/big-pages` | `refused: no rule orders two neighbouring pages of a sorted update` | same | same |
+| `cases/chain` | `2` | same | same |
+| `cases/cycle` | `refused: an update, sorted by the rules, still breaks one of them` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/even` | `refused: the input doesn't read as rules, an empty line, and updates of odd length` | same | same |
+| `cases/garbage` | `refused: the input doesn't read as rules, an empty line, and updates of odd length` | same | same |
+| `cases/leading-zero` | `refused: no rule orders two neighbouring pages of a sorted update` | same | same |
+| `cases/no-rules` | `0` | same | same |
+| `cases/no-updates` | `0` | same | same |
+| `cases/not-neighbours` | `refused: no rule orders two neighbouring pages of a sorted update` | same | same |
+| `cases/open-order` | `refused: no rule orders two neighbouring pages of a sorted update` | same | same |
+| `cases/repeats` | `refused: an update, sorted by the rules, still breaks one of them` | same | same |
+| `cases/repeats-fixed` | `3` | same | same |
+| `cases/same-middle` | `refused: no rule orders two neighbouring pages of a sorted update` | same | same |
 | `cases/two-blanks` | `refused: the input doesn't read as rules, an empty line, and updates of odd length` | same | same |
 
 **All builds agree with `fable run`.**

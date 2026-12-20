@@ -31,24 +31,31 @@
 //     finds the first neighbours a, b with r(a, b) false (`Scan`: `Clean` or `Break` with what is before and after),
 //     and only the lists without a and without b are tested. `oneOut` proves that no other removal can work, for
 //     any relation, with no transitivity: every other removal keeps a next to b (`brokenAt`).
+//   - S9, the one list a relation allows (2024 Day 5 part 2). `forced(eq, ok)(a, b)`: a and b are equal, or b may not
+//     come before a. `chainUnique`: a list whose neighbours are all forced is the only list with its counts whose every
+//     pair is allowed by `ok`, with no laws of `ok` (no transitivity, no order): the element just before the first
+//     place where the lists differ would have to come after it (`chainBefore`, `headsApart`). `decideInOrder`
+//     decides the chain test from a decision per pair, as a loop.
 //
 // The proofs split a computed `Bool` (`c(a, b) <= 0`, `top.height === r.height`) the usual way: the
 // recursive calls are made first, and a helper that takes the `Bool` as a variable splits it with `if`
 // (`mergeStep`, `carryStep`, …), so nothing about `Int` comparisons is ever needed.
 
 import { List, Cons, Nil, map, appendList, reverse, reverseOnto } from "fable:list"
-import { Nat, Z, S, natAdd, natLeq } from "fable:nat"
+import { Nat, Z, S, natAdd, natLeq, natLt } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { IsTrue, IsFalse, trivial } from "fable:prop"
+import { IsTrue, IsFalse, Absurd, trivial } from "fable:prop"
 import { both, either, not, andL, andR, andI, isTrueId, idIsTrue, bothSwap, bothFalseL, bothFalseR, neither, falseBy, laterTrue,
-  eitherBoth, eitherSkip, eitherDrop, Decided, Passes, Fails, decideBool } from "./prop.fab"
+  eitherBoth, eitherSkip, eitherDrop, Decided, Passes, Fails, decideBool, idIsTrueI, notBoth } from "./prop.fab"
 import { transport } from "./id.fab"
 import { succIf } from "./nat.fab"
 import { predEq, plusZero, plusSucc, plusAssoc, plusSwap, natLeqRefl, natLeqTrans, natLeqAntisym, otherWay,
   leqSucc, leqFalse, leqPlusFst, leqPlusSelf, upTo, leqSelf } from "./natprops.fab"
 import { tally, tallyMap, sumNat, sortBy, mergeBy, Run, MkRun, pushRuns, carryRun, mergeRuns, removals, revOntoAppend } from "./list.fab"
-import { anyWith, anyMapOut, removedFirst, removedSecond } from "./pairs.fab"
+import { anyWith, anyMapOut, removedFirst, removedSecond, allWith, allPairs, allWithElem, Found, MkFound, foundHere, foundLater,
+  elemCount, tallyFound, countSkip } from "./pairs.fab"
 import { Bin, toNat, binLeq, binLeqIs } from "./bin.fab"
+import { Elem } from "./elem.fab"
 
 // ---------------------------------------------------------------------------
 // S1. In order, and the same elements
@@ -692,6 +699,125 @@ erased function almostOut<A>(r : (A, A) -> Bool, xs : List<A>, pre : List<A>, a 
         eitherSkip(inOrder<A>(r, xs), anyWith<List<A>>((ys : List<A>) => inOrder<A>(r, ys), removals<A>(xs)),
           trans(cong((z : List<A>) => inOrder<A>(r, z), at), brokenIn<A>(r, pre, a, b, post, bad)), h))))
 
+
+// ---------------------------------------------------------------------------
+// S9. The one list a relation allows (2024 Day 5 part 2)
+// ---------------------------------------------------------------------------
+//
+// `ok(a, b)`: a may come before b. A list whose every pair passes ok (`allPairs`, lib/pairs.fab) is one the relation
+// allows, and there may be several, with no law of ok to say otherwise. A list xs in which every element and the next,
+// when they are not equal, have the next *forced* behind the first (not ok(b, a): b may not come before a) is the only
+// one with its counts (`chainUnique`). No law of ok is needed: if a list ys with the same counts began with w, not
+// xs's first element v, then w is further on in xs, and the element p just before its first occurrence there is not w
+// and is forced before it (`chainBefore`). But p is in ys too, after w, and every pair of ys passes ok: so ok(w, p),
+// a contradiction (`headsApart`). The equality of the elements is a test `eq` with soundness and reflexivity.
+
+// the chain test: equal neighbours, or the second forced behind the first
+function forced<A>(eq : (A, A) -> Bool, ok : (A, A) -> Bool) -> (A, A) -> Bool = (a : A, b : A) => eq(a, b) ? true : not(ok(b, a))
+// p must come before w: p is not w, and w may not come before p
+function forcedBefore<A>(eq : (A, A) -> Bool, ok : (A, A) -> Bool, w : A) -> (A) -> Bool = (p : A) => eq(p, w) ? false : not(ok(w, p))
+
+// Helper: "c, or else d", with c false, is "not c, and d"
+erased function orElseNot(c : Bool, d : Bool, nc : Id<Bool>[c, false], h : IsTrue(c ? true : d)) -> IsTrue(c ? false : d) {
+  if (c) { return switch nc { }; } else { return h; }
+}
+erased function notFirst(c : Bool, d : Bool, h : IsTrue(c ? false : d)) -> Id<Bool>[c, false] {
+  if (c) { return switch h { }; } else { return Refl; }
+}
+erased function thenSecond(c : Bool, d : Bool, h : IsTrue(c ? false : d)) -> IsTrue(d) {
+  if (c) { return switch h { }; } else { return h; }
+}
+// Helper: the next element is w, so v is forced before w
+erased function forcedHere<A>(eq : (A, A) -> Bool, ok : (A, A) -> Bool, v : A, x : A, w : A, exw : Id<A>[x, w], nv : Id<Bool>[eq(v, w), false],
+    h : IsTrue(eq(v, x) ? true : not(ok(x, v)))) -> IsTrue(forcedBefore<A>(eq, ok, w)(v)) =
+  orElseNot(eq(v, w), not(ok(w, v)), nv, transport<A, x, w>((z : A) => IsTrue(eq(v, z) ? true : not(ok(z, v))), exw)(h))
+
+// THE ELEMENT BEFORE THE FIRST w: v is not w and w is in xs2, so some element of Cons(v, xs2) is forced before w
+erased function chainBefore<A>(eq : (A, A) -> Bool, sound : (a : A, b : A, h : IsTrue(eq(a, b))) -> Id<A>[a, b], ok : (A, A) -> Bool,
+    v : A, xs2 : List<A>, w : A, hc : IsTrue(inOrder<A>(forced<A>(eq, ok), Cons(v, xs2))), nv : Id<Bool>[eq(v, w), false],
+    cnt : IsTrue(natLt(Z, tally<A>((z : A) => eq(z, w), xs2)))) -> Found<A>(forcedBefore<A>(eq, ok, w), Cons(v, xs2)) = switch xs2 {
+  Nil => switch cnt { };
+  Cons(x, rest) => switch decideBool(eq(x, w)) {
+    Passes(yes) => foundHere<A>(forcedBefore<A>(eq, ok, w), v, Cons(x, rest),
+      forcedHere<A>(eq, ok, v, x, w, sound(x, w, idIsTrueI<eq(x, w)>(yes)), nv,
+        andL(leads<A>(forced<A>(eq, ok), v, Cons(x, rest)), inOrder<A>(forced<A>(eq, ok), Cons(x, rest)), hc)));
+    Fails(no) => foundLater<A>(forcedBefore<A>(eq, ok, w), v, Cons(x, rest),
+      chainBefore<A>(eq, sound, ok, x, rest, w, andR(leads<A>(forced<A>(eq, ok), v, Cons(x, rest)), inOrder<A>(forced<A>(eq, ok), Cons(x, rest)), hc),
+        no, countSkip<A>((z : A) => eq(z, w), x, rest, no, cnt)));
+  };
+}
+
+// Helper: w is first in ys, not in xs, so it is further on in xs
+erased function firstCount(x : Bool, y : Bool, m : Nat, n : Nat, nx : Id<Bool>[x, false], hy : IsTrue(y), e : Id<Nat>[succIf(x, m), succIf(y, n)])
+    -> IsTrue(natLt(Z, m)) {
+  if (x) { return switch nx { }; }
+  if (y) { return transport<Nat, S(n), m>((k : Nat) => IsTrue(natLt(Z, k)), sym(e))(trivial); }
+  return switch hy { };
+}
+// Helper: p is in xs and forced before w; it is in ys too, after w, where every pair passes ok
+erased function apartAt<A>(eq : (A, A) -> Bool, sound : (a : A, b : A, h : IsTrue(eq(a, b))) -> Id<A>[a, b], rf : (a : A) -> IsTrue(eq(a, a)),
+    ok : (A, A) -> Bool, xs : List<A>, w : A, ys2 : List<A>, hy : IsTrue(allPairs<A>(ok, Cons(w, ys2))), e : SameCounts<A>(xs, Cons(w, ys2)),
+    p : A, mp : Elem<A>[p, xs], hp : IsTrue(forcedBefore<A>(eq, ok, w)(p))) -> Absurd =
+  apartFound<A>(eq, sound, ok, w, ys2, hy, p, thenSecond(eq(p, w), not(ok(w, p)), hp),
+    tallyFound<A>((z : A) => eq(p, z), ys2, countSkip<A>((z : A) => eq(p, z), w, ys2, notFirst(eq(p, w), not(ok(w, p)), hp),
+      transport<Nat, tally<A>((z : A) => eq(p, z), xs), tally<A>((z : A) => eq(p, z), Cons(w, ys2))>((k : Nat) => IsTrue(natLt(Z, k)), e((z : A) => eq(p, z)))(
+        elemCount<A>((z : A) => eq(p, z), xs, p, mp, rf(p))))))
+erased function apartFound<A>(eq : (A, A) -> Bool, sound : (a : A, b : A, h : IsTrue(eq(a, b))) -> Id<A>[a, b], ok : (A, A) -> Bool,
+    w : A, ys2 : List<A>, hy : IsTrue(allPairs<A>(ok, Cons(w, ys2))), p : A, hp : IsTrue(not(ok(w, p))), f : Found<A>((z : A) => eq(p, z), ys2)) -> Absurd = switch f {
+  MkFound(y, my, oky) => notBoth(ok(w, p),
+    transport<A, y, p>((z : A) => IsTrue(ok(w, z)), sym(sound(p, y, oky)))(
+      allWithElem<A>((b : A) => ok(w, b), ys2, y, my)(andL(allWith<A>((b : A) => ok(w, b), ys2), allPairs<A>(ok, ys2), hy))), hp);
+}
+// different first elements: impossible
+erased function headsApart<A>(eq : (A, A) -> Bool, sound : (a : A, b : A, h : IsTrue(eq(a, b))) -> Id<A>[a, b], rf : (a : A) -> IsTrue(eq(a, a)),
+    ok : (A, A) -> Bool, v : A, xs2 : List<A>, w : A, ys2 : List<A>, hx : IsTrue(inOrder<A>(forced<A>(eq, ok), Cons(v, xs2))),
+    hy : IsTrue(allPairs<A>(ok, Cons(w, ys2))), e : SameCounts<A>(Cons(v, xs2), Cons(w, ys2)), no : Id<Bool>[eq(v, w), false]) -> Absurd =
+  switch chainBefore<A>(eq, sound, ok, v, xs2, w, hx, no,
+      firstCount(eq(v, w), eq(w, w), tally<A>((z : A) => eq(z, w), xs2), tally<A>((z : A) => eq(z, w), ys2), no, rf(w), e((z : A) => eq(z, w)))) {
+    MkFound(p, mp, hp) => apartAt<A>(eq, sound, rf, ok, Cons(v, xs2), w, ys2, hy, e, p, mp, hp);
+  }
+
+// THE ONE LIST: a chain of forced neighbours is every list with its counts that the relation allows
+erased function chainUnique<A>(eq : (A, A) -> Bool, sound : (a : A, b : A, h : IsTrue(eq(a, b))) -> Id<A>[a, b], rf : (a : A) -> IsTrue(eq(a, a)),
+    ok : (A, A) -> Bool, xs : List<A>, ys : List<A>, hx : IsTrue(inOrder<A>(forced<A>(eq, ok), xs)), hy : IsTrue(allPairs<A>(ok, ys)),
+    e : SameCounts<A>(xs, ys)) -> Id<List<A>>[xs, ys] = switch xs {
+  Nil => switch ys {
+    Nil => Refl;
+    Cons(b, u) => nilCons<A>(b, u, tally<A>((z : A) => true, u), e((z : A) => true));
+  };
+  Cons(v, xs2) => switch ys {
+    Nil => consNil<A>(v, xs2, tally<A>((z : A) => true, xs2), e((z : A) => true));
+    Cons(w, ys2) => switch decideBool(eq(v, w)) {
+      Passes(yes) => consEq<A>(v, w, xs2, ys2, sound(v, w, idIsTrueI<eq(v, w)>(yes)),
+        chainUnique<A>(eq, sound, rf, ok, xs2, ys2, andR(leads<A>(forced<A>(eq, ok), v, xs2), inOrder<A>(forced<A>(eq, ok), xs2), hx),
+          andR(allWith<A>((y : A) => ok(w, y), ys2), allPairs<A>(ok, ys2), hy),
+          (p) => tailCounts<A>(v, w, xs2, ys2, sound(v, w, idIsTrueI<eq(v, w)>(yes)), e)(p)));
+      Fails(no) => switch headsApart<A>(eq, sound, rf, ok, v, xs2, w, ys2, hx, hy, e, no) { };
+    };
+  };
+}
+
+// the chain test decided from a decision at each pair of neighbours: a loop that stops at the first pair that fails.
+// `e` says that the answer for the whole list is the answer for what is left
+function decideInOrder<A>(erased r : (A, A) -> Bool, d : (a : A, b : A) -> Decided(r(a, b)), xs : List<A>) -> Decided(inOrder<A>(r, xs)) =
+  decideOrderFrom<A>(r, d, xs, xs, Refl)
+function decideOrderFrom<A>(erased r : (A, A) -> Bool, d : (a : A, b : A) -> Decided(r(a, b)), erased xs : List<A>, rest : List<A>,
+    erased e : Id<Bool>[inOrder<A>(r, xs), inOrder<A>(r, rest)]) -> Decided(inOrder<A>(r, xs)) = switch rest {
+  Nil => Passes(inOrder<A>(r, xs), e);
+  Cons(a, more) => switch more {
+    Nil => Passes(inOrder<A>(r, xs), e);
+    Cons(b, tail) => switch d(a, b) {
+      Passes(yes) => decideOrderFrom<A>(r, d, xs, more, trans(e, orderYes<A>(r, a, b, tail, yes)));
+      Fails(no) => Fails(inOrder<A>(r, xs), trans(e, orderNo<A>(r, a, b, tail, no)));
+    };
+  };
+}
+// Helper: one pair of neighbours decided, inside `inOrder`
+erased function orderYes<A>(r : (A, A) -> Bool, a : A, b : A, tail : List<A>, yes : Id<Bool>[r(a, b), true])
+    -> Id<Bool>[inOrder<A>(r, Cons(a, Cons(b, tail))), inOrder<A>(r, Cons(b, tail))] = cong((z : Bool) => both(z, inOrder<A>(r, Cons(b, tail))), yes)
+erased function orderNo<A>(r : (A, A) -> Bool, a : A, b : A, tail : List<A>, no : Id<Bool>[r(a, b), false])
+    -> Id<Bool>[inOrder<A>(r, Cons(a, Cons(b, tail))), false] = cong((z : Bool) => both(z, inOrder<A>(r, Cons(b, tail))), no)
+
 export {
   leads, inOrder, SameCounts, Reflexive, Transitive, Antisymmetric, Total,
   notAbove, skipTrue, zeroSo, succIfInj, leadsTrans, noneBelow, headBelow, tailCounts, nilCons, consNil, consEq, sortedUnique,
@@ -703,5 +829,7 @@ export {
   above, over, layerOne, layers, layerStep, layersCons, layersNil, succUp, layerLow, highStep, layerHigh, sumLayers, layersSame, underSum, sumCounts,
   inOrderLoop, inOrderLoopSound, inOrderLoopComplete, leadsMapIs, inOrderMapIs, leadsBoth, inOrderBoth,
   brokenIn, brokenAt, noneLater, oneOut, Scan, Clean, Break, scanFrom, keepStep, scanChain, almostInOrder, decideAlmost,
-  cleanAlmost, withoutA, withoutB, neitherOut, almostOut
+  cleanAlmost, withoutA, withoutB, neitherOut, almostOut,
+  forced, forcedBefore, orElseNot, notFirst, thenSecond, forcedHere, chainBefore, firstCount, apartAt, apartFound, headsApart, chainUnique,
+  decideInOrder, decideOrderFrom, orderYes, orderNo
 }

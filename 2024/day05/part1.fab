@@ -255,10 +255,14 @@ function pairBy(erased rules : List<Rule>, erased t : Tab<Rule, Listed<Rule>(rul
 // is obeyed by every pair" are one statement, two "every"s exchanged (`pairsAllOut`, `pairsAllIn`)
 function decideUpdate(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
     erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), u : Update) -> Decided(inOrder(rules)(u)) =
-  decidedIff(allPairs<Num>((a : Num, b : Num) => fine(rules, a, b), pages(u)), rightOrder(rules, pages(u)),
-    decideAllPairs<Num>((a : Num, b : Num) => fine(rules, a, b), (a : Num, b : Num) => pairOk(rules, t, m, sound, complete, a, b), pages(u)),
-    (h) => pairsAllOut<Rule, Num>((r : Rule, a : Num, b : Num) => not(says(r, b, a)), rules, pages(u))(h),
-    (h) => pairsAllIn<Rule, Num>((r : Rule, a : Num, b : Num) => not(says(r, b, a)), rules, pages(u))(h))
+  decideOrder(rules, t, m, sound, complete, pages(u))
+// Helper: the same for any list of pages (part 2 decides the pages it puts in order)
+function decideOrder(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), ps : List<Num>) -> Decided(rightOrder(rules, ps)) =
+  decidedIff(allPairs<Num>((a : Num, b : Num) => fine(rules, a, b), ps), rightOrder(rules, ps),
+    decideAllPairs<Num>((a : Num, b : Num) => fine(rules, a, b), (a : Num, b : Num) => pairOk(rules, t, m, sound, complete, a, b), ps),
+    (h) => pairsAllOut<Rule, Num>((r : Rule, a : Num, b : Num) => not(says(r, b, a)), rules, ps)(h),
+    (h) => pairsAllIn<Rule, Num>((r : Rule, a : Num, b : Num) => not(says(r, b, a)), rules, ps)(h))
 
 // Helper: the middle page as an `Int`, and that it is the value the specification adds
 function midInt(u : Update) -> Int = binInt(u.mid.bin)
@@ -391,4 +395,5 @@ effect function main() -{IO}-> Unit {
 
 export { Rule, MkRule, Update, MkUpdate, pages, Manual, MkManual, samePage, says, obeys, rightOrder, inOrder, middle, answer,
          showRule, showUpdate, write, guess, middleOf, pageCode, ruleCode, sameRule, lookup, keyOk, found, Table, MkTable, tableOf,
-         fine, pairOk, codeBound, buildTab, p1, p2, rule }
+         fine, samePageOf, valueOf, pairOk, decideUpdate, decideOrder, codeBound, buildTab, p1, p2, rule,
+         n13, n29, n47, n53, n61, n75, n97, exampleRules, u1, u2, u3, u4, u5, u6 }

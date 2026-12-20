@@ -5,6 +5,11 @@
                                                              # U updates of odd length <= L, distinct pages
     python3 2024/day05/reference/gen.py long N               # one update of N pages (N odd), chained rules
                                                              # i|i+1, in order: the program's deepest walk
+    python3 2024/day05/reference/gen.py ordered SEED P K B U L  # a hidden order of P pages: every page and the
+                                                             # next have a rule, other pairs one with K% chance,
+                                                             # and B% of the pairs a backward rule too (cycles);
+                                                             # U updates of odd length <= L: runs of the order or
+                                                             # random pages, shuffled or not (part 2's sweep)
 
 Repeating the real input's updates repeats the work per update, but not the rules: a larger rule set comes from
 `random`. Half of the random updates are put in an order the rules allow where they can (sorted by how many rules
@@ -49,6 +54,31 @@ def main():
             up = rng.sample(pages, n)
             if rng.random() < 0.5:
                 up.sort(key=lambda x: -wins[x])
+            updates.append(up)
+        emit(rules, updates)
+    elif mode == "ordered":
+        seed, p, k, b, u, l = map(int, sys.argv[2:8])
+        rng = random.Random(seed)
+        hidden = list(range(10, 10 + p))
+        rng.shuffle(hidden)
+        rules = []
+        for i in range(p):
+            for j in range(i + 1, p):
+                if j == i + 1 or rng.randrange(100) < k:
+                    rules.append((hidden[i], hidden[j]))
+                if rng.randrange(100) < b:
+                    rules.append((hidden[j], hidden[i]))
+        rng.shuffle(rules)
+        updates = []
+        for _ in range(u):
+            n = rng.randrange(1, min(l, p) + 1, 2)
+            if rng.random() < 0.5:
+                at = rng.randrange(0, p - n + 1)
+                up = hidden[at:at + n]
+            else:
+                up = rng.sample(hidden, n)
+            if rng.random() < 0.7:
+                rng.shuffle(up)
             updates.append(up)
         emit(rules, updates)
     elif mode == "long":

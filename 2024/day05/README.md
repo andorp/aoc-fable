@@ -25,7 +25,7 @@ Today's ideas:
   rule"). One theorem, proven once for any test, says that these are the same statement ([`lib/pairs.fab`](../../lib/pairs.fab) P11,
   `pairsAllOut`, `pairsAllIn`).
 
-Hitchhiker sections: §9 (`prop`, `Id`), §23 (erasure), §25 (recursion and the stack). Checked with the released fable 0.48.0.
+Hitchhiker sections: §9 (`prop`, `Id`), §23 (erasure), §25 (recursion and the stack). Checked with the released fable 0.48.0. Part 2 begins at [Part 2](#part-2).
 
 ## 1. The specification
 
@@ -269,7 +269,7 @@ Each variant was checked in the scratchpad. When a pin and a proof both fail, th
 | look up a\|b instead of b\|a | `pairOk` | ``cannot unify Id<Option<Listed<Rule>(rules)>>[lookup(rules, t, m, MkRule(b, a)), lookup(rules, t, m, MkRule(b, a))] with Id<…>[lookup(rules, t, m, MkRule(b, a)), lookup(rules, t, m, MkRule(a, b))]`` |
 | skip the completeness test (`trivial`) | `tableOf` | ``cannot unify Truth with IsTrue(allWith<Rule>(found(rules, t, m), rules))`` |
 | skip the key test (`trivial`) | `tableOf` | ``cannot unify Truth with IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t))`` |
-| decide only the first two pages (`takeNat(S(S(Z)), pages(u))`) | `decideUpdate` | ``cannot unify Decided(allPairs<Num>(…, takeNat<Num>(S(S(Z)), pages(u)))) with Decided(allPairs<Num>(…, pages(u)))`` |
+| decide only the first two pages (`takeNat(S(S(Z)), pages(u))`) | `decideUpdate` | ``cannot unify Decided(rightOrder(rules, takeNat<Num>(S(S(Z)), pages(u)))) with Decided(inOrder(rules)(u))`` |
 | add the middle page + 1 | `midIntIs` | ``cannot unify Id<Int>[binInt(u.mid.bin), natToInt(numValue(u.mid))] with Id<Int>[midInt(u), natToInt(middle(u))]`` |
 | `ruleCode` as x + y (codes collide) | the table's test, at run time | `refused: the table of rules doesn't hold every rule`, on the input (the example passes: no two of its rules collide) |
 | `obeys` with `says(r, a, b)` (pins deleted) | `decideUpdate` | ``cannot unify IsTrue(allWith<Rule>((r : Rule) => allPairs<Num>((a : Num, b : Num) => not(says(r, b, a)), pages(u)), rules)) with IsTrue(rightOrder(rules, pages(u)))`` |
@@ -306,7 +306,7 @@ a page written with a leading zero, pages of twelve digits, a line that isn't a 
 `write` prints a manual without updates with no empty line). [`results.md`](results.md) has
 each under `fable run` and both bundles: they agree. The sweep ([`reference/sweep.py`](reference/sweep.py)) draws 300 manuals of 3 to 14 pages, from no
 rules to every rule in both directions, half of the updates sorted by how many rules put a page first so that both verdicts occur: 600 runs, no
-difference and no refusal.
+difference and no refusal. (Since part 2 the sweep runs both parts, and half of its manuals come from a hidden order instead: section 14.)
 
 ## What is *not* proven
 
@@ -318,3 +318,267 @@ difference and no refusal.
   print alike would both be accepted. With digits, `|`, `,` and one empty line, we see no way for that to happen, but it isn't proven.
 - **Getting to the lines**: reading the file and `exactLines`.
 - **The compiler** and node.
+
+# Part 2
+
+**Puzzle.** Put each update that is *not* in the right order into the right order, and add up the middle pages of those updates only.
+In the example, 75,97,47,61,53 becomes 97,75,47,61,53, and the three middles add up to **123**. Of our 200 updates, 110 are wrong (1,532
+pages). The reference ([`reference/part2.py`](reference/part2.py)) closes the rules between an update's pages under transitivity and puts
+each page at the place given by how many pages it can reach. It prints **6004**.
+
+**What doesn't carry over.** Part 1 *decided* a property of the input, and its table of rules with proven misses decides it both ways.
+Part 2 has to *produce* something, a list of pages, and the puzzle's sentence says which: "the right order". That is a description, like
+[2024 Day 1](../day01/README.md)'s "in ascending order", and the same question comes first: does only one list fit it? Day 1 had a total
+order, and `sortedUnique` answered yes. Here the answer depends on the rules. With the single rule 1|2, the update 2,1,3 has three right
+orders (1,2,3, 1,3,2 and 3,1,2) with three different middles. The puzzle takes for granted that this never happens. We can't take that for
+granted. The program has to check it.
+
+**Plan.**
+
+1. Write "the right order" as the specification allows it: any list with the update's pages (`SameCounts`) that part 1's `rightOrder`
+   accepts. A sum of middles is then a *relation*, `Fixed`, which may allow several sums.
+2. Prove that a cheap test of the fixed list makes the relation allow only one sum, so that the number printed is *the* answer: the
+   neighbours of the fixed list are each forced by a rule (`chainUnique`, new in [`lib/sorted.fab`](../../lib/sorted.fab) S9).
+3. Find the order with any algorithm, trusted for nothing (Kahn's), and let it only steer `lib/list.fab`'s merge sort, whose output is proven
+   to have the input's pages for every comparator ([2024 Day 1](../day01/README.md)'s `sortCounts`).
+4. Decide the sorted list with part 1's table: in the right order (every pair), and each pair of neighbours forced.
+
+Today's ideas:
+
+- **"The" answer from a test of one witness.** The answer's type says that *every* fixing of the input has the printed sum (`oneFixed`). It is not
+  tested over every fixing. It comes from a uniqueness theorem whose hypothesis is a linear test of the one list the program built.
+- **Uniqueness with no laws.** The rules are not an order: globally they go round in circles (part 1). `chainUnique` holds for *any* relation:
+  a list whose neighbours are forced is the only one the relation allows. It needs no transitivity, and the proof needs no algorithm.
+- **An untrusted order steering a proven sort.** The comparator only has to be good for the result to pass. A plain comparator that asks the
+  rules directly is not good enough on some inputs (section 11).
+
+## 9. The specification: some right order, and its middle
+
+```fable
+function valueOr(o : Option<Num>) -> Nat = switch o { None => Z; Some(x) => numValue(x); }
+function midPage(ys : List<Num>) -> Nat = valueOr(nth<Num>(ys, half(lengthNat(ys))))
+```
+
+Part 1 cut each update at its middle when reading. A fixed list is a new list, so its middle is read off it: the page at position ⌊length/2⌋,
+counted from 0. A fixed list has the update's pages, so its length is odd. `half` is `lib/nat.fab`'s structural halving, and `nth` is
+`lib/list.fab`'s `Nat`-indexed one.
+
+```fable
+data Fixed(rules : List<Rule>)[us : List<Update>, n : Nat] {
+  FNil -> Fixed(rules)[Nil, Z]
+  | FKeep<u : Update, us : List<Update>, n : Nat>(ok : Id<Bool>[inOrder(rules)(u), true], rest : Fixed(rules)[us, n]) -> Fixed(rules)[Cons(u, us), n]
+  | FFix<u : Update, us : List<Update>, n : Nat>(bad : Id<Bool>[inOrder(rules)(u), false], ys : List<Num>, same : SameCounts<Num>(pages(u), ys),
+      right : IsTrue(rightOrder(rules, ys)), rest : Fixed(rules)[us, n]) -> Fixed(rules)[Cons(u, us), natAdd(midPage(ys), n)]
+}
+```
+
+`Fixed(rules)[us, n]` says that n is a sum the puzzle allows for the updates `us`. An update in order adds nothing (`FKeep`). One that is not
+adds the middle of *some* list `ys` with its pages (`SameCounts`, [2024 Day 1](../day01/README.md): a rearrangement stated by counting) that is
+in the right order by part 1's own `rightOrder`. Both verdicts are `Id<Bool>`s against part 1's `inOrder`, so the specification is part 1's
+and nothing else. `Fixed` doesn't say which `ys`, so it may relate the input to several sums. The puzzle assumes it doesn't, and section 10
+proves it for our input.
+
+## 10. One right order: the neighbours are forced
+
+When is a list in the right order the only one? Take a list in which every page and the next are *forced*: a rule puts the second after the
+first (or they are the same page). With 97,75,47,61,53 and the example's rules: 97|75, 75|47, 47|61, 61|53. Then nothing else is in the right
+order. Suppose another arrangement ys starts with w instead of the first page v. w is somewhere later in our list. Look at the page p just
+before its first occurrence there: p is not w, and a rule says p|w. In ys, p comes after w, which breaks that rule. So ys starts with v too, and
+the same argument goes on with the tails.
+
+That is the whole proof, and it uses nothing about the rules: no transitivity, no "no cycles". It is a theorem for any relation `ok` (a may
+come before b), with any element type that has a sound and reflexive equality test:
+
+```fable
+function forced<A>(eq : (A, A) -> Bool, ok : (A, A) -> Bool) -> (A, A) -> Bool = (a : A, b : A) => eq(a, b) ? true : not(ok(b, a))
+```
+
+```fable
+erased function chainUnique<A>(eq : (A, A) -> Bool, sound : (a : A, b : A, h : IsTrue(eq(a, b))) -> Id<A>[a, b], rf : (a : A) -> IsTrue(eq(a, a)),
+    ok : (A, A) -> Bool, xs : List<A>, ys : List<A>, hx : IsTrue(inOrder<A>(forced<A>(eq, ok), xs)), hy : IsTrue(allPairs<A>(ok, ys)),
+    e : SameCounts<A>(xs, ys)) -> Id<List<A>>[xs, ys] = switch xs {
+```
+
+`inOrder` is lib/sorted.fab's chain test ("each element and the next"), which since [2024 Day 2](../day02/README.md) is about any relation.
+The steps of the paper proof are lemmas. `chainBefore` walks to the first w and returns p, with the proof that p is forced before w (a
+`Found`, from [2025 Day 9](../../2025/day09/README.md)). `headsApart` finds p in ys behind w and applies `allPairs` there. The counting
+steps ("w is later in xs", "p is in ys") come from `SameCounts` at the test "equal to w" and are new in [`lib/pairs.fab`](../../lib/pairs.fab) P12:
+`elemCount` (a member that passes q makes `tally(q, xs)` positive), `tallyFound` (a positive count gives a witness) and `countSkip`.
+There is still no equality on the elements beyond the test, as on Day 1.
+
+The day instantiates it at the *values* of the pages (`map(numValue, ys)`, with `natEq`), since two `Num`s that print differently (`01`, `1`)
+are one page to `samePage`, and an `Id<List<Num>>` would distinguish them. The middle then agrees by `midsFrom`, which reads the same
+position of two lists with the same values:
+
+```fable
+function ahead(rules : List<Rule>) -> (Num, Num) -> Bool = forced<Num>(samePage, (a : Num, b : Num) => fine(rules, a, b))
+```
+
+```fable
+erased function oneFixed(rules : List<Rule>, us : List<Update>, n : Nat, k : Nat, s : Settled(rules)[us, n], f : Fixed(rules)[us, k]) -> Id<Nat>[k, n] = switch s {
+```
+
+`Settled` is `Fixed` with one more field per fixed update, `only : IsTrue(chain<Num>(ahead(rules), ys))`, the chain test with part 1's `fine`
+as `ok` ("b after a breaks no rule"). `oneFixed` takes the certificate and *any* `Fixed` of the same updates apart side by side. A `Keep`
+against a `Fix` contradicts the two verdicts (`apartB`). Two `Fix`es have the same middle by `midsAgree` (that is, `chainUnique`), and the
+rest by induction.
+
+**The test is not too strict.** If an update has exactly one right order, its neighbours are forced: if the rules didn't order two neighbours,
+swapping them would give a second right order (no other pair changes sides). So the chain test refuses exactly the updates with several right
+orders, *given* a list in the right order. This is Kahn's criterion for a unique topological order (at every step exactly one page is free).
+It is a paper argument, and it is about completeness only: a refusal is never a wrong number. "What is *not* proven" lists it.
+
+**But it asks for more than the puzzle does.** The specification only needs every right order to have the same *middle*, and the test asks for
+one *order*. With the rules 1|3, 2|3, 3|4, 3|5 the update 3,1,2,4,5 has four right orders (1 and 2 either way, 4 and 5 either way), all with 3
+in the middle: the puzzle's sum exists, and the program refuses it (`cases/same-middle`). A certificate for "one middle" would show, for the middle
+page v, that the pages that must come before v number exactly ⌊n/2⌋ and those that must come after it the rest, and that needs reachability
+through chains of rules, not one rule per pair of neighbours. We kept the simpler test, which our input passes.
+
+## 11. The program: Kahn's order, steering a proven sort
+
+**Sorting by the rules directly is not enough.** The obvious solution is to sort with the comparator "a before b if a rule a|b exists". That
+is right on our input, where every pair of pages in an update has a rule. In general a comparison sort needs a total order: with the rules
+1|2 and 2|3 and no 1|3, the comparator calls 1 and 3 equal, and merge sort is free to leave 3 in front of 1. On 3,1,2 it does. The order
+1,2,3 is still forced, so the specification has one answer. We built that variant: it refuses
+`cases/chain` ("an update, sorted by the rules, still breaks one of them") and 13 of the sweep's 300 instances, all of which have an answer.
+Since `rightOrder` is tested, it is always a refusal, never a wrong number.
+
+**The technique: a topological sort.** Kahn's algorithm counts, for each page, the pages that a rule puts before it, repeatedly takes a page
+with none left, and lowers the counts of the pages after it. It is plain effect code with arrays, n² lookups to count and n² to release, for
+n pages. A page of a cycle is taken when no page is free, so it always returns a list:
+
+```fable
+effect function kahn(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, ps : List<Num>) -{IO}-> List<Num> {
+```
+
+The program doesn't use its result as the fixed list, because nothing proves it has the update's pages. It turns it into a comparator, the
+position of a page in Kahn's order, and sorts the update's own pages with lib/list.fab's `sortBy`:
+
+```fable
+function byRank(order : List<Num>) -> (Num, Num) -> Int = (a : Num, b : Num) => rankIn(order, a, 0) - rankIn(order, b, 0)
+```
+
+```fable
+  fixWith(rules, t, m, sound, complete, u, done, bad, a, c, sortBy<Num>(c, pages(u)), Refl)
+```
+
+`sortCounts` ([2024 Day 1](../day01/README.md)) says that `sortBy(c, xs)` has xs's counts for *every* comparator c, so a Kahn bug, a wrong
+rank, even a comparator that isn't an order, can only produce a list that fails the next tests. `fixBy` passes the sorted list with
+`Refl` and `fixWith` keeps the equation erased: the JavaScript sorts once.
+
+**Two decisions with the table of part 1.** `decideOrder` is part 1's decision of `rightOrder`, generalized from an update's pages to any
+list (every pair, one lookup each). `decideInOrder` (new in lib/sorted.fab S9) decides the chain test from a decision per neighbour pair,
+as a loop. The decision per pair, `aheadOk`, compares the pages in binary (`decideSame`, `binEq` with `binComplete`) and otherwise reuses part 1's
+`pairOk` with the pages swapped: "b before a is fine" is false exactly when the rule a|b is found.
+
+```fable
+    Fails(broken) => Refused(rules, Cons(u, done), "refused: an update, sorted by the rules, still breaks one of them");
+    Passes(right) => switch decideInOrder<Num>(ahead(rules), (x : Num, y : Num) => aheadOk(rules, t, m, sound, complete, x, y), ys) {
+      Fails(open) => Refused(rules, Cons(u, done), "refused: no rule orders two neighbouring pages of a sorted update");
+```
+
+The two refusals say which test failed, not why. The first means the rules have no right order for these pages (a cycle, a rule X|X with X
+twice), or the sort was steered wrong. The second means there are several right orders.
+
+**Costs.** Per wrong update of n pages: Kahn's 2n² lookups, the sort's O(n log n) comparisons (each `rankIn` O(n), so O(n² log n) in the worst
+case, small at n ≤ 23), the right-order decision's n(n−1)/2 lookups and the chain test's n − 1. The check costs less than the hint, as a
+certificate should. On the input the 110 wrong updates have Σn² = 24,102, so about 75,000 lookups. A profile of a large instance (1,000 updates of up to 99 pages)
+has 65% of the time in the lookups (`sameRule`, `tabFind`, `binInt`) and 9% in Kahn's own loops.
+
+**The loop.** The certificate is a list indexed by the updates, built by adding one update in front, so the program goes through the updates from
+the last, in a tail call over `reverse(updates)` ([2025 Day 10](../../2025/day10/README.md)'s `solveBack`). The result is about
+`reverse(reverse(updates))`, and an erased `transportT` along `reverseReverse` (`turned`) makes it about the updates. Each step carries
+`Sofar`: the total as an `Int`, and erased, the `Nat` sum, the `Settled` so far and their equation. A fixed update adds `midPageInt(ys)`, the
+middle page read in binary, proven equal to `natToInt(midPage(ys))` (`intOrIs`, `addOk`). The answer:
+
+```fable
+data Answer2(text : List<String>) {
+  MkAnswer2(m : Doc<Manual>(write, text), total : Int, erased n : Nat, erased fixed : Fixed(m.doc.rules)[m.doc.updates, n],
+    erased only : (k : Nat, f : Fixed(m.doc.rules)[m.doc.updates, k]) -> Id<Nat>[k, n], erased ok : Id<Int>[total, natToInt(n)])
+}
+```
+
+The reading is part 1's: printed back. The input has a sum the puzzle allows (`fixed`), every sum it allows is that one (`only`), and the total
+is it. `printed` proves that the text printed is `showInt` of any allowed sum.
+
+In the optimized bundle `settleBack` is a `while (true)` loop, `fixWith` is two `switch`es on tags and a call of `sortBy`, and `MkSofar` has
+one field, the total. `Settled`, `Fixed`, `oneFixed`, `chainUnique` and the counts are gone.
+
+## 12. Pins (part 2)
+
+```fable
+const firstFixed : Id<Bool>[both(rightOrder(exampleRules, fix1), chain<Num>(ahead(exampleRules), fix1)), true] = Refl;
+const firstMiddle : Id<Nat>[midPage(fix1), numValue(n47)] = Refl;
+```
+
+The puzzle's first fixing, 97,75,47,61,53, is in the right order and passes the chain test, and its middle is 47. `chainSides` pins `forced`
+in both directions: with the rule 1|2, the chain 1,2 passes, 2,1 fails, 1,3 fails (no rule), and 1,1 passes (the same page). A whole
+`Settled` certificate is built at compile time for the rules 1|2, 2|3 and the updates 2,1,3 (fixed to 1,2,3 by `sortBy` with a rank,
+evaluated by the checker) and 1,5,2 (in order), and `smallSum` applies `oneFixed` to it: every fixing of that manual has the sum 2. The
+puzzle's 123 is in `results.md`, from `fable run`.
+
+`SFix(twoThree, Refl, …)` with `Refl` for the verdict of `wrongOne`, a constant update, is refused
+(``cannot unify switch switch wrongOne.front { … } … with false``): the checker didn't unfold the projection inside the constructor's
+argument. The same `Refl` as a lemma on its own checks, so the pin passes named lemmas (`wrongBad()`, `rightGood()`).
+
+## 13. Try breaking it (part 2)
+
+| variant | caught by | error |
+|---|---|---|
+| skip the chain test (`only` as `Refl`) | `fixWith` | ``cannot unify Id<Bool>[chain<Num>(ahead(rules), ys), chain<Num>(ahead(rules), ys)] with Id<Bool>[chain<Num>(ahead(rules), ys), true]`` |
+| take the right-order decision's `Fails` for a `Passes` | `fixWith` | ``cannot unify Id<Bool>[rightOrder(rules, ys), false] with Id<Bool>[rightOrder(rules, ys), true]`` |
+| keep the update's own pages instead of the sorted list | `fixWith` | ``cannot unify SameCounts<Num>(pages(u), ys) with SameCounts<Num>(pages(u), pages(u))`` |
+| the chain test as "a rule allows it" (`samePage(a, b) ? true : fine(rules, a, b)`) | `chainSides`; without the pins, `midsAgree` | ``cannot unify IsTrue(ahead(rules)(a, b)) with IsTrue(forced<Nat>(natEq, fineV(rules))(numValue(a), numValue(b)))`` |
+| the chain's lookup with a and b swapped (`pairOk(…, a, b)`) | `aheadBy` | ``cannot unify Id<Bool>[not(fine(rules, a, b)), not(true)] with Id<Bool>[not(fine(rules, b, a)), false]`` |
+| the program adds the page after the middle | `addOk` | ``cannot unify Id<Int>[(switch switch ys { … }) + natToInt(n), …] with Id<Int>[midPageInt(ys) + …, …]`` |
+| the specification's and the program's middle both one further | `firstMiddle` | ``cannot unify Id<Nat>[midPage(fix1), midPage(fix1)] with Id<Nat>[midPage(fix1), numValue(n47)]`` |
+| an update in order adds its middle too (`FKeep`, `SKeep` and the program) | `oneFixed`, until its `Keep` arm adds the middle on both sides too; then the pin `smallSettled` | ``cannot unify Settled(twoThree)[Cons<Update>(rightOne(), Nil<Update>), natAdd(midPage(pages(rightOne())), Z)] with Settled(twoThree)[…, Z]`` |
+| sort with the rules as the comparator, no Kahn | nothing: it is a hint | refuses `cases/chain` and 13 of the sweep's 300 instances, which have answers |
+
+The first five are the program skipping or weakening a test that a proof relies on, and each is a type error at the step that uses it. The
+weakened chain test is the interesting one: "the neighbours are allowed in this order" is what a sort guarantees, and it is not enough for
+uniqueness. The pin `chainSides` catches it first (1,3 would pass), and without the pins the theorem's instance does. The joint mistakes in
+the specification and the program are the pins' job, as in part 1. The last row is not a mistake the proofs can see: a worse hint only
+refuses more.
+
+## 14. Running it (part 2)
+
+```
+fable run 2024/day05/part2.fab 2024/day05/example     # 123
+fable run 2024/day05/part2.fab 2024/day05/input       # 6004
+scripts/run.sh 2024 5 2                               # both bundles, timed
+python3 2024/day05/reference/sweep.py                 # 300 random manuals, both parts, against the references
+```
+
+`fable check` takes about 35 s: 24 s of it is part 1, checked again because part 2 imports it, pins included. Part 2's proofs take about 2 s,
+`firstFixed` 8.5 s (part 1's 21 rules at the ten pairs of a list, like part 1's verdict pins), and the whole small certificate with `oneFixed`
+applied to it under a second.
+
+Both bundles take 0.13 s on the input, 0.19 s on it three times over and 0.46 s ten times over (`gen.py repeat`). With rules for every pair
+of 100 pages and 1,000 updates of up to 99 pages (`gen.py ordered 7 100 100 0 1000 99`) they take 3.6 s, and with 400 pages, 79,800 rules and
+30 updates of up to 399 pages (`ordered 9 400 100 0 30 399`) 4.8 s plain and 4.0 s optimized. That is O(n²) lookups per update, each O(log R). The reference's closure is
+O(n³) per update and takes 8.6 s and 13.1 s there.
+
+The new cases are `chain` (1|2, 2|3, no 1|3: 3,1,2 is fixed to 1,2,3, which sorting by the rules alone refuses), `repeats-fixed` (pages
+printed twice and fixed, 3), `open-order` (the single rule 1|2 leaves 2,1,3 three right orders with three middles: refused by the chain test), and
+`same-middle` (four right orders with one middle: refused too, section 10). Of part 1's cases, the
+cycle and the repeated pages with a rule X|X are refused by the right-order test (no right order exists), and the
+breach between non-neighbours, the big pages and the leading zero by the chain test (their rules leave a pair of pages unordered). The reference refuses the same ones.
+
+The sweep now runs both parts. Its odd seeds draw a hidden order of the pages with its neighbour rules, some others and a few backward ones
+(`gen.py ordered`), so that part 2's updates often have exactly one right order without a rule for every pair: of 108 fixed updates in
+the 300 instances, 106 come from these and 43 of them have a pair of pages with no rule (random rules gave 2 fixed updates, both with a rule
+for every pair). The reference tells apart the refusals where every right order has the same middle page (a page can stand at place k
+exactly when the pages forced before it number at most k and those forced after it at most n − 1 − k; checked against every permutation
+of 3,000 small instances). 600 runs per part: part 1 all alike; part 2 312 alike, 274 refused by both with no single middle, 14 (7 manuals)
+refused by both although every right order has one middle (the limit of section 10), and none refused by one side only or different.
+
+## What is *not* proven (part 2)
+
+- **The specification** (`midPage`, `Fixed`), on top of part 1's. It is pinned on the puzzle's first fixing. The puzzle's assumption that the right
+  order is unique is *not* assumed: the answer proves every fixing has its sum, and an input where that fails is refused.
+- **That the certificate passes when the puzzle has an answer** (completeness), and it doesn't always: an update whose right orders are several
+  but share their middle page is refused by design (section 10; 7 of the sweep's 300 manuals). Where the order is one, two arguments stay on
+  paper: an update with one right order has its neighbours forced (section 10), and Kahn's order steers `sortBy` to a list in the right order
+  whenever one exists. Both only decide whether the program refuses. The cases and the sweep saw no refusal of an input with one right order.
+- Part 1's list: the printer's unambiguity, getting to the lines, the compiler and node.

@@ -4849,7 +4849,11 @@ function pairBy(o) {
 }
 
 function decideUpdate(t, m, u) {
-  return decidedIff(decideAllPairs((a, b) => part1$m$pairOk(t, m, a, b), pages(u)));
+  return decideOrder(t, m, pages(u));
+}
+
+function decideOrder(t, m, ps) {
+  return decidedIff(decideAllPairs((a, b) => part1$m$pairOk(t, m, a, b), ps));
 }
 
 function midInt(u) {

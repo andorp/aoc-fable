@@ -41,6 +41,10 @@ def obeys(rule, update):
     return True
 
 
+def in_order(rules, update):
+    return all(obeys(r, update) for r in rules)
+
+
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else "2024/day05/input"
     rules, updates = read(path)
@@ -48,9 +52,10 @@ def main():
     for u in updates:
         if len(u) % 2 == 0:
             sys.exit("refused: an update of even length has no middle page")
-        if all(obeys(r, u) for r in rules):
+        if in_order(rules, u):
             total += u[len(u) // 2]
     print(total)
 
 
-main()
+if __name__ == "__main__":
+    main()

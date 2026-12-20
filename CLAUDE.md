@@ -189,6 +189,9 @@ From 2024 Day 5: `tabFoundSame` + `tabMissApart` (`tab.fab`; a lookup sees its q
 found every key of a list a miss is sound), `pairs.fab` P11 (`allWithOf`, `allSwap`, `pairsAllOut`/`pairsAllIn`: every pair with every r is every
 r at every pair; `decideAllWith`, `decideAllPairs`: decisions per element or pair joined in a loop; `sumWhere` + `Summed` + `sumDecided`: a sum over
 the elements that pass a test, computed from decisions).
+From its part 2: `sorted.fab` S9 (`forced(eq, ok)`, neighbours equal or the second forced behind the first; `chainUnique`: a list of forced
+neighbours is the only list with its counts that `ok` allows, for any relation; `decideInOrder`, the chain test decided from decisions per pair),
+`pairs.fab` P12 (`elemCount`, `tallyFound`, `countSkip`: a member and a positive count give each other; `allPairsMapIn`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -391,7 +394,10 @@ its neighbour that way, and an induction from the end of the word unrolled into 
 test proven equal to the specification at every position, the specification's reading order turned into the test's by a lemma over independent
 `Bool`s (2024 Day 4 part 2), and a search table with no order in its type whose misses are proven, from a test run once that it finds every key
 and a lemma that a lookup sees its query only through the code and the key test, with "every rule at every pair" and "every pair with every rule"
-exchanged by a theorem for any test (2024 Day 5).
+exchanged by a theorem for any test (2024 Day 5), and "the right order" as a description that may fit several lists, with the
+answer's type proving that every fitting list has the printed sum, from a linear test of the one list built (its neighbours forced) and a
+uniqueness theorem for any relation, no transitivity needed, the list itself from an untrusted topological sort steering a proven sort
+(2024 Day 5 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1725,6 +1731,24 @@ effect function main() -{IO}-> Unit {
 - **A stand-in that prints differently refuses by printing back.** A guess that can't build a value (an even-length update has no middle) puts
   one that prints differently from the line it stands for (`00` has no comma, an even-length line has one), and `readDoc` refuses; no
   `Option` in the guess.
+
+### The release, 0.48.0 (2024 Day 5 part 2)
+
+- **A projection of a constructor isn't reduced in a constructor's argument when the family has a data parameter.** With
+  `data Holds(k : Bool)[q : P] { MkHolds<p : P>(ok : Id<Bool>[test(p), false]) -> Holds(k)[p] }` and `test(p) = p.mid`,
+  `MkHolds(true, Refl)` at `Holds(true)[MkP(Nil, false)]` is ``cannot unify MkP(Nil<Bool>, false).mid with false``. Without the data
+  parameter it checks, and so do `test` written with a `switch` on p and the same `Refl` as a lemma of its own passed as the argument
+  (`wrongBad()`, `rightGood()` in the day's pin).
+- **"The" answer when the puzzle assumes uniqueness**: let the specification allow every candidate (a relation, `Fixed`) and put
+  `(k, f : Fixed[…, k]) -> Id<Nat>[k, n]` in the answer, proven from a test of the one candidate built. An input with several answers is then refused.
+- **A comparison sort needs a total order.** Sorting by "a rule a|b exists" calls unordered pages equal, and merge sort may then leave them
+  in a wrong order even when the rules force one (1|2, 2|3, update 3,1,2). Steer the sort with a topological order (Kahn's) instead; with
+  `sortCounts` the steering can stay untrusted.
+- **A sweep for a uniqueness test must produce unique answers without a rule for every pair**: random rules gave almost only refusals or
+  complete orders (2 fixed updates in 150 manuals, both with a rule for every pair). `gen.py ordered` draws a hidden order with its neighbour
+  rules and some others (106 fixed updates in 150 manuals, 43 with a pair with no rule).
+- **Check what a uniqueness test asks against what the specification needs.** One order is more than one middle: the chain test refuses updates
+  whose right orders share their middle page. A reference that refuses on the same criterion hides that; let it tell such refusals apart.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

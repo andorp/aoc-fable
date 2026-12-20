@@ -1,0 +1,387 @@
+// 2024 Day 5, part 2: put each update that is not in the right order into the right order, and add up the
+// middle page numbers of those updates.
+//
+//   fable run 2024/day05/part2.fab 2024/day05/example   # 123
+//   fable run 2024/day05/part2.fab 2024/day05/input
+//
+// The tutorial is 2024/day05/README.md (part 2 is its second half). Each definition below has a "Challenge:" note
+// quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day05/part2.md)
+// ===========================================================================
+//
+//   (a) "For each of the incorrectly-ordered updates, use the page ordering rules to put the page numbers in the
+//       right order."
+//                              -> `Fixed(rules)[us, n]`: an update that part 1's `inOrder` rejects is given a
+//                                 list of pages ys with the same pages, each as often (`SameCounts`,
+//                                 lib/sorted.fab), that is in the right order by part 1's `rightOrder`
+//                                 (`FFix`); an update in order adds nothing (`FKeep`)        (section 1)
+//   (b) "75,97,47,61,53 becomes 97,75,47,61,53"
+//                              -> a pin: that list is in the right order, and the only one (section 4)
+//   (c) "Find the updates which are not in the correct order. What do you get if you add up the middle page
+//       numbers after correctly ordering just those updates?"
+//                              -> `midPage(ys)`: the page at position ⌊length / 2⌋, counted from 0, as many
+//                                 before it as after; `Fixed`'s index n is the sum         (section 1)
+//
+// What the puzzle takes for granted: that "the right order" is one order. With rules that leave two pages
+// unordered there are several, possibly with different middle pages, and a sum of "the" middle pages means
+// nothing. So `Fixed` allows any right order, and the answer carries a proof that every `Fixed` has its sum
+// (`oneFixed`). That comes from a test of the fixed list: every page and the next are the same page, or a rule
+// puts the second after the first (lib/sorted.fab's `chainUnique`: such a list is the only one the rules allow
+// with its pages). If the test fails, the program refuses, and says which test failed. It asks for one order where
+// the puzzle needs one middle: an update whose right orders all share their middle page is refused too (cases/same-middle).
+//
+// The program (sections 2 and 3) orders the pages of each wrong update by Kahn's algorithm (plain code), and
+// uses that order only to steer lib/list.fab's merge sort, whose output has the same pages as its input for
+// every comparator (`sortCounts`). The sorted list is then decided in the right order by part 1's table of
+// rules (`decideOrder`), and its neighbours by the same table (`aheadOk`). Nothing about Kahn's algorithm or
+// the comparator is trusted.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, lengthNat, reverse, reverseOnto } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S, natAdd, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayFill, arrayFromList, arrayLength, arrayGetOr, arraySet } from "fable:array"
+import { both, not, idIsTrue, Decided, Passes, Fails, decideBool, decidedIff } from "../../lib/prop.fab"
+import { transportT } from "../../lib/id.fab"
+import { natEq, half } from "../../lib/nat.fab"
+import { natSound, natEqRefl, plusInt } from "../../lib/natprops.fab"
+import { nth, tally, sortBy, lenMap, reverseReverse } from "../../lib/list.fab"
+import { Listed } from "../../lib/elem.fab"
+import { allWith, allPairs, pairsAllIn, allPairsMapIn } from "../../lib/pairs.fab"
+import { inOrder as chain, SameCounts, sortCounts, countsSym, countsTrans, countsMap, inOrderMap, forced, chainUnique, decideInOrder } from "../../lib/sorted.fab"
+import { Tab, tabAll } from "../../lib/tab.fab"
+import { binEq, binComplete, binInt, binIntOk } from "../../lib/bin.fab"
+import { Num, D0, D1, D2, D3, D5, numValue, numBinIs } from "../../lib/decimal.fab"
+import { Doc, readDoc, exactLines } from "../../lib/reading.fab"
+import { Rule, MkRule, Update, MkUpdate, pages, Manual, samePage, says, rightOrder, inOrder, write, guess, lookup, keyOk, found,
+         Table, MkTable, tableOf, fine, samePageOf, valueOf, pairOk, decideUpdate, decideOrder, codeBound, buildTab, p1, rule,
+         n47, n53, n61, n75, n97, exampleRules } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "the middle page numbers": the page at position ⌊length / 2⌋ (from 0), with as many pages before it
+// as after it when the length is odd (an update's is: part 1's reading refuses even ones, and a fixed list has the
+// same pages). Nothing there is 0, which no odd length reaches
+function valueOr(o : Option<Num>) -> Nat = switch o { None => Z; Some(x) => numValue(x); }
+function midPage(ys : List<Num>) -> Nat = valueOr(nth<Num>(ys, half(lengthNat(ys))))
+
+// Challenge: "For each of the incorrectly-ordered updates, use the page ordering rules to put the page numbers in the
+// right order", and "add up the middle page numbers after correctly ordering just those updates": n is a sum of
+// middle pages, one for each update that is not in the right order, of some right order of its pages
+data Fixed(rules : List<Rule>)[us : List<Update>, n : Nat] {
+  FNil -> Fixed(rules)[Nil, Z]
+  | FKeep<u : Update, us : List<Update>, n : Nat>(ok : Id<Bool>[inOrder(rules)(u), true], rest : Fixed(rules)[us, n]) -> Fixed(rules)[Cons(u, us), n]
+  | FFix<u : Update, us : List<Update>, n : Nat>(bad : Id<Bool>[inOrder(rules)(u), false], ys : List<Num>, same : SameCounts<Num>(pages(u), ys),
+      right : IsTrue(rightOrder(rules, ys)), rest : Fixed(rules)[us, n]) -> Fixed(rules)[Cons(u, us), natAdd(midPage(ys), n)]
+}
+
+// ---------------------------------------------------------------------------
+// 2. The certificate, and why it allows one sum
+// ---------------------------------------------------------------------------
+
+// Helper (the challenge doesn't ask for it): the chain test. a and b, neighbours, are the same page, or a rule puts
+// b after a (b before a would not be fine)
+function ahead(rules : List<Rule>) -> (Num, Num) -> Bool = forced<Num>(samePage, (a : Num, b : Num) => fine(rules, a, b))
+
+// Helper: a `Fixed` whose fixed lists also pass the chain test: what the program builds
+data Settled(rules : List<Rule>)[us : List<Update>, n : Nat] {
+  SNil -> Settled(rules)[Nil, Z]
+  | SKeep<u : Update, us : List<Update>, n : Nat>(ok : Id<Bool>[inOrder(rules)(u), true], rest : Settled(rules)[us, n]) -> Settled(rules)[Cons(u, us), n]
+  | SFix<u : Update, us : List<Update>, n : Nat>(bad : Id<Bool>[inOrder(rules)(u), false], ys : List<Num>, same : SameCounts<Num>(pages(u), ys),
+      right : IsTrue(rightOrder(rules, ys)), only : IsTrue(chain<Num>(ahead(rules), ys)), rest : Settled(rules)[us, n])
+      -> Settled(rules)[Cons(u, us), natAdd(midPage(ys), n)]
+}
+// it is a `Fixed`
+erased function fixedOf(rules : List<Rule>, us : List<Update>, n : Nat, s : Settled(rules)[us, n]) -> Fixed(rules)[us, n] = switch s {
+  SNil => FNil(rules);
+  SKeep<u, us2, n2>(ok, rest) => FKeep(rules, ok, fixedOf(rules, us2, n2, rest));
+  SFix<u, us2, n2>(bad, ys, same, right, only, rest) => FFix(rules, bad, ys, same, right, fixedOf(rules, us2, n2, rest));
+}
+
+// The same rules on the values of the pages: what lib/sorted.fab's theorem is applied to (`Num`s can differ where
+// their values don't, "01" and "1"). `fine(rules, a, b)` is `fineV(rules, numValue(a), numValue(b))` by computation
+function saysV(r : Rule, x : Nat, y : Nat) -> Bool = natEq(numValue(r.first), x) ? natEq(numValue(r.then), y) : false
+function fineV(rules : List<Rule>) -> (Nat, Nat) -> Bool = (a : Nat, b : Nat) => allWith<Rule>((r : Rule) => not(saysV(r, b, a)), rules)
+
+// Helper: the same values, the same page at every position, and the same middle
+function headNat(vs : List<Nat>) -> Nat = switch vs { Nil => Z; Cons(v, rest) => v; }
+function tailNat(vs : List<Nat>) -> List<Nat> = switch vs { Nil => Nil; Cons(v, rest) => rest; }
+erased function atSame(ys : List<Num>, zs : List<Num>, i : Nat, e : Id<List<Nat>>[map<Num, Nat>(numValue, ys), map<Num, Nat>(numValue, zs)])
+    -> Id<Nat>[valueOr(nth<Num>(ys, i)), valueOr(nth<Num>(zs, i))] = switch ys {
+  Nil => switch zs { Nil => Refl; Cons(z, zt) => impossible "a list and a longer one have different values"; };
+  Cons(y, yt) => switch zs {
+    Nil => impossible "a list and a shorter one have different values";
+    Cons(z, zt) => switch i {
+      Z => cong((vs : List<Nat>) => headNat(vs), e);
+      S(q) => atSame(yt, zt, q, cong((vs : List<Nat>) => tailNat(vs), e));
+    };
+  };
+}
+erased function atIndex(zs : List<Num>, k1 : Nat, k2 : Nat, e : Id<Nat>[k1, k2]) -> Id<Nat>[valueOr(nth<Num>(zs, half(k1))), valueOr(nth<Num>(zs, half(k2)))] =
+  switch e { Refl => Refl; }
+erased function midsFrom(ys : List<Num>, zs : List<Num>, e : Id<List<Nat>>[map<Num, Nat>(numValue, ys), map<Num, Nat>(numValue, zs)]) -> Id<Nat>[midPage(ys), midPage(zs)] =
+  trans(atSame(ys, zs, half(lengthNat(ys)), e), atIndex(zs, lengthNat(ys), lengthNat(zs),
+    trans(sym(lenMap<Num, Nat>(numValue, ys)), trans(cong((vs : List<Nat>) => lengthNat(vs), e), lenMap<Num, Nat>(numValue, zs)))))
+
+// THE MIDDLES AGREE: a fixed list that passes the chain test and any other right order of the same pages have the
+// same values (`chainUnique`), so the same middle
+erased function midsAgree(rules : List<Rule>, u : Update, ys : List<Num>, zs : List<Num>, same : SameCounts<Num>(pages(u), ys),
+    only : IsTrue(chain<Num>(ahead(rules), ys)), same2 : SameCounts<Num>(pages(u), zs), right2 : IsTrue(rightOrder(rules, zs))) -> Id<Nat>[midPage(ys), midPage(zs)] =
+  midsFrom(ys, zs, chainUnique<Nat>(natEq, natSound, natEqRefl, fineV(rules), map<Num, Nat>(numValue, ys), map<Num, Nat>(numValue, zs),
+    inOrderMap<Num, Nat>(ahead(rules), forced<Nat>(natEq, fineV(rules)), numValue, (a : Num, b : Num, h : IsTrue(ahead(rules)(a, b))) => h, ys, only),
+    allPairsMapIn<Num, Nat>(fineV(rules), numValue, zs)(pairsAllIn<Rule, Num>((r : Rule, a : Num, b : Num) => not(says(r, b, a)), rules, zs)(right2)),
+    countsMap<Num, Nat>(numValue, ys, zs, countsTrans<Num>(ys, pages(u), zs, countsSym<Num>(pages(u), ys, same), same2))))
+
+// Helper: an update in order and not in order
+erased function apartB(e : Id<Bool>[true, false]) -> Absurd = switch e { }
+erased function plusBoth(a : Nat, b : Nat, c : Nat, d : Nat, e1 : Id<Nat>[a, b], e2 : Id<Nat>[c, d]) -> Id<Nat>[natAdd(a, c), natAdd(b, d)] =
+  switch e1 { Refl => switch e2 { Refl => Refl; }; }
+
+// THE ONE SUM: every `Fixed` of the updates has the sum of the certificate
+erased function oneFixed(rules : List<Rule>, us : List<Update>, n : Nat, k : Nat, s : Settled(rules)[us, n], f : Fixed(rules)[us, k]) -> Id<Nat>[k, n] = switch s {
+  SNil => switch f { FNil => Refl; };
+  SKeep<u, us2, n2>(ok, rest) => switch f {
+    FKeep<u3, us3, k3>(ok3, rest3) => oneFixed(rules, us2, n2, k3, rest, rest3);
+    FFix<u3, us3, k3>(bad3, zs, same3, right3, rest3) => switch apartB(trans(sym(ok), bad3)) { };
+  };
+  SFix<u, us2, n2>(bad, ys, same, right, only, rest) => switch f {
+    FKeep<u3, us3, k3>(ok3, rest3) => switch apartB(trans(sym(ok3), bad)) { };
+    FFix<u3, us3, k3>(bad3, zs, same3, right3, rest3) => plusBoth(midPage(zs), midPage(ys), k3, n2,
+      sym(midsAgree(rules, u, ys, zs, same, only, same3, right3)), oneFixed(rules, us2, n2, k3, rest, rest3));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3. The program
+// ---------------------------------------------------------------------------
+
+// Helper: the same page, decided in binary (`binEq`, proven to compare the values)
+function decideSame(a : Num, b : Num) -> Decided(samePage(a, b)) =
+  decidedIff(binEq(a.bin, b.bin), samePage(a, b), decideBool(binEq(a.bin, b.bin)),
+    (h) => samePageOf(a, b, h), (h) => binComplete(a.bin, b.bin)(valueOf(a, b, h)))
+
+// Helper: two neighbours decided for the chain test: the same page, or else the rule a|b is looked up (part 1's
+// `pairOk` on b, a: b printed before a is fine exactly when no rule a|b is found)
+function aheadOk(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), a : Num, b : Num) -> Decided(ahead(rules)(a, b)) =
+  aheadBy(rules, t, m, sound, complete, a, b, decideSame(a, b))
+function aheadBy(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), a : Num, b : Num, ds : Decided(samePage(a, b))) -> Decided(ahead(rules)(a, b)) = switch ds {
+  Passes(yes) => Passes(ahead(rules)(a, b), cong((z : Bool) => z ? true : not(fine(rules, b, a)), yes));
+  Fails(no) => switch pairOk(rules, t, m, sound, complete, b, a) {
+    Passes(open) => Fails(ahead(rules)(a, b), trans(cong((z : Bool) => z ? true : not(fine(rules, b, a)), no), cong((z : Bool) => not(z), open)));
+    Fails(ruled) => Passes(ahead(rules)(a, b), trans(cong((z : Bool) => z ? true : not(fine(rules, b, a)), no), cong((z : Bool) => not(z), ruled)));
+  };
+}
+
+// Helper: a rule x|y, looked up
+function ruled(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, x : Num, y : Num) -> Bool =
+  isSome<Listed<Rule>(rules)>(lookup(rules, t, m, MkRule(x, y)))
+
+// Helper: an order of the pages by Kahn's algorithm (plain code, trusted for nothing): count for each page the pages
+// that a rule puts before it, then take the first page with none left, and so on. A page of a cycle goes when no
+// page is free, in the update's order. 2n² lookups for n pages
+effect function kahn(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, ps : List<Num>) -{IO}-> List<Num> {
+  const zero = p1(D0);
+  const a = arrayFromList(ps)!;
+  const n = arrayLength(a)!;
+  const need = arrayFill(n, 0)!;
+  const placed = arrayFill(n, false)!;
+  for (let i = 0; i < n; i = i + 1) {
+    const y = arrayGetOr(a, i, zero)!;
+    for (let j = 0; j < n; j = j + 1) {
+      const x = arrayGetOr(a, j, zero)!;
+      if (j !== i && ruled(rules, t, m, x, y)) { arraySet(need, i, arrayGetOr(need, i, 0)! + 1)!; }
+    }
+  }
+  let out : List<Num> = Nil;
+  for (let r = 0; r < n; r = r + 1) {
+    let pick = -1;
+    for (let i = 0; i < n; i = i + 1) {
+      const done = arrayGetOr(placed, i, true)!;
+      const left = arrayGetOr(need, i, 1)!;
+      if (pick < 0 && !done && left === 0) { pick = i; }
+    }
+    for (let i = 0; i < n; i = i + 1) {
+      const done = arrayGetOr(placed, i, true)!;
+      if (pick < 0 && !done) { pick = i; }
+    }
+    arraySet(placed, pick, true)!;
+    const p = arrayGetOr(a, pick, zero)!;
+    out = Cons(p, out);
+    for (let j = 0; j < n; j = j + 1) {
+      const done = arrayGetOr(placed, j, true)!;
+      const y = arrayGetOr(a, j, zero)!;
+      if (!done && ruled(rules, t, m, p, y)) { arraySet(need, j, arrayGetOr(need, j, 0)! - 1)!; }
+    }
+  }
+  return reverse(out);
+}
+// Helper: the comparator that the order steers the sort with: the position of a page in it
+function rankIn(order : List<Num>, a : Num, i : Int) -> Int = switch order {
+  Nil => i;
+  Cons(x, rest) => binEq(x.bin, a.bin) ? i : rankIn(rest, a, i + 1);
+}
+function byRank(order : List<Num>) -> (Num, Num) -> Int = (a : Num, b : Num) => rankIn(order, a, 0) - rankIn(order, b, 0)
+
+// Helper: the middle page as an `Int`, and that it is the value the specification adds
+function intOr(o : Option<Num>) -> Int = switch o { None => 0; Some(x) => binInt(x.bin); }
+function midPageInt(ys : List<Num>) -> Int = intOr(nth<Num>(ys, half(lengthNat(ys))))
+erased function intOrIs(o : Option<Num>) -> Id<Int>[intOr(o), natToInt(valueOr(o))] = switch o {
+  None => Refl;
+  Some(x) => trans(binIntOk(x.bin), cong((v : Nat) => natToInt(v), numBinIs(x)));
+}
+
+// Helper: the certificate so far, for the updates done, with its sum as an `Int`
+data Sofar(rules : List<Rule>, done : List<Update>) {
+  MkSofar(total : Int, erased n : Nat, erased s : Settled(rules)[done, n], erased same : Id<Int>[total, natToInt(n)])
+}
+data Outcome(rules : List<Rule>, done : List<Update>) { Reached(a : Sofar(rules, done)) | Refused(why : String) }
+
+// Helper: an update in order
+function kept(erased rules : List<Rule>, erased u : Update, erased done : List<Update>, erased yes : Id<Bool>[inOrder(rules)(u), true],
+    a : Sofar(rules, done)) -> Outcome(rules, Cons(u, done)) = switch a {
+  MkSofar(total, n, s, ok) => Reached(rules, Cons(u, done), MkSofar(rules, Cons(u, done), total, n, SKeep(rules, yes, s), ok));
+}
+// Helper: an update fixed
+erased function addOk(ys : List<Num>, total : Int, n : Nat, ok : Id<Int>[total, natToInt(n)])
+    -> Id<Int>[midPageInt(ys) + total, natToInt(natAdd(midPage(ys), n))] =
+  trans(cong((z : Int) => midPageInt(ys) + z, ok), trans(cong((z : Int) => z + natToInt(n), intOrIs(nth<Num>(ys, half(lengthNat(ys))))),
+    sym(plusInt(midPage(ys), n))))
+function fixedOne(erased rules : List<Rule>, erased u : Update, erased done : List<Update>, erased bad : Id<Bool>[inOrder(rules)(u), false], ys : List<Num>,
+    erased same : SameCounts<Num>(pages(u), ys), erased right : Id<Bool>[rightOrder(rules, ys), true], erased only : Id<Bool>[chain<Num>(ahead(rules), ys), true],
+    a : Sofar(rules, done)) -> Outcome(rules, Cons(u, done)) = switch a {
+  MkSofar(total, n, s, ok) => Reached(rules, Cons(u, done), MkSofar(rules, Cons(u, done), midPageInt(ys) + total, natAdd(midPage(ys), n),
+    SFix(rules, bad, ys, same, idIsTrue(rightOrder(rules, ys), right), idIsTrue(chain<Num>(ahead(rules), ys), only), s), addOk(ys, total, n, ok)));
+}
+
+// Helper: the sort keeps the pages, whatever the comparator
+erased function sortedSame(c : (Num, Num) -> Int, u : Update, ys : List<Num>, e : Id<List<Num>>[sortBy<Num>(c, pages(u)), ys]) -> SameCounts<Num>(pages(u), ys) =
+  (p : (Num) -> Bool) => trans(sym(sortCounts<Num>(c, pages(u))(p)), cong((zs : List<Num>) => tally<Num>(p, zs), e))
+
+// Challenge: "use the page ordering rules to put the page numbers in the right order": sort, then decide the result
+// in the right order, and its order the only one
+function fixWith(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), erased u : Update, erased done : List<Update>, erased bad : Id<Bool>[inOrder(rules)(u), false],
+    a : Sofar(rules, done), erased c : (Num, Num) -> Int, ys : List<Num>, erased e : Id<List<Num>>[sortBy<Num>(c, pages(u)), ys]) -> Outcome(rules, Cons(u, done)) =
+  switch decideOrder(rules, t, m, sound, complete, ys) {
+    Fails(broken) => Refused(rules, Cons(u, done), "refused: an update, sorted by the rules, still breaks one of them");
+    Passes(right) => switch decideInOrder<Num>(ahead(rules), (x : Num, y : Num) => aheadOk(rules, t, m, sound, complete, x, y), ys) {
+      Fails(open) => Refused(rules, Cons(u, done), "refused: no rule orders two neighbouring pages of a sorted update");
+      Passes(only) => fixedOne(rules, u, done, bad, ys, sortedSame(c, u, ys, e), right, only, a);
+    };
+  };
+function fixBy(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), u : Update, erased done : List<Update>, erased bad : Id<Bool>[inOrder(rules)(u), false],
+    a : Sofar(rules, done), c : (Num, Num) -> Int) -> Outcome(rules, Cons(u, done)) =
+  fixWith(rules, t, m, sound, complete, u, done, bad, a, c, sortBy<Num>(c, pages(u)), Refl)
+
+// Challenge: "For each of the incorrectly-ordered updates": decide each update (part 1), fix the wrong ones
+effect function settleOne(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), u : Update, erased done : List<Update>, a : Sofar(rules, done))
+    -{IO}-> Outcome(rules, Cons(u, done)) = switch decideUpdate(rules, t, m, sound, complete, u) {
+  Passes(yes) => kept(rules, u, done, yes, a);
+  Fails(no) => fixBy(rules, t, m, sound, complete, u, done, no, a, byRank(kahn(rules, t, m, pages(u))!));
+}
+// the updates from the last, so that each step adds one in front of the certificate's list: a loop
+effect function settleBack(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
+    erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), back : List<Update>, erased done : List<Update>, a : Sofar(rules, done))
+    -{IO}-> Outcome(rules, reverseOnto(back, done)) = switch back {
+  Nil => Reached(rules, done, a);
+  Cons(u, rest) => switch settleOne(rules, t, m, sound, complete, u, done, a)! {
+    Reached(b) => settleBack(rules, t, m, sound, complete, rest, Cons(u, done), b)!;
+    Refused(why) => Refused(rules, reverseOnto(rest, Cons(u, done)), why);
+  };
+}
+
+// Challenge: "What do you get if you add up the middle page numbers": the total, a `Fixed` that has it, and the proof
+// that every `Fixed` of the input has it
+data Answer2(text : List<String>) {
+  MkAnswer2(m : Doc<Manual>(write, text), total : Int, erased n : Nat, erased fixed : Fixed(m.doc.rules)[m.doc.updates, n],
+    erased only : (k : Nat, f : Fixed(m.doc.rules)[m.doc.updates, k]) -> Id<Nat>[k, n], erased ok : Id<Int>[total, natToInt(n)])
+}
+erased function turned(rules : List<Rule>, us : List<Update>, n : Nat, s : Settled(rules)[reverse(reverse(us)), n]) -> Settled(rules)[us, n] =
+  transportT<List<Update>, reverse(reverse(us)), us>((xs : List<Update>) => Settled(rules)[xs, n], reverseReverse<Update>(us))(s)
+function answered(text : List<String>, m : Doc<Manual>(write, text), a : Sofar(m.doc.rules, reverse(reverse(m.doc.updates)))) -> Answer2(text) = switch a {
+  MkSofar(total, n, s, ok) => MkAnswer2(text, m, total, n, fixedOf(m.doc.rules, m.doc.updates, n, turned(m.doc.rules, m.doc.updates, n, s)),
+    (k : Nat, f : Fixed(m.doc.rules)[m.doc.updates, k]) => oneFixed(m.doc.rules, m.doc.updates, n, k, turned(m.doc.rules, m.doc.updates, n, s), f), ok);
+}
+
+// the text printed is the sum of every `Fixed` of the input
+function shown(erased text : List<String>, a : Answer2(text)) -> String = showInt(a.total)
+erased function printed(text : List<String>, a : Answer2(text), k : Nat, f : Fixed(a.m.doc.rules)[a.m.doc.updates, k])
+    -> Id<String>[shown(text, a), showInt(natToInt(k))] =
+  cong((z : Int) => showInt(z), trans(a.ok, cong((j : Nat) => natToInt(j), sym(a.only(k, f)))))
+
+// ---------------------------------------------------------------------------
+// 4. Pins: the specification on the puzzle's example
+// ---------------------------------------------------------------------------
+
+// Challenge: "75,97,47,61,53 becomes 97,75,47,61,53": in the right order, the only one (the chain test passes), and its
+// middle page is 47
+const fix1 : List<Num> = Cons(n97, Cons(n75, Cons(n47, Cons(n61, Cons(n53, Nil)))));
+const firstFixed : Id<Bool>[both(rightOrder(exampleRules, fix1), chain<Num>(ahead(exampleRules), fix1)), true] = Refl;
+const firstMiddle : Id<Nat>[midPage(fix1), numValue(n47)] = Refl;
+
+// the chain test asks for a rule in the right direction between different neighbours, and none between equal ones
+const one : Num = p1(D1);
+const two : Num = p1(D2);
+const three : Num = p1(D3);
+const oneTwo : List<Rule> = Cons(rule(one, two), Nil);
+const chainSides : Id<List<Bool>>[Cons(chain<Num>(ahead(oneTwo), Cons(one, Cons(two, Nil))), Cons(chain<Num>(ahead(oneTwo), Cons(two, Cons(one, Nil))),
+    Cons(chain<Num>(ahead(oneTwo), Cons(one, Cons(three, Nil))), Cons(chain<Num>(ahead(oneTwo), Cons(one, Cons(one, Nil))), Nil)))),
+  Cons(true, Cons(false, Cons(false, Cons(true, Nil))))] = Refl;
+
+// A whole certificate for a small manual: rules 1|2 and 2|3 (no 1|3: the order is still forced), the update 2,1,3 is
+// fixed to 1,2,3 and adds 2, the update 1,5,2 is in order and adds nothing. Every `Fixed` of it has the sum 2
+const twoThree : List<Rule> = Cons(rule(one, two), Cons(rule(two, three), Nil));
+function wrongOne() -> Update = MkUpdate(Cons(two, Nil), one, Cons(three, Nil), Refl)
+function rightOne() -> Update = MkUpdate(Cons(one, Nil), p1(D5), Cons(two, Nil), Refl)
+erased function wrongBad() -> Id<Bool>[inOrder(twoThree)(wrongOne()), false] = Refl
+erased function rightGood() -> Id<Bool>[inOrder(twoThree)(rightOne()), true] = Refl
+erased function smallSettled() -> Settled(twoThree)[Cons(wrongOne(), Cons(rightOne(), Nil)), S(S(Z))] =
+  SFix(twoThree, wrongBad(), Cons(one, Cons(two, Cons(three, Nil))),
+    sortedSame(byRank(Cons(one, Cons(two, Cons(three, Nil)))), wrongOne(), Cons(one, Cons(two, Cons(three, Nil))), Refl), trivial, trivial,
+    SKeep(twoThree, rightGood(), SNil(twoThree)))
+erased function smallSum() -> (k : Nat, f : Fixed(twoThree)[Cons(wrongOne(), Cons(rightOne(), Nil)), k]) -> Id<Nat>[k, S(S(Z))] =
+  (k : Nat, f : Fixed(twoThree)[Cons(wrongOne(), Cons(rightOne(), Nil)), k]) => oneFixed(twoThree, Cons(wrongOne(), Cons(rightOne(), Nil)), S(S(Z)), k, smallSettled(), f)
+
+// ---------------------------------------------------------------------------
+// 5. Running it
+// ---------------------------------------------------------------------------
+
+effect function settled(lines : List<String>, m : Doc<Manual>(write, lines), tb : Table(m.doc.rules)) -{IO}-> String = switch tb {
+  MkTable(t, k, sound, complete) =>
+    switch settleBack(m.doc.rules, t, k, sound, complete, reverse(m.doc.updates), Nil, MkSofar(m.doc.rules, Nil, 0, Z, SNil(m.doc.rules), Refl))! {
+      Reached(a) => shown(lines, answered(lines, m, a));
+      Refused(why) => why;
+    };
+}
+
+effect function solve(lines : List<String>, m : Doc<Manual>(write, lines)) -{IO}-> String {
+  const rules = m.doc.rules;
+  const k = codeBound(rules, 0);
+  const t = buildTab(rules, k)!;
+  return switch tableOf(rules, t, k) {
+    None => "refused: the table of rules doesn't hold every rule";
+    Some(tb) => settled(lines, m, tb)!;
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day05/input"; };
+  const txt = switch readText(path)! { Some(s) => s; None => ""; };
+  const lines = exactLines(txt);
+  print(switch readDoc<Manual>(write, guess, lines) {
+    None => "refused: the input doesn't read as rules, an empty line, and updates of odd length";
+    Some(m) => solve(lines, m)!;
+  });
+}

@@ -1313,7 +1313,11 @@ function part1$m$pairOk(t, m, a, b) {
 }
 
 function decideUpdate(t, m, u) {
-  const d = decidePairsFrom((a, b) => part1$m$pairOk(t, m, a, b), pages(u));
+  return decideOrder(t, m, pages(u));
+}
+
+function decideOrder(t, m, ps) {
+  const d = decidePairsFrom((a, b) => part1$m$pairOk(t, m, a, b), ps);
   const $s = d;
   switch ($s.tag) {
     case "Passes": { return Passes; }

@@ -42,6 +42,9 @@
 // exchanged), `pairsAllOut` + `pairsAllIn` (every pair passes every r's test, exactly when every r passes at every pair),
 // `decideAllWith` + `decideAllPairs` (decided from a decision per element or pair, as loops), and `sumWhere` with
 // `Summed` + `sumDecided` (g summed over the elements that pass f, computed in a loop from decisions of f).
+// From its part 2 (P12): `elemCount` (a member that passes q makes `tally(q, xs)` positive), `tallyFound` (a positive
+// count gives a witness, `Found`), `countSkip` (the count stays positive past an element that fails), and
+// `allWithMapIn`, `allPairsMapIn` (every pair passes a test of the images: every pair of the mapped list passes it).
 // `noneHowMany` (nothing has the property: none) and `howManyIs` (the number written another way) are small
 // pieces of lib/howmany.fab's kind that the proofs here needed.
 // Every lemma is `erased`: a program that uses them has only the walks in its JavaScript.
@@ -52,7 +55,7 @@ import { Pair, MkPair, fst, snd } from "fable:pair"
 import { Nat, Z, S, natAdd, natLt, natToInt } from "fable:nat"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { Or, InL, InR, andL, andR, andI, idIsTrueI, not, either, Decided, Passes, Fails, firstTrue, laterTrue, eitherMono, eitherBoth } from "./prop.fab"
+import { Or, InL, InR, andL, andR, andI, idIsTrueI, not, either, Decided, Passes, Fails, decideBool, firstTrue, laterTrue, eitherMono, eitherBoth } from "./prop.fab"
 import { transport } from "./id.fab"
 import { succIf, predN } from "./nat.fab"
 import { plusZero, plusSucc, plusSwap, plusAssoc, plusInt, predEq } from "./natprops.fab"
@@ -754,6 +757,65 @@ function sumDecided<A>(erased f : (A) -> Bool, erased g : (A) -> Nat, w : (A) ->
     decide : (x : A) -> Decided(f(x)), xs : List<A>) -> Summed<A>(f, g, xs) =
   sumWalk<A>(f, g, w, wOk, decide, xs, xs, 0, Refl)
 
+
+// ---------------------------------------------------------------------------
+// P12. An element from a count, and every pair through a map (2024 Day 5 part 2)
+// ---------------------------------------------------------------------------
+//
+// A member of a list that passes q makes the count of q at least one (`elemCount`), and a count of at least one gives an
+// element that passes q, with where it is (`tallyFound`, a `Found`). With two lists that have the same counts
+// (lib/sorted.fab's `SameCounts`), the two carry an element of one list to the other. `allPairsMapIn`: every pair
+// of elements passing a test of their images is every pair of images passing it.
+
+// Helper: one more if b, from b; and at least one stays at least one
+erased function succIfPos(b : Bool, n : Nat, h : IsTrue(b)) -> IsTrue(natLt(Z, succIf(b, n))) {
+  if (b) { return trivial; } else { return switch h { }; }
+}
+erased function succIfStays(b : Bool, n : Nat, h : IsTrue(natLt(Z, n))) -> IsTrue(natLt(Z, succIf(b, n))) {
+  if (b) { return trivial; } else { return h; }
+}
+// Helper: the two arms of `elemCount`, with the test passed unapplied (an applied parameter is refused in an arm of a
+// `switch` on a `prop`)
+erased function countHere<A>(q : (A) -> Bool, x : A, t : List<A>, h : IsTrue(q(x))) -> IsTrue(natLt(Z, tally<A>(q, Cons(x, t)))) =
+  succIfPos(q(x), tally<A>(q, t), h)
+erased function countThere<A>(q : (A) -> Bool, y : A, t : List<A>, ih : IsTrue(natLt(Z, tally<A>(q, t)))) -> IsTrue(natLt(Z, tally<A>(q, Cons(y, t)))) =
+  succIfStays(q(y), tally<A>(q, t), ih)
+
+// a member that passes q is counted
+erased function elemCount<A>(q : (A) -> Bool, xs : List<A>, x : A, m : Elem<A>[x, xs], h : IsTrue(q(x))) -> IsTrue(natLt(Z, tally<A>(q, xs))) = switch m {
+  Here<x1, t> => countHere<A>(q, x, t, h);
+  There<x1, y, t>(later) => countThere<A>(q, y, t, elemCount<A>(q, t, x, later, h));
+}
+
+// a count of at least one has an element that passes q (the count is a `Nat`, so the induction is on the list)
+erased function tallyFound<A>(q : (A) -> Bool, xs : List<A>, h : IsTrue(natLt(Z, tally<A>(q, xs)))) -> Found<A>(q, xs) = switch xs {
+  Nil => switch h { };
+  Cons(x, rest) => switch decideBool(q(x)) {
+    Passes(yes) => foundHere<A>(q, x, rest, idIsTrueI<q(x)>(yes));
+    Fails(no) => foundLater<A>(q, x, rest, tallyFound<A>(q, rest, countSkip<A>(q, x, rest, no, h)));
+  };
+}
+// Helper: an element that fails q adds nothing to the count
+erased function countSkip<A>(q : (A) -> Bool, x : A, rest : List<A>, no : Id<Bool>[q(x), false], h : IsTrue(natLt(Z, tally<A>(q, Cons(x, rest)))))
+    -> IsTrue(natLt(Z, tally<A>(q, rest))) =
+  transport<Bool, q(x), false>((c : Bool) => IsTrue(natLt(Z, succIf(c, tally<A>(q, rest)))), no)(h)
+
+// every pair through a map: a test of every pair of images, read on the elements, is the test of every pair of the
+// mapped list
+erased function allWithMapIn<A, B>(g : (B) -> Bool, f : (A) -> B, xs : List<A>)
+    -> (h : IsTrue(allWith<A>((x : A) => g(f(x)), xs))) -> IsTrue(allWith<B>(g, map<A, B>(f, xs))) = switch xs {
+  Nil => (h) => trivial;
+  Cons(x, rest) => (h) => andI(g(f(x)), allWith<B>(g, map<A, B>(f, rest)), andL(g(f(x)), allWith<A>((y : A) => g(f(y)), rest), h),
+    allWithMapIn<A, B>(g, f, rest)(andR(g(f(x)), allWith<A>((y : A) => g(f(y)), rest), h)));
+}
+erased function allPairsMapIn<A, B>(g : (B, B) -> Bool, f : (A) -> B, xs : List<A>)
+    -> (h : IsTrue(allPairs<A>((a : A, b : A) => g(f(a), f(b)), xs))) -> IsTrue(allPairs<B>(g, map<A, B>(f, xs))) = switch xs {
+  Nil => (h) => trivial;
+  Cons(x, rest) => (h) => andI(allWith<B>((y : B) => g(f(x), y), map<A, B>(f, rest)), allPairs<B>(g, map<A, B>(f, rest)),
+    allWithMapIn<A, B>((y : B) => g(f(x), y), f, rest)(andL(allWith<A>((y : A) => g(f(x), f(y)), rest), allPairs<A>((a : A, b : A) => g(f(a), f(b)), rest), h)),
+    allPairsMapIn<A, B>(g, f, rest)(andR(allWith<A>((y : A) => g(f(x), f(y)), rest), allPairs<A>((a : A, b : A) => g(f(a), f(b)), rest), h)));
+}
+
 export {
   allWithOf, allSwap, allBoth, allBothL, allBothR, pairsAllOut, pairsAllIn, allYes, allNo, decideAllWith, decideAllFrom,
   pairsYes, pairsNo, decideAllPairs, decidePairsFrom, sumWhere, Summed, MkSummed, sumPass, sumFail, sumWalk, sumDecided,
@@ -766,5 +828,6 @@ export {
   passesOpt, atPasses, passing, firstIf, laterAt, firstHowMany, tallyIs, tallyAcc, tallyAccIs,
   pairOpt, pairAt, pairsOf, countPairs, headPair, tailPair, headOf, onward, countPairsIs, countPairsAcc, countPairsAccIs,
   okOpt, pairOk, allWith, allPairs, allWithAt, allPairsAt,
-  pairOptMono, pairIfMono, pairAtMono
+  pairOptMono, pairIfMono, pairAtMono,
+  succIfPos, succIfStays, countHere, countThere, elemCount, tallyFound, countSkip, allWithMapIn, allPairsMapIn
 }
