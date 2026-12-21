@@ -55,6 +55,9 @@
 // G10 (2024 Day 8) says that `where(f, g)` misses nothing: `whereIn`, every position whose element is there and passes f
 // (`holdsAt`) is listed. A test over the list then holds at every such position, by induction on the `Elem`.
 //
+// From 2024 Day 10 (with G6): `anyDirs` (a test of some of the four), read back with `anyDirIs` into `SomeDir`, the direction
+// with its proof.
+//
 // G11 (2024 Day 8 part 2): `widest(g)`, the length of the longest row, with `widestAt`: no row is longer. A bound that
 // holds for every row of a ragged grid, computed once.
 
@@ -64,7 +67,7 @@ import { Nat, Z, S, natAdd, natMul, natLt, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Elem, Here, There, Distinct, DNil, elemFst, elemSnd, elemSplit, hereIf, thereIf } from "./elem.fab"
-import { both, andL, andR, andI, andLI, andRI, orCase, refute, isTrueId, pickTrue, pickFalse } from "./prop.fab"
+import { both, andL, andR, andI, andLI, andRI, idIsTrueI, orCase, refute, isTrueId, pickTrue, pickFalse } from "./prop.fab"
 import { distinctAppend, dconsOf } from "./howmany.fab"
 import { transport, transportT } from "./id.fab"
 import { natEq, shift, maxN } from "./nat.fab"
@@ -407,6 +410,21 @@ erased function dirIn(g : (Dir) -> Bool, d : Dir) -> (h : IsTrue(allDirs(g))) ->
     g(Left)>(andRI<g(Right), both(g(Down), g(Left))>(andRI<g(Up), both(g(Right), both(g(Down), g(Left)))>(h)));
 }
 
+// some direction passes a test, and which one (2024 Day 10)
+function anyDirs(g : (Dir) -> Bool) -> Bool = g(Up) ? true : (g(Right) ? true : (g(Down) ? true : g(Left)))
+prop SomeDir(g : (Dir) -> Bool) { MkSomeDir(d : Dir, h : IsTrue(g(d))) }
+erased function someDirOf(g : (Dir) -> Bool, d : Dir, h : IsTrue(g(d))) -> SomeDir(g) = MkSomeDir(d, h)
+erased function anyDirBy(g : (Dir) -> Bool, a : Bool, b : Bool, c : Bool, d : Bool, ea : Id<Bool>[g(Up), a], eb : Id<Bool>[g(Right), b],
+    ec : Id<Bool>[g(Down), c], ed : Id<Bool>[g(Left), d], h : IsTrue(a ? true : (b ? true : (c ? true : d)))) -> SomeDir(g) {
+  if (a) { return someDirOf(g, Up, idIsTrueI<g(Up)>(ea)); }
+  if (b) { return someDirOf(g, Right, idIsTrueI<g(Right)>(eb)); }
+  if (c) { return someDirOf(g, Down, idIsTrueI<g(Down)>(ec)); }
+  if (d) { return someDirOf(g, Left, idIsTrueI<g(Left)>(ed)); }
+  return switch h { };
+}
+erased function anyDirIs(g : (Dir) -> Bool, h : IsTrue(anyDirs(g))) -> SomeDir(g) =
+  anyDirBy(g, g(Up), g(Right), g(Down), g(Left), Refl, Refl, Refl, Refl, h)
+
 // ---------------------------------------------------------------------------
 // G7. The positions of a rectangle (2025 Day 12)
 // ---------------------------------------------------------------------------
@@ -613,7 +631,7 @@ export {
   hPair, vPair, hTest, vTest, lineOk, lineTest, rowsTest, gridOk, lineAt, cellOf, rightOf, leftEdgeOf, belowOf, topEdgeOf, facingOf,
   allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt,
   posEq, posSound, posListEq, posListSound, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, allIxSomeFrom, allIxSome, rowWhere, whereFrom, where,
-  nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn,
+  nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn, anyDirs, SomeDir, MkSomeDir, someDirOf, anyDirBy, anyDirIs,
   rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct,
   turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo,
   setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, atSetSame, atSetApart, atSetHere,

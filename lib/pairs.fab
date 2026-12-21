@@ -47,6 +47,11 @@
 // `allWithMapIn`, `allPairsMapIn` (every pair passes a test of the images: every pair of the mapped list passes it).
 // From 2024 Day 9 part 2 (P13): `allWithFst`, `allWithSnd`, `allWithApp` (every element of xs ++ ys passes, exactly when every
 // element of xs and of ys does), `allWithImp` (every element passes a test implied by one they pass).
+// From 2024 Day 10 (P14): `sumOfAcc` (`sumOf` as a loop, with `sumOfAccIs`), and `Counts<A, K>(F)[ks, n]`: n is the sum over
+// the keys of how many things have F(k), as a relation (`AddKey` takes a `HowMany` per key, the keys may repeat and their
+// things overlap); `countsOf` builds one from a count per key, `oneCounts` says it allows one sum. A congruence `sumOf(f, ks)`
+// = `sumOf(g, ks)` from f and g equal at the members is refused by the release's checker (two calls of one recursive
+// function at different function arguments); the relation needs none.
 // From 2024 Day 7 (P11): `sumTried`, `sumDecided` for decisions that may give up (`Option<Decided(f(x))>`): the sum, or none.
 // `noneHowMany` (nothing has the property: none) and `howManyIs` (the number written another way) are small
 // pieces of lib/howmany.fab's kind that the proofs here needed.
@@ -64,7 +69,7 @@ import { succIf, predN } from "./nat.fab"
 import { plusZero, plusSucc, plusSwap, plusAssoc, plusInt, predEq } from "./natprops.fab"
 import { nth, tally, removals } from "./list.fab"
 import { Elem, Here, There, elemCase, Distinct, DNil, Sub, Keep, Leave, subHead } from "./elem.fab"
-import { HowMany, MkHowMany, singleHowMany, mapHowMany, addHowMany, Preimage, MkPreimage, notInNil, dconsOf, restOf, freshOf } from "./howmany.fab"
+import { HowMany, MkHowMany, oneHowMany, singleHowMany, mapHowMany, addHowMany, Preimage, MkPreimage, notInNil, dconsOf, restOf, freshOf } from "./howmany.fab"
 
 // ---------------------------------------------------------------------------
 // P1. Two small pieces about `HowMany`
@@ -495,12 +500,40 @@ erased function notSame<A>(b : Bool, yes : IsTrue(b), no : IsTrue(not(b))) -> Ab
   return yes;
 }
 
+// P14 (2024 Day 10). The sum as a loop
+function sumOfAcc<K>(cnt : (K) -> Int, ks : List<K>, acc : Int) -> Int = switch ks { Nil => acc; Cons(k, rest) => sumOfAcc<K>(cnt, rest, acc + cnt(k)); }
+erased function sumOfAccIs<K>(cnt : (K) -> Int, ks : List<K>, acc : Int) -> Id<Int>[sumOfAcc<K>(cnt, ks, acc), acc + sumOf<K>(cnt, ks)] = switch ks {
+  Nil => Refl;
+  Cons(k, rest) => sumOfAccIs<K>(cnt, rest, acc + cnt(k));
+}
 // x has the property F(k) of some k in ks
 prop AnyOf<A, K>(F : (K) -> (A) -> Prop, ks : List<K>, x : A) { MkAnyOf(k : K, m : Elem<K>[k, ks], h : F(k)(x)) }
 function AnyOfs<A, K>(F : (K) -> (A) -> Prop, ks : List<K>) -> (A) -> Prop = (x : A) => AnyOf<A, K>(F, ks, x)
 
 // the sum of cnt(k) over ks
 function sumOf<K>(cnt : (K) -> Int, ks : List<K>) -> Int = switch ks { Nil => 0; Cons(k, rest) => cnt(k) + sumOf<K>(cnt, rest); }
+
+// P14 (2024 Day 10). A count for each key, added up, as a relation: `Counts(F)[ks, n]` says that n is the sum over the keys
+// ks of the number of things with F(k), each key as often as it is listed. It is never run. `countsOf`: counts given as a
+// function `cnt` add up to `sumOf(cnt, ks)`. `oneCounts`: the relation allows one sum, since each count is unique
+// (`oneHowMany`). A relation, not an equation between two `sumOf`s: `sumOf(f, ks)` against `sumOf(g, ks)` for an unknown
+// list is a budget error in the release, even as a lemma's statement.
+data Counts<A, K>(F : (K) -> (A) -> Prop)[ks : List<K>, n : Int] {
+    NoKeys -> Counts<A, K>(F)[Nil<K>, 0]
+  | AddKey<k : K, ks : List<K>, s : Int, m : Int>(here : HowMany<A>(F(k), s), rest : Counts<A, K>(F)[ks, m]) -> Counts<A, K>(F)[Cons<K>(k, ks), s + m]
+}
+erased function countsOf<A, K>(F : (K) -> (A) -> Prop, cnt : (K) -> Int, ks : List<K>, each : (k : K, m : Elem<K>[k, ks]) -> HowMany<A>(F(k), cnt(k)))
+    -> Counts<A, K>(F)[ks, sumOf<K>(cnt, ks)] = switch ks {
+  Nil => NoKeys<A, K, F>;
+  Cons(k, rest) => AddKey<A, K, F, k, rest, cnt(k), sumOf<K>(cnt, rest)>(each(k, Here), countsOf<A, K>(F, cnt, rest, (j, m) => each(j, There(m))));
+}
+erased function oneCounts<A, K>(F : (K) -> (A) -> Prop, ks : List<K>, n : Int, m : Int, a : Counts<A, K>(F)[ks, n], b : Counts<A, K>(F)[ks, m]) -> Id<Int>[n, m] = switch a {
+  NoKeys => switch b { NoKeys => Refl; };
+  AddKey<k, rest, s, t>(ha, ra) => switch b {
+    AddKey<k2, rest2, s2, t2>(hb, rb) =>
+      trans(cong((z : Int) => z + t, oneHowMany<A>(F(k), s, s2, ha, hb)), cong((z : Int) => s2 + z, oneCounts<A, K>(F, rest, t, t2, ra, rb)));
+  };
+}
 
 // THE UNION: cnt(k) things have F(k), for each k of ks, no k twice, and a thing has F(k) for one k only, so
 // as many things have F(k) for some k as the sum. "One k only" is Leibniz's form of k = j: what holds of j holds
@@ -873,7 +906,7 @@ export {
   pairsYes, pairsNo, decideAllPairs, decidePairsFrom, sumWhere, Summed, MkSummed, sumPass, sumFail, sumWalk, sumDecided, sumTriedWalk, sumTried,
   Tallied, MkTallied, passStep, failStep, tallyWalk, tallyDecided,
   anyMapOut, anyMapIn, anyImp, anyEitherOut, eitherStep, removedFirst, removedSecond, removedStep, removalsMapOut, removalsMapIn,
-  distinctOf, notSame, AnyOf, MkAnyOf, AnyOfs, sumOf, unionHowMany, noneOf, apartOf, anyThere, anySplit, splitAt,
+  distinctOf, notSame, AnyOf, MkAnyOf, AnyOfs, sumOf, sumOfAcc, sumOfAccIs, Counts, NoKeys, AddKey, countsOf, oneCounts, unionHowMany, noneOf, apartOf, anyThere, anySplit, splitAt,
   hintedWith, hintedPairs, Hinted, MkHinted, hintedOf, hintedHere, hintedWithElem, hintedSub,
   allHead, allRest, allWithElem, allPairsSub, crossAll, crossHead, crossRest, crossAt, anyWith, Found, MkFound, foundHere, foundLater, anyFound, anyCons,
   noneHowMany, noneElem, howManyIs,

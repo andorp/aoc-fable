@@ -213,6 +213,9 @@ one step per state and none from a stopped one give one end; `SoFar` + `soFarEnd
 From its part 2: `maxtree.fab` (`MaxTree<A>(size)[xs]`, a list in a balanced tree indexed by the list, each node with the largest `size` below it;
 `leftmost`: the first element of size at least s replaced, as a cut with a smaller front, or a proof that none is; `unsnoc`, `maxTreeOf`),
 `natprops.fab` N24 (`capLeq`, `capLt`: a size capped at K against a bound s ≤ K), `pairs.fab` P13 (`allWithFst`, `allWithSnd`, `allWithApp`, `allWithImp`).
+From 2024 Day 10: `reach.fab` H5 (`Reversed<A>(step)`, `PathTo`, `pathBack` + `backPath`: a path to a goal is a `Reach` from the goals by the steps turned round),
+`pairs.fab` P14 (`Counts<A, K>(F)[ks, n]`, a sum of `HowMany`s over a list of keys as a relation, with `countsOf` and `oneCounts`; `sumOfAcc` + `sumOfAccIs`),
+`anyDirs` + `SomeDir` + `anyDirIs` (`grid.fab`; some direction passes, and which).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -438,7 +441,10 @@ as a relation (a step is a witness: the cut that the puzzle's sentence describes
 that it has one end, which is also the test of the specification's wording, and two pointers with no run-time check at all, proven to be
 the process by an invariant that carries the moves so far (2024 Day 9), and a relation with two kinds of step whose wording ("leftmost",
 "whole files") is held by the uniqueness theorem, with a search tree indexed by the list it holds, so that a search's cut and a pop are
-types the proof uses as they are, its sizes capped at the largest query and the cap kept sound by an invariant (2024 Day 9 part 2).
+types the proof uses as they are, its sizes capped at the largest query and the cap kept sound by an invariant (2024 Day 9 part 2), and "the 9s
+a trailhead reaches" as the marks of the paths read backwards from each 9 (a `Reach` by reversed steps), tested once for all the 9s by a list
+per position, with the heights themselves as the rank that rules out made-up marks, and a sum of counts stated as a relation with a uniqueness
+theorem where the sum's congruence can't be proven (2024 Day 10).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2006,6 +2012,30 @@ effect function main() -{IO}-> Unit {
 - **Size the oracle on the inputs that stress the program.** `part2.py`'s first version fell back to an O(n · B) scan when a file had length
   zero, so the input repeated three times (which turns gaps into files, some of length zero) ran for minutes. Merging spans at the span level and
   bucketing lengths of nine or more together made it O(n log n).
+
+### The release, 0.48.1 (2024 Day 10)
+
+- **A sum's congruence can't be stated.** `Id<Int>[sumOf<K>(f, ks), sumOf<K>(g, ks)]` as the type of a lemma that switches on `ks`, with holes in
+  both arms, is ``budget error: the compiler ran out of JavaScript stack; the program is not judged ill-typed (module too wide, or a term too
+  deeply nested)``; over `List<Int>` without the type parameter it is ``budget error: definitions force too deeply (force budget 103)``, and
+  passing such an equation through (no `switch`) checks. It is 2024 Day 3 part 2's "one recursive function at two arguments", with a function as
+  the argument that differs. State a sum of counts as a relation with a uniqueness theorem instead (`Counts`, `oneCounts`, `lib/pairs.fab` P14).
+- **A nullary constructor of a family with a predicate parameter needs its implicits**: `Nil => NoKeys;` is
+  ``cannot unify Counts<A, K>(?F)[Nil<K>, 0] with Counts<A, K>(F)[Nil<K>, sumOf<K>(cnt, Nil<K>)]``; `NoKeys<A, K, F>` checks.
+- **`implies` in a test computes its conclusion every time**, like `both` (2026 Day 10 part 2): `implies(rises(…), within(…))` scanned every
+  neighbour's list, rising or not, and the input tiled 10 × 10 took 8.9 s; with `rises(…) ? within(…) : true` 4.9 s, and the proofs, which
+  read it with `mp`, didn't change.
+- **The heights can be the rank.** When every step of the specification goes up, "levels left" lowers along every step, so `reachAll` needs no
+  ranks in the hints: one lemma over the 100 pairs of digits, with or-patterns.
+- **"Has a path to the goal" is "reached from the goal backwards"** (`pathBack`, `backPath`): marks attached to the end of the paths are then
+  proven with the `Reach` theorems as they are.
+- **The pin forms again: `Id<Bool>[t, true] = Refl` cost 3 s where `IsTrue(t) = trivial` cost 24 s** (the window test over an 8 × 8 example
+  with hints), the same way round as 2024 Day 5.
+- **A pin of a trail written step by step catches a wrong step**: a `Path` of `MkClimb(d, Refl, trivial)` steps checks with every position
+  inferred from `nbP`, and a wrong turn is ``cannot unify Truth with IsTrue(rises(…))`` at that step.
+- **Unary positions cost their size at scale**: a window test that compares lists of positions takes two thirds of a 580 × 580 map's 4.9 s in
+  `natEq` on rows up to 580; on the 58 × 58 input it is 0.07 s. Share the naturals (one array of them, each `S` of the one before) so that
+  building the positions is free.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

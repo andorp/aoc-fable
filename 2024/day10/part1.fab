@@ -1,0 +1,644 @@
+// 2024 Day 10, part 1: the sum of the scores of all trailheads on a topographic map.
+//
+//   fable run 2024/day10/part1.fab 2024/day10/example   # 36
+//   fable run 2024/day10/part1.fab 2024/day10/input
+//
+// The tutorial is 2024/day10/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day10/part1.md)
+// ===========================================================================
+//
+//   (a) "The topographic map indicates the height at each position using a scale from 0 (lowest)
+//        to 9 (highest)"     -> `Tile`, `render`; the puzzle's examples also have "impassable
+//                                 tiles" (.), so the map reads them too         (section 1)
+//   (b) "a hiking trail is any path that starts at height 0, ends at height 9, and always
+//        increases by a height of exactly 1 at each step"
+//                              -> `Climb`, a step; a trail is a `Path` of them (lib/reach.fab)
+//                                 from a trailhead to a 9                        (section 2)
+//   (c) "Hiking trails never include diagonal steps - only up, down, left, or right"
+//                              -> a step goes to `nbP(p, d)`, d one of the four `Dir`s (section 2)
+//   (d) "A trailhead is any position that starts one or more hiking trails - here, these
+//        positions will always have height 0"
+//                              -> `trailheads`: the positions of height 0, in reading order
+//                                 (`where`, lib/grid.fab)                        (section 2)
+//   (e) "a trailhead's score is the number of 9-height positions reachable from that trailhead
+//        via a hiking trail"   -> `Peak`, and the score is a `HowMany` (lib/howmany.fab): a 9
+//                                 reached by several trails counts once         (section 2)
+//   (f) "What is the sum of the scores of all trailheads on your topographic map?"
+//                              -> `Total`: a score for each trailhead, added up (`Counts`,
+//                                 lib/pairs.fab); `oneCounts` says it allows one sum (section 3)
+//
+// A 0 from which no trail reaches a 9 starts no hiking trail, so it is no trailhead. The list of
+// trailheads still has it: its score is 0, and it adds nothing to the sum.
+//
+// The specification is a relation, never run: a trail is a path of steps, a score is how many
+// 9s such paths reach. The program computes, for every position, the list of 9s reachable from
+// it, from the top down (a 9 reaches itself; a lower position reaches what its neighbours one
+// higher reach). A test of each position and its four neighbours checks the lists: a 9's list
+// has itself, a list has everything that a neighbour one higher reaches (nothing missing), each
+// entry is the 9 itself or comes from such a neighbour (nothing made up), and no entry twice.
+// Two theorems of lib/reach.fab, applied to the paths read backwards from each 9, turn the test
+// into "the list at a trailhead is exactly its peaks", so its length is the score. A bug in the
+// lists is a refusal, never a wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith, lengthNat } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S, natLt, natToInt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayPush, arrayGetOr, arraySet, arrayFill } from "fable:array"
+import { both, not, andL, andR, andI, mp, idIsTrue, Or, InL, InR } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, nbP, nbAt, atPos, Labelled, MkLabelled, labelGrid, itemOf, labelOf, labelAt,
+  Four, MkFour, pick, allDirs, dirIn, anyDirs, SomeDir, MkSomeDir, anyDirIs, posEq, posSound, posRefl, posIn, posInElem, elemPosIn,
+  where, gridIx, gridIxAt, setAt } from "../../lib/grid.fab"
+import { Elem, Distinct, DNil } from "../../lib/elem.fab"
+import { HowMany, MkHowMany } from "../../lib/howmany.fab"
+import { allWith, allPairs, allWithElem, distinctOf, sumOfAcc, sumOfAccIs, Counts, countsOf, oneCounts } from "../../lib/pairs.fab"
+import { around, allPass, allPassAt, sides, sidesIs } from "../../lib/around.fab"
+import { reachIn, Before, MkBefore, reachAll, Path, Reversed, PathTo, MkPathTo, pathBack, backPath } from "../../lib/reach.fab"
+import { Read, printsAs, readBack, exactLines, charsOf } from "../../lib/reading.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitOf } from "../../lib/decimal.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The map
+// ---------------------------------------------------------------------------
+
+// Challenge: "the height at each position using a scale from 0 (lowest) to 9 (highest)", and
+// "The positions marked . are impassable tiles". What a position of the map can be.
+data Tile { Level(h : Digit) | Impassable }
+
+// Challenge: "a blank topographic map". How a row is written: the grammar we trust.
+function mark(t : Tile) -> String = switch t { Level(d) => showInt(digitInt(d)); Impassable => "."; }
+function render(row : List<Tile>) -> String = joinWith("", map(mark, row))
+
+// Helper (parsing, not trusted): what a line most likely says. Any other character becomes an
+// impassable tile, which prints as ".", and the line is refused.
+function tileOf(s : String) -> Tile = switch digitOf(s) { None => Impassable; Some(d) => Level(d); }
+function guess(line : String) -> List<Tile> = map(tileOf, charsOf(line))
+
+// The rows of the map, with the proof that they print back as the lines of the input.
+function rowsOf(erased text : List<String>, read : Read<List<Tile>>(render, text)) -> List<List<Tile>> = read.items
+
+// Helper: the height of what is at a position is k (off the map, or impassable, has none).
+function heightIs(o : Option<Tile>, k : Int) -> Bool = switch o {
+  None => false;
+  Some(t) => switch t { Level(d) => digitInt(d) === k; Impassable => false; };
+}
+// Challenge: "starts at height 0, ends at height 9".
+function isFoot(t : Tile) -> Bool = heightIs(Some(t), 0)
+function isTop(o : Option<Tile>) -> Bool = heightIs(o, 9)
+// Challenge: "always increases by a height of exactly 1 at each step". From a to b.
+function rises(a : Option<Tile>, b : Option<Tile>) -> Bool = switch a {
+  None => false;
+  Some(t) => switch t { Level(d) => heightIs(b, digitInt(d) + 1); Impassable => false; };
+}
+
+// ---------------------------------------------------------------------------
+// 2. The specification: trails, peaks and scores
+// ---------------------------------------------------------------------------
+
+// Challenge: "always increases by a height of exactly 1 at each step", "only up, down, left, or
+// right". One step of a trail, from p to its neighbour q in direction d. Both are on the map (a
+// position with no height rises to nothing, and nothing rises to it).
+prop Climb(g : List<List<Tile>>, p : Pos, q : Pos) {
+  MkClimb(d : Dir, e : Id<Option<Pos>>[nbP(p, d), Some(q)], up : IsTrue(rises(atPos<Tile>(g, p), atPos<Tile>(g, q))))
+}
+function Climbs(g : List<List<Tile>>) -> (Pos, Pos) -> Prop = (p : Pos, q : Pos) => Climb(g, p, q)
+
+// Challenge: "the number of 9-height positions reachable from that trailhead via a hiking trail".
+// n is a 9 that a trail from z reaches: a path of steps from z to n (lib/reach.fab).
+prop Peak(g : List<List<Tile>>, z : Pos, n : Pos) {
+  MkPeak(top : IsTrue(isTop(atPos<Tile>(g, n))), trail : Path<Pos>(Climbs(g))[z, n])
+}
+function Peaks(g : List<List<Tile>>) -> (Pos) -> (Pos) -> Prop = (z : Pos) => (n : Pos) => Peak(g, z, n)
+
+// Challenge: "these positions will always have height 0", "Considering the trailheads in reading
+// order". `where` lists the positions whose tile passes, row by row, left to right.
+function trailheads(g : List<List<Tile>>) -> List<Pos> = where<Tile>(isFoot, g)
+
+// Challenge: "the sum of the scores of all trailheads". n is the sum over the trailheads of the
+// number of peaks of each (`Counts`, lib/pairs.fab).
+function Total(g : List<List<Tile>>, n : Int) -> Type = Counts<Pos, Pos>(Peaks(g))[trailheads(g), n]
+
+// ---------------------------------------------------------------------------
+// 3. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is the sum of the scores of all trailheads on your topographic map?" The map,
+// and the number with the proof that it is that sum.
+data Answer(text : List<String>) { MkAnswer(read : Read<List<Tile>>(render, text), n : Int, erased ok : Total(rowsOf(text, read), n)) }
+
+// Helper: the number, as text. Whatever sum the specification allows, that is what gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : Total(rowsOf(text, answer.read), n)) -> Id<String>[shown(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneCounts<Pos, Pos>(Peaks(rowsOf(text, answer.read)), trailheads(rowsOf(text, answer.read)), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 4. The certificate: the peaks of every position, laid over the map, and a test of each
+// ---------------------------------------------------------------------------
+
+// Helper: what the program says about a position: where it is, and the 9s reachable from it.
+data Hint { MkHint(self : Pos, tops : List<Pos>) }
+const L : Type = Labelled<Tile, Hint>;
+function tileAt(o : Option<L>) -> Option<Tile> = itemOf<Tile, Hint>(o)
+function topsOf(o : Option<L>) -> List<Pos> = switch labelOf<Tile, Hint>(o) { None => Nil<Pos>; Some(hn) => switch hn { MkHint(s, ts) => ts; }; }
+
+// Helper: the tests of a position with tile t, which says it is at s and reaches the 9s ts, and
+// whose neighbours are f (up, right, down, left).
+// A 9 reaches itself.
+function topOk(t : Option<Tile>, s : Pos, ts : List<Pos>) -> Bool = isTop(t) ? posIn(s, ts) : true
+// Nothing missing: what a neighbour one higher reaches, this position reaches.
+function within(ts : List<Pos>, us : List<Pos>) -> Bool = allWith<Pos>((n : Pos) => posIn(n, ts), us)
+function closedOk(t : Option<Tile>, ts : List<Pos>, o : Option<L>) -> Bool = rises(t, tileAt(o)) ? within(ts, topsOf(o)) : true
+// Nothing made up: each 9 listed is this position, a 9, or one that a neighbour one higher reaches.
+function fromSide(t : Option<Tile>, n : Pos, o : Option<L>) -> Bool = rises(t, tileAt(o)) ? posIn(n, topsOf(o)) : false
+function reason(t : Option<Tile>, s : Pos, f : Four<Option<L>>, n : Pos) -> Bool =
+  (isTop(t) ? posEq(n, s) : false) ? true : anyDirs((d : Dir) => fromSide(t, n, pick<Option<L>>(d, f)))
+// None twice.
+function apart(ts : List<Pos>) -> Bool = allPairs<Pos>((a : Pos, b : Pos) => not(posEq(a, b)), ts)
+function cellOk(t : Option<Tile>, s : Pos, ts : List<Pos>, f : Four<Option<L>>) -> Bool =
+  both(topOk(t, s, ts), both(allDirs((d : Dir) => closedOk(t, ts, pick<Option<L>>(d, f))),
+    both(allWith<Pos>((n : Pos) => reason(t, s, f, n), ts), apart(ts))))
+// A position without a hint fails. The neighbours are taken apart once.
+function fitsBy(t : Option<Tile>, lab : Option<Hint>, f : Four<Option<L>>) -> Bool = switch lab {
+  None => false;
+  Some(hn) => switch hn { MkHint(s, ts) => cellOk(t, s, ts, f); };
+}
+function fits(y : L, ns : List<Option<L>>) -> Bool = switch y {
+  MkLabelled(t, lab) => switch sides<L>(ns) { MkFour(u, r, dn, l) => fitsBy(Some(t), lab, MkFour(u, r, dn, l)); };
+}
+// Helper: a hint says where it is. The test above sees a position's neighbours but not the
+// position; this one, a second walk, sees the position.
+function selfOk(r : Nat, c : Nat, y : L) -> Bool = switch y {
+  MkLabelled(t, lab) => switch lab { None => true; Some(hn) => switch hn { MkHint(s, ts) => posEq(s, MkPos(r, c)); }; };
+}
+
+// ---------------------------------------------------------------------------
+// 5. The proof: the hints are exactly the peaks
+// ---------------------------------------------------------------------------
+
+function here(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos) -> Option<L> = atPos<L>(labelGrid<Tile, Hint>(g, h), p)
+function round(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos) -> Four<Option<L>> = sides<L>(around<L>(labelGrid<Tile, Hint>(g, h), p))
+function tops(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos) -> List<Pos> = topsOf(here(g, h, p))
+function OK(g : List<List<Tile>>, h : List<List<Hint>>) -> Prop = IsTrue(allPass<L>(fits, labelGrid<Tile, Hint>(g, h)))
+function Placed(g : List<List<Tile>>, h : List<List<Hint>>) -> Prop = IsTrue(gridIx<L>(selfOk, labelGrid<Tile, Hint>(g, h)))
+
+// what the labelled map has at a position, without its label, is the map's; and the neighbour
+// across side d is the one at `nbP(p, d)`
+erased function tileIs(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos) -> Id<Option<Tile>>[tileAt(here(g, h, p)), atPos<Tile>(g, p)] =
+  switch p { MkPos(r, c) => labelAt<Tile, Hint>(g, h, r, c); }
+erased function sideAt(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos, d : Dir, q : Pos, e : Id<Option<Pos>>[nbP(p, d), Some(q)])
+    -> Id<Option<L>>[pick<Option<L>>(d, round(g, h, p)), here(g, h, q)] =
+  trans(sidesIs<L>(labelGrid<Tile, Hint>(g, h), p, d), cong((o : Option<Pos>) => nbAt<L>(labelGrid<Tile, Hint>(g, h), o), e))
+
+// A position with a hint, as the tests read it: its tile t, its hint (s, ts), the test passed,
+// and s the position itself.
+data View(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos) {
+  MkView(t : Tile, s : Pos, ts : List<Pos>, at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))],
+    ok : IsTrue(cellOk(Some(t), s, ts, round(g, h, p))), me : Id<Pos>[s, p])
+}
+erased function viewOf(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), p : Pos, there : IsTrue(isSome(here(g, h, p)))) -> View(g, h, p) =
+  switch p { MkPos(r, c) => viewBy(g, h, ok, pl, r, c, here(g, h, MkPos(r, c)), Refl)(there); }
+erased function viewBy(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), r : Nat, c : Nat, o : Option<L>,
+    e : Id<Option<L>>[here(g, h, MkPos(r, c)), o]) -> (there : IsTrue(isSome(o))) -> View(g, h, MkPos(r, c)) = switch o {
+  None => (there) => switch there { };
+  Some(y) => switch y {
+    MkLabelled(t, lab) => switch lab {
+      None => (there) => switch allPassAt<L>(fits, labelGrid<Tile, Hint>(g, h), ok, MkPos(r, c), MkLabelled<Tile, Hint>(t, None<Hint>))(e) { };
+      Some(hn) => switch hn {
+        MkHint(s, ts) => (there) => MkView(t, s, ts, e,
+          allPassAt<L>(fits, labelGrid<Tile, Hint>(g, h), ok, MkPos(r, c), MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))(e),
+          posSound(s, MkPos(r, c))(gridIxAt<L>(selfOk, labelGrid<Tile, Hint>(g, h), r, c, MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))(e)(pl)));
+      };
+    };
+  };
+}
+
+// where a position has a hint: a height there, or a 9 listed there
+erased function tileThere(o : Option<L>, h : IsTrue(isSome(tileAt(o)))) -> IsTrue(isSome(o)) = switch o { None => h; Some(y) => trivial; }
+erased function topsThere(o : Option<L>, n : Pos, h : IsTrue(posIn(n, topsOf(o)))) -> IsTrue(isSome(o)) = switch o { None => h; Some(y) => trivial; }
+erased function topThere(o : Option<Tile>, h : IsTrue(isTop(o))) -> IsTrue(isSome(o)) = switch o { None => h; Some(t) => trivial; }
+erased function riseThere(a : Option<Tile>, b : Option<Tile>, h : IsTrue(rises(a, b))) -> IsTrue(isSome(a)) = switch a { None => h; Some(t) => trivial; }
+erased function onMap(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos, there : IsTrue(isSome(atPos<Tile>(g, p)))) -> IsTrue(isSome(here(g, h, p))) =
+  tileThere(here(g, h, p), transport<Option<Tile>>((o : Option<Tile>) => IsTrue(isSome(o)), sym(tileIs(g, h, p)))(there))
+
+// what a view says about the map and the list
+erased function viewTile(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos, t : Tile, s : Pos, ts : List<Pos>,
+    at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))]) -> Id<Option<Tile>>[Some(t), atPos<Tile>(g, p)] =
+  trans(sym(cong((o : Option<L>) => tileAt(o), at)), tileIs(g, h, p))
+erased function viewTops(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos, t : Tile, s : Pos, ts : List<Pos>,
+    at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))]) -> Id<List<Pos>>[tops(g, h, p), ts] =
+  cong((o : Option<L>) => topsOf(o), at)
+
+// rewriting a test along equations of its arguments
+erased function onTile(f : (Option<Tile>) -> Bool, a : Option<Tile>, b : Option<Tile>, e : Id<Option<Tile>>[a, b], x : IsTrue(f(a))) -> IsTrue(f(b)) =
+  transport<Option<Tile>>((o : Option<Tile>) => IsTrue(f(o)), e)(x)
+erased function onList(n : Pos, a : List<Pos>, b : List<Pos>, e : Id<List<Pos>>[a, b], x : IsTrue(posIn(n, a))) -> IsTrue(posIn(n, b)) =
+  transport<List<Pos>>((l : List<Pos>) => IsTrue(posIn(n, l)), e)(x)
+
+// the specification's rank: how many levels are left above a position. A step goes up one, so
+// it lowers the rank
+function left(o : Option<Tile>) -> Nat = switch o {
+  None => Z;
+  Some(t) => switch t { Level(d) => intToNat(9 - digitInt(d)); Impassable => Z; };
+}
+function rank(g : List<List<Tile>>) -> (Pos) -> Nat = (p : Pos) => left(atPos<Tile>(g, p))
+erased function digitRise(x : Digit, y : Digit) -> (h : IsTrue(digitInt(y) === digitInt(x) + 1))
+    -> IsTrue(natLt(intToNat(9 - digitInt(y)), intToNat(9 - digitInt(x)))) = switch x {
+  D0 => switch y { D1 => (h) => trivial; D0 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D1 => switch y { D2 => (h) => trivial; D0 | D1 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D2 => switch y { D3 => (h) => trivial; D0 | D1 | D2 | D4 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D3 => switch y { D4 => (h) => trivial; D0 | D1 | D2 | D3 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D4 => switch y { D5 => (h) => trivial; D0 | D1 | D2 | D3 | D4 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D5 => switch y { D6 => (h) => trivial; D0 | D1 | D2 | D3 | D4 | D5 | D7 | D8 | D9 => (h) => switch h { }; };
+  D6 => switch y { D7 => (h) => trivial; D0 | D1 | D2 | D3 | D4 | D5 | D6 | D8 | D9 => (h) => switch h { }; };
+  D7 => switch y { D8 => (h) => trivial; D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D9 => (h) => switch h { }; };
+  D8 => switch y { D9 => (h) => trivial; D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 => (h) => switch h { }; };
+  D9 => switch y { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+}
+erased function riseRank(a : Option<Tile>, b : Option<Tile>) -> (h : IsTrue(rises(a, b))) -> IsTrue(natLt(left(b), left(a))) = switch a {
+  None => (h) => switch h { };
+  Some(ta) => switch ta {
+    Impassable => (h) => switch h { };
+    Level(x) => switch b {
+      None => (h) => switch h { };
+      Some(tb) => switch tb { Impassable => (h) => switch h { }; Level(y) => (h) => digitRise(x, y)(h); };
+    };
+  };
+}
+
+// The paths to one 9, n, read backwards: from n, by steps down (lib/reach.fab's `Reversed`). The
+// marks are the positions whose list has n.
+function atGoal(g : List<List<Tile>>, n : Pos, x : Pos) -> Bool = both(posEq(x, n), isTop(atPos<Tile>(g, x)))
+function Goal(g : List<List<Tile>>, n : Pos) -> (Pos) -> Prop = (x : Pos) => IsTrue(atGoal(g, n, x))
+function Marked(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos) -> (Pos) -> Prop = (p : Pos) => IsTrue(posIn(n, tops(g, h, p)))
+
+// NOTHING MISSING: the marks are closed under the steps down
+
+// the 9 itself is marked
+erased function goalMarked(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), n : Pos, x : Pos, hg : IsTrue(atGoal(g, n, x)))
+    -> IsTrue(posIn(n, tops(g, h, x))) =
+  goalView(g, h, n, x, hg, viewOf(g, h, ok, pl, x, onMap(g, h, x, topThere(atPos<Tile>(g, x), andR(posEq(x, n), isTop(atPos<Tile>(g, x)), hg)))))
+erased function goalView(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos, x : Pos, hg : IsTrue(atGoal(g, n, x)), v : View(g, h, x))
+    -> IsTrue(posIn(n, tops(g, h, x))) = switch v {
+  MkView(t, s, ts, at, okv, me) => onList(n, ts, tops(g, h, x), sym(viewTops(g, h, x, t, s, ts, at)),
+    goalBy(n, x, s, ts, trans(me, posSound(x, n)(andL(posEq(x, n), isTop(atPos<Tile>(g, x)), hg))),
+      mp(isTop(Some(t)), posIn(s, ts), andL(topOk(Some(t), s, ts), both(allDirs((d : Dir) => closedOk(Some(t), ts, pick<Option<L>>(d, round(g, h, x)))),
+        both(allWith<Pos>((m : Pos) => reason(Some(t), s, round(g, h, x), m), ts), apart(ts))), okv),
+        onTile((o : Option<Tile>) => isTop(o), atPos<Tile>(g, x), Some(t), sym(viewTile(g, h, x, t, s, ts, at)), andR(posEq(x, n), isTop(atPos<Tile>(g, x)), hg)))));
+}
+erased function goalBy(n : Pos, x : Pos, s : Pos, ts : List<Pos>, e : Id<Pos>[s, n], h : IsTrue(posIn(s, ts))) -> IsTrue(posIn(n, ts)) =
+  transport<Pos>((w : Pos) => IsTrue(posIn(w, ts)), e)(h)
+
+// a position one step below a marked one is marked
+erased function stepMarked(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), n : Pos, y : Pos, x : Pos,
+    m : IsTrue(posIn(n, tops(g, h, y))), st : Climb(g, x, y)) -> IsTrue(posIn(n, tops(g, h, x))) = switch st {
+  MkClimb(d, e, up) => stepView(g, h, n, y, x, m, d, e, up,
+    viewOf(g, h, ok, pl, x, onMap(g, h, x, riseThere(atPos<Tile>(g, x), atPos<Tile>(g, y), up))));
+}
+erased function stepView(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos, y : Pos, x : Pos, m : IsTrue(posIn(n, tops(g, h, y))),
+    d : Dir, e : Id<Option<Pos>>[nbP(x, d), Some(y)], up : IsTrue(rises(atPos<Tile>(g, x), atPos<Tile>(g, y))), v : View(g, h, x))
+    -> IsTrue(posIn(n, tops(g, h, x))) = switch v {
+  MkView(t, s, ts, at, okv, me) => onList(n, ts, tops(g, h, x), sym(viewTops(g, h, x, t, s, ts, at)),
+    allWithElem<Pos>((k : Pos) => posIn(k, ts), topsOf(pick<Option<L>>(d, round(g, h, x))), n,
+      posInElem(n, topsOf(pick<Option<L>>(d, round(g, h, x))))(onList(n, tops(g, h, y), topsOf(pick<Option<L>>(d, round(g, h, x))),
+        cong((o : Option<L>) => topsOf(o), sym(sideAt(g, h, x, d, y, e))), m)))(
+      mp(rises(Some(t), tileAt(pick<Option<L>>(d, round(g, h, x)))), within(ts, topsOf(pick<Option<L>>(d, round(g, h, x)))),
+        dirIn((c : Dir) => closedOk(Some(t), ts, pick<Option<L>>(c, round(g, h, x))), d)(closedPart(g, h, x, t, s, ts, okv)),
+        risesBy(atPos<Tile>(g, x), Some(t), atPos<Tile>(g, y), tileAt(pick<Option<L>>(d, round(g, h, x))),
+          sym(viewTile(g, h, x, t, s, ts, at)), trans(sym(tileIs(g, h, y)), cong((o : Option<L>) => tileAt(o), sym(sideAt(g, h, x, d, y, e)))), up))));
+}
+erased function closedPart(g : List<List<Tile>>, h : List<List<Hint>>, x : Pos, t : Tile, s : Pos, ts : List<Pos>, okv : IsTrue(cellOk(Some(t), s, ts, round(g, h, x))))
+    -> IsTrue(allDirs((d : Dir) => closedOk(Some(t), ts, pick<Option<L>>(d, round(g, h, x))))) =
+  andL(allDirs((d : Dir) => closedOk(Some(t), ts, pick<Option<L>>(d, round(g, h, x)))),
+    both(allWith<Pos>((m : Pos) => reason(Some(t), s, round(g, h, x), m), ts), apart(ts)),
+    andR(topOk(Some(t), s, ts), both(allDirs((d : Dir) => closedOk(Some(t), ts, pick<Option<L>>(d, round(g, h, x)))),
+      both(allWith<Pos>((m : Pos) => reason(Some(t), s, round(g, h, x), m), ts), apart(ts))), okv))
+erased function risesBy(a1 : Option<Tile>, a2 : Option<Tile>, b1 : Option<Tile>, b2 : Option<Tile>, ea : Id<Option<Tile>>[a1, a2], eb : Id<Option<Tile>>[b1, b2],
+    h : IsTrue(rises(a1, b1))) -> IsTrue(rises(a2, b2)) = switch ea { Refl => switch eb { Refl => h; }; }
+
+// NOTHING MADE UP: each mark is the 9 itself, or has a mark one step up, of fewer levels left
+
+// a step to what isn't on the map rises to nothing
+erased function riseNone(a : Option<Tile>) -> (h : IsTrue(rises(a, None<Tile>))) -> Absurd = switch a {
+  None => (h) => switch h { };
+  Some(t) => switch t { Level(d) => (h) => switch h { }; Impassable => (h) => switch h { }; };
+}
+erased function markWhy(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), n : Pos, x : Pos, m : IsTrue(posIn(n, tops(g, h, x))))
+    -> Or(Goal(g, n)(x), Before<Pos>(Reversed<Pos>(Climbs(g)), Marked(g, h, n), rank(g), x)) =
+  whyView(g, h, n, x, m, viewOf(g, h, ok, pl, x, topsThere(here(g, h, x), n, m)))
+erased function whyView(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos, x : Pos, m : IsTrue(posIn(n, tops(g, h, x))), v : View(g, h, x))
+    -> Or(Goal(g, n)(x), Before<Pos>(Reversed<Pos>(Climbs(g)), Marked(g, h, n), rank(g), x)) = switch v {
+  MkView(t, s, ts, at, okv, me) => whyBy(g, h, n, x, t, s, ts, at, me, both(isTop(Some(t)), posEq(n, s)), Refl,
+    allWithElem<Pos>((k : Pos) => reason(Some(t), s, round(g, h, x), k), ts, n,
+      posInElem(n, ts)(onList(n, tops(g, h, x), ts, viewTops(g, h, x, t, s, ts, at), m)))(reasonPart(g, h, x, t, s, ts, okv)));
+}
+erased function reasonPart(g : List<List<Tile>>, h : List<List<Hint>>, x : Pos, t : Tile, s : Pos, ts : List<Pos>, okv : IsTrue(cellOk(Some(t), s, ts, round(g, h, x))))
+    -> IsTrue(allWith<Pos>((k : Pos) => reason(Some(t), s, round(g, h, x), k), ts)) =
+  andL(allWith<Pos>((k : Pos) => reason(Some(t), s, round(g, h, x), k), ts), apart(ts),
+    andR(allDirs((d : Dir) => closedOk(Some(t), ts, pick<Option<L>>(d, round(g, h, x)))),
+      both(allWith<Pos>((k : Pos) => reason(Some(t), s, round(g, h, x), k), ts), apart(ts)),
+      andR(topOk(Some(t), s, ts), both(allDirs((d : Dir) => closedOk(Some(t), ts, pick<Option<L>>(d, round(g, h, x)))),
+        both(allWith<Pos>((k : Pos) => reason(Some(t), s, round(g, h, x), k), ts), apart(ts))), okv)))
+erased function apartPart(g : List<List<Tile>>, h : List<List<Hint>>, x : Pos, t : Tile, s : Pos, ts : List<Pos>, okv : IsTrue(cellOk(Some(t), s, ts, round(g, h, x))))
+    -> IsTrue(apart(ts)) =
+  andR(allWith<Pos>((k : Pos) => reason(Some(t), s, round(g, h, x), k), ts), apart(ts),
+    andR(allDirs((d : Dir) => closedOk(Some(t), ts, pick<Option<L>>(d, round(g, h, x)))),
+      both(allWith<Pos>((k : Pos) => reason(Some(t), s, round(g, h, x), k), ts), apart(ts)),
+      andR(topOk(Some(t), s, ts), both(allDirs((d : Dir) => closedOk(Some(t), ts, pick<Option<L>>(d, round(g, h, x)))),
+        both(allWith<Pos>((k : Pos) => reason(Some(t), s, round(g, h, x), k), ts), apart(ts))), okv)))
+erased function whyBy(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos, x : Pos, t : Tile, s : Pos, ts : List<Pos>,
+    at : Id<Option<L>>[here(g, h, x), Some(MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))], me : Id<Pos>[s, x],
+    a : Bool, ea : Id<Bool>[both(isTop(Some(t)), posEq(n, s)), a], r : IsTrue(a ? true : anyDirs((d : Dir) => fromSide(Some(t), n, pick<Option<L>>(d, round(g, h, x))))))
+    -> Or(Goal(g, n)(x), Before<Pos>(Reversed<Pos>(Climbs(g)), Marked(g, h, n), rank(g), x)) {
+  if (a) {
+    return InL(itIsTop(g, h, n, x, t, s, ts, at, me, idIsTrue(both(isTop(Some(t)), posEq(n, s)), ea)));
+  }
+  return InR(sideWhy(g, h, n, x, t, s, ts, at, anyDirIs((d : Dir) => fromSide(Some(t), n, pick<Option<L>>(d, round(g, h, x))), r)));
+}
+// the 9 itself: n is s, which is x, and x is a 9
+erased function itIsTop(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos, x : Pos, t : Tile, s : Pos, ts : List<Pos>,
+    at : Id<Option<L>>[here(g, h, x), Some(MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))], me : Id<Pos>[s, x],
+    b : IsTrue(both(isTop(Some(t)), posEq(n, s)))) -> IsTrue(atGoal(g, n, x)) =
+  andI(posEq(x, n), isTop(atPos<Tile>(g, x)),
+    transport<Pos>((w : Pos) => IsTrue(posEq(x, w)), sym(trans(posSound(n, s)(andR(isTop(Some(t)), posEq(n, s), b)), me)))(posRefl(x)),
+    onTile((o : Option<Tile>) => isTop(o), Some(t), atPos<Tile>(g, x), viewTile(g, h, x, t, s, ts, at), andL(isTop(Some(t)), posEq(n, s), b)))
+// a neighbour one higher that has n: the step up from x to it is a step back
+erased function sideWhy(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos, x : Pos, t : Tile, s : Pos, ts : List<Pos>, at : Id<Option<L>>[here(g, h, x), Some(MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))],
+    sd : SomeDir((d : Dir) => fromSide(Some(t), n, pick<Option<L>>(d, round(g, h, x)))))
+    -> Before<Pos>(Reversed<Pos>(Climbs(g)), Marked(g, h, n), rank(g), x) = switch sd {
+  MkSomeDir(d, hd) => sideBy(g, h, n, x, t, s, ts, at, d, nbP(x, d), Refl, hd);
+}
+erased function sideBy(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos, x : Pos, t : Tile, s : Pos, ts : List<Pos>, at : Id<Option<L>>[here(g, h, x), Some(MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))], d : Dir, o : Option<Pos>, e : Id<Option<Pos>>[nbP(x, d), o],
+    hd : IsTrue(fromSide(Some(t), n, pick<Option<L>>(d, round(g, h, x))))) -> Before<Pos>(Reversed<Pos>(Climbs(g)), Marked(g, h, n), rank(g), x) = switch o {
+  None => switch riseNone(Some(t))(risesBy(Some(t), Some(t), tileAt(pick<Option<L>>(d, round(g, h, x))), None<Tile>, Refl,
+      cong((z : Option<L>) => tileAt(z), trans(sidesIs<L>(labelGrid<Tile, Hint>(g, h), x, d), cong((q : Option<Pos>) => nbAt<L>(labelGrid<Tile, Hint>(g, h), q), e))),
+      andL(rises(Some(t), tileAt(pick<Option<L>>(d, round(g, h, x)))), posIn(n, topsOf(pick<Option<L>>(d, round(g, h, x)))), hd))) { };
+  Some(y) => beforeOf(g, h, n, x, y, t, s, ts, at, d, e, hd, sideAt(g, h, x, d, y, e));
+}
+erased function beforeOf(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos, x : Pos, y : Pos, t : Tile, s : Pos, ts : List<Pos>, at : Id<Option<L>>[here(g, h, x), Some(MkLabelled<Tile, Hint>(t, Some(MkHint(s, ts))))], d : Dir, e : Id<Option<Pos>>[nbP(x, d), Some(y)],
+    hd : IsTrue(fromSide(Some(t), n, pick<Option<L>>(d, round(g, h, x)))), es : Id<Option<L>>[pick<Option<L>>(d, round(g, h, x)), here(g, h, y)])
+    -> Before<Pos>(Reversed<Pos>(Climbs(g)), Marked(g, h, n), rank(g), x) =
+  beforeUp(g, h, n, x, y, t, d, e,
+    onList(n, topsOf(pick<Option<L>>(d, round(g, h, x))), tops(g, h, y), cong((z : Option<L>) => topsOf(z), es),
+      andR(rises(Some(t), tileAt(pick<Option<L>>(d, round(g, h, x)))), posIn(n, topsOf(pick<Option<L>>(d, round(g, h, x)))), hd)),
+    risesBy(Some(t), atPos<Tile>(g, x), tileAt(pick<Option<L>>(d, round(g, h, x))), atPos<Tile>(g, y), viewTile(g, h, x, t, s, ts, at),
+      trans(cong((z : Option<L>) => tileAt(z), es), tileIs(g, h, y)),
+      andL(rises(Some(t), tileAt(pick<Option<L>>(d, round(g, h, x)))), posIn(n, topsOf(pick<Option<L>>(d, round(g, h, x)))), hd)))
+erased function beforeUp(g : List<List<Tile>>, h : List<List<Hint>>, n : Pos, x : Pos, y : Pos, t : Tile, d : Dir, e : Id<Option<Pos>>[nbP(x, d), Some(y)],
+    m : IsTrue(posIn(n, tops(g, h, y))), up : IsTrue(rises(atPos<Tile>(g, x), atPos<Tile>(g, y))))
+    -> Before<Pos>(Reversed<Pos>(Climbs(g)), Marked(g, h, n), rank(g), x) =
+  MkBefore(y, m, MkClimb(d, e, up), riseRank(atPos<Tile>(g, x), atPos<Tile>(g, y))(up))
+
+// THE SCORE OF ANY POSITION: its list holds exactly its peaks, none twice
+
+// none twice: the test `apart` at the position (a position with no hint has an empty list)
+erased function distinctTops(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), p : Pos) -> Distinct<Pos>[tops(g, h, p)] =
+  distinctBy(g, h, ok, pl, p, here(g, h, p), Refl)
+erased function distinctBy(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), p : Pos, o : Option<L>, e : Id<Option<L>>[here(g, h, p), o])
+    -> Distinct<Pos>[topsOf(o)] = switch o {
+  None => DNil;
+  Some(y) => transport<List<Pos>>((l : List<Pos>) => Distinct<Pos>[l], cong((z : Option<L>) => topsOf(z), e))(
+    distinctView(g, h, p, viewOf(g, h, ok, pl, p, transport<Option<L>>((z : Option<L>) => IsTrue(isSome(z)), sym(e))(trivial))));
+}
+erased function distinctView(g : List<List<Tile>>, h : List<List<Hint>>, p : Pos, v : View(g, h, p)) -> Distinct<Pos>[tops(g, h, p)] = switch v {
+  MkView(t, s, ts, at, okv, me) => transport<List<Pos>>((l : List<Pos>) => Distinct<Pos>[l], sym(viewTops(g, h, p, t, s, ts, at)))(
+    distinctOf<Pos>(posEq, posRefl, ts)(apartPart(g, h, p, t, s, ts, okv)));
+}
+
+// a listed 9 is a peak: the reasons lead back to it (`reachAll`), and the steps back are a trail (`backPath`)
+erased function listedPeak(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), z : Pos, n : Pos, m : Elem<Pos>[n, tops(g, h, z)])
+    -> Peak(g, z, n) =
+  peakFrom(g, z, n, backPath<Pos>(Goal(g, n), Climbs(g), z,
+    reachAll<Pos>(Goal(g, n), Reversed<Pos>(Climbs(g)), Marked(g, h, n), rank(g),
+      (x : Pos, mx : IsTrue(posIn(n, tops(g, h, x)))) => markWhy(g, h, ok, pl, n, x, mx), z, elemPosIn(n, tops(g, h, z), m))))
+erased function peakFrom(g : List<List<Tile>>, z : Pos, n : Pos, t : PathTo<Pos>(Goal(g, n), Climbs(g), z)) -> Peak(g, z, n) = switch t {
+  MkPathTo<b>(gb, p) => peakAt(g, z, n, b, posSound(b, n)(andL(posEq(b, n), isTop(atPos<Tile>(g, b)), gb)), andR(posEq(b, n), isTop(atPos<Tile>(g, b)), gb), p);
+}
+erased function peakAt(g : List<List<Tile>>, z : Pos, n : Pos, b : Pos, e : Id<Pos>[b, n], top : IsTrue(isTop(atPos<Tile>(g, b))),
+    p : Path<Pos>(Climbs(g))[z, b]) -> Peak(g, z, n) = switch e { Refl => MkPeak(top, p); }
+
+// a peak is listed: its trail, read backwards, is closed under the marks (`pathBack`, `reachIn`)
+erased function peakListed(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), z : Pos, n : Pos, pk : Peak(g, z, n))
+    -> Elem<Pos>[n, tops(g, h, z)] = switch pk {
+  MkPeak(top, trail) => posInElem(n, tops(g, h, z))(reachIn<Pos>(Goal(g, n), Reversed<Pos>(Climbs(g)), Marked(g, h, n),
+    (x : Pos, hg : IsTrue(atGoal(g, n, x))) => goalMarked(g, h, ok, pl, n, x, hg),
+    (y : Pos, x : Pos, my : IsTrue(posIn(n, tops(g, h, y))), st : Climb(g, x, y)) => stepMarked(g, h, ok, pl, n, y, x, my, st),
+    z, pathBack<Pos>(Goal(g, n), Climbs(g), z, n, trail)(andI(posEq(n, n), isTop(atPos<Tile>(g, n)), posRefl(n), top))));
+}
+
+function score(lg : List<List<L>>) -> (Pos) -> Int = (z : Pos) => natToInt(lengthNat(topsOf(atPos<L>(lg, z))))
+erased function scoreIs(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h), z : Pos)
+    -> HowMany<Pos>(Peaks(g)(z), score(labelGrid<Tile, Hint>(g, h))(z)) =
+  MkHowMany(tops(g, h, z), distinctTops(g, h, ok, pl, z),
+    (n : Pos, m : Elem<Pos>[n, tops(g, h, z)]) => listedPeak(g, h, ok, pl, z, n, m),
+    (n : Pos, pk : Peak(g, z, n)) => peakListed(g, h, ok, pl, z, n, pk), Refl)
+
+// the sum, as the program adds it up
+erased function totalIs(g : List<List<Tile>>, h : List<List<Hint>>, ok : OK(g, h), pl : Placed(g, h))
+    -> Total(g, sumOfAcc<Pos>(score(labelGrid<Tile, Hint>(g, h)), trailheads(g), 0)) =
+  transportT<Int>((k : Int) => Total(g, k), sym(sumOfAccIs<Pos>(score(labelGrid<Tile, Hint>(g, h)), trailheads(g), 0)))(
+    countsOf<Pos, Pos>(Peaks(g), score(labelGrid<Tile, Hint>(g, h)), trailheads(g),
+      (z : Pos, m : Elem<Pos>[z, trailheads(g)]) => scoreIs(g, h, ok, pl, z)))
+
+// ---------------------------------------------------------------------------
+// 6. The program
+// ---------------------------------------------------------------------------
+
+// Helper (the algorithm, not trusted): the 9s reachable from every position, from the top down.
+// A 9 reaches itself; a position of height k reaches the union of what its neighbours of height
+// k + 1 reach, made distinct with a stamp per 9 (the last position that listed it). Positions are
+// numbered r · w + c, with w the longest row; a shorter row's missing places have no height.
+// O(Σ list lengths) = O(cells · 9s reachable) time; the input has 5,069 entries in all.
+function heightOf(t : Tile) -> Int = switch t { Level(d) => digitInt(d); Impassable => -1; }
+
+effect function hints(rows : List<List<Tile>>) -{IO}-> List<List<Hint>> {
+  let n = 0;
+  let w = 0;
+  for (row of rows) {
+    const len = natToInt(lengthNat(row));
+    if (len > w) { w = len; }
+    n = n + 1;
+  }
+  const size = n * w;
+  const hgt = arrayFill(size, -2)!;
+  const lens = arrayNew()!;
+  let r = 0;
+  for (row of rows) {
+    let c = 0;
+    for (t of row) { arraySet(hgt, r * w + c, heightOf(t))!; c = c + 1; }
+    arrayPush(lens, c)!;
+    r = r + 1;
+  }
+  // the naturals up to the larger side, built once and shared by every position
+  const nats = arrayNew()!;
+  let k : Nat = Z;
+  const top = n > w ? n : w;
+  for (let i = 0; i <= top; i = i + 1) { arrayPush(nats, k)!; k = S(k); }
+  const pos = arrayNew()!;
+  for (let i = 0; i < size; i = i + 1) {
+    arrayPush(pos, MkPos(arrayGetOr(nats, i / w, Z)!, arrayGetOr(nats, i % w, Z)!))!;
+  }
+  const codes = arrayFill(size, Nil<Int>)!;
+  const stamp = arrayFill(size, -1)!;
+  for (let lv = 9; lv >= 0; lv = lv - 1) {
+    for (let i = 0; i < size; i = i + 1) {
+      if (arrayGetOr(hgt, i, -2)! === lv) {
+        if (lv === 9) { arraySet(codes, i, Cons(i, Nil))!; }
+        else {
+          const c = i % w;
+          let acc : List<Int> = Nil;
+          for (j of Cons(i - w, Cons(i + w, Cons(c > 0 ? i - 1 : -1, Cons(c < w - 1 ? i + 1 : -1, Nil))))) {
+            if (j >= 0 && j < size && arrayGetOr(hgt, j, -2)! === lv + 1) {
+              for (u of arrayGetOr(codes, j, Nil<Int>)!) {
+                if (arrayGetOr(stamp, u, -1)! !== i) { arraySet(stamp, u, i)!; acc = Cons(u, acc); }
+              }
+            }
+          }
+          arraySet(codes, i, acc)!;
+        }
+      }
+    }
+  }
+  let out : List<List<Hint>> = Nil;
+  for (let q = n - 1; q >= 0; q = q - 1) {
+    let line : List<Hint> = Nil;
+    for (let c = arrayGetOr(lens, q, 0)! - 1; c >= 0; c = c - 1) {
+      const i = q * w + c;
+      let ps : List<Pos> = Nil;
+      for (u of arrayGetOr(codes, i, Nil<Int>)!) { ps = Cons(arrayGetOr(pos, u, MkPos(Z, Z))!, ps); }
+      line = Cons(MkHint(arrayGetOr(pos, i, MkPos(Z, Z))!, ps), line);
+    }
+    out = Cons(line, out);
+  }
+  return out;
+}
+
+// Challenge: "What is the sum of the scores of all trailheads on your topographic map?" The
+// certified answer, if the hints pass both tests. The labelled map is built once and handed on
+// with the equation that says what it is.
+data Verdict(text : List<String>) { Certified(answer : Answer(text)) | Refused(why : String) }
+
+function certify(text : List<String>, read : Read<List<Tile>>(render, text), h : List<List<Hint>>) -> Verdict(text) =
+  certifyOn(text, read, h, labelGrid<Tile, Hint>(rowsOf(text, read), h), Refl)
+function certifyOn(text : List<String>, read : Read<List<Tile>>(render, text), h : List<List<Hint>>, lg : List<List<L>>,
+    erased e : Id<List<List<L>>>[labelGrid<Tile, Hint>(rowsOf(text, read), h), lg]) -> Verdict(text) =
+  whenTrue(allPass<L>(fits, lg),
+    (ok) => whenTrue(gridIx<L>(selfOk, lg),
+      (pl) => Certified(MkAnswer(read, sumOfAcc<Pos>(score(lg), trailheads(rowsOf(text, read)), 0), totalOn(rowsOf(text, read), h, lg, e, ok, pl))),
+      Refused("refused: a hint names the wrong position")),
+    Refused("refused: the lists of 9s don't fit the map"))
+erased function totalOn(g : List<List<Tile>>, h : List<List<Hint>>, lg : List<List<L>>, e : Id<List<List<L>>>[labelGrid<Tile, Hint>(g, h), lg],
+    ok : IsTrue(allPass<L>(fits, lg)), pl : IsTrue(gridIx<L>(selfOk, lg))) -> Total(g, sumOfAcc<Pos>(score(lg), trailheads(g), 0)) =
+  transportT<List<List<L>>>((z : List<List<L>>) => Total(g, sumOfAcc<Pos>(score(z), trailheads(g), 0)), e)(
+    totalIs(g, h, transport<List<List<L>>>((z : List<List<L>>) => IsTrue(allPass<L>(fits, z)), sym(e))(ok),
+      transport<List<List<L>>>((z : List<List<L>>) => IsTrue(gridIx<L>(selfOk, z)), sym(e))(pl)))
+
+effect function report(text : List<String>) -{IO}-> String = switch readBack<List<Tile>>(render, guess, text) {
+  None => "refused: not a map of digits and .";
+  Some(read) => reportOn(text, read, hints(rowsOf(text, read))!);
+}
+function reportOn(text : List<String>, read : Read<List<Tile>>(render, text), h : List<List<Hint>>) -> String = switch certify(text, read, h) {
+  Refused(why) => why;
+  Certified(answer) => shown(text, answer);
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day10/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(report(exactLines(txt))!);
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`rises`, `isTop`, `isFoot`, `Climb`, `Peak`, `trailheads`,
+// `Total`) and `render`. The proofs say the program meets the specification as written; the pins
+// say the specification is the puzzle's.
+
+function pt(r : Int, c : Int) -> Pos = MkPos(intToNat(r), intToNat(c))
+
+// Challenge: "always increases by a height of exactly 1 at each step". Up by one is a step; down by
+// one, up by two, level, and anything with an impassable tile are not.
+const risesByOne : IsTrue(rises(Some(Level(D3)), Some(Level(D4))) ? (rises(Some(Level(D4)), Some(Level(D3))) ? false :
+  (rises(Some(Level(D3)), Some(Level(D5))) ? false : (rises(Some(Level(D3)), Some(Level(D3))) ? false :
+  (rises(Some(Level(D8)), Some(Impassable)) ? false : (rises(Some(Impassable), Some(Level(D1))) ? false : true))))) : false) = trivial;
+
+// Challenge: the puzzle's first map, where "the single trailhead in the top left corner has a score of 1
+// because it can reach a single 9": sixteen trails, one 9.
+//   0123
+//   1234
+//   8765
+//   9876
+const oneRows : List<List<Tile>> =
+  Cons(Cons(Level(D0), Cons(Level(D1), Cons(Level(D2), Cons(Level(D3), Nil<Tile>)))),
+  Cons(Cons(Level(D1), Cons(Level(D2), Cons(Level(D3), Cons(Level(D4), Nil<Tile>)))),
+  Cons(Cons(Level(D8), Cons(Level(D7), Cons(Level(D6), Cons(Level(D5), Nil<Tile>)))),
+  Cons(Cons(Level(D9), Cons(Level(D8), Cons(Level(D7), Cons(Level(D6), Nil<Tile>)))),
+  Nil<List<Tile>>))));
+const oneHints : List<List<Hint>> =
+  Cons(Cons(MkHint(pt(0, 0), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(0, 2), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(0, 3), Cons(pt(3, 0), Nil<Pos>)), Nil<Hint>)))),
+  Cons(Cons(MkHint(pt(1, 0), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(1, 1), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(1, 2), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(1, 3), Cons(pt(3, 0), Nil<Pos>)), Nil<Hint>)))),
+  Cons(Cons(MkHint(pt(2, 0), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(2, 1), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(2, 2), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(2, 3), Cons(pt(3, 0), Nil<Pos>)), Nil<Hint>)))),
+  Cons(Cons(MkHint(pt(3, 0), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(3, 1), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(3, 2), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(3, 3), Cons(pt(3, 0), Nil<Pos>)), Nil<Hint>)))),
+  Nil<List<Hint>>))));
+const oneFits : OK(oneRows, oneHints) = trivial;
+const onePlaced : Placed(oneRows, oneHints) = trivial;
+erased function oneScore() -> HowMany<Pos>(Peaks(oneRows)(pt(0, 0)), 1) = scoreIs(oneRows, oneHints, oneFits, onePlaced, pt(0, 0))
+// one of its trails, step by step: right three times, down twice, left three times, down
+erased function oneTrail() -> Peak(oneRows, pt(0, 0), pt(3, 0)) =
+  MkPeak(trivial, Then(MkClimb(Right, Refl, trivial), Then(MkClimb(Right, Refl, trivial), Then(MkClimb(Right, Refl, trivial),
+    Then(MkClimb(Down, Refl, trivial), Then(MkClimb(Down, Refl, trivial), Then(MkClimb(Left, Refl, trivial), Then(MkClimb(Left, Refl, trivial),
+    Then(MkClimb(Left, Refl, trivial), Then(MkClimb(Down, Refl, trivial), Stay))))))))))
+// Each test refuses a wrong list at the trailhead: one without its 9, one with an 8 for a 9, one
+// with the 9 twice, and one that says it is somewhere else.
+function oneWith(ts : List<Pos>, s : Pos) -> List<List<Hint>> = setAt<Hint>(oneHints, pt(0, 0), MkHint(s, ts))
+const missingRefused : Id<Bool>[allPass<L>(fits, labelGrid<Tile, Hint>(oneRows, oneWith(Nil<Pos>, pt(0, 0)))), false] = Refl;
+const madeUpRefused : Id<Bool>[allPass<L>(fits, labelGrid<Tile, Hint>(oneRows, oneWith(Cons(pt(3, 0), Cons(pt(2, 0), Nil<Pos>)), pt(0, 0)))), false] = Refl;
+const twiceRefused : Id<Bool>[allPass<L>(fits, labelGrid<Tile, Hint>(oneRows, oneWith(Cons(pt(3, 0), Cons(pt(3, 0), Nil<Pos>)), pt(0, 0)))), false] = Refl;
+const elsewhereRefused : Id<Bool>[gridIx<L>(selfOk, labelGrid<Tile, Hint>(oneRows, oneWith(Cons(pt(3, 0), Nil<Pos>), pt(0, 1)))), false] = Refl;
+
+// Challenge: the larger example. "This larger example has 9 trailheads. Considering the trailheads
+// in reading order, they have scores of 5, 6, 5, 3, 1, 3, 5, 3, and 5. Adding these scores
+// together, the sum of the scores of all trailheads is 36." The rows are written out (the checker
+// doesn't share a `const`, so `map(guess, exampleLines)` would be read again by every pin); that
+// they are the example's is the printing back.
+const exampleLines : List<String> = Cons("89010123", Cons("78121874", Cons("87430965", Cons("96549874",
+  Cons("45678903", Cons("32019012", Cons("01329801", Cons("10456732", Nil))))))));
+const exampleRows : List<List<Tile>> =
+  Cons(Cons(Level(D8), Cons(Level(D9), Cons(Level(D0), Cons(Level(D1), Cons(Level(D0), Cons(Level(D1), Cons(Level(D2), Cons(Level(D3), Nil<Tile>)))))))),
+  Cons(Cons(Level(D7), Cons(Level(D8), Cons(Level(D1), Cons(Level(D2), Cons(Level(D1), Cons(Level(D8), Cons(Level(D7), Cons(Level(D4), Nil<Tile>)))))))),
+  Cons(Cons(Level(D8), Cons(Level(D7), Cons(Level(D4), Cons(Level(D3), Cons(Level(D0), Cons(Level(D9), Cons(Level(D6), Cons(Level(D5), Nil<Tile>)))))))),
+  Cons(Cons(Level(D9), Cons(Level(D6), Cons(Level(D5), Cons(Level(D4), Cons(Level(D9), Cons(Level(D8), Cons(Level(D7), Cons(Level(D4), Nil<Tile>)))))))),
+  Cons(Cons(Level(D4), Cons(Level(D5), Cons(Level(D6), Cons(Level(D7), Cons(Level(D8), Cons(Level(D9), Cons(Level(D0), Cons(Level(D3), Nil<Tile>)))))))),
+  Cons(Cons(Level(D3), Cons(Level(D2), Cons(Level(D0), Cons(Level(D1), Cons(Level(D9), Cons(Level(D0), Cons(Level(D1), Cons(Level(D2), Nil<Tile>)))))))),
+  Cons(Cons(Level(D0), Cons(Level(D1), Cons(Level(D3), Cons(Level(D2), Cons(Level(D9), Cons(Level(D8), Cons(Level(D0), Cons(Level(D1), Nil<Tile>)))))))),
+  Cons(Cons(Level(D1), Cons(Level(D0), Cons(Level(D4), Cons(Level(D5), Cons(Level(D6), Cons(Level(D7), Cons(Level(D3), Cons(Level(D2), Nil<Tile>)))))))),
+  Nil<List<Tile>>))))))));
+const exampleHints : List<List<Hint>> =
+  Cons(Cons(MkHint(pt(0, 0), Cons(pt(0, 1), Nil<Pos>)), Cons(MkHint(pt(0, 1), Cons(pt(0, 1), Nil<Pos>)), Cons(MkHint(pt(0, 2), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(0, 3), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(0, 4), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>))))))), Cons(MkHint(pt(0, 5), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Cons(MkHint(pt(0, 6), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Cons(MkHint(pt(0, 7), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Nil<Hint>)))))))),
+  Cons(Cons(MkHint(pt(1, 0), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>))), Cons(MkHint(pt(1, 1), Cons(pt(0, 1), Nil<Pos>)), Cons(MkHint(pt(1, 2), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(1, 3), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(1, 4), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(1, 5), Cons(pt(2, 5), Nil<Pos>)), Cons(MkHint(pt(1, 6), Cons(pt(2, 5), Nil<Pos>)), Cons(MkHint(pt(1, 7), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Nil<Hint>)))))))),
+  Cons(Cons(MkHint(pt(2, 0), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(2, 1), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>))), Cons(MkHint(pt(2, 2), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(2, 3), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(2, 4), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(2, 5), Cons(pt(2, 5), Nil<Pos>)), Cons(MkHint(pt(2, 6), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Cons(MkHint(pt(2, 7), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Nil<Hint>)))))))),
+  Cons(Cons(MkHint(pt(3, 0), Cons(pt(3, 0), Nil<Pos>)), Cons(MkHint(pt(3, 1), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>))), Cons(MkHint(pt(3, 2), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(3, 3), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Cons(pt(0, 1), Cons(pt(3, 0), Nil<Pos>)))))), Cons(MkHint(pt(3, 4), Cons(pt(3, 4), Nil<Pos>)), Cons(MkHint(pt(3, 5), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Cons(MkHint(pt(3, 6), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Cons(MkHint(pt(3, 7), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Nil<Hint>)))))))),
+  Cons(Cons(MkHint(pt(4, 0), Cons(pt(0, 1), Cons(pt(3, 0), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))))), Cons(MkHint(pt(4, 1), Cons(pt(0, 1), Cons(pt(3, 0), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))))), Cons(MkHint(pt(4, 2), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))), Cons(MkHint(pt(4, 3), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))), Cons(MkHint(pt(4, 4), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))), Cons(MkHint(pt(4, 5), Cons(pt(4, 5), Nil<Pos>)), Cons(MkHint(pt(4, 6), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Cons(MkHint(pt(4, 7), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Nil<Hint>)))))))),
+  Cons(Cons(MkHint(pt(5, 0), Cons(pt(0, 1), Cons(pt(3, 0), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))))), Cons(MkHint(pt(5, 1), Cons(pt(0, 1), Cons(pt(3, 0), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))))), Cons(MkHint(pt(5, 2), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(5, 3), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(5, 4), Cons(pt(5, 4), Nil<Pos>)), Cons(MkHint(pt(5, 5), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Cons(MkHint(pt(5, 6), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Cons(MkHint(pt(5, 7), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Nil<Hint>)))))))),
+  Cons(Cons(MkHint(pt(6, 0), Cons(pt(0, 1), Cons(pt(3, 0), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))))), Cons(MkHint(pt(6, 1), Cons(pt(0, 1), Cons(pt(3, 0), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))))), Cons(MkHint(pt(6, 2), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(6, 3), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(6, 4), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(6, 5), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(6, 6), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Cons(MkHint(pt(6, 7), Cons(pt(2, 5), Cons(pt(4, 5), Cons(pt(3, 4), Nil<Pos>)))), Nil<Hint>)))))))),
+  Cons(Cons(MkHint(pt(7, 0), Nil<Pos>), Cons(MkHint(pt(7, 1), Cons(pt(0, 1), Cons(pt(3, 0), Cons(pt(3, 4), Cons(pt(4, 5), Cons(pt(5, 4), Nil<Pos>)))))), Cons(MkHint(pt(7, 2), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(7, 3), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(7, 4), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(7, 5), Cons(pt(6, 4), Nil<Pos>)), Cons(MkHint(pt(7, 6), Nil<Pos>), Cons(MkHint(pt(7, 7), Nil<Pos>), Nil<Hint>)))))))),
+  Nil<List<Hint>>))))))));
+const exampleRead : IsTrue(printsAs<List<Tile>>(render, exampleRows, exampleLines)) = trivial;
+// The hints pass both tests. As `Id<Bool>[…, true] = Refl` the two cost the checker about 3 s; as
+// `OK(…) = trivial`, which is `IsTrue(…)`, 24 s.
+const exampleFits : Id<Bool>[allPass<L>(fits, labelGrid<Tile, Hint>(exampleRows, exampleHints)), true] = Refl;
+const examplePlaced : Id<Bool>[gridIx<L>(selfOk, labelGrid<Tile, Hint>(exampleRows, exampleHints)), true] = Refl;
+// So `scoreIs` applies at each trailhead, and the scores are the puzzle's. (`totalIs` at the
+// example, a `Total(exampleRows, 36)`, adds another 12 s, for a sum that `sumOfAccIs` proves for
+// every list.)
+const exampleScores : Id<List<Int>>[map(score(labelGrid<Tile, Hint>(exampleRows, exampleHints)), trailheads(exampleRows)),
+  Cons(5, Cons(6, Cons(5, Cons(3, Cons(1, Cons(3, Cons(5, Cons(3, Cons(5, Nil)))))))))] = Refl;
