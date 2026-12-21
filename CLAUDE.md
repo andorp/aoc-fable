@@ -882,8 +882,10 @@ effect function main() -{IO}-> Unit {
   evaluates a `switch` on one of its values (a compile-time example), it fails with
   `type error: switch: constructor arm does not line up with the value — more field values
   than the arm has binders`, with **no location** (`"site":{}` under `--json`). Without the
-  `<A>`, or without the index, it checks. Make the family monomorphic (Day 8's `Word`). **Fixed in 0.48.1**: the reproducer, with
-  the constructors' data parameters implicit, checks and evaluates, and `lib/maxtree.fab`'s `MaxTree<A>(size)[xs]` is such a family (2024 Day 9 part 2).
+  `<A>`, or without the index, it checks. Day 8 made such families monomorphic (`Word`, and part 2's `Letters`). **Fixed in
+  0.48.1**: the reproducer, with the constructors' data parameters implicit, checks and evaluates; `lib/maxtree.fab`'s
+  `MaxTree<A>(size)[xs]` is such a family (2024 Day 9 part 2), and Day 8's `Word<A>` and `Letters<A>` are generic again, their
+  compile-time examples evaluating a `switch` on them.
 - **An indexed list built in a tail loop, with no cast**: count the remaining letters r
   *down* and index the accumulator by `natAdd(r, s0)`. When r is `S(q)` that is
   `S(natAdd(q, s0))` by computation, so a letter at `natAdd(q, s0)` goes in front, and at `Z`

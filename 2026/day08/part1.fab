@@ -113,9 +113,9 @@ data Spot<A>(seed : List<A>, p : Nat) {
 // Challenge: "Password starting at 60th letter, 8 letters long". The
 // letters at positions from p up to (not including) q, each a `Spot`. The
 // positions in the type make a gap or a letter out of order unwritable.
-data Word(seed : List<String>)[p : Nat, q : Nat] {
-    Empty<p : Nat>() -> Word(seed)[p, p]
-  | More<p : Nat, q : Nat>(spot : Spot<String>(seed, p), rest : Word(seed)[S(p), q]) -> Word(seed)[p, q]
+data Word<A>(seed : List<A>)[p : Nat, q : Nat] {
+    Empty<p : Nat>() -> Word<A>(seed)[p, p]
+  | More<p : Nat, q : Nat>(spot : Spot<A>(seed, p), rest : Word<A>(seed)[S(p), q]) -> Word<A>(seed)[p, q]
 }
 
 // ---------------------------------------------------------------------------
@@ -359,7 +359,7 @@ function settle<A>(seed : List<A>, p : Nat, hops : List<Hop>, o : Option<A>, era
 // `S(natAdd(q, s0))` by computation, so the next letter's position is
 // `natAdd(q, s0)` with no proof. `chains` holds one chain per position, the
 // last position first.
-function spell(seed : List<String>, s0 : Nat, r : Nat, e : Nat, acc : Word(seed)[natAdd(r, s0), e], chains : List<List<Hop>>) -> Option<Word(seed)[s0, e]> = switch r {
+function spell<A>(seed : List<A>, s0 : Nat, r : Nat, e : Nat, acc : Word<A>(seed)[natAdd(r, s0), e], chains : List<List<Hop>>) -> Option<Word<A>(seed)[s0, e]> = switch r {
   Z => Some(acc);
   S(q) => switch chains {
     Nil => None;
@@ -371,13 +371,13 @@ function spell(seed : List<String>, s0 : Nat, r : Nat, e : Nat, acc : Word(seed)
 }
 
 // Challenge: "what is the password?" The read-out: the letters in order.
-function wordText<p : Nat, q : Nat>(erased seed : List<String>, w : Word(seed)[p, q], acc : String) -> String = switch w {
+function wordText<p : Nat, q : Nat>(erased seed : List<String>, w : Word<String>(seed)[p, q], acc : String) -> String = switch w {
   Empty => acc;
   More(sp, rest) => wordText(seed, rest, strcat(acc, sp.c));
 }
 
 // Helper: the answer's text, or a refusal.
-function answerText(erased seed : List<String>, erased s0 : Nat, erased e : Nat, w : Option<Word(seed)[s0, e]>) -> String = switch w {
+function answerText(erased seed : List<String>, erased s0 : Nat, erased e : Nat, w : Option<Word<String>(seed)[s0, e]>) -> String = switch w {
   None => "refused: a position of the password has no certified letter";
   Some(word) => wordText(seed, word, "");
 }

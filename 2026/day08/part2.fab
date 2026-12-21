@@ -281,18 +281,18 @@ erased function posOf<A>(seed : List<A>, p : Bin, j : Bin, k : Bin, t : Bin, two
 // one more, so the word is built from the back in a loop, with no proof
 // passed from one step to the next (section 14 of the tutorial says why
 // that matters to the checker).
-data Letters(seed : List<String>)[p : Bin, e : Bin] {
-    Ends<e : Bin>() -> Letters(seed)[e, e]
-  | Then<p : Bin, b : Bin, e : Bin>(spot : Spot<String>(seed, toNat(p)), erased next : Id<Nat>[S(toNat(p)), toNat(b)], rest : Letters(seed)[b, e]) -> Letters(seed)[p, e]
+data Letters<A>(seed : List<A>)[p : Bin, e : Bin] {
+    Ends<e : Bin>() -> Letters<A>(seed)[e, e]
+  | Then<p : Bin, b : Bin, e : Bin>(spot : Spot<A>(seed, toNat(p)), erased next : Id<Nat>[S(toNat(p)), toNat(b)], rest : Letters<A>(seed)[b, e]) -> Letters<A>(seed)[p, e]
 }
 
 // Challenge: "Add 100000000000000 to your password start. What is the new
 // password?" n letters from position p, where the start-th letter, counted
 // from 1, is position start - 1: p + 1 = start + offset. The word ends at
 // e = p + n.
-data Password(seed : List<String>, start : List<Digit>, offset : List<Digit>, n : Nat) {
+data Password<A>(seed : List<A>, start : List<Digit>, offset : List<Digit>, n : Nat) {
   MkPassword(p : Bin, e : Bin, erased first : Id<Nat>[S(toNat(p)), natAdd(numeral(start), numeral(offset))],
-             erased count : Id<Nat>[toNat(e), natAdd(n, toNat(p))], word : Letters(seed)[p, e])
+             erased count : Id<Nat>[toNat(e), natAdd(n, toNat(p))], word : Letters<A>(seed)[p, e])
 }
 
 // Helper: the hops of one position, with the position in binary (a hint,
@@ -321,13 +321,13 @@ function beforeBy(p : Bin, b : Bin, s : Bool, erased e : Id<Bool>[binEq(inc(p), 
 }
 
 // Helper: a word that ends at e, from wherever the loop got to.
-data From(seed : List<String>, e : Bin) { MkFrom(p : Bin, word : Letters(seed)[p, e]) }
+data From<A>(seed : List<A>, e : Bin) { MkFrom(p : Bin, word : Letters<A>(seed)[p, e]) }
 
 // Challenge: "the 8 letters starting with the 100000000000060th letter".
 // The word from b to e so far: each chain's position must be one before b,
 // and its letter goes in front. `chains` holds one chain per position, the
 // last position first. A loop, however long the password.
-function spellB(seed : List<String>, b : Bin, erased e : Bin, acc : Letters(seed)[b, e], chains : List<Chain>) -> Option<From(seed, e)> = switch chains {
+function spellB<A>(seed : List<A>, b : Bin, erased e : Bin, acc : Letters<A>(seed)[b, e], chains : List<Chain>) -> Option<From<A>(seed, e)> = switch chains {
   Nil => Some(MkFrom(b, acc));
   Cons(ch, more) => switch before(ch.at, b) {
     None => None;
@@ -366,14 +366,14 @@ erased function countOf(n : Nat, p : Bin, e : Bin, h : IsTrue(binEq(e, natBinOnt
 // Challenge: "What is the new password?" The certified password, if every
 // position from the plain code's start to its end e has a certified letter,
 // and the word starts at start + offset - 1 and has n letters.
-function passwordOf(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, e : Bin, chains : List<Chain>) -> Option<Password(seed, sd, od, n)> =
+function passwordOf<A>(seed : List<A>, sd : List<Digit>, od : List<Digit>, n : Nat, e : Bin, chains : List<Chain>) -> Option<Password<A>(seed, sd, od, n)> =
   switch spellB(seed, e, e, Ends, chains) {
     None => None;
     Some(w) => switch w { MkFrom(p, word) => finish(seed, sd, od, n, p, e, word, wordTest(sd, od, n, p, e), Refl); };
   }
 
-function finish(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, p : Bin, e : Bin, word : Letters(seed)[p, e], s : Bool,
-    erased t : Id<Bool>[wordTest(sd, od, n, p, e), s]) -> Option<Password(seed, sd, od, n)> {
+function finish<A>(seed : List<A>, sd : List<Digit>, od : List<Digit>, n : Nat, p : Bin, e : Bin, word : Letters<A>(seed)[p, e], s : Bool,
+    erased t : Id<Bool>[wordTest(sd, od, n, p, e), s]) -> Option<Password<A>(seed, sd, od, n)> {
   if (s) {
     return Some(MkPassword(p, e,
       firstOf(sd, od, p, andL(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)), idIsTrue(wordTest(sd, od, n, p, e), t))),
@@ -385,30 +385,30 @@ function finish(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat
 }
 
 // Helper: the number of letters in a word.
-function size<p : Bin, e : Bin>(erased seed : List<String>, w : Letters(seed)[p, e]) -> Nat = switch w {
+function size<A, p : Bin, e : Bin>(erased seed : List<A>, w : Letters<A>(seed)[p, e]) -> Nat = switch w {
   Ends => Z;
   Then(sp, next, rest) => S(size(seed, rest));
 }
 
 // Helper (proofs): a word from p to e has e - p letters, since each link
 // adds one.
-erased function span<p : Bin, e : Bin>(seed : List<String>, w : Letters(seed)[p, e]) -> Id<Nat>[toNat(e), natAdd(size(seed, w), toNat(p))] = switch w {
+erased function span<A, p : Bin, e : Bin>(seed : List<A>, w : Letters<A>(seed)[p, e]) -> Id<Nat>[toNat(e), natAdd(size(seed, w), toNat(p))] = switch w {
   Ends => Refl;
   Then(sp, next, rest) => trans(span(seed, rest), trans(cong((z : Nat) => natAdd(size(seed, rest), z), sym(next)), plusSucc(size(seed, rest), toNat(p))));
 }
 
 // Challenge: "the 8 letters". A password has n letters: what `count`
 // says about its ends, read through `span`.
-erased function wordSize(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, a : Password(seed, sd, od, n)) -> Id<Nat>[size(seed, a.word), n] =
+erased function wordSize<A>(seed : List<A>, sd : List<Digit>, od : List<Digit>, n : Nat, a : Password<A>(seed, sd, od, n)) -> Id<Nat>[size(seed, a.word), n] =
   plusCancel(size(seed, a.word), n, toNat(a.p), trans(sym(span(seed, a.word)), a.count))
 
 // Challenge: "What is the new password?" The read-out: the letters in order.
-function lettersText<p : Bin, e : Bin>(erased seed : List<String>, w : Letters(seed)[p, e], acc : String) -> String = switch w {
+function lettersText<p : Bin, e : Bin>(erased seed : List<String>, w : Letters<String>(seed)[p, e], acc : String) -> String = switch w {
   Ends => acc;
   Then(sp, next, rest) => lettersText(seed, rest, strcat(acc, sp.c));
 }
 
-function passwordText(erased seed : List<String>, erased sd : List<Digit>, erased od : List<Digit>, erased n : Nat, pw : Option<Password(seed, sd, od, n)>) -> String = switch pw {
+function passwordText(erased seed : List<String>, erased sd : List<Digit>, erased od : List<Digit>, erased n : Nat, pw : Option<Password<String>(seed, sd, od, n)>) -> String = switch pw {
   None => "refused: a position of the password has no certified letter";
   Some(a) => lettersText(seed, a.word, "");
 }

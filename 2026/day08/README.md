@@ -42,7 +42,8 @@ Today's ideas:
 On the FableScript side: a function that reads its argument twice in a recursion makes the
 *checker's* evaluation exponential (section 5), and an indexed word built in a loop gets its
 index arithmetic for free if the loop counts the right way (section 8). We also hit a checker
-bug with a family that has an implicit type, a value parameter and an index (section 8).
+bug with a family that has an implicit type, a value parameter and an index (section 8), fixed in
+the release 0.48.1.
 
 The code is in [`part1.fab`](part1.fab). Hitchhiker sections: §5 (refinement, `impossible`),
 §6 and §19 (indexed families), §7 (conversion by evaluation), §9 (`IsTrue`), §23 (erasure), §24
@@ -192,13 +193,14 @@ The password is a run of such letters at consecutive positions. The positions ar
 so a gap, a repeat or a letter out of order can't be written:
 
 ```fable
-data Word(seed : List<String>)[p : Nat, q : Nat] {
-    Empty<p : Nat>() -> Word(seed)[p, p]
-  | More<p : Nat, q : Nat>(spot : Spot<String>(seed, p), rest : Word(seed)[S(p), q]) -> Word(seed)[p, q]
+data Word<A>(seed : List<A>)[p : Nat, q : Nat] {
+    Empty<p : Nat>() -> Word<A>(seed)[p, p]
+  | More<p : Nat, q : Nat>(spot : Spot<A>(seed, p), rest : Word<A>(seed)[S(p), q]) -> Word<A>(seed)[p, q]
 }
 ```
 
-A `Word(seed)[s0, natAdd(n, s0)]` is the n letters from position s0.
+A `Word<A>(seed)[s0, natAdd(n, s0)]` is the n letters from position s0. Like `Spot<A>`, it is generic in the
+letters; only the read-out, which joins them into a `String`, is about this puzzle's input.
 
 ## 4. Lists: one lemma per operation
 
@@ -439,7 +441,7 @@ call. The index arithmetic needs care: with r letters still to go, the word so f
 letter's position is `natAdd(q, s0)` and `More` lines up, with no lemma and no cast:
 
 ```fable
-function spell(seed : List<String>, s0 : Nat, r : Nat, e : Nat, acc : Word(seed)[natAdd(r, s0), e], chains : List<List<Hop>>) -> Option<Word(seed)[s0, e]> = switch r {
+function spell<A>(seed : List<A>, s0 : Nat, r : Nat, e : Nat, acc : Word<A>(seed)[natAdd(r, s0), e], chains : List<List<Hop>>) -> Option<Word<A>(seed)[s0, e]> = switch r {
   Z => Some(acc);
   S(q) => switch chains {
     Nil => None;
@@ -452,8 +454,8 @@ function spell(seed : List<String>, s0 : Nat, r : Nat, e : Nat, acc : Word(seed)
 ```
 
 When r reaches `Z`, `natAdd(Z, s0)` is `s0`: the word starts where it should. `answerIn` starts
-the loop with `Empty : Word(seed)[natAdd(n, s0), natAdd(n, s0)]` and gets a
-`Word(seed)[s0, natAdd(n, s0)]`, n letters from s0. (Counting r *down* is what makes this
+the loop with `Empty : Word<String>(seed)[natAdd(n, s0), natAdd(n, s0)]` and gets a
+`Word<String>(seed)[s0, natAdd(n, s0)]`, n letters from s0. (Counting r *down* is what makes this
 work. Counting up, the index would be `natAdd(s0, i)`, and each step would need `plusSucc`.
 Day 4 needed a reverse-twice cast for the same shape.)
 
@@ -468,8 +470,14 @@ type error: switch: constructor arm does not line up with the value — more fie
 with no file, line or column, even under `--json` (`"site":{}`). A ten-line family shows it:
 an implicit type `<A>`, a value parameter `(tag : A)` and an index together. Drop the `<A>`
 (`(tag : Int)`) or the index, and it checks. The release's evaluator seems to count the value
-parameter among the fields. `Word` holds `String` letters only, so it is monomorphic.
-`Spot<A>` has no index and stays generic.
+parameter among the fields. With 0.48.0, `Word` was therefore monomorphic (`Word(seed : List<String>)`),
+and part 2's `Letters` too, while `Spot<A>`, which has no index, stayed generic.
+
+**Fixed in 0.48.1.** The ten-line family checks and evaluates with the release 0.48.1, whose constructors also
+take their data parameters implicitly (the bug's guess: the evaluator had counted the explicit value parameter
+among the fields). `Word` and `Letters` are generic again, as they were first written; the compile-time
+examples below evaluate a `switch` on a `Word<String>` and on a `Letters<String>`, which is exactly where 0.48.0
+failed.
 
 **Pinning the read-out.** `wordText` reads the letters in order, and nothing checks it. So the
 example is certified *at compile time*, with the chains the plain code finds for it, through
@@ -811,9 +819,9 @@ character.
 The answer then states the start as an equation over the numerals, p + 1 = start + offset:
 
 ```fable
-data Password(seed : List<String>, start : List<Digit>, offset : List<Digit>, n : Nat) {
+data Password<A>(seed : List<A>, start : List<Digit>, offset : List<Digit>, n : Nat) {
   MkPassword(p : Bin, e : Bin, erased first : Id<Nat>[S(toNat(p)), natAdd(numeral(start), numeral(offset))],
-             erased count : Id<Nat>[toNat(e), natAdd(n, toNat(p))], word : Letters(seed)[p, e])
+             erased count : Id<Nat>[toNat(e), natAdd(n, toNat(p))], word : Letters<A>(seed)[p, e])
 }
 ```
 
@@ -850,9 +858,9 @@ is 0.6 s at 16 steps.
 carries its own, local, proof that the next position is one more:
 
 ```fable
-data Letters(seed : List<String>)[p : Bin, e : Bin] {
-    Ends<e : Bin>() -> Letters(seed)[e, e]
-  | Then<p : Bin, b : Bin, e : Bin>(spot : Spot<String>(seed, toNat(p)), erased next : Id<Nat>[S(toNat(p)), toNat(b)], rest : Letters(seed)[b, e]) -> Letters(seed)[p, e]
+data Letters<A>(seed : List<A>)[p : Bin, e : Bin] {
+    Ends<e : Bin>() -> Letters<A>(seed)[e, e]
+  | Then<p : Bin, b : Bin, e : Bin>(spot : Spot<A>(seed, toNat(p)), erased next : Id<Nat>[S(toNat(p)), toNat(b)], rest : Letters<A>(seed)[b, e]) -> Letters<A>(seed)[p, e]
 }
 ```
 
@@ -861,7 +869,7 @@ checks `inc(at) = b` (`before`, a value holding the erased proof), and puts the 
 Nothing passes from one step's proof to the next:
 
 ```fable
-function spellB(seed : List<String>, b : Bin, erased e : Bin, acc : Letters(seed)[b, e], chains : List<Chain>) -> Option<From(seed, e)> = switch chains {
+function spellB<A>(seed : List<A>, b : Bin, erased e : Bin, acc : Letters<A>(seed)[b, e], chains : List<Chain>) -> Option<From<A>(seed, e)> = switch chains {
   Nil => Some(MkFrom(b, acc));
   Cons(ch, more) => switch before(ch.at, b) {
     None => None;
@@ -881,7 +889,7 @@ lemma, not a reading of the type: `span` shows that a word from p to e has e −
 link adds one), and `wordSize` cancels p (`plusCancel`):
 
 ```fable
-erased function wordSize(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, a : Password(seed, sd, od, n)) -> Id<Nat>[size(seed, a.word), n] =
+erased function wordSize<A>(seed : List<A>, sd : List<Digit>, od : List<Digit>, n : Nat, a : Password<A>(seed, sd, od, n)) -> Id<Nat>[size(seed, a.word), n] =
   plusCancel(size(seed, a.word), n, toNat(a.p), trans(sym(span(seed, a.word)), a.count))
 ```
 
