@@ -216,6 +216,8 @@ From its part 2: `maxtree.fab` (`MaxTree<A>(size)[xs]`, a list in a balanced tre
 From 2024 Day 10: `reach.fab` H5 (`Reversed<A>(step)`, `PathTo`, `pathBack` + `backPath`: a path to a goal is a `Reach` from the goals by the steps turned round),
 `pairs.fab` P14 (`Counts<A, K>(F)[ks, n]`, a sum of `HowMany`s over a list of keys as a relation, with `countsOf` and `oneCounts`; `sumOfAcc` + `sumOfAccIs`),
 `anyDirs` + `SomeDir` + `anyDirIs` (`grid.fab`; some direction passes, and which).
+From its part 2: `grid.fab` G12 (`dirList` with `dirListIn` and `dirsDistinct`: the four directions as a list, complete and without repeats; `nbInj`: two directions
+with the same neighbour are one), `noSucc`, `noSucc2` (`natprops.fab` N25: n is not n + 1 nor n + 2).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -444,7 +446,9 @@ the process by an invariant that carries the moves so far (2024 Day 9), and a re
 types the proof uses as they are, its sizes capped at the largest query and the cap kept sound by an invariant (2024 Day 9 part 2), and "the 9s
 a trailhead reaches" as the marks of the paths read backwards from each 9 (a `Reach` by reversed steps), tested once for all the 9s by a list
 per position, with the heights themselves as the rank that rules out made-up marks, and a sum of counts stated as a relation with a uniqueness
-theorem where the sum's congruence can't be proven (2024 Day 10).
+theorem where the sum's congruence can't be proven (2024 Day 10), and "distinct trails" as a relation indexed by the positions a trail passes, so that
+trails are lists that can be counted, a dynamic program's table of `Int` counts tested with `===` at every position and read back by an induction on the
+levels left, each count a union over the four directions, disjoint because a neighbour names its direction (2024 Day 10 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2036,6 +2040,28 @@ effect function main() -{IO}-> Unit {
 - **Unary positions cost their size at scale**: a window test that compares lists of positions takes two thirds of a 580 × 580 map's 4.9 s in
   `natEq` on rows up to 580; on the 58 × 58 input it is 0.07 s. Share the naturals (one array of them, each `S` of the one before) so that
   building the positions is free.
+
+### The release, 0.48.1 (2024 Day 10 part 2)
+
+- **A top-level name that an import also binds is not shadowed: a use is ambiguous, or silently the import's.** With `oneCounts` imported from
+  `lib/pairs.fab` and a `const oneCounts : List<List<Int>>` later in the file, a use `oneCounts<List<Pos>, Pos>(…)` far above it is
+  ``scope error: ambiguous name `oneCounts` — qualify it; candidates: part2.oneCounts (…), pairs.oneCounts (…)``, and nothing is said at the
+  `const`. In a control, `const twice : Int = 3;` next to an imported function `twice` lets `twice(x)` check and run the import's (`use(5)`
+  prints 10), and `twice + x` is ambiguous; with a generic import `ident<A>`, `ident(x)` is ambiguous too. A local *binder* does shadow an import (the gotcha above); a top-level one doesn't. Rename it.
+- **`IsTrue(natLt(n, n))` doesn't compute for an unknown n**, so `switch h { }` on it is `coverage error: empty switch`. Transport it along
+  `natLtIrr(n)` to `IsTrue(false)` first (`lib/natprops.fab`'s `noSucc`).
+- **An equation between two `Option`s can't refute what both sides make `None`.** `nbInjAt(r, c, d1, d2, e : Id<Option<Pos>>[nb(r, c, d1), nb(r, c, d2)])`
+  can't rule out `Up` against `Left` at (0, 0), where both are `None`: ``impossible arm for constructor Left is reachable``. State it with the
+  common neighbour, `e1 : …[nb(…, d1), Some(q)]`, `e2 : …[nb(…, d2), Some(q)]`, which is all a use has anyway; the edge arms then become `impossible`.
+- **A test's sum and the library's sum meet by conversion.** The test gives, through `eqSound`, `n = a + b + c + d` grouped from the left, and
+  `unionHowMany` over the literal list of four directions gives `sumOf`, which computes to `a + (b + (c + (d + 0)))`: `sameHowMany` takes one for
+  the other with no lemma.
+- **A changed test first fails where a proof restates it, not where the proof needs it.** A helper that takes the test's hypothesis written
+  out (`topOrNot(…, okv : IsTrue(s ? n === 1 : n === … ))`) reports every change of `cellOk` at its call, the same message for each. Change the
+  restatement as well, and the error moves to the step that needs the dropped part (`topTrails` for a 9 counted 0, the union for a forgotten side).
+- **A count certificate is simpler than a set certificate.** Part 1 needed lists of positions, a test for repeats and a second walk; counts
+  need one `Int` per cell, the recurrence tested with `===`, and the heights as the rank. Part 2's own proofs and program took 11 s of the
+  38 s check (part 1, imported, is checked again with its pins), its pins about 5 s.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

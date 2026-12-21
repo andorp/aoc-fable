@@ -1,4 +1,4 @@
-"""2024 Day 10: random maps, both bundles of part 1 against the reference.
+"""2024 Day 10: random maps, both bundles of both parts against the references.
 
 Each map has 1-14 rows of 1-14 places, of one of these kinds:
 - slopes: heights (a*r + b*c + k) mod 10 with a, b in {-1, 0, 1}, some cells replaced by a random
@@ -10,7 +10,8 @@ Each map has 1-14 rows of 1-14 places, of one of these kinds:
 - stray: a slope with one character that is neither a digit nor `.`.
 
 The program refuses a map with a stray character (it doesn't print back). Every other map must
-get the reference's answer: the hints come from an algorithm that should always pass the test, so
+get the reference's answer, part 1's score sum and part 2's rating sum (part2.py walks every trail,
+and its dynamic program must agree): the hints come from an algorithm that should always pass the test, so
 a refusal there is a difference too (the certificate, or the algorithm, would be incomplete).
 
     python3 2024/day10/reference/sweep.py [count] [seed]      # default 300 maps, seed 1
@@ -24,6 +25,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import importlib
 part1 = importlib.import_module("part1")
+part2 = importlib.import_module("part2")
 
 
 def slope(rng, h, w):
@@ -76,39 +78,45 @@ def a_map(rng):
     return [''.join(row) for row in rows], kind
 
 
-def predicted(lines):
+def predicted(lines, part):
     """None if the program must refuse, else the reference's answer."""
     try:
         rows = part1.rows_of("\n".join(lines) + "\n")
     except ValueError:
         return None
-    return sum(part1.scores(rows))
+    if part == 1:
+        return sum(part1.scores(rows))
+    rs = part2.ratings(rows)
+    assert rs == part2.ratings_dp(rows), lines
+    return sum(rs)
 
 
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 300
     rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
-    bundles = ["2024/day10/js/part1.js", "2024/day10/js/part1.opt.js"]
+    bundles = [(1, "2024/day10/js/part1.js"), (1, "2024/day10/js/part1.opt.js"), (2, "2024/day10/js/part2.js"), (2, "2024/day10/js/part2.opt.js")]
     bad, kinds = 0, {}
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "map")
         for k in range(count):
             lines, kind = a_map(rng)
             open(path, "w").write("\n".join(lines) + "\n")
-            want = predicted(lines)
-            n = kinds.setdefault(kind, [0, 0, 0])
+            wants = {1: predicted(lines, 1), 2: predicted(lines, 2)}
+            n = kinds.setdefault(kind, [0, 0, 0, 0])
             n[0] += 1
-            n[1] += want is None
-            n[2] += 0 if want is None else want
-            for b in bundles:
+            n[1] += wants[1] is None
+            n[2] += 0 if wants[1] is None else wants[1]
+            n[3] += 0 if wants[2] is None else wants[2]
+            for part, b in bundles:
+                want = wants[part]
                 got = subprocess.run(["node", b, path], capture_output=True, text=True).stdout.strip()
                 ok = got.startswith("refused") if want is None else got == str(want)
                 if not ok:
                     bad += 1
                     print("DIFFERS", b, lines, "want", want, "got", got)
     print("%d maps, %d differences" % (count, bad))
-    for kind, (n, refused, total) in sorted(kinds.items()):
-        print("  %s: %d, refused %d, sum of the answers %d" % (kind, n, refused, total))
+    for kind, (n, refused, total1, total2) in sorted(kinds.items()):
+        print("  %s: %d, refused %d, sum of the answers: part 1 %d, part 2 %d" % (kind, n, refused, total1, total2))
     sys.exit(1 if bad else 0)
 
 

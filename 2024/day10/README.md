@@ -354,3 +354,206 @@ empty input, and a stray character (refused). [`results.md`](results.md) has eve
 - **Completeness of the certificate.** The proofs make every answer right, not every right answer printed: nothing proves that the hints the
   algorithm builds pass the test. The evidence is the cases, the input and the sweep, where no valid map was refused.
 - **The compiler** and the release's checker.
+
+# Part 2: Hoof It, rated. Trails told apart by their positions, counted by an induction on the levels left
+
+**Puzzle.** A trailhead's *rating* is the number of distinct hiking trails that begin there. Three trails that end at the same 9 are three.
+The example's ratings are 20, 24, 10, 4, 1, 4, 5, 8 and 5: **81**. The puzzle also draws a map with one trailhead and three trails, one
+with 13, and one with 227 (121 trails to one 9, 106 to the other).
+
+The Python reference ([`reference/part2.py`](reference/part2.py)) walks every trail from every 0, one by one, and checks the total against a
+dynamic program from the 9s down: **1764** for our input.
+
+**Plan.**
+
+1. A trail becomes a value we can count: an inductive relation `Trail(g)[p, ps]`, indexed by the list `ps` of the positions it passes after
+   p. "How many distinct trails" is a `HowMany<List<Pos>>`, and the answer is part 1's `Counts` with that in place of the peaks.
+2. The program counts the trails from every position, from the 9s down: a 9 has one, a lower position the sum over its neighbours one higher.
+3. The counts are laid over the map, and one test per position checks that recurrence. One theorem, an induction on the levels left above a
+   position, reads the recurrence back as counts of trails.
+
+Today's ideas:
+
+- **What tells two trails apart decides the specification.** Part 1's `Peak` holds a `Path`, a `prop`: two proofs of it can't be told apart, so
+  "how many trails" can't be said with it. Indexing the relation by the positions makes each trail a list, and lists can be compared.
+- **A union over the four directions, disjoint because a neighbour names its direction.** The trails from p are the trails from its neighbours
+  one higher, each with that neighbour in front. Two of those parts can't share a trail, since one position is the neighbour of p in only one
+  direction (`nbInj`, new in [`lib/grid.fab`](../../lib/grid.fab) G12).
+- **Counts in `Int`, tested with `===`.** A count is at most 4 · 3⁸, so the hints are plain `Int`s. The release's `eqSound` turns a passed
+  `n === a + b + c + d` into an equation, and the checker matches the test's sum with the library's `sumOf` over the four directions by itself.
+
+Hitchhiker sections: §6 and §9 (an indexed `prop` as the specification), §7 (a Π type into `Type` as the claim of the induction), §13 (importing
+part 1, and the name clash in section 16), §24 (an induction on a fuel `Nat`). Written for the released fable 0.48.1.
+
+## 10. What changed
+
+In part 1 two trails to one 9 are one score point: the specification is a set of 9s, and the certificate a list per position, checked for
+repeats. In part 2 they are two: the specification counts trails, and a count per position is enough. Part 2's certificate is the simpler one.
+A sum needs no lists, no positions in the hints, no second walk and no rank in the test: the recurrence "a sum over the neighbours one higher"
+is the whole test. The map, its reading, a step and the trailheads stay; `part2.fab` imports them from `part1.fab`:
+
+```fable
+import { Tile, Level, Impassable, render, guess, rowsOf, isTop, rises, Climb, MkClimb, trailheads, left, riseRank, risesBy, heightOf,
+```
+
+Part 1's pins are checked again with every check of part 2, and every `fable run`: about 22 of part 2's 38 s.
+
+## 11. Trails as lists of positions
+
+```fable
+prop Trail(g : List<List<Tile>>)[p : Pos, ps : List<Pos>] {
+    AtTop<p : Pos>(top : IsTrue(isTop(atPos<Tile>(g, p)))) -> Trail(g)[p, Nil<Pos>]
+  | StepTo<p : Pos, q : Pos, qs : List<Pos>>(step : Climb(g, p, q), rest : Trail(g)[q, qs]) -> Trail(g)[p, Cons<Pos>(q, qs)]
+}
+```
+
+A trail from p either ends there, at a 9, or makes part 1's step (`Climb`: a neighbour, exactly one higher) to q and goes on from q. The index
+`ps` is what the puzzle draws: the positions the trail passes. Two trails are distinct exactly when their lists are, and the rating of z is
+`HowMany<List<Pos>>(Trails(g)(z), n)`. The total reuses part 1's relation for a sum of counts ([`lib/pairs.fab`](../../lib/pairs.fab) P14),
+which took the family of properties as a parameter for exactly this:
+
+```fable
+function Total(g : List<List<Tile>>, n : Int) -> Type = Counts<List<Pos>, Pos>(Trails(g))[trailheads(g), n]
+```
+
+A trail from a trailhead starts at height 0 because `trailheads` lists the 0s (part 1), and it ends at a 9 because `AtTop` is the only way to
+end. A 9 in the middle is impossible: nothing is one higher than 9.
+
+## 12. The algorithm: paths in a graph without cycles
+
+The steps go up, so the graph of steps has no cycle, and the number of trails from p is 1 at a 9 and otherwise the sum over the neighbours
+one higher. Computed from the 9s down (all 9s, then all 8s, …), every neighbour's count is ready when it is read: O(cells), four reads per
+position. The trails themselves are few here, at most 4 · 3⁸ = 26,244 from one trailhead (four ways on from the 0, three after that), and
+the reference walks all 1764 of the input's in 0.05 s: the dynamic program is not needed for speed on this puzzle. It is needed for the
+certificate: its table is what the test checks.
+
+```fable
+          for (j of Cons(i - w, Cons(i + w, Cons(c > 0 ? i - 1 : -1, Cons(c < w - 1 ? i + 1 : -1, Nil))))) {
+            if (j >= 0 && j < size && arrayGetOr(hgt, j, -2)! === lv + 1) { sum = sum + arrayGetOr(cnt, j, 0)!; }
+          }
+```
+
+## 13. The certificate: the recurrence, tested at every position
+
+```fable
+function side(t : Option<Tile>, o : Option<CL>) -> Int = rises(t, tileAt(o)) ? countOf(o) : 0
+function cellOk(t : Option<Tile>, n : Int, f : Four<Option<CL>>) -> Bool =
+  isTop(t) ? n === 1 : n === side(t, pick<Option<CL>>(Up, f)) + side(t, pick<Option<CL>>(Right, f)) + side(t, pick<Option<CL>>(Down, f)) + side(t, pick<Option<CL>>(Left, f))
+```
+
+The counts are laid over the map (`labelGrid`, as in part 1) and `allPass` runs `cellOk` at every position with its four sides. An impassable
+tile rises to nothing, so its count must be 0; a 9 rises to nothing either, and its count must be 1. The test reads `Int`s and compares them
+with `===`: no unary numbers, and no positions. On the input × 10 (580 × 580) the test (`cellOk`, `side`, the walk) is about a tenth of the
+run under `node --cpu-prof`, where part 1's comparisons of positions were two thirds of it. Reading the ratings out at the 31,700 trailheads
+(`sumOfAcc` over `atPos`, which walks the rows) is another tenth, and the garbage collector 29%.
+
+## 14. Counting by construction, over four directions
+
+At a 9 the trails are one, the trail that ends there (`singleHowMany`): a `StepTo` from a 9 would need a height of 10 (`topRises`, from
+part 1's rank: a 9 has no levels left). Below a 9 the trails split by the first step. `Via(g, p, d, ps)` is "ps is the neighbour that way,
+one higher, and a trail from it":
+
+```fable
+prop Via(g : List<List<Tile>>, p : Pos, d : Dir, ps : List<Pos>) {
+```
+
+Each direction is counted on its own (`viaCount`): no neighbour that way, or no step up, gives none (`noneHowMany`); a step up to q gives the
+trails from q with q put in front (`mapHowMany`, one-to-one by `consTail`), as many as q's count. The four parts are then joined by
+`unionHowMany` (2025 Day 11) over the list of the four directions:
+
+```fable
+const dirList : List<Dir> = Cons(Up, Cons(Right, Cons(Down, Cons(Left, Nil<Dir>))));
+```
+
+The union needs two facts. The directions are distinct (`dirsDistinct`, by refuting each `Elem` with `impossible` arms). And no list is in
+two parts: if it goes through the neighbour in direction k and through the one in direction j, these neighbours are its first position, so
+they are one position, and two directions with the same neighbour are the same direction:
+
+```fable
+erased function nbInj(p : Pos, d1 : Dir, d2 : Dir, q : Pos, e1 : Id<Option<Pos>>[nbP(p, d1), Some(q)], e2 : Id<Option<Pos>>[nbP(p, d2), Some(q)])
+```
+
+`nbInj` takes the sixteen pairs of directions apart; each pair of different ones meets a row or column that would equal itself plus one or
+two (`noSucc`, `noSucc2`, new in [`lib/natprops.fab`](../../lib/natprops.fab) N25). `unionHowMany` wants that fact in Leibniz's form
+(`(P : (Dir) -> Prop, p : P(j)) -> P(k)`), since it comes from taking two `Via`s apart, and a `prop` eliminates only into a proposition.
+
+The union's size is `sumOf` over `dirList`, which computes to `cnt(Up) + (cnt(Right) + (cnt(Down) + (cnt(Left) + 0)))`. The test gives,
+through `eqSound` (`fable:intprops`), `n = side(Up) + side(Right) + side(Down) + side(Left)`, grouped from the left. The checker normalizes
+linear sums of `Int`, so the two meet without a lemma.
+
+## 15. The proof: an induction on the levels left
+
+```fable
+function Claim(g : List<List<Tile>>, h : List<List<Int>>, f : Nat) -> Type =
+  (p : Pos, b : IsTrue(natLt(left(atPos<Tile>(g, p)), f))) -> HowMany<List<Pos>>(Trails(g)(p), count(g, h, p))
+```
+
+`left` is part 1's rank, 9 minus the height, and `riseRank` says a step lowers it. The induction is on a bound f: at `S(k)`, every neighbour
+one higher has fewer than k levels left (`upBound`), so the claim at k covers it. 2025 Day 7 part 2 went down the rows; here the order
+is the heights, and the map can have trails in every direction. The theorem passes itself to the helpers as a lambda (2026 Day 12's
+pattern), so only `ratings` is recursive:
+
+```fable
+erased function ratings(g : List<List<Tile>>, h : List<List<Int>>, ok : OK(g, h), f : Nat) -> Claim(g, h, f) = switch f {
+  Z => (p, b) => switch b { };
+  S(k) => (p, b) => ratingAt(g, h, ok, k, (q, bq) => ratings(g, h, ok, k)(q, bq), p, b);
+}
+```
+
+A position with no tile has no trail and count 0 (`noTile`); a position with a tile and no count fails the test (`allPassAt` reads the
+test there, and `fits` is false without a label).
+
+## 16. Pins
+
+- The puzzle's map with three trails: the three written out step by step as `Trail`s with their lists (`threeWest`, `threeMiddle`, `threeSouth`),
+  and the program's counts for that map passing the test, so that `ratingIs` proves there are exactly three (`threeRating`).
+- Part 1's 4 × 4 map has sixteen trails to its one 9 (`oneRating`), and the test refuses a 9 that counts 2 and a trailhead that forgets a side
+  (12, the trails to its right only).
+- The example: its counts pass the test, and the ratings at its trailheads are the puzzle's `20, 24, 10, 4, 1, 4, 5, 8, 5` (`exampleRatings`).
+
+Part 1's `risesByOne` and `exampleRead` pin the step and the reading for both parts.
+
+A pin's table first was named `oneCounts`, which `lib/pairs.fab` also exports (the uniqueness of `Counts`, imported for `printed`). A
+top-level name doesn't shadow an import, so the use of the lemma 370 lines above the pin became ambiguous:
+``scope error: ambiguous name `oneCounts` — qualify it; candidates: part2.oneCounts (2024/day10/part2.fab:461:7), pairs.oneCounts
+(lib/pairs.fab:530:17)``. The table is `oneTable` now.
+
+## 17. Try breaking it
+
+Changing the test is a type error where `topOrNot` restates it for the proof. With the restatement changed too, the proof itself breaks:
+
+- a 9 that counts 0: ``cannot unify HowMany<List<Pos>>(Trails(g)(p), 1) with HowMany<List<Pos>>(Trails(g)(p), 0)`` at `topTrails`;
+- the left side forgotten: ``cannot unify HowMany<List<Pos>>(Trails(g)(p), sumOf<Dir>(…, dirList)) with HowMany<List<Pos>>(Trails(g)(p),
+  side(…Up…)+side(…Right…)+side(…Down…))`` at the union;
+- a side that adds its count whether or not the step goes up: ``cannot unify HowMany<List<Pos>>(Vias(g, p)(d), rises(Some<Tile>(t), tileAt(here(g,
+  h, q))) ? countOf(here(g, h, q)) : 0) with HowMany<List<Pos>>(Vias(g, p)(d), side(Some<Tile>(t), here(g, h, q)))`` in `viaTo`, where the step
+  up is taken apart.
+
+Bugs in the algorithm are refusals, on the example and the input: a diagonal neighbour, a 9 counted 0, a step up by any amount all print
+`refused: the counts of trails don't fit the map`.
+
+The sweep ([`reference/sweep.py`](reference/sweep.py)) now runs the bundles of both parts against both references, and checks the part 2
+reference's walk of every trail against its dynamic program: 600 maps with seeds 1 and 2, no differences, only the stray characters refused.
+The slopes carry the counts (about 15,000 trails per seed against about 400 score points); the climbing walks laid over noise have few
+trails beyond part 1's 9s, since a walk rarely meets another.
+
+## 18. Running it
+
+```
+fable run 2024/day10/part2.fab 2024/day10/example      # 81
+fable run 2024/day10/part2.fab 2024/day10/input
+scripts/run.sh 2024 10 2                                # both bundles, with timings
+```
+
+Both bundles take 0.10 s on the input (the reference 0.05 s), 0.14–0.19 s on the input repeated three times across or down (5314, 5330),
+and 1.5–1.7 s with 450 MB on the input × 10 (179100); the plain and `--opt` bundles differ by little, as in part 1.
+
+The puzzle's part 2 maps are cases (`three-trails` and `two-nines`, 3 and 227; the one with 13 is part 1's `four-peaks`), and every case runs under both parts.
+
+## What is *not* proven (part 2)
+
+- **The specification**: `Trail` and `Total`, with part 1's `rises`, `isTop`, `Climb`, `trailheads` and `render`. That "distinct trails" means
+  distinct lists of positions is our reading of the puzzle's drawings.
+- **Completeness of the certificate**: nothing proves that the counts the program builds pass the test. The cases, the input and the sweep found
+  no refusal of a valid map.
+- **The compiler** and the release's checker.

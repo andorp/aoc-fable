@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 6665 lines, `js/part1.opt.js`: 1303 lines.
+`js/part1.js`: 6693 lines, `js/part1.opt.js`: 1335 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -24,7 +24,33 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/one-row` | `1` | same | same |
 | `cases/ragged` | `1` | same | same |
 | `cases/shared-peaks` | `4` | same | same |
+| `cases/three-trails` | `1` | same | same |
 | `cases/two-heads` | `3` | same | same |
+| `cases/two-nines` | `2` | same | same |
+| `cases/two-peaks` | `2` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 7708 lines, `js/part2.opt.js`: 1253 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `81` | same | same |
+| `input` | `1764` | same | same |
+| `cases/diagonal` | `0` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/fork` | `2` | same | same |
+| `cases/four-peaks` | `13` | same | same |
+| `cases/nine-next-to-zero` | `0` | same | same |
+| `cases/no-trailhead` | `0` | same | same |
+| `cases/not-a-digit` | `refused: not a map of digits and .` | same | same |
+| `cases/one-peak` | `16` | same | same |
+| `cases/one-row` | `1` | same | same |
+| `cases/ragged` | `1` | same | same |
+| `cases/shared-peaks` | `4` | same | same |
+| `cases/three-trails` | `3` | same | same |
+| `cases/two-heads` | `3` | same | same |
+| `cases/two-nines` | `227` | same | same |
 | `cases/two-peaks` | `2` | same | same |
 
 **All builds agree with `fable run`.**

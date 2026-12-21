@@ -1,0 +1,482 @@
+// 2024 Day 10, part 2: the sum of the ratings of all trailheads on a topographic map.
+//
+//   fable run 2024/day10/part2.fab 2024/day10/example   # 81
+//   fable run 2024/day10/part2.fab 2024/day10/input
+//
+// The tutorial is 2024/day10/README.md (Part 2). Each definition below has a "Challenge:" note
+// quoting the sentence of the puzzle that makes it necessary. The map, its reading, a step of a
+// trail and the trailheads come from part1.fab.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day10/part2.md)
+// ===========================================================================
+//
+//   (a) "A trailhead's rating is the number of distinct hiking trails which begin at that
+//        trailhead"             -> `Trail(g)[p, ps]`: a trail from p, indexed by the positions it
+//                                  goes through after p, so two trails are different exactly
+//                                  when their positions are; the rating is a `HowMany` of those
+//                                  lists (lib/howmany.fab)                       (section 1)
+//   (b) a hiking trail, as in part 1: "starts at height 0, ends at height 9, and always increases
+//        by a height of exactly 1 at each step", "only up, down, left, or right"
+//                               -> part 1's `Climb` for each step, a 9 at the end (`AtTop`) (section 1)
+//   (c) "What is the sum of the ratings of all trailheads?"
+//                               -> `Total`: a rating for each of part 1's trailheads, added up
+//                                  (`Counts`, lib/pairs.fab)       (section 1; the answer, section 2)
+//
+// The specification is a relation, never run. The program counts the trails from every position,
+// from the top down: a 9 has one (itself), a lower position the sum over its neighbours one higher.
+// A test of each position and its four neighbours checks the counts, and a proof by induction on
+// the levels left above a position turns the test into "the count is the number of trails from
+// here": the trails from p are the disjoint union, over the four directions, of the trails from the
+// neighbour that way with that neighbour put in front. A bug in the counts is a refusal, never a
+// wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, lengthNat } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S, natLt, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { eqSound } from "fable:intprops"
+import { arrayNew, arrayPush, arrayGetOr, arraySet, arrayFill } from "fable:array"
+import { isTrueId, idIsTrue, pickTrue, pickFalse } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natLeqTrans, ltSucc } from "../../lib/natprops.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, nbP, nbAt, atPos, Labelled, MkLabelled, labelGrid, itemOf, labelOf, labelAt,
+  Four, MkFour, pick, dirList, dirListIn, dirsDistinct, nbInj, setAt } from "../../lib/grid.fab"
+import { Elem, Here } from "../../lib/elem.fab"
+import { HowMany, singleHowMany, sameHowMany, mapHowMany, Preimage, MkPreimage } from "../../lib/howmany.fab"
+import { noneHowMany, AnyOf, AnyOfs, MkAnyOf, sumOf, unionHowMany, sumOfAcc, sumOfAccIs, Counts, countsOf, oneCounts } from "../../lib/pairs.fab"
+import { consHead, consTail } from "../../lib/cut.fab"
+import { around, allPass, allPassAt, sides, sidesIs } from "../../lib/around.fab"
+import { Read, printsAs, readBack, exactLines } from "../../lib/reading.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9 } from "../../lib/decimal.fab"
+import { Tile, Level, Impassable, render, guess, rowsOf, isTop, rises, Climb, MkClimb, trailheads, left, riseRank, risesBy, heightOf,
+  pt, oneRows, exampleLines, exampleRows } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification: trails, told apart by their positions
+// ---------------------------------------------------------------------------
+
+// Challenge: "the number of distinct hiking trails which begin at that trailhead". A trail from p
+// that ends at a 9, written as the list ps of the positions it goes through after p. A 9 ends a
+// trail (`AtTop`); a step is part 1's `Climb`, one up, to a neighbour (`StepTo`). The list is the
+// index, so trails are counted by their positions: two derivations of a `prop` can't be told apart,
+// two lists can.
+prop Trail(g : List<List<Tile>>)[p : Pos, ps : List<Pos>] {
+    AtTop<p : Pos>(top : IsTrue(isTop(atPos<Tile>(g, p)))) -> Trail(g)[p, Nil<Pos>]
+  | StepTo<p : Pos, q : Pos, qs : List<Pos>>(step : Climb(g, p, q), rest : Trail(g)[q, qs]) -> Trail(g)[p, Cons<Pos>(q, qs)]
+}
+function Trails(g : List<List<Tile>>) -> (Pos) -> (List<Pos>) -> Prop = (z : Pos) => (ps : List<Pos>) => Trail(g)[z, ps]
+
+// Challenge: "the sum of the ratings of all trailheads". n is the sum over part 1's trailheads (the
+// 0s, in reading order) of the number of trails from each.
+function Total(g : List<List<Tile>>, n : Int) -> Type = Counts<List<Pos>, Pos>(Trails(g))[trailheads(g), n]
+
+// ---------------------------------------------------------------------------
+// 2. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is the sum of the ratings of all trailheads?" The map, and the number with the
+// proof that it is that sum.
+data Answer(text : List<String>) { MkAnswer(read : Read<List<Tile>>(render, text), n : Int, erased ok : Total(rowsOf(text, read), n)) }
+
+// Helper: the number, as text. Whatever sum the specification allows, that is what gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
+erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : Total(rowsOf(text, answer.read), n)) -> Id<String>[shown(text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneCounts<List<Pos>, Pos>(Trails(rowsOf(text, answer.read)), trailheads(rowsOf(text, answer.read)), answer.n, n, answer.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 3. The certificate: a count of trails at every position, and a test of each
+// ---------------------------------------------------------------------------
+
+// Helper: the map with the program's count at each position laid over it.
+const CL : Type = Labelled<Tile, Int>;
+function tileAt(o : Option<CL>) -> Option<Tile> = itemOf<Tile, Int>(o)
+function countOf(o : Option<CL>) -> Int = switch labelOf<Tile, Int>(o) { None => 0; Some(n) => n; }
+
+// Helper: what the neighbour o adds to the count of a position with tile t: its own count if the
+// step to it goes up by one, else nothing.
+function side(t : Option<Tile>, o : Option<CL>) -> Int = rises(t, tileAt(o)) ? countOf(o) : 0
+// Helper: the test of a position with tile t and count n, whose neighbours are f (up, right, down,
+// left). A 9 has one trail, itself; any other position the sum over its sides. (An impassable
+// tile rises to nothing, so its count must be 0.)
+function cellOk(t : Option<Tile>, n : Int, f : Four<Option<CL>>) -> Bool =
+  isTop(t) ? n === 1 : n === side(t, pick<Option<CL>>(Up, f)) + side(t, pick<Option<CL>>(Right, f)) + side(t, pick<Option<CL>>(Down, f)) + side(t, pick<Option<CL>>(Left, f))
+// A position without a count fails. The neighbours are taken apart once.
+function fits(y : CL, ns : List<Option<CL>>) -> Bool = switch y {
+  MkLabelled(t, lab) => switch lab {
+    None => false;
+    Some(n) => switch sides<CL>(ns) { MkFour(u, r, dn, l) => cellOk(Some(t), n, MkFour(u, r, dn, l)); };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 4. The proof: the count at each position is the number of trails from it
+// ---------------------------------------------------------------------------
+
+function here(g : List<List<Tile>>, h : List<List<Int>>, p : Pos) -> Option<CL> = atPos<CL>(labelGrid<Tile, Int>(g, h), p)
+function round(g : List<List<Tile>>, h : List<List<Int>>, p : Pos) -> Four<Option<CL>> = sides<CL>(around<CL>(labelGrid<Tile, Int>(g, h), p))
+function count(g : List<List<Tile>>, h : List<List<Int>>, p : Pos) -> Int = countOf(here(g, h, p))
+function OK(g : List<List<Tile>>, h : List<List<Int>>) -> Prop = IsTrue(allPass<CL>(fits, labelGrid<Tile, Int>(g, h)))
+
+// what the labelled map has at a position, without its count, is the map's; and the neighbour
+// across side d is the one at `nbP(p, d)`
+erased function tileIs(g : List<List<Tile>>, h : List<List<Int>>, p : Pos) -> Id<Option<Tile>>[tileAt(here(g, h, p)), atPos<Tile>(g, p)] =
+  switch p { MkPos(r, c) => labelAt<Tile, Int>(g, h, r, c); }
+erased function sideIs(g : List<List<Tile>>, h : List<List<Int>>, p : Pos, d : Dir) -> Id<Option<CL>>[pick<Option<CL>>(d, round(g, h, p)), nbAt<CL>(labelGrid<Tile, Int>(g, h), nbP(p, d))] =
+  sidesIs<CL>(labelGrid<Tile, Int>(g, h), p, d)
+
+// TRAILS NEED A MAP: a trail starts on a tile with a height, and a 9 rises to nothing
+erased function trailThere(g : List<List<Tile>>, p : Pos, ps : List<Pos>, tr : Trail(g)[p, ps]) -> IsTrue(isSome(atPos<Tile>(g, p))) = switch tr {
+  AtTop<z>(top) => topSome(atPos<Tile>(g, z), top);
+  StepTo<z, q, qs>(st, rest) => switch st { MkClimb(d, e, up) => riseSome(atPos<Tile>(g, z), atPos<Tile>(g, q), up); };
+}
+erased function topSome(o : Option<Tile>, h : IsTrue(isTop(o))) -> IsTrue(isSome(o)) = switch o { None => h; Some(t) => trivial; }
+erased function riseSome(a : Option<Tile>, b : Option<Tile>, h : IsTrue(rises(a, b))) -> IsTrue(isSome(a)) = switch a { None => h; Some(t) => trivial; }
+erased function topLeft(a : Option<Tile>) -> (h : IsTrue(isTop(a))) -> Id<Nat>[left(a), Z] = switch a {
+  None => (h) => switch h { };
+  Some(t) => switch t {
+    Impassable => (h) => switch h { };
+    Level(d) => switch d { D9 => (h) => Refl; D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 => (h) => switch h { }; };
+  };
+}
+erased function topRises(a : Option<Tile>, b : Option<Tile>, ht : IsTrue(isTop(a)), hr : IsTrue(rises(a, b))) -> Absurd =
+  switch transport<Nat>((z : Nat) => IsTrue(natLt(left(b), z)), topLeft(a)(ht))(riseRank(a, b)(hr)) { }
+
+// AT A 9: one trail, the one that ends there
+erased function topOnly(g : List<List<Tile>>, p : Pos, x : List<Pos>, tr : Trail(g)[p, x])
+    -> (ht : IsTrue(isTop(atPos<Tile>(g, p)))) -> Elem<List<Pos>>[x, Cons<List<Pos>>(Nil<Pos>, Nil<List<Pos>>)] = switch tr {
+  AtTop<z>(top) => (ht) => Here;
+  StepTo<z, q, qs>(st, rest) => switch st { MkClimb(d, e, up) => (ht) => switch topRises(atPos<Tile>(g, z), atPos<Tile>(g, q), ht, up) { }; };
+}
+erased function topTrails(g : List<List<Tile>>, p : Pos, ht : IsTrue(isTop(atPos<Tile>(g, p)))) -> HowMany<List<Pos>>(Trails(g)(p), 1) =
+  singleHowMany<List<Pos>>(Trails(g)(p), Nil<Pos>, AtTop(ht), (x, tr) => topOnly(g, p, x, tr)(ht))
+
+// BELOW A 9: the trails through the neighbour that way, with the neighbour in front
+prop Via(g : List<List<Tile>>, p : Pos, d : Dir, ps : List<Pos>) {
+  MkVia(q : Pos, qs : List<Pos>, e : Id<Option<Pos>>[nbP(p, d), Some(q)], up : IsTrue(rises(atPos<Tile>(g, p), atPos<Tile>(g, q))),
+    rest : Trail(g)[q, qs], is : Id<List<Pos>>[ps, Cons<Pos>(q, qs)])
+}
+function Vias(g : List<List<Tile>>, p : Pos) -> (Dir) -> (List<Pos>) -> Prop = (d : Dir) => (ps : List<Pos>) => Via(g, p, d, ps)
+
+// a list of positions goes through one neighbour of p only, so through one direction
+erased function oneVia(g : List<List<Tile>>, p : Pos, k : Dir, j : Dir, x : List<Pos>, hk : Via(g, p, k, x), hj : Via(g, p, j, x), P : (Dir) -> Prop, pj : P(j)) -> P(k) =
+  switch hk {
+    MkVia(q1, qs1, e1, up1, rest1, is1) => switch hj {
+      MkVia(q2, qs2, e2, up2, rest2, is2) =>
+        transport<Dir>(P, sym(nbInj(p, k, j, q1, e1, trans(e2, cong((z : Pos) => Some(z), sym(consHead<Pos>(q1, qs1, q2, qs2, trans(sym(is1), is2))))))))(pj);
+    };
+  }
+
+// a trail from p is a trail through one of the four ways, and the other way round
+erased function viaTrail(g : List<List<Tile>>, p : Pos, x : List<Pos>, a : AnyOf<List<Pos>, Dir>(Vias(g, p), dirList, x)) -> Trail(g)[p, x] = switch a {
+  MkAnyOf(d, m, hv) => switch hv {
+    MkVia(q, qs, e, up, rest, is) => transport<List<Pos>>((z : List<Pos>) => Trail(g)[p, z], sym(is))(StepTo(MkClimb(d, e, up), rest));
+  };
+}
+erased function trailVia(g : List<List<Tile>>, p : Pos, x : List<Pos>, tr : Trail(g)[p, x])
+    -> (nt : (ht : IsTrue(isTop(atPos<Tile>(g, p)))) -> Absurd) -> AnyOf<List<Pos>, Dir>(Vias(g, p), dirList, x) = switch tr {
+  AtTop<z>(top) => (nt) => switch nt(top) { };
+  StepTo<z, q, qs>(st, rest) => switch st {
+    MkClimb(d, e, up) => (nt) => MkAnyOf<List<Pos>, Dir, Vias(g, z), dirList, Cons<Pos>(q, qs)>(d, dirListIn(d), MkVia(q, qs, e, up, rest, Refl));
+  };
+}
+
+// THE INDUCTION: on a bound f of the levels left above the position
+function Claim(g : List<List<Tile>>, h : List<List<Int>>, f : Nat) -> Type =
+  (p : Pos, b : IsTrue(natLt(left(atPos<Tile>(g, p)), f))) -> HowMany<List<Pos>>(Trails(g)(p), count(g, h, p))
+
+// the neighbour one step up has fewer levels left
+erased function upBound(g : List<List<Tile>>, p : Pos, q : Pos, k : Nat, b : IsTrue(natLt(left(atPos<Tile>(g, p)), S(k))),
+    up : IsTrue(rises(atPos<Tile>(g, p), atPos<Tile>(g, q)))) -> IsTrue(natLt(left(atPos<Tile>(g, q)), k)) =
+  idIsTrue(natLt(left(atPos<Tile>(g, q)), k), natLeqTrans(S(left(atPos<Tile>(g, q))), left(atPos<Tile>(g, p)), k,
+    isTrueId(natLt(left(atPos<Tile>(g, q)), left(atPos<Tile>(g, p))), riseRank(atPos<Tile>(g, p), atPos<Tile>(g, q))(up)),
+    isTrueId(natLt(left(atPos<Tile>(g, p)), S(k)), b)))
+
+// the trails through direction d number what the side adds
+erased function viaCount(g : List<List<Tile>>, h : List<List<Int>>, k : Nat, ih : Claim(g, h, k), p : Pos, b : IsTrue(natLt(left(atPos<Tile>(g, p)), S(k))),
+    t : Tile, et : Id<Option<Tile>>[Some(t), atPos<Tile>(g, p)], d : Dir) -> HowMany<List<Pos>>(Vias(g, p)(d), side(Some(t), pick<Option<CL>>(d, round(g, h, p)))) =
+  transportT<Option<CL>>((z : Option<CL>) => HowMany<List<Pos>>(Vias(g, p)(d), side(Some(t), z)), sym(sideIs(g, h, p, d)))(
+    viaBy(g, h, k, ih, p, b, t, et, d, nbP(p, d), Refl))
+erased function viaBy(g : List<List<Tile>>, h : List<List<Int>>, k : Nat, ih : Claim(g, h, k), p : Pos, b : IsTrue(natLt(left(atPos<Tile>(g, p)), S(k))),
+    t : Tile, et : Id<Option<Tile>>[Some(t), atPos<Tile>(g, p)], d : Dir, o : Option<Pos>, eo : Id<Option<Pos>>[nbP(p, d), o])
+    -> HowMany<List<Pos>>(Vias(g, p)(d), side(Some(t), nbAt<CL>(labelGrid<Tile, Int>(g, h), o))) = switch o {
+  None => transportT<Int>((z : Int) => HowMany<List<Pos>>(Vias(g, p)(d), z), sym(sideNone(t)))(
+    noneHowMany<List<Pos>>(Vias(g, p)(d), (x, hv) => offVia(g, p, d, x, hv)(eo)));
+  Some(q) => viaTo(g, h, k, ih, p, b, t, et, d, q, eo, rises(Some(t), tileAt(here(g, h, q))), Refl);
+}
+erased function sideNone(t : Tile) -> Id<Int>[side(Some(t), None<CL>), 0] = switch t { Level(x) => Refl; Impassable => Refl; }
+erased function offVia(g : List<List<Tile>>, p : Pos, d : Dir, x : List<Pos>, hv : Via(g, p, d, x)) -> (eo : Id<Option<Pos>>[nbP(p, d), None<Pos>]) -> Absurd =
+  switch hv { MkVia(q, qs, e, up, rest, is) => (eo) => switch trans(sym(eo), e) { }; }
+erased function viaTo(g : List<List<Tile>>, h : List<List<Int>>, k : Nat, ih : Claim(g, h, k), p : Pos, b : IsTrue(natLt(left(atPos<Tile>(g, p)), S(k))),
+    t : Tile, et : Id<Option<Tile>>[Some(t), atPos<Tile>(g, p)], d : Dir, q : Pos, eo : Id<Option<Pos>>[nbP(p, d), Some(q)], s : Bool,
+    es : Id<Bool>[rises(Some(t), tileAt(here(g, h, q))), s]) -> HowMany<List<Pos>>(Vias(g, p)(d), side(Some(t), here(g, h, q))) {
+  if (s) {
+    return transportT<Int>((z : Int) => HowMany<List<Pos>>(Vias(g, p)(d), z),
+        sym(pickTrue<Int>(rises(Some(t), tileAt(here(g, h, q))), countOf(here(g, h, q)), 0, es)))(
+      upVia(g, h, p, d, q, eo, upAt(g, h, p, q, t, et, es), ih(q, upBound(g, p, q, k, b, upAt(g, h, p, q, t, et, es)))));
+  }
+  return transportT<Int>((z : Int) => HowMany<List<Pos>>(Vias(g, p)(d), z),
+      sym(pickFalse<Int>(rises(Some(t), tileAt(here(g, h, q))), countOf(here(g, h, q)), 0, es)))(
+    noneHowMany<List<Pos>>(Vias(g, p)(d), (x, hv) => flatVia(g, h, p, d, q, t, et, eo, es, x, hv)));
+}
+// the test's "rises", read on the map
+erased function upAt(g : List<List<Tile>>, h : List<List<Int>>, p : Pos, q : Pos, t : Tile, et : Id<Option<Tile>>[Some(t), atPos<Tile>(g, p)],
+    es : Id<Bool>[rises(Some(t), tileAt(here(g, h, q))), true]) -> IsTrue(rises(atPos<Tile>(g, p), atPos<Tile>(g, q))) =
+  risesBy(Some(t), atPos<Tile>(g, p), tileAt(here(g, h, q)), atPos<Tile>(g, q), et, tileIs(g, h, q), idIsTrue(rises(Some(t), tileAt(here(g, h, q))), es))
+// one step up: the trails from q, each with q in front
+erased function upVia(g : List<List<Tile>>, h : List<List<Int>>, p : Pos, d : Dir, q : Pos, eo : Id<Option<Pos>>[nbP(p, d), Some(q)],
+    up : IsTrue(rises(atPos<Tile>(g, p), atPos<Tile>(g, q))), a : HowMany<List<Pos>>(Trails(g)(q), count(g, h, q)))
+    -> HowMany<List<Pos>>(Vias(g, p)(d), countOf(here(g, h, q))) =
+  mapHowMany<List<Pos>, List<Pos>>(Trails(g)(q), Vias(g, p)(d), count(g, h, q), a, (qs : List<Pos>) => Cons<Pos>(q, qs),
+    (x, y, e) => consTail<Pos>(q, x, q, y, e),
+    (x, tr) => MkVia(q, x, eo, up, tr, Refl),
+    (y, hv) => viaBack(g, p, d, q, eo, y, hv))
+erased function viaBack(g : List<List<Tile>>, p : Pos, d : Dir, q : Pos, eo : Id<Option<Pos>>[nbP(p, d), Some(q)], y : List<Pos>, hv : Via(g, p, d, y))
+    -> Preimage<List<Pos>, List<Pos>>(Trails(g)(q), (qs : List<Pos>) => Cons<Pos>(q, qs), y) = switch hv {
+  MkVia(q2, qs, e, up, rest, is) => viaBackAt(g, q, q2, qs, y, someInjOf(q2, q, trans(sym(e), eo)), rest, is);
+}
+erased function someInjOf(a : Pos, b : Pos, e : Id<Option<Pos>>[Some(a), Some(b)]) -> Id<Pos>[a, b] =
+  cong((o : Option<Pos>) => switch o { None => a; Some(z) => z; }, e)
+erased function viaBackAt(g : List<List<Tile>>, q : Pos, q2 : Pos, qs : List<Pos>, y : List<Pos>, e : Id<Pos>[q2, q], rest : Trail(g)[q2, qs],
+    is : Id<List<Pos>>[y, Cons<Pos>(q2, qs)]) -> Preimage<List<Pos>, List<Pos>>(Trails(g)(q), (z : List<Pos>) => Cons<Pos>(q, z), y) =
+  switch e { Refl => MkPreimage(qs, rest, sym(is)); }
+// no step up: no trail that way
+erased function flatVia(g : List<List<Tile>>, h : List<List<Int>>, p : Pos, d : Dir, q : Pos, t : Tile, et : Id<Option<Tile>>[Some(t), atPos<Tile>(g, p)],
+    eo : Id<Option<Pos>>[nbP(p, d), Some(q)], es : Id<Bool>[rises(Some(t), tileAt(here(g, h, q))), false], x : List<Pos>, hv : Via(g, p, d, x)) -> Absurd =
+  switch hv {
+    MkVia(q2, qs, e, up, rest, is) => switch transport<Bool>((z : Bool) => IsTrue(z), es)(
+      risesBy(atPos<Tile>(g, p), Some(t), atPos<Tile>(g, q2), tileAt(here(g, h, q)), sym(et),
+        trans(cong((z : Pos) => atPos<Tile>(g, z), someInjOf(q2, q, trans(sym(e), eo))), sym(tileIs(g, h, q))), up)) { };
+  }
+
+// a position: no count (no tile there, or a count missing, which the test refuses), or a view
+erased function ratingAt(g : List<List<Tile>>, h : List<List<Int>>, ok : OK(g, h), k : Nat, ih : Claim(g, h, k), p : Pos,
+    b : IsTrue(natLt(left(atPos<Tile>(g, p)), S(k)))) -> HowMany<List<Pos>>(Trails(g)(p), count(g, h, p)) =
+  switch p { MkPos(r, c) => ratingBy(g, h, ok, k, ih, r, c, b, here(g, h, MkPos(r, c)), Refl); }
+erased function ratingBy(g : List<List<Tile>>, h : List<List<Int>>, ok : OK(g, h), k : Nat, ih : Claim(g, h, k), r : Nat, c : Nat,
+    b : IsTrue(natLt(left(atPos<Tile>(g, MkPos(r, c))), S(k))), o : Option<CL>, e : Id<Option<CL>>[here(g, h, MkPos(r, c)), o])
+    -> HowMany<List<Pos>>(Trails(g)(MkPos(r, c)), countOf(o)) = switch o {
+  None => noneHowMany<List<Pos>>(Trails(g)(MkPos(r, c)), (x, tr) => noTile(g, h, MkPos(r, c), e, trailThere(g, MkPos(r, c), x, tr)));
+  Some(y) => switch y {
+    MkLabelled(t, lab) => switch lab {
+      None => switch allPassAt<CL>(fits, labelGrid<Tile, Int>(g, h), ok, MkPos(r, c), MkLabelled<Tile, Int>(t, None<Int>))(e) { };
+      Some(n) => viewCount(g, h, k, ih, MkPos(r, c), b, t, n, e,
+        allPassAt<CL>(fits, labelGrid<Tile, Int>(g, h), ok, MkPos(r, c), MkLabelled<Tile, Int>(t, Some(n)))(e));
+    };
+  };
+}
+erased function noTile(g : List<List<Tile>>, h : List<List<Int>>, p : Pos, e : Id<Option<CL>>[here(g, h, p), None<CL>],
+    there : IsTrue(isSome(atPos<Tile>(g, p)))) -> Absurd =
+  switch transport<Option<Tile>>((z : Option<Tile>) => IsTrue(isSome(z)), trans(sym(tileIs(g, h, p)), cong((z : Option<CL>) => tileAt(z), e)))(there) { }
+
+// a position with a count n: a 9 has one trail, any other the union over the four ways
+erased function viewCount(g : List<List<Tile>>, h : List<List<Int>>, k : Nat, ih : Claim(g, h, k), p : Pos, b : IsTrue(natLt(left(atPos<Tile>(g, p)), S(k))),
+    t : Tile, n : Int, at : Id<Option<CL>>[here(g, h, p), Some(MkLabelled<Tile, Int>(t, Some(n)))], okv : IsTrue(cellOk(Some(t), n, round(g, h, p))))
+    -> HowMany<List<Pos>>(Trails(g)(p), countOf(Some(MkLabelled<Tile, Int>(t, Some(n))))) =
+  topOrNot(g, h, k, ih, p, b, t, n, trans(cong((z : Option<CL>) => tileAt(z), sym(at)), tileIs(g, h, p)), isTop(Some(t)), Refl, okv)
+erased function topOrNot(g : List<List<Tile>>, h : List<List<Int>>, k : Nat, ih : Claim(g, h, k), p : Pos, b : IsTrue(natLt(left(atPos<Tile>(g, p)), S(k))),
+    t : Tile, n : Int, et : Id<Option<Tile>>[Some(t), atPos<Tile>(g, p)], s : Bool, es : Id<Bool>[isTop(Some(t)), s],
+    okv : IsTrue(s ? n === 1 : n === side(Some(t), pick<Option<CL>>(Up, round(g, h, p))) + side(Some(t), pick<Option<CL>>(Right, round(g, h, p)))
+      + side(Some(t), pick<Option<CL>>(Down, round(g, h, p))) + side(Some(t), pick<Option<CL>>(Left, round(g, h, p)))))
+    -> HowMany<List<Pos>>(Trails(g)(p), n) {
+  if (s) {
+    return transportT<Int>((z : Int) => HowMany<List<Pos>>(Trails(g)(p), z), sym(eqSound(n, 1, isTrueId(n === 1, okv))))(
+      topTrails(g, p, transport<Option<Tile>>((z : Option<Tile>) => IsTrue(isTop(z)), et)(idIsTrue(isTop(Some(t)), es))));
+  }
+  return transportT<Int>((z : Int) => HowMany<List<Pos>>(Trails(g)(p), z), sym(eqSound(n, side(Some(t), pick<Option<CL>>(Up, round(g, h, p)))
+      + side(Some(t), pick<Option<CL>>(Right, round(g, h, p))) + side(Some(t), pick<Option<CL>>(Down, round(g, h, p)))
+      + side(Some(t), pick<Option<CL>>(Left, round(g, h, p))), isTrueId(n === side(Some(t), pick<Option<CL>>(Up, round(g, h, p)))
+      + side(Some(t), pick<Option<CL>>(Right, round(g, h, p))) + side(Some(t), pick<Option<CL>>(Down, round(g, h, p)))
+      + side(Some(t), pick<Option<CL>>(Left, round(g, h, p))), okv))))(
+    sameHowMany<List<Pos>>(AnyOfs<List<Pos>, Dir>(Vias(g, p), dirList), Trails(g)(p),
+      sumOf<Dir>((d : Dir) => side(Some(t), pick<Option<CL>>(d, round(g, h, p))), dirList),
+      unionHowMany<List<Pos>, Dir>(Vias(g, p), (d : Dir) => side(Some(t), pick<Option<CL>>(d, round(g, h, p))), dirList, dirsDistinct(),
+        (d, m) => viaCount(g, h, k, ih, p, b, t, et, d),
+        (d1, d2, x, h1, h2, P, pj) => oneVia(g, p, d1, d2, x, h1, h2, P, pj)),
+      (x, a) => viaTrail(g, p, x, a),
+      (x, tr) => trailVia(g, p, x, tr)((ht) => notTop(g, p, t, et, es, ht))));
+}
+erased function notTop(g : List<List<Tile>>, p : Pos, t : Tile, et : Id<Option<Tile>>[Some(t), atPos<Tile>(g, p)], es : Id<Bool>[isTop(Some(t)), false],
+    ht : IsTrue(isTop(atPos<Tile>(g, p)))) -> Absurd =
+  switch transport<Bool>((z : Bool) => IsTrue(z), es)(transport<Option<Tile>>((z : Option<Tile>) => IsTrue(isTop(z)), sym(et))(ht)) { }
+
+// THE THEOREM: the count at every position is the number of trails from there
+erased function ratings(g : List<List<Tile>>, h : List<List<Int>>, ok : OK(g, h), f : Nat) -> Claim(g, h, f) = switch f {
+  Z => (p, b) => switch b { };
+  S(k) => (p, b) => ratingAt(g, h, ok, k, (q, bq) => ratings(g, h, ok, k)(q, bq), p, b);
+}
+function rating(lg : List<List<CL>>) -> (Pos) -> Int = (z : Pos) => countOf(atPos<CL>(lg, z))
+erased function ratingIs(g : List<List<Tile>>, h : List<List<Int>>, ok : OK(g, h), z : Pos)
+    -> HowMany<List<Pos>>(Trails(g)(z), rating(labelGrid<Tile, Int>(g, h))(z)) =
+  ratings(g, h, ok, S(left(atPos<Tile>(g, z))))(z, ltSucc(left(atPos<Tile>(g, z))))
+
+// the sum, as the program adds it up
+erased function totalIs(g : List<List<Tile>>, h : List<List<Int>>, ok : OK(g, h))
+    -> Total(g, sumOfAcc<Pos>(rating(labelGrid<Tile, Int>(g, h)), trailheads(g), 0)) =
+  transportT<Int>((k : Int) => Total(g, k), sym(sumOfAccIs<Pos>(rating(labelGrid<Tile, Int>(g, h)), trailheads(g), 0)))(
+    countsOf<List<Pos>, Pos>(Trails(g), rating(labelGrid<Tile, Int>(g, h)), trailheads(g),
+      (z : Pos, m : Elem<Pos>[z, trailheads(g)]) => ratingIs(g, h, ok, z)))
+
+// ---------------------------------------------------------------------------
+// 5. The program
+// ---------------------------------------------------------------------------
+
+// Helper (the algorithm, not trusted): the number of trails from every position, from the top
+// down. A 9 has one; a position of height k the sum over its neighbours of height k + 1; anything
+// else 0. Positions are numbered r · w + c, with w the longest row; a shorter row's missing places
+// have no height. O(cells): each position reads its four neighbours once.
+effect function counts(rows : List<List<Tile>>) -{IO}-> List<List<Int>> {
+  let n = 0;
+  let w = 0;
+  for (row of rows) {
+    const len = natToInt(lengthNat(row));
+    if (len > w) { w = len; }
+    n = n + 1;
+  }
+  const size = n * w;
+  const hgt = arrayFill(size, -2)!;
+  const lens = arrayNew()!;
+  let r = 0;
+  for (row of rows) {
+    let c = 0;
+    for (t of row) { arraySet(hgt, r * w + c, heightOf(t))!; c = c + 1; }
+    arrayPush(lens, c)!;
+    r = r + 1;
+  }
+  const cnt = arrayFill(size, 0)!;
+  for (let lv = 9; lv >= 0; lv = lv - 1) {
+    for (let i = 0; i < size; i = i + 1) {
+      if (arrayGetOr(hgt, i, -2)! === lv) {
+        if (lv === 9) { arraySet(cnt, i, 1)!; }
+        else {
+          const c = i % w;
+          let sum = 0;
+          for (j of Cons(i - w, Cons(i + w, Cons(c > 0 ? i - 1 : -1, Cons(c < w - 1 ? i + 1 : -1, Nil))))) {
+            if (j >= 0 && j < size && arrayGetOr(hgt, j, -2)! === lv + 1) { sum = sum + arrayGetOr(cnt, j, 0)!; }
+          }
+          arraySet(cnt, i, sum)!;
+        }
+      }
+    }
+  }
+  let out : List<List<Int>> = Nil;
+  for (let q = n - 1; q >= 0; q = q - 1) {
+    let line : List<Int> = Nil;
+    for (let c = arrayGetOr(lens, q, 0)! - 1; c >= 0; c = c - 1) { line = Cons(arrayGetOr(cnt, q * w + c, 0)!, line); }
+    out = Cons(line, out);
+  }
+  return out;
+}
+
+// Challenge: "What is the sum of the ratings of all trailheads?" The certified answer, if the
+// counts pass the test. The labelled map is built once and handed on with the equation that says
+// what it is.
+data Verdict(text : List<String>) { Certified(answer : Answer(text)) | Refused(why : String) }
+
+function certify(text : List<String>, read : Read<List<Tile>>(render, text), h : List<List<Int>>) -> Verdict(text) =
+  certifyOn(text, read, h, labelGrid<Tile, Int>(rowsOf(text, read), h), Refl)
+function certifyOn(text : List<String>, read : Read<List<Tile>>(render, text), h : List<List<Int>>, lg : List<List<CL>>,
+    erased e : Id<List<List<CL>>>[labelGrid<Tile, Int>(rowsOf(text, read), h), lg]) -> Verdict(text) =
+  whenTrue(allPass<CL>(fits, lg),
+    (ok) => Certified(MkAnswer(read, sumOfAcc<Pos>(rating(lg), trailheads(rowsOf(text, read)), 0), totalOn(rowsOf(text, read), h, lg, e, ok))),
+    Refused("refused: the counts of trails don't fit the map"))
+erased function totalOn(g : List<List<Tile>>, h : List<List<Int>>, lg : List<List<CL>>, e : Id<List<List<CL>>>[labelGrid<Tile, Int>(g, h), lg],
+    ok : IsTrue(allPass<CL>(fits, lg))) -> Total(g, sumOfAcc<Pos>(rating(lg), trailheads(g), 0)) =
+  transportT<List<List<CL>>>((z : List<List<CL>>) => Total(g, sumOfAcc<Pos>(rating(z), trailheads(g), 0)), e)(
+    totalIs(g, h, transport<List<List<CL>>>((z : List<List<CL>>) => IsTrue(allPass<CL>(fits, z)), sym(e))(ok)))
+
+effect function report(text : List<String>) -{IO}-> String = switch readBack<List<Tile>>(render, guess, text) {
+  None => "refused: not a map of digits and .";
+  Some(read) => reportOn(text, read, counts(rowsOf(text, read))!);
+}
+function reportOn(text : List<String>, read : Read<List<Tile>>(render, text), h : List<List<Int>>) -> String = switch certify(text, read, h) {
+  Refused(why) => why;
+  Certified(answer) => shown(text, answer);
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day10/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(report(exactLines(txt))!);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`Trail`, `Total`, and part 1's `rises`, `isTop`, `Climb`,
+// `trailheads`) and `render`. The proofs say the program meets the specification as written; the
+// pins say the specification is the puzzle's.
+
+// Challenge: "The above map has a single trailhead; its rating is 3 because there are exactly three
+// distinct hiking trails which begin at that position". The three, position by position: they end
+// at the same 9 and differ in the positions they pass, so they are three lists.
+//   .....0.
+//   ..4321.
+//   ..5..2.
+//   ..6543.
+//   ..7..4.
+//   ..8765.
+//   ..9....
+const threeRows : List<List<Tile>> =
+  Cons(Cons(Impassable, Cons(Impassable, Cons(Impassable, Cons(Impassable, Cons(Impassable, Cons(Level(D0), Cons(Impassable, Nil<Tile>))))))),
+  Cons(Cons(Impassable, Cons(Impassable, Cons(Level(D4), Cons(Level(D3), Cons(Level(D2), Cons(Level(D1), Cons(Impassable, Nil<Tile>))))))),
+  Cons(Cons(Impassable, Cons(Impassable, Cons(Level(D5), Cons(Impassable, Cons(Impassable, Cons(Level(D2), Cons(Impassable, Nil<Tile>))))))),
+  Cons(Cons(Impassable, Cons(Impassable, Cons(Level(D6), Cons(Level(D5), Cons(Level(D4), Cons(Level(D3), Cons(Impassable, Nil<Tile>))))))),
+  Cons(Cons(Impassable, Cons(Impassable, Cons(Level(D7), Cons(Impassable, Cons(Impassable, Cons(Level(D4), Cons(Impassable, Nil<Tile>))))))),
+  Cons(Cons(Impassable, Cons(Impassable, Cons(Level(D8), Cons(Level(D7), Cons(Level(D6), Cons(Level(D5), Cons(Impassable, Nil<Tile>))))))),
+  Cons(Cons(Impassable, Cons(Impassable, Cons(Level(D9), Cons(Impassable, Cons(Impassable, Cons(Impassable, Cons(Impassable, Nil<Tile>))))))), Nil<List<Tile>>)))))));
+erased function threeWest() -> Trail(threeRows)[pt(0, 5), Cons<Pos>(pt(1, 5), Cons<Pos>(pt(1, 4), Cons<Pos>(pt(1, 3), Cons<Pos>(pt(1, 2), Cons<Pos>(pt(2, 2), Cons<Pos>(pt(3, 2), Cons<Pos>(pt(4, 2), Cons<Pos>(pt(5, 2), Cons<Pos>(pt(6, 2), Nil<Pos>)))))))))] =
+  StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Left, Refl, trivial), StepTo(MkClimb(Left, Refl, trivial), StepTo(MkClimb(Left, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), AtTop(trivial))))))))))
+erased function threeMiddle() -> Trail(threeRows)[pt(0, 5), Cons<Pos>(pt(1, 5), Cons<Pos>(pt(2, 5), Cons<Pos>(pt(3, 5), Cons<Pos>(pt(3, 4), Cons<Pos>(pt(3, 3), Cons<Pos>(pt(3, 2), Cons<Pos>(pt(4, 2), Cons<Pos>(pt(5, 2), Cons<Pos>(pt(6, 2), Nil<Pos>)))))))))] =
+  StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Left, Refl, trivial), StepTo(MkClimb(Left, Refl, trivial), StepTo(MkClimb(Left, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), AtTop(trivial))))))))))
+erased function threeSouth() -> Trail(threeRows)[pt(0, 5), Cons<Pos>(pt(1, 5), Cons<Pos>(pt(2, 5), Cons<Pos>(pt(3, 5), Cons<Pos>(pt(4, 5), Cons<Pos>(pt(5, 5), Cons<Pos>(pt(5, 4), Cons<Pos>(pt(5, 3), Cons<Pos>(pt(5, 2), Cons<Pos>(pt(6, 2), Nil<Pos>)))))))))] =
+  StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), StepTo(MkClimb(Left, Refl, trivial), StepTo(MkClimb(Left, Refl, trivial), StepTo(MkClimb(Left, Refl, trivial), StepTo(MkClimb(Down, Refl, trivial), AtTop(trivial))))))))))
+// The program's counts for that map pass the test, so there are exactly three (`ratingIs`).
+const threeCounts : List<List<Int>> =
+  Cons(Cons(0, Cons(0, Cons(0, Cons(0, Cons(0, Cons(3, Cons(0, Nil<Int>))))))),
+  Cons(Cons(0, Cons(0, Cons(1, Cons(1, Cons(1, Cons(3, Cons(0, Nil<Int>))))))),
+  Cons(Cons(0, Cons(0, Cons(1, Cons(0, Cons(0, Cons(2, Cons(0, Nil<Int>))))))),
+  Cons(Cons(0, Cons(0, Cons(1, Cons(1, Cons(1, Cons(2, Cons(0, Nil<Int>))))))),
+  Cons(Cons(0, Cons(0, Cons(1, Cons(0, Cons(0, Cons(1, Cons(0, Nil<Int>))))))),
+  Cons(Cons(0, Cons(0, Cons(1, Cons(1, Cons(1, Cons(1, Cons(0, Nil<Int>))))))),
+  Cons(Cons(0, Cons(0, Cons(1, Cons(0, Cons(0, Cons(0, Cons(0, Nil<Int>))))))), Nil<List<Int>>)))))));
+const threeFits : Id<Bool>[allPass<CL>(fits, labelGrid<Tile, Int>(threeRows, threeCounts)), true] = Refl;
+erased function threeRating() -> HowMany<List<Pos>>(Trails(threeRows)(pt(0, 5)), 3) =
+  ratingIs(threeRows, threeCounts, idIsTrue(allPass<CL>(fits, labelGrid<Tile, Int>(threeRows, threeCounts)), threeFits), pt(0, 5))
+
+// Challenge: part 1's first map, "0123 / 1234 / 8765 / 9876", where one 9 is reached: by sixteen
+// trails (4 ways from the 0 to the 4 at the right end of row 1, times 4 from the 5 below it to the 9).
+// The test refuses a 9 that counts itself twice, and a trailhead that forgets a side (12, the trails
+// to its right only).
+const oneTable : List<List<Int>> =
+  Cons(Cons(16, Cons(12, Cons(8, Cons(4, Nil<Int>)))),
+  Cons(Cons(4, Cons(4, Cons(4, Cons(4, Nil<Int>)))),
+  Cons(Cons(1, Cons(2, Cons(3, Cons(4, Nil<Int>)))),
+  Cons(Cons(1, Cons(1, Cons(1, Cons(1, Nil<Int>)))), Nil<List<Int>>))));
+const oneFits : Id<Bool>[allPass<CL>(fits, labelGrid<Tile, Int>(oneRows, oneTable)), true] = Refl;
+erased function oneRating() -> HowMany<List<Pos>>(Trails(oneRows)(pt(0, 0)), 16) =
+  ratingIs(oneRows, oneTable, idIsTrue(allPass<CL>(fits, labelGrid<Tile, Int>(oneRows, oneTable)), oneFits), pt(0, 0))
+const topTwiceRefused : Id<Bool>[allPass<CL>(fits, labelGrid<Tile, Int>(oneRows, setAt<Int>(oneTable, pt(3, 0), 2))), false] = Refl;
+const sideDroppedRefused : Id<Bool>[allPass<CL>(fits, labelGrid<Tile, Int>(oneRows, setAt<Int>(oneTable, pt(0, 0), 12))), false] = Refl;
+
+// Challenge: the larger example, "Considering its trailheads in reading order, they have ratings of
+// 20, 24, 10, 4, 1, 4, 5, 8, and 5. The sum of all trailhead ratings in this larger example
+// topographic map is 81." Part 1's rows (printed back there as the example's lines), the program's
+// counts, the test, and the ratings at the trailheads.
+const exampleCounts : List<List<Int>> =
+  Cons(Cons(1, Cons(1, Cons(20, Cons(10, Cons(24, Cons(4, Cons(4, Cons(4, Nil<Int>)))))))),
+  Cons(Cons(3, Cons(1, Cons(10, Cons(10, Cons(10, Cons(1, Cons(1, Cons(4, Nil<Int>)))))))),
+  Cons(Cons(1, Cons(2, Cons(5, Cons(10, Cons(10, Cons(1, Cons(4, Cons(4, Nil<Int>)))))))),
+  Cons(Cons(1, Cons(2, Cons(5, Cons(5, Cons(1, Cons(3, Cons(3, Cons(4, Nil<Int>)))))))),
+  Cons(Cons(5, Cons(5, Cons(3, Cons(3, Cons(3, Cons(1, Cons(4, Cons(4, Nil<Int>)))))))),
+  Cons(Cons(5, Cons(5, Cons(1, Cons(1, Cons(1, Cons(4, Cons(4, Cons(4, Nil<Int>)))))))),
+  Cons(Cons(5, Cons(5, Cons(1, Cons(1, Cons(1, Cons(1, Cons(8, Cons(4, Nil<Int>)))))))),
+  Cons(Cons(0, Cons(5, Cons(1, Cons(1, Cons(1, Cons(1, Cons(0, Cons(0, Nil<Int>)))))))), Nil<List<Int>>))))))));
+const exampleFits : Id<Bool>[allPass<CL>(fits, labelGrid<Tile, Int>(exampleRows, exampleCounts)), true] = Refl;
+const exampleRatings : Id<List<Int>>[map(rating(labelGrid<Tile, Int>(exampleRows, exampleCounts)), trailheads(exampleRows)),
+  Cons(20, Cons(24, Cons(10, Cons(4, Cons(1, Cons(4, Cons(5, Cons(8, Cons(5, Nil)))))))))] = Refl;

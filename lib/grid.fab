@@ -58,6 +58,10 @@
 // From 2024 Day 10 (with G6): `anyDirs` (a test of some of the four), read back with `anyDirIs` into `SomeDir`, the direction
 // with its proof.
 //
+// G12 (2024 Day 10 part 2): `dirList`, the four directions in a list, with `dirListIn` and `dirsDistinct` (each once), for
+// a count over the directions (lib/pairs.fab's `unionHowMany`); `nbInj`: two directions with the same neighbour of p are
+// the same direction, so things told apart by the neighbour they go through are told apart by the direction.
+//
 // G11 (2024 Day 8 part 2): `widest(g)`, the length of the longest row, with `widestAt`: no row is longer. A bound that
 // holds for every row of a ragged grid, computed once.
 
@@ -72,7 +76,7 @@ import { distinctAppend, dconsOf } from "./howmany.fab"
 import { transport, transportT } from "./id.fab"
 import { natEq, shift, maxN } from "./nat.fab"
 import { someInj, refill } from "./option.fab"
-import { maxL, maxR, natLeqTrans, shiftZ, natSound, natEqRefl, natLtIrr, ltSucc, ltStep, ltOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
+import { maxL, maxR, natLeqTrans, shiftZ, natSound, natEqRefl, natLtIrr, ltSucc, ltStep, noSucc, noSucc2, ltOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
 import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, lenAppend, setNth, nthSet, nilSet } from "./list.fab"
 
 // ---------------------------------------------------------------------------
@@ -625,6 +629,82 @@ erased function widestAt<A>(g : List<List<A>>, r : Nat, row : List<A>)
   };
 }
 
+// ---------------------------------------------------------------------------
+// G12. The four directions as a list, and a neighbour names its direction (2024 Day 10 part 2)
+// ---------------------------------------------------------------------------
+
+// the four directions, each once
+const dirList : List<Dir> = Cons(Up, Cons(Right, Cons(Down, Cons(Left, Nil<Dir>))));
+erased function dirListIn(d : Dir) -> Elem<Dir>[d, dirList] = switch d {
+  Up => Here; Right => There(Here); Down => There(There(Here)); Left => There(There(There(Here)));
+}
+erased function upFresh(e : Elem<Dir>[Up, Cons(Right, Cons(Down, Cons(Left, Nil<Dir>)))]) -> Absurd = switch e {
+  Here => impossible "Up is not Right";
+  There(e1) => switch e1 { Here => impossible "Up is not Down"; There(e2) => switch e2 { Here => impossible "Up is not Left"; There(e3) => impossible "Nil has nothing"; }; };
+}
+erased function rightFresh(e : Elem<Dir>[Right, Cons(Down, Cons(Left, Nil<Dir>))]) -> Absurd = switch e {
+  Here => impossible "Right is not Down";
+  There(e1) => switch e1 { Here => impossible "Right is not Left"; There(e2) => impossible "Nil has nothing"; };
+}
+erased function downFresh(e : Elem<Dir>[Down, Cons(Left, Nil<Dir>)]) -> Absurd = switch e {
+  Here => impossible "Down is not Left";
+  There(e1) => impossible "Nil has nothing";
+}
+erased function dirsDistinct() -> Distinct<Dir>[dirList] =
+  dconsOf<Dir>(Up, Cons(Right, Cons(Down, Cons(Left, Nil<Dir>))), (e) => upFresh(e),
+    dconsOf<Dir>(Right, Cons(Down, Cons(Left, Nil<Dir>)), (e) => rightFresh(e),
+      dconsOf<Dir>(Down, Cons(Left, Nil<Dir>), (e) => downFresh(e),
+        dconsOf<Dir>(Left, Nil<Dir>, (e) => switch e { }, DNil<Dir>))))
+
+// the rows and the columns of two equal positions are equal
+function rowOf(o : Option<Pos>) -> Nat = switch o { None => Z; Some(p) => switch p { MkPos(r, c) => r; }; }
+function colOf(o : Option<Pos>) -> Nat = switch o { None => Z; Some(p) => switch p { MkPos(r, c) => c; }; }
+
+// two directions whose neighbours of p are one position are one direction
+erased function nbInj(p : Pos, d1 : Dir, d2 : Dir, q : Pos, e1 : Id<Option<Pos>>[nbP(p, d1), Some(q)], e2 : Id<Option<Pos>>[nbP(p, d2), Some(q)])
+    -> Id<Dir>[d1, d2] = switch p { MkPos(r, c) => nbInjAt(r, c, d1, d2, q, e1, e2); }
+erased function nbInjAt(r : Nat, c : Nat, d1 : Dir, d2 : Dir, q : Pos, e1 : Id<Option<Pos>>[nb(r, c, d1), Some(q)], e2 : Id<Option<Pos>>[nb(r, c, d2), Some(q)]) -> Id<Dir>[d1, d2] = switch d1 {
+  Up => switch r {
+    Z => impossible "no row above the top";
+    S(k) => switch d2 {
+      Up => Refl;
+      Right => switch noSucc(k, cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2)))) { };
+      Down => switch noSucc2(k, cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2)))) { };
+      Left => switch c {
+        Z => impossible "no column left of the left";
+        S(j) => switch noSucc(k, cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2)))) { };
+      };
+    };
+  };
+  Right => switch d2 {
+    Right => Refl;
+    Up => switch r { Z => impossible "no row above the top"; S(k) => switch noSucc(k, sym(cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2))))) { }; };
+    Down => switch noSucc(r, cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2)))) { };
+    Left => switch c {
+      Z => impossible "no column left of the left";
+      S(j) => switch noSucc2(j, sym(cong((o : Option<Pos>) => colOf(o), trans(e1, sym(e2))))) { };
+    };
+  };
+  Down => switch d2 {
+    Down => Refl;
+    Up => switch r { Z => impossible "no row above the top"; S(k) => switch noSucc2(k, sym(cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2))))) { }; };
+    Right => switch noSucc(r, sym(cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2))))) { };
+    Left => switch c {
+      Z => impossible "no column left of the left";
+      S(j) => switch noSucc(r, sym(cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2))))) { };
+    };
+  };
+  Left => switch c {
+    Z => impossible "no column left of the left";
+    S(j) => switch d2 {
+      Left => Refl;
+      Up => switch r { Z => impossible "no row above the top"; S(k) => switch noSucc(k, sym(cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2))))) { }; };
+      Right => switch noSucc2(j, cong((o : Option<Pos>) => colOf(o), trans(e1, sym(e2)))) { };
+      Down => switch noSucc(r, cong((o : Option<Pos>) => rowOf(o), trans(e1, sym(e2)))) { };
+    };
+  };
+}
+
 export {
   Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb,
   orNil, nth2, nbAt,
@@ -635,5 +715,6 @@ export {
   rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct,
   turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo,
   setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, atSetSame, atSetApart, atSetHere,
-  holdsAt, rowWhereIn, whereFromIn, whereIn, widest, widestAt
+  holdsAt, rowWhereIn, whereFromIn, whereIn, widest, widestAt,
+  dirList, dirListIn, dirsDistinct, rowOf, colOf, nbInj, nbInjAt
 }

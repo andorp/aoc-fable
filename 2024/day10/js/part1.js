@@ -4036,6 +4036,34 @@ function widest(g) {
   }
 }
 
+const dirList = Cons(Up, Cons(Right, Cons(Down, Cons(Left, Nil))));
+
+function $n$d$n$d$d$n$d$n$d$dlib$dgrid$m$rowOf(o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return Z; }
+      default: { let p = $sw.value; {
+  const $sw = p;
+  return $sw.r;
+} }
+    }
+  }
+}
+
+function $n$d$n$d$d$n$d$n$d$dlib$dgrid$m$colOf(o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return Z; }
+      default: { let p = $sw.value; {
+  const $sw = p;
+  return $sw.c;
+} }
+    }
+  }
+}
+
 function passesOpt(f, o) {
   {
     const $sw = o;
@@ -4671,14 +4699,14 @@ function gridPass(t, up, rows, i, j) {
   return winPass(t, None, None, None, above(up, rows, i), rowAt(rows, i), rowAt(rows, S(i)), j);
 }
 
-function rowOf(p) {
+function $n$d$n$d$d$n$d$n$d$dlib$daround$m$rowOf(p) {
   {
     const $sw = p;
     return $sw.r;
   }
 }
 
-function colOf(p) {
+function $n$d$n$d$d$n$d$n$d$dlib$daround$m$colOf(p) {
   {
     const $sw = p;
     return $sw.c;
@@ -4686,7 +4714,7 @@ function colOf(p) {
 }
 
 function beyond(r, c, q) {
-  return either(natLeq(S(r), rowOf(q)), natLeq(c, colOf(q)));
+  return either(natLeq(S(r), $n$d$n$d$d$n$d$n$d$dlib$daround$m$rowOf(q)), natLeq(c, $n$d$n$d$d$n$d$n$d$dlib$daround$m$colOf(q)));
 }
 
 function lineAll($p0, $p1, $p2, $p3, $p4, $p5, $p6) {

@@ -642,3 +642,8 @@ const examplePlaced : Id<Bool>[gridIx<L>(selfOk, labelGrid<Tile, Hint>(exampleRo
 // every list.)
 const exampleScores : Id<List<Int>>[map(score(labelGrid<Tile, Hint>(exampleRows, exampleHints)), trailheads(exampleRows)),
   Cons(5, Cons(6, Cons(5, Cons(3, Cons(1, Cons(3, Cons(5, Cons(3, Cons(5, Nil)))))))))] = Refl;
+
+export {
+  Tile, Level, Impassable, mark, render, tileOf, guess, rowsOf, heightIs, isFoot, isTop, rises, Climb, MkClimb, Climbs, trailheads,
+  left, riseRank, riseNone, risesBy, heightOf, pt, oneRows, exampleLines, exampleRows
+}

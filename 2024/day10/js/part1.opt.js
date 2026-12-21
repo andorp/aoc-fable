@@ -50,8 +50,11 @@ const D7 = { tag: "D7" };
 const D8 = { tag: "D8" };
 const D9 = { tag: "D9" };
 
+const Tile = "Tile";
 const Level = (h) => ({ tag: "Level", h });
 const Impassable = { tag: "Impassable" };
+
+const Climb = (g, p, q) => "Climb";
 
 const MkAnswer = (read, n) => ({ tag: "MkAnswer", read, n });
 
@@ -552,6 +555,8 @@ function anyDirs(g) {
   return g(Up) ? true : g(Right) ? true : g(Down) ? true : g(Left);
 }
 
+const dirList = Cons(Up, Cons(Right, Cons(Down, Cons(Left, Nil))));
+
 function allWith($p0, $p1) {
   while (true) {
     let g = $p0;
@@ -885,6 +890,10 @@ function guess(line) {
   return map(tileOf, charsOf(line));
 }
 
+function rowsOf(read) {
+  return read.items;
+}
+
 function heightIs(o, k) {
   const $s = o;
   switch ($s.tag) {
@@ -900,6 +909,10 @@ function isFoot(t) {
   return heightIs(Some(t), 0n);
 }
 
+function isTop(o) {
+  return heightIs(o, 9n);
+}
+
 function rises(a, b) {
   const $s = a;
   switch ($s.tag) {
@@ -909,6 +922,14 @@ function rises(a, b) {
   default: return false;
 } }
   }
+}
+
+function Climbs(g) {
+  return (p, q) => Climb(g, p, q);
+}
+
+function trailheads(g) {
+  return whereFrom(isFoot, Z, g);
 }
 
 function topsOf(o) {
@@ -967,6 +988,17 @@ function selfOk(r, c, y) {
   switch ($s.tag) {
     case "None": { return true; }
     default: return posEq($s.value.self, MkPos(r, c));
+  }
+}
+
+function left(o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return Z; }
+    default: { const $s$1 = $s.value; switch ($s$1.tag) {
+  case "Level": { return intToNat(9n - digitInt($s$1.h)); }
+  default: return Z;
+} }
   }
 }
 

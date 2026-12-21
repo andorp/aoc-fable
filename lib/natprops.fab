@@ -20,7 +20,7 @@
 // side three: `thirdPlus`, `thriceBelow`; `plusCancelL`) from 2025 Day 12, N21 (`eqAbove`, `eqBelow`, `natEqSym`) from 2024 Day 1 part 2, N22 (`mulComm`, `quotUnique`, `remZero`: a quotient
 // and its remainder are the only ones) from 2024 Day 7, N23 (`divUnique`, `remUnique`: the same for any
 // remainders) from its part 2, N24 (`capLeq`, `capLt`: a size capped at K, `minN(n, K)`, compared with a bound
-// s <= K, says what n says) from 2024 Day 9 part 2. `natAdd` and `natMul` recurse on their left argument, so
+// s <= K, says what n says) from 2024 Day 9 part 2, N25 (`noSucc`, `noSucc2`: n is not n + 1 nor n + 2) from 2024 Day 10 part 2. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -903,6 +903,13 @@ erased function capLt(s : Nat, n : Nat, k : Nat, h : IsTrue(natLeq(S(minN(n, k))
   };
 }
 
+// N25. No natural number is one or two more than itself (2024 Day 10 part 2)
+erased function noSucc(n : Nat, e : Id<Nat>[n, S(n)]) -> Absurd =
+  switch transport<Bool>((b : Bool) => IsTrue(b), natLtIrr(n))(transport<Nat>((z : Nat) => IsTrue(natLt(n, z)), sym(e))(ltSucc(n))) { }
+erased function noSucc2(n : Nat, e : Id<Nat>[n, S(S(n))]) -> Absurd =
+  switch transport<Bool>((b : Bool) => IsTrue(b), natLtIrr(n))(transport<Nat>((z : Nat) => IsTrue(natLt(n, z)), sym(e))(ltStep(n, S(n))(ltSucc(n)))) { }
+
+
 export {
   natIsZeroSound,
   lowHalf, lowHalfS, oddDouble, oddDoubleS, oddPlusDouble, subPlus, halfDouble, plusSwap4, halfFuel,
@@ -926,5 +933,6 @@ export {
   eqAbove, eqBelow, natEqSym,
   mulZero, mulComm, quotBelow, quotAbove, quotBy, quotUnique, remZero,
   divBelow, divBy, divUnique, remUnique,
-  capLeq, capLt
+  capLeq, capLt,
+  noSucc, noSucc2
 }
