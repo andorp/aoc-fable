@@ -135,6 +135,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -255,10 +259,6 @@ function hashMapKeys($d$HashKey$K, m) {
   return $x4;
 }))(m, Nil, (acc, k) => Cons(k, acc));
   return reverseOnto(xs, Nil);
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 const Three = S(S(S(Z)));

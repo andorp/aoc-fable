@@ -258,6 +258,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function toList($p0) {
   let $h = undefined;
   let $t = undefined;
@@ -348,10 +352,6 @@ function addKey($d$HashKey$K, m, k) {
     $x1.set($x2, $x3);
   }
   return true;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function stringSplit(s, sep) {

@@ -495,7 +495,7 @@ erased function ltOr(j : Nat, m : Nat) -> (h : IsTrue(natLt(j, S(m)))) -> LtOr[j
 // `LtOr[i, k]` would replace k by another variable: the totality checker then sees no descent.
 data LtCase(j : Nat, m : Nat) { IsBelow(h : IsTrue(natLt(j, m))) | IsEnd(e : Id<Nat>[m, j]) }
 erased function ltCase(j : Nat, m : Nat, o : LtOr[j, m]) -> LtCase(j, m) =
-  switch o { Below<a, b>(h) => IsBelow(a, b, h); AtEnd<b> => IsEnd(b, b, Refl); }
+  switch o { Below<a, b>(h) => IsBelow(h); AtEnd<b> => IsEnd(Refl); }
 
 // what `below` gives at every i below n
 erased function belowAt(g : (Nat) -> Bool, n : Nat, i : Nat) -> (li : IsTrue(natLt(i, n)))

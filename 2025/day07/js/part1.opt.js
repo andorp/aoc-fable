@@ -192,16 +192,16 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
 
 function endsWith(s, p) {
   return BigInt(s.length) >= BigInt(p.length) && s.slice(Number(BigInt(s.length) - BigInt(p.length)), Number(BigInt(s.length))) === p;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -278,7 +278,7 @@ function arrayToList(a) {
   return acc;
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -300,7 +300,7 @@ function succIf(b, n) {
   return b ? S(n) : n;
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -316,12 +316,12 @@ function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
 }
 
 function nth2(g, r, c) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth((((o) => ((($sw) => {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth((((o) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return Nil; }
     default: return $sw.value;
   }
-}))(o)))($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, r)), c);
+}))(o)))($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, r)), c);
 }
 
 function atPos(g, p) {
@@ -427,12 +427,12 @@ function lineCount($p0, $p1, $p2, $p3, $p4, $p5, $p6, $p7) {
       case "Nil": { return acc; }
       default: { let x = $v.head; let rest = $v.tail; let $v1 = us; switch ($v1.tag) {
   case "Nil": { let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { $p0 = t; $p1 = None; $p2 = Some(x); $p3 = None; $p4 = Nil; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, None, None, b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
-  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = None; $p2 = Some(x); $p3 = Some(v); $p4 = Nil; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, None, None, b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
+  case "Nil": { $p0 = t; $p1 = None; $p2 = Some(x); $p3 = None; $p4 = Nil; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
+  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = None; $p2 = Some(x); $p3 = Some(v); $p4 = Nil; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
 } }
   default: { let u = $v1.head; let ut = $v1.tail; let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = None; $p4 = ut; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, Some(u), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(ut, Z), b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
-  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = Some(v); $p4 = ut; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, Some(u), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(ut, Z), b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
+  case "Nil": { $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = None; $p4 = ut; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
+  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = Some(v); $p4 = ut; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
 } }
 } }
     }
@@ -474,7 +474,7 @@ function lineAll($p0, $p1, $p2, $p3, $p4, $p5, $p6) {
       case "Nil": { return true; }
       default: { let x = $v.head; let rest = $v.tail; let $v1 = us; switch ($v1.tag) {
   case "Nil": { let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { if (t(x, ring(a, None, None, b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
+  case "Nil": { if (t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
   $p0 = t;
   $p1 = None;
   $p2 = Some(x);
@@ -486,7 +486,7 @@ function lineAll($p0, $p1, $p2, $p3, $p4, $p5, $p6) {
 } else {
   return false;
 } }
-  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, None, None, b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(dt, Z)))) {
+  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z)))) {
   $p0 = t;
   $p1 = None;
   $p2 = Some(x);
@@ -500,7 +500,7 @@ function lineAll($p0, $p1, $p2, $p3, $p4, $p5, $p6) {
 } }
 } }
   default: { let u = $v1.head; let ut = $v1.tail; let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { if (t(x, ring(a, Some(u), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(ut, Z), b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
+  case "Nil": { if (t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
   $p0 = t;
   $p1 = Some(u);
   $p2 = Some(x);
@@ -512,7 +512,7 @@ function lineAll($p0, $p1, $p2, $p3, $p4, $p5, $p6) {
 } else {
   return false;
 } }
-  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, Some(u), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(ut, Z), b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(dt, Z)))) {
+  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z)))) {
   $p0 = t;
   $p1 = Some(u);
   $p2 = Some(x);
@@ -730,7 +730,7 @@ function starts($p0, $p1) {
 }
 
 function oneStart(rows) {
-  return natEq(starts(rows, Z), S(Z));
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(starts(rows, Z), S(Z));
 }
 
 function rowsOf(m) {

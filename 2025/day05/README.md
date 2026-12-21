@@ -21,7 +21,7 @@ Today's ideas:
 - **A search tree whose bounds are indices.** `Ivs[l, h]` can't hold intervals out of order or overlapping, and the bounds are `Nat`s that only types mention, so they cost nothing at run time.
 - **A miss is all we need.** A search that finds nothing is proven sound. A hit isn't, and needs no proof: for a hit, the program shows a range that holds the ID.
 
-Hitchhiker sections: §6 (indexed families), §9 (`prop`, `Id`), §23 (erasure), §25 (loops). Checked with the released fable 0.48.0.
+Hitchhiker sections: §6 (indexed families), §9 (`prop`, `Id`), §23 (erasure), §25 (loops). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The database
 
@@ -428,7 +428,7 @@ The cure is Day 4 part 2's: the constructor as a lemma, `withinOf(…) = MkWithi
 ```fable
 erased function counted(rs : List<Range>, t : Ivs[Z, None], cov : IsTrue(coverAll(t, rs)), cs : List<Listed<Range>(rs)>,
     chain : IsTrue(linked<Listed<Range>(rs)>(startK(rs), endK(rs), blocksOf<Z, None>(t), cs))) -> HowMany<Nat>(Fresh(rs), sizeOf<Z, None>(t)) =
-  MkHowMany(Fresh(rs), sizeOf<Z, None>(t), listOf<Z, None>(t), listDistinct<Z, None>(t),
+  MkHowMany(listOf<Z, None>(t), listDistinct<Z, None>(t),
     (y, e) => freshIn(rs, cs, blocksOf<Z, None>(t), chain, y, blocksIn<Z, None>(t, Nil<Block>, y)(e)),
     (y, h) => coversElem<Z, None>(t, y)(trueBy(fresh(rs, y), covers<Z, None>(t, y), (out) => spoiledBy(t, rs, y, out)(cov), h)),
     sym(sizeIs<Z, None>(t)))
@@ -452,7 +452,7 @@ The answer runs both tests and computes `sizeOf(t)`; in the JavaScript that is a
 function answerOf(text : List<String>, db : Doc<Database>(write, text), t : Ivs[Z, None], cs : List<Listed<Range>(db.doc.ranges)>) -> Option<Answer(text)> =
   whenTrue(coverAll(t, db.doc.ranges), (cov) =>
     whenTrue(linked<Listed<Range>(db.doc.ranges)>(startK(db.doc.ranges), endK(db.doc.ranges), blocksOf<Z, None>(t), cs), (chain) =>
-      Some(MkAnswer(text, db, sizeOf<Z, None>(t), counted(db.doc.ranges, t, cov, cs, chain))), None), None)
+      Some(MkAnswer(db, sizeOf<Z, None>(t), counted(db.doc.ranges, t, cov, cs, chain))), None), None)
 ```
 
 ```

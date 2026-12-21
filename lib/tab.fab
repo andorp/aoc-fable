@@ -61,7 +61,7 @@ data Hit<K, V>(same : (K, K) -> Bool, test : (K, V) -> Bool, q : K, w : V) {
 // a hit at v is a hit at w when v = w
 erased function hitAt<K, V>(same : (K, K) -> Bool, test : (K, V) -> Bool, q : K, key : K, v : V, w : V,
     hs : IsTrue(same(key, q)), hk : IsTrue(test(key, v)), e : Id<V>[v, w]) -> Hit<K, V>(same, test, q, w) = switch e {
-  Refl => MkHit(same, test, q, v, key, hs, hk);
+  Refl => MkHit(key, hs, hk);
 }
 
 // the last step of a lookup: the key test decides

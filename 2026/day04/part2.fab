@@ -366,7 +366,7 @@ data Fewest(code : List<Spot>) {
 function certify(code : List<Spot>, found : Found) -> Option<Fewest(code)> =
   whenTrue(reprints(found.prog, code),
     (prints) => whenTrue(allWitnessed(code, found.prog.k, found.ws),
-      (all) => Some(MkFewest(code, found.prog, prints, noShorterBy(code, found.prog.k, found.ws, all))),
+      (all) => Some(MkFewest(found.prog, prints, noShorterBy(code, found.prog.k, found.ws, all))),
       None),
     None)
 

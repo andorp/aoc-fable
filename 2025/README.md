@@ -3,7 +3,7 @@
 One folder per day, each with its tutorial (`dayXX/README.md`). How the repository works, and how to
 run a solution: the [main README](../README.md). Commands run from the repository root. In this
 folder "Day N" means 2025; a day of another year is named with its year. Every day is checked with the
-released fable 0.48.0.
+released fable 0.48.1 (written for 0.48.0).
 
 | Day | Tutorial | Ideas |
 |---|---|---|

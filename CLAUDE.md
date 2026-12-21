@@ -464,12 +464,23 @@ Follow `2026/day01/part1.fab`:
   gives).
 - The code in the README must match the `.fab` file that actually runs.
 
-## FableScript gotchas we've hit (verified with fable 0.48.0)
+## FableScript gotchas we've hit (found with fable 0.48.0)
 
-**Which build.** Days 1–3 and 7 on (7, 8, …) are checked with the **released** fable 0.48.0
-(`0.48.0 (release 7ca6dea5a, 2026-12-01)`, installed globally). Days 4–6 were written against the
-development checkout, which also prints `0.48.0`, and use features the release lacks
-(`fable:intprops`, the `IsTrue` kit in `fable:prop`, implicit constructor data parameters). The gotchas marked *(release, Day 7)* describe the release.
+**Which build.** Every day is checked with the **released** fable 0.48.1 (`0.48.1 (release f37f0fb53,
+2026-12-20)`, installed globally); the whole repository moved to it on 2026-12-20, 2026 Days 4–6 included,
+which until then needed the development checkout (`fable:intprops`, the `IsTrue` kit in `fable:prop`,
+implicit constructor data parameters: 0.48.1 has all three). The move changed one thing in our code:
+**a constructor's data parameters are implicit** (below). Rebuilding every day with it moved no answer
+or refusal; the one row that changed is Day 2's `cases/not-a-color`, where 0.48.1's `--opt` no longer
+miscompiles an early `return` inside a `for` loop. The plain bundles grew by up to 1,300 lines each:
+0.48.1 emits every type, `prop`s included, as a stub (`const Elem = (x, xs) => "Elem";`), and copies its
+larger stdlib modules whole; the `--opt` bundles hardly changed. The gotchas were found with 0.48.0, and the
+headings say so (*The release, 0.48.0 (Day 7)* and on); they were not re-tested one by one with 0.48.1,
+so a fixed problem may still be listed, and their examples keep 0.48.0's spelling of constructor calls
+(`MkSpot(seed, toNat(p), c, …)`, `Unmet2(…, why, mm, …)`: data parameters first; the code now gives only the
+fields). 0.48.1's standard library is much larger (`fable:intprops`,
+`fable:natprops`, `fable:listprops`, `fable:elem`, `fable:bin`, `fable:grid`, `fable:intdiv`, …): look there
+too before writing a piece in `lib/`.
 
 - `===` is refused on `String` (`cannot unify String with Int`). Use `eq(a, b)` (prelude) or
   `isEmptyStr` (`fable:string`).
@@ -515,7 +526,8 @@ development checkout, which also prints `0.48.0`, and use features the release l
 - **`--opt` miscompiles an early `return` inside a `for` loop** (0.48.0). It treats
   `for (…) { … return None; } return Some(…)` as always returning `Some` and drops the caller's
   `None` arm. Depending on the caller, the optimized JS crashes or silently
-  gives a wrong answer where `fable run` is right. The compiler is under active
+  gives a wrong answer where `fable run` is right. **Fixed in 0.48.1**: the row in Day 2's
+  `results.md` now says `same`, which is what the kept case is for. The compiler is under active
   development: **don't work around compiler bugs**. Keep the code, add a case in `YYYY/dayXX/cases/`
   that triggers it, and let `results.md` record it (Day 2's `parseProgram`, `cases/not-a-color`).
 - For equality on your own `data`, derive it (`data Color { … } has <Eq>`, no import) and use
@@ -688,12 +700,17 @@ development checkout, which also prints `0.48.0`, and use features the release l
   number is a spec function of it (`middle(answer.grid)`). Make degenerate witnesses
   unrepresentable (a non-empty `Manual`, so the one-cell layout is refused: `oneCellRefused`).
 
-- **Constructors take their data parameters implicitly** (the development checkout of 2026-12-09,
-  still printing `fable 0.48.0`; **not the release**, where they are explicit: Day 7's
-  `MkAnswer(ins, p, found, unique)`, `Drop(ins, s)`, `ByAt(ins, given)`). `MkAnswer(m, g, ok)` for `data Answer(m : Manual) { MkAnswer(…) }`
+- **Constructors take their data parameters implicitly** (0.48.1, and the development checkout of
+  2026-12-09; in 0.48.0 they were explicit, and every day from 2026 Day 7 to 2024 Day 8 was written so
+  before the move). `MkAnswer(m, g, ok)` for `data Answer(m : Manual) { MkAnswer(…) }`
   is ``a constructor's data parameter is not written among its arguments: `m` is implicit, …
   drop the argument `m` written for it, or supply it as `<m>` before the fields``. Write
-  `MkAnswer(g, ok)`; `<m>` first if nothing else fixes it. Days 1–5 were written for the old rule.
+  `MkAnswer(g, ok)`. A pattern binds only the fields, as before. **`<…>` is positional over every
+  implicit, type parameters first**: for `data AnyOf<A, K>(F, ks, x)`, `MkAnyOf<A, K, F, ks, x>(k, m, h)`;
+  `MkC<isPos>(…)` for `data C<A>(p)` is ``cannot unify (Int) -> Bool with Type``. Inference fails for a
+  predicate parameter that only occurs applied in a field's type (`h : F(k)(x)`): ``cannot unify
+  AnyOf<A, K>(?F, Cons<K>(k, ?t), ?x) with …``, so such calls write the implicits out (`lib/pairs.fab`,
+  `lib/ways.fab`; three calls in all of `lib/` and the days).
 - A Π type whose result is an `Id<…>` lives in `Type`: `function Settled(…) -> Prop = (…) -> Id<…>[…]`
   is `cannot unify Type with Prop`. Write `-> Type` (Day 6 part 2). Into `IsTrue`/`IsFalse` it
   is a `Prop` (Day 4's `NoShorter`).
@@ -1223,8 +1240,8 @@ effect function main() -{IO}-> Unit {
   The run-time fields don't change, so nothing is cast at run time.
 - **A `prop` or a `data`?** `Makes` and `Sub` are only used to prove propositions. `Largest` is a `data`, since uniqueness (`oneLargest`) takes it apart to prove an `Id` (as a `prop`: `a proposition eliminates only into a proposition …`).
 - A comparison proven as an equation, `Id<Bool>[test(a, b), natLeq(…)]`, gives both directions, which a maximum needs (`sym(e)` in one branch, `leqFalse` in the other).
-- A constructor of a `prop` with a data parameter takes it written out, and the implicits are found: `Two(bank, on)`. `Two<a, b>(on)` is
-  ``type error: implicit argument `<...>` supplied to an explicit parameter — write it as an ordinary argument``.
+- A constructor of a `prop` with a data parameter took it written out in 0.48.0, and the implicits were found: `Two(bank, on)`. Since 0.48.1 it is
+  `Two(on)` (the data parameters are implicit, see the first section).
 - `new` is a reserved word (``lex error: `new` is a JavaScript reserved word and cannot be used as an identifier``).
 - `digitsText` is not a loop: a line of 10,000 digits overflows node's stack when it is printed back, 5,000 are fine.
 
@@ -1264,7 +1281,7 @@ effect function main() -{IO}-> Unit {
 - **Where a hypothesis `ih : (n : Nat) -> …` may be applied**, measured with nine small files: in an argument of a lemma it is accepted, also in an arm of a `switch` on a `Nat`. Anywhere in an arm of a `switch` on a proof of a `prop` it is refused
   (`` `ih` is applied in an `erased` argument … ``), unless it is under a lambda there (`InL(e) => (u) => use(n, ih(n))`). In an argument of a lemma that returns a function it is refused if the function is returned as it is
   (`later(n, ih(n))`: `` `ih` is applied inside a value handed at … ``), and accepted with the last argument written out: `(b) => later(n, ih(n))(b)`. For `Or` use `orCase(o)((a) => …)((b) => …)` in place of the `switch`.
-- **A constructor of a `prop` with propositions as data parameters takes them written out**: `InL(A, B, a)`.
+- **A constructor of a `prop` with propositions as data parameters took them written out** in 0.48.0: `InL(A, B, a)`; since 0.48.1, `InL(a)`.
 - **A prop or a data?** `Rounds` is a `data`, since `Removed`, which holds an `Id<Int>`, is built from it. Both are only in erased positions, so neither costs anything.
 - **One counting function with the test as a parameter** (`tally`), so that two counts over the same list compare with one lemma (`tallyLeq`). It isn't a loop: it is for short lists, like eight neighbours.
 - **Measure the naive way first.** 83 rounds over our grid take 0.07 s in plain JavaScript, less than our program. What grows is the number of rounds: two full rows of 20,000 take 10,000 rounds, 32 s against 0.2 s. A large full square, our first
@@ -1500,9 +1517,8 @@ effect function main() -{IO}-> Unit {
 - **Size the oracle too.** The reference's enumeration of free variables grows as the product of their bounds: a random sweep with three free variables
   and requirements up to 520 ran for more than ten minutes. Keep the sweep's inputs where the reference finishes (b ≤ n + 2), and let the real input
   cover the larger machines.
-- **`scripts/build-js.py 2026` rewrites 2026 Days 4–6's `results.md`** with the release's failure (they need the development checkout): restore them with
-  `git checkout`, or rebuild the 2026 days from 7 on, one at a time (`/rebuild-days` skips them). A rebuild of every day that imports `lib/` takes
-  over an hour (2–7 minutes a day): run it only when an existing definition changed.
+- **A rebuild of every day takes over an hour** (2–7 minutes a day): run it only when an existing `lib/` definition changed, or the release did.
+  (Until the move to 0.48.1, `scripts/build-js.py 2026` also rewrote 2026 Days 4–6's `results.md` with the release's failure; they build now.)
 
 ### The release, 0.48.0 (2025 Day 11)
 

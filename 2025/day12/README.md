@@ -25,7 +25,7 @@ Today's ideas:
 - **The pigeonhole principle for a rectangle**: the rectangle's positions as a list, with "listed exactly when inside" and "none twice" proven
   (`rect`, [`lib/grid.fab`](../../lib/grid.fab) G7), and `fits` from [2025 Day 4](../day04/README.md).
 
-Hitchhiker sections: §6 (indexed families), §9 (`prop`, `Id`), §23 (erasure), §24 (termination). Checked with the released fable 0.48.0.
+Hitchhiker sections: §6 (indexed families), §9 (`prop`, `Id`), §23 (erasure), §24 (termination). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. Shapes and regions
 

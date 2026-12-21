@@ -83,7 +83,7 @@ data NextId(x : ProductId) { MkNextId(id : ProductId, erased is : Id<Nat>[number
 function nextId(x : ProductId) -> NextId(x) = nextOf(x, nextNumeral(digits(x)), nextNumeralIs(digits(x)), nextLeads(x.first, x.more, x.lead))
 function nextOf(x : ProductId, q : List<Digit>, erased is : Id<Nat>[numeral(q), S(number(x))], erased lead : IsTrue(leads(q))) -> NextId(x) = switch q {
   Nil => impossible "the next number is not 0";
-  Cons(d, rest) => MkNextId(x, MkId(d, rest, lead), is);
+  Cons(d, rest) => MkNextId(MkId(d, rest, lead), is);
 }
 
 // Challenge: "95-115 now has two invalid IDs, 99 and 111." Where the search stands,
@@ -185,14 +185,14 @@ function smallest(erased at : Nat, erased c : Nat, ts : Tracks(at)[S(S(c))]) -> 
 // Challenge: "222220-222224 still has one invalid ID, 222222." Every track that stands
 // at g moves on to its next sequence, so 222222 is behind all of them at once.
 function advance(erased at : Nat, g : Bin, erased up : Id<Bool>[natLeq(at, toNat(g)), true], k : Nat, ts : Tracks(at)[k]) -> Tracks(toNat(inc(g)))[k] = switch ts {
-  Beyond<c>(v, is) => Beyond(toNat(inc(g)), v, is);
+  Beyond<c>(v, is) => Beyond(v, is);
   Track<c>(part, v, done, next, past, is, rest) => moveOn(at, g, up, k, part, v, done, next, past, is, advance(at, g, up, S(k), rest));
 }
 function moveOn(erased at : Nat, g : Bin, erased up : Id<Bool>[natLeq(at, toNat(g)), true], k : Nat, part : ProductId, v : Bin, erased done : List<Digit>,
     erased next : Id<Nat>[number(part), S(numeral(done))], erased past : Id<Bool>[natLeq(S(numeral(copies(k, done))), at), true],
     erased is : Id<Nat>[toNat(v), numeral(copies(k, digits(part)))], rest : Tracks(toNat(inc(g)))[S(k)]) -> Tracks(toNat(inc(g)))[k] =
   whenTrue(binLeq(v, g), (t) => trackFrom(toNat(inc(g)), k, digits(part), nextId(part).id, nextId(part).is, behind(g, v, numeral(copies(k, digits(part))), is, binLeqSound(v, g, t)), rest),
-    Track(toNat(inc(g)), part, v, done, next, natLeqTrans(S(numeral(copies(k, done))), at, toNat(inc(g)), past, natLeqTrans(at, toNat(g), toNat(inc(g)), up, justAfter(g))), is, rest))
+    Track(part, v, done, next, natLeqTrans(S(numeral(copies(k, done))), at, toNat(inc(g)), past, natLeqTrans(at, toNat(g), toNat(inc(g)), up, justAfter(g))), is, rest))
 erased function justAfter(g : Bin) -> Id<Bool>[natLeq(toNat(g), toNat(inc(g))), true] =
   natLeqTrans(toNat(g), S(toNat(g)), toNat(inc(g)), leqSucc(toNat(g)), after(g, toNat(g), Refl))
 erased function behind(g : Bin, v : Bin, n : Nat, is : Id<Nat>[toNat(v), n], le : Id<Bool>[natLeq(toNat(v), toNat(g)), true]) -> Id<Bool>[natLeq(S(n), toNat(inc(g))), true] =
@@ -201,7 +201,7 @@ erased function behind(g : Bin, v : Bin, n : Nat, is : Id<Nat>[toNat(v), n], le 
 // Helper: a track with its ID computed.
 function trackFrom(erased at : Nat, k : Nat, erased done : List<Digit>, part : ProductId, erased next : Id<Nat>[number(part), S(numeral(done))],
     erased past : Id<Bool>[natLeq(S(numeral(copies(k, done))), at), true], rest : Tracks(at)[S(k)]) -> Tracks(at)[k] =
-  Track(at, part, binNum(copies(k, digits(part))), done, next, past, binIs(copies(k, digits(part))), rest)
+  Track(part, binNum(copies(k, digits(part))), done, next, past, binIs(copies(k, digits(part))), rest)
 
 // ---------------------------------------------------------------------------
 // 4. One range
@@ -226,10 +226,10 @@ function turn(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)
 
 function finish(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], at : Bin, sum : Int, ts : Tracks(toNat(at))[S(S(Z))],
     erased adds : Adds(IsRepeated, number(r.from))[toNat(at), sum], erased inside : Id<Bool>[natLeq(toNat(at), S(number(r.to))), true]) -> Turn(r) =
-  whenTrue(noneBefore(toNat(at), inc(hi), S(S(Z)), ts), (t) => Finished(r, MkRangeSum(IsRepeated, r, sum,
+  whenTrue(noneBefore(toNat(at), inc(hi), S(S(Z)), ts), (t) => Finished(MkRangeSum(sum,
     transportT((z : Nat) => Adds(IsRepeated, number(r.from))[z, sum], pastEnd(hi, number(r.to), hiIs))(
       passTo(number(r.from), toNat(at), sum, adds, ts, inc(hi),
-        natLeqTrans(toNat(at), S(number(r.to)), toNat(inc(hi)), inside, leqOfEq(S(number(r.to)), toNat(inc(hi)), sym(pastEnd(hi, number(r.to), hiIs)))), t)))), Stuck(r))
+        natLeqTrans(toNat(at), S(number(r.to)), toNat(inc(hi)), inside, leqOfEq(S(number(r.to)), toNat(inc(hi)), sym(pastEnd(hi, number(r.to), hiIs)))), t)))), Stuck)
 erased function pastEnd(hi : Bin, v : Nat, hiIs : Id<Nat>[toNat(hi), v]) -> Id<Nat>[toNat(inc(hi)), S(v)] = trans(incSound(hi), cong((z : Nat) => S(z), hiIs))
 
 function inRange(at : Bin, g : Bin, hi : Bin, ts : Tracks(toNat(at))[S(S(Z))]) -> Bool = both(binLeq(g, hi), both(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts)))
@@ -239,18 +239,18 @@ function addNext(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.
   whenTrue(inRange(at, g, hi, ts), (t) => added(r, hi, hiIs, at, sum, ts, adds, g, bad,
     binLeqSound(g, hi, andL(binLeq(g, hi), both(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts)), t)),
     binLeqSound(at, g, andL(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts), andR(binLeq(g, hi), both(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts)), t))),
-    andR(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts), andR(binLeq(g, hi), both(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts)), t))), Stuck(r))
+    andR(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts), andR(binLeq(g, hi), both(binLeq(at, g), noneBefore(toNat(at), g, S(S(Z)), ts)), t))), Stuck)
 
 function added(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], at : Bin, sum : Int, ts : Tracks(toNat(at))[S(S(Z))],
     erased adds : Adds(IsRepeated, number(r.from))[toNat(at), sum], g : Bin, erased bad : IsRepeated(toNat(g)),
     erased le : Id<Bool>[natLeq(toNat(g), toNat(hi)), true], erased up : Id<Bool>[natLeq(toNat(at), toNat(g)), true],
     erased none : IsTrue(noneBefore(toNat(at), g, S(S(Z)), ts))) -> Turn(r) =
-  Further(r, MkSearch(r, inc(g), sum + binInt(g), advance(toNat(at), g, up, S(S(Z)), ts),
+  Further(MkSearch(inc(g), sum + binInt(g), advance(toNat(at), g, up, S(S(Z)), ts),
     addedIs(number(r.from), g, sum, passTo(number(r.from), toNat(at), sum, adds, ts, g, up, none), bad),
     within(g, hi, number(r.to), hiIs, le)))
 erased function addedIs(from : Nat, g : Bin, s : Int, sum : Adds(IsRepeated, from)[toNat(g), s], bad : IsRepeated(toNat(g))) -> Adds(IsRepeated, from)[toNat(inc(g)), s + binInt(g)] =
   transportT((z : Nat) => Adds(IsRepeated, from)[z, s + binInt(g)], sym(incSound(g)))(
-    transportT((z : Int) => Adds(IsRepeated, from)[S(toNat(g)), s + z], sym(binIntOk(g)))(Add(IsRepeated, from, sum, bad)))
+    transportT((z : Int) => Adds(IsRepeated, from)[S(toNat(g)), s + z], sym(binIntOk(g)))(Add(sum, bad)))
 
 // Helper: at most `fuel` steps. A loop.
 function search(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], fuel : Nat, st : Search(r)) -> Option<RangeSum(IsRepeated, r)> = switch fuel {
@@ -268,7 +268,7 @@ function orLess(k : Nat, high : List<Digit>, n : Bin, equal : Bool) -> List<Digi
 
 // Helper: the tracks at the start of a range, for k copies and `more` numbers after it.
 function tracksFrom(ds : List<Digit>, lo : Bin, k : Nat, more : Nat) -> Option<Tracks(toNat(lo))[k]> = switch more {
-  Z => Some(Beyond(toNat(lo), binNum(copies(k, Cons(D1, Nil))), binIs(copies(k, Cons(D1, Nil)))));
+  Z => Some(Beyond(binNum(copies(k, Cons(D1, Nil))), binIs(copies(k, Cons(D1, Nil)))));
   S(j) => switch tracksFrom(ds, lo, S(k), j) { None => None; Some(rest) => firstTrack(lo, k, lastPart(k, ds, lo, false), rest); };
 }
 function firstTrack(lo : Bin, k : Nat, p : List<Digit>, rest : Tracks(toNat(lo))[S(k)]) -> Option<Tracks(toNat(lo))[k]> = firstBy(lo, k, p, nextNumeral(p), nextNumeralIs(p), rest)
@@ -300,8 +300,8 @@ function sumFrom(r : Range, many : List<Digit>, lo : Bin, erased loIs : Id<Nat>[
   };
 }
 function begin(r : Range, lo : Bin, erased loIs : Id<Nat>[toNat(lo), number(r.from)], hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], ts : Tracks(toNat(lo))[S(S(Z))]) -> Option<Search(r)> =
-  whenTrue(binLeq(lo, hi), (t) => Some(MkSearch(r, lo, 0, ts,
-    transportT((z : Nat) => Adds(IsRepeated, number(r.from))[z, 0], sym(loIs))(Start(IsRepeated, number(r.from))),
+  whenTrue(binLeq(lo, hi), (t) => Some(MkSearch(lo, 0, ts,
+    transportT((z : Nat) => Adds(IsRepeated, number(r.from))[z, 0], sym(loIs))(Start),
     natLeqTrans(toNat(lo), toNat(hi), S(number(r.to)), binLeqSound(lo, hi, t),
       natLeqTrans(toNat(hi), number(r.to), S(number(r.to)), leqOfEq(toNat(hi), number(r.to), hiIs), leqSucc(number(r.to)))))), None)
 
@@ -321,7 +321,7 @@ const sevenTimes : Id<String>[times(intToNat(5), MkId(D1, Nil, trivial)), "11111
 // Helper: what the rule leaves out. A sequence written once is no reason: 7 is a valid ID.
 // (No track is needed below 11, 1 repeated twice.)
 const eleven : Bin = binNum(Cons(D1, Cons(D1, Nil)));
-erased function sevenIsValid(h : IsRepeated(intToNat(7))) -> Absurd = noneInvalid(Z, eleven, Beyond(Z, eleven, Refl), trivial, intToNat(7), h)(Refl)(Refl)
+erased function sevenIsValid(h : IsRepeated(intToNat(7))) -> Absurd = noneInvalid(Z, eleven, Beyond(eleven, Refl), trivial, intToNat(7), h)(Refl)(Refl)
 
 // Challenge: "95-115 now has two invalid IDs, 99 and 111." "998-1012 now has two invalid
 // IDs, 999 and 1010." "11-22 still has two invalid IDs, 11 and 22."

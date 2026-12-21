@@ -26,7 +26,7 @@ Today's ideas:
 
 On the FableScript side: splitting a comparison inside a library function without touching it, transporting a proof along the
 equation that names the program's list, and an arm that `--opt` drops because it can't be reached. Hitchhiker sections: §7 (Π types),
-§9 (`prop`, `Id`), §23 (erasure), §24 (totality). Checked with the released fable 0.48.0.
+§9 (`prop`, `Id`), §23 (erasure), §24 (totality). Written for the released fable 0.48.0, checked with 0.48.1.
 
 This is the first day of 2024 here. It builds on what the 2025 and 2026 days introduced: numbers read once into binary with their
 proof (`Num`, [2025 Day 5](../../2025/day05/README.md)), printing back as the grammar ([2026 Day 11](../../2026/day11/README.md)), and a
@@ -254,7 +254,7 @@ sorted list:
 
 ```fable
 erased function ascendingOf(xs : List<Num>, sl : List<Bin>, el : Id<List<Bin>>[sortedBins(xs), sl]) -> Ascending(numbers(xs)) =
-  MkAscending(numbers(xs), map<Bin, Nat>(toNat, sl),
+  MkAscending(map<Bin, Nat>(toNat, sl),
     binInOrder(sl, transport((z : List<Bin>) => IsTrue(inOrder<Bin>(leOf<Bin>(binCmp), z)), el)(sortInOrder<Bin>(binCmp, binTotal(), map<Num, Bin>(numBin, xs)))),
 ```
 
@@ -276,7 +276,7 @@ data Walk(ls : List<Bin>, rs : List<Bin>) {
 ```
 
 The two sorted lists are walked in step. The state holds what is left of each, the sum so far in binary, and the invariant: the whole
-distance is the sum so far plus the distance of the rests. It starts as `MkWalk(sl, sr, sl, sr, BZ, Refl)` (0 plus everything, by
+distance is the sum so far plus the distance of the rests. It starts as `MkWalk(sl, sr, BZ, Refl)` (0 plus everything, by
 computation) and ends when a rest is empty, where `plusZero` leaves `toNat(acc)` alone. Each step needs one fact, the pair's distance. The
 plain code computes it with `apartBin` (not proven), and `apartIs` tests it by adding it back (proven sound: `apartIsSound`, from 2025 Day 9):
 
@@ -284,9 +284,9 @@ plain code computes it with `apartBin` (not proven), and `apartIs` tests it by a
 function stepPair(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l2 : List<Bin>, b : Bin, r2 : List<Bin>, acc : Bin,
     erased inv : Id<Nat>[distance(nats(ls), nats(rs)), natAdd(toNat(acc), distance(nats(Cons(a, l2)), nats(Cons(b, r2))))], d : Bin) -> Stepped(ls, rs) =
   whenTrue(apartIs(a, b, d),
-    (ok) => Going(ls, rs, MkWalk(ls, rs, l2, r2, add(acc, d),
+    (ok) => Going(MkWalk(l2, r2, add(acc, d),
       addStep(distance(nats(ls), nats(rs)), acc, d, toNat(a), toNat(b), distance(nats(l2), nats(r2)), inv, apartIsSound(a, b, d, ok)))),
-    Stuck(ls, rs, "a distance that doesn't add back"))
+    Stuck("a distance that doesn't add back"))
 ```
 
 `addStep` is three rewrites: the tested distance in, `plusAssoc`, and `addSound` (binary addition is `natAdd`). The loop is

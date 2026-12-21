@@ -317,7 +317,7 @@ function trimEndAt($p0, $p1, $p2) {
   }
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -366,11 +366,11 @@ function minN($p0, $p1) {
   }
 }
 
-function parseUnsigned(s) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(s) {
   return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
 }
 
-function isqrt(n) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$isqrt(n) {
   return n < 2n ? n : newton(n, n, ((n + 1n)) / 2n);
 }
 
@@ -390,7 +390,7 @@ function newton($p0, $p1, $p2) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -405,7 +405,7 @@ function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
   }
 }
 
-function takeNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -436,7 +436,7 @@ function takeNat($p0, $p1) {
   }
 }
 
-function dropNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat($p0, $p1) {
   while (true) {
     let n = $p0;
     let xs = $p1;
@@ -452,7 +452,7 @@ function dropNat($p0, $p1) {
 }
 
 function extend(s, m) {
-  return appendList(s, reverseOnto(takeNat(S(m), dropNat(m, s)), Nil));
+  return appendList(s, reverseOnto($n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(S(m), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat(m, s)), Nil));
 }
 
 function grow(seed, n) {
@@ -464,7 +464,7 @@ function grow(seed, n) {
 }
 
 function Pinned(seed, p, c) {
-  return "(n : Nat) -> Settles<?A<A, seed, p, c, n>>(..........lib.list.nth<?A<A, seed, p, c, n>>(grow<?A<A, seed, p, c, n>>(seed, n), p), c)";
+  return "(n : Nat) -> Settles<?A<A, seed, p, c, n>>(:.:..:.:..lib.list.nth<?A<A, seed, p, c, n>>(grow<?A<A, seed, p, c, n>>(seed, n), p), c)";
 }
 
 function stepLen(l, m) {
@@ -524,8 +524,8 @@ function lenAfter(l0, m) {
 
 function fitsAt(p, m, k, l) {
   const $cse0 = S(m);
-  const a = natEq(p, natAdd(l, k));
-  const b = natEq(minN($cse0, natSub(l, m)), $cse0);
+  const a = $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p, natAdd(l, k));
+  const b = $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(minN($cse0, natSub(l, m)), $cse0);
   return a ? b : false;
 }
 
@@ -540,7 +540,7 @@ function follow($p0, $p1, $p2) {
     let hops = $p2;
     let $v = hops;
     switch ($v.tag) {
-      case "Nil": { return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(seed, p); }
+      case "Nil": { return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(seed, p); }
       default: { let h = $v.head; let rest = $v.tail; let $v1 = h; {
   let j = $v1.j;
   let k = $v1.k;
@@ -687,9 +687,9 @@ function paramsFrom(seed, start, len) {
   case "None": { return None; }
   default: { const $s$2 = len; switch ($s$2.tag) {
   case "None": { return None; }
-  default: { const $s$3 = parseUnsigned($s$1.value); switch ($s$3.tag) {
+  default: { const $s$3 = $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned($s$1.value); switch ($s$3.tag) {
   case "None": { return None; }
-  default: { let a = $s$3.value; const $s$4 = parseUnsigned($s$2.value); switch ($s$4.tag) {
+  default: { let a = $s$3.value; const $s$4 = $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned($s$2.value); switch ($s$4.tag) {
   case "None": { return None; }
   default: return a >= 1n && !((BigInt(s.length) === 0n)) && letters(stringSplit(s, "")) ? Some(MkParams(stringSplit(s, ""), a, $s$4.value)) : None;
 } }
@@ -724,7 +724,7 @@ function chainOf(l0, p, acc) {
     return reverseOnto(acc, Nil);
   } else {
 }
-  const m = ((isqrt(8n * (p - l0) + 1n) - 1n)) / 2n;
+  const m = (($n$d$n$d$d$n$d$n$d$dlib$dint$m$isqrt(8n * (p - l0) + 1n) - 1n)) / 2n;
   const k = p - l0 - m * (m + 1n) / 2n;
   const next = m + (m - k);
   if (next >= p) {

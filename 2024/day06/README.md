@@ -25,7 +25,7 @@ Today's ideas:
 - **"She never leaves" as a theorem from the same marks.** The marks of a walk that loops are closed under the rules as well; if none faces off the
   map, no state she is in does (`neverLeaves`). The refusal of a looping map is a proof, not the walk's word.
 
-Hitchhiker sections: §5 (refinement by `switch`), §9 (`prop`, `Id`), §23 (erasure). Checked with the released fable 0.48.0.
+Hitchhiker sections: §5 (refinement by `switch`), §9 (`prop`, `Id`), §23 (erasure). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The map
 
@@ -211,7 +211,7 @@ reachable. A reason the test found becomes one of the specification:
 
 ```fable
 erased function turnTo(g : List<List<Cell>>, q : Pos, d : Dir, blocked : IsTrue(isBlock(ahead(g, q, turnLeft(d))))) -> Move(g)[At(q, turnLeft(d)), At(q, d)] =
-  transport<Dir>((z : Dir) => Move(g)[At(q, turnLeft(d)), At(q, z)], rightLeft(d))(Turn(g, blocked))
+  transport<Dir>((z : Dir) => Move(g)[At(q, turnLeft(d)), At(q, z)], rightLeft(d))(Turn(blocked))
 ```
 
 `Turn` from the left way lands on `turnRight(turnLeft(d))`, which is d only after a split on d: `rightLeft` does it, and `transport` moves the
@@ -260,7 +260,7 @@ function certifyOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>, 
     erased e : Id<List<List<L>>>[labelGrid<Cell, Steps>(rowsOf(text, lab), h), lg]) -> Option<Answer(text)> =
   whenTrue(allPass<L>(fits, lg),
     (ok) => whenTrue(exitIn(rowsOf(text, lab), lg, exit),
-      (x) => Some(MkAnswer(text, lab, countPasses<L>(counted, lg), visitsOn(rowsOf(text, lab), h, lg, e, ok), leavesOn(rowsOf(text, lab), h, lg, e, ok, exit, x))), None), None)
+      (x) => Some(MkAnswer(lab, countPasses<L>(counted, lg), visitsOn(rowsOf(text, lab), h, lg, e, ok), leavesOn(rowsOf(text, lab), h, lg, e, ok, exit, x))), None), None)
 ```
 
 The labelled map is built once and passed with the erased equation that says what it is ([2025 Day 8](../../2025/day08/README.md)); `visitsOn`

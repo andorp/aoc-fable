@@ -160,14 +160,14 @@ function lastOp(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin) -> Opt
   switch plusAt(cat, first, n, b, t) {
     None => None;
     Some(dp) => switch dp {
-      Passes(yes) => Some(Passes(lastOps(cat, n, toNat(t), numValue(first), b), isTrueId(lastOps(cat, n, toNat(t), numValue(first), b),
+      Passes(yes) => Some(Passes(isTrueId(lastOps(cat, n, toNat(t), numValue(first), b),
         laterTrue(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)), either(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))),
           firstTrue(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)),
             idIsTrue(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), yes))))));
       Fails(no) => switch timesAt(cat, first, n, b, t) {
         None => None;
         Some(dt) => switch dt {
-          Passes(yes) => Some(Passes(lastOps(cat, n, toNat(t), numValue(first), b), isTrueId(lastOps(cat, n, toNat(t), numValue(first), b),
+          Passes(yes) => Some(Passes(isTrueId(lastOps(cat, n, toNat(t), numValue(first), b),
             laterTrue(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)), either(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))),
               laterTrue(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)),
                 idIsTrue(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), yes))))));
@@ -175,8 +175,7 @@ function lastOp(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin) -> Opt
             None => None;
             Some(dc) => Some(decidedOr(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)),
               either(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))), dc,
-              Fails(either(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b))),
-                neither(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), no, no2))));
+              Fails(neither(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), no, no2))));
           };
         };
       };
@@ -188,7 +187,7 @@ function plusAt(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin) -> Opt
   plusBy(cat, first, n, b, t, binLt(t, n.bin), Refl)
 function plusBy(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, s : Bool, erased e : Id<Bool>[binLt(t, n.bin), s])
     -> Option<Decided(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)))> {
-  if (s) { return Some(Fails(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), plusNever(cat, first, n, b, t, e))); }
+  if (s) { return Some(Fails(plusNever(cat, first, n, b, t, e))); }
   return plusThen(cat, first, n, b, t, sub(t, n.bin));
 }
 // Helper: the difference p = t - n (a hint), tested: t = p + n
@@ -236,14 +235,14 @@ function timesRem(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin, q : 
         (h) => timesOn(cat, first, n, b, t, q, r, e, ez)(h), (h) => timesBack(cat, first, n, b, t, q, r, e)(h)));
     };
   }
-  return Some(Fails(reaches(cat, timesHits(numValue(n), toNat(t)), numValue(first), reverse(b)), timesNever(cat, first, n, b, t, q, r, e, ez)));
+  return Some(Fails(timesNever(cat, first, n, b, t, q, r, e, ez)));
 }
 
 // Challenge (part 2): "The concatenation operator (||)", undone: only when it is in play; then with
 // p = 10^d for the d digits of n, t = p·q + r with r < p, and r is n or not
 function catAt(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin) -> Option<Decided(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)))> {
   if (cat) { return catBy(first, n, b, t, tensBin(numDigits(n)), tensBinIs(numDigits(n))); }
-  return Some(Fails(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)), catOff(first, n, b, t)));
+  return Some(Fails(catOff(first, n, b, t)));
 }
 // Helper: quotient and remainder (hints) from `Int` division by p
 function catBy(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, erased ep : Id<Nat>[toNat(p), tens(numDigits(n))])
@@ -270,7 +269,7 @@ function catRem(first : Num, n : Num, b : List<Num>, t : Bin, p : Bin, erased ep
         (h) => catOn(first, n, b, t, p, ep, q, r, e, ez)(h), (h) => catBack(first, n, b, t, p, ep, q, r, e)(h)));
     };
   }
-  return Some(Fails(reaches(true, catHits(true, n, toNat(t)), numValue(first), reverse(b)), catNever(first, n, b, t, p, ep, q, r, e, ez)));
+  return Some(Fails(catNever(first, n, b, t, p, ep, q, r, e, ez)));
 }
 
 // ---------------------------------------------------------------------------
@@ -634,7 +633,7 @@ const e292 : Equation = eqn(nm(D2, Cons(D9, Cons(D2, Nil))), nm(D1, Cons(D1, Nil
 const exampleEquations : List<Equation> = Cons(e190, Cons(e3267, Cons(e83, Cons(e156, Cons(e7290, Cons(e161011, Cons(e192, Cons(e21037, Cons(e292, Nil)))))))));
 const exampleLines : List<String> = Cons("190: 10 19", Cons("3267: 81 40 27", Cons("83: 17 5", Cons("156: 15 6", Cons("7290: 6 8 6 15", Cons("161011: 16 10 13", Cons("192: 17 8 14", Cons("21037: 9 7 18 13", Cons("292: 11 6 16 20", Nil)))))))));
 // Challenge: "For example: 190: 10 19 ...": the example's lines are these equations, printed back.
-const exampleRead : Read<Equation>(render, exampleLines) = MkRead(render, exampleLines, exampleEquations, trivial);
+const exampleRead : Read<Equation>(render, exampleLines) = MkRead(exampleEquations, trivial);
 
 // Helper: a value as a `Nat`, for the pins
 function v(x : Int) -> Nat = intToNat(x)

@@ -27,7 +27,7 @@ Today's ideas:
 - **A threshold instead of a sort.** "The K closest" is a set no one has to sort: the pairs below t, with a proof that there are exactly K. That they *are* the closest is a theorem
   over the order of `Int`, which needs one law as a hypothesis (`closest`).
 
-Hitchhiker sections: §9 (`prop`), §6 (indexed families), §23 (erasure), §24 (totality). Checked with the released fable 0.48.0.
+Hitchhiker sections: §9 (`prop`), §6 (indexed families), §23 (erasure), §24 (totality). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The boxes
 

@@ -271,16 +271,16 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
 
 function endsWith(s, p) {
   return BigInt(s.length) >= BigInt(p.length) && s.slice(Number(BigInt(s.length) - BigInt(p.length)), Number(BigInt(s.length))) === p;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function both(a, b) {
@@ -492,7 +492,7 @@ function binLeq(a, b) {
   return binLeBy(a, b, false);
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dsorted$m$leads(le, a, xs) {
+function $n$d$n$d$d$n$d$n$d$dlib$dsorted$m$leads(le, a, xs) {
   const $s = xs;
   switch ($s.tag) {
     case "Nil": { return true; }
@@ -504,7 +504,7 @@ function inOrder(le, xs) {
   const $s = xs;
   switch ($s.tag) {
     case "Nil": { return true; }
-    default: { let a = $s.head; let rest = $s.tail; const a$1 = $d$d$d$d$d$d$d$d$d$dlib$dsorted$m$leads(le, a, rest); const b = inOrder(le, rest); return a$1 ? b : false; }
+    default: { let a = $s.head; let rest = $s.tail; const a$1 = $n$d$n$d$d$n$d$n$d$dlib$dsorted$m$leads(le, a, rest); const b = inOrder(le, rest); return a$1 ? b : false; }
   }
 }
 
@@ -515,7 +515,7 @@ function inOrderLoop($p0, $p1) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return true; }
-      default: { let a = $v.head; let rest = $v.tail; if ($d$d$d$d$d$d$d$d$d$dlib$dsorted$m$leads(r, a, rest)) {
+      default: { let a = $v.head; let rest = $v.tail; if ($n$d$n$d$d$n$d$n$d$dlib$dsorted$m$leads(r, a, rest)) {
   $p0 = r;
   $p1 = rest;
   continue;

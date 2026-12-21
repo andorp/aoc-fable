@@ -135,7 +135,7 @@ data BestThree(better : (Int, Int) -> Bool, ids : List<Int>) {
 function answer(better : (Int, Int) -> Bool, ids : List<Int>, es : List<Entry>) -> Option<BestThree(better, ids)> =
   switch rank(better, es) {
     None => None;
-    Some(b) => whenTrue(isBestThree(better, ids, b), (ok) => Some(MkBestThree(better, ids, b, ok)), None);
+    Some(b) => whenTrue(isBestThree(better, ids, b), (ok) => Some(MkBestThree(b, ok)), None);
   }
 
 // ---------------------------------------------------------------------------

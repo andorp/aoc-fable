@@ -136,23 +136,35 @@ function natMul($p0, $p1) {
   }
 }
 
-function natLeq($p0, $p1) {
+function natMax($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
   while (true) {
     let a = $p0;
     let b = $p1;
     let $v = a;
     switch ($v.tag) {
-      case "Z": { return true; }
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
       default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
-  case "Z": { return false; }
-  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+  case "Z": { let $b = a; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let q = $v1.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = q; continue; }
 } }
     }
   }
-}
-
-function natMax(a, b) {
-  return natLeq(a, b) ? b : a;
 }
 
 function intToNat($p0) {
@@ -248,6 +260,10 @@ function args() {
     }
   }
   return acc;
+}
+
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
 }
 
 function parseIntStr(s) {
@@ -446,10 +462,6 @@ function arrayFill(n, x) {
 
 function arrayGetOr(a, i, d) {
   return i >= 0n && Number(i) < a.length ? a[Number(i)] : d;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function neq($d$Eq$A, x, y) {
@@ -836,7 +848,7 @@ function has($p0, $p1) {
   }
 }
 
-function distinct($p0) {
+function part1$m$distinct($p0) {
   while (true) {
     let xs = $p0;
     let $v = xs;
@@ -853,7 +865,7 @@ function distinct($p0) {
 }
 
 function unfolds(m, g) {
-  return allLinked(wires(m), neighbours(g)) && allLinked(neighbours(g), wires(m)) && distinct(cells(g));
+  return allLinked(wires(m), neighbours(g)) && allLinked(neighbours(g), wires(m)) && part1$m$distinct(cells(g));
 }
 
 const exampleManual = MkManual(MkLine(7n, 8n, Nil), Cons(MkLine(6n, 9n, Cons(8n, Nil)), Cons(MkLine(1n, 4n, Cons(6n, Nil)), Cons(MkLine(5n, 7n, Cons(6n, Cons(2n, Nil))), Cons(MkLine(9n, 2n, Cons(4n, Nil)), Cons(MkLine(3n, 1n, Nil), Cons(MkLine(8n, 3n, Nil), Nil)))))));

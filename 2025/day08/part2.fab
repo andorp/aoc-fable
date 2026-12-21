@@ -228,9 +228,9 @@ function certify(pts : List<Point>, i : Nat, j : Nat, tree : List<Hint>, cut : L
   pointsOf(pts, i, j, tree, cut, nth<Point>(pts, i), Refl, nth<Point>(pts, j), Refl)
 function pointsOf(pts : List<Point>, i : Nat, j : Nat, tree : List<Hint>, cut : List<Hint>,
     oi : Option<Point>, erased ei : Id<Option<Point>>[nth<Point>(pts, i), oi], oj : Option<Point>, erased ej : Id<Option<Point>>[nth<Point>(pts, j), oj]) -> Checked(pts) = switch oi {
-  None => Refused(pts, "refused: the pair is not two boxes");
+  None => Refused("refused: the pair is not two boxes");
   Some(p) => switch oj {
-    None => Refused(pts, "refused: the pair is not two boxes");
+    None => Refused("refused: the pair is not two boxes");
     Some(q) => certifyAt(pts, i, j, p, q, ei, ej, tree, boxesOf(pts, tree), Refl, cut, boxesOf(pts, cut), Refl);
   };
 }
@@ -244,10 +244,10 @@ function certifyAt(pts : List<Point>, i : Nat, j : Nat, p : Point, q : Point,
   whenTrue(allPairs<Pair<Nat, Point>>(onlyAt(dist(p, q), i, j), numberFrom<Point>(Z, pts)), (test3) =>
     labelsOf(pts, i, j, p, q, ei, ej, lt, tree, bt, et, test2, cut, bc, ec, test1, test3,
       labelOfBox(nth<JBox>(bt, i)), Refl, labelOfBox(nth<JBox>(bc, i)), Refl, labelOfBox(nth<JBox>(bc, j)), Refl),
-    Refused(pts, "refused: another pair is as far apart as the last one")),
-    Refused(pts, "refused: a pair closer than the last one crosses the cut")),
-    Refused(pts, "refused: a box is not joined to the tree by pairs up to the last one")),
-    Refused(pts, "refused: the pair is not in order"))
+    Refused("refused: another pair is as far apart as the last one")),
+    Refused("refused: a pair closer than the last one crosses the cut")),
+    Refused("refused: a box is not joined to the tree by pairs up to the last one")),
+    Refused("refused: the pair is not in order"))
 function labelsOf(pts : List<Point>, i : Nat, j : Nat, p : Point, q : Point,
     erased ei : Id<Option<Point>>[nth<Point>(pts, i), Some(p)], erased ej : Id<Option<Point>>[nth<Point>(pts, j), Some(q)], erased lt : IsTrue(natLt(i, j)),
     erased tree : List<Hint>, bt : List<JBox>, erased et : Id<List<JBox>>[boxesOf(pts, tree), bt], erased test2 : IsTrue(allIx<JBox>(forestOk(dist(p, q) + 1, pts, bt), Z, bt)),
@@ -256,20 +256,20 @@ function labelsOf(pts : List<Point>, i : Nat, j : Nat, p : Point, q : Point,
     ot : Option<Bin>, erased eot : Id<Option<Bin>>[labelOfBox(nth<JBox>(bt, i)), ot],
     oa : Option<Bin>, erased eoa : Id<Option<Bin>>[labelOfBox(nth<JBox>(bc, i)), oa],
     ob : Option<Bin>, erased eob : Id<Option<Bin>>[labelOfBox(nth<JBox>(bc, j)), ob]) -> Checked(pts) = switch ot {
-  None => Refused(pts, "refused: a box without a label");
+  None => Refused("refused: a box without a label");
   Some(l) => switch oa {
-    None => Refused(pts, "refused: a box without a label");
+    None => Refused("refused: a box without a label");
     Some(li) => switch ob {
-      None => Refused(pts, "refused: a box without a label");
+      None => Refused("refused: a box without a label");
       Some(lj) =>
         whenTrue(allWith<JBox>(labelIs(l), bt), (one) =>
         whenTrue(not(binEq(li, lj)), (ne) =>
-          Certified(pts, MkLast(pts, i, j, p, q, ei, ej, lt,
+          Certified(MkLast(i, j, p, q, ei, ej, lt,
             oneTree(pts, tree, bt, et, dist(p, q) + 1, l, test2, one),
             cutApart(pts, cut, bc, ec, dist(p, q), li, lj, test1, i, j, p, q, ei, ej, eoa, eob, ne),
             (i2 : Nat, j2 : Nat, w : pairsOf<Point>(sameDist(dist(p, q)), pts)(MkPair(i2, j2))) => aloneOf(pts, dist(p, q), i, j, test3, i2, j2, w))),
-          Refused(pts, "refused: the cut doesn't separate the pair")),
-          Refused(pts, "refused: the tree has two labels"));
+          Refused("refused: the cut doesn't separate the pair")),
+          Refused("refused: the tree has two labels"));
     };
   };
 }

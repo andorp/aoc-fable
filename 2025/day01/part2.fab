@@ -185,7 +185,7 @@ data NewPassword(lines : List<String>) {
 }
 
 function open(erased lines : List<String>, doc : Read<Rotation>(render, lines)) -> NewPassword(lines) =
-  MkNewPassword(lines, doc, follow(doc.items, atStart), followIs(doc.items, atStart))
+  MkNewPassword(doc, follow(doc.items, atStart), followIs(doc.items, atStart))
 
 function opened(erased lines : List<String>, answer : NewPassword(lines)) -> String = showInt(answer.n)
 

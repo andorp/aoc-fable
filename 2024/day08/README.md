@@ -27,7 +27,7 @@ Today's ideas:
   specification names in that list, so `where`, the list of positions that pass a test, needed its completeness lemma `whereIn` (new in
   [`lib/grid.fab`](../../lib/grid.fab) G10).
 
-Hitchhiker sections: §5 (refinement by `switch`), §9 (`prop`, `Id`), §23 (erasure). Checked with the released fable 0.48.0.
+Hitchhiker sections: §5 (refinement by `switch`), §9 (`prop`, `Id`), §23 (erasure). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The map
 

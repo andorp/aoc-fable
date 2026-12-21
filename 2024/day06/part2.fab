@@ -199,8 +199,8 @@ erased function notThere(g : List<List<Cell>>, h : List<List<Steps>>, x : Pos, q
 }
 erased function moveStays(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), x : Pos, un : IsTrue(unmarked(here1(g, h, x))),
     y : Stand, z : Stand, st : Move(g)[y, z]) -> (rz : Patrol(g)(z)) -> Move(put(g, x))[y, z] = switch st {
-  Turn<p, d>(blocked) => (rz) => Turn(put(g, x), blockAhead(g, x, nbP(p, d), blocked));
-  Forward<p, d, q>(next, free) => (rz) => Forward(put(g, x), next, freeStays(g, x, q, free, notThere(g, h, x, q, d, un, closedAll(g, h, ok, At(q, d), rz))));
+  Turn<p, d>(blocked) => (rz) => Turn(blockAhead(g, x, nbP(p, d), blocked));
+  Forward<p, d, q>(next, free) => (rz) => Forward(next, freeStays(g, x, q, free, notThere(g, h, x, q, d, un, closedAll(g, h, ok, At(q, d), rz))));
 }
 function Both(g : List<List<Cell>>, x : Pos) -> (Stand) -> Prop = (s : Stand) => And(Patrol(g)(s), Patrol(put(g, x))(s))
 erased function bothStep(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), x : Pos, un : IsTrue(unmarked(here1(g, h, x))),
@@ -210,7 +210,7 @@ erased function bothStep(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g,
     nextOf<Stand>(Starts(put(g, x)), Moves(put(g, x)), y, z, andSnd<Patrol(g)(y), Patrol(put(g, x))(y)>(m),
       moveStays(g, h, ok, x, un, y, z, st)(nextOf<Stand>(Starts(g), Moves(g), y, z, andFst<Patrol(g)(y), Patrol(put(g, x))(y)>(m), st))))
 erased function bothStart(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), y : Stand, hs : Starts(g)(y)) -> Both(g, x)(y) =
-  andOf<Patrol(g)(y), Patrol(put(g, x))(y)>(Begin(Starts(g), Moves(g), hs), Begin(Starts(put(g, x)), Moves(put(g, x)), startStays(g, x, fx, y)(hs)))
+  andOf<Patrol(g)(y), Patrol(put(g, x))(y)>(Begin(hs), Begin(startStays(g, x, fx, y)(hs)))
 erased function transfer(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))),
     un : IsTrue(unmarked(here1(g, h, x))), s : Stand, r : Patrol(g)(s)) -> Patrol(put(g, x))(s) =
   andSnd<Patrol(g)(s), Patrol(put(g, x))(s)>(reachIn<Stand>(Starts(g), Moves(g), Both(g, x),
@@ -219,7 +219,7 @@ erased function transfer(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g,
 // so she still leaves
 erased function leavesStays(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))),
     un : IsTrue(unmarked(here1(g, h, x))), l : Leaves(g)) -> Leaves(put(g, x)) = switch l {
-  Exit(p, d, r, out) => Exit(put(g, x), p, d, transfer(g, h, ok, x, fx, un, At(p, d), r), noneAhead(g, x, nbP(p, d), out));
+  Exit(p, d, r, out) => Exit(p, d, transfer(g, h, ok, x, fx, un, At(p, d), r), noneAhead(g, x, nbP(p, d), out));
 }
 
 // ---------------------------------------------------------------------------
@@ -322,7 +322,7 @@ erased function runStepBy(g : List<List<Cell>>, J : List<List<Runs>>, p : Pos, d
     -> (t : IsTrue(sameRun(runIn(nbAt<L2>(labelGrid<Cell, Runs>(g, J), o), d), stop, k, off))) -> RunNext(g, J, p, d, stop, k, off) = switch o {
   None => (t) => switch t { };
   Some(q) => switch q {
-    MkPos(r, c) => (t) => MkNext(g, J, p, d, stop, k, off, MkPos(r, c), eo, sameRunIs(runIn(here2(g, J, MkPos(r, c)), d), stop, k, off)(t));
+    MkPos(r, c) => (t) => MkNext(MkPos(r, c), eo, sameRunIs(runIn(here2(g, J, MkPos(r, c)), d), stop, k, off)(t));
   };
 }
 erased function runStep(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool,
@@ -431,10 +431,10 @@ prop RanTo(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir, stop : Pos, off : Bo
 }
 erased function ranEnd(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir, stop : Pos, off : Bool, es : Id<Pos>[stop, a],
     end : IsTrue(off ? isNone<Cell>(ahead(g, a, d)) : isBlock(ahead(g, a, d)))) -> RanTo(g, x, a, d, stop, off) =
-  transport((z : Pos) => RanTo(g, x, a, d, z, off), sym(es))(MkRanTo(g, x, a, d, a, off, stayOf<Stand>(Moves(put(g, x)), At(a, d)), end))
+  transport((z : Pos) => RanTo(g, x, a, d, z, off), sym(es))(MkRanTo(stayOf<Stand>(Moves(put(g, x)), At(a, d)), end))
 erased function ranStep(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir, q : Pos, stop : Pos, off : Bool, st : Move(put(g, x))[At(a, d), At(q, d)],
     rest : RanTo(g, x, q, d, stop, off)) -> RanTo(g, x, a, d, stop, off) = switch rest {
-  MkRanTo(path, end) => MkRanTo(g, x, a, d, stop, off, thenOf<Stand>(Moves(put(g, x)), At(a, d), At(q, d), At(stop, d), st, path), end);
+  MkRanTo(path, end) => MkRanTo(thenOf<Stand>(Moves(put(g, x)), At(a, d), At(q, d), At(stop, d), st, path), end);
 }
 erased function walkFree(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), okS : StopsOk(g, J), x : Pos, d : Dir, sx : Pos, kx : Nat, ox : Bool,
     ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], stop : Pos, off : Bool, r : Nat, a : Pos,
@@ -446,7 +446,7 @@ erased function walkFreeNext(g : List<List<Cell>>, J : List<List<Runs>>, okJ : R
     ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], stop : Pos, off : Bool, r1 : Nat, a : Pos,
     clr : Id<Bool>[hitBy(posEq(sx, stop), kx, S(r1)), false], n : RunNext(g, J, a, d, stop, r1, off)) -> RanTo(g, x, a, d, stop, off) = switch n {
   MkNext(q, nx, lab) => ranStep(g, x, a, d, q, stop, off,
-    Forward(put(g, x), nx, freeStays(g, x, q, runFree(g, J, q, d, MkRun(stop, r1, off), lab), notXFree(g, J, d, x, sx, kx, ox, ex, q, stop, r1, off, lab, clr))),
+    Forward(nx, freeStays(g, x, q, runFree(g, J, q, d, MkRun(stop, r1, off), lab), notXFree(g, J, d, x, sx, kx, ox, ex, q, stop, r1, off, lab, clr))),
     walkFree(g, J, okJ, okS, x, d, sx, kx, ox, ex, stop, off, r1, q, lab, hitDown(posEq(sx, stop), kx, r1, clr)));
 }
 
@@ -455,7 +455,7 @@ prop HitAt(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir) {
   MkHitAt<b : Pos>(path : Path<Stand>(Moves(put(g, x)))[At(a, d), At(b, d)], nx : Id<Option<Pos>>[nbP(b, d), Some(x)])
 }
 erased function hitStep(g : List<List<Cell>>, x : Pos, a : Pos, d : Dir, q : Pos, st : Move(put(g, x))[At(a, d), At(q, d)], h : HitAt(g, x, q, d)) -> HitAt(g, x, a, d) = switch h {
-  MkHitAt<b>(path, nxb) => MkHitAt(g, x, a, d, thenOf<Stand>(Moves(put(g, x)), At(a, d), At(q, d), At(b, d), st, path), nxb);
+  MkHitAt<b>(path, nxb) => MkHitAt(thenOf<Stand>(Moves(put(g, x)), At(a, d), At(q, d), At(b, d), st, path), nxb);
 }
 erased function walkHit(g : List<List<Cell>>, J : List<List<Runs>>, okJ : RunsOk(g, J), okS : StopsOk(g, J), x : Pos, d : Dir, sx : Pos, kx : Nat, ox : Bool,
     ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], stop : Pos, off : Bool, r : Nat, a : Pos,
@@ -467,11 +467,11 @@ erased function walkHitNext(g : List<List<Cell>>, J : List<List<Runs>>, okJ : Ru
     ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))], stop : Pos, off : Bool, r1 : Nat, a : Pos,
     es : Id<Pos>[sx, stop], lt : IsTrue(natLt(kx, S(r1))), n : RunNext(g, J, a, d, stop, r1, off)) -> HitAt(g, x, a, d) = switch n {
   MkNext(q, nx, lab) => switch decideBool(natEq(r1, kx)) {
-    Passes(yes) => MkHitAt(g, x, a, d, stayOf<Stand>(Moves(put(g, x)), At(a, d)),
+    Passes(yes) => MkHitAt(stayOf<Stand>(Moves(put(g, x)), At(a, d)),
       trans(nx, cong((z : Pos) => Some<Pos>(z), runInj(g, J, okJ, okS, d, r1, q, x, stop, off, ox, lab,
         trans(ex, runEq(sx, kx, ox, stop, r1, ox, es, sym(natSound(r1, kx, idIsTrue(natEq(r1, kx), yes))), Refl))))));
     Fails(no) => hitStep(g, x, a, d, q,
-      Forward(put(g, x), nx, freeStays(g, x, q, runFree(g, J, q, d, MkRun(stop, r1, off), lab), notXHit(g, J, d, x, sx, kx, ox, ex, q, stop, r1, off, lab, no))),
+      Forward(nx, freeStays(g, x, q, runFree(g, J, q, d, MkRun(stop, r1, off), lab), notXHit(g, J, d, x, sx, kx, ox, ex, q, stop, r1, off, lab, no))),
       walkHit(g, J, okJ, okS, x, d, sx, kx, ox, ex, stop, off, r1, q, lab, es, ltDown2(kx, r1, lt, no)));
   };
 }
@@ -481,11 +481,11 @@ prop Escape(g : List<List<Cell>>, x : Pos, s : Stand) {
   MkEscape<q : Pos, d : Dir>(path : Path<Stand>(Moves(put(g, x)))[s, At(q, d)], out : IsTrue(isNone<Cell>(ahead(put(g, x), q, d))))
 }
 erased function escOf(g : List<List<Cell>>, x : Pos, p : Pos, d : Dir, stop : Pos, ran : RanTo(g, x, p, d, stop, true)) -> Escape(g, x, At(p, d)) = switch ran {
-  MkRanTo(path, end) => MkEscape(g, x, At(p, d), path, noneAhead(g, x, nbP(stop, d), end));
+  MkRanTo(path, end) => MkEscape(path, noneAhead(g, x, nbP(stop, d), end));
 }
 erased function turnOf(g : List<List<Cell>>, x : Pos, p : Pos, d : Dir, stop : Pos, ran : RanTo(g, x, p, d, stop, false))
     -> Path1<Stand>(Moves(put(g, x)))[At(p, d), At(stop, turnRight(d))] = switch ran {
-  MkRanTo(path, end) => pathSnoc<Stand>(Moves(put(g, x)), At(p, d), At(stop, d), At(stop, turnRight(d)), path)(Turn(put(g, x), blockAhead(g, x, nbP(stop, d), end)));
+  MkRanTo(path, end) => pathSnoc<Stand>(Moves(put(g, x)), At(p, d), At(stop, d), At(stop, turnRight(d)), path)(Turn(blockAhead(g, x, nbP(stop, d), end)));
 }
 // stopped by x: she turns right in front of it, at the place behind x (found from x, by a step back)
 erased function blockedByX(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), b : Pos, d : Dir, nxb : Id<Option<Pos>>[nbP(b, d), Some(x)])
@@ -495,7 +495,7 @@ erased function hitTurnAt(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atP
     path : Path<Stand>(Moves(put(g, x)))[At(p, d), At(b, d)], nxb : Id<Option<Pos>>[nbP(b, d), Some(x)], eb : Id<Pos>[b, a])
     -> Path1<Stand>(Moves(put(g, x)))[At(p, d), At(a, turnRight(d))] =
   transport((z : Pos) => Path1<Stand>(Moves(put(g, x)))[At(p, d), At(z, turnRight(d))], eb)(
-    pathSnoc<Stand>(Moves(put(g, x)), At(p, d), At(b, d), At(b, turnRight(d)), path)(Turn(put(g, x), blockedByX(g, x, fx, b, d, nxb))))
+    pathSnoc<Stand>(Moves(put(g, x)), At(p, d), At(b, d), At(b, turnRight(d)), path)(Turn(blockedByX(g, x, fx, b, d, nxb))))
 erased function hitTurn(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), p : Pos, d : Dir, a : Pos,
     ea : Id<Option<Pos>>[nbP(x, opp(d)), Some(a)], hit : HitAt(g, x, p, d)) -> Path1<Stand>(Moves(put(g, x)))[At(p, d), At(a, turnRight(d))] = switch hit {
   MkHitAt<b>(path, nxb) => hitTurnAt(g, x, fx, p, d, a, b, path, nxb, someInj<Pos>(b, a, trans(sym(nbBack(b, d, x, nxb)), ea)));
@@ -523,15 +523,15 @@ erased function onGrid(g : List<List<Cell>>, J : List<List<Runs>>, lj : List<Lis
   trans(cong((z : List<List<L2>>) => runIn(atPos<L2>(z, p), d), ej), eo)
 function routeFrom(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
     n : Nat, s : Stand) -> Route(g, J)[s] = switch n {
-  Z => REnd(g, J);
+  Z => REnd;
   S(m) => switch s { At(p, d) => routeAt(g, J, lj, ej, m, p, d, runIn(atPos<L2>(lj, p), d), Refl); };
 }
 function routeAt(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
     m : Nat, p : Pos, d : Dir, o : Option<Run>, erased eo : Id<Option<Run>>[runIn(atPos<L2>(lj, p), d), o]) -> Route(g, J)[At(p, d)] = switch o {
-  None => REnd(g, J);
+  None => REnd;
   Some(u) => switch u {
-    MkRun(stop, k, off) => RLeg(g, J, p, d, stop, k, off, onGrid(g, J, lj, ej, p, d, MkRun(stop, k, off), eo),
-      off ? REnd(g, J) : routeFrom(g, J, lj, ej, m, At(stop, turnRight(d))));
+    MkRun(stop, k, off) => RLeg(p, d, stop, k, off, onGrid(g, J, lj, ej, p, d, MkRun(stop, k, off), eo),
+      off ? REnd : routeFrom(g, J, lj, ej, m, At(stop, turnRight(d))));
   };
 }
 
@@ -546,15 +546,15 @@ data Went(g : List<List<Cell>>, J : List<List<Runs>>, x : Pos, s : Stand) {
 // the leg, given the run from her place and x's run that way
 function legEnd(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased x : Pos, p : Pos, d : Dir, stop : Pos, off : Bool,
     rest : Route(g, J)[At(stop, turnRight(d))], erased ran : RanTo(g, x, p, d, stop, off)) -> Went(g, J, x, At(p, d)) {
-  if (off) { return Gone(g, J, x, At(p, d), escOf(g, x, p, d, stop, ran)); }
-  return Onto(g, J, x, At(p, d), At(stop, turnRight(d)), rest, turnOf(g, x, p, d, stop, ran));
+  if (off) { return Gone(escOf(g, x, p, d, stop, ran)); }
+  return Onto(At(stop, turnRight(d)), rest, turnOf(g, x, p, d, stop, ran));
 }
 function legHit(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
     p : Pos, d : Dir, erased stop : Pos, erased k : Nat, erased off : Bool, erased e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, k, off))],
     erased sx : Pos, erased kx : Nat, erased ox : Bool, erased ex : Id<Option<Run>>[runIn(here2(g, J, x), d), Some(MkRun(sx, kx, ox))],
     erased yes : Id<Bool>[hitBy(posEq(sx, stop), kx, k), true], o : Option<Pos>, erased eo : Id<Option<Pos>>[nbP(x, opp(d)), o]) -> Went(g, J, x, At(p, d)) = switch o {
-  None => Lost(g, J, x, At(p, d), "refused: an obstruction on her way with no place in front of it");
-  Some(a) => Onto(g, J, x, At(p, d), At(a, turnRight(d)), REnd(g, J),
+  None => Lost("refused: an obstruction on her way with no place in front of it");
+  Some(a) => Onto(At(a, turnRight(d)), REnd,
     hitTurn(g, x, fx, p, d, a, eo, walkHit(g, J, okJ, okS, x, d, sx, kx, ox, ex, stop, off, k, p, e, hitStop(sx, kx, stop, k, yes), hitLt(sx, kx, stop, k, yes))));
 }
 function legRun(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
@@ -569,7 +569,7 @@ function legXBy(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased
     erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
     p : Pos, d : Dir, stop : Pos, k : Nat, off : Bool, erased e : Id<Option<Run>>[runIn(here2(g, J, p), d), Some(MkRun(stop, k, off))], rest : Route(g, J)[At(stop, turnRight(d))],
     o : Option<Run>, erased eo : Id<Option<Run>>[runIn(Some(yx), d), o]) -> Went(g, J, x, At(p, d)) = switch o {
-  None => Lost(g, J, x, At(p, d), "refused: no run at the new obstruction");
+  None => Lost("refused: no run at the new obstruction");
   Some(u) => switch u {
     MkRun(sx, kx, ox) => legRun(g, J, okJ, okS, x, fx, p, d, stop, k, off, e, rest, sx, kx, ox, trans(cong((z : Option<L2>) => runIn(z, d), exl), eo));
   };
@@ -583,9 +583,9 @@ function legX(erased g : List<List<Cell>>, erased J : List<List<Runs>>, erased o
 function legLook(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
     erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2, erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
     p : Pos, d : Dir, o : Option<Run>, erased eo : Id<Option<Run>>[runIn(atPos<L2>(lj, p), d), o]) -> Went(g, J, x, At(p, d)) = switch o {
-  None => Lost(g, J, x, At(p, d), "refused: no run where she stands");
+  None => Lost("refused: no run where she stands");
   Some(u) => switch u {
-    MkRun(stop, k, off) => legX(g, J, okJ, okS, x, yx, exl, fx, p, d, stop, k, off, onGrid(g, J, lj, ej, p, d, MkRun(stop, k, off), eo), REnd(g, J));
+    MkRun(stop, k, off) => legX(g, J, okJ, okS, x, yx, exl, fx, p, d, stop, k, off, onGrid(g, J, lj, ej, p, d, MkRun(stop, k, off), eo), REnd);
   };
 }
 function legAt(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
@@ -628,9 +628,9 @@ erased function startOnly(g : List<List<Cell>>, x : Pos, p0 : Pos, d0 : Dir, okU
 // SHE LEAVES: a path from her start to a state facing off the new map
 erased function leavesOf(g : List<List<Cell>>, x : Pos, fx : IsTrue(isFloor(atPos<Cell>(g, x))), p0 : Pos, d0 : Dir, sg : Starts(g)(At(p0, d0)), s : Stand,
     toS : Path<Stand>(Moves(put(g, x)))[At(p0, d0), s], es : Escape(g, x, s)) -> Leaves(put(g, x)) = switch es {
-  MkEscape<q, d>(path, out) => Exit(put(g, x), q, d,
+  MkEscape<q, d>(path, out) => Exit(q, d,
     pathReach<Stand>(Starts(put(g, x)), Moves(put(g, x)), At(p0, d0), At(q, d), pathJoin<Stand>(Moves(put(g, x)), At(p0, d0), s, At(q, d), toS)(path))(
-      Begin(Starts(put(g, x)), Moves(put(g, x)), startStays(g, x, fx, At(p0, d0))(sg))), out);
+      Begin(startStays(g, x, fx, At(p0, d0))(sg))), out);
 }
 // SHE NEVER LEAVES: from her start to a state e, and from e back to e. Every start is hers, so everything
 // she can be in has a move on (lib/reach.fab's `trapped`), and a state facing off the map has none.
@@ -664,13 +664,13 @@ function escapes(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : 
     erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2, erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
     erased p0 : Pos, erased d0 : Dir, erased sg : Starts(g)(At(p0, d0)),
     n : Nat, s : Stand, rt : Route(g, J)[s], erased toS : Path<Stand>(Moves(put(g, x)))[At(p0, d0), s]) -> Fate(g, x) = switch legAt(g, J, lj, ej, okJ, okS, x, yx, exl, fx, s, rt) {
-  Gone(out) => Free(g, x, leavesOf(g, x, fx, p0, d0, sg, s, toS, out));
+  Gone(out) => Free(leavesOf(g, x, fx, p0, d0, sg, s, toS, out));
   Onto(t, rt2, p1) => switch n {
-    Z => Unsure(g, x, "refused: she doesn't leave after the legs the hint says");
+    Z => Unsure("refused: she doesn't leave after the legs the hint says");
     S(m) => escapes(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, m, t, rt2,
       pathJoin<Stand>(Moves(put(g, x)), At(p0, d0), s, t, toS)(path1Path<Stand>(Moves(put(g, x)), s, t, p1)));
   };
-  Lost(why) => Unsure(g, x, why);
+  Lost(why) => Unsure(why);
 }
 // Helper (the hint `Cycles(j, m)`): j legs to a state e, then m more back to e
 function toLoop(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
@@ -679,21 +679,21 @@ function toLoop(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : L
     j : Nat, m : Nat, s : Stand, rt : Route(g, J)[s], erased toS : Path<Stand>(Moves(put(g, x)))[At(p0, d0), s]) -> Fate(g, x) = switch j {
   Z => cycleStart(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, okU, m, s, rt, toS);
   S(i) => switch legAt(g, J, lj, ej, okJ, okS, x, yx, exl, fx, s, rt) {
-    Gone(out) => Free(g, x, leavesOf(g, x, fx, p0, d0, sg, s, toS, out));
+    Gone(out) => Free(leavesOf(g, x, fx, p0, d0, sg, s, toS, out));
     Onto(t, rt2, p1) => toLoop(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, okU, i, m, t, rt2,
       pathJoin<Stand>(Moves(put(g, x)), At(p0, d0), s, t, toS)(path1Path<Stand>(Moves(put(g, x)), s, t, p1)));
-    Lost(why) => Unsure(g, x, why);
+    Lost(why) => Unsure(why);
   };
 }
 function cycleStart(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
     erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), x : Pos, yx : L2, erased exl : Id<Option<L2>>[here2(g, J, x), Some(yx)], erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
     erased p0 : Pos, erased d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
     m : Nat, e : Stand, rt : Route(g, J)[e], erased toE : Path<Stand>(Moves(put(g, x)))[At(p0, d0), e]) -> Fate(g, x) = switch m {
-  Z => Unsure(g, x, "refused: a hint of a loop with no legs");
+  Z => Unsure("refused: a hint of a loop with no legs");
   S(m1) => switch legAt(g, J, lj, ej, okJ, okS, x, yx, exl, fx, e, rt) {
-    Gone(out) => Free(g, x, leavesOf(g, x, fx, p0, d0, sg, e, toE, out));
+    Gone(out) => Free(leavesOf(g, x, fx, p0, d0, sg, e, toE, out));
     Onto(t, rt2, p1) => cycleOn(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, okU, m1, e, toE, t, rt2, p1);
-    Lost(why) => Unsure(g, x, why);
+    Lost(why) => Unsure(why);
   };
 }
 function cycleOn(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
@@ -702,15 +702,15 @@ function cycleOn(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : 
     m : Nat, e : Stand, erased toE : Path<Stand>(Moves(put(g, x)))[At(p0, d0), e], w : Stand, rt : Route(g, J)[w],
     erased acc : Path1<Stand>(Moves(put(g, x)))[e, w]) -> Fate(g, x) = switch m {
   Z => switch decideBool(sameStand(w, e)) {
-    Passes(yes) => Caught(g, x, (l : Leaves(put(g, x))) => trappedExit(g, x, p0, d0, okU, e, toE,
+    Passes(yes) => Caught((l : Leaves(put(g, x))) => trappedExit(g, x, p0, d0, okU, e, toE,
       transport((z : Stand) => Path1<Stand>(Moves(put(g, x)))[e, z], standSound(w, e)(idIsTrue(sameStand(w, e), yes)))(acc), l));
-    Fails(no) => Unsure(g, x, "refused: she doesn't come back where the hint says");
+    Fails(no) => Unsure("refused: she doesn't come back where the hint says");
   };
   S(m1) => switch legAt(g, J, lj, ej, okJ, okS, x, yx, exl, fx, w, rt) {
-    Gone(out) => Free(g, x, leavesOf(g, x, fx, p0, d0, sg, w, pathJoin<Stand>(Moves(put(g, x)), At(p0, d0), e, w, toE)(path1Path<Stand>(Moves(put(g, x)), e, w, acc)), out));
+    Gone(out) => Free(leavesOf(g, x, fx, p0, d0, sg, w, pathJoin<Stand>(Moves(put(g, x)), At(p0, d0), e, w, toE)(path1Path<Stand>(Moves(put(g, x)), e, w, acc)), out));
     Onto(t, rt2, p1) => cycleOn(g, J, lj, ej, okJ, okS, x, yx, exl, fx, p0, d0, sg, okU, m1, e, toE, t, rt2,
       path1Join<Stand>(Moves(put(g, x)), e, w, t, acc)(path1Path<Stand>(Moves(put(g, x)), w, t, p1)));
-    Lost(why) => Unsure(g, x, why);
+    Lost(why) => Unsure(why);
   };
 }
 
@@ -736,9 +736,9 @@ erased function unOf(g : List<List<Cell>>, h : List<List<Steps>>, lg : List<List
     yes : Id<Bool>[unmarked(atPos<L>(lg, x)), true]) -> IsTrue(unmarked(here1(g, h, x))) =
   transport((z : List<List<L>>) => IsTrue(unmarked(atPos<L>(z, x))), sym(e))(idIsTrue(unmarked(atPos<L>(lg, x)), yes))
 function verdictOf(erased g : List<List<Cell>>, erased x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x))), f : Fate(g, x)) -> Verdict<Pos>(Stuck(g), x) = switch f {
-  Free(l) => Lacks(Stuck(g), x, (st : Stuck(g)(x)) => andSnd<IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd>(st)(l));
-  Caught(nv) => Holds(Stuck(g), x, andOf<IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd>(fx, nv));
-  Unsure(why) => Open(Stuck(g), x, why);
+  Free(l) => Lacks((st : Stuck(g)(x)) => andSnd<IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd>(st)(l));
+  Caught(nv) => Holds(andOf<IsTrue(isFloor(atPos<Cell>(g, x))), (l : Leaves(put(g, x))) -> Absurd>(fx, nv));
+  Unsure(why) => Open(why);
 }
 
 // Challenge: "How many different positions could you choose for this obstruction?" The verdict at x: not
@@ -747,15 +747,15 @@ function onPath(erased g : List<List<Cell>>, erased J : List<List<Runs>>, lj : L
     erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), p0 : Pos, d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
     route : Route(g, J)[At(p0, d0)], ho : Option<Hint>, x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x))),
     o : Option<L2>, erased eo : Id<Option<L2>>[atPos<L2>(lj, x), o]) -> Verdict<Pos>(Stuck(g), x) = switch o {
-  None => Open(Stuck(g), x, "refused: no runs at the new obstruction");
+  None => Open("refused: no runs at the new obstruction");
   Some(yx) => switch ho {
-    None => Open(Stuck(g), x, "refused: no hint for a place of her walk");
+    None => Open("refused: no hint for a place of her walk");
     Some(hint) => switch hint {
       Exits(n) => verdictOf(g, x, fx, escapes(g, J, lj, ej, okJ, okS, x, yx, trans(cong((z : List<List<L2>>) => atPos<L2>(z, x), ej), eo), fx, p0, d0, sg,
         n, At(p0, d0), route, stayOf<Stand>(Moves(put(g, x)), At(p0, d0))));
       Cycles(j, m) => verdictOf(g, x, fx, toLoop(g, J, lj, ej, okJ, okS, x, yx, trans(cong((z : List<List<L2>>) => atPos<L2>(z, x), ej), eo), fx, p0, d0, sg, okU,
         j, m, At(p0, d0), route, stayOf<Stand>(Moves(put(g, x)), At(p0, d0))));
-      Skip => Open(Stuck(g), x, "refused: the hint skips a place of her walk");
+      Skip => Open("refused: the hint skips a place of her walk");
     };
   };
 }
@@ -764,18 +764,18 @@ function onFloor(erased g : List<List<Cell>>, erased h : List<List<Steps>>, lg1 
     erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), p0 : Pos, d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
     route : Route(g, J)[At(p0, d0)], ho : Option<Hint>, x : Pos, erased fx : IsTrue(isFloor(atPos<Cell>(g, x)))) -> Verdict<Pos>(Stuck(g), x) =
   switch decideBool(unmarked(atPos<L>(lg1, x))) {
-    Passes(yes) => Lacks(Stuck(g), x, offPath(g, h, ok1, l1, x, fx, unOf(g, h, lg1, e1, x, yes)));
+    Passes(yes) => Lacks(offPath(g, h, ok1, l1, x, fx, unOf(g, h, lg1, e1, x, yes)));
     Fails(no) => onPath(g, J, lj, ej, okJ, okS, p0, d0, sg, okU, route, ho, x, fx, atPos<L2>(lj, x), Refl);
   }
 function decideAt(g : List<List<Cell>>, erased h : List<List<Steps>>, lg1 : List<List<L>>, erased e1 : Id<List<List<L>>>[labelGrid<Cell, Steps>(g, h), lg1],
     erased ok1 : OK(g, h), erased l1 : Leaves(g), erased J : List<List<Runs>>, lj : List<List<L2>>, erased ej : Id<List<List<L2>>>[labelGrid<Cell, Runs>(g, J), lj],
     erased okJ : RunsOk(g, J), erased okS : StopsOk(g, J), p0 : Pos, d0 : Dir, erased sg : Starts(g)(At(p0, d0)), erased okU : OnlyStart(g, p0, d0),
     route : Route(g, J)[At(p0, d0)], ho : Option<Hint>, x : Pos, o : Option<Cell>, erased eo : Id<Option<Cell>>[atPos<Cell>(g, x), o]) -> Verdict<Pos>(Stuck(g), x) = switch o {
-  None => Lacks(Stuck(g), x, notFloor(g, x, None, eo, trivial));
+  None => Lacks(notFloor(g, x, None, eo, trivial));
   Some(c) => switch c {
     Floor => onFloor(g, h, lg1, e1, ok1, l1, J, lj, ej, okJ, okS, p0, d0, sg, okU, route, ho, x, floorOf(g, x, eo));
-    Block => Lacks(Stuck(g), x, notFloor(g, x, Some(Block), eo, trivial));
-    Guard(d) => Lacks(Stuck(g), x, notFloor(g, x, Some(Guard(d)), eo, trivial));
+    Block => Lacks(notFloor(g, x, Some(Block), eo, trivial));
+    Guard(d) => Lacks(notFloor(g, x, Some(Guard(d)), eo, trivial));
   };
 }
 
@@ -799,7 +799,7 @@ function countAll(text : List<String>, lab : Lab(text), erased h : List<List<Ste
       (ho : Option<Hint>, x : Pos) => decideAt(rowsOf(text, lab), h, lg1, e1, ok1, l1, J, lj, ej, okJ, okS, p0, d0, sg, okU, route, ho, x, atPos<Cell>(rowsOf(text, lab), x), Refl),
       scanGrid<Cell>(anyPos, Z, rowsOf(text, lab)), hints, gridOnce<Cell>(anyPos, Z, rowsOf(text, lab)),
       (x : Pos, st : Stuck(rowsOf(text, lab))(x)) => cover(rowsOf(text, lab), x)(st)) {
-    Counts(n, ok) => shown2(text, MkAnswer2(text, lab, n, ok));
+    Counts(n, ok) => shown2(text, MkAnswer2(lab, n, ok));
     Unsettled(why) => why;
   }
 

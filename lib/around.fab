@@ -297,7 +297,7 @@ erased function onGridBy<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>,
 // ---------------------------------------------------------------------------
 
 erased function countIs<A>(t : (A, List<Option<A>>) -> Bool, g : List<List<A>>) -> HowMany<Pos>((p : Pos) => IsTrue(passes<A>(t, g, p)), countPasses<A>(t, g)) =
-  MkHowMany((p : Pos) => IsTrue(passes<A>(t, g, p)), countPasses<A>(t, g), scanGrid<A>((p : Pos) => passes<A>(t, g, p), Z, g),
+  MkHowMany(scanGrid<A>((p : Pos) => passes<A>(t, g, p), Z, g),
     gridOnce<A>((p : Pos) => passes<A>(t, g, p), Z, g),
     (q, m) => gridOnly<A>((p : Pos) => passes<A>(t, g, p), Z, g, q, m),
     (q, h) => onGrid<A>(t, g, q, h),

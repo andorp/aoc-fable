@@ -101,9 +101,9 @@ data Settled(rules : List<Rule>)[us : List<Update>, n : Nat] {
 }
 // it is a `Fixed`
 erased function fixedOf(rules : List<Rule>, us : List<Update>, n : Nat, s : Settled(rules)[us, n]) -> Fixed(rules)[us, n] = switch s {
-  SNil => FNil(rules);
-  SKeep<u, us2, n2>(ok, rest) => FKeep(rules, ok, fixedOf(rules, us2, n2, rest));
-  SFix<u, us2, n2>(bad, ys, same, right, only, rest) => FFix(rules, bad, ys, same, right, fixedOf(rules, us2, n2, rest));
+  SNil => FNil;
+  SKeep<u, us2, n2>(ok, rest) => FKeep(ok, fixedOf(rules, us2, n2, rest));
+  SFix<u, us2, n2>(bad, ys, same, right, only, rest) => FFix(bad, ys, same, right, fixedOf(rules, us2, n2, rest));
 }
 
 // The same rules on the values of the pages: what lib/sorted.fab's theorem is applied to (`Num`s can differ where
@@ -175,10 +175,10 @@ function aheadOk(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, 
   aheadBy(rules, t, m, sound, complete, a, b, decideSame(a, b))
 function aheadBy(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
     erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), a : Num, b : Num, ds : Decided(samePage(a, b))) -> Decided(ahead(rules)(a, b)) = switch ds {
-  Passes(yes) => Passes(ahead(rules)(a, b), cong((z : Bool) => z ? true : not(fine(rules, b, a)), yes));
+  Passes(yes) => Passes(cong((z : Bool) => z ? true : not(fine(rules, b, a)), yes));
   Fails(no) => switch pairOk(rules, t, m, sound, complete, b, a) {
-    Passes(open) => Fails(ahead(rules)(a, b), trans(cong((z : Bool) => z ? true : not(fine(rules, b, a)), no), cong((z : Bool) => not(z), open)));
-    Fails(ruled) => Passes(ahead(rules)(a, b), trans(cong((z : Bool) => z ? true : not(fine(rules, b, a)), no), cong((z : Bool) => not(z), ruled)));
+    Passes(open) => Fails(trans(cong((z : Bool) => z ? true : not(fine(rules, b, a)), no), cong((z : Bool) => not(z), open)));
+    Fails(ruled) => Passes(trans(cong((z : Bool) => z ? true : not(fine(rules, b, a)), no), cong((z : Bool) => not(z), ruled)));
   };
 }
 
@@ -249,7 +249,7 @@ data Outcome(rules : List<Rule>, done : List<Update>) { Reached(a : Sofar(rules,
 // Helper: an update in order
 function kept(erased rules : List<Rule>, erased u : Update, erased done : List<Update>, erased yes : Id<Bool>[inOrder(rules)(u), true],
     a : Sofar(rules, done)) -> Outcome(rules, Cons(u, done)) = switch a {
-  MkSofar(total, n, s, ok) => Reached(rules, Cons(u, done), MkSofar(rules, Cons(u, done), total, n, SKeep(rules, yes, s), ok));
+  MkSofar(total, n, s, ok) => Reached(MkSofar(total, n, SKeep(yes, s), ok));
 }
 // Helper: an update fixed
 erased function addOk(ys : List<Num>, total : Int, n : Nat, ok : Id<Int>[total, natToInt(n)])
@@ -259,8 +259,8 @@ erased function addOk(ys : List<Num>, total : Int, n : Nat, ok : Id<Int>[total, 
 function fixedOne(erased rules : List<Rule>, erased u : Update, erased done : List<Update>, erased bad : Id<Bool>[inOrder(rules)(u), false], ys : List<Num>,
     erased same : SameCounts<Num>(pages(u), ys), erased right : Id<Bool>[rightOrder(rules, ys), true], erased only : Id<Bool>[chain<Num>(ahead(rules), ys), true],
     a : Sofar(rules, done)) -> Outcome(rules, Cons(u, done)) = switch a {
-  MkSofar(total, n, s, ok) => Reached(rules, Cons(u, done), MkSofar(rules, Cons(u, done), midPageInt(ys) + total, natAdd(midPage(ys), n),
-    SFix(rules, bad, ys, same, idIsTrue(rightOrder(rules, ys), right), idIsTrue(chain<Num>(ahead(rules), ys), only), s), addOk(ys, total, n, ok)));
+  MkSofar(total, n, s, ok) => Reached(MkSofar(midPageInt(ys) + total, natAdd(midPage(ys), n),
+    SFix(bad, ys, same, idIsTrue(rightOrder(rules, ys), right), idIsTrue(chain<Num>(ahead(rules), ys), only), s), addOk(ys, total, n, ok)));
 }
 
 // Helper: the sort keeps the pages, whatever the comparator
@@ -273,9 +273,9 @@ function fixWith(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, 
     erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), erased u : Update, erased done : List<Update>, erased bad : Id<Bool>[inOrder(rules)(u), false],
     a : Sofar(rules, done), erased c : (Num, Num) -> Int, ys : List<Num>, erased e : Id<List<Num>>[sortBy<Num>(c, pages(u)), ys]) -> Outcome(rules, Cons(u, done)) =
   switch decideOrder(rules, t, m, sound, complete, ys) {
-    Fails(broken) => Refused(rules, Cons(u, done), "refused: an update, sorted by the rules, still breaks one of them");
+    Fails(broken) => Refused("refused: an update, sorted by the rules, still breaks one of them");
     Passes(right) => switch decideInOrder<Num>(ahead(rules), (x : Num, y : Num) => aheadOk(rules, t, m, sound, complete, x, y), ys) {
-      Fails(open) => Refused(rules, Cons(u, done), "refused: no rule orders two neighbouring pages of a sorted update");
+      Fails(open) => Refused("refused: no rule orders two neighbouring pages of a sorted update");
       Passes(only) => fixedOne(rules, u, done, bad, ys, sortedSame(c, u, ys, e), right, only, a);
     };
   };
@@ -295,10 +295,10 @@ effect function settleOne(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(
 effect function settleBack(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
     erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), back : List<Update>, erased done : List<Update>, a : Sofar(rules, done))
     -{IO}-> Outcome(rules, reverseOnto(back, done)) = switch back {
-  Nil => Reached(rules, done, a);
+  Nil => Reached(a);
   Cons(u, rest) => switch settleOne(rules, t, m, sound, complete, u, done, a)! {
     Reached(b) => settleBack(rules, t, m, sound, complete, rest, Cons(u, done), b)!;
-    Refused(why) => Refused(rules, reverseOnto(rest, Cons(u, done)), why);
+    Refused(why) => Refused(why);
   };
 }
 
@@ -311,7 +311,7 @@ data Answer2(text : List<String>) {
 erased function turned(rules : List<Rule>, us : List<Update>, n : Nat, s : Settled(rules)[reverse(reverse(us)), n]) -> Settled(rules)[us, n] =
   transportT<List<Update>, reverse(reverse(us)), us>((xs : List<Update>) => Settled(rules)[xs, n], reverseReverse<Update>(us))(s)
 function answered(text : List<String>, m : Doc<Manual>(write, text), a : Sofar(m.doc.rules, reverse(reverse(m.doc.updates)))) -> Answer2(text) = switch a {
-  MkSofar(total, n, s, ok) => MkAnswer2(text, m, total, n, fixedOf(m.doc.rules, m.doc.updates, n, turned(m.doc.rules, m.doc.updates, n, s)),
+  MkSofar(total, n, s, ok) => MkAnswer2(m, total, n, fixedOf(m.doc.rules, m.doc.updates, n, turned(m.doc.rules, m.doc.updates, n, s)),
     (k : Nat, f : Fixed(m.doc.rules)[m.doc.updates, k]) => oneFixed(m.doc.rules, m.doc.updates, n, k, turned(m.doc.rules, m.doc.updates, n, s), f), ok);
 }
 
@@ -348,9 +348,9 @@ function rightOne() -> Update = MkUpdate(Cons(one, Nil), p1(D5), Cons(two, Nil),
 erased function wrongBad() -> Id<Bool>[inOrder(twoThree)(wrongOne()), false] = Refl
 erased function rightGood() -> Id<Bool>[inOrder(twoThree)(rightOne()), true] = Refl
 erased function smallSettled() -> Settled(twoThree)[Cons(wrongOne(), Cons(rightOne(), Nil)), S(S(Z))] =
-  SFix(twoThree, wrongBad(), Cons(one, Cons(two, Cons(three, Nil))),
+  SFix(wrongBad(), Cons(one, Cons(two, Cons(three, Nil))),
     sortedSame(byRank(Cons(one, Cons(two, Cons(three, Nil)))), wrongOne(), Cons(one, Cons(two, Cons(three, Nil))), Refl), trivial, trivial,
-    SKeep(twoThree, rightGood(), SNil(twoThree)))
+    SKeep(rightGood(), SNil))
 erased function smallSum() -> (k : Nat, f : Fixed(twoThree)[Cons(wrongOne(), Cons(rightOne(), Nil)), k]) -> Id<Nat>[k, S(S(Z))] =
   (k : Nat, f : Fixed(twoThree)[Cons(wrongOne(), Cons(rightOne(), Nil)), k]) => oneFixed(twoThree, Cons(wrongOne(), Cons(rightOne(), Nil)), S(S(Z)), k, smallSettled(), f)
 
@@ -360,7 +360,7 @@ erased function smallSum() -> (k : Nat, f : Fixed(twoThree)[Cons(wrongOne(), Con
 
 effect function settled(lines : List<String>, m : Doc<Manual>(write, lines), tb : Table(m.doc.rules)) -{IO}-> String = switch tb {
   MkTable(t, k, sound, complete) =>
-    switch settleBack(m.doc.rules, t, k, sound, complete, reverse(m.doc.updates), Nil, MkSofar(m.doc.rules, Nil, 0, Z, SNil(m.doc.rules), Refl))! {
+    switch settleBack(m.doc.rules, t, k, sound, complete, reverse(m.doc.updates), Nil, MkSofar(0, Z, SNil, Refl))! {
       Reached(a) => shown(lines, answered(lines, m, a));
       Refused(why) => why;
     };

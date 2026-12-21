@@ -223,6 +223,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -249,7 +253,7 @@ function digitVal(c) {
   return c === "1" ? 1n : c === "2" ? 2n : c === "3" ? 3n : c === "4" ? 4n : c === "5" ? 5n : c === "6" ? 6n : c === "7" ? 7n : c === "8" ? 8n : c === "9" ? 9n : 0n;
 }
 
-function parseUnsigned(s) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(s) {
   return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
 }
 
@@ -312,10 +316,6 @@ function trimEndAt($p0, $p1, $p2) {
       }
     }
   }
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -533,7 +533,7 @@ function siftDown(a, c, x) {
   }
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -567,7 +567,7 @@ function natToIntAcc($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -805,7 +805,7 @@ function passesOpt(f, o) {
 }
 
 function atPasses(f, xs, i) {
-  return passesOpt(f, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, i));
+  return passesOpt(f, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(xs, i));
 }
 
 function passing(f, xs) {
@@ -836,7 +836,7 @@ function pairOpt(f, o, q) {
 function pairAt(f, xs, p) {
   const i = p.fst;
   const j = p.snd;
-  return natLeq(S(i), j) ? pairOpt(f, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, i), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, j)) : false;
+  return natLeq(S(i), j) ? pairOpt(f, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(xs, i), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(xs, j)) : false;
 }
 
 function pairsOf(f, xs) {
@@ -954,7 +954,7 @@ function isBox(o) {
 }
 
 function boxAt(pts, j) {
-  const o = $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(pts, j);
+  const o = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(pts, j);
   const $s = o;
   switch ($s.tag) {
     case "None": { return false; }
@@ -1036,7 +1036,7 @@ function forestOk(t, pts, boxes) {
   return ((($sw) => {
   switch ($sw.tag) {
     case "None": { return binEq(l, natBinOnto(i, BZ)); }
-    default: { let p = $sw.value; return parentOk(t, pts, i, l, h.rank, p, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(boxes, p)); }
+    default: { let p = $sw.value; return parentOk(t, pts, i, l, h.rank, p, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(boxes, p)); }
   }
 }))(h.parent);
 } }
@@ -1091,7 +1091,7 @@ function part1$m$certify(pts, k, t, hs, a, b, c) {
 }
 
 function certifyWith(pts, k, t, boxes, a, b, c) {
-  return whenTrue(natEq(countPairsAcc(nearer(t), pts, Z), k), (h0) => whenTrue(allPairs(sameIfNear(t), boxes), (test1) => whenTrue(allIx(forestOk(t, pts, boxes), Z, boxes), (test2) => threeOf(pts, k, t, boxes, a, b, c, labelOfBox($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(boxes, a)), labelOfBox($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(boxes, b)), labelOfBox($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(boxes, c))), Refused("refused: a box has a label without a reason")), Refused("refused: a wired pair has two labels")), Refused("refused: not exactly K pairs are closer than the threshold"));
+  return whenTrue($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(countPairsAcc(nearer(t), pts, Z), k), (h0) => whenTrue(allPairs(sameIfNear(t), boxes), (test1) => whenTrue(allIx(forestOk(t, pts, boxes), Z, boxes), (test2) => threeOf(pts, k, t, boxes, a, b, c, labelOfBox($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(boxes, a)), labelOfBox($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(boxes, b)), labelOfBox($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(boxes, c))), Refused("refused: a box has a label without a reason")), Refused("refused: a wired pair has two labels")), Refused("refused: not exactly K pairs are closer than the threshold"));
 }
 
 function candD(c) {
@@ -1472,7 +1472,7 @@ function main() {
     case "Cons": { let rest = $sw.tail; {
   const $sw = rest;
   switch ($sw.tag) {
-    case "Cons": { let kk = $sw.head; return parseUnsigned(kk); }
+    case "Cons": { let kk = $sw.head; return $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(kk); }
     default: return Some(1000n);
   }
 } }

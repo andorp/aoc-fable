@@ -201,7 +201,7 @@ function addHalf(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.
 function addDouble(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], st : Search(r),
     d : Digit, rest : List<Digit>, erased next : Id<Nat>[numeral(Cons(d, rest)), S(numeral(st.done))],
     g : Bin, erased gIs : Id<Nat>[toNat(g), double(Cons(d, rest))]) -> Option<Search(r)> =
-  whenTrue(inRange(d, st.at, g, hi), (ok) => Some(MkSearch(r, Cons(d, rest), inc(g), st.sum + binInt(g),
+  whenTrue(inRange(d, st.at, g, hi), (ok) => Some(MkSearch(Cons(d, rest), inc(g), st.sum + binInt(g),
     added(number(r.from), st.done, d, rest, next, toNat(st.at), st.sum, st.adds, st.past, g, gIs,
       andL(notZero(d), both(binLeq(st.at, g), binLeq(g, hi)), ok),
       binLeqSound(st.at, g, andL(binLeq(st.at, g), binLeq(g, hi), andR(notZero(d), both(binLeq(st.at, g), binLeq(g, hi)), ok)))),
@@ -214,7 +214,7 @@ erased function added(from : Nat, p : List<Digit>, d : Digit, rest : List<Digit>
     lead : IsTrue(notZero(d)), up : Id<Bool>[natLeq(n, toNat(g)), true]) -> Adds(IsTwice, from)[toNat(inc(g)), s + binInt(g)] =
   transportT((z : Nat) => Adds(IsTwice, from)[z, s + binInt(g)], sym(incSound(g)))(
     transportT((z : Int) => Adds(IsTwice, from)[S(toNat(g)), s + z], sym(binIntOk(g)))(
-      Add(IsTwice, from, passTo(from, p, d, rest, lead, next, n, s, sum, past, toNat(g), up, leqOfEq(toNat(g), double(Cons(d, rest)), gIs)),
+      Add(passTo(from, p, d, rest, lead, next, n, s, sum, past, toNat(g), up, leqOfEq(toNat(g), double(Cons(d, rest)), gIs)),
         transport((z : Nat) => Invalid[z], sym(gIs))(Twice<MkId(d, rest, lead)>()))))
 
 // ... that it is past the new half's double, and not past the end
@@ -236,7 +236,7 @@ function finish(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.t
 function finishHalf(r : Range, hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)], st : Search(r),
     q : List<Digit>, erased next : Id<Nat>[numeral(q), S(numeral(st.done))]) -> Option<RangeSum(IsTwice, r)> = switch q {
   Nil => impossible "the next number is not 0";
-  Cons(d, rest) => whenTrue(both(notZero(d), binLeBy(hi, binNum(appendList(q, q)), true)), (ok) => Some(MkRangeSum(IsTwice, r, st.sum,
+  Cons(d, rest) => whenTrue(both(notZero(d), binLeBy(hi, binNum(appendList(q, q)), true)), (ok) => Some(MkRangeSum(st.sum,
     passTo(number(r.from), st.done, d, rest, andL(notZero(d), binLeBy(hi, binNum(appendList(q, q)), true), ok), next,
       toNat(st.at), st.sum, st.adds, st.past, S(number(r.to)), st.inside,
       ends(hi, number(r.to), hiIs, appendList(q, q),
@@ -258,8 +258,8 @@ function begins(first : List<Digit>, lo : Bin, hi : Bin) -> Bool = both(binLeBy(
 
 function begin(r : Range, first : List<Digit>, lo : Bin, erased loIs : Id<Nat>[toNat(lo), number(r.from)],
     hi : Bin, erased hiIs : Id<Nat>[toNat(hi), number(r.to)]) -> Option<Search(r)> =
-  whenTrue(begins(first, lo, hi), (ok) => Some(MkSearch(r, first, lo, 0,
-    transportT((z : Nat) => Adds(IsTwice, number(r.from))[z, 0], sym(loIs))(Start(IsTwice, number(r.from))),
+  whenTrue(begins(first, lo, hi), (ok) => Some(MkSearch(first, lo, 0,
+    transportT((z : Nat) => Adds(IsTwice, number(r.from))[z, 0], sym(loIs))(Start),
     transportT((z : Nat) => Id<Bool>[natLeq(S(z), toNat(lo)), true], binIs(appendList(first, first)))(
       binLeBySound(binNum(appendList(first, first)), lo, true, andL(binLeBy(binNum(appendList(first, first)), lo, true), binLeq(lo, hi), ok))),
     natLeqTrans(toNat(lo), toNat(hi), S(number(r.to)), binLeqSound(lo, hi, andR(binLeBy(binNum(appendList(first, first)), lo, true), binLeq(lo, hi), ok)),
@@ -306,15 +306,15 @@ function sumBack(erased bad : (Nat) -> Prop, solve : (r : Range) -> Option<Range
   Nil => Some(so);
   Cons(r, rest) => switch solve(r) {
     None => None;
-    Some(one) => sumBack(bad, solve, rest, Cons(r, done), MkSum(bad, Cons(r, done), one.n + so.n, OneMore(bad, one.ok, so.ok)));
+    Some(one) => sumBack(bad, solve, rest, Cons(r, done), MkSum(one.n + so.n, OneMore(one.ok, so.ok)));
   };
 }
 
 // Challenge: "Adding up all the invalid IDs".
 function sumAll(erased bad : (Nat) -> Prop, solve : (r : Range) -> Option<RangeSum(bad, r)>, rs : List<Range>) -> Option<Sum(bad, rs)> =
-  switch sumBack(bad, solve, reverse(rs), Nil, MkSum(bad, Nil, 0, NoRange(bad))) {
+  switch sumBack(bad, solve, reverse(rs), Nil, MkSum(0, NoRange)) {
     None => None;
-    Some(all) => Some(MkSum(bad, rs, all.n, transportT((z : List<Range>) => Total(bad)[z, all.n], reverseReverse(rs))(all.ok)));
+    Some(all) => Some(MkSum(all.n, transportT((z : List<Range>) => Total(bad)[z, all.n], reverseReverse(rs))(all.ok)));
   }
 
 // Helper: n is one of the IDs of the range r.
@@ -410,7 +410,7 @@ data Answer(bad : (Nat) -> Prop, text : List<String>) {
 
 function answerOf(erased bad : (Nat) -> Prop, solve : (r : Range) -> Option<RangeSum(bad, r)>, text : List<String>, doc : Read<Range>(render, text)) -> Option<Answer(bad, text)> = switch sumAll(bad, solve, doc.items) {
   None => None;
-  Some(all) => whenTrue(allClear(spans(doc.items)), (t) => Some(MkAnswer(bad, text, doc, all.n, all.ok, disjoint(doc.items)(t))), None);
+  Some(all) => whenTrue(allClear(spans(doc.items)), (t) => Some(MkAnswer(doc, all.n, all.ok, disjoint(doc.items)(t))), None);
 }
 
 // Helper: the number, as text. Whatever the specification's sum is, that is
@@ -468,7 +468,7 @@ const inBetween : Id<String>[sumText(MkRange(id2(D1, D2, trivial), id2(D2, D1, t
 
 // Challenge: "11-22,95-115": from the pieces of the text to what is printed.
 const twoPieces : List<String> = Cons("11-22", Cons("95-115", Nil));
-const twoRanges : Read<Range>(render, twoPieces) = MkRead(render, twoPieces, Cons(range11, Cons(range95, Nil)), trivial);
+const twoRanges : Read<Range>(render, twoPieces) = MkRead(Cons(range11, Cons(range95, Nil)), trivial);
 const twoAnswer : Id<String>[switch answerOf(IsTwice, sumRange, twoPieces, twoRanges) { None => "refused"; Some(answer) => shown(IsTwice, twoPieces, answer); }, "132"] = Refl;
 
 // Helper: ranges that share an ID are refused, also if it is only their ends.

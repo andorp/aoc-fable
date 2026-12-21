@@ -205,8 +205,8 @@ erased function splitOf(g : List<List<Cell>>, o : Option<Pos>, js : List<Went>, 
     -> (h : IsTrue(isSplitter(nbAt<Cell>(g, o)))) -> Or(Turned(g, sideOf(o, Left), WentLeft)[js], Turned(g, sideOf(o, Right), WentRight)[js]) = switch d {
   Leaves<q>(gone) => (h) => switch notBoth(isThere(nbAt<Cell>(g, q)), splitThere(nbAt<Cell>(g, q), h), gone) { };
   Falls<r, c, ks>(free, next) => (h) => switch freeSplit(nth2<Cell>(g, r, c), free, h) { };
-  GoesLeft<r, c, ks>(split, next) => (h) => InL(Turned(g, nb(r, c, Left), WentLeft)[Cons(WentLeft, ks)], Turned(g, nb(r, c, Right), WentRight)[Cons(WentLeft, ks)], MkTurned(g, nb(r, c, Left), WentLeft, next));
-  GoesRight<r, c, ks>(split, next) => (h) => InR(Turned(g, nb(r, c, Left), WentLeft)[Cons(WentRight, ks)], Turned(g, nb(r, c, Right), WentRight)[Cons(WentRight, ks)], MkTurned(g, nb(r, c, Right), WentRight, next));
+  GoesLeft<r, c, ks>(split, next) => (h) => InL(MkTurned(next));
+  GoesRight<r, c, ks>(split, next) => (h) => InR(MkTurned(next));
 }
 
 // a journey off the diagram has ended
@@ -221,20 +221,20 @@ erased function endedOf(g : List<List<Cell>>, o : Option<Pos>, js : List<Went>, 
 // COUNTING BY CONSTRUCTION
 // off the diagram: one journey, the one that has ended
 erased function offRuns(g : List<List<Cell>>, o : Option<Pos>, gone : IsTrue(not(isThere(nbAt<Cell>(g, o))))) -> HowMany<List<Went>>(Runs(g, o), 1) =
-  singleHowMany<List<Went>>(Runs(g, o), Nil, Leaves(g, gone), (js, d) => endedOf(g, o, js, d)(gone))
+  singleHowMany<List<Went>>(Runs(g, o), Nil, Leaves(gone), (js, d) => endedOf(g, o, js, d)(gone))
 
 // from a free place: as many as from the place below
 erased function fallRuns(g : List<List<Cell>>, r : Nat, c : Nat, free : IsTrue(isFree(nth2<Cell>(g, r, c))), n : Int,
     a : HowMany<List<Went>>(Runs(g, nb(r, c, Down)), n)) -> HowMany<List<Went>>(Runs(g, Some(MkPos(r, c))), n) =
-  sameHowMany<List<Went>>(Runs(g, nb(r, c, Down)), Runs(g, Some(MkPos(r, c))), n, a, (x, h) => Falls(g, free, h), (x, h) => fallOf(g, Some(MkPos(r, c)), x, h)(free))
+  sameHowMany<List<Went>>(Runs(g, nb(r, c, Down)), Runs(g, Some(MkPos(r, c))), n, a, (x, h) => Falls(free, h), (x, h) => fallOf(g, Some(MkPos(r, c)), x, h)(free))
 
 // a turn first: as many as from where it goes (`Cons(w, ·)` is one-to-one)
 erased function turned(g : List<List<Cell>>, o : Option<Pos>, w : Went, n : Int, a : HowMany<List<Went>>(Runs(g, o), n)) -> HowMany<List<Went>>(Turns(g, o, w), n) =
   mapHowMany<List<Went>, List<Went>>(Runs(g, o), Turns(g, o, w), n, a, (js : List<Went>) => Cons(w, js), (x, y, e) => cong((z : List<Went>) => tailOf<Went>(z), e),
-    (x, h) => MkTurned(g, o, w, h), (y, h) => turnedBack(g, o, w, y, h))
+    (x, h) => MkTurned(h), (y, h) => turnedBack(g, o, w, y, h))
 erased function turnedBack(g : List<List<Cell>>, o : Option<Pos>, w : Went, y : List<Went>, h : Turned(g, o, w)[y])
     -> Preimage<List<Went>, List<Went>>(Runs(g, o), (js : List<Went>) => Cons(w, js), y) = switch h {
-  MkTurned<rest>(next) => MkPreimage(Runs(g, o), (js : List<Went>) => Cons(w, js), Cons(w, rest), rest, next, Refl);
+  MkTurned<rest>(next) => MkPreimage(rest, next, Refl);
 }
 // left first and right first are different timelines
 erased function apartBy(g : List<List<Cell>>, ol : Option<Pos>, orr : Option<Pos>, x : List<Went>, hl : Turned(g, ol, WentLeft)[x])
@@ -243,9 +243,9 @@ erased function apartBy(g : List<List<Cell>>, ol : Option<Pos>, orr : Option<Pos
 }
 erased function noTurn(g : List<List<Cell>>, o : Option<Pos>, rest : List<Went>, hr : Turned(g, o, WentRight)[Cons(WentLeft, rest)]) -> Absurd = switch hr { }
 erased function leftRun(g : List<List<Cell>>, r : Nat, c : Nat, split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), x : List<Went>, h : Turned(g, nb(r, c, Left), WentLeft)[x])
-    -> Run(g)[Some(MkPos(r, c)), x] = switch h { MkTurned<rest>(next) => GoesLeft(g, split, next); }
+    -> Run(g)[Some(MkPos(r, c)), x] = switch h { MkTurned<rest>(next) => GoesLeft(split, next); }
 erased function rightRun(g : List<List<Cell>>, r : Nat, c : Nat, split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), x : List<Went>, h : Turned(g, nb(r, c, Right), WentRight)[x])
-    -> Run(g)[Some(MkPos(r, c)), x] = switch h { MkTurned<rest>(next) => GoesRight(g, split, next); }
+    -> Run(g)[Some(MkPos(r, c)), x] = switch h { MkTurned<rest>(next) => GoesRight(split, next); }
 
 // from a splitter: the journeys that go left, and those that go right
 erased function splitRuns(g : List<List<Cell>>, r : Nat, c : Nat, split : IsTrue(isSplitter(nth2<Cell>(g, r, c))), nl : Int, nr : Int,
@@ -404,7 +404,7 @@ erased function livedBy(g : List<List<Cell>>, r0 : Nat, c0 : Nat, only : IsTrue(
 erased function atStart(g : List<List<Cell>>, r0 : Nat, c0 : Nat, p : Pos, js : List<Went>, run : Run(g)[Some(p), js], e : Id<Pos>[p, MkPos(r0, c0)])
     -> Preimage<List<Went>, Timeline>(Runs(g, Some(MkPos(r0, c0))), from(r0, c0), MkTimeline(p, js)) =
   transport<Pos>((q : Pos) => Preimage<List<Went>, Timeline>(Runs(g, Some(MkPos(r0, c0))), from(r0, c0), MkTimeline(q, js)), sym(e))(
-    MkPreimage(Runs(g, Some(MkPos(r0, c0))), from(r0, c0), MkTimeline(MkPos(r0, c0), js), js, transport<Pos>((q : Pos) => Run(g)[Some(q), js], e)(run), Refl))
+    MkPreimage(js, transport<Pos>((q : Pos) => Run(g)[Some(q), js], e)(run), Refl))
 
 // THE ANSWER'S PROOF: as many timelines as the count at the S
 erased function timelines(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), r0 : Nat, c0 : Nat,
@@ -413,7 +413,7 @@ erased function timelines(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue
   mapHowMany<List<Went>, Timeline>(Runs(g, Some(MkPos(r0, c0))), Timelines(g), count(g, t, Some(MkPos(r0, c0))),
     claims(g, t, ok, lengthNat(g))(r0, c0, nthPast<List<Cell>>(g, r0)),
     from(r0, c0), (x, y, e) => cong((z : Timeline) => wentOf(z), e),
-    (js, h) => MkLived(g, MkPos(r0, c0), js, entry, h),
+    (js, h) => MkLived(entry, h),
     (y, h) => livedBack(g, r0, c0, only, y)(h))
 
 // ---------------------------------------------------------------------------
@@ -462,7 +462,7 @@ function certifyAt(text : List<String>, m : Manifold(text), t : List<List<Bin>>,
   whenTrue(allPass<CL>(holds, lg(rowsOf(text, m), t)), (ok) =>
     whenTrue(isStart(nth2<Cell>(rowsOf(text, m), r0, c0)), (entry) =>
       whenTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), rowsOf(text, m)), (only) =>
-        Some(MkAnswer(text, m, binInt(onward(here(rowsOf(text, m), t, r0, c0))), answerOk(rowsOf(text, m), t, ok, r0, c0, entry, only))), None), None), None)
+        Some(MkAnswer(m, binInt(onward(here(rowsOf(text, m), t, r0, c0))), answerOk(rowsOf(text, m), t, ok, r0, c0, entry, only))), None), None), None)
 // the count at the S, read as an `Int`, is the number of timelines
 erased function answerOk(g : List<List<Cell>>, t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(g, t))), r0 : Nat, c0 : Nat,
     entry : IsTrue(isStart(nth2<Cell>(g, r0, c0))), only : IsTrue(gridIx<Cell>(onlyAt(MkPos(r0, c0)), g)))
@@ -505,18 +505,18 @@ const exampleRows : List<List<Cell>> = map(guess, exampleLines);
 // LLLLLLL
 const alwaysLeftWent : List<Went> = Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Nil)))))));
 erased function alwaysLeft() -> Run(exampleRows)[Some(MkPos(Z, S(S(S(S(S(S(S(Z))))))))), alwaysLeftWent] =
-  Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Leaves(exampleRows, trivial))))))))))))))))))))))))
+  Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, Leaves(trivial))))))))))))))))))))))))
 // LRLRL
 const alternatingWent : List<Went> = Cons(WentLeft, Cons(WentRight, Cons(WentLeft, Cons(WentRight, Cons(WentLeft, Nil)))));
 erased function alternating() -> Run(exampleRows)[Some(MkPos(Z, S(S(S(S(S(S(S(Z))))))))), alternatingWent] =
-  Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Leaves(exampleRows, trivial))))))))))))))))))))))
+  Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesRight(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesRight(trivial, Falls(trivial, Falls(trivial, Falls(trivial, Falls(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, Leaves(trivial))))))))))))))))))))))
 // LLLRRLR
 const roundaboutWent : List<Went> = Cons(WentLeft, Cons(WentLeft, Cons(WentLeft, Cons(WentRight, Cons(WentRight, Cons(WentLeft, Cons(WentRight, Nil)))))));
 erased function roundabout() -> Run(exampleRows)[Some(MkPos(Z, S(S(S(S(S(S(S(Z))))))))), roundaboutWent] =
-  Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesLeft(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, GoesRight(exampleRows, trivial, Falls(exampleRows, trivial, Falls(exampleRows, trivial, Leaves(exampleRows, trivial))))))))))))))))))))))))
+  Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesRight(trivial, Falls(trivial, Falls(trivial, GoesRight(trivial, Falls(trivial, Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, GoesRight(trivial, Falls(trivial, Falls(trivial, Leaves(trivial))))))))))))))))))))))))
 // the second and the third drawing are two timelines: their choices differ
 erased function twoTimelines(e : Id<List<Went>>[alternatingWent, roundaboutWent]) -> Absurd = switch e { }
-erased function drawn() -> Lived(exampleRows, MkPos(Z, S(S(S(S(S(S(S(Z)))))))), roundaboutWent) = MkLived(exampleRows, MkPos(Z, S(S(S(S(S(S(S(Z)))))))), roundaboutWent, trivial, roundabout())
+erased function drawn() -> Lived(exampleRows, MkPos(Z, S(S(S(S(S(S(S(Z)))))))), roundaboutWent) = MkLived(trivial, roundabout())
 
 // Each rule on a small diagram: the S above a splitter whose right side is off the diagram.
 //   .S
@@ -525,11 +525,11 @@ erased function drawn() -> Lived(exampleRows, MkPos(Z, S(S(S(S(S(S(S(Z)))))))), 
 // Two timelines: left (down to the bottom and out), and right, out at the side.
 const smallLines : List<String> = Cons(".S", Cons(".^", Cons("..", Nil)));
 const smallRows : List<List<Cell>> = Cons(Cons(Space, Cons(Start, Nil)), Cons(Cons(Space, Cons(Splitter, Nil)), Cons(Cons(Space, Cons(Space, Nil)), Nil)));
-const small : Manifold(smallLines) = MkManifold(smallLines, MkRead(render, smallLines, smallRows, trivial), trivial);
+const small : Manifold(smallLines) = MkManifold(MkRead(smallRows, trivial), trivial);
 erased function smallLeft() -> Run(smallRows)[Some(MkPos(Z, S(Z))), Cons(WentLeft, Nil)] =
-  Falls(smallRows, trivial, GoesLeft(smallRows, trivial, Falls(smallRows, trivial, Falls(smallRows, trivial, Leaves(smallRows, trivial)))))
+  Falls(trivial, GoesLeft(trivial, Falls(trivial, Falls(trivial, Leaves(trivial)))))
 erased function smallRight() -> Run(smallRows)[Some(MkPos(Z, S(Z))), Cons(WentRight, Nil)] =
-  Falls(smallRows, trivial, GoesRight(smallRows, trivial, Leaves(smallRows, trivial)))
+  Falls(trivial, GoesRight(trivial, Leaves(trivial)))
 // the counts: the program's table passes the test, and the answer is 2
 const smallTable : List<List<Bin>> = Cons(Cons(one, Cons(B0(one), Nil)), Cons(Cons(one, Cons(B0(one), Nil)), Cons(Cons(one, Cons(one, Nil)), Nil)));
 const smallTwo : Id<String>[reportOn(smallLines, small, smallTable), "2"] = Refl;
@@ -547,7 +547,7 @@ const smallOne : Id<String>[reportOn(smallLines, small, Cons(Cons(one, Cons(one,
 //   .^^
 const pairLines : List<String> = Cons("..S", Cons(".^^", Nil));
 const pairRows : List<List<Cell>> = Cons(Cons(Space, Cons(Space, Cons(Start, Nil))), Cons(Cons(Space, Cons(Splitter, Cons(Splitter, Nil))), Nil));
-const pair : Manifold(pairLines) = MkManifold(pairLines, MkRead(render, pairLines, pairRows, trivial), trivial);
+const pair : Manifold(pairLines) = MkManifold(MkRead(pairRows, trivial), trivial);
 const pairRefused : Id<String>[reportOn(pairLines, pair, Cons(Cons(one, Cons(one, Cons(B0(one), Nil))), Cons(Cons(one, Cons(B0(one), Cons(B0(one), Nil))), Nil))),
   "refused: the counts found don't fit the rules"] = Refl;
 erased function pairNever(t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg(pairRows, t)))) -> Absurd =
@@ -560,6 +560,6 @@ erased function pairNever(t : List<List<Bin>>, ok : IsTrue(allPass<CL>(holds, lg
           settledHere(pairRows, t, ok, S(Z), S(Z), trivial),
           fromCell(pairRows, t, Some(MkPos(S(Z), S(Z))), isSplitter, trivial)))))
 erased function backAndForth() -> Run(pairRows)[Some(MkPos(S(Z), S(S(Z)))), Cons(WentLeft, Cons(WentRight, Cons(WentLeft, Cons(WentRight, Cons(WentRight, Nil)))))] =
-  GoesLeft(pairRows, trivial, GoesRight(pairRows, trivial, GoesLeft(pairRows, trivial, GoesRight(pairRows, trivial, GoesRight(pairRows, trivial, Leaves(pairRows, trivial))))))
+  GoesLeft(trivial, GoesRight(trivial, GoesLeft(trivial, GoesRight(trivial, GoesRight(trivial, Leaves(trivial))))))
 
 export { Went, WentLeft, WentRight, Run, Timeline, Lived, Timelines }

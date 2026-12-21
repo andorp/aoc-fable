@@ -211,6 +211,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function iter(n, f, x) {
   const $s = n;
   switch ($s.tag) {
@@ -278,10 +282,6 @@ function trimEndAt($p0, $p1, $p2) {
       }
     }
   }
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 const Digit$whas$wFinite = { all: () => Cons(D0, Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Cons(D8, Cons(D9, Nil)))))))))) };

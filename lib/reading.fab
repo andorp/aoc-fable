@@ -48,7 +48,7 @@ data Read<A>(render : (A) -> String, text : List<String>) {
 
 // keep a reading only if it prints back as the text
 function keepRead<A>(render : (A) -> String, text : List<String>, xs : List<A>) -> Option<Read<A>(render, text)> =
-  whenTrue(printsAs<A>(render, xs, text), (ok) => Some(MkRead(render, text, xs, ok)), None)
+  whenTrue(printsAs<A>(render, xs, text), (ok) => Some(MkRead(xs, ok)), None)
 
 // read each line with a guess that may be wrong, and keep the result only if it prints back
 function readBack<A>(render : (A) -> String, guess : (String) -> A, text : List<String>) -> Option<Read<A>(render, text)> =
@@ -95,7 +95,7 @@ data Doc<A>(write : (A) -> List<String>, text : List<String>) {
 function readDoc<A>(write : (A) -> List<String>, guess : (List<String>) -> A, text : List<String>) -> Option<Doc<A>(write, text)> =
   keepDoc<A>(write, text, guess(text))
 function keepDoc<A>(write : (A) -> List<String>, text : List<String>, doc : A) -> Option<Doc<A>(write, text)> =
-  whenTrue(sameLines(write(doc), text), (ok) => Some(MkDoc(write, text, doc, ok)), None)
+  whenTrue(sameLines(write(doc), text), (ok) => Some(MkDoc(doc, ok)), None)
 
 // ---------------------------------------------------------------------------
 // R3. Plain helpers for the guess

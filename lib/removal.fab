@@ -106,7 +106,7 @@ erased function legalAll<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), gro
 erased function oneMore<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), gone : List<A>, x : A, t : List<A>, fresh : (e : Elem<A>[x, t]) -> Absurd, ok : can(gone, x),
     o : Or(Elem<A>[x, appendList(t, gone)], can(appendList(t, gone), x)), l : Legal<A>(can)[appendList(t, gone)]) -> Legal<A>(can)[Cons(x, appendList(t, gone))] = switch o {
   InL(e) => switch notYet(can, once, gone, x, t, fresh, ok, elemSplit(x, t, gone, e)) { };
-  InR(h) => Take(can, h, l);
+  InR(h) => Take(h, l);
 }
 erased function notYet<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), gone : List<A>, x : A, t : List<A>, fresh : (e : Elem<A>[x, t]) -> Absurd, ok : can(gone, x),
     o : Or(Elem<A>[x, t], Elem<A>[x, gone])) -> Absurd = orCase<Elem<A>[x, t], Elem<A>[x, gone], Absurd>(o)((a) => fresh(a))((b) => once(gone, x, ok, b))
@@ -129,14 +129,14 @@ function Ready<A>(can : (List<A>, A) -> Prop, when : (A) -> Option<Nat>) -> Prop
 // THE THEOREM about schedules: a right one can be carried out, round after round
 erased function rounds<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), grows : Grows<A>(can), when : (A) -> Option<Nat>, ready : Ready<A>(can, when),
     size : (Nat) -> Int, batch : (k : Nat) -> HowMany<A>((x : A) => IsTrue(goesAt(when(x), k)), size(k)), k : Nat) -> Rounds<A>(can, when, k) = switch k {
-  Z => MkRounds(can, when, Z, Nil, Untouched(can), (x, e) => switch e { }, (x, h) => switch beforeZ(when(x), h) { });
+  Z => MkRounds(Nil, Untouched, (x, e) => switch e { }, (x, h) => switch beforeZ(when(x), h) { });
   S(j) => nextRound(can, once, grows, when, ready, size, j, batch(j), rounds(can, once, grows, when, ready, size, batch, j));
 }
 erased function beforeZ(o : Option<Nat>, h : IsTrue(goneBy(o, Z))) -> Absurd = switch o { None => h; Some(t) => notBelowZ(t, h); }
 erased function notBelowZ(t : Nat, h : IsTrue(natLt(t, Z))) -> Absurd = switch t { Z => h; S(p) => h; }
 erased function nextRound<A>(can : (List<A>, A) -> Prop, once : Once<A>(can), grows : Grows<A>(can), when : (A) -> Option<Nat>, ready : Ready<A>(can, when),
     size : (Nat) -> Int, j : Nat, b : HowMany<A>((x : A) => IsTrue(goesAt(when(x), j)), size(j)), done : Rounds<A>(can, when, j)) -> Rounds<A>(can, when, S(j)) = switch done {
-  MkRounds(gone, legal, only, every) => MkRounds(can, when, S(j), appendList(b.xs, gone),
+  MkRounds(gone, legal, only, every) => MkRounds(appendList(b.xs, gone),
     legalAll(can, once, grows, gone, legal, b.xs, b.once, (x, e) => ready(j, gone, only, every, x, b.only(x, e))),
     (x, e) => onlySoon(when, j, gone, b.xs, (y, m) => b.only(y, m), only, x, elemSplit(x, b.xs, gone, e)),
     (x, h) => everySoon(when, j, gone, b.xs, (y, m) => b.every(y, m), every, x, soon(when(x), j, h)));
@@ -153,12 +153,12 @@ erased function byNow(o : Option<Nat>, j : Nat, h : IsTrue(goesAt(o, j))) -> IsT
 }
 erased function byThen(o : Option<Nat>, j : Nat, h : IsTrue(goneBy(o, j))) -> IsTrue(goneBy(o, S(j))) = switch o { None => h; Some(t) => ltStep(t, j)(h); }
 erased function soon(o : Option<Nat>, j : Nat, h : IsTrue(goneBy(o, S(j)))) -> Or(IsTrue(goesAt(o, j)), IsTrue(goneBy(o, j))) = switch o {
-  None => InR(IsTrue(goesAt(None, j)), IsTrue(goneBy(None, j)), h);
+  None => InR(h);
   Some(t) => soonBy(t, j, ltCase(t, j, ltOr(t, j)(h)));
 }
 erased function soonBy(t : Nat, j : Nat, c : LtCase(t, j)) -> Or(IsTrue(goesAt(Some(t), j)), IsTrue(goneBy(Some(t), j))) = switch c {
-  IsBelow(h) => InR(IsTrue(natEq(t, j)), IsTrue(natLt(t, j)), h);
-  IsEnd(e) => InL(IsTrue(natEq(t, j)), IsTrue(natLt(t, j)), natEqOf(t, j, sym(e)));
+  IsBelow(h) => InR(h);
+  IsEnd(e) => InL(natEqOf(t, j, sym(e)));
 }
 
 export { Legal, Untouched, Take, Stuck, Removed, MkRemoved, Once, Grows, allGone, legalOnce, mostRemoved, oneRemoved, legalAll, goneBy, goesAt, Rounds, MkRounds, Ready, rounds }

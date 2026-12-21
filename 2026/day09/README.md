@@ -54,7 +54,7 @@ The code is in [`part1.fab`](part1.fab). Hitchhiker sections: §5 (refinement), 
 So `andL`/`andR`/`mp`, `both`/`implies` (used instead of `&&` in tested `Bool`s) and
 `transport` come from the repository's library, [`lib/`](../../lib/README.md), with the `Nat`-indexed
 list functions (`nth`, `dropNat`, `dropNth`, `dropStep`) and `fromListExact`, and we pass data
-parameters to constructors explicitly (`MkKnown(b, r, c, d, v, why)`).
+parameters to constructors explicitly (`MkKnown(b, r, c, d, v, why)`; since 0.48.1 they are implicit, `MkKnown(v, why)`).
 
 ## 1. Reading the puzzle as a specification
 
@@ -250,8 +250,8 @@ lemmas:
 function initLine(erased b : Board, erased r : Nat, erased c : Nat, row : List<Tile>, cells : List<Tile>,
     erased onRow : Id<Option<List<Tile>>>[nth<List<Tile>>(grid(b), r), Some(row)],
     erased left : Id<List<Tile>>[dropNat<Tile>(c, row), cells]) -> Line(b, r)[c] = switch cells {
-  Nil => LEnd(b, r, trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left)));
-  Cons(t, more) => LCell(b, r, initCell(b, r, c, t, trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left))),
+  Nil => LEnd(trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left)));
+  Cons(t, more) => LCell(initCell(b, r, c, t, trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left))),
                          initLine(b, r, S(c), row, more, onRow, dropStep(c, row, cells, left)));
 }
 ```
@@ -288,7 +288,7 @@ Each deduction is built with the constructor that justifies it, from what the ne
 function across(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erased here : IsTrue(live(at(b, r, c))), erased qr : Nat, erased qc : Nat,
     erased near : Id<Option<Pos>>[nb(r, c, d), Some(MkPos(qr, qc))], t : Tile, erased isAt : Id<Option<Tile>>[at(b, qr, qc), Some(t)],
     facing : Option<Known(b, qr, qc, opp(d))>) -> Option<Known(b, r, c, d)> = switch t {
-  Wall => Some(MkKnown(b, r, c, d, false, ByBlocked(b, here, wallBlocks(b, r, c, d, qr, qc, near, isAt))));
+  Wall => Some(MkKnown(false, ByBlocked(here, wallBlocks(b, r, c, d, qr, qc, near, isAt))));
   Trace(s) => mirrored(b, r, c, d, here, qr, qc, near, facing);
   Damaged => mirrored(b, r, c, d, here, qr, qc, near, facing);
 }
@@ -300,11 +300,11 @@ and for "exactly two", from two sides a and e already known:
 function samePair(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erased here : IsTrue(live(at(b, r, c))), a : Dir, e : Dir,
     v1 : Bool, erased w1 : Side(b)[r, c, a, v1], v2 : Bool, erased w2 : Side(b)[r, c, e, v2], erased split : IsTrue(apart(a, e, d))) -> Option<Known(b, r, c, d)> {
   if (v1) {
-    if (v2) { return Some(MkKnown(b, r, c, d, false, ByTwo(b, here, w1, w2, split))); }
+    if (v2) { return Some(MkKnown(false, ByTwo(here, w1, w2, split))); }
     return None;
   }
   if (v2) { return None; }
-  return Some(MkKnown(b, r, c, d, true, ByTwo(b, here, w1, w2, split)));
+  return Some(MkKnown(true, ByTwo(here, w1, w2, split)));
 }
 ```
 
@@ -459,7 +459,7 @@ says they show the board's tiles. `certify` runs `closed` once and builds all fo
 ```fable
 function certify(erased b : Board, g : Grid(b)[Z]) -> Option<Answer(b)> =
   whenTrue(closed(views(b, g)), (ok) =>
-    Some(MkAnswer(b, views(b, g), tilesOf(b, g), soundOf(b, g),
+    Some(MkAnswer(views(b, g), tilesOf(b, g), soundOf(b, g),
       (r : Nat, c : Nat, d : Dir, v : Bool, w : Side(b)[r, c, d, v]) => complete(b, g, ok, r, c, d, v, w),
       shapedOf(views(b, g), ok))), None)
 ```
@@ -511,7 +511,7 @@ tests below tile the board in both directions.
 function deduce(b : Board) -> Grid(b)[Z] {
   let g : Grid(b)[Z] = initGrid(b, Z, grid(b), Refl);
   while (true) {
-    const s = sweepGrid(b, Z, g, ATop(b));
+    const s = sweepGrid(b, Z, g, ATop);
     g = s.grid;
     if (!s.changed) { break; }
   }
@@ -527,7 +527,7 @@ is pure, so instead of setting a variable it returns the flag with the line it r
 data Swept(b : Board, r : Nat, c : Nat) { MkSwept(line : Line(b, r)[c], changed : Bool) }
 
 function consCell(erased b : Board, erased r : Nat, erased c : Nat, y : Cell(b, r, c), g : Bool, s : Swept(b, r, S(c))) -> Swept(b, r, c) = switch s {
-  MkSwept(line, ch) => MkSwept(b, r, c, LCell(b, r, y, line), g ? true : ch);
+  MkSwept(line, ch) => MkSwept(LCell(y, line), g ? true : ch);
 }
 ```
 

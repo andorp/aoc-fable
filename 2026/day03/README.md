@@ -334,7 +334,7 @@ data AlignedCount(forest : Forest) { MkAlignedCount(n : Int, erased ok : IsTrue(
 
 ```fable
 function answer(forest : Forest, n : Int) -> Option<AlignedCount(forest)> =
-  whenTrue(n === squares(forest), (ok) => Some(MkAlignedCount(forest, n, ok)), None)
+  whenTrue(n === squares(forest), (ok) => Some(MkAlignedCount(n, ok)), None)
 ```
 
 The check is Day 1's (Day 1, section 4): `whenTrue` runs the comparison, and only when it
@@ -345,7 +345,7 @@ that it is the specification's count for this map. `forest` is a parameter of th
 field (§23).
 
 So the type of `answer` says what it returns, not only what it checks. To put a number into an
-`AlignedCount(forest)`, you need the proof for *that* number: `MkAlignedCount(forest, n + 1, ok)`
+`AlignedCount(forest)`, you need the proof for *that* number: `MkAlignedCount(n + 1, ok)`
 is a type error (variant 6 below).
 
 Our first version used the form Days 1 and 2 had at the time, a gate function:
@@ -362,7 +362,7 @@ is the board (`TopThree`) or the route (`Rearranged`), and a specification funct
 part 1's `travel`) turns it into the answer. Here the answer *is* the checked number, so the type
 carries the number itself all the way out.
 
-The constructor takes its data parameter explicitly, `MkAlignedCount(forest, n, ok)` (§6), and
+The constructor takes its data parameter implicitly since fable 0.48.1, `MkAlignedCount(n, ok)` (the release 0.48.0 wanted it written out, `MkAlignedCount(forest, n, ok)`; §6), and
 `count.n` projects the number (`main` prints `showInt(count.n)`). In the generated JavaScript,
 both the parameter and the proof are gone:
 
@@ -705,7 +705,7 @@ data SquareCount(forest : Forest) { MkSquareCount(n : Int, erased ok : IsTrue(is
 
 ```fable
 function answer(forest : Forest, n : Int) -> Option<SquareCount(forest)> =
-  whenTrue(isSquareCount(forest, n), (ok) => Some(MkSquareCount(forest, n, ok)), None)
+  whenTrue(isSquareCount(forest, n), (ok) => Some(MkSquareCount(n, ok)), None)
 ```
 
 This is part 1's pattern (section 6), with this part's specification: four sides per square, and
@@ -800,7 +800,7 @@ Variant 6 is the instructive one:
 
 These don't compile:
 
-7. **Tamper with the count.** `MkSquareCount(forest, n + 1, ok)`:
+7. **Tamper with the count.** `MkSquareCount(n + 1, ok)`:
    ```
    type error: cannot unify IsTrue(isSquareCount(forest, n)) with IsTrue(isSquareCount(forest, n+1))
    ```
@@ -813,7 +813,7 @@ These don't compile:
    type error: cannot unify IsTrue(4*n===sides(forest)) with IsTrue(isSquareCount(forest, n))
    ```
    The proof must be for the condition the type names, not a similar one.
-9. **Fake it.** `MkSquareCount(forest, n, trivial)` (with `trivial` imported):
+9. **Fake it.** `MkSquareCount(n, trivial)` (with `trivial` imported):
    ```
    type error: cannot unify Truth with IsTrue(isSquareCount(forest, n))
    ```

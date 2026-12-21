@@ -250,6 +250,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -600,19 +604,15 @@ function mergePass(c, a, buf, n, w, d) {
   }
 }
 
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
-}
-
 function both(a, b) {
   return a ? b : false;
 }
 
-function parseUnsigned(s) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(s) {
   return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -676,7 +676,7 @@ function bitsEq($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(r) {
+function $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(r) {
   const $s = r;
   switch ($s.tag) {
     case "BE": { return BE; }
@@ -685,7 +685,7 @@ function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(r) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd(r) {
+function $n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd(r) {
   return B1(r);
 }
 
@@ -774,7 +774,7 @@ function add($p0, $p1, $p2) {
   $p2 = false;
   continue;
 } else {
-  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, false));
+  let $b = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(add(x, y, false));
   if ($t === undefined) {
     return $b;
   } else {
@@ -783,7 +783,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   default: { let y = $v1.rest; if (c) {
-  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
+  let $b = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -823,7 +823,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   case "B0": { let y = $v1.rest; if (c) {
-  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
+  let $b = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -856,7 +856,7 @@ function add($p0, $p1, $p2) {
   $p2 = true;
   continue;
 } else {
-  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
+  let $b = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -881,8 +881,8 @@ function pred(a) {
   const $s = a;
   switch ($s.tag) {
     case "BE": { return None; }
-    case "B0": { return mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, pred($s.rest)); }
-    default: return Some($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl($s.rest));
+    case "B0": { return mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, pred($s.rest)); }
+    default: return Some($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl($s.rest));
   }
 }
 
@@ -892,18 +892,18 @@ function sub(x, m, b) {
     case "BE": { return b ? pred(x) : Some(x); }
     case "B0": { let y = $s.rest; const $s$1 = x; switch ($s$1.tag) {
   case "BE": { return None; }
-  case "B0": { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
-  default: { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, false)); }
+  case "B0": { let u = $s$1.rest; return b ? mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl, sub(u, y, false)); }
+  default: { let u = $s$1.rest; return b ? mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl, sub(u, y, false)) : mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, sub(u, y, false)); }
 } }
     default: { let y = $s.rest; const $s$1 = x; switch ($s$1.tag) {
   case "BE": { return None; }
-  case "B0": { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)); }
-  default: { let u = $s$1.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
+  case "B0": { let u = $s$1.rest; return b ? mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl, sub(u, y, true)) : mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, sub(u, y, true)); }
+  default: { let u = $s$1.rest; return b ? mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl, sub(u, y, false)); }
 } }
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(w) {
+function $n$d$n$d$d$n$d$n$d$dlib$dbits$m$half(w) {
   const $s = w;
   switch ($s.tag) {
     case "BE": { return Some(BE); }
@@ -1038,10 +1038,10 @@ function part1$m$shift(q, dx, dy) {
 }
 
 function halfway(a, b) {
-  const $s = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(add(a.x, b.x, false));
+  const $s = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$half(add(a.x, b.x, false));
   switch ($s.tag) {
     case "None": { return None; }
-    default: { const $s$1 = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(add(a.y, b.y, false)); switch ($s$1.tag) {
+    default: { const $s$1 = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$half(add(a.y, b.y, false)); switch ($s$1.tag) {
   case "None": { return None; }
   default: return Some(MkPos($s.value, $s$1.value));
 } }
@@ -1131,7 +1131,7 @@ function signed(s) {
   const $s = stringSplit(s, "");
   switch ($s.tag) {
     case "Nil": { return None; }
-    default: { let c = $s.head; let rest = $s.tail; return String$whas$wEq.eq(c, "+") ? parseUnsigned(joinWith("", rest)) : String$whas$wEq.eq(c, "-") ? negOpt(parseUnsigned(joinWith("", rest))) : None; }
+    default: { let c = $s.head; let rest = $s.tail; return String$whas$wEq.eq(c, "+") ? $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(joinWith("", rest)) : String$whas$wEq.eq(c, "-") ? negOpt($n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(joinWith("", rest))) : None; }
   }
 }
 
@@ -1198,7 +1198,7 @@ function rawOf(ws) {
     case "None": { return None; }
     default: { let v = $sw.value; return Some(RAt(w0, v.x, v.y)); }
   }
-}))(pairOf(w3, parseUnsigned)) : None; }
+}))(pairOf(w3, $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned)) : None; }
     default: { let w4 = $sw.head; let r4 = $sw.tail; {
   const $sw = r4;
   switch ($sw.tag) {
@@ -1564,18 +1564,18 @@ function onlyAt($p0, $p1, $p2) {
     let ts = $p2;
     let $v = ts;
     switch ($v.tag) {
-      case "Nil": { return natEq(c, Z); }
+      case "Nil": { return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(c, Z); }
       default: { let t = $v.head; let rest = $v.tail; let $v1 = t; {
   let n = $v1.n;
   let a = $v1.plus;
   let b = $v1.minus;
-  if (natEq(a, b)) {
+  if ($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(a, b)) {
     $p0 = x;
     $p1 = c;
     $p2 = rest;
     continue;
   } else {
-    return both(nameEq(n, x), both(natEq(b, Z), (((a) => (((b) => a ? b : false))(onlyAt(x, Z, rest))))(natEq(a, c))));
+    return both(nameEq(n, x), both($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(b, Z), (((a) => (((b) => a ? b : false))(onlyAt(x, Z, rest))))($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(a, c))));
   }
 } }
     }

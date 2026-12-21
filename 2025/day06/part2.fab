@@ -177,7 +177,7 @@ erased function fastIs2(sheet : Sheet) -> Id<Option<Int>>[fast2(sheet), grandTot
 
 // The answer: the pass's result, with the proof that it is the grand total
 data Total2(sheet : Sheet) { MkTotal2(n : Option<Int>, erased ok : Id<Option<Int>>[n, grandTotal2(sheet)]) }
-function total2(sheet : Sheet) -> Total2(sheet) = MkTotal2(sheet, fast2(sheet), fastIs2(sheet))
+function total2(sheet : Sheet) -> Total2(sheet) = MkTotal2(fast2(sheet), fastIs2(sheet))
 
 // ---------------------------------------------------------------------------
 // 4. Pins: the puzzle's example, and what the reading refuses

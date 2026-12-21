@@ -256,7 +256,7 @@ data SquareCount(forest : Forest) { MkSquareCount(n : Int, erased ok : IsTrue(is
 // Count fast, then check the count against the specification.
 // A bug in `fastCount` gives `None`, never a wrong number.
 function answer(forest : Forest, n : Int) -> Option<SquareCount(forest)> =
-  whenTrue(isSquareCount(forest, n), (ok) => Some(MkSquareCount(forest, n, ok)), None)
+  whenTrue(isSquareCount(forest, n), (ok) => Some(MkSquareCount(n, ok)), None)
 
 // Helpers: a certified count, or the refusal.
 function shown(forest : Forest, o : Option<SquareCount(forest)>) -> String =

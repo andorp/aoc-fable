@@ -411,7 +411,7 @@ erased function upTo2(len : Nat, v : Nat, tot : Nat, l : Nat, hr : IsTrue(natLeq
 erased function fewest2Of(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, plan : List<Fin[m.b]>, reached : IsTrue(configures2(m, plan)),
     hall : IsTrue(tableOk(m, bucketsOf(m), t)), hr : IsTrue(rootOk(lookFor(m, t, goalOf(m.n, m.jolts)), lengthNat<Fin[m.b]>(plan))))
     -> Fewest2(m, lengthNat<Fin[m.b]>(plan)) =
-  MkLeast(Presses2(m), lengthNat<Fin[m.b]>(plan), Pushes2(m, plan, reached),
+  MkLeast(Pushes2(plan, reached),
     (k : Nat, c : Configured2(m)[k]) => atLeast2(m, t, hall, lengthNat<Fin[m.b]>(plan), lookFor(m, t, goalOf(m.n, m.jolts)), Refl, hr)(k, c))
 
 // "No plan" proven the same way: a table that passes, with `None` at the requirements' state, leaves no plan, since
@@ -452,18 +452,18 @@ function certifyWith(m : Machine, plan : List<Fin[m.b]>, t : Tab<Vec<Nat>[m.n], 
   whenTrue(configures2(m, plan), (reached) =>
     whenTrue(tableOk(m, bk, t), (ok) =>
       whenTrue(rootOk(lookFor(m, t, goalOf(m.n, m.jolts)), lengthNat<Fin[m.b]>(plan)), (hr) =>
-        FoundIt2(m, MkSolved2(m, lengthNat<Fin[m.b]>(plan), fewest2Of(m, t, plan, reached, tableAt(m, t, bk, eb, ok), hr))),
-        NotFound2(m, ": the requirements' state is not in the table with a value at least the plan's length")),
-      NotFound2(m, ": an entry of the table fails its test")),
-    NotFound2(m, ": the plan doesn't meet the requirements"))
+        FoundIt2(MkSolved2(lengthNat<Fin[m.b]>(plan), fewest2Of(m, t, plan, reached, tableAt(m, t, bk, eb, ok), hr))),
+        NotFound2(": the requirements' state is not in the table with a value at least the plan's length")),
+      NotFound2(": an entry of the table fails its test")),
+    NotFound2(": the plan doesn't meet the requirements"))
 // the two tests that prove "no plan"
 function certifyNone(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>) -> Found2(m) = noneWith(m, t, bucketsOf(m), Refl)
 function noneWith(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, bk : Buckets(m), erased eb : Id<Buckets(m)>[bucketsOf(m), bk]) -> Found2(m) =
   whenTrue(tableOk(m, bk, t), (ok) =>
     whenTrue(rootNone(lookFor(m, t, goalOf(m.n, m.jolts))), (hn) =>
-      NoPlan2(m, (k : Nat, c : Configured2(m)[k]) => noneAt(m, t, tableAt(m, t, bk, eb, ok), lookFor(m, t, goalOf(m.n, m.jolts)), Refl, hn)(k, c)),
-      NotFound2(m, ": the requirements' state is not in the table with no plan")),
-    NotFound2(m, ": an entry of the table fails its test"))
+      NoPlan2((k : Nat, c : Configured2(m)[k]) => noneAt(m, t, tableAt(m, t, bk, eb, ok), lookFor(m, t, goalOf(m.n, m.jolts)), Refl, hn)(k, c)),
+      NotFound2(": the requirements' state is not in the table with no plan")),
+    NotFound2(": an entry of the table fails its test"))
 erased function tableAt(m : Machine, t : Tab<Vec<Nat>[m.n], Option<Nat>>, bk : Buckets(m),
     eb : Id<Buckets(m)>[bucketsOf(m), bk], ok : IsTrue(tableOk(m, bk, t))) -> IsTrue(tableOk(m, bucketsOf(m), t)) =
   transport<Buckets(m)>((c : Buckets(m)) => IsTrue(tableOk(m, c, t)), sym(eb))(ok)
@@ -593,7 +593,7 @@ effect function prepare(m : Machine) -{IO}-> Ctx(m) {
     const p = parityCode(arrayGetOr(sums, i, zero)!);
     arraySet(buckets, p, Cons(i, arrayGetOr(buckets, p, Nil)!))!;
   }
-  return MkCtx(m, sums, sizes, buckets, hashMapNew()!, hashMapNew()!, arrayNew()!);
+  return MkCtx(sums, sizes, buckets, hashMapNew()!, hashMapNew()!, arrayNew()!);
 }
 
 // The fewest presses to the counters st, -1 if no plan reaches them: f(0) = 0, and otherwise the best over the sets
@@ -645,21 +645,21 @@ function pressN(x : Int, j : Int, acc : List<Int>) -> List<Int> = x <= 0 ? acc :
 
 function machineNo(which : Int, what : String) -> String = strcat(strcat("machine ", showInt(which)), what)
 function labelled(erased m : Machine, which : Int, f : Found2(m)) -> Found2(m) = switch f {
-  NotFound2(why) => NotFound2(m, machineNo(which, why));
+  NotFound2(why) => NotFound2(machineNo(which, why));
   FoundIt2(solved) => f;
   NoPlan2(none) => f;
 }
 
 effect function solveMachine2(m : Machine, which : Int) -{IO}-> Found2(m) {
   const jolts = m.jolts;
-  if (length(jolts) !== natToIntAcc(m.n, 0)) { return NotFound2(m, machineNo(which, ": not one joltage requirement per counter")); }
-  if (any((j : Int) => j < 0, jolts)) { return NotFound2(m, machineNo(which, ": a negative joltage requirement")); }
+  if (length(jolts) !== natToIntAcc(m.n, 0)) { return NotFound2(machineNo(which, ": not one joltage requirement per counter")); }
+  if (any((j : Int) => j < 0, jolts)) { return NotFound2(machineNo(which, ": a negative joltage requirement")); }
   const cx = prepare(m)!;
   const best = value(m, cx, jolts)!;
   if (best < 0) { return labelled(m, which, certifyNone(m, tabFromItems(cx.items)!)); }
   const xs = countsFrom(m, cx, jolts, natToIntAcc(m.b, 0))!;
   return switch allSome(map((j : Int) => fromInt(j, m.b), planOf(xs, 0, Nil))) {
-    None => NotFound2(m, machineNo(which, ": the search named a button the machine doesn't have"));
+    None => NotFound2(machineNo(which, ": the search named a button the machine doesn't have"));
     Some(plan) => labelled(m, which, certify2(m, plan, tabFromItems(cx.items)!));
   };
 }
@@ -677,19 +677,19 @@ data Outcome2(ms : List<Machine>) {
 
 // Helper, not in the challenge: one machine more, in front of the machines already certified (as in part 1).
 function addOne2(erased m : Machine, erased done : List<Machine>, one : Found2(m), a : Answer2(done), which : Int) -> Outcome2(Cons(m, done)) = switch one {
-  NotFound2(why) => Refused2(Cons(m, done), why);
-  NoPlan2(none) => Unmet2(Cons(m, done), machineNo(which, ": no presses configure its counters"), m, Here, none);
-  FoundIt2(solved) => Certified2(Cons(m, done), MkAnswer2(Cons(m, done), natAdd(solved.k, a.total), TCons(Fewest2, solved.fewest, a.ok)));
+  NotFound2(why) => Refused2(why);
+  NoPlan2(none) => Unmet2(machineNo(which, ": no presses configure its counters"), m, Here, none);
+  FoundIt2(solved) => Certified2(MkAnswer2(natAdd(solved.k, a.total), TCons(solved.fewest, a.ok)));
 }
 
 // Challenge: "What is the fewest button presses required to correctly configure the joltage level counters on all of
 // the machines?" From the last machine, a loop, as in part 1.
 effect function solveBack2(back : List<Machine>, erased done : List<Machine>, a : Answer2(done), which : Int) -{IO}-> Outcome2(reverseOnto(back, done)) =
   switch back {
-    Nil => Certified2(done, a);
+    Nil => Certified2(a);
     Cons(m, rest) => switch addOne2(m, done, solveMachine2(m, which)!, a, which) {
-      Refused2(why) => Refused2(reverseOnto(rest, Cons(m, done)), why);
-      Unmet2(why, mm, member, none) => Unmet2(reverseOnto(rest, Cons(m, done)), why, mm, elemRevOnto<Machine>(mm, rest, Cons(m, done), member), none);
+      Refused2(why) => Refused2(why);
+      Unmet2(why, mm, member, none) => Unmet2(why, mm, elemRevOnto<Machine>(mm, rest, Cons(m, done), member), none);
       Certified2(b) => solveBack2(rest, Cons(m, done), b, which - 1)!;
     };
   }
@@ -699,7 +699,7 @@ erased function answerOk2(ms : List<Machine>, a : Answer2(reverse(reverse(ms))))
   transportT((xs : List<Machine>) => Total(Fewest2)[xs, a.total], reverseReverse(ms))(a.ok)
 
 effect function report2(ms : List<Machine>) -{IO}-> String =
-  switch solveBack2(reverse(ms), Nil, MkAnswer2(Nil, Z, TNil(Fewest2)), length(ms))! {
+  switch solveBack2(reverse(ms), Nil, MkAnswer2(Z, TNil), length(ms))! {
     Refused2(why) => strcat("refused: ", why);
     Unmet2(why, m, member, none) => strcat("refused: ", why);
     Certified2(a) => printed2(reverse(reverse(ms)), a);

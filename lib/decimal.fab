@@ -235,13 +235,12 @@ function carryNat(carry : Bool, t : Nat) -> Nat = carry ? t : Z
 data Next(t : Nat, n : Nat, b : Bumped) { MkNext(same : Id<Nat>[tens(b.ds), t], up : Id<Nat>[natAdd(carryNat(b.carry, t), numeral(b.ds)), S(n)]) }
 
 erased function bumpIs(ds : List<Digit>) -> Next(tens(ds), numeral(ds), bump(ds)) = switch ds {
-  Nil => MkNext(S(Z), Z, MkBumped(true, Nil), Refl, Refl);
+  Nil => MkNext(Refl, Refl);
   Cons(d, rest) => bumpStep(d, rest, bump(rest), bumpIs(rest));
 }
 erased function bumpStep(d : Digit, rest : List<Digit>, b : Bumped, ih : Next(tens(rest), numeral(rest), b))
     -> Next(tens(Cons(d, rest)), numeral(Cons(d, rest)), bumpAt(d, b)) = switch b {
-  MkBumped(carry, r) => MkNext(tens(Cons(d, rest)), numeral(Cons(d, rest)), bumpBy(d, carry, r),
-    cong((z : Nat) => natMul(intToNat(10), z), ih.same),
+  MkBumped(carry, r) => MkNext(cong((z : Nat) => natMul(intToNat(10), z), ih.same),
     bumpUp(d, rest, carry, r, ih.same, ih.up));
 }
 

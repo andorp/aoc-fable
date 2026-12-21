@@ -37,8 +37,8 @@ prop Linked<A>(edge : (A, A) -> Prop)[a : A, b : A] {
   | Then<a : A, b : A, c : A>(l : Linked<A>(edge)[a, b], m : Linked<A>(edge)[b, c]) -> Linked<A>(edge)[a, c]
 }
 
-erased function thenOf<A>(edge : (A, A) -> Prop, a : A, b : A, c : A, l : Linked<A>(edge)[a, b], m : Linked<A>(edge)[b, c]) -> Linked<A>(edge)[a, c] = Then(edge, l, m)
-erased function backOf<A>(edge : (A, A) -> Prop, a : A, b : A, l : Linked<A>(edge)[a, b]) -> Linked<A>(edge)[b, a] = Back(edge, l)
+erased function thenOf<A>(edge : (A, A) -> Prop, a : A, b : A, c : A, l : Linked<A>(edge)[a, b], m : Linked<A>(edge)[b, c]) -> Linked<A>(edge)[a, c] = Then(l, m)
+erased function backOf<A>(edge : (A, A) -> Prop, a : A, b : A, l : Linked<A>(edge)[a, b]) -> Linked<A>(edge)[b, a] = Back(l)
 
 // ---------------------------------------------------------------------------
 // K2. Nothing missing: what every edge keeps, every chain keeps
@@ -104,7 +104,7 @@ erased function linkedIn<A>(edge : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -
 // K4. More edges, more chains (2025 Day 8 part 2)
 // ---------------------------------------------------------------------------
 
-erased function edgeOf<A>(edge : (A, A) -> Prop, a : A, b : A, e : edge(a, b)) -> Linked<A>(edge)[a, b] = Edge(edge, e)
+erased function edgeOf<A>(edge : (A, A) -> Prop, a : A, b : A, e : edge(a, b)) -> Linked<A>(edge)[a, b] = Edge(e)
 
 // a chain of one relation's edges is a chain of another's, if every edge of the first is one of the second
 erased function linkedMap<A>(edge : (A, A) -> Prop, edge2 : (A, A) -> Prop, f : (a : A, b : A, e : edge(a, b)) -> edge2(a, b),
@@ -112,6 +112,6 @@ erased function linkedMap<A>(edge : (A, A) -> Prop, edge2 : (A, A) -> Prop, f : 
   keepTo<A>(edge, (x : A) => Linked<A>(edge2)[a, x],
     (x : A, y : A, e : edge(x, y), m : Linked<A>(edge2)[a, x]) => thenOf<A>(edge2, a, x, y, m, edgeOf<A>(edge2, x, y, f(x, y, e))),
     (x : A, y : A, e : edge(x, y), m : Linked<A>(edge2)[a, y]) => thenOf<A>(edge2, a, y, x, m, backOf<A>(edge2, x, y, edgeOf<A>(edge2, x, y, f(x, y, e)))),
-    a, b, l)(Same(edge2))
+    a, b, l)(Same)
 
 export { Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, rootBelow, fromUp, noneUp, linkedRoot, linkedIn, edgeOf, linkedMap }

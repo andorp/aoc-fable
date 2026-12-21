@@ -304,7 +304,7 @@ function spotB<A>(seed : List<A>, p : Bin, hops : List<BHop>) -> Option<Spot<A>(
 
 function settleB<A>(seed : List<A>, p : Bin, hops : List<BHop>, o : Option<A>, erased e : Id<Option<A>>[bfollow(seed, p, hops), o]) -> Option<Spot<A>(seed, toNat(p))> = switch o {
   None => None;
-  Some(c) => Some(MkSpot(seed, toNat(p), c, blevel(hops), bfollowSound(seed, p, hops, c)(e), pinnedOf(seed, toNat(p), c, blevel(hops), bfollowSound(seed, p, hops, c)(e))));
+  Some(c) => Some(MkSpot(c, blevel(hops), bfollowSound(seed, p, hops, c)(e), pinnedOf(seed, toNat(p), c, blevel(hops), bfollowSound(seed, p, hops, c)(e))));
 }
 
 // Helper: "p + 1 is b", as a value the loop can match on.
@@ -314,7 +314,7 @@ function before(p : Bin, b : Bin) -> Option<Before(p, b)> = beforeBy(p, b, binEq
 
 function beforeBy(p : Bin, b : Bin, s : Bool, erased e : Id<Bool>[binEq(inc(p), b), s]) -> Option<Before(p, b)> {
   if (s) {
-    return Some(MkBefore(p, b, trans(sym(incSound(p)), binSound(inc(p), b, idIsTrue(binEq(inc(p), b), e)))));
+    return Some(MkBefore(trans(sym(incSound(p)), binSound(inc(p), b, idIsTrue(binEq(inc(p), b), e)))));
   } else {
     return None;
   }
@@ -328,12 +328,12 @@ data From(seed : List<String>, e : Bin) { MkFrom(p : Bin, word : Letters(seed)[p
 // and its letter goes in front. `chains` holds one chain per position, the
 // last position first. A loop, however long the password.
 function spellB(seed : List<String>, b : Bin, erased e : Bin, acc : Letters(seed)[b, e], chains : List<Chain>) -> Option<From(seed, e)> = switch chains {
-  Nil => Some(MkFrom(seed, e, b, acc));
+  Nil => Some(MkFrom(b, acc));
   Cons(ch, more) => switch before(ch.at, b) {
     None => None;
     Some(bf) => switch spotB(seed, ch.at, ch.hops) {
       None => None;
-      Some(sp) => spellB(seed, ch.at, e, Then(seed, sp, bf.e, acc), more);
+      Some(sp) => spellB(seed, ch.at, e, Then(sp, bf.e, acc), more);
     };
   };
 }
@@ -367,7 +367,7 @@ erased function countOf(n : Nat, p : Bin, e : Bin, h : IsTrue(binEq(e, natBinOnt
 // position from the plain code's start to its end e has a certified letter,
 // and the word starts at start + offset - 1 and has n letters.
 function passwordOf(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, e : Bin, chains : List<Chain>) -> Option<Password(seed, sd, od, n)> =
-  switch spellB(seed, e, e, Ends(seed), chains) {
+  switch spellB(seed, e, e, Ends, chains) {
     None => None;
     Some(w) => switch w { MkFrom(p, word) => finish(seed, sd, od, n, p, e, word, wordTest(sd, od, n, p, e), Refl); };
   }
@@ -375,7 +375,7 @@ function passwordOf(seed : List<String>, sd : List<Digit>, od : List<Digit>, n :
 function finish(seed : List<String>, sd : List<Digit>, od : List<Digit>, n : Nat, p : Bin, e : Bin, word : Letters(seed)[p, e], s : Bool,
     erased t : Id<Bool>[wordTest(sd, od, n, p, e), s]) -> Option<Password(seed, sd, od, n)> {
   if (s) {
-    return Some(MkPassword(seed, sd, od, n, p, e,
+    return Some(MkPassword(p, e,
       firstOf(sd, od, p, andL(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)), idIsTrue(wordTest(sd, od, n, p, e), t))),
       countOf(n, p, e, andR(binEq(inc(p), add(binNum(sd), binNum(od))), binEq(e, natBinOnto(n, p)), idIsTrue(wordTest(sd, od, n, p, e), t))),
       word));

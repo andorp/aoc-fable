@@ -267,7 +267,7 @@ erased function counted(g : Grid) -> HowMany<Pos>(XmasAt(g), countPasses<Letter>
     (p, h) => toSpec(g, p)(h), (p, h) => toTest(g, p)(h))
 
 // Challenge: "How many times does an X-MAS appear?": one walk, O(cells), and nothing to refuse
-function solve(g : Grid) -> Answer2(g) = MkAnswer2(g, countPasses<Letter>(xTest, g), counted(g))
+function solve(g : Grid) -> Answer2(g) = MkAnswer2(countPasses<Letter>(xTest, g), counted(g))
 
 effect function main() -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day04/input"; };

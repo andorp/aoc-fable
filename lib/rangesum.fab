@@ -66,8 +66,7 @@ function NoneIn(bad : (Nat) -> Prop, n : Nat, m : Nat) -> Prop =
 erased function skip(bad : (Nat) -> Prop, from : Nat, n : Nat, m : Nat, s : Int, sum : Adds(bad, from)[n, s], none : NoneIn(bad, n, m), k : Nat, room : Id<Bool>[natLeq(natAdd(k, n), m), true])
     -> Adds(bad, from)[natAdd(k, n), s] = switch k {
   Z => sum;
-  S(j) => Ignore(bad, from,
-    skip(bad, from, n, m, s, sum, none, j, natLeqTrans(natAdd(j, n), S(natAdd(j, n)), m, leqSucc(natAdd(j, n)), room)),
+  S(j) => Ignore(skip(bad, from, n, m, s, sum, none, j, natLeqTrans(natAdd(j, n), S(natAdd(j, n)), m, leqSucc(natAdd(j, n)), room)),
     (h) => none(natAdd(j, n), leqPlusSelf(j, n), room, h));
 }
 erased function skipTo(bad : (Nat) -> Prop, from : Nat, n : Nat, m : Nat, s : Int, sum : Adds(bad, from)[n, s], up : Id<Bool>[natLeq(n, m), true], none : NoneIn(bad, n, m))

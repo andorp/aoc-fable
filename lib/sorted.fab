@@ -630,10 +630,10 @@ data Scan<A>(r : (A, A) -> Bool, xs : List<A>) {
 function scanFrom<A>(r : (A, A) -> Bool, erased xs : List<A>, seen : List<A>, x : A, rest : List<A>,
     erased e1 : Id<Bool>[inOrder<A>(r, xs), inOrder<A>(r, Cons(x, rest))], erased e2 : Id<List<A>>[xs, reverseOnto(seen, Cons(x, rest))])
     -> Scan<A>(r, xs) = switch rest {
-  Nil => Clean(r, xs, e1);
+  Nil => Clean(e1);
   Cons(y, more) => switch decideBool(r(x, y)) {
     Passes(yes) => scanFrom<A>(r, xs, Cons(x, seen), y, more, keepStep<A>(r, xs, x, y, more, e1, yes), e2);
-    Fails(no) => Break(r, xs, reverse(seen), x, y, more, trans(e2, revOntoAppend<A>(seen, Cons(x, Cons(y, more)))), no);
+    Fails(no) => Break(reverse(seen), x, y, more, trans(e2, revOntoAppend<A>(seen, Cons(x, Cons(y, more)))), no);
   };
 }
 // Helper: a first step that passes leaves the rest to decide
@@ -642,7 +642,7 @@ erased function keepStep<A>(r : (A, A) -> Bool, xs : List<A>, x : A, y : A, more
     -> Id<Bool>[inOrder<A>(r, xs), inOrder<A>(r, Cons(y, more))] =
   trans(e1, cong((z : Bool) => both(z, inOrder<A>(r, Cons(y, more))), yes))
 function scanChain<A>(r : (A, A) -> Bool, xs : List<A>) -> Scan<A>(r, xs) = switch xs {
-  Nil => Clean(r, Nil, Refl);
+  Nil => Clean(Refl);
   Cons(x, rest) => scanFrom<A>(r, Cons(x, rest), Nil, x, rest, Refl, Refl);
 }
 
@@ -652,12 +652,12 @@ function almostInOrder<A>(r : (A, A) -> Bool, xs : List<A>) -> Bool =
 
 // the test, decided with its evidence: one scan, and at most two more walks (`inOrderLoop`)
 function decideAlmost<A>(r : (A, A) -> Bool, xs : List<A>) -> Decided(almostInOrder<A>(r, xs)) = switch scanChain<A>(r, xs) {
-  Clean(ok) => Passes(almostInOrder<A>(r, xs), cleanAlmost<A>(r, xs, ok));
+  Clean(ok) => Passes(cleanAlmost<A>(r, xs, ok));
   Break(pre, a, b, post, at, bad) => switch decideBool(inOrderLoop<A>(r, appendList(pre, Cons(b, post)))) {
-    Passes(y1) => Passes(almostInOrder<A>(r, xs), withoutA<A>(r, xs, pre, a, b, post, at, y1));
+    Passes(y1) => Passes(withoutA<A>(r, xs, pre, a, b, post, at, y1));
     Fails(n1) => switch decideBool(inOrderLoop<A>(r, appendList(pre, Cons(a, post)))) {
-      Passes(y2) => Passes(almostInOrder<A>(r, xs), withoutB<A>(r, xs, pre, a, b, post, at, y2));
-      Fails(n2) => Fails(almostInOrder<A>(r, xs), neitherOut<A>(r, xs, pre, a, b, post, at, bad, n1, n2));
+      Passes(y2) => Passes(withoutB<A>(r, xs, pre, a, b, post, at, y2));
+      Fails(n2) => Fails(neitherOut<A>(r, xs, pre, a, b, post, at, bad, n1, n2));
     };
   };
 }
@@ -803,12 +803,12 @@ function decideInOrder<A>(erased r : (A, A) -> Bool, d : (a : A, b : A) -> Decid
   decideOrderFrom<A>(r, d, xs, xs, Refl)
 function decideOrderFrom<A>(erased r : (A, A) -> Bool, d : (a : A, b : A) -> Decided(r(a, b)), erased xs : List<A>, rest : List<A>,
     erased e : Id<Bool>[inOrder<A>(r, xs), inOrder<A>(r, rest)]) -> Decided(inOrder<A>(r, xs)) = switch rest {
-  Nil => Passes(inOrder<A>(r, xs), e);
+  Nil => Passes(e);
   Cons(a, more) => switch more {
-    Nil => Passes(inOrder<A>(r, xs), e);
+    Nil => Passes(e);
     Cons(b, tail) => switch d(a, b) {
       Passes(yes) => decideOrderFrom<A>(r, d, xs, more, trans(e, orderYes<A>(r, a, b, tail, yes)));
-      Fails(no) => Fails(inOrder<A>(r, xs), trans(e, orderNo<A>(r, a, b, tail, no)));
+      Fails(no) => Fails(trans(e, orderNo<A>(r, a, b, tail, no)));
     };
   };
 }

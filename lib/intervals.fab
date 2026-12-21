@@ -414,7 +414,7 @@ prop InBlocks(bs : List<Block>, y : Nat) {
   MkInBlocks(a : Bin, b : Bin, e : Elem<Block>[MkBlock(a, b), bs], ay : IsTrue(natLeq(toNat(a), y)), yb : IsTrue(natLeq(y, toNat(b))))
 }
 erased function inBlocksThere(x : Block, bs : List<Block>, y : Nat, w : InBlocks(bs, y)) -> InBlocks(Cons(x, bs), y) = switch w {
-  MkInBlocks(a, b, e, ay, yb) => MkInBlocks(Cons(x, bs), y, a, b, There(e), ay, yb);
+  MkInBlocks(a, b, e, ay, yb) => MkInBlocks(a, b, There(e), ay, yb);
 }
 // what was in the list before stays in it
 erased function keepIn<l : Nat, h : Option<Nat>>(t : Ivs[l, h], acc : List<Block>, y : Nat, w : InBlocks(acc, y)) -> InBlocks(blocksOnto<l, h>(t, acc), y) = switch t {
@@ -429,7 +429,7 @@ erased function blocksIn<l : Nat, h : Option<Nat>>(t : Ivs[l, h], acc : List<Blo
       (e1) => blocksIn<l1, Some(toNat(a))>(left, Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)), y)(e1))(
       (e2) => orCase(elemSplit(y, span(toNat(a), toNat(b)), listOf<m, h1>(right), e2))(
         (e3) => keepIn<l1, Some(toNat(a))>(left, Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)), y,
-          MkInBlocks(Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)), y, a, b, Here,
+          MkInBlocks(a, b, Here,
             andL(natLeq(toNat(a), y), natLeq(y, toNat(b)), spanIn(toNat(a), toNat(b), y)(e3)), andR(natLeq(toNat(a), y), natLeq(y, toNat(b)), spanIn(toNat(a), toNat(b), y)(e3)))))(
         (e4) => keepIn<l1, Some(toNat(a))>(left, Cons(MkBlock(a, b), blocksOnto<m, h1>(right, acc)), y,
           inBlocksThere(MkBlock(a, b), blocksOnto<m, h1>(right, acc), y, blocksIn<m, h1>(right, acc, y)(e4)))));
@@ -480,9 +480,9 @@ prop Within<A>(lo : (A) -> Bin, hi : (A) -> Bin, cs : List<A>, y : Nat) {
 }
 // the constructor as a lemma: a `prop`'s constructor refuses an argument that applies a parameter (`lo(x)`)
 erased function withinOf<A>(lo : (A) -> Bin, hi : (A) -> Bin, cs : List<A>, y : Nat, x : A, e : Elem<A>[x, cs],
-    f : IsTrue(natLeq(toNat(lo(x)), y)), t : IsTrue(natLeq(y, toNat(hi(x))))) -> Within<A>(lo, hi, cs, y) = MkWithin(lo, hi, cs, y, x, e, f, t)
+    f : IsTrue(natLeq(toNat(lo(x)), y)), t : IsTrue(natLeq(y, toNat(hi(x))))) -> Within<A>(lo, hi, cs, y) = MkWithin(x, e, f, t)
 erased function withinMore<A>(lo : (A) -> Bin, hi : (A) -> Bin, x : A, cs : List<A>, y : Nat, w : Within<A>(lo, hi, cs, y)) -> Within<A>(lo, hi, Cons(x, cs), y) = switch w {
-  MkWithin(z, e, f, t) => MkWithin(lo, hi, Cons(x, cs), y, z, There(e), f, t);
+  MkWithin(z, e, f, t) => MkWithin(z, There(e), f, t);
 }
 
 // every number of every block lies within one of them

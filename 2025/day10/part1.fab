@@ -226,7 +226,7 @@ erased function atLeast(m : Machine, t : Cube<Nat>[m.n], ok : IsTrue(heightsOk<m
 erased function fewestOf(m : Machine, t : Cube<Nat>[m.n], plan : List<Fin[m.b]>, reached : IsTrue(configures(m, plan)),
     ok : IsTrue(heightsOk<m.n, m.b>(m.goal, m.buttons, t)), le : IsTrue(natLeq(lengthNat<Fin[m.b]>(plan), cubeAt<Nat, m.n>(t, allOff(m.n)))))
     -> Fewest(m, lengthNat<Fin[m.b]>(plan)) =
-  MkLeast(Presses(m), lengthNat<Fin[m.b]>(plan), Pushes(m, plan, reached),
+  MkLeast(Pushes(plan, reached),
     (k : Nat, c : Configured(m)[k]) => idIsTrue(natLeq(lengthNat<Fin[m.b]>(plan), k),
       natLeqTrans(lengthNat<Fin[m.b]>(plan), cubeAt<Nat, m.n>(t, allOff(m.n)), k,
         isTrueId(natLeq(lengthNat<Fin[m.b]>(plan), cubeAt<Nat, m.n>(t, allOff(m.n))), le),
@@ -241,7 +241,7 @@ function certify(m : Machine, plan : List<Fin[m.b]>, t : Cube<Nat>[m.n]) -> Opti
   whenTrue(configures(m, plan), (reached) =>
     whenTrue(heightsOk<m.n, m.b>(m.goal, m.buttons, t), (ok) =>
       whenTrue(natLeq(lengthNat<Fin[m.b]>(plan), cubeAt<Nat, m.n>(t, allOff(m.n))), (le) =>
-        Some(MkSolved(m, lengthNat<Fin[m.b]>(plan), fewestOf(m, t, plan, reached, ok, le))), None), None), None)
+        Some(MkSolved(lengthNat<Fin[m.b]>(plan), fewestOf(m, t, plan, reached, ok, le))), None), None), None)
 
 // Challenge: "What is the fewest button presses required to correctly configure the indicator lights on all of the
 // machines?" The total, with the proof that it is the sum of each machine's fewest.
@@ -353,7 +353,7 @@ effect function solveMachine(m : Machine, which : Int) -{IO}-> Found(m) {
       if (arrayGetOr(dist, t, 0)! < 0) { arraySet(dist, t, d + 1)!; arraySet(queue, tail, t)!; tail = tail + 1; }
     }
   }
-  if (arrayGetOr(dist, 0, -1)! < 0) { return NotFound(m, strcat(strcat("machine ", showInt(which)), ": no presses configure its lights")); }
+  if (arrayGetOr(dist, 0, -1)! < 0) { return NotFound(strcat(strcat("machine ", showInt(which)), ": no presses configure its lights")); }
   // the presses: from all off, each to a state one closer
   let at = 0;
   let back : List<Int> = Nil;
@@ -376,10 +376,10 @@ effect function solveMachine(m : Machine, which : Int) -{IO}-> Found(m) {
     hs = Cons(intToNat(d < 0 ? 0 : d), hs);
   }
   return switch allSome(map((j : Int) => fromInt(j, m.b), back)) {
-    None => NotFound(m, strcat(strcat("machine ", showInt(which)), ": the search named a button the machine doesn't have"));
+    None => NotFound(strcat(strcat("machine ", showInt(which)), ": the search named a button the machine doesn't have"));
     Some(plan) => switch certify(m, plan, cubeTake(m.n, Z, hs).cube) {
-      None => NotFound(m, strcat(strcat("machine ", showInt(which)), ": the certificate refused the presses or the heights"));
-      Some(solved) => FoundIt(m, solved);
+      None => NotFound(strcat(strcat("machine ", showInt(which)), ": the certificate refused the presses or the heights"));
+      Some(solved) => FoundIt(solved);
     };
   };
 }
@@ -392,8 +392,8 @@ data Outcome(ms : List<Machine>) { Certified(answer : Answer(ms)) | Refused(why 
 
 // Helper, not in the challenge: one machine more, in front of the machines already certified.
 function addOne(erased m : Machine, erased done : List<Machine>, one : Found(m), a : Answer(done)) -> Outcome(Cons(m, done)) = switch one {
-  NotFound(why) => Refused(Cons(m, done), why);
-  FoundIt(solved) => Certified(Cons(m, done), MkAnswer(Cons(m, done), natAdd(solved.k, a.total), TCons(Fewest, solved.fewest, a.ok)));
+  NotFound(why) => Refused(why);
+  FoundIt(solved) => Certified(MkAnswer(natAdd(solved.k, a.total), TCons(solved.fewest, a.ok)));
 }
 
 // Challenge: "What is the fewest button presses required to correctly configure the indicator lights on all of the machines?"
@@ -403,9 +403,9 @@ function addOne(erased m : Machine, erased done : List<Machine>, one : Found(m),
 // of the next step.
 effect function solveBack(back : List<Machine>, erased done : List<Machine>, a : Answer(done), which : Int) -{IO}-> Outcome(reverseOnto(back, done)) =
   switch back {
-    Nil => Certified(done, a);
+    Nil => Certified(a);
     Cons(m, rest) => switch addOne(m, done, solveMachine(m, which)!, a) {
-      Refused(why) => Refused(reverseOnto(rest, Cons(m, done)), why);
+      Refused(why) => Refused(why);
       Certified(b) => solveBack(rest, Cons(m, done), b, which - 1)!;
     };
   }
@@ -415,7 +415,7 @@ erased function answerOk(ms : List<Machine>, a : Answer(reverse(reverse(ms)))) -
   transportT((xs : List<Machine>) => Total(Fewest)[xs, a.total], reverseReverse(ms))(a.ok)
 
 effect function report(ms : List<Machine>) -{IO}-> String =
-  switch solveBack(reverse(ms), Nil, MkAnswer(Nil, Z, TNil(Fewest)), length(ms))! {
+  switch solveBack(reverse(ms), Nil, MkAnswer(Z, TNil), length(ms))! {
     Refused(why) => strcat("refused: ", why);
     Certified(a) => printed(reverse(reverse(ms)), a);
   }

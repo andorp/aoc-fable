@@ -24,9 +24,15 @@ const S = (pred) => ({ tag: "S", pred });
 const Pair = () => "Pair";
 const MkPair = (fst, snd) => ({ tag: "MkPair", fst, snd });
 
+const Id = (x, y) => "Id";
+const Refl = { tag: "Refl" };
+
 const List = () => "List";
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
+
+const Run = () => "Run";
+const MkRun = (height, run) => ({ tag: "MkRun", height, run });
 
 const PathKind = "PathKind";
 const Missing = { tag: "Missing" };
@@ -34,23 +40,29 @@ const File = { tag: "File" };
 const Dir = { tag: "Dir" };
 const Other = { tag: "Other" };
 
+const Absurd = "Absurd";
+
+const Truth = "Truth";
+
+const fable$nprop$m$Certified = (p) => "fable:prop.Certified";
+const fable$nprop$m$MkCertified = (value) => ({ tag: "fable:prop.MkCertified", value });
+
 const KeyIs = (K) => "KeyIs";
 const KeyInt = { tag: "KeyInt" };
 const KeyString = { tag: "KeyString" };
 const KeyBool = { tag: "KeyBool" };
 const KeyInt53 = { tag: "KeyInt53" };
 
-const Absurd = "Absurd";
-
-const Truth = "Truth";
-
-const Id = (x, y) => "Id";
-const Refl = { tag: "Refl" };
-
-const Certified = (p) => "Certified";
-const MkCertified = (value) => ({ tag: "MkCertified", value });
+const $n$d$n$d$d$n$d$n$d$dlib$dprop$m$Certified = (p) => ":.:..:.:..lib.prop.Certified";
+const $n$d$n$d$d$n$d$n$d$dlib$dprop$m$MkCertified = (value) => ({ tag: ":.:..:.:..lib.prop.MkCertified", value });
 
 const Or = (A, B) => "Or";
+
+const And = (A, B) => "And";
+
+const Decided = (b) => "Decided";
+const Passes = { tag: "Passes" };
+const Fails = { tag: "Fails" };
 
 const Done = { tag: "Done" };
 
@@ -71,7 +83,7 @@ const Elem = (x, xs) => "Elem";
 
 const Distinct = (xs) => "Distinct";
 
-const $d$d$d$d$d$d$d$d$d$dlib$delem$m$From = (f, xs, y) => "..........lib.elem.From";
+const $n$d$n$d$d$n$d$n$d$dlib$delem$m$From = (f, xs, y) => ":.:..:.:..lib.elem.From";
 
 const Counted = (xs, n) => "Counted";
 
@@ -149,6 +161,8 @@ const Show = (A) => "{ show : (A) -> String }";
 
 const Append = (L) => "{ append : (L, L) -> L }";
 
+const ToString = (A) => "{ toString : (A) -> String }";
+
 const String$whas$wEq = { eq: ($x0, $x1) => $x0 === $x1 };
 
 const String$whas$wOrd = { cmp: strCmp };
@@ -168,6 +182,12 @@ const Bool$whas$wEq = { eq: (x, y) => x ? y : !y };
 const Bool$whas$wOrd = { cmp: (x, y) => x ? y ? 0n : 1n : y ? 0n - 1n : 0n };
 
 const Bool$whas$wShow = { show: (b) => b ? "true" : "false" };
+
+const String$whas$wToString = { toString: (s) => s };
+
+const Int$whas$wToString = { toString: (x) => showInt(x) };
+
+const Bool$whas$wToString = { toString: (b) => b ? "true" : "false" };
 
 function showInt(n) {
   return n < 0n ? "-" + showIntGo(0n - n, 0n - n) : showIntGo(n, n);
@@ -466,12 +486,90 @@ function natLt(a, b) {
   return natLeq(S(a), b);
 }
 
-function natMax(a, b) {
-  return natLeq(a, b) ? b : a;
+function fable$nnat$m$natEq(a, b) {
+  return Nat$whas$wEq.eq(a, b);
 }
 
-function natMin(a, b) {
-  return natLeq(a, b) ? a : b;
+function natMax($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { let $b = a; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let q = $v1.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function natMin($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let q = $v1.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function natPred(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: return $sw.pred;
+    }
+  }
+}
+
+function natDbl(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: { let p = $sw.pred; return S(S(natDbl(p))); }
+    }
+  }
 }
 
 function natIsZero(n) {
@@ -493,6 +591,8 @@ function natToInt(n) {
     }
   }
 }
+
+const Nat$whas$wToString = { toString: (n) => showInt(natToInt(n)) };
 
 function intToNat($p0) {
   let $h = undefined;
@@ -899,6 +999,21 @@ function nth($p0, $p1) {
   }
 }
 
+function nthNat($p0, $p1) {
+  while (true) {
+    let i = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return None; }
+      default: { let h = $v.head; let t = $v.tail; let $v1 = i; switch ($v1.tag) {
+  case "Z": { return Some(h); }
+  default: { let k = $v1.pred; $p0 = k; $p1 = t; continue; }
+} }
+    }
+  }
+}
+
 function map($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
@@ -1255,6 +1370,52 @@ function drop($p0, $p1) {
   }
 }
 
+function takeNat($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let n = $p0;
+    let xs = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let k = $v.pred; let $v1 = xs; switch ($v1.tag) {
+  case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+  default: { let h = $v1.head; let t = $v1.tail; let $n = Cons(h, undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = k; $p1 = t; continue; }
+} }
+    }
+  }
+}
+
+function dropNat($p0, $p1) {
+  while (true) {
+    let n = $p0;
+    let xs = $p1;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return xs; }
+      default: { let k = $v.pred; let $v1 = xs; switch ($v1.tag) {
+  case "Nil": { return Nil; }
+  default: { let t = $v1.tail; $p0 = k; $p1 = t; continue; }
+} }
+    }
+  }
+}
+
 function takeWhile($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
@@ -1363,6 +1524,103 @@ function elem($d$Eq$A, x, xs) {
   return any((y) => $d$Eq$A.eq(x, y), xs);
 }
 
+function distinct($p0, $p1) {
+  while (true) {
+    let $d$Eq$A = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let t = $v.tail; if (!elem($d$Eq$A, x, t)) {
+  $p0 = $d$Eq$A;
+  $p1 = t;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function strictlyAscending($p0) {
+  while (true) {
+    let xs = $p0;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let t = $v.tail; let $v1 = t; switch ($v1.tag) {
+  case "Nil": { return true; }
+  default: { let y = $v1.head; if (x < y) {
+  $p0 = t;
+  continue;
+} else {
+  return false;
+} }
+} }
+    }
+  }
+}
+
+function numberedBy($p0, $p1, $p2) {
+  while (true) {
+    let f = $p0;
+    let xs = $p1;
+    let i = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let t = $v.tail; if (f(x) === i) {
+  $p0 = f;
+  $p1 = t;
+  $p2 = i + 1n;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
+}
+
+function remove($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let $d$Eq$A = $p0;
+    let x = $p1;
+    let ys = $p2;
+    let $v = ys;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let y = $v.head; let u = $v.tail; if ($d$Eq$A.eq(x, y)) {
+  let $b = u;
+  if ($t === undefined) {
+    return $b;
+  } else {
+    $t.tail = $b;
+    return $h;
+  }
+} else {
+  let $n = Cons(y, undefined);
+  if ($t === undefined) {
+    $h = $n;
+  } else {
+    $t.tail = $n;
+  }
+  $t = $n;
+  $p0 = $d$Eq$A;
+  $p1 = x;
+  $p2 = u;
+  continue;
+} }
+    }
+  }
+}
+
 function nub($d$Eq$A, xs) {
   return nubSeen($d$Eq$A, xs, Nil);
 }
@@ -1437,16 +1695,50 @@ function sort($d$Ord$A, xs) {
 }
 
 function sortBy(c, xs) {
-  {
-    const $sw = xs;
-    switch ($sw.tag) {
-      case "Nil": { return Nil; }
-      default: { let t = $sw.tail; {
-  const $sw = t;
-  switch ($sw.tag) {
-    case "Nil": { return xs; }
-    default: return mergeBy(c, sortBy(c, alternate(xs)), sortBy(c, alternate(t)));
+  return mergeRuns(c, pushRuns(c, xs, Nil), Nil);
+}
+
+function pushRuns($p0, $p1, $p2) {
+  while (true) {
+    let c = $p0;
+    let xs = $p1;
+    let stack = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return stack; }
+      default: { let h = $v.head; let t = $v.tail; $p0 = c; $p1 = t; $p2 = carryRun(c, MkRun(0n, Cons(h, Nil)), stack); continue; }
+    }
   }
+}
+
+function mergeRuns($p0, $p1, $p2) {
+  while (true) {
+    let c = $p0;
+    let stack = $p1;
+    let acc = $p2;
+    let $v = stack;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let r = $v.head; let rest = $v.tail; $p0 = c; $p1 = rest; $p2 = mergeBy(c, r.run, acc); continue; }
+    }
+  }
+}
+
+function carryRun($p0, $p1, $p2) {
+  while (true) {
+    let c = $p0;
+    let r = $p1;
+    let stack = $p2;
+    let $v = stack;
+    switch ($v.tag) {
+      case "Nil": { return Cons(r, Nil); }
+      default: { let top = $v.head; let rest = $v.tail; if (top.height === r.height) {
+  $p0 = c;
+  $p1 = MkRun(r.height + 1n, mergeBy(c, top.run, r.run));
+  $p2 = rest;
+  continue;
+} else {
+  return Cons(r, stack);
 } }
     }
   }
@@ -1715,6 +2007,60 @@ function args() {
   return acc;
 }
 
+function IsTrue(b) {
+  return b ? Truth : Absurd;
+}
+
+function IsFalse(b) {
+  return IsTrue(!b);
+}
+
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
+function whenFalse(b, k, no) {
+  return b ? no : k($irr);
+}
+
+function whenTrueElse(b, k, no) {
+  return b ? k($irr) : no();
+}
+
+function fable$nprop$m$certify(p, x) {
+  return whenTrue(p(x), (ok) => Some(fable$nprop$m$MkCertified(x)), None);
+}
+
+function fable$nint$m$parseInt(s) {
+  return s.charAt(Number(0n)) === "-" ? optionMap((n) => 0n - n, fable$nint$m$parseDigits(s, 1n, BigInt(s.length) - 1n)) : fable$nint$m$parseDigits(s, 0n, BigInt(s.length));
+}
+
+function fable$nint$m$parseDigits(s, i, rem) {
+  return rem <= 0n ? None : fable$nint$m$parseDigitsAcc(s, i, rem, 0n);
+}
+
+function fable$nint$m$parseDigitsAcc($p0, $p1, $p2, $p3) {
+  while (true) {
+    let s = $p0;
+    let i = $p1;
+    let rem = $p2;
+    let acc = $p3;
+    if (rem <= 0n) {
+      return Some(acc);
+    } else {
+      if (s.charAt(Number(i)) === "0" || digitVal(s.charAt(Number(i))) > 0n) {
+        $p0 = s;
+        $p1 = i + 1n;
+        $p2 = rem - 1n;
+        $p3 = acc * 10n + digitVal(s.charAt(Number(i)));
+        continue;
+      } else {
+        return None;
+      }
+    }
+  }
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -1785,12 +2131,86 @@ function lcm(a, b) {
   return a === 0n || b === 0n ? 0n : abs(idiv(a * b, gcd(a, b)));
 }
 
+function fable$nint$m$min(a, b) {
+  return b < a ? b : a;
+}
+
+function fable$nint$m$max(a, b) {
+  return a < b ? b : a;
+}
+
+function fable$nint$m$emod(a, d) {
+  return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) + abs(d) : ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d);
+}
+
+function fable$nint$m$ediv(a, d) {
+  return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? d < 0n ? ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) + 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) - 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d);
+}
+
 function pow(base, k) {
   return k <= 0n ? 1n : base * pow(base, k - 1n);
 }
 
 function intToOpt(i) {
   return i < 0n ? None : Some(i);
+}
+
+function fable$nint$m$parseUnsigned(s) {
+  {
+    const $sw = fable$nint$m$parseInt(s);
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let v = $sw.value; return v >= 0n && showInt(v) === s ? Some(v) : None; }
+    }
+  }
+}
+
+function showIntBase(v, base) {
+  return v < 0n ? "-" + showIntBaseNonneg(0n - v, base) : showIntBaseNonneg(v, base);
+}
+
+function showIntBaseNonneg(v, base) {
+  return v === 0n ? "0" : showIntBaseDigits(v, base, 4n * BigInt(showInt(v).length) + 1n, "");
+}
+
+function showIntBaseDigits($p0, $p1, $p2, $p3) {
+  while (true) {
+    let v = $p0;
+    let base = $p1;
+    let fuel = $p2;
+    let acc = $p3;
+    if (fuel <= 0n || v <= 0n) {
+      return acc;
+    } else {
+      $p0 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(v, base);
+      $p1 = base;
+      $p2 = fuel - 1n;
+      $p3 = "0123456789abcdefghijklmnopqrstuvwxyz".charAt(Number(((($a, $b) => $b === 0n ? 0n : $a % $b))(v, base))) + acc;
+      continue;
+    }
+  }
+}
+
+function fable$nint$m$isqrt(n) {
+  return n < 2n ? n < 0n ? 0n : n : isqrtNewton(n, n, ((($a, $b) => $b === 0n ? 0n : $a / $b))(n + 1n, 2n), 4n * BigInt(showInt(n).length) + 8n);
+}
+
+function isqrtNewton($p0, $p1, $p2, $p3) {
+  while (true) {
+    let n = $p0;
+    let x = $p1;
+    let y = $p2;
+    let fuel = $p3;
+    if (fuel <= 0n || y >= x) {
+      return x;
+    } else {
+      $p0 = n;
+      $p1 = y;
+      $p2 = ((($a, $b) => $b === 0n ? 0n : $a / $b))(y + ((($a, $b) => $b === 0n ? 0n : $a / $b))(n, y), 2n);
+      $p3 = fuel - 1n;
+      continue;
+    }
+  }
 }
 
 function stringCodeAt(s, i) {
@@ -2201,26 +2621,6 @@ function mergePass(c, a, buf, n, w, d) {
   }
 }
 
-function IsTrue(b) {
-  return b ? Truth : Absurd;
-}
-
-function IsFalse(b) {
-  return IsTrue(!b);
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
-}
-
-function whenFalse(b, k, no) {
-  return b ? no : k($irr);
-}
-
-function whenTrueElse(b, k, no) {
-  return b ? k($irr) : no();
-}
-
 function both(a, b) {
   return a ? b : false;
 }
@@ -2237,8 +2637,8 @@ function not(a) {
   return a ? false : true;
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dprop$m$certify(p, x) {
-  return whenTrue(p(x), (ok) => Some(MkCertified(x)), None);
+function $n$d$n$d$d$n$d$n$d$dlib$dprop$m$certify(p, x) {
+  return whenTrue(p(x), (ok) => Some($n$d$n$d$d$n$d$n$d$dlib$dprop$m$MkCertified(x)), None);
 }
 
 function eqB(u, v) {
@@ -2249,15 +2649,49 @@ function xor(a, b) {
   return a ? not(b) : b;
 }
 
-function parseInt(s) {
-  return s.charAt(Number(0n)) === "-" ? optionMap((n) => 0n - n, parseDigits(s, 1n, BigInt(s.length) - 1n)) : parseDigits(s, 0n, BigInt(s.length));
+function decideBool(b) {
+  if (b) {
+    return Passes;
+  } else {
+}
+  return Fails;
 }
 
-function parseDigits(s, i, rem) {
-  return rem <= 0n ? None : parseDigitsAcc(s, i, rem, 0n);
+function decidedIff(d) {
+  {
+    const $sw = d;
+    switch ($sw.tag) {
+      case "Passes": { return Passes; }
+      default: return Fails;
+    }
+  }
 }
 
-function parseDigitsAcc($p0, $p1, $p2, $p3) {
+function decidedOr(db, dc) {
+  {
+    const $sw = db;
+    switch ($sw.tag) {
+      case "Passes": { return Passes; }
+      default: {
+  const $sw = dc;
+  switch ($sw.tag) {
+    case "Passes": { return Passes; }
+    default: return Fails;
+  }
+}
+    }
+  }
+}
+
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseInt(s) {
+  return s.charAt(Number(0n)) === "-" ? optionMap((n) => 0n - n, $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseDigits(s, 1n, BigInt(s.length) - 1n)) : $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseDigits(s, 0n, BigInt(s.length));
+}
+
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseDigits(s, i, rem) {
+  return rem <= 0n ? None : $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseDigitsAcc(s, i, rem, 0n);
+}
+
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseDigitsAcc($p0, $p1, $p2, $p3) {
   while (true) {
     let s = $p0;
     let i = $p1;
@@ -2279,27 +2713,27 @@ function parseDigitsAcc($p0, $p1, $p2, $p3) {
   }
 }
 
-function min(a, b) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$min(a, b) {
   return b < a ? b : a;
 }
 
-function max(a, b) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$max(a, b) {
   return a < b ? b : a;
 }
 
-function emod(a, d) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$emod(a, d) {
   return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) + abs(d) : ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d);
 }
 
-function ediv(a, d) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$ediv(a, d) {
   return ((($a, $b) => $b === 0n ? 0n : $a % $b))(a, d) < 0n ? d < 0n ? ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) + 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d) - 1n : ((($a, $b) => $b === 0n ? 0n : $a / $b))(a, d);
 }
 
-function parseUnsigned(s) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(s) {
   return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
 }
 
-function isqrt(n) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$isqrt(n) {
   return n < 2n ? n : newton(n, n, ((($a, $b) => $b === 0n ? 0n : $a / $b))(n + 1n, 2n));
 }
 
@@ -2365,7 +2799,17 @@ function orElse(x, y) {
   }
 }
 
-function natEq($p0, $p1) {
+function refill(o, x) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: return Some(x);
+    }
+  }
+}
+
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -2459,12 +2903,12 @@ function predN(n) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dnat$m$dbl(n) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$dbl(n) {
   {
     const $sw = n;
     switch ($sw.tag) {
       case "Z": { return Z; }
-      default: { let p = $sw.pred; return S(S($d$d$d$d$d$d$d$d$d$dlib$dnat$m$dbl(p))); }
+      default: { let p = $sw.pred; return S(S($n$d$n$d$d$n$d$n$d$dlib$dnat$m$dbl(p))); }
     }
   }
 }
@@ -2512,7 +2956,7 @@ function natToIntAcc($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dnat$m$shift($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$shift($p0, $p1) {
   while (true) {
     let k = $p0;
     let a = $p1;
@@ -2542,7 +2986,7 @@ function below($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dnat$m$half($p0) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$half($p0) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -2587,6 +3031,68 @@ function apart($p0, $p1) {
   }
 }
 
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$odd($p0) {
+  while (true) {
+    let n = $p0;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { return false; }
+      default: { let m = $v.pred; let $v1 = m; switch ($v1.tag) {
+  case "Z": { return true; }
+  default: { let j = $v1.pred; $p0 = j; continue; }
+} }
+    }
+  }
+}
+
+function thrice(n) {
+  {
+    const $sw = n;
+    switch ($sw.tag) {
+      case "Z": { return Z; }
+      default: { let p = $sw.pred; return S(S(S(thrice(p)))); }
+    }
+  }
+}
+
+function third($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let n = $p0;
+    let $v = n;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let a = $v.pred; let $v1 = a; switch ($v1.tag) {
+  case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let b = $v1.pred; let $v2 = b; switch ($v2.tag) {
+  case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let c = $v2.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = c; continue; }
+} }
+} }
+    }
+  }
+}
+
 function natEqId(a, b) {
   {
     const $sw = a;
@@ -2606,10 +3112,7 @@ function natEqId(a, b) {
   const $sw = natEqId(p, q);
   switch ($sw.tag) {
     case "None": { return None; }
-    default: { let e = $sw.value; {
-  const $sw = e;
-  return Some(Refl);
-} }
+    default: return Some(Refl);
   }
 } }
   }
@@ -2749,7 +3252,7 @@ function bitsEq($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(r) {
+function $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(r) {
   {
     const $sw = r;
     switch ($sw.tag) {
@@ -2760,7 +3263,7 @@ function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(r) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd(r) {
+function $n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd(r) {
   return B1(r);
 }
 
@@ -2849,7 +3352,7 @@ function add($p0, $p1, $p2) {
   $p2 = false;
   continue;
 } else {
-  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, false));
+  let $b = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(add(x, y, false));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2858,7 +3361,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   default: { let y = $v1.rest; if (c) {
-  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
+  let $b = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2898,7 +3401,7 @@ function add($p0, $p1, $p2) {
   }
 } }
   case "B0": { let y = $v1.rest; if (c) {
-  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
+  let $b = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2931,7 +3434,7 @@ function add($p0, $p1, $p2) {
   $p2 = true;
   continue;
 } else {
-  let $b = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(add(x, y, true));
+  let $b = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(add(x, y, true));
   if ($t === undefined) {
     return $b;
   } else {
@@ -2959,8 +3462,8 @@ function pred(a) {
     const $sw = a;
     switch ($sw.tag) {
       case "BE": { return None; }
-      case "B0": { let x = $sw.rest; return mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, pred(x)); }
-      default: { let x = $sw.rest; return Some($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl(x)); }
+      case "B0": { let x = $sw.rest; return mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, pred(x)); }
+      default: { let x = $sw.rest; return Some($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl(x)); }
     }
   }
 }
@@ -2974,23 +3477,23 @@ function sub(x, m, b) {
   const $sw = x;
   switch ($sw.tag) {
     case "BE": { return None; }
-    case "B0": { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
-    default: { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, false)); }
+    case "B0": { let u = $sw.rest; return b ? mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl, sub(u, y, false)); }
+    default: { let u = $sw.rest; return b ? mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl, sub(u, y, false)) : mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, sub(u, y, false)); }
   }
 } }
       default: { let y = $sw.rest; {
   const $sw = x;
   switch ($sw.tag) {
     case "BE": { return None; }
-    case "B0": { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)); }
-    default: { let u = $sw.rest; return b ? mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($d$d$d$d$d$d$d$d$d$dlib$dbits$m$dbl, sub(u, y, false)); }
+    case "B0": { let u = $sw.rest; return b ? mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl, sub(u, y, true)) : mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, sub(u, y, true)); }
+    default: { let u = $sw.rest; return b ? mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$odd, sub(u, y, true)) : mapB($n$d$n$d$d$n$d$n$d$dlib$dbits$m$dbl, sub(u, y, false)); }
   }
 } }
     }
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(w) {
+function $n$d$n$d$d$n$d$n$d$dlib$dbits$m$half(w) {
   {
     const $sw = w;
     switch ($sw.tag) {
@@ -3184,11 +3687,11 @@ function part1$m$shift(q, dx, dy) {
 
 function halfway(a, b) {
   {
-    const $sw = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(add(a.x, b.x, false));
+    const $sw = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$half(add(a.x, b.x, false));
     switch ($sw.tag) {
       case "None": { return None; }
       default: { let x = $sw.value; {
-  const $sw = $d$d$d$d$d$d$d$d$d$dlib$dbits$m$half(add(a.y, b.y, false));
+  const $sw = $n$d$n$d$d$n$d$n$d$dlib$dbits$m$half(add(a.y, b.y, false));
   switch ($sw.tag) {
     case "None": { return None; }
     default: { let y = $sw.value; return Some(MkPos(x, y)); }
@@ -3392,7 +3895,7 @@ function signed(s) {
     const $sw = stringSplit(s, "");
     switch ($sw.tag) {
       case "Nil": { return None; }
-      default: { let c = $sw.head; let rest = $sw.tail; return String$whas$wEq.eq(c, "+") ? parseUnsigned(joinWith("", rest)) : String$whas$wEq.eq(c, "-") ? negOpt(parseUnsigned(joinWith("", rest))) : None; }
+      default: { let c = $sw.head; let rest = $sw.tail; return String$whas$wEq.eq(c, "+") ? $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(joinWith("", rest)) : String$whas$wEq.eq(c, "-") ? negOpt($n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(joinWith("", rest))) : None; }
     }
   }
 }
@@ -3479,7 +3982,7 @@ function rawOf(ws) {
     case "None": { return None; }
     default: { let v = $sw.value; return Some(RAt(w0, v.x, v.y)); }
   }
-}))(pairOf(w3, parseUnsigned)) : None; }
+}))(pairOf(w3, $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned)) : None; }
     default: { let w4 = $sw.head; let r4 = $sw.tail; {
   const $sw = r4;
   switch ($sw.tag) {

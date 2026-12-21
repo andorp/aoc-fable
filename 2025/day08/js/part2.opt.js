@@ -208,6 +208,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -232,10 +236,6 @@ function parseIntFrom($p0, $p1, $p2, $p3) {
 
 function digitVal(c) {
   return c === "1" ? 1n : c === "2" ? 2n : c === "3" ? 3n : c === "4" ? 4n : c === "5" ? 5n : c === "6" ? 6n : c === "7" ? 7n : c === "8" ? 8n : c === "9" ? 9n : 0n;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -290,7 +290,7 @@ function arrayFromList(xs) {
   return a;
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -308,7 +308,7 @@ function natEq($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -640,7 +640,7 @@ function pairOpt(f, o, q) {
 function pairAt(f, xs, p) {
   const i = p.fst;
   const j = p.snd;
-  return natLeq(S(i), j) ? pairOpt(f, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, i), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(xs, j)) : false;
+  return natLeq(S(i), j) ? pairOpt(f, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(xs, i), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(xs, j)) : false;
 }
 
 function allWith($p0, $p1) {
@@ -776,7 +776,7 @@ function forestOk(t, pts, boxes) {
   return ((($sw) => {
   switch ($sw.tag) {
     case "None": { return binEq(l, natBinOnto(i, BZ)); }
-    default: { let p = $sw.value; return parentOk(t, pts, i, l, h.rank, p, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(boxes, p)); }
+    default: { let p = $sw.value; return parentOk(t, pts, i, l, h.rank, p, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(boxes, p)); }
   }
 }))(h.parent);
 } }
@@ -804,11 +804,11 @@ function answerOf(last) {
 }
 
 function onlyAt(d, i, j) {
-  return (u, v) => dist(u.snd, v.snd) === d ? (((a) => (((b) => a ? b : false))(natEq(v.fst, j))))(natEq(u.fst, i)) : true;
+  return (u, v) => dist(u.snd, v.snd) === d ? (((a) => (((b) => a ? b : false))($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(v.fst, j))))($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(u.fst, i)) : true;
 }
 
 function part2$m$certify(pts, i, j, tree, cut) {
-  return pointsOf(pts, i, j, tree, cut, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(pts, i), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(pts, j));
+  return pointsOf(pts, i, j, tree, cut, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(pts, i), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(pts, j));
 }
 
 function pointsOf(pts, i, j, tree, cut, oi, oj) {
@@ -823,7 +823,7 @@ function pointsOf(pts, i, j, tree, cut, oi, oj) {
 }
 
 function certifyAt(pts, i, j, p, q, bt, bc) {
-  return whenTrue(natLeq(S(i), j), (lt) => whenTrue(allIx(forestOk(dist(p, q) + 1n, pts, bt), Z, bt), (test2) => whenTrue(allPairs(sameIfNear(dist(p, q)), bc), (test1) => whenTrue(allPairs(onlyAt(dist(p, q), i, j), numberFrom(Z, pts)), (test3) => labelsOf(pts, i, j, p, q, bt, bc, labelOfBox($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(bt, i)), labelOfBox($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(bc, i)), labelOfBox($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(bc, j))), part2$m$Refused("refused: another pair is as far apart as the last one")), part2$m$Refused("refused: a pair closer than the last one crosses the cut")), part2$m$Refused("refused: a box is not joined to the tree by pairs up to the last one")), part2$m$Refused("refused: the pair is not in order"));
+  return whenTrue(natLeq(S(i), j), (lt) => whenTrue(allIx(forestOk(dist(p, q) + 1n, pts, bt), Z, bt), (test2) => whenTrue(allPairs(sameIfNear(dist(p, q)), bc), (test1) => whenTrue(allPairs(onlyAt(dist(p, q), i, j), numberFrom(Z, pts)), (test3) => labelsOf(pts, i, j, p, q, bt, bc, labelOfBox($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(bt, i)), labelOfBox($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(bc, i)), labelOfBox($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(bc, j))), part2$m$Refused("refused: another pair is as far apart as the last one")), part2$m$Refused("refused: a pair closer than the last one crosses the cut")), part2$m$Refused("refused: a box is not joined to the tree by pairs up to the last one")), part2$m$Refused("refused: the pair is not in order"));
 }
 
 function labelsOf(pts, i, j, p, q, bt, bc, ot, oa, ob) {

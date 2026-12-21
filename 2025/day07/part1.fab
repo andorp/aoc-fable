@@ -328,26 +328,26 @@ function Why(g : List<List<Cell>>, h : List<List<Bool>>, p : Pos) -> Prop = Or(E
 erased function fromUp(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, there : IsTrue(isThere(nth2<Cell>(g, r, c))),
     f : IsTrue(falls(aboveAt(g, h, r, c)))) -> Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)) = switch r {
   Z => switch f { };
-  S(k) => MkBefore(Moves(g), marked(g, h), rank(g), MkPos(S(k), c), MkPos(k, c),
+  S(k) => MkBefore(MkPos(k, c),
     andL(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c)), isFree(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c))), f),
-    Fall(g, toCell(g, h, k, c, isFree, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c)), isFree(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c))), f)), there),
+    Fall(toCell(g, h, k, c, isFree, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c)), isFree(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), k, c))), f)), there),
     downLt(k, not(isSplitter(nth2<Cell>(g, k, c))), not(isSplitter(nth2<Cell>(g, S(k), c)))));
 }
 // a beam from the splitter to the right
 erased function fromRight(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, free : IsTrue(not(isSplitter(nth2<Cell>(g, r, c)))),
     f : IsTrue(splits(rightAt(g, h, r, c)))) -> Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)) =
-  MkBefore(Moves(g), marked(g, h), rank(g), MkPos(r, c), MkPos(r, S(c)),
+  MkBefore(MkPos(r, S(c)),
     andL(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c))), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c)))), f),
-    ToLeft(g, toCell(g, h, r, S(c), isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c))), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c)))), f))),
+    ToLeft(toCell(g, h, r, S(c), isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c))), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c)))), f))),
     sideLt(dbl(r), isSplitter(nth2<Cell>(g, r, S(c))), isSplitter(nth2<Cell>(g, r, c)),
       toCell(g, h, r, S(c), isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c))), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, S(c)))), f)), free))
 // a beam from the splitter to the left
 erased function fromLeft(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, there : IsTrue(isThere(nth2<Cell>(g, r, c))), free : IsTrue(not(isSplitter(nth2<Cell>(g, r, c)))),
     f : IsTrue(splits(leftAt(g, h, r, c)))) -> Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)) = switch c {
   Z => switch f { };
-  S(k) => MkBefore(Moves(g), marked(g, h), rank(g), MkPos(r, S(k)), MkPos(r, k),
+  S(k) => MkBefore(MkPos(r, k),
     andL(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k))), f),
-    ToRight(g, toCell(g, h, r, k, isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k))), f)), there),
+    ToRight(toCell(g, h, r, k, isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k))), f)), there),
     sideLt(dbl(r), isSplitter(nth2<Cell>(g, r, k)), isSplitter(nth2<Cell>(g, r, S(k))),
       toCell(g, h, r, k, isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, k))), f)), free));
 }
@@ -357,8 +357,8 @@ erased function whyBy(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : N
     w : IsTrue(reason(nth2<Cell>(g, r, c), aboveAt(g, h, r, c), leftAt(g, h, r, c), rightAt(g, h, r, c)))) -> Why(g, h, MkPos(r, c)) =
   orCase<IsTrue(isStart(nth2<Cell>(g, r, c))), IsTrue(falls(aboveAt(g, h, r, c)) ? true : (isSplitter(nth2<Cell>(g, r, c)) ? false : sideways(leftAt(g, h, r, c), rightAt(g, h, r, c)))), Why(g, h, MkPos(r, c))>(
     oneOf2(isStart(nth2<Cell>(g, r, c)), falls(aboveAt(g, h, r, c)) ? true : (isSplitter(nth2<Cell>(g, r, c)) ? false : sideways(leftAt(g, h, r, c), rightAt(g, h, r, c))), w))(
-    (s) => InL(Entry(g)(MkPos(r, c)), Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)), s))(
-    (u) => InR(Entry(g)(MkPos(r, c)), Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)), beforeBy(g, h, r, c, there, u)))
+    (s) => InL(s))(
+    (u) => InR(beforeBy(g, h, r, c, there, u)))
 erased function beforeBy(g : List<List<Cell>>, h : List<List<Bool>>, r : Nat, c : Nat, there : IsTrue(isThere(nth2<Cell>(g, r, c))),
     u : IsTrue(falls(aboveAt(g, h, r, c)) ? true : (isSplitter(nth2<Cell>(g, r, c)) ? false : sideways(leftAt(g, h, r, c), rightAt(g, h, r, c)))))
     -> Before<Pos>(Moves(g), marked(g, h), rank(g), MkPos(r, c)) =
@@ -404,7 +404,7 @@ erased function countedHit(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTr
 }
 erased function hitOf(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), r : Nat, c : Nat,
     sp : IsTrue(splits(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)))) -> Hit(g, MkPos(r, c)) =
-  MkHit(g, MkPos(r, c), toCell(g, h, r, c, isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))), sp)),
+  MkHit(toCell(g, h, r, c, isSplitter, andR(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))), sp)),
     justified(g, h, ok, MkPos(r, c), andL(lit(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c)), isSplitter(kind(nth2<L>(labelGrid<Cell, Bool>(g, h), r, c))), sp)))
 erased function hitCounted(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(allPass<L>(fits, labelGrid<Cell, Bool>(g, h))), p : Pos)
     -> (hit : Hit(g, p)) -> IsTrue(passes<L>(counted, labelGrid<Cell, Bool>(g, h), p)) = switch p {
@@ -460,10 +460,10 @@ effect function sweep(rows : List<List<Cell>>) -{IO}-> List<List<Bool>> {
 // the certified answer, if the marks pass the test
 function certify(text : List<String>, m : Manifold(text), h : List<List<Bool>>) -> Option<Answer(text)> =
   whenTrue(allPass<L>(fits, labelGrid<Cell, Bool>(rowsOf(text, m), h)),
-    (ok) => Some(MkAnswer(text, m, countPasses<L>(counted, labelGrid<Cell, Bool>(rowsOf(text, m), h)), hitsIs(rowsOf(text, m), h, ok))), None)
+    (ok) => Some(MkAnswer(m, countPasses<L>(counted, labelGrid<Cell, Bool>(rowsOf(text, m), h)), hitsIs(rowsOf(text, m), h, ok))), None)
 
 function manifoldOf(text : List<String>, read : Read<List<Cell>>(render, text)) -> Option<Manifold(text)> =
-  whenTrue(oneStart(read.items), (one) => Some(MkManifold(text, read, one)), None)
+  whenTrue(oneStart(read.items), (one) => Some(MkManifold(read, one)), None)
 
 effect function report(text : List<String>) -{IO}-> String {
   const read = readBack<List<Cell>>(render, guess, text);
@@ -539,14 +539,14 @@ const twentyOne : Id<Nat>[tallyGrid((x : L) => splits(Some(x)), labelGrid<Cell, 
 //   ..     |.
 const smallLines : List<String> = Cons(".S", Cons(".^", Cons("..", Nil)));
 const smallRows : List<List<Cell>> = Cons(Cons(Space, Cons(Start, Nil)), Cons(Cons(Space, Cons(Splitter, Nil)), Cons(Cons(Space, Cons(Space, Nil)), Nil)));
-const smallRead : Read<List<Cell>>(render, smallLines) = MkRead(render, smallLines, smallRows, trivial);
-const small : Manifold(smallLines) = MkManifold(smallLines, smallRead, trivial);
+const smallRead : Read<List<Cell>>(render, smallLines) = MkRead(smallRows, trivial);
+const small : Manifold(smallLines) = MkManifold(smallRead, trivial);
 // the S, the beam on the splitter, the beam left of it, and the one below that: a derivation each
 erased function smallSplit() -> Beam(smallRows)(MkPos(S(Z), S(Z))) =
-  Next(Entry(smallRows), Moves(smallRows), Begin(Entry(smallRows), Moves(smallRows), trivial), Fall(smallRows, trivial, trivial))
-erased function smallHit() -> Hit(smallRows, MkPos(S(Z), S(Z))) = MkHit(smallRows, MkPos(S(Z), S(Z)), trivial, smallSplit())
+  Next(Begin(trivial), Fall(trivial, trivial))
+erased function smallHit() -> Hit(smallRows, MkPos(S(Z), S(Z))) = MkHit(trivial, smallSplit())
 erased function smallBottom() -> Beam(smallRows)(MkPos(S(S(Z)), Z)) =
-  Next(Entry(smallRows), Moves(smallRows), Next(Entry(smallRows), Moves(smallRows), smallSplit(), ToLeft(smallRows, trivial)), Fall(smallRows, trivial, trivial))
+  Next(Next(smallSplit(), ToLeft(trivial)), Fall(trivial, trivial))
 // the beams, as marks: they pass the test, and the program says 1
 const smallMarks : List<List<Bool>> = Cons(Cons(false, Cons(true, Nil)), Cons(Cons(true, Cons(true, Nil)), Cons(Cons(true, Cons(false, Nil)), Nil)));
 const smallOne : Id<String>[reportOn(smallLines, small, smallMarks), "1"] = Refl;
@@ -571,12 +571,11 @@ const twoStarts : IsTrue(not(oneStart(Cons(Cons(Start, Nil), Cons(Cons(Start, Ni
 //   .^^     |^^
 const pairLines : List<String> = Cons("..S", Cons(".^^", Nil));
 const pairRows : List<List<Cell>> = Cons(Cons(Space, Cons(Space, Cons(Start, Nil))), Cons(Cons(Space, Cons(Splitter, Cons(Splitter, Nil))), Nil));
-const pair : Manifold(pairLines) = MkManifold(pairLines, MkRead(render, pairLines, pairRows, trivial), trivial);
+const pair : Manifold(pairLines) = MkManifold(MkRead(pairRows, trivial), trivial);
 const pairRefused : Id<String>[reportOn(pairLines, pair, Cons(Cons(false, Cons(false, Cons(true, Nil))), Cons(Cons(true, Cons(true, Cons(true, Nil))), Nil))),
   "refused: the beams found don't fit the rules"] = Refl;
 erased function pairChain() -> Hit(pairRows, MkPos(S(Z), S(Z))) =
-  MkHit(pairRows, MkPos(S(Z), S(Z)), trivial, Next(Entry(pairRows), Moves(pairRows),
-    Next(Entry(pairRows), Moves(pairRows), Begin(Entry(pairRows), Moves(pairRows), trivial), Fall(pairRows, trivial, trivial)), ToLeft(pairRows, trivial)))
+  MkHit(trivial, Next(Next(Begin(trivial), Fall(trivial, trivial)), ToLeft(trivial)))
 
 effect function main() -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2025/day07/input"; };

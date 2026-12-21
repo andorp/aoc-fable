@@ -87,14 +87,14 @@ prop Free(isGone : Bool, spot : Option<Spot>, near : Nat) {
   MkFree(there : Id<Bool>[isGone, false], roll : Id<Option<Spot>>[spot, Some(Roll)], few : Id<Bool>[natLt(near, four), true])
 }
 // `MkFree` once more, as a lemma: its arguments may apply a hypothesis, a constructor's fields may not (release 0.48.0)
-erased function freeOf(s : Bool, o : Option<Spot>, n : Nat, there : Id<Bool>[s, false], roll : Id<Option<Spot>>[o, Some(Roll)], few : Id<Bool>[natLt(n, four), true]) -> Free(s, o, n) = MkFree(s, o, n, there, roll, few)
+erased function freeOf(s : Bool, o : Option<Spot>, n : Nat, there : Id<Bool>[s, false], roll : Id<Option<Spot>>[o, Some(Roll)], few : Id<Bool>[natLt(n, four), true]) -> Free(s, o, n) = MkFree(there, roll, few)
 erased function free(s : Bool, o : Option<Spot>, ns : List<Option<Spot>>) -> (h : IsTrue(passAt<Spot>(reachable, s ? Some(Floor) : o, ns))) -> Free(s, o, rolls(ns)) {
   if (s) { return (h) => switch h { }; }
   return freeSpot(o, ns);
 }
 erased function freeSpot(o : Option<Spot>, ns : List<Option<Spot>>) -> (h : IsTrue(passAt<Spot>(reachable, o, ns))) -> Free(false, o, rolls(ns)) = switch o {
   None => (h) => switch h { };
-  Some(x) => switch x { Floor => (h) => switch h { }; Roll => (h) => MkFree(false, Some(Roll), rolls(ns), Refl, Refl, isTrueId(natLt(rolls(ns), four), h)); };
+  Some(x) => switch x { Floor => (h) => switch h { }; Roll => (h) => MkFree(Refl, Refl, isTrueId(natLt(rolls(ns), four), h)); };
 }
 erased function canGo(s : Bool, o : Option<Spot>, ns : List<Option<Spot>>, f : Free(s, o, rolls(ns))) -> IsTrue(passAt<Spot>(reachable, s ? Some(Floor) : o, ns)) = switch f {
   MkFree(there, roll, few) => transport((z : Bool) => IsTrue(passAt<Spot>(reachable, z ? Some(Floor) : o, ns)), sym(there))(
@@ -129,13 +129,13 @@ erased function grows(rows : List<List<Spot>>) -> Grows<Pos>(Removable(rows)) = 
 erased function growsBy(rows : List<List<Spot>>, gone : List<Pos>, more : List<Pos>, p : Pos, sub : (y : Pos, e : Elem<Pos>[y, gone]) -> Elem<Pos>[y, more],
     f : Free(posIn(p, gone), atPos<Spot>(rows, p), rolls(nearby(rows, gone, p))), s : Bool, e : Id<Bool>[posIn(p, more), s])
     -> Or(Elem<Pos>[p, more], IsTrue(removable(rows, more, p))) {
-  if (s) { return InL(Elem<Pos>[p, more], IsTrue(removable(rows, more, p)), posInElem(p, more)(idIsTrue(posIn(p, more), e))); }
-  return InR(Elem<Pos>[p, more], IsTrue(removable(rows, more, p)), canGo(posIn(p, more), atPos<Spot>(rows, p), nearby(rows, more, p), fewer(rows, gone, more, p, sub, e, f)));
+  if (s) { return InL(posInElem(p, more)(idIsTrue(posIn(p, more), e))); }
+  return InR(canGo(posIn(p, more), atPos<Spot>(rows, p), nearby(rows, more, p), fewer(rows, gone, more, p, sub, e, f)));
 }
 erased function fewer(rows : List<List<Spot>>, gone : List<Pos>, more : List<Pos>, p : Pos, sub : (y : Pos, e : Elem<Pos>[y, gone]) -> Elem<Pos>[y, more], e : Id<Bool>[posIn(p, more), false],
     f : Free(posIn(p, gone), atPos<Spot>(rows, p), rolls(nearby(rows, gone, p))))
     -> Free(posIn(p, more), atPos<Spot>(rows, p), rolls(nearby(rows, more, p))) = switch f {
-  MkFree(there, roll, few) => MkFree(posIn(p, more), atPos<Spot>(rows, p), rolls(nearby(rows, more, p)), e, roll,
+  MkFree(there, roll, few) => MkFree(e, roll,
     leqLt(rolls(nearby(rows, more, p)), rolls(nearby(rows, gone, p)), four,
       tallyLeq<Option<Pos>, Option<Spot>, Option<Spot>>(isRoll, isRoll, leftBy(rows, more), leftBy(rows, gone), eight(p), (o) => stillThere(rows, gone, more, sub, o)), few));
 }
@@ -227,7 +227,7 @@ erased function timedBy(end : Bin, s : Spot, l : Option<Fate>, ns : List<Option<
 erased function timedRoll(end : Bin, s : Spot, l : Option<Fate>, ns : List<Option<Cell>>, b : Bin, e : Id<Option<Bin>>[fateOf(l), Some(b)])
     -> (t : IsTrue(fits(end, s, Some(b), ns))) -> Timed(end, Some(MkLabelled(s, l)), ns) = switch s {
   Floor => (t) => switch t { };
-  Roll => (t) => MkTimed(end, Some(MkLabelled(Roll, l)), ns, b, e, Refl, binLtSound(b, end, andL(binLt(b, end), natLt(tally<Option<Cell>>(waits(b), ns), four), t)),
+  Roll => (t) => MkTimed(b, e, Refl, binLtSound(b, end, andL(binLt(b, end), natLt(tally<Option<Cell>>(waits(b), ns), four), t)),
     isTrueId(natLt(tally<Option<Cell>>(waits(b), ns), four), andR(binLt(b, end), natLt(tally<Option<Cell>>(waits(b), ns), four), t)));
 }
 
@@ -345,9 +345,9 @@ erased function carriedOut(rows : List<List<Spot>>, g : List<List<Cell>>, same :
   allRounds(rows, g, same, end, ok, rounds<Pos>(Removable(rows), once(rows), grows(rows), when(g), ready(rows, g, same, end, ok), (k : Nat) => countPasses<Cell>(atRound(k), g), (k) => batch(g, k), toNat(end)))
 erased function allRounds(rows : List<List<Spot>>, g : List<List<Cell>>, same : Same(rows, g), end : Bin, ok : IsTrue(allPass<Cell>(inTime(end), g)), done : Rounds<Pos>(Removable(rows), when(g), toNat(end)))
     -> Removed<Pos>(Removable(rows), countPasses<Cell>(goes, g)) = switch done {
-  MkRounds(gone, legal, only, every) => MkRemoved(Removable(rows), countPasses<Cell>(goes, g), gone, legal, stuckAt(rows, g, same, end, ok, gone, only, every),
+  MkRounds(gone, legal, only, every) => MkRemoved(gone, legal, stuckAt(rows, g, same, end, ok, gone, only, every),
     oneHowMany<Pos>((p : Pos) => IsTrue(passes<Cell>(goes, g, p)), natToInt(lengthNat(gone)), countPasses<Cell>(goes, g),
-      MkHowMany((p : Pos) => IsTrue(passes<Cell>(goes, g, p)), natToInt(lengthNat(gone)), gone, legalOnce<Pos>(Removable(rows), once(rows), gone, legal),
+      MkHowMany(gone, legalOnce<Pos>(Removable(rows), once(rows), gone, legal),
         (p, e) => someGoes(atPos<Cell>(g, p), around<Cell>(g, p))(goneSome(roundOf(atPos<Cell>(g, p)), toNat(end))(only(p, e))),
         (p, h) => every(p, inRounds(g, end, ok, p, goesSome(atPos<Cell>(g, p), around<Cell>(g, p))(h))), Refl),
       countIs<Cell>(goes, g)));
@@ -417,14 +417,14 @@ function isEmptyList(xs : List<Int>) -> Bool = switch xs { Nil => true; Cons(x, 
 
 // Helper: the hint, laid over the diagram. Whatever is in the hint, the spots are the diagram's.
 data Planned(rows : List<List<Spot>>) { MkPlanned(g : List<List<Cell>>, erased same : Same(rows, g)) }
-function planned(rows : List<List<Spot>>, fates : List<List<Fate>>) -> Planned(rows) = MkPlanned(rows, labelGrid<Spot, Fate>(rows, fates), sameSpots(rows, fates))
+function planned(rows : List<List<Spot>>, fates : List<List<Fate>>) -> Planned(rows) = MkPlanned(labelGrid<Spot, Fate>(rows, fates), sameSpots(rows, fates))
 erased function sameSpots(rows : List<List<Spot>>, fates : List<List<Fate>>) -> Same(rows, labelGrid<Spot, Fate>(rows, fates)) = (p) => sameSpot(rows, fates, p)
 erased function sameSpot(rows : List<List<Spot>>, fates : List<List<Fate>>, p : Pos) -> Id<Option<Spot>>[itemOf<Spot, Fate>(atPos<Cell>(labelGrid<Spot, Fate>(rows, fates), p)), atPos<Spot>(rows, p)] =
   switch p { MkPos(r, c) => labelAt<Spot, Fate>(rows, fates, r, c); }
 
 // The test, and the answer if it passes. A mistake in the worklist is a refusal.
 function answerOf(erased text : List<String>, d : Diagram(text), end : Bin, plan : Planned(rowsOf(text, d))) -> Option<Answer(text)> =
-  whenTrue(allPass<Cell>(inTime(end), plan.g), (ok) => Some(MkAnswer(text, d, countPasses<Cell>(goes, plan.g), carriedOut(rowsOf(text, d), plan.g, plan.same, end, ok))), None)
+  whenTrue(allPass<Cell>(inTime(end), plan.g), (ok) => Some(MkAnswer(d, countPasses<Cell>(goes, plan.g), carriedOut(rowsOf(text, d), plan.g, plan.same, end, ok))), None)
 
 effect function report(text : List<String>) -{IO}-> String {
   switch readBack<List<Spot>>(render, guess, text) {

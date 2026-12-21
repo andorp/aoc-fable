@@ -360,7 +360,7 @@ effect function explore(m : Microwave) -{IO}-> List<Entry(m.n)> {
   const pairs = zip(finAll(m.n), toList(m.buttons));
   const seen = hashSetNew()!;
   hashSetAdd(seen, 0)!;
-  const start = MkEntry(m.n, 0, Nil, Three);
+  const start = MkEntry(0, Nil, Three);
   let found : List<Entry(m.n)> = Cons(start, Nil);
   let level : List<Entry(m.n)> = Cons(start, Nil);
   let left = Three;
@@ -373,7 +373,7 @@ effect function explore(m : Microwave) -{IO}-> List<Entry(m.n)> {
           for (p of pairs) {
             const w = quickPress(p.snd, e.v);
             if (hashSetAdd(seen, w)!) {
-              const f = MkEntry(m.n, w, appendList(e.path, Cons(p.fst, Nil)), r);
+              const f = MkEntry(w, appendList(e.path, Cons(p.fst, Nil)), r);
               next = Cons(f, next);
               found = Cons(f, found);
             }
@@ -416,7 +416,7 @@ function certify(m : Microwave, set : List<Entry(m.n)>) -> Option<Answer(m)> =
     (sound) => whenTrue(distinct(m.n, set),
       (once) => whenTrue(atLeast(m.n, 0, Three, set),
         (start) => whenTrue(closedAll(m.n, m.buttons, set, set),
-          (closed) => Some(MkAnswer(m, set, sound, complete(m, set, start, closed), once)),
+          (closed) => Some(MkAnswer(set, sound, complete(m, set, start, closed), once)),
           None),
         None),
       None),
@@ -457,7 +457,7 @@ Variants in the scratchpad, each a one-line change to `part1.fab`:
 | 7 | `octSpec` forgets to `reverse` the digits | certificate (witnesses, closure) | `no certified answer` |
 | 8 | `bkspSpec` keeps the last digits instead | checker | `cannot unify Truth with IsTrue(false)` at `examplesCompile` |
 | 9 | `complete(m, set, trivial, closed)`: skip the start check | checker | `cannot unify Truth with IsTrue(atLeast(m.n, 0, Three, set))` |
-| 10 | `MkAnswer(m, set, sound, trivial, once)` | checker | `cannot unify Truth with Complete(m, set)` |
+| 10 | `MkAnswer(set, sound, trivial, once)` | checker | `cannot unify Truth with Complete(m, set)` |
 | 11 | `…, trivial)` for `once` | checker | `cannot unify Truth with IsTrue(distinct(m.n, set))` |
 | 12 | closure ignores the budget: `S(r) => allLead(n, bs, w, Z, set)` | checker | in `stepEntry`: `cannot unify IsTrue(closedFrom(n, bs, set, w, left)) with IsTrue(allLead<n>(n, bs, w, r1, set))` |
 | 13 | closure checks only the first button | checker | in `leadAt`: `cannot unify IsTrue(allLead<k>(n, bs, v, r, set)) with IsTrue(atLeast(n, press(b, v), r, set)&&allLead<m>(…))` |
@@ -821,7 +821,7 @@ effect function explore(m : Microwave) -{IO}-> List<Reached(m.n)> {
   const pairs = zip(finAll(m.n), toList(m.buttons));
   const seen = hashSetNew()!;
   hashSetAdd(seen, 0)!;
-  const start = MkReached(m.n, 0, Nil);
+  const start = MkReached(0, Nil);
   let found : List<Reached(m.n)> = Cons(start, Nil);
   let level : List<Reached(m.n)> = Cons(start, Nil);
   let more = true;
@@ -831,7 +831,7 @@ effect function explore(m : Microwave) -{IO}-> List<Reached(m.n)> {
       for (p of pairs) {
         const w = quickCap(p.snd, e.v);
         if (hashSetAdd(seen, w)!) {
-          const f = MkReached(m.n, w, appendList(e.path, Cons(p.fst, Nil)));
+          const f = MkReached(w, appendList(e.path, Cons(p.fst, Nil)));
           next = Cons(f, next);
           found = Cons(f, found);
         }
@@ -868,7 +868,7 @@ function certify(m : Microwave, set : List<Reached(m.n)>) -> Option<Answer(m)> =
     (sound) => whenTrue(ascending(m.n, set),
       (asc) => whenTrue(listed(m.n, 0, set),
         (start) => whenTrue(closedAll(m.n, m.buttons, indexOf(m.n, set), set),
-          (closed) => Some(MkAnswer(m, set, sound, complete(m, set, start, closed), distinctOf(m.n, set, asc))),
+          (closed) => Some(MkAnswer(set, sound, complete(m, set, start, closed), distinctOf(m.n, set, asc))),
           None),
         None),
       None),

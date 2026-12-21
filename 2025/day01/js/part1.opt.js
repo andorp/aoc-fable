@@ -270,6 +270,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
@@ -329,10 +333,6 @@ function trimEndAt($p0, $p1, $p2) {
       }
     }
   }
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function iter(n, f, x) {

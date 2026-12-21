@@ -193,6 +193,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function toList($p0) {
   let $h = undefined;
   let $t = undefined;
@@ -213,10 +217,6 @@ function toList($p0) {
 } $t = $n; $p0 = t; continue; }
     }
   }
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -256,7 +256,7 @@ function eqB(u, v) {
   return u ? v : v ? false : true;
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -286,7 +286,7 @@ function natToIntAcc($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -334,7 +334,7 @@ function pairsOk($p0, $p1) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z))) {
   $p0 = g;
   $p1 = rest;
   continue;
@@ -446,7 +446,7 @@ function binEq($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
+function $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
   const $s = $a;
   switch ($s.tag) {
     case "Up": { const $s$1 = $b; switch ($s$1.tag) {
@@ -477,12 +477,12 @@ function $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
 }
 
 function nth2(g, r, c) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth((((o) => ((($sw) => {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth((((o) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return Nil; }
     default: return $sw.value;
   }
-}))(o)))($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, r)), c);
+}))(o)))($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, r)), c);
 }
 
 function hPair(t, x, y) {
@@ -507,7 +507,7 @@ function vTest(t) {
 
 function lineOk(cell, t, row) {
   const a = allOk(cell, row);
-  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
+  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
   return a ? b : false;
 }
 
@@ -536,7 +536,7 @@ function rowsTest(t) {
 
 function gridOk(cell, t, g) {
   const a = allOk(lineTest(cell, t), g);
-  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
+  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
   return a ? b : false;
 }
 
@@ -629,7 +629,7 @@ function trimEndAt($p0, $p1, $p2) {
   }
 }
 
-function fromListExact(n, xs) {
+function $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(n, xs) {
   const $s = n;
   switch ($s.tag) {
     case "Z": { const $s$1 = xs; switch ($s$1.tag) {
@@ -638,12 +638,12 @@ function fromListExact(n, xs) {
 } }
     default: { const $s$1 = xs; switch ($s$1.tag) {
   case "Nil": { return None; }
-  default: return consSome($s$1.head, fromListExact($s.pred, $s$1.tail));
+  default: return $n$d$n$d$d$n$d$n$d$dlib$dvec$m$consSome($s$1.head, $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact($s.pred, $s$1.tail));
 } }
   }
 }
 
-function consSome(x, o) {
+function $n$d$n$d$d$n$d$n$d$dlib$dvec$m$consSome(x, o) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return None; }
@@ -863,7 +863,7 @@ function rowsAcc($p0, $p1, $p2) {
       case "Nil": { return Some(reverseOnto(acc, Nil)); }
       default: { let line = $v.head; let rest = $v.tail; let $v1 = tilesAcc(stringSplit(line, ""), Nil); switch ($v1.tag) {
   case "None": { return None; }
-  default: { let ts = $v1.value; let $v2 = fromListExact(w, ts); switch ($v2.tag) {
+  default: { let ts = $v1.value; let $v2 = $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(w, ts); switch ($v2.tag) {
   case "None": { return None; }
   default: { let row = $v2.value; $p0 = w; $p1 = rest; $p2 = Cons(row, acc); continue; }
 } }
@@ -888,7 +888,7 @@ function parseBoard(txt) {
   const $s = rowsAcc(n, lines, Nil);
   switch ($s.tag) {
     case "None": { return None; }
-    default: { const $s$1 = fromListExact(n, $s.value); switch ($s$1.tag) {
+    default: { const $s$1 = $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(n, $s.value); switch ($s$1.tag) {
   case "None": { return None; }
   default: return Some(MkBoard(n, $s$1.value));
 } }
@@ -1081,7 +1081,7 @@ function leads(m, dx, x, y) {
   const $s = m;
   switch ($s.tag) {
     case "Start": { return true; }
-    case "Back": { let d = $s.d; const a = $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, dx); const b = (((a) => (((b) => a ? b : false))((((a) => (((b) => a ? b : false))(binEq(inc(rank(markS(y))), $s.k))))(isTrace(tileS(y))))))(joins(x, dx)); return a ? b : true; }
+    case "Back": { let d = $s.d; const a = $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, dx); const b = (((a) => (((b) => a ? b : false))((((a) => (((b) => a ? b : false))(binEq(inc(rank(markS(y))), $s.k))))(isTrace(tileS(y))))))(joins(x, dx)); return a ? b : true; }
     default: return true;
   }
 }
@@ -1111,7 +1111,7 @@ function cellT(o) {
 function startHere(r0, c0, i, j, s) {
   const $s = s.mark;
   switch ($s.tag) {
-    case "Start": { const a = natEq(i, r0); const b = natEq(j, c0); return a ? b : false; }
+    case "Start": { const a = $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(i, r0); const b = $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(j, c0); return a ? b : false; }
     case "Back":
     default: return true;
   }

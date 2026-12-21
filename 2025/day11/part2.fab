@@ -98,7 +98,7 @@ function avoids(bad : (Word) -> Bool) -> (List<Word>) -> Bool = (ds : List<Word>
 // a line the filter kept, and `to` isn't bad
 erased function fromKept(g : List<Device>, bad : (Word) -> Bool, to : Word, d : Word, ds : List<Word>, h : Path(keep(bad, g), to)[d, ds])
     -> (nb : IsTrue(not(bad(to)))) -> And(Path(g, to)[d, ds], IsTrue(clear(bad, ds))) = switch h {
-  Arrive => (nb) => andOf<Path(g, to)[to, Cons(to, Nil)], IsTrue(clear(bad, Cons(to, Nil)))>(Arrive(g, to), andI(not(bad(to)), true, nb, trivial));
+  Arrive => (nb) => andOf<Path(g, to)[to, Cons(to, Nil)], IsTrue(clear(bad, Cons(to, Nil)))>(Arrive, andI(not(bad(to)), true, nb, trivial));
   Hop<d1, o, ds1>(wire, rest) => (nb) => hopKept(g, bad, to, d1, o, ds1, wire)(fromKept(g, bad, to, o, ds1, rest)(nb));
 }
 erased function hopKept(g : List<Device>, bad : (Word) -> Bool, to : Word, d : Word, o : Word, ds : List<Word>, wire : Wire(keep(bad, g))[d, o])
@@ -110,13 +110,13 @@ erased function hopKept(g : List<Device>, bad : (Word) -> Bool, to : Word, d : W
 // `Hop` and `MkWire` as a lemma, for arguments that apply a hypothesis
 erased function hopOf(g : List<Device>, to : Word, a : Word, b : Word, ds : List<Word>, outs : List<Word>,
     line : Elem<Device>[MkDevice(a, outs), g], output : Elem<Word>[b, outs], rest : Path(g, to)[b, ds]) -> Path(g, to)[a, Cons(a, ds)] =
-  Hop(g, to, MkWire(g, line, output), rest)
+  Hop(MkWire(line, output), rest)
 
 // and a path of the rack that passes no bad device is a path of the smaller rack: every line it
 // leaves from is a bad device's only if the device is bad
 erased function toKept(g : List<Device>, bad : (Word) -> Bool, to : Word, d : Word, ds : List<Word>, h : Path(g, to)[d, ds])
     -> (c : IsTrue(clear(bad, ds))) -> Path(keep(bad, g), to)[d, ds] = switch h {
-  Arrive => (c) => Arrive(keep(bad, g), to);
+  Arrive => (c) => Arrive;
   Hop<d1, o, ds1>(wire, rest) => (c) => hopBack(g, bad, to, d1, o, ds1, wire, toKept(g, bad, to, o, ds1, rest)(andR(not(bad(d1)), clear(bad, ds1), c)))(andL(not(bad(d1)), clear(bad, ds1), c));
 }
 erased function hopBack(g : List<Device>, bad : (Word) -> Bool, to : Word, d : Word, o : Word, ds : List<Word>, wire : Wire(g)[d, o], rest : Path(keep(bad, g), to)[o, ds])
@@ -169,7 +169,7 @@ erased function throughOf(g : List<Device>, from : Word, to : Word, x : Word, y 
     visitsOf(x, ds)(andSnd<Path(g, to)[from, ds], IsTrue(visits(x)(ds))>(andFst<And(Path(g, to)[from, ds], IsTrue(visits(x)(ds))), IsTrue(visits(y)(ds))>(h))),
     visitsOf(y, ds)(andSnd<And(Path(g, to)[from, ds], IsTrue(visits(x)(ds))), IsTrue(visits(y)(ds))>(h)))
 erased function throughBy(g : List<Device>, from : Word, to : Word, x : Word, y : Word, ds : List<Word>,
-    p : Path(g, to)[from, ds], vx : Elem<Word>[x, ds], vy : Elem<Word>[y, ds]) -> Through(g, from, to, x, y)[ds] = MkThrough(g, from, to, x, y, p, vx, vy)
+    p : Path(g, to)[from, ds], vx : Elem<Word>[x, ds], vy : Elem<Word>[y, ds]) -> Through(g, from, to, x, y)[ds] = MkThrough(p, vx, vy)
 erased function throughTo(g : List<Device>, from : Word, to : Word, x : Word, y : Word, ds : List<Word>, h : Through(g, from, to, x, y)[ds])
     -> And(And(Path(g, to)[from, ds], IsTrue(visits(x)(ds))), IsTrue(visits(y)(ds))) = switch h {
   MkThrough<ds1>(p, vx, vy) => andOf<And(Path(g, to)[from, ds1], IsTrue(visits(x)(ds1))), IsTrue(visits(y)(ds1))>(
@@ -211,7 +211,7 @@ function combine(erased g : List<Device>, erased from : Word, erased to : Word, 
     erased nx : IsTrue(not(wordEq(to, x))), erased ny : IsTrue(not(wordEq(to, y))), erased gx : List<Device>, erased gy : List<Device>, erased gxy : List<Device>,
     erased ex : Id<List<Device>>[keep(isName(x), g), gx], erased ey : Id<List<Device>>[keep(isName(y), g), gy], erased exy : Id<List<Device>>[keep(isName(x), gy), gxy],
     a0 : Answer(g, from, to), a1 : Answer(gx, from, to), a2 : Answer(gy, from, to), a3 : Answer(gxy, from, to)) -> Answer2(g, from, to, x, y) =
-  MkAnswer2(g, from, to, x, y, a0.n - a1.n - (a2.n - a3.n),
+  MkAnswer2(a0.n - a1.n - (a2.n - a3.n),
     bothCount(g, from, to, x, y, nx, ny, a0.n, a1.n, a2.n, a3.n, a0.ok,
       transportT<List<Device>>((h : List<Device>) => HowMany<List<Word>>(Paths(h, to, from), a1.n), sym(ex))(a1.ok),
       transportT<List<Device>>((h : List<Device>) => HowMany<List<Word>>(Paths(h, to, from), a2.n), sym(ey))(a2.ok),
@@ -271,22 +271,21 @@ const exampleRack2 : List<Device> =
 const exampleLines2 : List<String> =
   Cons("svr: aaa bbb", Cons("aaa: fft", Cons("fft: ccc", Cons("bbb: tty", Cons("tty: ccc", Cons("ccc: ddd eee", Cons("ddd: hub",
   Cons("hub: fff", Cons("eee: dac", Cons("dac: fff", Cons("fff: ggg hhh", Cons("ggg: out", Cons("hhh: out", Nil)))))))))))));
-const exampleRead2 : Read<Device>(render, exampleLines2) = MkRead(render, exampleLines2, exampleRack2, trivial);
+const exampleRead2 : Read<Device>(render, exampleLines2) = MkRead(exampleRack2, trivial);
 
 // Challenge: "svr,aaa,fft,ccc,eee,dac,fff,ggg,out", one of the two paths that visit both: a path of the
 // example (each wire names its line and the output on it) with fft third and dac sixth
 function Visiting(ds : List<Word>) -> Prop = Through(exampleRack2, svr, out, dac, fft)[ds]
 const viaFftDac : List<Word> = Cons(svr, Cons(aaa, Cons(fft, Cons(ccc, Cons(eee, Cons(dac, Cons(fff, Cons(ggg, single(out)))))))));
 erased function viaFftDacThrough() -> Visiting(viaFftDac) =
-  MkThrough(exampleRack2, svr, out, dac, fft,
-    Hop(exampleRack2, out, MkWire(exampleRack2, Here, Here), Hop(exampleRack2, out, MkWire(exampleRack2, There(Here), Here),
-      Hop(exampleRack2, out, MkWire(exampleRack2, There(There(Here)), Here),
-        Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(Here))))), There(Here)),
-          Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(There(There(There(Here)))))))), Here),
-            Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(There(There(There(There(Here))))))))), Here),
-              Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(There(There(There(There(There(Here)))))))))), Here),
-                Hop(exampleRack2, out, MkWire(exampleRack2, There(There(There(There(There(There(There(There(There(There(There(Here))))))))))), Here),
-                  Arrive(exampleRack2, out))))))))),
+  MkThrough(Hop(MkWire(Here, Here), Hop(MkWire(There(Here), Here),
+      Hop(MkWire(There(There(Here)), Here),
+        Hop(MkWire(There(There(There(There(There(Here))))), There(Here)),
+          Hop(MkWire(There(There(There(There(There(There(There(There(Here)))))))), Here),
+            Hop(MkWire(There(There(There(There(There(There(There(There(There(Here))))))))), Here),
+              Hop(MkWire(There(There(There(There(There(There(There(There(There(There(Here)))))))))), Here),
+                Hop(MkWire(There(There(There(There(There(There(There(There(There(There(There(Here))))))))))), Here),
+                  Arrive)))))))),
     There(There(There(There(There(Here))))), There(There(Here)))
 
 // Challenge: "only 2 paths from svr to out visit both": "svr,aaa,fft,ccc,ddd,hub,fff,ggg,out" is a path

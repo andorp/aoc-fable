@@ -273,14 +273,14 @@ The product is the last sentence of the puzzle, so it belongs to the specificati
 function product(b : Board()) -> Int = first(b).id * second(b).id * third(b).id
 ```
 
-How do we get a proof? `MkTopThree(ids, b, trivial)` doesn't type-check, because `ids` is a
+How do we get a proof? `MkTopThree(b, trivial)` doesn't type-check, because `ids` is a
 variable and the checker can't evaluate the check to `true`. The only way is to run the check and
 keep its outcome, and `whenTrue` does that:
 
 ```fable
 function answer(ids : List<Int>, es : List<Entry>) -> Option<TopThree(ids)> = switch rank(es) {
   None => None;
-  Some(b) => whenTrue(isTopThree(ids, b), (ok) => Some(MkTopThree(ids, b, ok)), None);
+  Some(b) => whenTrue(isTopThree(ids, b), (ok) => Some(MkTopThree(b, ok)), None);
 }
 ```
 
@@ -449,7 +449,7 @@ under `fable run` and both JavaScript builds.
 The messages below are the real ones from fable 0.48.0.
 
 1. **Fake the proof.** In `answer`, replace the `whenTrue` call with
-   `Some(MkTopThree(ids, b, trivial))` (and import `trivial`):
+   `Some(MkTopThree(b, trivial))` (and import `trivial`):
    ```
    type error: cannot unify Truth with IsTrue(isTopThree(ids, b))
    ```
@@ -715,7 +715,7 @@ The messages below are the real ones from fable 0.48.0.
    type error: cannot unify Vec<Entry>[S(S(Z))] with Board() (that is, Vec<Entry>[S(S(S(Z)))], …)
    ```
 4. **Check by one order, answer by another.** In `answer`, test `isBestThree(more, ids, b)` but
-   build `MkBestThree(better, ids, b, ok)`:
+   build `MkBestThree(b, ok)`:
    ```
    type error: cannot unify IsTrue(isBestThree(more, ids, b)) with IsTrue(isBestThree(better, ids, b))
    ```

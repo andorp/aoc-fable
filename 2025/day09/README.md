@@ -21,7 +21,7 @@ Today's ideas:
 - **A sound test can be incomplete without anyone noticing.** The random sweep found an input that the certificate refused: an area spelled with a zero above its top bit compared
   as larger than the same number without it. The fix went into [`lib/bin.fab`](../../lib/bin.fab) (section 5).
 
-Hitchhiker sections: §9 (`prop`), §6 (indexed families), §23 (erasure), §24 (totality). Checked with the released fable 0.48.0.
+Hitchhiker sections: §9 (`prop`), §6 (indexed families), §23 (erasure), §24 (totality). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The tiles
 
@@ -340,7 +340,7 @@ Today's ideas:
   `Bool` as the specification (an `xor` of comparisons, where "true" and "false" both matter), so `binLeq`, `binLt` and `binEq` are now proven *equal* to their `Nat`
   counterparts ([`lib/bin.fab`](../../lib/bin.fab)).
 
-Hitchhiker sections: §7 (Π types into `Prop`), §9 (`Id`, proofs), §23 (erasure), §24 (totality). Checked with the released fable 0.48.0.
+Hitchhiker sections: §7 (Π types into `Prop`), §9 (`Id`, proofs), §23 (erasure), §24 (totality). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 10. The loop and its inside
 
@@ -488,12 +488,12 @@ An `Outside(l)` carries its test result, so the O(n) test runs once per witness,
 ```fable
 function outsideBy(l : List<Pt>, w : Pt, b : Bool, erased e : Id<Bool>[enclosedB(l, w.x, w.y), b]) -> Option<Outside(l)> {
   if (b) { return None; }
-  return Some(MkOutside(l, w, e));
+  return Some(MkOutside(w, e));
 }
 ```
 
 That is the `Bool` trick of [2026 Day 7 part 2](../../2026/day07/README.md): the caller passes the test and `Refl`, and `if (b)` refines `e` to `Id<…>[…, false]` in the second
-branch. Drop the `if`, and `Some(MkOutside(l, w, e))` is `cannot unify Id<Bool>[enclosedB(l, w.x, w.y), b] with Id<Bool>[enclosedB(l, w.x, w.y), false]`.
+branch. Drop the `if`, and `Some(MkOutside(w, e))` is `cannot unify Id<Bool>[enclosedB(l, w.x, w.y), b] with Id<Bool>[enclosedB(l, w.x, w.y), false]`.
 
 A witness in a box refutes it (`notFilled`): `Filled` applied at the witness gives `enclosed`, the twin's equation turns it into `enclosedB`, and that is `false`. The hints walk
 along the pairs ([`lib/pairs.fab`](../../lib/pairs.fab) P8, generic in the hint type `H`):

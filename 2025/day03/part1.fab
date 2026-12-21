@@ -110,8 +110,8 @@ function nextTop(d : Digit, erased seen : List<Digit>, t : Top(seen)) -> Top(Con
 function topBy(d : Digit, erased seen : List<Digit>, top : Digit, erased isIn : Sub<Digit>[Cons(top, Nil), seen],
     erased most : (x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(top))),
     s : Bool, erased e : Id<Bool>[s, natLeq(digitNat(top), digitNat(d))]) -> Top(Cons(d, seen)) {
-  if (s) { return MkTop(Cons(d, seen), d, Keep(subNone(seen)), (x, p) => topMost(d, seen, top, d, most, sym(e), leqSelf(digitNat(d)), x, p)); }
-  return MkTop(Cons(d, seen), top, Leave(isIn), (x, p) => topMost(d, seen, top, top, most, natLeqRefl(digitNat(top)), idIsTrue(natLeq(digitNat(d), digitNat(top)), otherWay(digitNat(top), digitNat(d), sym(e))), x, p));
+  if (s) { return MkTop(d, Keep(subNone(seen)), (x, p) => topMost(d, seen, top, d, most, sym(e), leqSelf(digitNat(d)), x, p)); }
+  return MkTop(top, Leave(isIn), (x, p) => topMost(d, seen, top, top, most, natLeqRefl(digitNat(top)), idIsTrue(natLeq(digitNat(d), digitNat(top)), otherWay(digitNat(top), digitNat(d), sym(e))), x, p));
 }
 // z is at least the best of `seen`, and at least d: then it is at least every one of them
 erased function oldTop(seen : List<Digit>, top : Digit, z : Digit, most : (x : Digit, p : Sub<Digit>[Cons(x, Nil), seen]) -> IsTrue(natLeq(digitNat(x), digitNat(top))),
@@ -135,9 +135,9 @@ function pairBy(d : Digit, erased seen : List<Digit>, top : Digit, erased topIn 
     a : Digit, b : Digit, erased isIn : Sub<Digit>[Cons(b, Cons(a, Nil)), seen],
     erased most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), seen]) -> IsTrue(natLeq(jolts(x, y), jolts(a, b))),
     s : Bool, erased e : Id<Bool>[s, natLeq(jolts(a, b), jolts(top, d))]) -> Pair(Cons(d, seen)) {
-  if (s) { return MkPair(Cons(d, seen), top, d, Keep(topIn),
+  if (s) { return MkPair(top, d, Keep(topIn),
     (x, y, p) => pairMost(d, seen, top, a, b, jolts(top, d), topMost, most, sym(e), natLeqRefl(jolts(top, d)), x, y, p)); }
-  return MkPair(Cons(d, seen), a, b, Leave(isIn),
+  return MkPair(a, b, Leave(isIn),
     (x, y, p) => pairMost(d, seen, top, a, b, jolts(a, b), topMost, most, natLeqRefl(jolts(a, b)), otherWay(jolts(a, b), jolts(top, d), sym(e)), x, y, p));
 }
 
@@ -171,12 +171,12 @@ erased function firstMono(x : Digit, top : Digit, d : Digit, p : IsTrue(natLeq(d
 
 // Helper: before the third battery. One battery is the best of one, and two are
 // the best two of two.
-function firstTop(one : Digit) -> Top(Cons(one, Nil)) = MkTop(Cons(one, Nil), one, Keep(SubNil), (x, p) => onlyOne(one, x, p))
+function firstTop(one : Digit) -> Top(Cons(one, Nil)) = MkTop(one, Keep(SubNil), (x, p) => onlyOne(one, x, p))
 erased function onlyOne(one : Digit, x : Digit, p : Sub<Digit>[Cons(x, Nil), Cons(one, Nil)]) -> IsTrue(natLeq(digitNat(x), digitNat(one))) = switch p {
   Keep<x1, ys, xs>(rest) => leqSelf(digitNat(x));
   Leave<x1, ys, xs>(rest) => impossible "no battery is left";
 }
-function firstPair(one : Digit, two : Digit) -> Pair(Cons(two, Cons(one, Nil))) = MkPair(Cons(two, Cons(one, Nil)), one, two, Keep(Keep(SubNil)), (x, y, p) => onlyTwo(one, two, x, y, p))
+function firstPair(one : Digit, two : Digit) -> Pair(Cons(two, Cons(one, Nil))) = MkPair(one, two, Keep(Keep(SubNil)), (x, y, p) => onlyTwo(one, two, x, y, p))
 erased function onlyTwo(one : Digit, two : Digit, x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), Cons(two, Cons(one, Nil))]) -> IsTrue(natLeq(jolts(x, y), jolts(one, two))) = switch p {
   Keep<y1, ys, xs>(rest) => firstMono(x, one, two, onlyOne(one, x, rest));
   Leave<y1, ys, xs>(rest) => switch rest { Keep<y2, ys2, xs2>(none) => impossible "one battery is not two"; Leave<y2, ys2, xs2>(none) => impossible "one battery is not two"; };
@@ -190,7 +190,7 @@ function run(more : List<Digit>, erased seen : List<Digit>, t : Top(seen), p : P
   Nil => p;
   Cons(d, rest) => switch t {
     MkTop(top, topIn, topMost) => switch p {
-      MkPair(a, b, isIn, most) => run(rest, Cons(d, seen), nextTop(d, seen, MkTop(seen, top, topIn, topMost)), nextPair(d, seen, MkTop(seen, top, topIn, topMost), MkPair(seen, a, b, isIn, most)));
+      MkPair(a, b, isIn, most) => run(rest, Cons(d, seen), nextTop(d, seen, MkTop(top, topIn, topMost)), nextPair(d, seen, MkTop(top, topIn, topMost), MkPair(a, b, isIn, most)));
     };
   };
 }
@@ -204,13 +204,12 @@ data Jolts(bank : Bank) { MkJolts(a : Digit, b : Digit, erased ok : Largest(batt
 function largest(bank : Bank) -> Jolts(bank) = switch bank {
   MkBank(one, two, more, rated) => turned(MkBank(one, two, more, rated), run(more, Cons(two, Cons(one, Nil)), nextTop(two, Cons(one, Nil), firstTop(one)), firstPair(one, two)));
 }
-function turned(bank : Bank, p : Pair(reverse(batteries(bank)))) -> Jolts(bank) = MkJolts(bank, p.a, p.b, forward(batteries(bank), p.a, p.b, p.isIn, p.most))
+function turned(bank : Bank, p : Pair(reverse(batteries(bank)))) -> Jolts(bank) = MkJolts(p.a, p.b, forward(batteries(bank), p.a, p.b, p.isIn, p.most))
 
 // what is true of the bank backwards is true of the bank
 erased function forward(bank : List<Digit>, a : Digit, b : Digit, isIn : Sub<Digit>[Cons(b, Cons(a, Nil)), reverse(bank)],
     most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), reverse(bank)]) -> IsTrue(natLeq(jolts(x, y), jolts(a, b)))) -> Largest(bank, jolts(a, b)) =
-  MkLargest(bank, jolts(a, b),
-    Two(bank, transport((z : List<Digit>) => Sub<Digit>[Cons(a, Cons(b, Nil)), z], reverseReverse(bank))(subReverse(Cons(b, Cons(a, Nil)), reverse(bank), isIn))),
+  MkLargest(Two(transport((z : List<Digit>) => Sub<Digit>[Cons(a, Cons(b, Nil)), z], reverseReverse(bank))(subReverse(Cons(b, Cons(a, Nil)), reverse(bank), isIn))),
     (m, h) => forwardMost(bank, jolts(a, b), most, m, h))
 erased function forwardOne(bank : List<Digit>, n : Nat, most : (x : Digit, y : Digit, p : Sub<Digit>[Cons(y, Cons(x, Nil)), reverse(bank)]) -> IsTrue(natLeq(jolts(x, y), n)),
     x : Digit, y : Digit, on : Sub<Digit>[Cons(x, Cons(y, Nil)), bank]) -> IsTrue(natLeq(jolts(x, y), n)) = most(x, y, subReverse(Cons(x, Cons(y, Nil)), bank, on))
@@ -236,7 +235,7 @@ function sumBack(back : List<Bank>, erased done : List<Bank>, so : Sum(done)) ->
 // `best` and `so` are taken apart first, like in `run`.
 function addBank(erased bank : Bank, erased done : List<Bank>, best : Jolts(bank), so : Sum(done)) -> Sum(Cons(bank, done)) = switch best {
   MkJolts(a, b, ok) => switch so {
-    MkSum(n, sumOk) => MkSum(Cons(bank, done), joltsInt(a, b) + n, addedOk(bank, done, a, b, n, ok, sumOk));
+    MkSum(n, sumOk) => MkSum(joltsInt(a, b) + n, addedOk(bank, done, a, b, n, ok, sumOk));
   };
 }
 erased function addedOk(bank : Bank, done : List<Bank>, a : Digit, b : Digit, n : Int, ok : Largest(batteries(bank), jolts(a, b)), sumOk : Total[done, n]) -> Total[Cons(bank, done), joltsInt(a, b) + n] =
@@ -246,9 +245,9 @@ erased function addedOk(bank : Bank, done : List<Bank>, a : Digit, b : Digit, n 
 function joltsInt(a : Digit, b : Digit) -> Int = digitsInt(Cons(a, Cons(b, Nil)), 0)
 erased function joltsIntIs(a : Digit, b : Digit) -> Id<Int>[joltsInt(a, b), natToInt(jolts(a, b))] = digitsIntIs(Z, Cons(a, Cons(b, Nil)))
 
-function sumAll(banks : List<Bank>) -> Sum(banks) = forwardSum(banks, sumBack(reverse(banks), Nil, MkSum(Nil, 0, NoBank)))
+function sumAll(banks : List<Bank>) -> Sum(banks) = forwardSum(banks, sumBack(reverse(banks), Nil, MkSum(0, NoBank)))
 function forwardSum(erased banks : List<Bank>, so : Sum(reverse(reverse(banks)))) -> Sum(banks) =
-  MkSum(banks, so.n, transportT((z : List<Bank>) => Total[z, so.n], reverseReverse(banks))(so.ok))
+  MkSum(so.n, transportT((z : List<Bank>) => Total[z, so.n], reverseReverse(banks))(so.ok))
 
 // two largest joltages of a bank are the same: each is at most the other
 erased function oneLargest(bank : List<Digit>, n : Nat, m : Nat, a : Largest(bank, n), b : Largest(bank, m)) -> Id<Nat>[n, m] =
@@ -286,7 +285,7 @@ function bankOf(ds : List<Digit>) -> Bank = switch ds {
 data Answer(text : List<String>) { MkAnswer(doc : Read<Bank>(render, text), n : Int, erased ok : Total[doc.items, n]) }
 
 function answerOf(erased text : List<String>, doc : Read<Bank>(render, text)) -> Answer(text) = answerWith(text, doc, sumAll(doc.items))
-function answerWith(erased text : List<String>, doc : Read<Bank>(render, text), so : Sum(doc.items)) -> Answer(text) = MkAnswer(text, doc, so.n, so.ok)
+function answerWith(erased text : List<String>, doc : Read<Bank>(render, text), so : Sum(doc.items)) -> Answer(text) = MkAnswer(doc, so.n, so.ok)
 
 // Helper: the number, as text. Whatever the specification's total is, that is what
 // gets printed.
@@ -310,7 +309,7 @@ function reportOn(erased text : List<String>, read : Option<Read<Bank>(render, t
 // Challenge: "if you have a bank like 12345 and you turn on batteries 2 and 4, the
 // bank would produce 24 jolts."
 const oneToFive : List<Digit> = Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Nil)))));
-erased function twoAndFour() -> Makes(oneToFive)[intToNat(24)] = Two(oneToFive, Leave(Keep(Leave(Keep(Leave(SubNil))))))
+erased function twoAndFour() -> Makes(oneToFive)[intToNat(24)] = Two(Leave(Keep(Leave(Keep(Leave(SubNil))))))
 
 // Challenge: "(You cannot rearrange batteries.)" The bank 12 can't produce 21 jolts:
 // the 2 would have to be kept first, and then no battery is left for the 1. Nor can
@@ -341,7 +340,7 @@ const ninetyTwo : Id<String>[joltsText(bank4), "92"] = Refl;
 // Challenge: "the total output joltage is 98 + 89 + 78 + 92 = 357": from the lines of
 // the example to the text printed.
 const exampleLines : List<String> = Cons("987654321111111", Cons("811111111111119", Cons("234234234234278", Cons("818181911112111", Nil))));
-const exampleDoc : Read<Bank>(render, exampleLines) = MkRead(render, exampleLines, Cons(bank1, Cons(bank2, Cons(bank3, Cons(bank4, Nil)))), trivial);
+const exampleDoc : Read<Bank>(render, exampleLines) = MkRead(Cons(bank1, Cons(bank2, Cons(bank3, Cons(bank4, Nil)))), trivial);
 const exampleAnswer : Id<String>[shown(exampleLines, answerOf(exampleLines, exampleDoc)), "357"] = Refl;
 
 effect function main() -{IO}-> Unit {

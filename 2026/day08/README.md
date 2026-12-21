@@ -48,7 +48,7 @@ The code is in [`part1.fab`](part1.fab). Hitchhiker sections: §5 (refinement, `
 §6 and §19 (indexed families), §7 (conversion by evaluation), §9 (`IsTrue`), §23 (erasure), §24
 (totality), §25 (loops). Like Day 7, the code is checked with the released fable 0.48.0, so we
 take `andL`/`andR` from the repository's library (`lib/prop.fab`), use `both` instead of `&&` in
-tested `Bool`s, and pass data parameters to constructors explicitly (`MkSpot(seed, p, c, …)`).
+tested `Bool`s, and pass data parameters to constructors explicitly (`MkSpot(seed, p, c, …)`; since 0.48.1 they are implicit).
 The general-purpose pieces written for this day (`nth`, the list lemmas of section 4, the `Nat`
 facts) now live in that library, [`lib/`](../../lib/README.md); the code shown here is the same.
 
@@ -422,7 +422,7 @@ The certified letter, if the chain passes:
 ```fable
 function settle<A>(seed : List<A>, p : Nat, hops : List<Hop>, o : Option<A>, erased e : Id<Option<A>>[follow(seed, p, hops), o]) -> Option<Spot<A>(seed, p)> = switch o {
   None => None;
-  Some(c) => Some(MkSpot(seed, p, c, level(hops), followSound(seed, p, hops, c)(e), pinnedOf(seed, p, c, level(hops), followSound(seed, p, hops, c)(e))));
+  Some(c) => Some(MkSpot(c, level(hops), followSound(seed, p, hops, c)(e), pinnedOf(seed, p, c, level(hops), followSound(seed, p, hops, c)(e))));
 }
 ```
 
@@ -445,14 +445,14 @@ function spell(seed : List<String>, s0 : Nat, r : Nat, e : Nat, acc : Word(seed)
     Nil => None;
     Cons(hs, more) => switch spotAt(seed, natAdd(q, s0), hs) {
       None => None;
-      Some(sp) => spell(seed, s0, q, e, More(seed, sp, acc), more);
+      Some(sp) => spell(seed, s0, q, e, More(sp, acc), more);
     };
   };
 }
 ```
 
 When r reaches `Z`, `natAdd(Z, s0)` is `s0`: the word starts where it should. `answerIn` starts
-the loop with `Empty(seed) : Word(seed)[natAdd(n, s0), natAdd(n, s0)]` and gets a
+the loop with `Empty : Word(seed)[natAdd(n, s0), natAdd(n, s0)]` and gets a
 `Word(seed)[s0, natAdd(n, s0)]`, n letters from s0. (Counting r *down* is what makes this
 work. Counting up, the index would be `natAdd(s0, i)`, and each step would need `plusSucc`.
 Day 4 needed a reverse-twice cast for the same shape.)
@@ -862,12 +862,12 @@ Nothing passes from one step's proof to the next:
 
 ```fable
 function spellB(seed : List<String>, b : Bin, erased e : Bin, acc : Letters(seed)[b, e], chains : List<Chain>) -> Option<From(seed, e)> = switch chains {
-  Nil => Some(MkFrom(seed, e, b, acc));
+  Nil => Some(MkFrom(b, acc));
   Cons(ch, more) => switch before(ch.at, b) {
     None => None;
     Some(bf) => switch spotB(seed, ch.at, ch.hops) {
       None => None;
-      Some(sp) => spellB(seed, ch.at, e, Then(seed, sp, bf.e, acc), more);
+      Some(sp) => spellB(seed, ch.at, e, Then(sp, bf.e, acc), more);
     };
   };
 }

@@ -347,6 +347,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -434,22 +438,19 @@ function trimEndAt($p0, $p1, $p2) {
   }
 }
 
-function fromNat(k, n) {
-  const $s = n;
-  switch ($s.tag) {
-    case "Z": { return None; }
-    default: { let m = $s.pred; const $s$1 = k; switch ($s$1.tag) {
-  case "Z": { return Some(FZ); }
-  default: return optionMapFS(m, fromNat($s$1.pred, m));
-} }
-  }
-}
-
 function optionMapFS(m, o) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return None; }
     default: return Some(FS($s.value));
+  }
+}
+
+function fromInt(k, n) {
+  const $s = n;
+  switch ($s.tag) {
+    case "Z": { return None; }
+    default: { let m = $s.pred; return k < 0n ? None : k === 0n ? Some(FZ) : optionMapFS(m, fromInt(k - 1n, m)); }
   }
 }
 
@@ -597,10 +598,6 @@ function fable$nvec$m$zipWith($p0, $p1, $p2) {
 } }
     }
   }
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -1216,7 +1213,7 @@ function solveMachine(m, which) {
       hs = Cons(intToNat(d < 0n ? 0n : d), hs);
     }
   }
-  const $s = allSome(fable$nlist$m$map((j) => fromNat(intToNat(j), m.b), back));
+  const $s = allSome(fable$nlist$m$map((j) => fromInt(j, m.b), back));
   switch ($s.tag) {
     case "None": { return NotFound("machine " + showInt(which) + ": the search named a button the machine doesn't have"); }
     default: { const $s$1 = part1$m$certify(m, $s.value, cubeTake(m.n, Z, hs).cube); switch ($s$1.tag) {

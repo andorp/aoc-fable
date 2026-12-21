@@ -375,6 +375,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -401,22 +405,19 @@ function digitVal(c) {
   return c === "1" ? 1n : c === "2" ? 2n : c === "3" ? 3n : c === "4" ? 4n : c === "5" ? 5n : c === "6" ? 6n : c === "7" ? 7n : c === "8" ? 8n : c === "9" ? 9n : 0n;
 }
 
-function fromNat(k, n) {
-  const $s = n;
-  switch ($s.tag) {
-    case "Z": { return None; }
-    default: { let m = $s.pred; const $s$1 = k; switch ($s$1.tag) {
-  case "Z": { return Some(FZ); }
-  default: return optionMapFS(m, fromNat($s$1.pred, m));
-} }
-  }
-}
-
 function optionMapFS(m, o) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return None; }
     default: return Some(FS($s.value));
+  }
+}
+
+function fromInt(k, n) {
+  const $s = n;
+  switch ($s.tag) {
+    case "Z": { return None; }
+    default: { let m = $s.pred; return k < 0n ? None : k === 0n ? Some(FZ) : optionMapFS(m, fromInt(k - 1n, m)); }
   }
 }
 
@@ -504,10 +505,6 @@ function fable$nvec$m$map($p0, $p1) {
 } $t = $n; $p0 = f; $p1 = t; continue; }
     }
   }
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -701,7 +698,7 @@ function hashMapGetOr($d$HashKey$K, m, k, d) {
   return m.has(k) ? m.get(k) : d;
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -761,7 +758,7 @@ function half($p0) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dnat$m$odd($p0) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$odd($p0) {
   while (true) {
     let n = $p0;
     let $v = n;
@@ -1080,7 +1077,7 @@ function vodd($p0) {
   $t.tail = $b;
   return $h;
 } }
-      default: { let x = $v.head; let xs = $v.tail; let $n = VCons($d$d$d$d$d$d$d$d$d$dlib$dnat$m$odd(x), undefined); if ($t === undefined) {
+      default: { let x = $v.head; let xs = $v.tail; let $n = VCons($n$d$n$d$d$n$d$n$d$dlib$dnat$m$odd(x), undefined); if ($t === undefined) {
   $h = $n;
 } else {
   $t.tail = $n;
@@ -1130,7 +1127,7 @@ function vecEqN($p0, $p1) {
       default: { let x = $v.head; let xs = $v.tail; let $v1 = b; {
   let y = $v1.head;
   let ys = $v1.tail;
-  if (natEq(x, y)) {
+  if ($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(x, y)) {
     $p0 = xs;
     $p1 = ys;
     continue;
@@ -1573,7 +1570,7 @@ function charge($p0, $p1, $p2) {
 }
 
 function part2$m$fits(c, j) {
-  return j >= 0n ? natEq(c, intToNat(j)) : false;
+  return j >= 0n ? $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(c, intToNat(j)) : false;
 }
 
 function meets($p0, $p1) {
@@ -2192,7 +2189,7 @@ function solveMachine2(m, which) {
   } else {
 }
   const xs = countsFrom(m, cx, jolts, natToIntAcc(m.b, 0n));
-  const $s = allSome(fable$nlist$m$map((j) => fromNat(intToNat(j), m.b), planOf(xs, 0n, Nil)));
+  const $s = allSome(fable$nlist$m$map((j) => fromInt(j, m.b), planOf(xs, 0n, Nil)));
   switch ($s.tag) {
     case "None": { return NotFound2(machineNo(which, ": the search named a button the machine doesn't have")); }
     default: return labelled(which, certify2(m, $s.value, tabFromItems(cx.items)));

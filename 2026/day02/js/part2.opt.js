@@ -485,9 +485,11 @@ function part2$m$main() {
     default: return "";
   }
 }))(readText(path));
-  {
-    const $v = (((program) => shown(program, answer(program))))(parseProgram(txt).value);
-    console.log(typeof $v === "bigint" ? $v.toString() : $v);
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(((($sw) => {
+  switch ($sw.tag) {
+    case "Some": { let program = $sw.value; return shown(program, answer(program)); }
+    default: return "the program contains a character that is not a color";
   }
+}))(parseProgram(txt)));
 }
 part2$m$main();

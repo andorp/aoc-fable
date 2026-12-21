@@ -173,12 +173,12 @@ function args() {
   return acc;
 }
 
-function stringSplit(s, sep) {
-  return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
-}
-
 function whenTrue(b, k, no) {
   return b ? k($irr) : no;
+}
+
+function stringSplit(s, sep) {
+  return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
 
 function arrayFill(n, x) {
@@ -224,7 +224,7 @@ function arraySet(a, i, x) {
   }
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -254,7 +254,7 @@ function natToIntAcc($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -294,7 +294,7 @@ function pairsOk($p0, $p1) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z))) {
   $p0 = g;
   $p1 = rest;
   continue;
@@ -426,12 +426,12 @@ function nb(r, c, d) {
 }
 
 function nth2(g, r, c) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth((((o) => ((($sw) => {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth((((o) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return Nil; }
     default: return $sw.value;
   }
-}))(o)))($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, r)), c);
+}))(o)))($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, r)), c);
 }
 
 function hPair(t, x, y) {
@@ -456,7 +456,7 @@ function vTest(t) {
 
 function lineOk(cell, t, row) {
   const a = allOk(cell, row);
-  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
+  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
   return a ? b : false;
 }
 
@@ -485,12 +485,12 @@ function rowsTest(t) {
 
 function gridOk(cell, t, g) {
   const a = allOk(lineTest(cell, t), g);
-  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
+  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
   return a ? b : false;
 }
 
 function posEq(p, q) {
-  return natEq(p.r, q.r) ? natEq(p.c, q.c) : false;
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.r, q.r) ? $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.c, q.c) : false;
 }
 
 function atPos(g, p) {
@@ -706,7 +706,7 @@ function occupied($p0, $p1) {
 
 function step(m, st, ins) {
   const i = ins.robot;
-  return stepFrom(m, st, i, ins.dir, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(st, i));
+  return stepFrom(m, st, i, ins.dir, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(st, i));
 }
 
 function stepFrom(m, st, i, d, o) {
@@ -750,17 +750,17 @@ function allSheltered(m, st) {
   }
 }
 
-function distinct(st) {
+function part1$m$distinct(st) {
   const $s = st;
   switch ($s.tag) {
     case "Nil": { return true; }
-    default: { let p = $s.head; let rest = $s.tail; const a = occupied(rest, p) ? false : true; const b = distinct(rest); return a ? b : false; }
+    default: { let p = $s.head; let rest = $s.tail; const a = occupied(rest, p) ? false : true; const b = part1$m$distinct(rest); return a ? b : false; }
   }
 }
 
 function solved(m, st) {
   const a = allSheltered(m, st);
-  const b = distinct(st);
+  const b = part1$m$distinct(st);
   return a ? b : false;
 }
 

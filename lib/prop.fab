@@ -128,12 +128,13 @@ erased function idIsTrueI<b : Bool>(e : Id<Bool>[b, true]) -> IsTrue(b) = idIsTr
 // A VALUE THAT CARRIES ITS PROOF. `value` and the proof about that value are one constructor's two
 // fields, so a value other than the checked one can't be packed with the proof. The predicate is a
 // data parameter, so the type says what was checked; it is deleted from the JavaScript, as the
-// erased proof is. (The release takes a constructor's data parameters explicitly: `MkCertified(p, x, ok)`.)
+// erased proof is. (Since 0.48.1 a constructor's data parameters are implicit: `MkCertified(x, ok)`,
+// not `MkCertified(p, x, ok)`.)
 data Certified<A>(p : (A) -> Bool) { MkCertified(value : A, erased ok : IsTrue(p(value))) }
 
 // Check and package in one step: `Some` exactly when `p(x)` holds.
 function certify<A>(p : (A) -> Bool, x : A) -> Option<Certified<A>(p)> =
-  whenTrue(p(x), (erased ok : IsTrue(p(x))) => Some(MkCertified(p, x, ok)), None)
+  whenTrue(p(x), (erased ok : IsTrue(p(x))) => Some(MkCertified(x, ok)), None)
 
 
 // ---------------------------------------------------------------------------
@@ -177,11 +178,11 @@ prop And(A : Prop, B : Prop) { MkAnd(a : A, b : B) }
 erased function andFst<A : Prop, B : Prop>(h : And(A, B)) -> A = switch h { MkAnd(a, b) => a; }
 erased function andSnd<A : Prop, B : Prop>(h : And(A, B)) -> B = switch h { MkAnd(a, b) => b; }
 // `MkAnd` as a lemma, for an argument that applies a hypothesis (refused in a `prop` constructor's field)
-erased function andOf<A : Prop, B : Prop>(a : A, b : B) -> And(A, B) = MkAnd(A, B, a, b)
+erased function andOf<A : Prop, B : Prop>(a : A, b : B) -> And(A, B) = MkAnd(a, b)
 // a test splits what holds of a thing in two: the test holds, or its negation does, and never both
 erased function decideBy<Q : Prop>(q : Q, b : Bool) -> Or(And(Q, IsTrue(b)), And(Q, IsTrue(not(b)))) {
-  if (b) { return InL(And(Q, IsTrue(true)), And(Q, IsTrue(false)), MkAnd(Q, IsTrue(true), q, trivial)); }
-  return InR(And(Q, IsTrue(false)), And(Q, IsTrue(true)), MkAnd(Q, IsTrue(true), q, trivial));
+  if (b) { return InL(MkAnd(q, trivial)); }
+  return InR(MkAnd(q, trivial));
 }
 erased function notBoth(b : Bool, h : IsTrue(b), k : IsTrue(not(b))) -> Absurd {
   if (b) { return switch k { }; }
@@ -247,13 +248,13 @@ erased function trueBy(b : Bool, c : Bool, f : (ec : Id<Bool>[c, false]) -> Id<B
 }
 // which test made it true (2025 Day 5 part 2)
 erased function oneOf2(x : Bool, y : Bool, h : IsTrue(x ? true : y)) -> Or(IsTrue(x), IsTrue(y)) {
-  if (x) { return InL(IsTrue(x), IsTrue(y), trivial); }
-  return InR(IsTrue(x), IsTrue(y), h);
+  if (x) { return InL(trivial); }
+  return InR(h);
 }
 erased function oneOf3(x : Bool, y : Bool, z : Bool, h : IsTrue(x ? true : (y ? true : z))) -> Or(IsTrue(x), Or(IsTrue(y), IsTrue(z))) {
-  if (x) { return InL(IsTrue(x), Or(IsTrue(y), IsTrue(z)), trivial); }
-  if (y) { return InR(IsTrue(x), Or(IsTrue(y), IsTrue(z)), InL(IsTrue(y), IsTrue(z), trivial)); }
-  return InR(IsTrue(x), Or(IsTrue(y), IsTrue(z)), InR(IsTrue(y), IsTrue(z), h));
+  if (x) { return InL(trivial); }
+  if (y) { return InR(InL(trivial)); }
+  return InR(InR(h));
 }
 // a ternary whose test is known to be true, or false, is its first, or second, branch (2025 Day 5 part 2)
 // `b ? u : v` gives u when b holds, and v when it doesn't (2024 Day 6)
@@ -336,15 +337,15 @@ data Decided(b : Bool) { Passes(erased yes : Id<Bool>[b, true]) | Fails(erased n
 // the test is an applied parameter (`r(x, y)`), passing it with an `Id` and `Refl` would put the application in an
 // erased argument, which the release refuses; `switch decideBool(r(x, y)) { … }` doesn't.
 function decideBool(b : Bool) -> Decided(b) {
-  if (b) { return Passes(true, Refl); }
-  return Fails(false, Refl);
+  if (b) { return Passes(Refl); }
+  return Fails(Refl);
 }
 // a decision carried over to an equivalent test: c holds exactly when b does. The two directions are hypotheses,
 // applied only in lemmas (`passIff`, `failIff`), since the release refuses them applied in an erased argument.
 function decidedIff(erased b : Bool, erased c : Bool, d : Decided(b), erased sound : (h : IsTrue(b)) -> IsTrue(c),
     erased complete : (h : IsTrue(c)) -> IsTrue(b)) -> Decided(c) = switch d {
-  Passes(yes) => Passes(c, passIff(b, c, yes, sound));
-  Fails(no) => Fails(c, failIff(b, c, no, complete));
+  Passes(yes) => Passes(passIff(b, c, yes, sound));
+  Fails(no) => Fails(failIff(b, c, no, complete));
 }
 erased function passIff(b : Bool, c : Bool, yes : Id<Bool>[b, true], sound : (h : IsTrue(b)) -> IsTrue(c)) -> Id<Bool>[c, true] =
   isTrueId(c, sound(idIsTrue(b, yes)))
@@ -352,10 +353,10 @@ erased function failIff(b : Bool, c : Bool, no : Id<Bool>[b, false], complete : 
   falseBy(c, b, complete, no)
 // "b or c" decided from the two decisions
 function decidedOr(erased b : Bool, erased c : Bool, db : Decided(b), dc : Decided(c)) -> Decided(either(b, c)) = switch db {
-  Passes(yes) => Passes(either(b, c), orYes(b, c, yes));
+  Passes(yes) => Passes(orYes(b, c, yes));
   Fails(no) => switch dc {
-    Passes(yes2) => Passes(either(b, c), orLater(b, c, no, yes2));
-    Fails(no2) => Fails(either(b, c), neither(b, c, no, no2));
+    Passes(yes2) => Passes(orLater(b, c, no, yes2));
+    Fails(no2) => Fails(neither(b, c, no, no2));
   };
 }
 erased function orYes(b : Bool, c : Bool, e : Id<Bool>[b, true]) -> Id<Bool>[either(b, c), true] = switch e { Refl => Refl; }

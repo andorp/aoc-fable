@@ -243,7 +243,7 @@ data Password(lines : List<String>) {
 }
 
 function open(erased lines : List<String>, doc : Read<Rotation>(render, lines)) -> Password(lines) =
-  MkPassword(lines, doc, follow(doc.items, MkSafe(start, 0)), followIs(doc.items, start, 0))
+  MkPassword(doc, follow(doc.items, MkSafe(start, 0)), followIs(doc.items, start, 0))
 
 function solve(lines : List<String>) -> Option<Password(lines)> = switch readBack<Rotation>(render, guess, lines) {
   None => None;
@@ -291,8 +291,7 @@ const byNothing : Id<Int>[password(Cons(by1(R, D0), Nil), MkDial(D0, D0)), 1] = 
 // Challenge: "suppose the attached document contained the following
 // rotations". The puzzle's text, and by hand what it stands for.
 const exampleLines : List<String> = Cons("L68", Cons("L30", Cons("R48", Cons("L5", Cons("R60", Cons("L55", Cons("L1", Cons("L99", Cons("R14", Cons("L82", Nil))))))))));
-const exampleDoc : Read<Rotation>(render, exampleLines) = MkRead(render, exampleLines,
-  Cons(by(L, D6, D8), Cons(by(L, D3, D0), Cons(by(R, D4, D8), Cons(by1(L, D5), Cons(by(R, D6, D0),
+const exampleDoc : Read<Rotation>(render, exampleLines) = MkRead(Cons(by(L, D6, D8), Cons(by(L, D3, D0), Cons(by(R, D4, D8), Cons(by1(L, D5), Cons(by(R, D6, D0),
   Cons(by(L, D5, D5), Cons(by1(L, D1), Cons(by(L, D9, D9), Cons(by(R, D1, D4), Cons(by(L, D8, D2), Nil)))))))))),
   trivial);
 
@@ -333,7 +332,7 @@ erased function exampleAnswer(rs : List<Rotation>, t : Table[rs, start, exampleS
 
 // Helper: from a document to the printed text, on one short enough to evaluate.
 const shortLines : List<String> = Cons("L50", Cons("R100", Nil));
-const shortDoc : Read<Rotation>(render, shortLines) = MkRead(render, shortLines, Cons(by(L, D5, D0), Cons(MkRotation(R, D1, Cons(D0, Cons(D0, Nil))), Nil)), trivial);
+const shortDoc : Read<Rotation>(render, shortLines) = MkRead(Cons(by(L, D5, D0), Cons(MkRotation(R, D1, Cons(D0, Cons(D0, Nil))), Nil)), trivial);
 const shortAnswer : Id<String>[opened(shortLines, open(shortLines, shortDoc)), "2"] = Refl;
 
 effect function main() -{IO}-> Unit {

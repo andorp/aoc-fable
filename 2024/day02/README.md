@@ -30,7 +30,7 @@ Today's ideas:
 
 On the FableScript side: a checker loop that refuses an equation between two different recursive functions, and how two implications
 replace it; a function parameter applied inside the implicits of `trans`, refused in an erased argument. Hitchhiker sections: §7 (Π
-types), §9 (`Id`), §23 (erasure), §24 (totality). Checked with the released fable 0.48.0.
+types), §9 (`Id`), §23 (erasure), §24 (totality). Written for the released fable 0.48.0, checked with 0.48.1.
 
 It builds on [Day 1](../day01/README.md): `inOrder` is the test Day 1 wrote for "in ascending order", used here with other relations;
 the input is read by printing back, as there ([2026 Day 11](../../2026/day11/README.md)), with numbers read once into binary (`Num`,
@@ -127,7 +127,7 @@ value. The direction comes from the first two levels, and then one walk tests ev
 ```fable
 function decide(r : Report) -> Decided(safeReport(r)) = switch r {
   MkReport(a, more) => switch more {
-    Nil => Passes(safeReport(MkReport(a, Nil)), Refl);
+    Nil => Passes(Refl);
     Cons(b, rest) => decideDir(a, b, rest, binLt(a.bin, b.bin), Refl);
   };
 }
@@ -174,7 +174,7 @@ The count is then a loop over the decisions ([`lib/pairs.fab`](../../lib/pairs.f
 ```fable
 function tallyWalk<A>(erased f : (A) -> Bool, decide : (x : A) -> Decided(f(x)), erased xs : List<A>, rest : List<A>, acc : Nat,
     erased inv : Id<Nat>[tally<A>(f, xs), natAdd(tally<A>(f, rest), acc)]) -> Tallied<A>(f, xs) = switch rest {
-  Nil => MkTallied(f, xs, acc, sym(inv));
+  Nil => MkTallied(acc, sym(inv));
   Cons(x, more) => switch decide(x) {
     Passes(yes) => tallyWalk(f, decide, xs, more, S(acc), passStep<A>(f, xs, x, more, acc, inv, yes));
     Fails(no) => tallyWalk(f, decide, xs, more, acc, failStep<A>(f, xs, x, more, acc, inv, no));
@@ -376,7 +376,7 @@ Each variant was checked in the scratchpad with `fable check`. All are type erro
 | the walk takes a step in either direction (`binUp(x, y) ? true : binUp(y, x)`) | `numUpIs` | ``cannot unify Id<Bool>[binUp(x.bin, y.bin), …] with Id<Bool>[numUp(x, y), …]`` |
 | a report of one level `Fails` | `decide` | ``cannot unify Id<Bool>[safeReport(MkReport(a, Nil<Num>)), safeReport(MkReport(a, Nil<Num>))] with Id<Bool>[safeReport(MkReport(a, Nil<Num>)), false]`` |
 | the walk up always `Passes` | `decideUp` | ``cannot unify Id<Bool>[inOrderLoop<Num>(numUp, …), t] with Id<Bool>[inOrderLoop<Num>(numUp, …), true]`` |
-| the count plus one (`MkTallied(safeReport, rs, S(n), ok)`) | `certify` | ``cannot unify Id<Nat>[n, tally<Report>(safeReport, rs)] with Id<Nat>[S(n), tally<Report>(safeReport, rs)]`` |
+| the count plus one (`MkTallied(S(n), ok)`) | `certify` | ``cannot unify Id<Nat>[n, tally<Report>(safeReport, rs)] with Id<Nat>[S(n), tally<Report>(safeReport, rs)]`` |
 | `both` for `either` in `safe` | `upNo` (and the pins) | ``cannot unify IsTrue(safeReport(MkReport(a, Cons<Num>(b, rest)))) with IsTrue(both(either(…` `` |
 | "increasing" and "decreasing" swapped | `numLtIs` (and the pins) | ``cannot unify Id<Bool>[binLt(x.bin, y.bin), natLt(numValue(x), numValue(y))] with Id<Bool>[binLt(x.bin, y.bin), increasing(numValue(x), numValue(y))]`` |
 | `levels` drops the first level | `upNo` (and the pin `exampleLevels`) | ``cannot unify IsTrue(safeReport(MkReport(a, Cons<Num>(b, rest)))) with IsTrue(both(either(inOrder<Nat>(increasing, map<Num, Nat>(numValue, Cons<Num>(a, Cons<Num>(b, rest)))), …`` |
@@ -524,10 +524,10 @@ erased invariants: the order of the whole is the order of what is left, and the 
 function scanFrom<A>(r : (A, A) -> Bool, erased xs : List<A>, seen : List<A>, x : A, rest : List<A>,
     erased e1 : Id<Bool>[inOrder<A>(r, xs), inOrder<A>(r, Cons(x, rest))], erased e2 : Id<List<A>>[xs, reverseOnto(seen, Cons(x, rest))])
     -> Scan<A>(r, xs) = switch rest {
-  Nil => Clean(r, xs, e1);
+  Nil => Clean(e1);
   Cons(y, more) => switch decideBool(r(x, y)) {
     Passes(yes) => scanFrom<A>(r, xs, Cons(x, seen), y, more, keepStep<A>(r, xs, x, y, more, e1, yes), e2);
-    Fails(no) => Break(r, xs, reverse(seen), x, y, more, trans(e2, revOntoAppend<A>(seen, Cons(x, Cons(y, more)))), no);
+    Fails(no) => Break(reverse(seen), x, y, more, trans(e2, revOntoAppend<A>(seen, Cons(x, Cons(y, more)))), no);
   };
 }
 ```
@@ -546,12 +546,12 @@ The decision, one scan and at most two walks (`inOrderLoop`, part 1's loop):
 
 ```fable
 function decideAlmost<A>(r : (A, A) -> Bool, xs : List<A>) -> Decided(almostInOrder<A>(r, xs)) = switch scanChain<A>(r, xs) {
-  Clean(ok) => Passes(almostInOrder<A>(r, xs), cleanAlmost<A>(r, xs, ok));
+  Clean(ok) => Passes(cleanAlmost<A>(r, xs, ok));
   Break(pre, a, b, post, at, bad) => switch decideBool(inOrderLoop<A>(r, appendList(pre, Cons(b, post)))) {
-    Passes(y1) => Passes(almostInOrder<A>(r, xs), withoutA<A>(r, xs, pre, a, b, post, at, y1));
+    Passes(y1) => Passes(withoutA<A>(r, xs, pre, a, b, post, at, y1));
     Fails(n1) => switch decideBool(inOrderLoop<A>(r, appendList(pre, Cons(a, post)))) {
-      Passes(y2) => Passes(almostInOrder<A>(r, xs), withoutB<A>(r, xs, pre, a, b, post, at, y2));
-      Fails(n2) => Fails(almostInOrder<A>(r, xs), neitherOut<A>(r, xs, pre, a, b, post, at, bad, n1, n2));
+      Passes(y2) => Passes(withoutB<A>(r, xs, pre, a, b, post, at, y2));
+      Fails(n2) => Fails(neitherOut<A>(r, xs, pre, a, b, post, at, bad, n1, n2));
     };
   };
 }

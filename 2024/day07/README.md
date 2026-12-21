@@ -30,7 +30,7 @@ Today's ideas:
 
 On the FableScript side: a pin that the checker calls non-terminating because its numbers are unary and walked too deep, and the order in
 which a failing pin hides a proof's error. Hitchhiker sections: §7 (Π types), §9 (`Id`), §23 (erasure).
-Checked with the released fable 0.48.0.
+Written for the released fable 0.48.0, checked with 0.48.1.
 
 It builds on [Day 2](../day02/README.md) (`Decided`, a test with its evidence both ways, and moving it along implications with `decidedIff`),
 [Day 5](../day05/README.md) (`Summed`, a sum computed from decisions) and 2025's binary numbers (`Bin`, `Num`, [2025 Day 5](../../2025/day05/README.md)).
@@ -111,7 +111,7 @@ The `+` branch compares in binary first (`binLt`, proven equal to `natLt` in [`l
 difference:
 
 ```fable
-  if (s) { return Some(Fails(reaches(cat, plusHits(numValue(n), toNat(t)), numValue(first), reverse(b)), plusNever(cat, first, n, b, t, e))); }
+  if (s) { return Some(Fails(plusNever(cat, first, n, b, t, e))); }
   return plusThen(cat, first, n, b, t, sub(t, n.bin));
 ```
 
@@ -406,7 +406,7 @@ and then compares r with n:
 ```fable
 function catAt(cat : Bool, first : Num, n : Num, b : List<Num>, t : Bin) -> Option<Decided(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)))> {
   if (cat) { return catBy(first, n, b, t, tensBin(numDigits(n)), tensBinIs(numDigits(n))); }
-  return Some(Fails(reaches(cat, catHits(cat, n, toNat(t)), numValue(first), reverse(b)), catOff(first, n, b, t)));
+  return Some(Fails(catOff(first, n, b, t)));
 }
 ```
 

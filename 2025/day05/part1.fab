@@ -182,7 +182,7 @@ function judge(erased rs : List<Range>, t : Ivs[Z, None], erased cov : IsTrue(co
 function judgeBy(erased rs : List<Range>, erased t : Ivs[Z, None], erased cov : IsTrue(coverAll(t, rs)), x : Num, hint : Option<Listed<Range>(rs)>,
     s : Bool, erased e : Id<Bool>[member<Z, None>(t, x.bin), s]) -> Option<Verdict(rs, x)> {
   if (s) { return switch hint { None => None; Some(k) => freshIf(rs, x, k); }; }
-  return Some(MkVerdict(rs, x, false, spoiledAt(t, rs, x, e, cov)));
+  return Some(MkVerdict(false, spoiledAt(t, rs, x, e, cov)));
 }
 
 erased function spoiledAt(t : Ivs[Z, None], rs : List<Range>, x : Num, e : Id<Bool>[member<Z, None>(t, x.bin), false], cov : IsTrue(coverAll(t, rs)))
@@ -190,7 +190,7 @@ erased function spoiledAt(t : Ivs[Z, None], rs : List<Range>, x : Num, e : Id<Bo
   spoiledBy(t, rs, number(x), transportT((z : Nat) => Id<Bool>[covers<Z, None>(t, z), false], binIs(x))(memberOut<Z, None>(t, x.bin)(e)))(cov)
 
 function freshIf(erased rs : List<Range>, x : Num, k : Listed<Range>(rs)) -> Option<Verdict(rs, x)> =
-  whenTrue(holds(rs, k, x.bin), (ok) => Some(MkVerdict(rs, x, true, freshAt(rs, x, k)(ok))), None)
+  whenTrue(holds(rs, k, x.bin), (ok) => Some(MkVerdict(true, freshAt(rs, x, k)(ok))), None)
 erased function freshAt(rs : List<Range>, x : Num, k : Listed<Range>(rs)) -> (ok : IsTrue(holds(rs, k, x.bin))) -> Id<Bool>[fresh(rs, number(x)), true] = switch k {
   MkListed(r, given) => (ok) => isTrueId(fresh(rs, number(x)), transport((z : Nat) => IsTrue(fresh(rs, z)), binIs(x))(
     freshBy(rs, r, toNat(x.bin), given)(holdsIn(r.from.bin, r.to.bin, r, binIs(r.from), binIs(r.to), x.bin, ok))));
@@ -217,7 +217,7 @@ erased function countStep(c : Bool, v : Bool, same : Id<Bool>[c, v], n : Nat, ac
 // rest will count add up to the count of all (`e`). A loop.
 function countFrom(erased rs : List<Range>, t : Ivs[Z, None], erased cov : IsTrue(coverAll(t, rs)), erased ids : List<Num>, rest : List<Num>, hints : List<Option<Listed<Range>(rs)>>,
     acc : Int, erased e : Id<Int>[natToInt(tally<Num>(isFresh(rs), ids)), acc + natToInt(tally<Num>(isFresh(rs), rest))]) -> Option<Count(rs, ids)> = switch rest {
-  Nil => Some(MkCount(rs, ids, acc, sym(e)));
+  Nil => Some(MkCount(acc, sym(e)));
   Cons(x, more) => switch hints {
     Nil => None;
     Cons(o, hs) => switch judge(rs, t, cov, x, o) {
@@ -243,7 +243,7 @@ function answerOf(text : List<String>, db : Doc<Database>(write, text), t : Ivs[
   whenTrue(coverAll(t, db.doc.ranges), (cov) => countedOf(text, db, countFrom(db.doc.ranges, t, cov, db.doc.ids, db.doc.ids, hints, 0, Refl)), None)
 function countedOf(text : List<String>, db : Doc<Database>(write, text), c : Option<Count(db.doc.ranges, db.doc.ids)>) -> Option<Answer(text)> = switch c {
   None => None;
-  Some(k) => Some(MkAnswer(text, db, k.n, k.ok));
+  Some(k) => Some(MkAnswer(db, k.n, k.ok));
 }
 
 // Helper: the number, as text. Whatever number the specification gives, that is what
@@ -322,7 +322,7 @@ effect function plan(erased rs : List<Range>, ks : List<Listed<Range>(rs)>, ids 
     const holder : Option<Listed<Range>(rs)> = last >= 0 && arrayGetOr(reach, last, -1)! >= y ? arrayGet(known, arrayGetOr(who, last, -1)!)! : None<Listed<Range>(rs)>;
     hints = Cons(holder, hints);
   }
-  return MkPlan(rs, reverse(all), reverse(hints));
+  return MkPlan(reverse(all), reverse(hints));
 }
 
 // Helper: why there is no answer. Only for the message.
@@ -335,7 +335,7 @@ function report(text : List<String>, db : Doc<Database>(write, text), tree : Opt
 }
 
 effect function solve(text : List<String>, db : Doc<Database>(write, text)) -{IO}-> String {
-  const ks = listedAll<Range>(db.doc.ranges, db.doc.ranges, Whole(db.doc.ranges), Nil);
+  const ks = listedAll<Range>(db.doc.ranges, db.doc.ranges, Whole, Nil);
   const p = plan(db.doc.ranges, ks, db.doc.ids)!;
   return report(text, db, ivsOf(p.blocks), p.hints);
 }
@@ -380,8 +380,8 @@ const endsCount : Id<Nat>[freshCount(endsDb), intToNat(3)] = Refl;
 // each fresh ID. The known ranges come out of `listedAll` last first.
 function bin(d : Digit) -> Bin = binNum(Cons(d, Nil))
 function bin2(a : Digit, b : Digit) -> Bin = binNum(Cons(a, Cons(b, Nil)))
-const exampleDoc : Doc<Database>(write, exampleLines) = MkDoc(write, exampleLines, exampleDb, trivial);
-const exampleKnown : List<Listed<Range>(exampleDb.ranges)> = listedAll<Range>(exampleDb.ranges, exampleDb.ranges, Whole(exampleDb.ranges), Nil);
+const exampleDoc : Doc<Database>(write, exampleLines) = MkDoc(exampleDb, trivial);
+const exampleKnown : List<Listed<Range>(exampleDb.ranges)> = listedAll<Range>(exampleDb.ranges, exampleDb.ranges, Whole, Nil);
 function knownAt(i : Int) -> Option<Listed<Range>(exampleDb.ranges)> = nth<Listed<Range>(exampleDb.ranges)>(exampleKnown, intToNat(i))
 const nothing : Option<Listed<Range>(exampleDb.ranges)> = None;
 const goodHints : List<Option<Listed<Range>(exampleDb.ranges)>> = Cons(nothing, Cons(knownAt(3), Cons(nothing, Cons(knownAt(2), Cons(knownAt(1), Cons(nothing, Nil))))));

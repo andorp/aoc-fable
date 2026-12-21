@@ -27,7 +27,7 @@ Today's ideas:
 On the FableScript side: what a specification costs *in the checker*, and how to write one that it can
 run. Hitchhiker sections: §5 (`data`, or-patterns), §6 (indexed families), §7 (conversion by
 evaluation), §23 (erasure), §25 (tail calls). "2026 Day N" below is a day of the year this
-repository started with. Checked with the released fable 0.48.0.
+repository started with. Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The dial
 
@@ -236,7 +236,7 @@ holds for every document, so no test runs:
 
 ```fable
 function open(erased lines : List<String>, doc : Read<Rotation>(render, lines)) -> Password(lines) =
-  MkPassword(lines, doc, follow(doc.items, MkSafe(start, 0)), followIs(doc.items, start, 0))
+  MkPassword(doc, follow(doc.items, MkSafe(start, 0)), followIs(doc.items, start, 0))
 ```
 
 In the optimized JavaScript the proof and `lines` are gone, and `follow` is a `while` loop:

@@ -181,8 +181,7 @@ const exampleLines : List<String> =
   Cons("acc = acc + -8 if acc > 1554", Cons("acc = 3937 - acc", Cons("acc = 4773 - acc if acc > 2385", Cons("acc = acc + 1 if acc > 2380",
   Cons("acc = 4765 - acc if acc < 2382", Cons("acc = acc + -1 if acc < 2384", Cons("acc = 4769 - acc if acc < 2385", Cons("acc = acc + -359", Nil))))))))))));
 
-const exampleRead : Read<Instr>(render, exampleLines) = MkRead(render, exampleLines,
-  Cons(MkInstr(Add(48), Less(460)), Cons(MkInstr(SubFrom(1538), Always), Cons(MkInstr(SubFrom(2109), Greater(1055)), Cons(MkInstr(Add(513), Always),
+const exampleRead : Read<Instr>(render, exampleLines) = MkRead(Cons(MkInstr(Add(48), Less(460)), Cons(MkInstr(SubFrom(1538), Always), Cons(MkInstr(SubFrom(2109), Greater(1055)), Cons(MkInstr(Add(513), Always),
   Cons(MkInstr(Add(0 - 8), Greater(1554)), Cons(MkInstr(SubFrom(3937), Always), Cons(MkInstr(SubFrom(4773), Greater(2385)), Cons(MkInstr(Add(1), Greater(2380)),
   Cons(MkInstr(SubFrom(4765), Less(2382)), Cons(MkInstr(Add(0 - 1), Less(2384)), Cons(MkInstr(SubFrom(4769), Less(2385)), Cons(MkInstr(Add(0 - 359), Always), Nil)))))))))))),
   trivial);

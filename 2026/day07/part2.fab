@@ -602,7 +602,7 @@ erased function everywhere(ins : List<Instr>, used : List<Entry(ins)>, x : Name,
 function certified(ins : List<Instr>, used : List<Entry(ins)>, x : Name, k : Nat, erased w0 : (Name) -> Pos, v : Pos,
     erased fit0 : IsTrue(fitsAll(ins, w0, used)), erased at0 : Id<Pos>[w0(x), v],
     erased only : IsTrue(onlyAt(x, S(k), combine(ins, used, Nil)))) -> Answer(ins, x) =
-  MkAnswer(ins, x, v, k, used, w0, fit0, at0,
+  MkAnswer(v, k, used, w0, fit0, at0,
     scaledOf(ins, used, x, k, w0, v, fit0, at0, only, times, timesStep, timesZero),
     (c) => forcedOf(ins, used, x, k, v, times, scaledOf(ins, used, x, k, w0, v, fit0, at0, only, times, timesStep, timesZero), c),
     (c) => everywhere(ins, used, x, v, forcedOf(ins, used, x, k, v, times, scaledOf(ins, used, x, k, w0, v, fit0, at0, only, times, timesStep, timesZero), c)))
@@ -628,10 +628,10 @@ const exIns : List<Instr> =
   Cons(At(exA, pt(10, 4)), Cons(Between(exB, exA, exC), Cons(From(exC, up(6), up(2), exB), Cons(Between(exX, exC, exA), Nil))));
 
 const exEntries : List<Entry(exIns)> =
-  Cons(MkEntry(exIns, At(exA, pt(10, 4)), Here, S(S(Z)), Z),
-  Cons(MkEntry(exIns, Between(exB, exA, exC), There(Here), S(Z), Z),
-  Cons(MkEntry(exIns, From(exC, up(6), up(2), exB), There(There(Here)), S(S(Z)), Z),
-  Cons(MkEntry(exIns, Between(exX, exC, exA), There(There(There(Here))), S(Z), Z), Nil))));
+  Cons(MkEntry(At(exA, pt(10, 4)), Here, S(S(Z)), Z),
+  Cons(MkEntry(Between(exB, exA, exC), There(Here), S(Z), Z),
+  Cons(MkEntry(From(exC, up(6), up(2), exB), There(There(Here)), S(S(Z)), Z),
+  Cons(MkEntry(Between(exX, exC, exA), There(There(There(Here))), S(Z), Z), Nil))));
 
 function exWorld(n : Name) -> Pos =
   nameEq(n, exA) ? pt(10, 4) : (nameEq(n, exB) ? pt(16, 6) : (nameEq(n, exC) ? pt(22, 8) : pt(16, 6)))
@@ -998,7 +998,7 @@ effect function entriesOf(erased ins : List<Instr>, listed : Array<Listed(ins)>,
     if (c !== 0) {
       switch (arrayGet(listed, i)!) {
         None => { }
-        Some(l) => { switch (l) { MkListed(ii, given) => { acc = Cons(MkEntry(ins, ii, given, natOf(c), natOf(0 - c)), acc); } } }
+        Some(l) => { switch (l) { MkListed(ii, given) => { acc = Cons(MkEntry(ii, given, natOf(c), natOf(0 - c)), acc); } } }
       }
     }
   }
@@ -1033,7 +1033,7 @@ effect function solve(txt : String, target : String) -{IO}-> String {
                   switch (worldOf(sys, ws)!) {
                     None => { return "refused: no world in natural numbers found for the instructions used"; }
                     Some(t) => {
-                      const listed : Array<Listed(ins)> = arrayFromList(reverse(listedAll(ins, ins, Whole(ins), Nil)))!;
+                      const listed : Array<Listed(ins)> = arrayFromList(reverse(listedAll(ins, ins, Whole, Nil)))!;
                       const es = entriesOf(ins, listed, ws)!;
                       switch (certifyAt(ins, x, es, intToNat(ws.scale - 1), t)) {
                         None => { return "refused: no certificate (the combination does not cancel, or the world does not fit)"; }

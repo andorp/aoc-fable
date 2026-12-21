@@ -19,7 +19,7 @@ Today's ideas:
 - **A program and its proof can work on different things.** The program carries a number. The proof carries the list of positions, and that list is never built.
 - **The right list makes an index disappear**: rows that are missing, and a column that is counted from where the walk stands.
 
-Hitchhiker sections: §9 (`prop`), §6 (indexed families), §23 (erasure), §25 (recursion and the stack). Checked with the released fable 0.48.0.
+Hitchhiker sections: §9 (`prop`), §6 (indexed families), §23 (erasure), §25 (recursion and the stack). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The diagram
 
@@ -195,7 +195,7 @@ In the day's file the theorem is used once, and nothing is left to test:
 
 ```fable
 function answerOf(erased text : List<String>, d : Diagram(text)) -> Answer(text) =
-  MkAnswer(text, d, countPasses<Spot>(reachable, rowsOf(text, d)), countIs<Spot>(reachable, rowsOf(text, d)))
+  MkAnswer(d, countPasses<Spot>(reachable, rowsOf(text, d)), countIs<Spot>(reachable, rowsOf(text, d)))
 ```
 
 In the optimized JavaScript it is `return MkAnswer(d, countPasses(reachable, d.read.items));`.
@@ -465,7 +465,7 @@ The program counts these with part 1's `countPasses`. Part 1's theorem says that
 ```fable
 data Answer(text : List<String>) { MkAnswer(d : Diagram(text), n : Int, erased ok : Removed<Pos>(Removable(rowsOf(text, d)), n)) }
 function answerOf(erased text : List<String>, d : Diagram(text), end : Bin, plan : Planned(rowsOf(text, d))) -> Option<Answer(text)> =
-  whenTrue(allPass<Cell>(inTime(end), plan.g), (ok) => Some(MkAnswer(text, d, countPasses<Cell>(goes, plan.g), carriedOut(rowsOf(text, d), plan.g, plan.same, end, ok))), None)
+  whenTrue(allPass<Cell>(inTime(end), plan.g), (ok) => Some(MkAnswer(d, countPasses<Cell>(goes, plan.g), carriedOut(rowsOf(text, d), plan.g, plan.same, end, ok))), None)
 ```
 
 In the plain JavaScript, `return whenTrue(allPass(inTime(end), plan.g), (ok) => Some(part2$m$MkAnswer(d, countPasses(goes, plan.g))), None);`. The list of removed rolls and the order in which they go are nowhere.

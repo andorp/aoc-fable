@@ -92,7 +92,7 @@ data Outside(l : List<Pt>) { MkOutside(w : Pt, erased out : Id<Bool>[enclosedB(l
 function outsideOf(l : List<Pt>, w : Pt) -> Option<Outside(l)> = outsideBy(l, w, enclosedB(l, w.x, w.y), Refl)
 function outsideBy(l : List<Pt>, w : Pt, b : Bool, erased e : Id<Bool>[enclosedB(l, w.x, w.y), b]) -> Option<Outside(l)> {
   if (b) { return None; }
-  return Some(MkOutside(l, w, e));
+  return Some(MkOutside(w, e));
 }
 
 // Helper: the test of one pair with its hint: no hint, and the pair fits under best (part 1's
@@ -144,33 +144,33 @@ data Verdict(tiles : List<Tile>) { Certified(answer : Answer(tiles)) | Refused(w
 erased function canOf(tiles : List<Tile>, l : List<Pt>, el : Id<List<Pt>>[l, loopOf(tiles)], two : Picked<Tile>(tiles), dx : Bin, dy : Bin, best : Bin,
     eb : Id<Bin>[areaFrom(dx, dy), best], kn : IsTrue(known(two.a, two.b, dx, dy)), fb : IsTrue(fillsBox(l, pointOf(two.a), pointOf(two.b)))) -> Rect(tiles)[toNat(best)] =
   transport((z : Nat) => Rect(tiles)[z], trans(sym(areaIs(two.a, two.b, dx, dy, kn)), cong((z : Bin) => toNat(z), eb)))(
-    Fill(tiles, two.on, transport((z : List<Pt>) => Filled(z, pointOf(two.a), pointOf(two.b)), el)(fillsBoxSound(l, pointOf(two.a), pointOf(two.b), fb))))
+    Fill(two.on, transport((z : List<Pt>) => Filled(z, pointOf(two.a), pointOf(two.b)), el)(fillsBoxSound(l, pointOf(two.a), pointOf(two.b), fb))))
 
 // Challenge: "the largest area of any rectangle you can make using only red and green tiles".
 // The hinted pair: its differences tested (part 1), every pair bounded by its area, and its box
 // shown filled. Any plan that passes gives a proven `Largest`.
 function certify(tiles : List<Tile>, l : List<Pt>, erased el : Id<List<Pt>>[l, loopOf(tiles)], plan : Plan(l)) -> Verdict(tiles) =
   switch pickTwo<Tile>(tiles, plan.i, plan.k) {
-    None => Refused(tiles, "no two tiles at the hinted places");
+    None => Refused("no two tiles at the hinted places");
     Some(two) => withPair(tiles, l, el, plan, two, apartBin(two.a.x.bin, two.b.x.bin), apartBin(two.a.y.bin, two.b.y.bin));
   }
 // Helper: the pair's area, once its differences pass `known`
 function withPair(tiles : List<Tile>, l : List<Pt>, erased el : Id<List<Pt>>[l, loopOf(tiles)], plan : Plan(l), two : Picked<Tile>(tiles), dx : Bin, dy : Bin) -> Verdict(tiles) =
   whenTrue(known(two.a, two.b, dx, dy), (kn) => bounded(tiles, l, el, plan, two, dx, dy, areaFrom(dx, dy), Refl, kn),
-    Refused(tiles, "the hinted pair's differences are wrong"))
+    Refused("the hinted pair's differences are wrong"))
 // Helper: no pair makes more
 function bounded(tiles : List<Tile>, l : List<Pt>, erased el : Id<List<Pt>>[l, loopOf(tiles)], plan : Plan(l), two : Picked<Tile>(tiles), erased dx : Bin, erased dy : Bin,
     best : Bin, erased eb : Id<Bin>[areaFrom(dx, dy), best], erased kn : IsTrue(known(two.a, two.b, dx, dy))) -> Verdict(tiles) =
   whenTrue(hintedPairs<Tile, Option<Outside(l)>>(pairOk(best, l), tiles, plan.hints), (ok) => filledPair(tiles, l, el, plan, two, dx, dy, best, eb, kn, ok),
-    Refused(tiles, "a pair of tiles makes a larger rectangle with no hinted tile outside the loop in it"))
+    Refused("a pair of tiles makes a larger rectangle with no hinted tile outside the loop in it"))
 // Helper: the pair's box holds only red or green tiles (lib/rectilinear.fab's test)
 function filledPair(tiles : List<Tile>, l : List<Pt>, erased el : Id<List<Pt>>[l, loopOf(tiles)], plan : Plan(l), two : Picked<Tile>(tiles), erased dx : Bin, erased dy : Bin,
     best : Bin, erased eb : Id<Bin>[areaFrom(dx, dy), best], erased kn : IsTrue(known(two.a, two.b, dx, dy)),
     erased ok : IsTrue(hintedPairs<Tile, Option<Outside(l)>>(pairOk(best, l), tiles, plan.hints))) -> Verdict(tiles) =
   whenTrue(fillsBox(l, pointOf(two.a), pointOf(two.b)),
-    (fb) => Certified(tiles, MkAnswer(tiles, best, MkLargest(Rects(tiles), toNat(best), canOf(tiles, l, el, two, dx, dy, best, eb, kn, fb),
+    (fb) => Certified(MkAnswer(best, MkLargest(canOf(tiles, l, el, two, dx, dy, best, eb, kn, fb),
       (m, h) => pairBound(best, tiles, l, el, plan.hints, ok, m, h)))),
-    Refused(tiles, "the hinted pair's rectangle is not shown to hold only red or green tiles"))
+    Refused("the hinted pair's rectangle is not shown to hold only red or green tiles"))
 
 // Helper: the number, as text. Whatever the specification's answer is, that is what gets
 // printed: `printed` proves it for every answer.
@@ -335,7 +335,7 @@ effect function solve(tiles : List<Tile>, l : List<Pt>) -{IO}-> Plan(l) {
     shown = fillsBox(l, arrayGetOr(pts, i, MkPt(BZ, BZ))!, arrayGetOr(pts, j, MkPt(BZ, BZ))!);
     if (t === 0 || shown) { bi = i; bj = j; }
   }
-  return MkPlan(l, intToNat(bi), intToNat(bj - bi - 1), hints);
+  return MkPlan(intToNat(bi), intToNat(bj - bi - 1), hints);
 }
 // Helpers: the smaller, the larger, and the area of tiles i and j in plain `Int`
 function minI(a : Int, b : Int) -> Int = a < b ? a : b
@@ -410,11 +410,11 @@ const greenPinned : IsTrue(drawn((x : Nat, y : Nat) => enclosed(exampleLoop, x, 
 // 9,7 and 9,5", "area 24. One way to do this is between 9,5 and 2,3". The test passes on each
 // pair (the thin one along a line of the loop), and the theorem makes each a `Rect`.
 erased function fifteen() -> Rect(exampleTiles)[intToNat(15)] =
-  Fill(exampleTiles, Leave(Keep(Leave(Leave(Leave(Leave(Leave(Keep(SubNil)))))))), fillsBoxSound(loopOf(exampleTiles), pointOf(t11_1), pointOf(t7_3), trivial))
+  Fill(Leave(Keep(Leave(Leave(Leave(Leave(Leave(Keep(SubNil)))))))), fillsBoxSound(loopOf(exampleTiles), pointOf(t11_1), pointOf(t7_3), trivial))
 erased function three() -> Rect(exampleTiles)[intToNat(3)] =
-  Fill(exampleTiles, Leave(Leave(Leave(Keep(Keep(Leave(Leave(Leave(SubNil)))))))), fillsBoxSound(loopOf(exampleTiles), pointOf(t9_7), pointOf(t9_5), trivial))
+  Fill(Leave(Leave(Leave(Keep(Keep(Leave(Leave(Leave(SubNil)))))))), fillsBoxSound(loopOf(exampleTiles), pointOf(t9_7), pointOf(t9_5), trivial))
 erased function twentyFour() -> Rect(exampleTiles)[intToNat(24)] =
-  Fill(exampleTiles, Leave(Leave(Leave(Leave(Keep(Leave(Keep(Leave(SubNil)))))))), fillsBoxSound(loopOf(exampleTiles), pointOf(t9_5), pointOf(t2_3), trivial))
+  Fill(Leave(Leave(Leave(Leave(Keep(Leave(Keep(Leave(SubNil)))))))), fillsBoxSound(loopOf(exampleTiles), pointOf(t9_5), pointOf(t2_3), trivial))
 // and part 1's 50, between 2,5 and 11,1, is no such rectangle: the tile 2,1 is in it, and neither
 // on the loop nor inside
 erased function notFifty(f : Filled(loopOf(exampleTiles), pointOf(t11_1), pointOf(t2_5))) -> IsTrue(false) =

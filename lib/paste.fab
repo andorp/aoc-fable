@@ -194,8 +194,8 @@ erased function spotLt(k : Nat, n : Nat, s : Nat, i : Nat, li : IsTrue(natLt(i, 
 data Split(s : Nat)[i : Nat] { MkSplit(k : Nat, j : Nat, lt : IsTrue(natLt(j, s))) -> Split(s)[spot(k, s, j)] }
 
 erased function splitS(m : Nat, k : Nat, j : Nat, x : LtOr[j, m]) -> Split(S(m))[S(spot(k, S(m), j))] = switch x {
-  Below<a, b>(h) => transportT((z : Nat) => Split(S(b))[z], spotS(k, S(b), a))(MkSplit(S(b), k, S(a), h));
-  AtEnd<b> => transportT((z : Nat) => Split(S(b))[z], spotEnd(k, b))(MkSplit(S(b), S(k), Z, trivial));
+  Below<a, b>(h) => transportT((z : Nat) => Split(S(b))[z], spotS(k, S(b), a))(MkSplit(k, S(a), h));
+  AtEnd<b> => transportT((z : Nat) => Split(S(b))[z], spotEnd(k, b))(MkSplit(S(k), Z, trivial));
 }
 
 erased function splitNext(m : Nat, i : Nat, x : Split(S(m))[i]) -> Split(S(m))[S(i)] = switch x {
@@ -203,7 +203,7 @@ erased function splitNext(m : Nat, i : Nat, x : Split(S(m))[i]) -> Split(S(m))[S
 }
 
 erased function split(m : Nat, i : Nat) -> Split(S(m))[i] = switch i {
-  Z => MkSplit(S(m), Z, Z, trivial);
+  Z => MkSplit(Z, Z, trivial);
   S(p) => splitNext(m, p, split(m, p));
 }
 
@@ -367,20 +367,20 @@ erased function movedRight(k : Nat, l : Nat, r : Nat, c : Nat, m : Nat, lr : IsT
     -> Moved(m, MkPos(k, l), MkPos(r, c), Right)[MkPos(spot(k, S(m), r), S(spot(l, S(m), c)))] = switch o {
   Below<a, b>(h) => transportT((z : Nat) => Moved(b, MkPos(k, l), MkPos(r, a), Right)[MkPos(spot(k, S(b), r), z)],
     spotS(l, S(b), a))(
-    Within(b, MkPos(k, l), MkPos(r, a), Right, MkPos(r, S(a)), Refl, andI(natLt(r, S(b)), natLt(S(a), S(b)), lr, h)));
+    Within(MkPos(r, S(a)), Refl, andI(natLt(r, S(b)), natLt(S(a), S(b)), lr, h)));
   AtEnd<b> => transportT((z : Nat) => Moved(b, MkPos(k, l), MkPos(r, b), Right)[MkPos(spot(k, S(b), r), z)],
     spotEnd(l, b))(
-    Across(b, MkPos(k, l), MkPos(r, b), Right, MkPos(k, S(l)), r, Refl, Refl, lr));
+    Across(MkPos(k, S(l)), r, Refl, Refl, lr));
 }
 
 erased function movedDown(k : Nat, l : Nat, r : Nat, c : Nat, m : Nat, lc : IsTrue(natLt(c, S(m))), o : LtOr[r, m])
     -> Moved(m, MkPos(k, l), MkPos(r, c), Down)[MkPos(S(spot(k, S(m), r)), spot(l, S(m), c))] = switch o {
   Below<a, b>(h) => transportT((z : Nat) => Moved(b, MkPos(k, l), MkPos(a, c), Down)[MkPos(z, spot(l, S(b), c))],
     spotS(k, S(b), a))(
-    Within(b, MkPos(k, l), MkPos(a, c), Down, MkPos(S(a), c), Refl, andI(natLt(S(a), S(b)), natLt(c, S(b)), h, lc)));
+    Within(MkPos(S(a), c), Refl, andI(natLt(S(a), S(b)), natLt(c, S(b)), h, lc)));
   AtEnd<b> => transportT((z : Nat) => Moved(b, MkPos(k, l), MkPos(b, c), Down)[MkPos(z, spot(l, S(b), c))],
     spotEnd(k, b))(
-    Across(b, MkPos(k, l), MkPos(b, c), Down, MkPos(S(k), l), c, Refl, Refl, lc));
+    Across(MkPos(S(k), l), c, Refl, Refl, lc));
 }
 
 // rewriting the option `nbP(place, d)` first, then matching it with Some(q)
@@ -394,15 +394,15 @@ erased function movedLeft(k : Nat, l : Nat, r : Nat, c : Nat, m : Nat, lr : IsTr
     -> MovedO(m, MkPos(k, l), MkPos(r, c), Left)[nb(spot(k, S(m), r), spot(l, S(m), c), Left)] = switch c {
   S(a) => (lc) => transportT((z : Nat) => MovedO(m, MkPos(k, l), MkPos(r, S(a)), Left)[nb(spot(k, S(m), r), z, Left)],
     sym(spotS(l, S(m), a)))(
-    Onto(m, MkPos(k, l), MkPos(r, S(a)), Left, MkPos(spot(k, S(m), r), spot(l, S(m), a)),
-      Within(m, MkPos(k, l), MkPos(r, S(a)), Left, MkPos(r, a), Refl,
+    Onto(MkPos(spot(k, S(m), r), spot(l, S(m), a)),
+      Within(MkPos(r, a), Refl,
         andI(natLt(r, S(m)), natLt(a, S(m)), lr, ltStep(a, m)(lc)))));
   Z => switch l {
-    Z => (lc) => Nowhere(m, MkPos(k, Z), MkPos(r, Z), Left);
+    Z => (lc) => Nowhere;
     S(q) => (lc) => transportT((z : Nat) =>
       MovedO(m, MkPos(k, S(q)), MkPos(r, Z), Left)[nb(spot(k, S(m), r), z, Left)], sym(spotEnd(q, m)))(
-      Onto(m, MkPos(k, S(q)), MkPos(r, Z), Left, MkPos(spot(k, S(m), r), spot(q, S(m), m)),
-        Across(m, MkPos(k, S(q)), MkPos(r, Z), Left, MkPos(k, q), r, Refl, Refl, lr)));
+      Onto(MkPos(spot(k, S(m), r), spot(q, S(m), m)),
+        Across(MkPos(k, q), r, Refl, Refl, lr)));
   };
 }
 
@@ -411,25 +411,25 @@ erased function movedUp(k : Nat, l : Nat, r : Nat, c : Nat, m : Nat, lc : IsTrue
     -> MovedO(m, MkPos(k, l), MkPos(r, c), Up)[nb(spot(k, S(m), r), spot(l, S(m), c), Up)] = switch r {
   S(a) => (lr) => transportT((z : Nat) => MovedO(m, MkPos(k, l), MkPos(S(a), c), Up)[nb(z, spot(l, S(m), c), Up)],
     sym(spotS(k, S(m), a)))(
-    Onto(m, MkPos(k, l), MkPos(S(a), c), Up, MkPos(spot(k, S(m), a), spot(l, S(m), c)),
-      Within(m, MkPos(k, l), MkPos(S(a), c), Up, MkPos(a, c), Refl,
+    Onto(MkPos(spot(k, S(m), a), spot(l, S(m), c)),
+      Within(MkPos(a, c), Refl,
         andI(natLt(a, S(m)), natLt(c, S(m)), ltStep(a, m)(lr), lc))));
   Z => switch k {
-    Z => (lr) => Nowhere(m, MkPos(Z, l), MkPos(Z, c), Up);
+    Z => (lr) => Nowhere;
     S(q) => (lr) => transportT((z : Nat) => MovedO(m, MkPos(S(q), l), MkPos(Z, c), Up)[nb(z, spot(l, S(m), c), Up)],
       sym(spotEnd(q, m)))(
-      Onto(m, MkPos(S(q), l), MkPos(Z, c), Up, MkPos(spot(q, S(m), m), spot(l, S(m), c)),
-        Across(m, MkPos(S(q), l), MkPos(Z, c), Up, MkPos(q, l), c, Refl, Refl, lc)));
+      Onto(MkPos(spot(q, S(m), m), spot(l, S(m), c)),
+        Across(MkPos(q, l), c, Refl, Refl, lc)));
   };
 }
 
 erased function movedO(m : Nat, p : Pos, x : Pos, d : Dir) -> (hx : IsTrue(inside(S(m), x)))
     -> MovedO(m, p, x, d)[nbP(place(S(m), p, x), d)] = switch p {
   MkPos(k, l) => switch x { MkPos(r, c) => switch d {
-    Right => (hx) => Onto(m, MkPos(k, l), MkPos(r, c), Right, MkPos(spot(k, S(m), r), S(spot(l, S(m), c))),
+    Right => (hx) => Onto(MkPos(spot(k, S(m), r), S(spot(l, S(m), c))),
       movedRight(k, l, r, c, m, andL(natLt(r, S(m)), natLt(c, S(m)), hx), ltOr(c, m)(
         andR(natLt(r, S(m)), natLt(c, S(m)), hx))));
-    Down => (hx) => Onto(m, MkPos(k, l), MkPos(r, c), Down, MkPos(S(spot(k, S(m), r)), spot(l, S(m), c)),
+    Down => (hx) => Onto(MkPos(S(spot(k, S(m), r)), spot(l, S(m), c)),
       movedDown(k, l, r, c, m, andR(natLt(r, S(m)), natLt(c, S(m)), hx), ltOr(r, m)(
         andL(natLt(r, S(m)), natLt(c, S(m)), hx))));
     Left => (hx) => movedLeft(k, l, r, c, m, andL(natLt(r, S(m)), natLt(c, S(m)), hx))(

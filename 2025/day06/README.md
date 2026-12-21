@@ -22,7 +22,7 @@ Today's ideas:
 - **A theorem in place of a certificate.** Both sides are linear, so the specification could run as a check. It needn't: `fastIs` proves the program equal to it for every sheet. The answer carries that
   equation, and the read-out is proven too (`printedIs`).
 
-Hitchhiker sections: §5 (refinement by `switch`), §6 (indexed families, `Vec`), §9 (`Id`), §23 (erasure), §25 (loops). Checked with the released fable 0.48.0.
+Hitchhiker sections: §5 (refinement by `switch`), §6 (indexed families, `Vec`), §9 (`Id`), §23 (erasure), §25 (loops). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The worksheet
 
@@ -139,7 +139,7 @@ A column moves every row on by one place, and the sign:
 ```fable
 data Open(h : Nat) { MkOpen(rows : Vec<Reading>[h], seen : Seen) }
 function colStep<h : Nat>(o : Open(h), c : Column(h)) -> Open(h) = switch o {
-  MkOpen(rs, sn) => switch c { MkColumn(ss, m) => MkOpen(h, stepAll<Slot, Reading, h>(readStep, rs, ss), see(sn, m)); };
+  MkOpen(rs, sn) => switch c { MkColumn(ss, m) => MkOpen(stepAll<Slot, Reading, h>(readStep, rs, ss), see(sn, m)); };
 }
 ```
 
@@ -217,7 +217,7 @@ The answer carries the equation, and the text printed is proven to be the specif
 
 ```fable
 data Total(sheet : Sheet) { MkTotal(n : Option<Int>, erased ok : Id<Option<Int>>[n, grandTotal(sheet)]) }
-function total(sheet : Sheet) -> Total(sheet) = MkTotal(sheet, fast(sheet), fastIs(sheet))
+function total(sheet : Sheet) -> Total(sheet) = MkTotal(fast(sheet), fastIs(sheet))
 function printed(sheet : Sheet) -> String = report(total(sheet).n)
 erased function printedIs(sheet : Sheet) -> Id<String>[printed(sheet), report(grandTotal(sheet))] =
   cong((t : Option<Int>) => report(t), total(sheet).ok)

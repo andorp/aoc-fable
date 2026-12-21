@@ -22,7 +22,7 @@ const S = (pred) => ({ tag: "S", pred });
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
-const MkRun = (height, run) => ({ tag: "MkRun", height, run });
+const $n$d$n$d$d$n$d$n$d$dlib$dlist$m$MkRun = (height, run) => ({ tag: ":.:..:.:..lib.list.MkRun", height, run });
 
 const BZ = { tag: "BZ" };
 const B0 = (h) => ({ tag: "B0", h });
@@ -257,16 +257,16 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
 
 function endsWith(s, p) {
   return BigInt(s.length) >= BigInt(p.length) && s.slice(Number(BigInt(s.length) - BigInt(p.length)), Number(BigInt(s.length))) === p;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function dbl(n) {
@@ -277,11 +277,11 @@ function dbl(n) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$sortBy(c, xs) {
-  return mergeRuns(c, pushRuns(c, xs, Nil), Nil);
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$sortBy(c, xs) {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeRuns(c, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$pushRuns(c, xs, Nil), Nil);
 }
 
-function pushRuns($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$pushRuns($p0, $p1, $p2) {
   while (true) {
     let c = $p0;
     let xs = $p1;
@@ -289,12 +289,12 @@ function pushRuns($p0, $p1, $p2) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return stack; }
-      default: { let h = $v.head; let t = $v.tail; $p0 = c; $p1 = t; $p2 = carryRun(c, MkRun(0n, Cons(h, Nil)), stack); continue; }
+      default: { let h = $v.head; let t = $v.tail; $p0 = c; $p1 = t; $p2 = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$carryRun(c, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$MkRun(0n, Cons(h, Nil)), stack); continue; }
     }
   }
 }
 
-function mergeRuns($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeRuns($p0, $p1, $p2) {
   while (true) {
     let c = $p0;
     let stack = $p1;
@@ -302,12 +302,12 @@ function mergeRuns($p0, $p1, $p2) {
     let $v = stack;
     switch ($v.tag) {
       case "Nil": { return acc; }
-      default: { let r = $v.head; let rest = $v.tail; $p0 = c; $p1 = rest; $p2 = $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy(c, r.run, acc); continue; }
+      default: { let r = $v.head; let rest = $v.tail; $p0 = c; $p1 = rest; $p2 = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeBy(c, r.run, acc); continue; }
     }
   }
 }
 
-function carryRun($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$carryRun($p0, $p1, $p2) {
   while (true) {
     let c = $p0;
     let r = $p1;
@@ -317,7 +317,7 @@ function carryRun($p0, $p1, $p2) {
       case "Nil": { return Cons(r, Nil); }
       default: { let top = $v.head; let rest = $v.tail; if (top.height === r.height) {
   $p0 = c;
-  $p1 = MkRun(r.height + 1n, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy(c, top.run, r.run));
+  $p1 = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$MkRun(r.height + 1n, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeBy(c, top.run, r.run));
   $p2 = rest;
   continue;
 } else {
@@ -327,7 +327,7 @@ function carryRun($p0, $p1, $p2) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeBy($p0, $p1, $p2) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -865,7 +865,7 @@ function apartIs(a, b, d) {
   return sumIs(b, a, d) ? true : sumIs(a, b, d);
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dsorted$m$leads(le, a, xs) {
+function $n$d$n$d$d$n$d$n$d$dlib$dsorted$m$leads(le, a, xs) {
   const $s = xs;
   switch ($s.tag) {
     case "Nil": { return true; }
@@ -877,7 +877,7 @@ function inOrder(le, xs) {
   const $s = xs;
   switch ($s.tag) {
     case "Nil": { return true; }
-    default: { let a = $s.head; let rest = $s.tail; const a$1 = $d$d$d$d$d$d$d$d$d$dlib$dsorted$m$leads(le, a, rest); const b = inOrder(le, rest); return a$1 ? b : false; }
+    default: { let a = $s.head; let rest = $s.tail; const a$1 = $n$d$n$d$d$n$d$n$d$dlib$dsorted$m$leads(le, a, rest); const b = inOrder(le, rest); return a$1 ? b : false; }
   }
 }
 
@@ -1137,7 +1137,7 @@ function numBin(x) {
 }
 
 function sortedBins(xs) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$sortBy(binCmp, map(numBin, xs));
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$sortBy(binCmp, map(numBin, xs));
 }
 
 function nats(bs) {
@@ -1173,10 +1173,10 @@ function walk($p0) {
 }
 
 function part1$m$certify(es) {
-  return sumOf(sortedBins(map(leftNum, es)), sortedBins(map(rightNum, es)));
+  return part1$m$sumOf(sortedBins(map(leftNum, es)), sortedBins(map(rightNum, es)));
 }
 
-function sumOf(sl, sr) {
+function part1$m$sumOf(sl, sr) {
   const $s = walk(MkWalk(sl, sr, BZ));
   switch ($s.tag) {
     case "Ended": { return part1$m$Certified(MkAnswer($s.sum)); }

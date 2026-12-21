@@ -56,8 +56,9 @@ in the release, and today's code works without them:
 - `fable:intprops` (`eqSound` for `Int`) and the `IsTrue` kit (`andL`, `andR`, …) in
   `fable:prop`. The kit is in the repository's library, `lib/prop.fab` (section 4), and we
   compare numbers as `Bits` (section 3).
-- Constructors taking their data parameters implicitly. In the release they are explicit:
-  `MkAnswer(ins, p, …)`, `Drop(ins, s)`, `ByAt(ins, given)`.
+- Constructors taking their data parameters implicitly. In the release 0.48.0 they are explicit:
+  `MkAnswer(ins, p, …)`, `Drop(ins, s)`, `ByAt(ins, given)`. (0.48.1 made them implicit, and the code below is
+  written so now: `Drop(s)`, `ByAt(given)`.)
 
 Two limits of the release shape the proofs. `&&` doesn't reduce in types while an operand is
 unknown, so we use `both` (section 4). A `switch` doesn't refine a hypothesis that reads the
@@ -438,7 +439,7 @@ with some head elements dropped. The walk carries an erased `Suffix` proof, and 
 ```fable
 function listedAll<A>(erased xs : List<A>, t : List<A>, erased s : Suffix<A>(xs)[t], acc : List<Listed<A>(xs)>) -> List<Listed<A>(xs)> = switch t {
   Nil => acc;
-  Cons(i, rest) => listedAll(xs, rest, Drop(xs, s), Cons(MkListed(xs, i, widen(xs, i, t, s)(Here)), acc));
+  Cons(i, rest) => listedAll(xs, rest, Drop(s), Cons(MkListed(i, widen(xs, i, t, s)(Here)), acc));
 }
 ```
 
@@ -459,7 +460,7 @@ be of X, the name the instruction mentions. This is one run-time test, made into
 
 ```fable
 function expect(erased ins : List<Instr>, want : Name, s : Derived(ins)) -> Option<Found(ins, want)> =
-  whenTrue(nameEq(s.n, want), (ok) => Some(MkFound(ins, want, s.p, relocate(ins, s.n, want, s.p, nameSound(s.n, want, ok))(s.d))), None)
+  whenTrue(nameEq(s.n, want), (ok) => Some(MkFound(s.p, relocate(ins, s.n, want, s.p, nameSound(s.n, want, ok))(s.d))), None)
 ```
 
 This is why names had to be structural (section 4): without a sound `nameEq`, the derivation of
@@ -467,7 +468,7 @@ This is why names had to be structural (section 4): without a sound `nameEq`, th
 
 **Each rule checks its own condition.** `viaFrom` computes `shift(start.p, dx, dy)`. This is
 the specification's arithmetic, on the derivation's own points, not on the plain code's
-numbers. It checks `holds(…)` with `whenTrue` and builds `ByFrom(ins, given, start.d, ok)`.
+numbers. It checks `holds(…)` with `whenTrue` and builds `ByFrom(given, start.d, ok)`.
 
 **The model and the test.** `modelOf` collects the relevant names (a search backwards from the
 SHOVEL over "is a source of"), converts each plain point to `Bits` (refusing a negative one),
@@ -479,7 +480,7 @@ function certify(ins : List<Instr>, t : Tree, d : Derived(ins)) -> Option<Answer
   whenTrue(allClosed((n : Name) => relevantIn(t, n), (n : Name) => pointIn(t, n), ins), (closed) =>
     whenTrue(relevantIn(t, shovel), (rs) => switch expect(ins, shovel, d) {
       None => None;
-      Some(f) => Some(MkAnswer(ins, f.p, f.d,
+      Some(f) => Some(MkAnswer(f.p, f.d,
         uniqueOf(ins, (n : Name) => relevantIn(t, n), (n : Name) => pointIn(t, n), closed, rs, f.p, f.d)));
     }, None), None)
 ```

@@ -265,16 +265,16 @@ erased function offOk<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>
     ok : Id<Vec<Nat>[n]>[a, combo<k>(n, cs, natsOf<k>(s))]) -> Id<Vec<Nat>[n]>[a, vadd<n>(scale<n>(Z, c), combo<k>(n, cs, natsOf<k>(s)))] =
   trans(ok, sym(trans(cong((v : Vec<Nat>[n]) => vadd<n>(v, combo<k>(n, cs, natsOf<k>(s))), scaleZero(n, c)), vaddZeroL(n, combo<k>(n, cs, natsOf<k>(s))))))
 function subOff<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], p : Subset(n, k, cs)) -> Subset(n, S(k), VCons(c, cs)) = switch p {
-  MkSubset(s, a, ok) => MkSubset(n, S(k), VCons(c, cs), VCons(false, s), a, offOk<k>(n, c, cs, s, a, ok));
+  MkSubset(s, a, ok) => MkSubset(VCons(false, s), a, offOk<k>(n, c, cs, s, a, ok));
 }
 function subOn<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], p : Subset(n, k, cs)) -> Subset(n, S(k), VCons(c, cs)) = switch p {
-  MkSubset(s, a, ok) => MkSubset(n, S(k), VCons(c, cs), VCons(true, s), vadd<n>(scale<n>(S(Z), c), a),
+  MkSubset(s, a, ok) => MkSubset(VCons(true, s), vadd<n>(scale<n>(S(Z), c), a),
     cong((v : Vec<Nat>[n]) => vadd<n>(scale<n>(S(Z), c), v), ok));
 }
 
 // every set, with its sum: 2^b sets, one addition of n each (the matrix times each set would be b of them)
 function subsets<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b]) -> List<Subset(n, b, cols)> = switch cols {
-  VNil => Cons(MkSubset(n, Z, VNil, VNil, vzero(n), Refl), Nil);
+  VNil => Cons(MkSubset(VNil, vzero(n), Refl), Nil);
   VCons<k>(c, cs) => subsetsFrom<k>(n, c, cs, subsets<k>(n, cs));
 }
 function subsetsFrom<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], ps : List<Subset(n, k, cs)>) -> List<Subset(n, S(k), VCons(c, cs))> =
@@ -290,7 +290,7 @@ erased function setOn<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>
     -> Id<Vec<Bool>[S(k)]>[setOf<S(k)>(n, VCons(c, cs), subOn<k>(n, c, cs, p)), VCons(true, setOf<k>(n, cs, p))] = switch p { MkSubset(s, a, ok) => Refl; }
 
 erased function subsetsAll<b : Nat>(n : Nat, cols : Vec<Vec<Bool>[n]>[b], s : Vec<Bool>[b]) -> SubsetIn(n, b, cols, s) = switch cols {
-  VNil => switch s { VNil => MkSubsetIn(n, Z, VNil, VNil, MkSubset(n, Z, VNil, VNil, vzero(n), Refl), Here, Refl); };
+  VNil => switch s { VNil => MkSubsetIn(MkSubset(VNil, vzero(n), Refl), Here, Refl); };
   VCons<k>(c, cs) => switch s { VCons(x, r) => subsetsBy<k>(n, c, cs, x, r, subsetsAll<k>(n, cs, r)); };
 }
 erased function subsetsBy<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>[n]>[k], x : Bool, r : Vec<Bool>[k], i : SubsetIn(n, k, cs, r))
@@ -302,11 +302,11 @@ erased function subsetsAt<k : Nat>(n : Nat, c : Vec<Bool>[n], cs : Vec<Vec<Bool>
   const lo = (q : Subset(n, k, cs)) => subOff<k>(n, c, cs, q);
   const hi = (q : Subset(n, k, cs)) => subOn<k>(n, c, cs, q);
   if (x) {
-    return MkSubsetIn(n, S(k), VCons(c, cs), VCons(true, r), subOn<k>(n, c, cs, p),
+    return MkSubsetIn(subOn<k>(n, c, cs, p),
       elemSnd(subOn<k>(n, c, cs, p), map(lo, subsets<k>(n, cs)), map(hi, subsets<k>(n, cs)), elemMap(hi, p, subsets<k>(n, cs), m)),
       trans(setOn<k>(n, c, cs, p), cong((v : Vec<Bool>[k]) => VCons<Bool, k>(true, v), e)));
   }
-  return MkSubsetIn(n, S(k), VCons(c, cs), VCons(false, r), subOff<k>(n, c, cs, p),
+  return MkSubsetIn(subOff<k>(n, c, cs, p),
     elemFst(subOff<k>(n, c, cs, p), map(lo, subsets<k>(n, cs)), map(hi, subsets<k>(n, cs)), elemMap(lo, p, subsets<k>(n, cs), m)),
     trans(setOff<k>(n, c, cs, p), cong((v : Vec<Bool>[k]) => VCons<Bool, k>(false, v), e)));
 }

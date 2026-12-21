@@ -176,6 +176,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
@@ -255,10 +259,6 @@ function toList($p0) {
   }
 }
 
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
-}
-
 function both(a, b) {
   return a ? b : false;
 }
@@ -271,7 +271,7 @@ function eqB(u, v) {
   return u ? v : v ? false : true;
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -311,7 +311,7 @@ function pairsOk($p0, $p1) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z))) {
   $p0 = g;
   $p1 = rest;
   continue;
@@ -362,7 +362,7 @@ function zipOk($p0, $p1, $p2) {
   }
 }
 
-function fromListExact(n, xs) {
+function $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(n, xs) {
   const $s = n;
   switch ($s.tag) {
     case "Z": { const $s$1 = xs; switch ($s$1.tag) {
@@ -371,12 +371,12 @@ function fromListExact(n, xs) {
 } }
     default: { const $s$1 = xs; switch ($s$1.tag) {
   case "Nil": { return None; }
-  default: return consSome($s$1.head, fromListExact($s.pred, $s$1.tail));
+  default: return $n$d$n$d$d$n$d$n$d$dlib$dvec$m$consSome($s$1.head, $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact($s.pred, $s$1.tail));
 } }
   }
 }
 
-function consSome(x, o) {
+function $n$d$n$d$d$n$d$n$d$dlib$dvec$m$consSome(x, o) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return None; }
@@ -384,7 +384,7 @@ function consSome(x, o) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
+function $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
   const $s = $a;
   switch ($s.tag) {
     case "Up": { const $s$1 = $b; switch ($s$1.tag) {
@@ -446,7 +446,7 @@ function vTest(t) {
 
 function lineOk(cell, t, row) {
   const a = allOk(cell, row);
-  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
+  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
   return a ? b : false;
 }
 
@@ -475,7 +475,7 @@ function rowsTest(t) {
 
 function gridOk(cell, t, g) {
   const a = allOk(lineTest(cell, t), g);
-  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
+  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
   return a ? b : false;
 }
 
@@ -551,12 +551,12 @@ function tileIn(o, c) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return None; }
-    default: return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($s.value, c);
+    default: return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($s.value, c);
   }
 }
 
 function at(b, r, c) {
-  return tileIn($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(linesOf(b.rows), r), c);
+  return tileIn($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(linesOf(b.rows), r), c);
 }
 
 function live(t) {
@@ -580,7 +580,7 @@ function liveAt(b, o) {
 }
 
 function part1$m$apart(a, e, d) {
-  return both($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(a, e) ? false : true, (((a) => (((b) => a ? b : false))($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(e, d) ? false : true)))($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(a, d) ? false : true));
+  return both($n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(a, e) ? false : true, (((a) => (((b) => a ? b : false))($n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(e, d) ? false : true)))($n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(a, d) ? false : true));
 }
 
 function initCell(t) {
@@ -1027,11 +1027,11 @@ function Tiles(b, vs) {
 }
 
 function Sound(b, vs) {
-  return "(r : Nat, c : Nat, d : ..........lib.grid.Dir, v : Bool, IsTrue(knows(nth2<View>(vs, r, c), d, v))) -> Side(b, r, c, d, v)";
+  return "(r : Nat, c : Nat, d : :.:..:.:..lib.grid.Dir, v : Bool, IsTrue(knows(nth2<View>(vs, r, c), d, v))) -> Side(b, r, c, d, v)";
 }
 
 function Complete(b, vs) {
-  return "(r : Nat, c : Nat, d : ..........lib.grid.Dir, v : Bool, Side(b, r, c, d, v)) -> IsTrue(knows(nth2<View>(vs, r, c), d, v))";
+  return "(r : Nat, c : Nat, d : :.:..:.:..lib.grid.Dir, v : Bool, Side(b, r, c, d, v)) -> IsTrue(knows(nth2<View>(vs, r, c), d, v))";
 }
 
 function shapeOf(u, ri, dn, le) {
@@ -1178,7 +1178,7 @@ function rowsAcc($p0, $p1, $p2) {
       case "Nil": { return Some(reverseOnto(acc, Nil)); }
       default: { let line = $v.head; let rest = $v.tail; let $v1 = tilesAcc(stringSplit(line, ""), Nil); switch ($v1.tag) {
   case "None": { return None; }
-  default: { let ts = $v1.value; let $v2 = fromListExact(w, ts); switch ($v2.tag) {
+  default: { let ts = $v1.value; let $v2 = $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(w, ts); switch ($v2.tag) {
   case "None": { return None; }
   default: { let row = $v2.value; $p0 = w; $p1 = rest; $p2 = Cons(row, acc); continue; }
 } }
@@ -1203,7 +1203,7 @@ function parseBoard(txt) {
   const $s = rowsAcc(n, lines, Nil);
   switch ($s.tag) {
     case "None": { return None; }
-    default: { const $s$1 = fromListExact(n, $s.value); switch ($s$1.tag) {
+    default: { const $s$1 = $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(n, $s.value); switch ($s$1.tag) {
   case "None": { return None; }
   default: return Some(MkBoard(n, $s$1.value));
 } }

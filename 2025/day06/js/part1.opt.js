@@ -271,6 +271,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function fable$nvec$m$replicate($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
@@ -353,11 +357,7 @@ function fable$nvec$m$zipWith($p0, $p1, $p2) {
   }
 }
 
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
-}
-
-function fromListExact(n, xs) {
+function $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(n, xs) {
   const $s = n;
   switch ($s.tag) {
     case "Z": { const $s$1 = xs; switch ($s$1.tag) {
@@ -366,12 +366,12 @@ function fromListExact(n, xs) {
 } }
     default: { const $s$1 = xs; switch ($s$1.tag) {
   case "Nil": { return None; }
-  default: return consSome($s$1.head, fromListExact($s.pred, $s$1.tail));
+  default: return $n$d$n$d$d$n$d$n$d$dlib$dvec$m$consSome($s$1.head, $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact($s.pred, $s$1.tail));
 } }
   }
 }
 
-function consSome(x, o) {
+function $n$d$n$d$d$n$d$n$d$dlib$dvec$m$consSome(x, o) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return None; }
@@ -776,7 +776,7 @@ function columnsFrom($p0, $p1, $p2, $p3) {
       default: { let b = $v.head; let more = $v.tail; let $v1 = cut(rows); {
   let hs = $v1.heads;
   let ts = $v1.tails;
-  let $v2 = fromListExact(S(k), fable$nlist$m$map(slotOf, hs));
+  let $v2 = $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(S(k), fable$nlist$m$map(slotOf, hs));
   switch ($v2.tag) {
     case "None": { return Nil; }
     default: { let v = $v2.value; $p0 = k; $p1 = ts; $p2 = more; $p3 = Cons(MkColumn(v, markOf(b)), acc); continue; }

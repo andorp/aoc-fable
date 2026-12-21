@@ -184,6 +184,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
@@ -351,10 +355,6 @@ function arrayToList(a) {
   return acc;
 }
 
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
-}
-
 function Color$whas$wEq$m$eq($a, $b) {
   const $s = $a;
   switch ($s.tag) {
@@ -425,7 +425,7 @@ function size(prog) {
   return countNat(S(prog.k), 0n);
 }
 
-function natEq($p0, $p1) {
+function part1$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -444,7 +444,7 @@ function natEq($p0, $p1) {
 }
 
 function nextSlot(s, k) {
-  return natEq(s, k) ? Z : S(s);
+  return part1$m$natEq(s, k) ? Z : S(s);
 }
 
 function at($p0, $p1) {

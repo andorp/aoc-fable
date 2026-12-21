@@ -22,7 +22,7 @@ Today's ideas:
   parts don't overlap because the outputs are different devices.
 - **Equality in Leibniz's form**: what a proof about a `prop` can say when it can't produce an `Id`.
 
-Hitchhiker sections: §9 (`prop`), §6 (indexed families), §16 (derived instances), §23 (erasure). Checked with the released fable 0.48.0.
+Hitchhiker sections: §9 (`prop`), §6 (indexed families), §16 (derived instances), §23 (erasure). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The rack
 
@@ -221,7 +221,7 @@ The proofs say the program meets `Path` as written. The pins say `Path` is the p
 
 - the printer, on the example's ten lines (`exampleRead`: `render` must give each line back);
 - **the puzzle's five paths** (`viaBbbDddGgg`, …, `viaCccFff`), each a derivation of `Path(exampleRack, out)[you, …]` whose wires point at a line of the example and an output on
-  it, such as `MkWire(exampleRack, There(Here), Here)` for "the second line, its first output";
+  it, such as `MkWire(There(Here), Here)` for "the second line, its first output";
 - the whole certified answer on a rack of two lines, with the table written out (`smallTab`): `"2"`, and two refusals, a count one too high and a rank that its output doesn't lower:
 
 ```fable
@@ -454,7 +454,7 @@ filter runs once too. `onRacks` then builds part 1's table for one rack, certifi
 `Answer2`:
 
 ```fable
-  MkAnswer2(g, from, to, x, y, a0.n - a1.n - (a2.n - a3.n),
+  MkAnswer2(a0.n - a1.n - (a2.n - a3.n),
 ```
 
 **A first version kept all four tables alive.** It passed `table(g, out)!, table(gx, out)!, …` as four arguments to one function, so the four tables with all their counts were

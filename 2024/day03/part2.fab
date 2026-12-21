@@ -294,7 +294,7 @@ const example48 : Id<Int>[total2("xmul(2,4)&mul[3,7]!^don't()_mul(5,5)+mul(32,64
 // Challenge: "what do you get if you add up all of the results of just the enabled multiplications?"
 // A number with the proof that it is the specification's sum for this text. Built with no test.
 data Answer2(text : String) { MkAnswer2(n : Int, erased ok : Id<Int>[n, total2(text)]) }
-function answer2(text : String) -> Answer2(text) = MkAnswer2(text, run2(tokensOf(text)), run2Is(tokensOf(text)))
+function answer2(text : String) -> Answer2(text) = MkAnswer2(run2(tokensOf(text)), run2Is(tokensOf(text)))
 
 // Whatever the text, what is printed is the specification's sum.
 erased function printed2(text : String) -> Id<String>[showInt(answer2(text).n), showInt(total2(text))] =

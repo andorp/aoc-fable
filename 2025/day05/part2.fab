@@ -104,7 +104,7 @@ erased function freshIn(rs : List<Range>, cs : List<Listed<Range>(rs)>, bs : Lis
 // them. How the intervals and the chains were found is not used.
 erased function counted(rs : List<Range>, t : Ivs[Z, None], cov : IsTrue(coverAll(t, rs)), cs : List<Listed<Range>(rs)>,
     chain : IsTrue(linked<Listed<Range>(rs)>(startK(rs), endK(rs), blocksOf<Z, None>(t), cs))) -> HowMany<Nat>(Fresh(rs), sizeOf<Z, None>(t)) =
-  MkHowMany(Fresh(rs), sizeOf<Z, None>(t), listOf<Z, None>(t), listDistinct<Z, None>(t),
+  MkHowMany(listOf<Z, None>(t), listDistinct<Z, None>(t),
     (y, e) => freshIn(rs, cs, blocksOf<Z, None>(t), chain, y, blocksIn<Z, None>(t, Nil<Block>, y)(e)),
     (y, h) => coversElem<Z, None>(t, y)(trueBy(fresh(rs, y), covers<Z, None>(t, y), (out) => spoiledBy(t, rs, y, out)(cov), h)),
     sym(sizeIs<Z, None>(t)))
@@ -118,7 +118,7 @@ erased function counted(rs : List<Range>, t : Ivs[Z, None], cov : IsTrue(coverAl
 function answerOf(text : List<String>, db : Doc<Database>(write, text), t : Ivs[Z, None], cs : List<Listed<Range>(db.doc.ranges)>) -> Option<Answer(text)> =
   whenTrue(coverAll(t, db.doc.ranges), (cov) =>
     whenTrue(linked<Listed<Range>(db.doc.ranges)>(startK(db.doc.ranges), endK(db.doc.ranges), blocksOf<Z, None>(t), cs), (chain) =>
-      Some(MkAnswer(text, db, sizeOf<Z, None>(t), counted(db.doc.ranges, t, cov, cs, chain))), None), None)
+      Some(MkAnswer(db, sizeOf<Z, None>(t), counted(db.doc.ranges, t, cov, cs, chain))), None), None)
 
 // Helper: the number, as text. A list of exactly the fresh numbers has one length
 // (`oneHowMany`): whatever its length, that is what gets printed.
@@ -174,7 +174,7 @@ effect function plan(erased rs : List<Range>, ks : List<Listed<Range>(rs)>) -{IO
     }
   }
   const all : List<Block> = m > 0 ? Cons(MkBlock(a, b), blocks) : blocks;
-  return MkPlan(rs, reverse(all), reverse(chain));
+  return MkPlan(reverse(all), reverse(chain));
 }
 
 // Helper: why there is no answer. Only for the message.
@@ -187,7 +187,7 @@ function report(text : List<String>, db : Doc<Database>(write, text), tree : Opt
 }
 
 effect function solve(text : List<String>, db : Doc<Database>(write, text)) -{IO}-> String {
-  const ks = listedAll<Range>(db.doc.ranges, db.doc.ranges, Whole(db.doc.ranges), Nil);
+  const ks = listedAll<Range>(db.doc.ranges, db.doc.ranges, Whole, Nil);
   const p = plan(db.doc.ranges, ks)!;
   return report(text, db, ivsOf(p.blocks), p.chain);
 }

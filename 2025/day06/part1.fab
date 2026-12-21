@@ -120,7 +120,7 @@ function columnsFrom(k : Nat, rows : List<List<String>>, bottom : List<String>, 
   Cons(b, more) => switch cut(rows) {
     MkCut(hs, ts) => switch fromListExact(S(k), map(slotOf, hs)) {
       None => Nil;
-      Some(v) => columnsFrom(k, ts, more, Cons(MkColumn(S(k), v, markOf(b)), acc));
+      Some(v) => columnsFrom(k, ts, more, Cons(MkColumn(v, markOf(b)), acc));
     };
   };
 }
@@ -242,9 +242,9 @@ function seenOp(sn : Seen) -> Option<Op> = switch sn { NoSign => None; One(op) =
 // one place (`stepAll`, lib/vec.fab), and its sign.
 data Open(h : Nat) { MkOpen(rows : Vec<Reading>[h], seen : Seen) }
 function colStep<h : Nat>(o : Open(h), c : Column(h)) -> Open(h) = switch o {
-  MkOpen(rs, sn) => switch c { MkColumn(ss, m) => MkOpen(h, stepAll<Slot, Reading, h>(readStep, rs, ss), see(sn, m)); };
+  MkOpen(rs, sn) => switch c { MkColumn(ss, m) => MkOpen(stepAll<Slot, Reading, h>(readStep, rs, ss), see(sn, m)); };
 }
-function opened(k : Nat) -> Open(S(k)) = MkOpen(S(k), replicate(S(k), Before), NoSign)
+function opened(k : Nat) -> Open(S(k)) = MkOpen(replicate(S(k), Before), NoSign)
 function finish<h : Nat>(o : Open(S(h))) -> Option<Int> = switch o {
   MkOpen(rs, sn) => evaluate<h>(seenOp(sn), vmapEnd<S(h)>(rs));
 }
@@ -310,8 +310,8 @@ erased function vconsBoth<A, m : Nat, x : A, y : A, xs : Vec<A>[m], ys : Vec<A>[
 
 // A problem's columns, folded: the rows' readings and the signs, each folded on its own
 erased function splitFold<h : Nat>(rs : Vec<Reading>[h], sn : Seen, p : List<Column(h)>)
-    -> Id<Open(h)>[foldl<Column(h), Open(h)>((o : Open(h), c : Column(h)) => colStep<h>(o, c), MkOpen(h, rs, sn), p),
-                   MkOpen(h, foldl<Vec<Slot>[h], Vec<Reading>[h]>((acc : Vec<Reading>[h], col : Vec<Slot>[h]) => stepAll<Slot, Reading, h>(readStep, acc, col), rs, slotsOf<h>(p)),
+    -> Id<Open(h)>[foldl<Column(h), Open(h)>((o : Open(h), c : Column(h)) => colStep<h>(o, c), MkOpen(rs, sn), p),
+                   MkOpen(foldl<Vec<Slot>[h], Vec<Reading>[h]>((acc : Vec<Reading>[h], col : Vec<Slot>[h]) => stepAll<Slot, Reading, h>(readStep, acc, col), rs, slotsOf<h>(p)),
                           foldl<Mark, Seen>(see, sn, marksOf<h>(p)))] = switch p {
   Nil => Refl;
   Cons(c, more) => switch c { MkColumn(ss, m) => splitFold<h>(stepAll<Slot, Reading, h>(readStep, rs, ss), see(sn, m), more); };
@@ -332,7 +332,7 @@ erased function problemIs(k : Nat, p : List<Column(S(k))>)
 erased function finishBoth<k : Nat>(rs : Vec<Reading>[S(k)], ends : Vec<Option<Int>>[S(k)], nums : Vec<Option<Int>>[S(k)], sn : Seen, op : Option<Op>,
                                     e1 : Id<Vec<Option<Int>>[S(k)]>[vmapEnd<S(k)>(rs), ends], e2 : Id<Vec<Option<Int>>[S(k)]>[ends, nums],
                                     e3 : Id<Option<Op>>[seenOp(sn), op])
-    -> Id<Option<Int>>[finish<k>(MkOpen(S(k), rs, sn)), evaluate<k>(op, nums)] =
+    -> Id<Option<Int>>[finish<k>(MkOpen(rs, sn)), evaluate<k>(op, nums)] =
   trans(cong((v : Vec<Option<Int>>[S(k)]) => evaluate<k>(seenOp(sn), v), trans(e1, e2)),
         cong((o : Option<Op>) => evaluate<k>(o, nums), e3))
 
@@ -360,7 +360,7 @@ erased function fastIs(sheet : Sheet) -> Id<Option<Int>>[fast(sheet), grandTotal
 
 // The answer: the pass's result, with the proof that it is the grand total
 data Total(sheet : Sheet) { MkTotal(n : Option<Int>, erased ok : Id<Option<Int>>[n, grandTotal(sheet)]) }
-function total(sheet : Sheet) -> Total(sheet) = MkTotal(sheet, fast(sheet), fastIs(sheet))
+function total(sheet : Sheet) -> Total(sheet) = MkTotal(fast(sheet), fastIs(sheet))
 
 // ---------------------------------------------------------------------------
 // 5. Pins: the puzzle's example, and what the reading refuses
@@ -369,7 +369,7 @@ function total(sheet : Sheet) -> Total(sheet) = MkTotal(sheet, fast(sheet), fast
 // Challenge: the example worksheet, line by line, and the same sheet written column by column. The
 // guess isn't trusted, so the pins don't go through it: `examplePrints` ties the sheet to the lines
 const exampleLines : List<String> = Cons("123 328  51 64 ", Cons(" 45 64  387 23 ", Cons("  6 98  215 314", Cons("*   +   *   +  ", Nil))));
-function col3(a : Slot, b : Slot, c : Slot, m : Mark) -> Column(S(S(S(Z)))) = MkColumn(S(S(S(Z))), VCons(a, VCons(b, VCons(c, VNil))), m)
+function col3(a : Slot, b : Slot, c : Slot, m : Mark) -> Column(S(S(S(Z)))) = MkColumn(VCons(a, VCons(b, VCons(c, VNil))), m)
 const exampleSheet : Sheet = MkSheet(S(S(Z)), Cons(col3(Dig(D1), Gap, Gap, Sign(Times)), Cons(col3(Dig(D2), Dig(D4), Gap, Blank), Cons(col3(Dig(D3), Dig(D5), Dig(D6), Blank),
   Cons(col3(Gap, Gap, Gap, Blank),
   Cons(col3(Dig(D3), Dig(D6), Dig(D9), Sign(Plus)), Cons(col3(Dig(D2), Dig(D4), Dig(D8), Blank), Cons(col3(Dig(D8), Gap, Gap, Blank),

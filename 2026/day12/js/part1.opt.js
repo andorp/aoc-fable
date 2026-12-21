@@ -294,6 +294,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -500,11 +504,7 @@ function arrayFromList(xs) {
   return a;
 }
 
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
-}
-
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -862,7 +862,7 @@ function binInt(b) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -891,7 +891,7 @@ function allSome(xs) {
   }
 }
 
-function takeNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -922,7 +922,7 @@ function takeNat($p0, $p1) {
   }
 }
 
-function dropNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat($p0, $p1) {
   while (true) {
     let n = $p0;
     let xs = $p1;
@@ -962,7 +962,7 @@ function pairsOk($p0, $p1) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z))) {
   $p0 = g;
   $p1 = rest;
   continue;
@@ -1013,7 +1013,7 @@ function zipOk($p0, $p1, $p2) {
   }
 }
 
-function fromListExact(n, xs) {
+function $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(n, xs) {
   const $s = n;
   switch ($s.tag) {
     case "Z": { const $s$1 = xs; switch ($s$1.tag) {
@@ -1022,12 +1022,12 @@ function fromListExact(n, xs) {
 } }
     default: { const $s$1 = xs; switch ($s$1.tag) {
   case "Nil": { return None; }
-  default: return consSome($s$1.head, fromListExact($s.pred, $s$1.tail));
+  default: return $n$d$n$d$d$n$d$n$d$dlib$dvec$m$consSome($s$1.head, $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact($s.pred, $s$1.tail));
 } }
   }
 }
 
-function consSome(x, o) {
+function $n$d$n$d$d$n$d$n$d$dlib$dvec$m$consSome(x, o) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return None; }
@@ -1035,7 +1035,7 @@ function consSome(x, o) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
+function $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
   const $s = $a;
   switch ($s.tag) {
     case "Up": { const $s$1 = $b; switch ($s$1.tag) {
@@ -1092,12 +1092,12 @@ function nb(r, c, d) {
 }
 
 function nth2(g, r, c) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth((((o) => ((($sw) => {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth((((o) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return Nil; }
     default: return $sw.value;
   }
-}))(o)))($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, r)), c);
+}))(o)))($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, r)), c);
 }
 
 function hPair(t, x, y) {
@@ -1122,7 +1122,7 @@ function vTest(t) {
 
 function lineOk(cell, t, row) {
   const a = allOk(cell, row);
-  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
+  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
   return a ? b : false;
 }
 
@@ -1151,12 +1151,12 @@ function rowsTest(t) {
 
 function gridOk(cell, t, g) {
   const a = allOk(lineTest(cell, t), g);
-  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
+  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
   return a ? b : false;
 }
 
 function posEq(p, q) {
-  return natEq(p.r, q.r) ? natEq(p.c, q.c) : false;
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.r, q.r) ? $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.c, q.c) : false;
 }
 
 function labelRow($p0, $p1) {
@@ -1320,7 +1320,7 @@ function textLines(txt) {
   return filter((l) => !((BigInt(l.length) === 0n)), fable$nlist$m$map(trim, stringSplit(txt, "\n")));
 }
 
-function parseUnsigned(s) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(s) {
   return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
 }
 
@@ -1552,7 +1552,7 @@ function vecOf(n, o) {
   const $s = o;
   switch ($s.tag) {
     case "None": { return None; }
-    default: return fromListExact(n, $s.value);
+    default: return $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(n, $s.value);
   }
 }
 
@@ -1561,18 +1561,18 @@ function readTile(c) {
 }
 
 function grid(n, read, ls) {
-  return vecOf(n, allSome(fable$nlist$m$map((l) => vecOf(n, allSome(fable$nlist$m$map(read, stringSplit(l, "")))), takeNat(n, ls))));
+  return vecOf(n, allSome(fable$nlist$m$map((l) => vecOf(n, allSome(fable$nlist$m$map(read, stringSplit(l, "")))), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(n, ls))));
 }
 
 function readRooms(e, cn, names, ls, m) {
   const $s = m;
   switch ($s.tag) {
     case "Z": { return Some(VNil); }
-    default: { const $s$1 = grid(S(e), (x) => finOf(x, names, cn), dropNat(S(Z), ls)); switch ($s$1.tag) {
+    default: { const $s$1 = grid(S(e), (x) => finOf(x, names, cn), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat(S(Z), ls)); switch ($s$1.tag) {
   case "None": { return None; }
-  default: { const $cse0 = S(e); const $s$2 = grid($cse0, readTile, dropNat(S($cse0), ls)); switch ($s$2.tag) {
+  default: { const $cse0 = S(e); const $s$2 = grid($cse0, readTile, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat(S($cse0), ls)); switch ($s$2.tag) {
   case "None": { return None; }
-  default: { const $s$3 = readRooms(e, cn, names, dropNat(S(natAdd($cse0, $cse0)), ls), $s.pred); switch ($s$3.tag) {
+  default: { const $s$3 = readRooms(e, cn, names, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat(S(natAdd($cse0, $cse0)), ls), $s.pred); switch ($s$3.tag) {
   case "None": { return None; }
   default: return Some(VCons(MkRoom($s$1.value, $s$2.value), $s$3.value));
 } }
@@ -1589,7 +1589,7 @@ function readNamed(text, e, cn, names) {
   const $s = readRooms(e, cn, names, text, cn);
   switch ($s.tag) {
     case "None": { return None; }
-    default: { const $s$1 = fromListExact(cn, names); switch ($s$1.tag) {
+    default: { const $s$1 = $n$d$n$d$d$n$d$n$d$dlib$dvec$m$fromListExact(cn, names); switch ($s$1.tag) {
   case "None": { return None; }
   default: { const $s$2 = finOf("T", names, cn); switch ($s$2.tag) {
   case "None": { return None; }
@@ -1612,19 +1612,19 @@ function doorIf(b, d, i) {
 }
 
 function doorAt(h, d, i) {
-  return doorIf(natEq(i, h), d, i);
+  return doorIf($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(i, h), d, i);
 }
 
 function doorEq(a, b) {
   const $s = a;
   switch ($s.tag) {
     case "Mid": { const $s$1 = b; switch ($s$1.tag) {
-  case "Mid": { return $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($s.d, $s$1.d); }
+  case "Mid": { return $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq($s.d, $s$1.d); }
   default: return false;
 } }
     default: { let d = $s.d; const $s$1 = b; switch ($s$1.tag) {
   case "Mid": { return false; }
-  default: return $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, $s$1.d) ? natEq($s.i, $s$1.i) : false;
+  default: return $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, $s$1.d) ? $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($s.i, $s$1.i) : false;
 } }
   }
 }
@@ -1655,10 +1655,10 @@ function entry(rows, p, q) {
 }
 
 function triangle(rows) {
-  return allDirs((r) => allDirs((p) => allDirs((q) => roundBy($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(r, q), entry(rows, r, p), entry(rows, p, q), entry(rows, r, q)))));
+  return allDirs((r) => allDirs((p) => allDirs((q) => roundBy($n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(r, q), entry(rows, r, p), entry(rows, p, q), entry(rows, r, q)))));
 }
 
-function sameLength(a, b) {
+function part1$m$sameLength(a, b) {
   const $s = a;
   switch ($s.tag) {
     case "None": { const $s$1 = b; switch ($s$1.tag) {
@@ -1673,7 +1673,7 @@ function sameLength(a, b) {
 }
 
 function part1$m$bothWays(rows) {
-  return allDirs((p) => allDirs((q) => sameLength(entry(rows, p, q), entry(rows, q, p))));
+  return allDirs((p) => allDirs((q) => part1$m$sameLength(entry(rows, p, q), entry(rows, q, p))));
 }
 
 function link(l, p, q) {
@@ -1692,7 +1692,7 @@ function through(l, a, b) {
 }
 
 function skipped(h, d, i) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, Left) ? natEq(i, h) : false;
+  return $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, Left) ? $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(i, h) : false;
 }
 
 function near(a, v, y) {
@@ -1860,7 +1860,7 @@ function fromVia(o, r, v) {
 }
 
 function rooted(l, f, q, r, v) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(r, q) ? true : fromVia(link(l, r, q), pick(r, f), v);
+  return $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(r, q) ? true : fromVia(link(l, r, q), pick(r, f), v);
 }
 
 function sameEntry(s, u, d, v) {
@@ -1873,7 +1873,7 @@ function follows(o, a, v, r, y) {
     case "None": { return true; }
     default: { const $s$1 = y; switch ($s$1.tag) {
   case "None": { return false; }
-  default: { let k = $s$1.value; return doorEq(a, k.from) ? sameEntry($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(r, k.via), k.dist, $s.value, v) : false; }
+  default: { let k = $s$1.value; return doorEq(a, k.from) ? sameEntry($n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(r, k.via), k.dist, $s.value, v) : false; }
 } }
   }
 }
@@ -2072,7 +2072,7 @@ function linkTo(b, g, goal, q, total, r, o, p, x, acc) {
 function outRoom(b, g, goal, q, total, r, p, x, acc) {
   const $s = r;
   switch ($s.tag) {
-    case "Nil": { return posEq(p, goal) ? $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(x, q) ? binEq(acc, total) : false : false; }
+    case "Nil": { return posEq(p, goal) ? $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(x, q) ? binEq(acc, total) : false : false; }
     default: return crossTo(b, g, goal, q, total, r, nbP(p, x), x, acc);
   }
 }
@@ -2313,7 +2313,7 @@ function groundSolve(n, h, open, tab, at0) {
             } else {
 }
             const s = sideSquare(d, n, i);
-            if (arrayGetOr(open, s, false) && !((i === h && $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, Left)))) {
+            if (arrayGetOr(open, s, false) && !((i === h && $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, Left)))) {
               const a = label(d, i, h);
               const f = freeField(fields, s, n * n);
               const queue = [];
@@ -2396,7 +2396,7 @@ function groundSolve(n, h, open, tab, at0) {
 } else {
                           {
                             const m = $s.value;
-                            if (doorEq(m.from, a) && !$d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, q)) {
+                            if (doorEq(m.from, a) && !$n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, q)) {
                               {
                                 const i = at0 + 4n * dirNo(d) + dirNo(q);
                                 ((($x1, $x2, $x3) => {
@@ -2430,7 +2430,7 @@ function groundSolve(n, h, open, tab, at0) {
   return false;
 }))(ways, i, ds);
                               }
-                              if ($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(q, Left)) {
+                              if ($n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(q, Left)) {
                                 {
                                   const i = at0 + 12n + dirNo(d);
                                   ((($x1, $x2, $x3) => {
@@ -2565,7 +2565,7 @@ function stepSolve(n, h, square, old, tab, at0) {
               break;
             } else {
 }
-            if (!((i === h && $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, Left)))) {
+            if (!((i === h && $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, Left)))) {
               const s = 4n * sideSquare(d, n, i) + dirNo(d);
               const a = label(d, i, h);
               const f = freeField(fields, s, $sh6_size);
@@ -2710,7 +2710,7 @@ function stepSolve(n, h, square, old, tab, at0) {
 } else {
                           {
                             const m = $s.value;
-                            if (doorEq(m.from, a) && !$d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, q)) {
+                            if (doorEq(m.from, a) && !$n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(d, q)) {
                               {
                                 const i = at0 + 4n * dirNo(d) + dirNo(q);
                                 ((($x1, $x2, $x3) => {
@@ -2746,7 +2746,7 @@ function stepSolve(n, h, square, old, tab, at0) {
   return false;
 }))(ways, i, ds);
                               }
-                              if ($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(q, Left)) {
+                              if ($n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(q, Left)) {
                                 {
                                   const i = at0 + 12n + dirNo(d);
                                   ((($x1, $x2, $x3) => {
@@ -3065,7 +3065,7 @@ function main() {
   const $sw = rest;
   switch ($sw.tag) {
     case "Nil": { return Some(8n); }
-    default: { let k = $sw.head; return parseUnsigned(k); }
+    default: { let k = $sw.head; return $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(k); }
   }
 } }
   }

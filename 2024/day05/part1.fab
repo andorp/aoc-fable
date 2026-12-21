@@ -165,7 +165,7 @@ data Table(rules : List<Rule>) {
 function tableOf(rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m : Int) -> Option<Table(rules)> =
   whenTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t),
     (sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t))) => whenTrue(allWith<Rule>(found(rules, t, m), rules),
-      (complete : IsTrue(allWith<Rule>(found(rules, t, m), rules))) => Some(MkTable(rules, t, m, sound, complete)), None), None)
+      (complete : IsTrue(allWith<Rule>(found(rules, t, m), rules))) => Some(MkTable(t, m, sound, complete)), None), None)
 
 // ---------------------------------------------------------------------------
 // 4. One pair of pages, decided
@@ -242,8 +242,8 @@ function pairOk(erased rules : List<Rule>, t : Tab<Rule, Listed<Rule>(rules)>, m
 function pairBy(erased rules : List<Rule>, erased t : Tab<Rule, Listed<Rule>(rules)>, erased m : Int, erased sound : IsTrue(tabAll<Rule, Listed<Rule>(rules)>(keyOk(rules), t)),
     erased complete : IsTrue(allWith<Rule>(found(rules, t, m), rules)), erased a : Num, erased b : Num, o : Option<Listed<Rule>(rules)>,
     erased e : Id<Option<Listed<Rule>(rules)>>[lookup(rules, t, m, MkRule(b, a)), o]) -> Decided(fine(rules, a, b)) = switch o {
-  Some(w) => Fails(fine(rules, a, b), hitBreaks(rules, t, m, sound, a, b, w, e));
-  None => Passes(fine(rules, a, b), missFine(rules, t, m, complete, a, b, e));
+  Some(w) => Fails(hitBreaks(rules, t, m, sound, a, b, w, e));
+  None => Passes(missFine(rules, t, m, complete, a, b, e));
 }
 
 // ---------------------------------------------------------------------------
@@ -278,7 +278,7 @@ function summed(text : List<String>, m : Doc<Manual>(write, text), tb : Table(m.
     (u : Update) => decideUpdate(m.doc.rules, t, k, sound, complete, u), m.doc.updates));
 }
 function answerOf(text : List<String>, m : Doc<Manual>(write, text), s : Summed<Update>(inOrder(m.doc.rules), middle, m.doc.updates)) -> Answer(text) = switch s {
-  MkSummed(total, ok) => MkAnswer(text, m, total, ok);
+  MkSummed(total, ok) => MkAnswer(m, total, ok);
 }
 
 // the text printed is the specification's number, for every answer
@@ -367,7 +367,7 @@ function maxInt(a : Int, b : Int) -> Int = a < b ? b : a
 // Helper: the table, from every rule with its place in the list (plain code, trusted for nothing)
 effect function buildTab(rules : List<Rule>, m : Int) -{IO}-> Tab<Rule, Listed<Rule>(rules)> {
   const items : Array<TabItem<Rule, Listed<Rule>(rules)>> = arrayNew()!;
-  for (w of listedAll<Rule>(rules, rules, Whole(rules), Nil)) {
+  for (w of listedAll<Rule>(rules, rules, Whole, Nil)) {
     arrayPush(items, MkTabItem(ruleCode(m, w.i), w.i, w))!;
   }
   return tabFromItems<Rule, Listed<Rule>(rules)>(items)!;

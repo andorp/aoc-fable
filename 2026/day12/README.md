@@ -34,7 +34,7 @@ Today's ideas:
 
 On the FableScript side: a new library module, [`lib/paste.fab`](../../lib/paste.fab) (blocks pasted into a
 grid), and proofs passed as functions. Hitchhiker sections: §5 (`switch` and refinement), §6 and §19
-(indexed families), §9 (`Prop`), §23 (erasure), §24 (totality). Checked with the released fable 0.48.0.
+(indexed families), §9 (`Prop`), §23 (erasure), §24 (totality). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The map, literally
 

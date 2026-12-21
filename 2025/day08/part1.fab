@@ -322,11 +322,11 @@ erased function staysMarked(pts : List<Point>, hs : List<Hint>, boxes : List<JBo
 // TEST 2 at a box: the root, or a parent
 erased function rootLink(pts : List<Point>, t : Int, l : Bin, lx : Bin, x : Nat, m : IsTrue(binEq(lx, l)), f : IsTrue(binEq(lx, natBin(x))))
     -> Linked<Nat>(wire(pts, t))[x, toNat(l)] =
-  transport((z : Nat) => Linked<Nat>(wire(pts, t))[x, z], trans(sym(natBinSound(x)), trans(sym(binSound(lx, natBin(x), f)), binSound(lx, l, m))))(Same(wire(pts, t)))
+  transport((z : Nat) => Linked<Nat>(wire(pts, t))[x, z], trans(sym(natBinSound(x)), trans(sym(binSound(lx, natBin(x), f)), binSound(lx, l, m))))(Same)
 erased function joinedBy(pts : List<Point>, t : Int, p : Nat, x : Nat, s : Bool, es : Id<Bool>[pairAt<Point>(nearer(t), pts, MkPair(p, x)), s],
     j : IsTrue(s ? true : pairAt<Point>(nearer(t), pts, MkPair(x, p)))) -> Linked<Nat>(wire(pts, t))[x, p] {
-  if (s) { return backOf<Nat>(wire(pts, t), p, x, Edge(wire(pts, t), idIsTrue(pairAt<Point>(nearer(t), pts, MkPair(p, x)), es))); }
-  return Edge(wire(pts, t), j);
+  if (s) { return backOf<Nat>(wire(pts, t), p, x, Edge(idIsTrue(pairAt<Point>(nearer(t), pts, MkPair(p, x)), es))); }
+  return Edge(j);
 }
 erased function parentAt(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, t : Int, l : Bin, x : Nat, q : Point, lx : Bin, r : Nat, p : Nat,
     ex : Id<Option<JBox>>[nth<JBox>(boxes, x), Some(MkLabelled(q, Some(MkHint(lx, r, Some(p)))))],
@@ -335,7 +335,7 @@ erased function parentAt(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>,
   None => (f) => switch f { };
   Some(w) => switch w { MkLabelled(q2, hp) => switch hp {
     None => (f) => switch f { };
-    Some(h2) => switch h2 { MkHint(lp, rp, pp) => (f) => MkParent(wire(pts, t), Marked(boxes, l), rankAt(boxes), x, p,
+    Some(h2) => switch h2 { MkHint(lp, rp, pp) => (f) => MkParent(p,
       transport((u : Option<JBox>) => IsTrue(passesOpt<JBox>(labelIs(l), u)), sym(e))(
         binEqTrans(lp, lx, l, andL(binEq(lp, lx), both(natLt(rp, r), joined(t, pts, p, x)), f), m)),
       joinedBy(pts, t, p, x, pairAt<Point>(nearer(t), pts, MkPair(p, x)), Refl,
@@ -353,10 +353,8 @@ erased function whyAt(pts : List<Point>, hs : List<Hint>, boxes : List<JBox>, t 
   Some(u) => switch u { MkLabelled(q, oh) => switch oh {
     None => (m) => (f) => switch m { };
     Some(h) => switch h { MkHint(lx, r, par) => switch par {
-      None => (m) => (f) => InL(Linked<Nat>(wire(pts, t))[x, toNat(l)], Parent<Nat>(wire(pts, t), Marked(boxes, l), rankAt(boxes), x),
-        rootLink(pts, t, l, lx, x, m, f));
-      Some(p) => (m) => (f) => InR(Linked<Nat>(wire(pts, t))[x, toNat(l)], Parent<Nat>(wire(pts, t), Marked(boxes, l), rankAt(boxes), x),
-        parentAt(pts, hs, boxes, t, l, x, q, lx, r, p, e, m, nth<JBox>(boxes, p), Refl)(f));
+      None => (m) => (f) => InL(rootLink(pts, t, l, lx, x, m, f));
+      Some(p) => (m) => (f) => InR(parentAt(pts, hs, boxes, t, l, x, q, lx, r, p, e, m, nth<JBox>(boxes, p), Refl)(f));
     }; };
   }; };
 }
@@ -476,11 +474,11 @@ function threeOf(pts : List<Point>, k : Nat, t : Int, erased hs : List<Hint>, bo
     oa : Option<Bin>, erased ea : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, a)), oa],
     ob : Option<Bin>, erased eb2 : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, b)), ob],
     oc : Option<Bin>, erased ec : Id<Option<Bin>>[labelOfBox(nth<JBox>(boxes, c)), oc]) -> Checked(pts, k) = switch oa {
-  None => Refused(pts, k, "refused: a box without a label");
+  None => Refused("refused: a box without a label");
   Some(la) => switch ob {
-    None => Refused(pts, k, "refused: a box without a label");
+    None => Refused("refused: a box without a label");
     Some(lb) => switch oc {
-      None => Refused(pts, k, "refused: a box without a label");
+      None => Refused("refused: a box without a label");
       Some(lc) => sizedOf(pts, k, t, hs, boxes, eb, a, b, c, count, test1, test2, la, ea, lb, eb2, lc, ec,
         sizeOf(boxes, la), Refl, sizeOf(boxes, lb), Refl, sizeOf(boxes, lc), Refl);
     };
@@ -497,7 +495,7 @@ function sizedOf(pts : List<Point>, k : Nat, t : Int, erased hs : List<Hint>, bo
   whenTrue(differ(la, lb, lc), (d) =>
   whenTrue(both(sb <= sa, sc <= sb), (order) =>
   whenTrue(allWith<JBox>(smallOther(boxes, la, lb, lc, sc), boxes), (test3) =>
-    Certified(pts, k, MkAnswer(pts, k, t, a, b, c, sa, sb, sc, count,
+    Certified(MkAnswer(t, a, b, c, sa, sb, sc, count,
       andI(boxAt(pts, a), both(boxAt(pts, b), boxAt(pts, c)), boxOf(pts, hs, boxes, eb, la, a, ea),
         andI(boxAt(pts, b), boxAt(pts, c), boxOf(pts, hs, boxes, eb, lb, b, eb2), boxOf(pts, hs, boxes, eb, lc, c, ec))),
       howManyIs<Nat>(Circuit(pts, t, a), sizeOf(boxes, la), sa, circuitSize(pts, hs, boxes, eb, t, la, test1, test2, a, labelMarks(la, nth<JBox>(boxes, a))(ea)), esa),
@@ -518,9 +516,9 @@ function sizedOf(pts : List<Point>, k : Nat, t : Int, erased hs : List<Hint>, bo
             labelMarks(la, nth<JBox>(boxes, a))(ea), labelMarks(lb, nth<JBox>(boxes, b))(eb2), labelMarks(lc, nth<JBox>(boxes, c))(ec),
             j, nth<JBox>(boxes, j), Refl)(isb)(transport((s : Int) => IsTrue(okOpt<JBox>(smallOther(boxes, la, lb, lc, s), nth<JBox>(boxes, j))), sym(esc))(
               allWithAt<JBox>(smallOther(boxes, la, lb, lc, sc), boxes, j)(test3)))(na)(nb)(nc)(m)(size)))),
-    Refused(pts, k, "refused: the three circuits are not the largest")),
-    Refused(pts, k, "refused: the three circuits are not in order")),
-    Refused(pts, k, "refused: the three circuits are not different"))
+    Refused("refused: the three circuits are not the largest")),
+    Refused("refused: the three circuits are not in order")),
+    Refused("refused: the three circuits are not different"))
 
 // THE CERTIFICATE: the tests on the program's threshold, hints and three boxes. A refusal says
 // which test failed.
@@ -534,9 +532,9 @@ function certifyWith(pts : List<Point>, k : Nat, t : Int, erased hs : List<Hint>
   whenTrue(allIx<JBox>(forestOk(t, pts, boxes), Z, boxes), (test2) =>
     threeOf(pts, k, t, hs, boxes, eb, a, b, c, wiredCount(pts, t, k, h0), test1, test2,
       labelOfBox(nth<JBox>(boxes, a)), Refl, labelOfBox(nth<JBox>(boxes, b)), Refl, labelOfBox(nth<JBox>(boxes, c)), Refl),
-    Refused(pts, k, "refused: a box has a label without a reason")),
-    Refused(pts, k, "refused: a wired pair has two labels")),
-    Refused(pts, k, "refused: not exactly K pairs are closer than the threshold"))
+    Refused("refused: a box has a label without a reason")),
+    Refused("refused: a wired pair has two labels")),
+    Refused("refused: not exactly K pairs are closer than the threshold"))
 
 // ---------------------------------------------------------------------------
 // 8. The program: the K nearest pairs, union-find, a spanning forest, the sizes

@@ -25,7 +25,7 @@ const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 const Passes = { tag: "Passes" };
 const Fails = { tag: "Fails" };
 
-const MkRun = (height, run) => ({ tag: "MkRun", height, run });
+const $n$d$n$d$d$n$d$n$d$dlib$dlist$m$MkRun = (height, run) => ({ tag: ":.:..:.:..lib.list.MkRun", height, run });
 
 const MkListed = (i) => ({ tag: "MkListed", i });
 
@@ -417,7 +417,7 @@ function decideBool(b) {
   return Fails;
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -465,7 +465,7 @@ function half($p0) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -480,7 +480,7 @@ function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
   }
 }
 
-function takeNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -511,7 +511,7 @@ function takeNat($p0, $p1) {
   }
 }
 
-function dropNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat($p0, $p1) {
   while (true) {
     let n = $p0;
     let xs = $p1;
@@ -526,11 +526,11 @@ function dropNat($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$sortBy(c, xs) {
-  return mergeRuns(c, pushRuns(c, xs, Nil), Nil);
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$sortBy(c, xs) {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeRuns(c, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$pushRuns(c, xs, Nil), Nil);
 }
 
-function pushRuns($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$pushRuns($p0, $p1, $p2) {
   while (true) {
     let c = $p0;
     let xs = $p1;
@@ -538,12 +538,12 @@ function pushRuns($p0, $p1, $p2) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return stack; }
-      default: { let h = $v.head; let t = $v.tail; $p0 = c; $p1 = t; $p2 = carryRun(c, MkRun(0n, Cons(h, Nil)), stack); continue; }
+      default: { let h = $v.head; let t = $v.tail; $p0 = c; $p1 = t; $p2 = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$carryRun(c, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$MkRun(0n, Cons(h, Nil)), stack); continue; }
     }
   }
 }
 
-function mergeRuns($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeRuns($p0, $p1, $p2) {
   while (true) {
     let c = $p0;
     let stack = $p1;
@@ -551,12 +551,12 @@ function mergeRuns($p0, $p1, $p2) {
     let $v = stack;
     switch ($v.tag) {
       case "Nil": { return acc; }
-      default: { let r = $v.head; let rest = $v.tail; $p0 = c; $p1 = rest; $p2 = $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy(c, r.run, acc); continue; }
+      default: { let r = $v.head; let rest = $v.tail; $p0 = c; $p1 = rest; $p2 = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeBy(c, r.run, acc); continue; }
     }
   }
 }
 
-function carryRun($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$carryRun($p0, $p1, $p2) {
   while (true) {
     let c = $p0;
     let r = $p1;
@@ -566,7 +566,7 @@ function carryRun($p0, $p1, $p2) {
       case "Nil": { return Cons(r, Nil); }
       default: { let top = $v.head; let rest = $v.tail; if (top.height === r.height) {
   $p0 = c;
-  $p1 = MkRun(r.height + 1n, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy(c, top.run, r.run));
+  $p1 = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$MkRun(r.height + 1n, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeBy(c, top.run, r.run));
   $p2 = rest;
   continue;
 } else {
@@ -576,7 +576,7 @@ function carryRun($p0, $p1, $p2) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeBy($p0, $p1, $p2) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -1191,14 +1191,14 @@ function ruleOf(s) {
 const noUpdate = MkUpdate(Nil, numOfDigits(D0, Cons(D0, Nil)), Nil);
 
 function middleOf(xs) {
-  return cutAt(takeNat(half(lengthNat(xs)), xs), dropNat(half(lengthNat(xs)), xs));
+  return cutAt($n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(half(lengthNat(xs)), xs), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat(half(lengthNat(xs)), xs));
 }
 
 function cutAt(front, rest) {
   const $s = rest;
   switch ($s.tag) {
     case "Nil": { return noUpdate; }
-    default: { let m = $s.head; let back = $s.tail; return evenly(front, m, back, decideBool(natEq(lengthNat(front), lengthNat(back)))); }
+    default: { let m = $s.head; let back = $s.tail; return evenly(front, m, back, decideBool($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(lengthNat(front), lengthNat(back)))); }
   }
 }
 
@@ -1572,7 +1572,7 @@ function intOr(o) {
 }
 
 function midPageInt(ys) {
-  return intOr($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(ys, half(lengthNat(ys))));
+  return intOr($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ys, half(lengthNat(ys))));
 }
 
 function fixedOne(ys, a) {
@@ -1591,7 +1591,7 @@ function fixWith(t, m, a, ys) {
 }
 
 function fixBy(t, m, u, a, c) {
-  return fixWith(t, m, a, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$sortBy(c, pages(u)));
+  return fixWith(t, m, a, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$sortBy(c, pages(u)));
 }
 
 function settleOne(t, m, u, a) {

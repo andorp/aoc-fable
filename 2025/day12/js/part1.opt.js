@@ -56,7 +56,7 @@ const PPut = (s, t, x, y, more) => ({ tag: "PPut", s, t, x, y, more });
 
 const Yes = { tag: "Yes" };
 const No = { tag: "No" };
-const Open = (why, searched) => ({ tag: "Open", why, searched });
+const part1$m$Open = (why, searched) => ({ tag: "part1.Open", why, searched });
 
 const MkSpot = (t, x, y) => ({ tag: "MkSpot", t, x, y });
 
@@ -67,7 +67,7 @@ const Unsure = (why, searched) => ({ tag: "Unsure", why, searched });
 
 const MkCounted = (lo, hi, opens, searched) => ({ tag: "MkCounted", lo, hi, opens, searched });
 
-const Decided = (c) => ({ tag: "Decided", c });
+const part1$m$Decided = (c) => ({ tag: "part1.Decided", c });
 const Refused = (why) => ({ tag: "Refused", why });
 
 const MkAnswer = (n) => ({ tag: "MkAnswer", n });
@@ -417,6 +417,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -475,10 +479,6 @@ function indexOfFrom($p0, $p1, $p2, $p3) {
       }
     }
   }
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -569,7 +569,7 @@ function addKey($d$HashKey$K, m, k) {
   return true;
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -644,7 +644,7 @@ function allPairs($p0, $p1) {
 }
 
 function posEq(p, q) {
-  return natEq(p.r, q.r) ? natEq(p.c, q.c) : false;
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.r, q.r) ? $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.c, q.c) : false;
 }
 
 function inRect(w, h, q) {
@@ -982,7 +982,7 @@ function decide(w, h, ss, hint) {
     case "InBoxes": { let bw = $s.bw; let bh = $s.bh; return whenTrue((((a) => (((b) => a ? b : false))((((a) => (((b) => a ? b : false))(natLeq(lengthNat(ss), natMul(bh, bw)))))(natLeq(thrice(bh), h)))))(natLeq(thrice(bw), w)), (ok) => Some(Yes), None); }
     case "TooBig": { return whenTrue(natLeq(need(ss), natMul(h, w)) ? false : true, (big) => Some(No), None); }
     case "Packed": { return packedBy(w, h, ss, placeAll(ss, $s.spots)); }
-    default: return Some(Open($s.why, $s.searched));
+    default: return Some(part1$m$Open($s.why, $s.searched));
   }
 }
 
@@ -1015,7 +1015,7 @@ function certifyBack($p0, $p1, $p2, $p3) {
     let acc = $p3;
     let $v = back;
     switch ($v.tag) {
-      case "Nil": { return Decided(acc); }
+      case "Nil": { return part1$m$Decided(acc); }
       default: { let r = $v.head; let more = $v.tail; let $v1 = r; {
   let w = $v1.w;
   let h = $v1.h;
@@ -1031,7 +1031,7 @@ function certifyBack($p0, $p1, $p2, $p3) {
 }
 
 function answerOf(shapes, rs, lo, hi) {
-  return whenTrue(natEq(lo, hi), (same) => Some(MkAnswer(lo)), None);
+  return whenTrue($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(lo, hi), (same) => Some(MkAnswer(lo)), None);
 }
 
 function sizeOf(s) {
@@ -1750,7 +1750,7 @@ function countsFit($p0, $p1) {
       case "Nil": { return true; }
       default: { let r = $v.head; let rest = $v.tail; let $v1 = r; {
   let cs = $v1.counts;
-  if (natEq(lengthNat(cs), n)) {
+  if ($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(lengthNat(cs), n)) {
     $p0 = n;
     $p1 = rest;
     continue;

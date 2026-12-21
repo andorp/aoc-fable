@@ -175,8 +175,35 @@ function natLeq($p0, $p1) {
   }
 }
 
-function natMax(a, b) {
-  return natLeq(a, b) ? b : a;
+function natMax($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { let $b = a; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+  default: { let q = $v1.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
 }
 
 function appendList($p0, $p1) {
@@ -358,6 +385,10 @@ function args() {
     }
   }
   return acc;
+}
+
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
 }
 
 function parseIntStr(s) {
@@ -587,10 +618,6 @@ function addKey($d$HashKey$K, m, k) {
     $x1.set($x2, $x3);
   }
   return true;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function neq($d$Eq$A, x, y) {
@@ -885,7 +912,7 @@ function witnessed($p0, $p1) {
   }
 }
 
-function distinct($p0) {
+function part1$m$distinct($p0) {
   while (true) {
     let set = $p0;
     let $v = set;
@@ -1283,7 +1310,7 @@ function total(m, answer) {
 }
 
 function part1$m$certify(m, set) {
-  return whenTrue(witnessed(m.buttons, set), (sound) => whenTrue(distinct(set), (once) => whenTrue(atLeast(0n, Three, set), (start) => whenTrue(closedAll(m.buttons, set, set), (closed) => Some(MkAnswer(set)), None), None), None), None);
+  return whenTrue(witnessed(m.buttons, set), (sound) => whenTrue(part1$m$distinct(set), (once) => whenTrue(atLeast(0n, Three, set), (start) => whenTrue(closedAll(m.buttons, set, set), (closed) => Some(MkAnswer(set)), None), None), None), None);
 }
 
 function main() {

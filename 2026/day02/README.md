@@ -262,14 +262,15 @@ that `return`, concludes that `parseProgram` always returns `Some`, and drops th
 const $v = showInt(travel(parseProgram(txt).value));
 ```
 
-On `cases/not-a-color` (`roxg`) the optimized program crashes with
-`TypeError: Cannot read properties of undefined (reading 'tag')` instead of refusing the input.
-`results.md` records this. The types and the source are right; the bug is below them, in a stage
+On `cases/not-a-color` (`roxg`) the optimized program crashed with
+`TypeError: Cannot read properties of undefined (reading 'tag')` instead of refusing the input,
+and `results.md` recorded it. The types and the source are right; the bug is below them, in a stage
 the checker doesn't verify.
 
 A tail-recursive `parseProgram` avoids the bug, but FableScript's compiler is under active
-development, so we keep the loop on purpose. It is a regression test: when the optimizer is
-fixed, `results.md` will show `same` in that row. The lesson is the same as in section 4: **read the
+development, so we kept the loop on purpose, as a regression test. **Fable 0.48.1 fixes it**: the
+optimized `main` switches on `parseProgram(txt)` again, with the refusal in its `default` arm, and
+`results.md` shows `same` in that row. The lesson is the same as in section 4: **read the
 emitted code, and run the build you ship on the refusal cases too**, not only on the input.
 
 ## Running it
@@ -509,7 +510,7 @@ data Rearranged(program : List<Color>) {
 ```fable
 function answer(program : List<Color>) -> Option<Rearranged(program)> {
   const out = rearrange(program);
-  return whenTrue(followsTrick(R, bagOf(program), out), (ok) => Some(MkRearranged(program, out, ok)), None);
+  return whenTrue(followsTrick(R, bagOf(program), out), (ok) => Some(MkRearranged(out, ok)), None);
 }
 ```
 
@@ -542,8 +543,8 @@ $ fable run 2026/day02/part2.fab 2026/day02/cases/rybryb
 
 The other examples (`vrvbvg` → 33, `groovyyoyo` → 55, `roygbvroygbvroygbv` → 103) are in
 `2026/day02/cases/` and all match. [`results.md`](results.md) has every case under `fable run` and both
-JavaScript builds. Part 2 imports part 1's `parseProgram`, so it inherits section 7's optimizer
-bug: `cases/not-a-color` crashes the optimized build there too.
+JavaScript builds. Part 2 imports part 1's `parseProgram`, so it inherited section 7's optimizer
+bug under 0.48.0: `cases/not-a-color` crashed the optimized build there too (fixed in 0.48.1).
 
 **What it costs.** A naive rearrangement would, at every step, search the rest of the program for
 the furthest remaining color: O(n²), a million steps here and 10¹⁰ for a 100,000-letter program.
@@ -564,7 +565,7 @@ optimized build takes 0.22 s; both builds handle 200,000 letters, since every lo
    ```
    type error: cannot unify Truth with IsTrue(followsTrick(R, bagOf(program), rearrange(program)))
    ```
-5. **Use a proof about another route**, `MkRearranged(program, program, ok)`:
+5. **Use a proof about another route**, `MkRearranged(program, ok)`:
    ```
    type error: cannot unify IsTrue(followsTrick(R, bagOf(program), rearrange(program)))
      with IsTrue(followsTrick(R, bagOf(program), program))

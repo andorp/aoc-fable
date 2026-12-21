@@ -158,6 +158,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -182,10 +186,6 @@ function parseIntFrom($p0, $p1, $p2, $p3) {
 
 function digitVal(c) {
   return c === "1" ? 1n : c === "2" ? 2n : c === "3" ? 3n : c === "4" ? 4n : c === "5" ? 5n : c === "6" ? 6n : c === "7" ? 7n : c === "8" ? 8n : c === "9" ? 9n : 0n;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 const around = Cons(-3n, Cons(-2n, Cons(-1n, Cons(0n, Cons(1n, Cons(2n, Cons(3n, Nil)))))));

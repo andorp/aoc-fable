@@ -253,16 +253,16 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
 
 function endsWith(s, p) {
   return BigInt(s.length) >= BigInt(p.length) && s.slice(Number(BigInt(s.length) - BigInt(p.length)), Number(BigInt(s.length))) === p;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function decideBool(b) {
@@ -284,7 +284,7 @@ function decidedOr(db, dc) {
   }
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -1089,11 +1089,11 @@ function reaches(cat, goal, acc, xs) {
 }
 
 function hits(t) {
-  return (v) => natEq(v, t);
+  return (v) => $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(v, t);
 }
 
 function possible(cat) {
-  return (e) => reaches(cat, (((t) => (v) => natEq(v, t)))(numFrom(Z, numDigits(e.test))), numFrom(Z, numDigits(e.first)), e.rest);
+  return (e) => reaches(cat, (((t) => (v) => $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(v, t)))(numFrom(Z, numDigits(e.test))), numFrom(Z, numDigits(e.first)), e.rest);
 }
 
 function testValue(e) {

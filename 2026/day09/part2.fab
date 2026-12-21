@@ -353,7 +353,7 @@ erased function reachSpot(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat,
 // The start: (r, c) is (r0, c0), and a path of no step leads there.
 erased function atStart(g : List<List<Tile>>, r0 : Nat, c0 : Nat, r : Nat, c : Nat, h : IsTrue(both(natEq(r, r0), natEq(c, c0)))) -> Reach(g, r0, c0)[r, c] =
   transport((x : Nat) => Reach(g, r0, c0)[x, c], sym(natSound(r, r0, andL(natEq(r, r0), natEq(c, c0), h))))(
-    transport((y : Nat) => Reach(g, r0, c0)[r0, y], sym(natSound(c, c0, andR(natEq(r, r0), natEq(c, c0), h))))(Home(g, r0, c0)))
+    transport((y : Nat) => Reach(g, r0, c0)[r0, y], sym(natSound(c, c0, andR(natEq(r, r0), natEq(c, c0), h))))(Home))
 
 // One step: the neighbour across d is a trace one step nearer the start.
 // Its position is split as a variable `o` (off the board: no trace there).
@@ -385,7 +385,7 @@ erased function reachOn(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c
     d : Dir, qr : Nat, qc : Nat, link : IsTrue(joins(nth2<Tile>(g, r, c), d)), near : Id<Option<Pos>>[nb(r, c, d), Some(MkPos(qr, qc))],
     there : IsTrue(isTrace(tileS(nth2<Spot>(spotsOf(g, ms), qr, qc)))), step : Id<Nat>[S(toNat(rankS(nth2<Spot>(spotsOf(g, ms), qr, qc)))), n]) -> Reach(g, r0, c0)[r, c] = switch n {
   Z => impossible "the step says S(x) = 0";
-  S(m) => Hop(g, r0, c0, link, near,
+  S(m) => Hop(link, near,
     reachBy(g, ms, r0, c0, ok, m, qr, qc)(predEq(toNat(rankS(nth2<Spot>(spotsOf(g, ms), qr, qc))), m, step))(
       transport((x : Option<Tile>) => IsTrue(isTrace(x)), spotsAt(g, ms, qr, qc))(there)));
 }
@@ -400,7 +400,7 @@ erased function startOf(g : List<List<Tile>>, ms : List<List<Mark>>, r0 : Nat, c
 // The certificate: the loop test once, then the proofs.
 function certify(b : Board, fx : Repair[grid(b)], ms : List<List<Mark>>, r0 : Nat, c0 : Nat) -> Option<Answer(b)> =
   whenTrue(loopOk(spotsOf(repairOf(b, fx), ms), r0, c0), (ok) =>
-    Some(MkAnswer(b, fx, r0, c0, startOf(repairOf(b, fx), ms, r0, c0, ok), closedOf(repairOf(b, fx), ms, r0, c0, ok),
+    Some(MkAnswer(fx, r0, c0, startOf(repairOf(b, fx), ms, r0, c0, ok), closedOf(repairOf(b, fx), ms, r0, c0, ok),
       connectedOf(repairOf(b, fx), ms, r0, c0, ok))), None)
 
 // ---------------------------------------------------------------------------
@@ -444,7 +444,7 @@ const ringMarks : List<List<Mark>> =
 // section 5 applied to it. Then the read-out on it is the case's 20060.
 // The test can be passed, and what passes it reads out right.
 const ringAnswer : Answer(ringBoard) =
-  MkAnswer(ringBoard, ringFix, Z, Z, startOf(repairOf(ringBoard, ringFix), ringMarks, Z, Z, trivial),
+  MkAnswer(ringFix, Z, Z, startOf(repairOf(ringBoard, ringFix), ringMarks, Z, Z, trivial),
     closedOf(repairOf(ringBoard, ringFix), ringMarks, Z, Z, trivial), connectedOf(repairOf(ringBoard, ringFix), ringMarks, Z, Z, trivial));
 
 const ringTime : IsTrue(repairTime(repairOf(ringBoard, ringAnswer.fx)) === 20060) = trivial;

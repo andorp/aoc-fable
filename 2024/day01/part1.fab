@@ -156,7 +156,7 @@ erased function binsAre(xs : List<Num>) -> Id<List<Nat>>[map<Bin, Nat>(toNat, ma
 // The sorted binary list, read as numbers, is the list in ascending order. sl is the
 // program's list, and el says what it is.
 erased function ascendingOf(xs : List<Num>, sl : List<Bin>, el : Id<List<Bin>>[sortedBins(xs), sl]) -> Ascending(numbers(xs)) =
-  MkAscending(numbers(xs), map<Bin, Nat>(toNat, sl),
+  MkAscending(map<Bin, Nat>(toNat, sl),
     binInOrder(sl, transport((z : List<Bin>) => IsTrue(inOrder<Bin>(leOf<Bin>(binCmp), z)), el)(sortInOrder<Bin>(binCmp, binTotal(), map<Num, Bin>(numBin, xs)))),
     transportT((z : List<Bin>) => SameCounts<Nat>(map<Bin, Nat>(toNat, z), numbers(xs)), el)(
       transportT((z : List<Nat>) => SameCounts<Nat>(map<Bin, Nat>(toNat, sortedBins(xs)), z), binsAre(xs))(
@@ -198,9 +198,9 @@ erased function ended(whole : Nat, acc : Bin, inv : Id<Nat>[whole, natAdd(toNat(
 // Helper: one step
 function step(erased ls : List<Bin>, erased rs : List<Bin>, w : Walk(ls, rs)) -> Stepped(ls, rs) = switch w {
   MkWalk(rl, rr, acc, inv) => switch rl {
-    Nil => Ended(ls, rs, acc, ended(distance(nats(ls), nats(rs)), acc, inv));
+    Nil => Ended(acc, ended(distance(nats(ls), nats(rs)), acc, inv));
     Cons(a, l2) => switch rr {
-      Nil => Ended(ls, rs, acc, ended(distance(nats(ls), nats(rs)), acc, inv));
+      Nil => Ended(acc, ended(distance(nats(ls), nats(rs)), acc, inv));
       Cons(b, r2) => stepPair(ls, rs, a, l2, b, r2, acc, inv, apartBin(a, b));
     };
   };
@@ -209,15 +209,15 @@ function step(erased ls : List<Bin>, erased rs : List<Bin>, w : Walk(ls, rs)) ->
 function stepPair(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l2 : List<Bin>, b : Bin, r2 : List<Bin>, acc : Bin,
     erased inv : Id<Nat>[distance(nats(ls), nats(rs)), natAdd(toNat(acc), distance(nats(Cons(a, l2)), nats(Cons(b, r2))))], d : Bin) -> Stepped(ls, rs) =
   whenTrue(apartIs(a, b, d),
-    (ok) => Going(ls, rs, MkWalk(ls, rs, l2, r2, add(acc, d),
+    (ok) => Going(MkWalk(l2, r2, add(acc, d),
       addStep(distance(nats(ls), nats(rs)), acc, d, toNat(a), toNat(b), distance(nats(l2), nats(r2)), inv, apartIsSound(a, b, d, ok)))),
-    Stuck(ls, rs, "a distance that doesn't add back"))
+    Stuck("a distance that doesn't add back"))
 
 // Helper: the loop (a tail call)
 function walk(erased ls : List<Bin>, erased rs : List<Bin>, w : Walk(ls, rs)) -> Stepped(ls, rs) = switch step(ls, rs, w) {
   Going(next) => walk(ls, rs, next);
-  Ended(sum, all) => Ended(ls, rs, sum, all);
-  Stuck(why) => Stuck(ls, rs, why);
+  Ended(sum, all) => Ended(sum, all);
+  Stuck(why) => Stuck(why);
 }
 
 // ---------------------------------------------------------------------------
@@ -234,10 +234,10 @@ function certify(es : List<Entry>) -> Verdict(es) = sumOf(es, sortedBins(lefts(e
 // Helper: the sorted lists, with what they are
 function sumOf(erased es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
     erased el : Id<List<Bin>>[sortedBins(lefts(es)), sl], erased er : Id<List<Bin>>[sortedBins(rights(es)), sr]) -> Verdict(es) =
-  switch walk(sl, sr, MkWalk(sl, sr, sl, sr, BZ, Refl)) {
-    Going(w) => Refused(es, "the walk stopped early");
-    Ended(sum, all) => Certified(es, MkAnswer(es, sum, MkTotal(es, toNat(sum), ascendingOf(lefts(es), sl, el), ascendingOf(rights(es), sr, er), sym(all))));
-    Stuck(why) => Refused(es, why);
+  switch walk(sl, sr, MkWalk(sl, sr, BZ, Refl)) {
+    Going(w) => Refused("the walk stopped early");
+    Ended(sum, all) => Certified(MkAnswer(sum, MkTotal(ascendingOf(lefts(es), sl, el), ascendingOf(rights(es), sr, er), sym(all))));
+    Stuck(why) => Refused(why);
   }
 
 // Helper: the number, as text. Whatever the specification's total is, that is what gets
@@ -283,7 +283,7 @@ const exampleEntries : List<Entry> = Cons(MkEntry(one(D3), one(D4)), Cons(MkEntr
 
 // Challenge: "3   4", "4   3", ...: the example's lines are these entries, printed back.
 const exampleLines : List<String> = Cons("3   4", Cons("4   3", Cons("2   5", Cons("1   3", Cons("3   9", Cons("3   3", Nil))))));
-const exampleRead : Read<Entry>(render, exampleLines) = MkRead(render, exampleLines, exampleEntries, trivial);
+const exampleRead : Read<Entry>(render, exampleLines) = MkRead(exampleEntries, trivial);
 
 // Helper: a list of naturals from Ints
 function natList(xs : List<Int>) -> List<Nat> = map(intToNat, xs)
@@ -311,7 +311,7 @@ const eleven : Id<Nat>[distance(sortedLeft, sortedRight), intToNat(11)] = Refl;
 
 // The whole specification on the example: the total is 11, and by `oneTotal` nothing else.
 erased function exampleTotal() -> TotalDistance(exampleEntries, intToNat(11)) =
-  MkTotal(exampleEntries, intToNat(11), ascendingOf(lefts(exampleEntries), sortedBins(lefts(exampleEntries)), Refl),
+  MkTotal(ascendingOf(lefts(exampleEntries), sortedBins(lefts(exampleEntries)), Refl),
     ascendingOf(rights(exampleEntries), sortedBins(rights(exampleEntries)), Refl), Refl)
 
 effect function main() -{IO}-> Unit {

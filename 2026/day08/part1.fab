@@ -209,12 +209,12 @@ data Order(a : Nat, b : Nat) {
 }
 
 erased function order(a : Nat, b : Nat) -> Order(a, b) = switch a {
-  Z => Below(Z, b, b, sym(plusZero(b)));
+  Z => Below(b, sym(plusZero(b)));
   S(p) => switch b {
-    Z => Above(S(p), Z, S(p), sym(plusZero(S(p))));
+    Z => Above(S(p), sym(plusZero(S(p))));
     S(q) => switch order(p, q) {
-      Below(d, e) => Below(S(p), S(q), d, trans(cong((z : Nat) => S(z), e), sym(plusSucc(d, p))));
-      Above(d, e) => Above(S(p), S(q), d, trans(cong((z : Nat) => S(z), e), sym(plusSucc(d, q))));
+      Below(d, e) => Below(d, trans(cong((z : Nat) => S(z), e), sym(plusSucc(d, p))));
+      Above(d, e) => Above(d, trans(cong((z : Nat) => S(z), e), sym(plusSucc(d, q))));
     };
   };
 }
@@ -346,7 +346,7 @@ function spotAt<A>(seed : List<A>, p : Nat, hops : List<Hop>) -> Option<Spot<A>(
 
 function settle<A>(seed : List<A>, p : Nat, hops : List<Hop>, o : Option<A>, erased e : Id<Option<A>>[follow(seed, p, hops), o]) -> Option<Spot<A>(seed, p)> = switch o {
   None => None;
-  Some(c) => Some(MkSpot(seed, p, c, level(hops), followSound(seed, p, hops, c)(e), pinnedOf(seed, p, c, level(hops), followSound(seed, p, hops, c)(e))));
+  Some(c) => Some(MkSpot(c, level(hops), followSound(seed, p, hops, c)(e), pinnedOf(seed, p, c, level(hops), followSound(seed, p, hops, c)(e))));
 }
 
 // ---------------------------------------------------------------------------
@@ -365,7 +365,7 @@ function spell(seed : List<String>, s0 : Nat, r : Nat, e : Nat, acc : Word(seed)
     Nil => None;
     Cons(hs, more) => switch spotAt(seed, natAdd(q, s0), hs) {
       None => None;
-      Some(sp) => spell(seed, s0, q, e, More(seed, sp, acc), more);
+      Some(sp) => spell(seed, s0, q, e, More(sp, acc), more);
     };
   };
 }
@@ -389,7 +389,7 @@ function answerFor(ps : Params, chains : List<List<Hop>>) -> String =
   answerIn(ps.seed, intToNat(ps.start - 1), intToNat(ps.len), chains)
 
 function answerIn(seed : List<String>, s0 : Nat, n : Nat, chains : List<List<Hop>>) -> String =
-  answerText(seed, s0, natAdd(n, s0), spell(seed, s0, n, natAdd(n, s0), Empty(seed), chains))
+  answerText(seed, s0, natAdd(n, s0), spell(seed, s0, n, natAdd(n, s0), Empty, chains))
 
 // Helper: the seed, the start and the length, as the input gives them.
 data Params { MkParams(seed : List<String>, start : Int, len : Int) }

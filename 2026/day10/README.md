@@ -322,7 +322,7 @@ function certify(m : List<List<Tile>>, h : List<List<Nat>>, plan : List<Ins>) ->
   whenTrue(heightsOk(m, h), (ok) =>
     whenTrue(reaches(m, plan), (rd) =>
       whenTrue(natLeq(lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), robots(m))), (le) =>
-        Some(MkAnswer(m, plan, rd, fewestOf(m, h, ok, lengthNat<Ins>(plan), le), strictOf(m, h, ok, plan, rd, le))), None), None), None)
+        Some(MkAnswer(plan, rd, fewestOf(m, h, ok, lengthNat<Ins>(plan), le), strictOf(m, h, ok, plan, rd, le))), None), None), None)
 ```
 
 There are three run-time tests: the heights pass, the plan reaches the goal, and the plan is

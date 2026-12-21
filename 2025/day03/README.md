@@ -20,7 +20,7 @@ Today's ideas:
 - **A loop invariant that is proven at each step**, in place of a run-time test.
 
 On the FableScript side: dead arms, a hypothesis that can't be used where one expects it, and what it costs in the checker to read an argument
-twice. Hitchhiker sections: §6 (indexed families), §9 (`prop`), §5 (`impossible`), §23 (erasure). Checked with the released fable 0.48.0.
+twice. Hitchhiker sections: §6 (indexed families), §9 (`prop`), §5 (`impossible`), §23 (erasure). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. A bank
 
@@ -57,7 +57,7 @@ prop Makes(bank : List<Digit>)[n : Nat] { Two<a : Digit, b : Digit>(on : Sub<Dig
 `Makes(bank)[n]` means that the bank can produce n jolts. "Exactly two" is in the shape of the list `[a, b]`. The puzzle's example is a value of it:
 
 ```fable
-erased function twoAndFour() -> Makes(oneToFive)[intToNat(24)] = Two(oneToFive, Leave(Keep(Leave(Keep(Leave(SubNil))))))
+erased function twoAndFour() -> Makes(oneToFive)[intToNat(24)] = Two(Leave(Keep(Leave(Keep(Leave(SubNil))))))
 ```
 
 Read it as the bank 12345: off, on, off, on, off. The checker computes the number, 24.
@@ -212,7 +212,7 @@ That is fine as a program. But the pins below run it in the checker, which compu
 ```fable
   Cons(d, rest) => switch t {
     MkTop(top, topIn, topMost) => switch p {
-      MkPair(a, b, isIn, most) => run(rest, Cons(d, seen), nextTop(d, seen, MkTop(seen, top, topIn, topMost)), nextPair(d, seen, MkTop(seen, top, topIn, topMost), MkPair(seen, a, b, isIn, most)));
+      MkPair(a, b, isIn, most) => run(rest, Cons(d, seen), nextTop(d, seen, MkTop(top, topIn, topMost)), nextPair(d, seen, MkTop(top, topIn, topMost), MkPair(a, b, isIn, most)));
     };
   };
 ```
@@ -383,8 +383,8 @@ A `Table(seen)[k]` has the sizes k, k − 1, …, 1, and no choice at all is the
 
 ```fable
 function next(d : Digit, erased seen : List<Digit>, erased k : Nat, table : Table(seen)[k]) -> Table(Cons(d, seen))[k] = switch table {
-  NoneOn => NoneOn(Cons(d, seen));
-  Sizes<j>(best, less) => Sizes(Cons(d, seen), step(d, seen, j, best, front(seen, j, less)), next(d, seen, j, less));
+  NoneOn => NoneOn;
+  Sizes<j>(best, less) => Sizes(step(d, seen, j, best, front(seen, j, less)), next(d, seen, j, less));
 }
 ```
 
@@ -428,7 +428,7 @@ quantity error: `few` is erased (0 runtime uses) but is used between 0 and many 
 So the arm returns something. What it returns doesn't matter, as a contradiction proves everything, also that no battery at all is the best choice:
 
 ```fable
-  Few(few) => MkJolts(k, bank, Nil, notFew(k, bank, enough, few));
+  Few(few) => MkJolts(Nil, notFew(k, bank, enough, few));
 erased function notFew(k : Nat, bank : List<Digit>, enough : IsTrue(natLeq(k, lengthNat(bank))), few : IsTrue(natLeq(S(lengthNat(bank)), k))) -> Largest(k, bank, numeral(Nil)) =
   switch leqNotLt(k, lengthNat(bank), enough, few) { }
 ```

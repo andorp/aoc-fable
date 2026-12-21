@@ -117,7 +117,7 @@ function nums(r : Report) -> List<Num> = switch r { MkReport(a, more) => Cons(a,
 // `Passes` with the proof that the report is safe, `Fails` with the proof that it isn't.
 function decide(r : Report) -> Decided(safeReport(r)) = switch r {
   MkReport(a, more) => switch more {
-    Nil => Passes(safeReport(MkReport(a, Nil)), Refl);
+    Nil => Passes(Refl);
     Cons(b, rest) => decideDir(a, b, rest, binLt(a.bin, b.bin), Refl);
   };
 }
@@ -129,14 +129,14 @@ function decideDir(a : Num, b : Num, rest : List<Num>, s : Bool, erased e : Id<B
 // Helper: the walk up, and what it means
 function decideUp(a : Num, b : Num, rest : List<Num>, erased e : Id<Bool>[binLt(a.bin, b.bin), true],
     t : Bool, erased et : Id<Bool>[inOrderLoop<Num>(numUp, Cons(a, Cons(b, rest))), t]) -> Decided(safeReport(MkReport(a, Cons(b, rest)))) {
-  if (t) { return Passes(safeReport(MkReport(a, Cons(b, rest))), upYes(a, b, rest, et)); }
-  return Fails(safeReport(MkReport(a, Cons(b, rest))), upNo(a, b, rest, e, et));
+  if (t) { return Passes(upYes(a, b, rest, et)); }
+  return Fails(upNo(a, b, rest, e, et));
 }
 // Helper: the walk down, and what it means
 function decideDown(a : Num, b : Num, rest : List<Num>, erased e : Id<Bool>[binLt(a.bin, b.bin), false],
     t : Bool, erased et : Id<Bool>[inOrderLoop<Num>(numDown, Cons(a, Cons(b, rest))), t]) -> Decided(safeReport(MkReport(a, Cons(b, rest)))) {
-  if (t) { return Passes(safeReport(MkReport(a, Cons(b, rest))), downYes(a, b, rest, et)); }
-  return Fails(safeReport(MkReport(a, Cons(b, rest))), downNo(a, b, rest, e, et));
+  if (t) { return Passes(downYes(a, b, rest, et)); }
+  return Fails(downNo(a, b, rest, e, et));
 }
 
 // ---------------------------------------------------------------------------
@@ -328,7 +328,7 @@ function five(a : Digit, b : Digit, c : Digit, d : Digit, e : Digit) -> Report =
 const exampleReports : List<Report> = Cons(five(D7, D6, D4, D2, D1), Cons(five(D1, D2, D7, D8, D9), Cons(five(D9, D7, D6, D2, D1),
   Cons(five(D1, D3, D2, D4, D5), Cons(five(D8, D6, D4, D4, D1), Cons(five(D1, D3, D6, D7, D9), Nil))))));
 const exampleLines : List<String> = Cons("7 6 4 2 1", Cons("1 2 7 8 9", Cons("9 7 6 2 1", Cons("1 3 2 4 5", Cons("8 6 4 4 1", Cons("1 3 6 7 9", Nil))))));
-const exampleRead : Read<Report>(render, exampleLines) = MkRead(render, exampleLines, exampleReports, trivial);
+const exampleRead : Read<Report>(render, exampleLines) = MkRead(exampleReports, trivial);
 // A report's levels are all of its numbers, in their order: no count shows a `levels` that drops one
 // (the example's six verdicts don't change without the first level, nor without the last).
 const exampleLevels : Id<List<Nat>>[levels(five(D7, D6, D4, D2, D1)), natList(Cons(7, Cons(6, Cons(4, Cons(2, Cons(1, Nil))))))] = Refl;

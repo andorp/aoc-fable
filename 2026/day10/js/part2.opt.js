@@ -217,6 +217,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function parseIntStr(s) {
   return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
 }
@@ -241,10 +245,6 @@ function parseIntFrom($p0, $p1, $p2, $p3) {
 
 function digitVal(c) {
   return c === "1" ? 1n : c === "2" ? 2n : c === "3" ? 3n : c === "4" ? 4n : c === "5" ? 5n : c === "6" ? 6n : c === "7" ? 7n : c === "8" ? 8n : c === "9" ? 9n : 0n;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -449,7 +449,7 @@ function siftDown(a, c, x) {
   }
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -605,7 +605,7 @@ function binLeBy($p0, $p1, $p2) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -645,7 +645,7 @@ function pairsOk($p0, $p1) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z))) {
+      default: { let x = $v.head; let rest = $v.tail; if (g(Some(x), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z))) {
   $p0 = g;
   $p1 = rest;
   continue;
@@ -696,7 +696,7 @@ function zipOk($p0, $p1, $p2) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
+function $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq($a, $b) {
   const $s = $a;
   switch ($s.tag) {
     case "Up": { const $s$1 = $b; switch ($s$1.tag) {
@@ -743,12 +743,12 @@ function nb(r, c, d) {
 }
 
 function nth2(g, r, c) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth((((o) => ((($sw) => {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth((((o) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return Nil; }
     default: return $sw.value;
   }
-}))(o)))($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, r)), c);
+}))(o)))($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, r)), c);
 }
 
 function hPair(t, x, y) {
@@ -773,7 +773,7 @@ function vTest(t) {
 
 function lineOk(cell, t, row) {
   const a = allOk(cell, row);
-  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
+  const b = (((a) => (((b) => a ? b : false))(hPair(t, None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(row, Z)))))(pairsOk(hTest(t), row));
   return a ? b : false;
 }
 
@@ -802,12 +802,12 @@ function rowsTest(t) {
 
 function gridOk(cell, t, g) {
   const a = allOk(lineTest(cell, t), g);
-  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
+  const b = (((a) => (((b) => a ? b : false))(rowsTest(t)(None, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, Z)))))(pairsOk(rowsTest(t), g));
   return a ? b : false;
 }
 
 function posEq(p, q) {
-  return natEq(p.r, q.r) ? natEq(p.c, q.c) : false;
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.r, q.r) ? $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.c, q.c) : false;
 }
 
 function posListEq(a, b) {
@@ -1082,17 +1082,17 @@ function allSheltered(m, st) {
   }
 }
 
-function distinct(st) {
+function part1$m$distinct(st) {
   const $s = st;
   switch ($s.tag) {
     case "Nil": { return true; }
-    default: { let p = $s.head; let rest = $s.tail; const a = occupied(rest, p) ? false : true; const b = distinct(rest); return a ? b : false; }
+    default: { let p = $s.head; let rest = $s.tail; const a = occupied(rest, p) ? false : true; const b = part1$m$distinct(rest); return a ? b : false; }
   }
 }
 
 function solved(m, st) {
   const a = allSheltered(m, st);
-  const b = distinct(st);
+  const b = part1$m$distinct(st);
   return a ? b : false;
 }
 
@@ -1551,7 +1551,7 @@ function noLetters(x) {
 }
 
 function spent(l, x, dx, y) {
-  return natLeq(cnt(l, x), succIf($d$d$d$d$d$d$d$d$d$dlib$dgrid$dDir$whas$wEq$m$eq(l, dx), cnt(l, y)));
+  return natLeq(cnt(l, x), succIf($n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(l, dx), cnt(l, y)));
 }
 
 function spentAll(x, dx, y) {
@@ -2587,9 +2587,9 @@ function part2$m$solveOne(m, budget) {
   const found = search(tiles, w, w * hgt);
   const h = heightRows(found.level, w, hgt);
   const lt = lettering(tiles, w, hgt);
-  const fits = lettersOk(m, lt.rows);
-  const cn = fits ? lt.rows : noCounts(m);
-  const cnts = fits ? lt.ints : arrayFill(4n * w * hgt, 0n);
+  const $sh8_fits = lettersOk(m, lt.rows);
+  const cn = $sh8_fits ? lt.rows : noCounts(m);
+  const cnts = $sh8_fits ? lt.ints : arrayFill(4n * w * hgt, 0n);
   const $s = astar(tiles, found.dist, cnts, w, hgt, cellsOf(whereFrom(isStart, Z, m), w), budget);
   switch ($s.tag) {
     case "None": { return None; }

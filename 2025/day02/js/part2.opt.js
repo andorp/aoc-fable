@@ -353,7 +353,7 @@ function whenTrue(b, k, no) {
   return b ? k($irr) : no;
 }
 
-function takeNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -766,7 +766,7 @@ function digitsInt($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d) {
+function $n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(d) {
   const $s = d;
   switch ($s.tag) {
     case "D0": { return false; }
@@ -892,7 +892,7 @@ function borrow($p0) {
   $t.tail = $b;
   return $h;
 } }
-      default: { let d = $v.head; let rest = $v.tail; if ($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d)) {
+      default: { let d = $v.head; let rest = $v.tail; if ($n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(d)) {
   let $b = Cons(prevDigit(d), rest);
   if ($t === undefined) {
     return $b;
@@ -1020,7 +1020,7 @@ function idOf(s) {
     case "None": { return one; }
     default: { const $s$1 = $s.value; switch ($s$1.tag) {
   case "Nil": { return one; }
-  default: { let d = $s$1.head; return whenTrue($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d), (lead) => MkId(d, $s$1.tail), one); }
+  default: { let d = $s$1.head; return whenTrue($n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(d), (lead) => MkId(d, $s$1.tail), one); }
 } }
   }
 }
@@ -1187,7 +1187,7 @@ function lastPart(k, ds, n, equal) {
 }
 
 function part2$m$lastOf(k, ds, n, equal, c, len) {
-  return (c === 0n ? 0n : len % c) === 0n ? orLess(k, takeNat(intToNat(c === 0n ? 0n : len / c), ds), n, equal) : replicate(intToNat(c === 0n ? 0n : len / c), D9);
+  return (c === 0n ? 0n : len % c) === 0n ? orLess(k, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(intToNat(c === 0n ? 0n : len / c), ds), n, equal) : replicate(intToNat(c === 0n ? 0n : len / c), D9);
 }
 
 function orLess(k, high, n, equal) {
@@ -1211,7 +1211,7 @@ function firstTrack(lo, k, p, rest) {
 
 function firstBy(lo, k, p, q, rest) {
   const d = q.head;
-  return whenTrue((((a) => (((b) => a ? b : false))(binLeBy(binFrom(BZ, concat(replicate(k, p))), lo, true))))($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d)), (t) => Some(trackFrom(k, MkId(d, q.tail), rest)), None);
+  return whenTrue((((a) => (((b) => a ? b : false))(binLeBy(binFrom(BZ, concat(replicate(k, p))), lo, true))))($n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(d)), (t) => Some(trackFrom(k, MkId(d, q.tail), rest)), None);
 }
 
 function enough($p0, $p1, $p2, $p3, $p4, $p5, $p6) {

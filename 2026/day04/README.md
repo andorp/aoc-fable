@@ -773,7 +773,7 @@ anywhere, so `empty-line` is fine in part 2 (4), and `empty` is an empty barcode
 Variants 1–5 and 9 attack the proof; each is a type error. Variants 6–8, 10 and 11 attack the
 algorithm; each gives `no certified answer`, for part 2 and for the part 1 cross-check.
 
-1. **Fake the proof**: `MkFewest(code, found.prog, prints, trivial)`:
+1. **Fake the proof**: `MkFewest(found.prog, prints, trivial)`:
    ```
    type error: cannot unify Truth with NoShorter(code, found.prog.k)
    ```

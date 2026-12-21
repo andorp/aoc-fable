@@ -252,7 +252,7 @@ data AlignedCount(forest : Forest) { MkAlignedCount(n : Int, erased ok : IsTrue(
 // Count fast, then check against the specification. A bug in `fastCount`
 // gives `None`, never a wrong number.
 function answer(forest : Forest, n : Int) -> Option<AlignedCount(forest)> =
-  whenTrue(n === squares(forest), (ok) => Some(MkAlignedCount(forest, n, ok)), None)
+  whenTrue(n === squares(forest), (ok) => Some(MkAlignedCount(n, ok)), None)
 
 effect function main() -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2026/day03/input"; };

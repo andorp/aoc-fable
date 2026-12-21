@@ -159,7 +159,7 @@ erased function onWayBack(P : (Way) -> (Pos) -> Prop, w : Way, y : Ray) -> (h : 
   MkRay(q, v) => (h) => preimageOf(P, w, q, v, andSnd<IsTrue(eq(v, w)), P(w)(q)>(h), waySound(v, w)(andFst<IsTrue(eq(v, w)), P(w)(q)>(h)));
 }
 erased function preimageOf(P : (Way) -> (Pos) -> Prop, w : Way, q : Pos, v : Way, h : P(w)(q), e : Id<Way>[v, w]) -> Preimage<Pos, Ray>(P(w), (p : Pos) => MkRay(p, w), MkRay(q, v)) =
-  MkPreimage(P(w), (p : Pos) => MkRay(p, w), MkRay(q, v), q, h, cong((z : Way) => MkRay(q, z), sym(e)))
+  MkPreimage(q, h, cong((z : Way) => MkRay(q, z), sym(e)))
 
 // a ray is in one part only: two ways it is in are the same way (in Leibniz's form, as `unionHowMany` asks)
 erased function oneWay(P : (Way) -> (Pos) -> Prop, k : Way, j : Way, x : Ray, h : OnWay(P)(k)(x), hj : OnWay(P)(j)(x), Q : (Way) -> Prop, q : Q(j)) -> Q(k) =
@@ -172,7 +172,7 @@ erased function alongOf(P : (Way) -> (Pos) -> Prop, x : Ray, h : AnyOf<Ray, Way>
 erased function alongBy(P : (Way) -> (Pos) -> Prop, x : Ray, k : Way, hk : OnWay(P)(k)(x)) -> AlongRay(P)(x) =
   transport((z : Way) => P(z)(rayFrom(x)), sym(waySound(rayWay(x), k)(andFst<IsTrue(eq(rayWay(x), k)), P(k)(rayFrom(x))>(hk))))(andSnd<IsTrue(eq(rayWay(x), k)), P(k)(rayFrom(x))>(hk))
 erased function anyOfAlong(P : (Way) -> (Pos) -> Prop, x : Ray, h : AlongRay(P)(x)) -> AnyOf<Ray, Way>(OnWay(P), allWays, x) =
-  MkAnyOf(OnWay(P), allWays, x, rayWay(x), wayIn(rayWay(x)), onWayInto(P, rayWay(x), rayFrom(x), h))
+  MkAnyOf<Ray, Way, OnWay(P), allWays, x>(rayWay(x), wayIn(rayWay(x)), onWayInto(P, rayWay(x), rayFrom(x), h))
 
 // THE COUNT: cnt(w) positions have P(w), for each way w, so the rays with P of their way are the sum of the eight
 erased function byWays(P : (Way) -> (Pos) -> Prop, cnt : (Way) -> Int, each : (w : Way) -> HowMany<Pos>(P(w), cnt(w))) -> HowMany<Ray>(AlongRay(P), sumOf<Way>(cnt, allWays)) =

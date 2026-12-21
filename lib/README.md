@@ -392,8 +392,10 @@ FableScript distribution later. What that will take, as far as we can see:
 - The other development modules (`fin`, `dec`, `bytes`, `boilerplate`) differ from the release
   only in comments.
 
-Days 4–6 were written against the development build and still need it (they import
-`fable:intprops`); they don't use this folder.
+Days 4–6 were written against the development build, and check with 0.48.1, which released what they
+use (`fable:intprops`); they don't use this folder. Since 0.48.1 a constructor's data parameters are
+implicit, and every call in this folder gives only the fields (`InL(a)`, `MkHowMany(xs, …)`); three calls
+of `MkAnyOf` write the implicits out, since its `F` occurs only applied in a field's type.
 
 ## What it costs
 

@@ -70,12 +70,12 @@ import { HowMany, MkHowMany, singleHowMany, mapHowMany, addHowMany, Preimage, Mk
 
 // nothing has a property that nothing can have
 erased function noneHowMany<A>(P : (A) -> Prop, none : (x : A, h : P(x)) -> Absurd) -> HowMany<A>(P, 0) =
-  MkHowMany(P, 0, Nil<A>, DNil<A>, (x, e) => notInNil<A, P(x)>(x, e), (x, h) => noneElem<A>(P, none, x, h), Refl)
+  MkHowMany(Nil<A>, DNil<A>, (x, e) => notInNil<A, P(x)>(x, e), (x, h) => noneElem<A>(P, none, x, h), Refl)
 erased function noneElem<A>(P : (A) -> Prop, none : (x : A, h : P(x)) -> Absurd, x : A, h : P(x)) -> Elem<A>[x, Nil<A>] = switch none(x, h) { }
 
 // the same number written another way
 erased function howManyIs<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(P, n), e : Id<Int>[n, m]) -> HowMany<A>(P, m) =
-  MkHowMany(P, m, a.xs, a.once, a.only, a.every, trans(a.size, e))
+  MkHowMany(a.xs, a.once, a.only, a.every, trans(a.size, e))
 
 // ---------------------------------------------------------------------------
 // P2. Positions that pass a test
@@ -104,12 +104,12 @@ erased function noFirst(i : Nat, h : firstIf(false)(i)) -> Absurd = switch i { Z
 // where a later position comes from
 erased function laterBack<A>(f : (A) -> Bool, rest : List<A>, i : Nat, h : laterAt<A>(f, rest)(i)) -> Preimage<Nat, Nat>(passing<A>(f, rest), (k : Nat) => S(k), i) = switch i {
   Z => switch h { };
-  S(k) => MkPreimage(passing<A>(f, rest), (k : Nat) => S(k), S(k), k, h, Refl);
+  S(k) => MkPreimage(k, h, Refl);
 }
 erased function firstOrLater<A>(f : (A) -> Bool, x : A, rest : List<A>, i : Nat, h : passing<A>(f, Cons(x, rest))(i))
     -> Or(firstIf(f(x))(i), laterAt<A>(f, rest)(i)) = switch i {
-  Z => InL(firstIf(f(x))(Z), laterAt<A>(f, rest)(Z), h);
-  S(k) => InR(firstIf(f(x))(S(k)), laterAt<A>(f, rest)(S(k)), h);
+  Z => InL(h);
+  S(k) => InR(h);
 }
 erased function firstThere<A>(f : (A) -> Bool, x : A, rest : List<A>, i : Nat, h : firstIf(f(x))(i)) -> passing<A>(f, Cons(x, rest))(i) = switch i {
   Z => h;
@@ -174,7 +174,7 @@ erased function failStep<A>(f : (A) -> Bool, xs : List<A>, x : A, more : List<A>
 // Helper: the loop, with acc counted so far
 function tallyWalk<A>(erased f : (A) -> Bool, decide : (x : A) -> Decided(f(x)), erased xs : List<A>, rest : List<A>, acc : Nat,
     erased inv : Id<Nat>[tally<A>(f, xs), natAdd(tally<A>(f, rest), acc)]) -> Tallied<A>(f, xs) = switch rest {
-  Nil => MkTallied(f, xs, acc, sym(inv));
+  Nil => MkTallied(acc, sym(inv));
   Cons(x, more) => switch decide(x) {
     Passes(yes) => tallyWalk(f, decide, xs, more, S(acc), passStep<A>(f, xs, x, more, acc, inv, yes));
     Fails(no) => tallyWalk(f, decide, xs, more, acc, failStep<A>(f, xs, x, more, acc, inv, no));
@@ -223,7 +223,7 @@ erased function headBack<A>(f : (A, A) -> Bool, x : A, rest : List<A>, p : Pair<
   MkPair(i, j) => switch i {
     Z => switch j {
       Z => (h) => switch h { };
-      S(k) => (h) => MkPreimage(passing<A>((y : A) => f(x, y), rest), headOf, MkPair(Z, S(k)), k, h, Refl);
+      S(k) => (h) => MkPreimage(k, h, Refl);
     };
     S(a) => (h) => switch h { };
   };
@@ -234,7 +234,7 @@ erased function onwardBack<A>(f : (A, A) -> Bool, rest : List<A>, p : Pair<Nat, 
     Z => (h) => switch h { };
     S(a) => switch j {
       Z => (h) => switch h { };
-      S(b) => (h) => MkPreimage(pairsOf<A>(f, rest), onward, MkPair(S(a), S(b)), MkPair(a, b), h, Refl);
+      S(b) => (h) => MkPreimage(MkPair(a, b), h, Refl);
     };
   };
 }
@@ -246,11 +246,11 @@ erased function headOrTail<A>(f : (A, A) -> Bool, x : A, rest : List<A>, p : Pai
   MkPair(i, j) => switch i {
     Z => switch j {
       Z => (h) => switch h { };
-      S(k) => (h) => InL(headPair<A>(f, x, rest)(MkPair(Z, S(k))), tailPair<A>(f, rest)(MkPair(Z, S(k))), h);
+      S(k) => (h) => InL(h);
     };
     S(a) => switch j {
       Z => (h) => switch h { };
-      S(b) => (h) => InR(headPair<A>(f, x, rest)(MkPair(S(a), S(b))), tailPair<A>(f, rest)(MkPair(S(a), S(b))), h);
+      S(b) => (h) => InR(h);
     };
   };
 }
@@ -416,9 +416,9 @@ function anyWith<A>(g : (A) -> Bool, ys : List<A>) -> Bool = switch ys { Nil => 
 
 // an element of ys that passes g (a `data`, so that a proof that takes it apart may end in an `Id`)
 data Found<A>(g : (A) -> Bool, ys : List<A>) { MkFound(y : A, m : Elem<A>[y, ys], ok : IsTrue(g(y))) }
-erased function foundHere<A>(g : (A) -> Bool, y : A, rest : List<A>, ok : IsTrue(g(y))) -> Found<A>(g, Cons(y, rest)) = MkFound(g, Cons(y, rest), y, Here, ok)
+erased function foundHere<A>(g : (A) -> Bool, y : A, rest : List<A>, ok : IsTrue(g(y))) -> Found<A>(g, Cons(y, rest)) = MkFound(y, Here, ok)
 erased function foundLater<A>(g : (A) -> Bool, y : A, rest : List<A>, f : Found<A>(g, rest)) -> Found<A>(g, Cons(y, rest)) = switch f {
-  MkFound(z, m, ok) => MkFound(g, Cons(y, rest), z, There(m), ok);
+  MkFound(z, m, ok) => MkFound(z, There(m), ok);
 }
 // THE ELEMENT THE SEARCH FOUND
 erased function anyFound<A>(g : (A) -> Bool, ys : List<A>) -> (h : IsTrue(anyWith<A>(g, ys))) -> Found<A>(g, ys) = switch ys {
@@ -448,7 +448,7 @@ function hintedPairs<A, H>(t : (H, A, A) -> Bool, xs : List<A>, hss : List<List<
   Cons(x, rest) => switch hss { Nil => false; Cons(hs, hr) => hintedWith<A, H>(t, x, rest, hs) ? hintedPairs(t, rest, hr) : false; };
 }
 prop Hinted<A, H>(t : (H, A, A) -> Bool, x : A, y : A) { MkHinted(h : H, ok : IsTrue(t(h, x, y))) }
-erased function hintedOf<A, H>(t : (H, A, A) -> Bool, x : A, y : A, h : H, ok : IsTrue(t(h, x, y))) -> Hinted<A, H>(t, x, y) = MkHinted(t, x, y, h, ok)
+erased function hintedOf<A, H>(t : (H, A, A) -> Bool, x : A, y : A, h : H, ok : IsTrue(t(h, x, y))) -> Hinted<A, H>(t, x, y) = MkHinted(h, ok)
 
 erased function hintedHere<A, H>(t : (H, A, A) -> Bool, x : A, y : A, yt : List<A>, hs : List<H>)
     -> (k : IsTrue(hintedWith<A, H>(t, x, Cons(y, yt), hs))) -> Hinted<A, H>(t, x, y) = switch hs {
@@ -512,7 +512,7 @@ erased function unionHowMany<A, K>(F : (K) -> (A) -> Prop, cnt : (K) -> Int, ks 
     each(k, Here),
     unionHowMany<A, K>(F, cnt, rest, restOf<K>(k, rest, d), (j, m) => each(j, There(m)), one),
     (x, hp, hq) => apartOf<A, K>(F, k, rest, x, hq)((j, hj, m) => freshOf<K>(k, rest, d)(one(k, j, x, hp, hj, (z : K) => Elem<K>[z, rest], m))),
-    (x, h) => MkAnyOf(F, Cons(k, rest), x, k, Here, h),
+    (x, h) => MkAnyOf<A, K, F, Cons(k, rest), x>(k, Here, h),
     (x, h) => anyThere<A, K>(F, k, rest, x, h),
     (x, h) => anySplit<A, K>(F, k, rest, x, h));
 }
@@ -524,7 +524,7 @@ erased function apartOf<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x :
   MkAnyOf(j, m, hj) => (no) => no(j, hj, m);
 }
 erased function anyThere<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x : A, h : AnyOf<A, K>(F, rest, x)) -> AnyOf<A, K>(F, Cons(k, rest), x) = switch h {
-  MkAnyOf(j, m, hj) => MkAnyOf(F, Cons(k, rest), x, j, There(m), hj);
+  MkAnyOf(j, m, hj) => MkAnyOf<A, K, F, Cons(k, rest), x>(j, There(m), hj);
 }
 erased function anySplit<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x : A, h : AnyOf<A, K>(F, Cons(k, rest), x))
     -> Or(F(k)(x), AnyOf<A, K>(F, rest, x)) = switch h {
@@ -533,8 +533,8 @@ erased function anySplit<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x 
 erased function splitAt<A, K>(F : (K) -> (A) -> Prop, k : K, rest : List<K>, x : A, j : K, m : Elem<K>[j, Cons(k, rest)], hj : F(j)(x))
     -> Or(F(k)(x), AnyOf<A, K>(F, rest, x)) =
   elemCase<K, Or(F(k)(x), AnyOf<A, K>(F, rest, x))>(j, k, rest, m)
-    ((e) => InL(F(k)(x), AnyOf<A, K>(F, rest, x), transport((z : K) => F(z)(x), e)(hj)))
-    ((later) => InR(F(k)(x), AnyOf<A, K>(F, rest, x), MkAnyOf(F, rest, x, j, later, hj)))
+    ((e) => InL(transport((z : K) => F(z)(x), e)(hj)))
+    ((later) => InR(MkAnyOf<A, K, F, rest, x>(j, later, hj)))
 
 // ---------------------------------------------------------------------------
 // P10. Some element, through a map and an "or"; some list with one element left out (2024 Day 2 part 2)
@@ -698,10 +698,10 @@ function decideAllWith<A>(erased p : (A) -> Bool, d : (x : A) -> Decided(p(x)), 
   decideAllFrom<A>(p, d, xs, xs, Refl)
 function decideAllFrom<A>(erased p : (A) -> Bool, d : (x : A) -> Decided(p(x)), erased xs : List<A>, rest : List<A>,
     erased e : Id<Bool>[allWith<A>(p, xs), allWith<A>(p, rest)]) -> Decided(allWith<A>(p, xs)) = switch rest {
-  Nil => Passes(allWith<A>(p, xs), e);
+  Nil => Passes(e);
   Cons(x, more) => switch d(x) {
     Passes(yes) => decideAllFrom<A>(p, d, xs, more, trans(e, allYes<A>(p, x, more, yes)));
-    Fails(no) => Fails(allWith<A>(p, xs), trans(e, allNo<A>(p, x, more, no)));
+    Fails(no) => Fails(trans(e, allNo<A>(p, x, more, no)));
   };
 }
 
@@ -716,10 +716,10 @@ function decideAllPairs<A>(erased g : (A, A) -> Bool, d : (x : A, y : A) -> Deci
   decidePairsFrom<A>(g, d, xs, xs, Refl)
 function decidePairsFrom<A>(erased g : (A, A) -> Bool, d : (x : A, y : A) -> Decided(g(x, y)), erased xs : List<A>, rest : List<A>,
     erased e : Id<Bool>[allPairs<A>(g, xs), allPairs<A>(g, rest)]) -> Decided(allPairs<A>(g, xs)) = switch rest {
-  Nil => Passes(allPairs<A>(g, xs), e);
+  Nil => Passes(e);
   Cons(x, more) => switch decideAllWith<A>((y : A) => g(x, y), (y : A) => d(x, y), more) {
     Passes(yes) => decidePairsFrom<A>(g, d, xs, more, trans(e, pairsYes<A>(g, x, more, yes)));
-    Fails(no) => Fails(allPairs<A>(g, xs), trans(e, pairsNo<A>(g, x, more, no)));
+    Fails(no) => Fails(trans(e, pairsNo<A>(g, x, more, no)));
   };
 }
 
@@ -748,7 +748,7 @@ erased function sumFail<A>(f : (A) -> Bool, g : (A) -> Nat, xs : List<A>, x : A,
 function sumWalk<A>(erased f : (A) -> Bool, erased g : (A) -> Nat, w : (A) -> Int, erased wOk : (x : A) -> Id<Int>[w(x), natToInt(g(x))],
     decide : (x : A) -> Decided(f(x)), erased xs : List<A>, rest : List<A>, acc : Int,
     erased inv : Id<Int>[natToInt(sumWhere<A>(f, g, xs)), acc + natToInt(sumWhere<A>(f, g, rest))]) -> Summed<A>(f, g, xs) = switch rest {
-  Nil => MkSummed(f, g, xs, acc, sym(inv));
+  Nil => MkSummed(acc, sym(inv));
   Cons(x, more) => switch decide(x) {
     Passes(yes) => sumWalk<A>(f, g, w, wOk, decide, xs, more, acc + w(x), sumPass<A>(f, g, w, wOk, xs, x, more, acc, inv, yes));
     Fails(no) => sumWalk<A>(f, g, w, wOk, decide, xs, more, acc, sumFail<A>(f, g, xs, x, more, acc, inv, no));
@@ -763,7 +763,7 @@ function sumDecided<A>(erased f : (A) -> Bool, erased g : (A) -> Nat, w : (A) ->
 function sumTriedWalk<A>(erased f : (A) -> Bool, erased g : (A) -> Nat, w : (A) -> Int, erased wOk : (x : A) -> Id<Int>[w(x), natToInt(g(x))],
     decide : (x : A) -> Option<Decided(f(x))>, erased xs : List<A>, rest : List<A>, acc : Int,
     erased inv : Id<Int>[natToInt(sumWhere<A>(f, g, xs)), acc + natToInt(sumWhere<A>(f, g, rest))]) -> Option<Summed<A>(f, g, xs)> = switch rest {
-  Nil => Some(MkSummed(f, g, xs, acc, sym(inv)));
+  Nil => Some(MkSummed(acc, sym(inv)));
   Cons(x, more) => switch decide(x) {
     None => None;
     Some(d) => switch d {

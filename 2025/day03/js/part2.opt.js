@@ -430,7 +430,7 @@ function digitsInt($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d) {
+function $n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(d) {
   const $s = d;
   switch ($s.tag) {
     case "D0": { return false; }
@@ -533,7 +533,7 @@ function bankOf(ds) {
     case "Nil": { return elevens; }
     default: { let one = $s.head; const $s$1 = $s.tail; switch ($s$1.tag) {
   case "Nil": { return elevens; }
-  default: { let two = $s$1.head; let more = $s$1.tail; return whenTrue(all($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero, Cons(one, Cons(two, more))), (rated) => MkBank(one, two, more), elevens); }
+  default: { let two = $s$1.head; let more = $s$1.tail; return whenTrue(all($n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero, Cons(one, Cons(two, more))), (rated) => MkBank(one, two, more), elevens); }
 } }
   }
 }

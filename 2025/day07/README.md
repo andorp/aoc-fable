@@ -19,7 +19,7 @@ Today's ideas:
 - **Both halves of "exactly"**, each from a local test. Marks that are *closed* under the rules contain everything that can be reached (`reachIn`, an induction on the derivation). Marks where each has a
   *reason of lower rank* contain nothing else (`reachAll`, an induction on the rank). The rank is the whole difference between a reason and a circular excuse.
 
-Hitchhiker sections: §9 (`prop`), §6 (indexed families), §23 (erasure), §24 (totality). Checked with the released fable 0.48.0.
+Hitchhiker sections: §9 (`prop`), §6 (indexed families), §23 (erasure), §24 (totality). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The diagram
 
@@ -222,7 +222,7 @@ erased function hitsIs(g : List<List<Cell>>, h : List<List<Bool>>, ok : IsTrue(a
 ```fable
 function certify(text : List<String>, m : Manifold(text), h : List<List<Bool>>) -> Option<Answer(text)> =
   whenTrue(allPass<L>(fits, labelGrid<Cell, Bool>(rowsOf(text, m), h)),
-    (ok) => Some(MkAnswer(text, m, countPasses<L>(counted, labelGrid<Cell, Bool>(rowsOf(text, m), h)), hitsIs(rowsOf(text, m), h, ok))), None)
+    (ok) => Some(MkAnswer(m, countPasses<L>(counted, labelGrid<Cell, Bool>(rowsOf(text, m), h)), hitsIs(rowsOf(text, m), h, ok))), None)
 ```
 
 The test runs once, over the 20,022 places, with three neighbours each: O(rows × columns) like the sweep, and easier than solving, since it never follows a beam.
@@ -266,7 +266,7 @@ const twentyOne : Id<Nat>[tallyGrid((x : L) => splits(Some(x)), labelGrid<Cell, 
 **Each rule on a small diagram**, with a derivation built by hand where there is a beam, and `closedAll` ruling out every derivation where there is none:
 
 ```fable
-erased function smallHit() -> Hit(smallRows, MkPos(S(Z), S(Z))) = MkHit(smallRows, MkPos(S(Z), S(Z)), trivial, smallSplit())
+erased function smallHit() -> Hit(smallRows, MkPos(S(Z), S(Z))) = MkHit(trivial, smallSplit())
 erased function noneBelow(d : Beam(smallRows)(MkPos(S(S(Z)), S(Z)))) -> Absurd = closedAll(smallRows, smallMarks, trivial, MkPos(S(S(Z)), S(Z)), d)
 const smallOne : Id<String>[reportOn(smallLines, small, smallMarks), "1"] = Refl;
 ```

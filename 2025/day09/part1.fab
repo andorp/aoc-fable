@@ -337,27 +337,27 @@ data Verdict(tiles : List<Tile>) { Certified(answer : Answer(tiles)) | Refused(w
 // two tiles make the area, as the pair's binary area
 erased function canOf(tiles : List<Tile>, two : Picked<Tile>(tiles), dx : Bin, dy : Bin, best : Bin, eb : Id<Bin>[areaFrom(dx, dy), best],
     kn : IsTrue(known(two.a, two.b, dx, dy))) -> Corners(tiles)[toNat(best)] =
-  transport((z : Nat) => Corners(tiles)[z], trans(sym(areaIs(two.a, two.b, dx, dy, kn)), cong((z : Bin) => toNat(z), eb)))(Two(tiles, two.on))
+  transport((z : Nat) => Corners(tiles)[z], trans(sym(areaIs(two.a, two.b, dx, dy, kn)), cong((z : Bin) => toNat(z), eb)))(Two(two.on))
 
 // Challenge: "the largest area of any rectangle". The hinted pair, its differences tested, and the
 // bound: the staircase test, or every pair. Any hint that passes gives a proven `Largest`.
 function certify(tiles : List<Tile>, hint : Hint) -> Verdict(tiles) = switch pickTwo<Tile>(tiles, hint.i, hint.k) {
-  None => Refused(tiles, "no two tiles at the hinted places");
+  None => Refused("no two tiles at the hinted places");
   Some(two) => withPair(tiles, two, hint, apartBin(two.a.x.bin, two.b.x.bin), apartBin(two.a.y.bin, two.b.y.bin));
 }
 // Helper: the pair's area, once its differences pass `known`
 function withPair(tiles : List<Tile>, two : Picked<Tile>(tiles), hint : Hint, dx : Bin, dy : Bin) -> Verdict(tiles) =
-  whenTrue(known(two.a, two.b, dx, dy), (kn) => bounded(tiles, two, hint, dx, dy, areaFrom(dx, dy), Refl, kn), Refused(tiles, "the hinted pair's differences are wrong"))
+  whenTrue(known(two.a, two.b, dx, dy), (kn) => bounded(tiles, two, hint, dx, dy, areaFrom(dx, dy), Refl, kn), Refused("the hinted pair's differences are wrong"))
 // Helper: nothing is larger than the pair's area, by one test or the other
 function bounded(tiles : List<Tile>, two : Picked<Tile>(tiles), hint : Hint, erased dx : Bin, erased dy : Bin, best : Bin, erased eb : Id<Bin>[areaFrom(dx, dy), best],
     erased kn : IsTrue(known(two.a, two.b, dx, dy))) -> Verdict(tiles) = hint.every
   ? whenTrue(everyOk(best, tiles),
-      (ok) => Certified(tiles, MkAnswer(tiles, best, MkLargest(Rectangles(tiles), toNat(best), canOf(tiles, two, dx, dy, best, eb, kn), (m, h) => everyMost(best, tiles, ok, m, h)))),
-      Refused(tiles, "some pair of tiles makes a larger rectangle"))
+      (ok) => Certified(MkAnswer(best, MkLargest(canOf(tiles, two, dx, dy, best, eb, kn), (m, h) => everyMost(best, tiles, ok, m, h)))),
+      Refused("some pair of tiles makes a larger rectangle"))
   : whenTrue(stairsOk(best, hint.ul, hint.dr, hint.ur, hint.dl, tiles),
-      (ok) => Certified(tiles, MkAnswer(tiles, best, MkLargest(Rectangles(tiles), toNat(best), canOf(tiles, two, dx, dy, best, eb, kn),
+      (ok) => Certified(MkAnswer(best, MkLargest(canOf(tiles, two, dx, dy, best, eb, kn),
         (m, h) => stairsMost(best, hint.ul, hint.dr, hint.ur, hint.dl, tiles, ok, m, h)))),
-      Refused(tiles, "a tile without a staircase tile beyond it, or a pair of staircase tiles making a larger rectangle"))
+      Refused("a tile without a staircase tile beyond it, or a pair of staircase tiles making a larger rectangle"))
 
 // Helper: the number, as text. Whatever the specification's answer is, that is what
 // gets printed: `printed` proves it for every answer.
@@ -470,7 +470,7 @@ const exampleTiles : List<Tile> = Cons(t7_1, Cons(t11_1, Cons(t11_7, Cons(t9_7, 
 
 // Challenge: "7,1", "11,1", …: the example's lines are these tiles, printed back.
 const exampleLines : List<String> = Cons("7,1", Cons("11,1", Cons("11,7", Cons("9,7", Cons("9,5", Cons("2,5", Cons("2,3", Cons("7,3", Nil))))))));
-const exampleRead : Read<Tile>(render, exampleLines) = MkRead(render, exampleLines, exampleTiles, trivial);
+const exampleRead : Read<Tile>(render, exampleLines) = MkRead(exampleTiles, trivial);
 
 // Challenge: "an area of 24 between 2,5 and 9,7", "area 35 between 7,1 and 11,7",
 // "an area of only 6 between 7,3 and 2,3" (one row high: 1, not 0), "area 50 … between
@@ -482,7 +482,7 @@ const area50 : Id<Nat>[area(t2_5, t11_1), intToNat(50)] = Refl;
 
 // Challenge: "You can choose any two red tiles": 9,7 and 2,5 (the 4th and the 6th) make 24.
 erased function twentyFour() -> Corners(exampleTiles)[intToNat(24)] =
-  Two(exampleTiles, Leave(Leave(Leave(Keep(Leave(Keep(Leave(Leave(SubNil)))))))))
+  Two(Leave(Leave(Leave(Keep(Leave(Keep(Leave(Leave(SubNil)))))))))
 
 // The tests on the example, with the staircases the program finds: 50 passes, 49 doesn't.
 const fifty : Bin = binNum(Cons(D5, Cons(D0, Nil)));

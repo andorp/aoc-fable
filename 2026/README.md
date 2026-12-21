@@ -25,10 +25,9 @@ Day 12 is the last day and has no part 2: its `part2.md` only ends the story, so
 
 ## Which compiler
 
-Days 1–3 and 7–12 check with the released fable 0.48.0. From Day 7 on they import the pieces the release's
-standard library lacks from [`lib/`](../lib/README.md). Days 4–6 were written against the FableScript
-development checkout, and need library parts and checker features released after 0.48.0. Until then the
-release can't rebuild them: run their committed JavaScript directly, `node 2026/day04/js/part1.js 2026/day04/input`
-(`scripts/run.sh` would try to rebuild it).
+Every day checks with the released fable 0.48.1. From Day 7 on they import the pieces the release's
+standard library lacks from [`lib/`](../lib/README.md). Days 1–3 and 7–12 were written for 0.48.0, Days 4–6
+against the FableScript development checkout, whose library parts and checker features (`fable:intprops`,
+the `IsTrue` kit, implicit constructor data parameters) 0.48.1 released.
 
 The reference implementations (`reference/`) start with Day 8.

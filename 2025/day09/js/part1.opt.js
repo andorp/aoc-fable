@@ -22,7 +22,7 @@ const S = (pred) => ({ tag: "S", pred });
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
-const MkRun = (height, run) => ({ tag: "MkRun", height, run });
+const $n$d$n$d$d$n$d$n$d$dlib$dlist$m$MkRun = (height, run) => ({ tag: ":.:..:.:..lib.list.MkRun", height, run });
 
 const MkPickedOne = (b) => ({ tag: "MkPickedOne", b });
 
@@ -245,16 +245,16 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
 
 function endsWith(s, p) {
   return BigInt(s.length) >= BigInt(p.length) && s.slice(Number(BigInt(s.length) - BigInt(p.length)), Number(BigInt(s.length))) === p;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function apart($p0, $p1) {
@@ -272,11 +272,11 @@ function apart($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$sortBy(c, xs) {
-  return mergeRuns(c, pushRuns(c, xs, Nil), Nil);
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$sortBy(c, xs) {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeRuns(c, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$pushRuns(c, xs, Nil), Nil);
 }
 
-function pushRuns($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$pushRuns($p0, $p1, $p2) {
   while (true) {
     let c = $p0;
     let xs = $p1;
@@ -284,12 +284,12 @@ function pushRuns($p0, $p1, $p2) {
     let $v = xs;
     switch ($v.tag) {
       case "Nil": { return stack; }
-      default: { let h = $v.head; let t = $v.tail; $p0 = c; $p1 = t; $p2 = carryRun(c, MkRun(0n, Cons(h, Nil)), stack); continue; }
+      default: { let h = $v.head; let t = $v.tail; $p0 = c; $p1 = t; $p2 = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$carryRun(c, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$MkRun(0n, Cons(h, Nil)), stack); continue; }
     }
   }
 }
 
-function mergeRuns($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeRuns($p0, $p1, $p2) {
   while (true) {
     let c = $p0;
     let stack = $p1;
@@ -297,12 +297,12 @@ function mergeRuns($p0, $p1, $p2) {
     let $v = stack;
     switch ($v.tag) {
       case "Nil": { return acc; }
-      default: { let r = $v.head; let rest = $v.tail; $p0 = c; $p1 = rest; $p2 = $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy(c, r.run, acc); continue; }
+      default: { let r = $v.head; let rest = $v.tail; $p0 = c; $p1 = rest; $p2 = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeBy(c, r.run, acc); continue; }
     }
   }
 }
 
-function carryRun($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$carryRun($p0, $p1, $p2) {
   while (true) {
     let c = $p0;
     let r = $p1;
@@ -312,7 +312,7 @@ function carryRun($p0, $p1, $p2) {
       case "Nil": { return Cons(r, Nil); }
       default: { let top = $v.head; let rest = $v.tail; if (top.height === r.height) {
   $p0 = c;
-  $p1 = MkRun(r.height + 1n, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy(c, top.run, r.run));
+  $p1 = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$MkRun(r.height + 1n, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeBy(c, top.run, r.run));
   $p2 = rest;
   continue;
 } else {
@@ -322,7 +322,7 @@ function carryRun($p0, $p1, $p2) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$mergeBy($p0, $p1, $p2) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$mergeBy($p0, $p1, $p2) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -1326,7 +1326,7 @@ function bestCross($p0, $p1, $p2) {
 }
 
 function stairSpots(sx, sy, spots) {
-  return sweepSpots(sy, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$sortBy((a, b) => stairOrder(sx, sy)(a, b), spots), None, Nil);
+  return sweepSpots(sy, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$sortBy((a, b) => stairOrder(sx, sy)(a, b), spots), None, Nil);
 }
 
 function sweepSpots($p0, $p1, $p2, $p3) {

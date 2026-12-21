@@ -145,9 +145,9 @@ data State(ls : List<Bin>, rs : List<Bin>) {
 // Walking: the two heads
 function walkStep(erased ls : List<Bin>, erased rs : List<Bin>, restL : List<Bin>, restR : List<Bin>, acc : Bin, erased inv : Holds(ls, rs, restL, restR, acc),
     erased okL : IsTrue(ascending(nats(restL))), erased okR : IsTrue(ascending(nats(restR)))) -> State(ls, rs) = switch restL {
-  Nil => Ended(ls, rs, acc, ended(similarity(nats(ls), nats(rs)), acc, inv));
+  Nil => Ended(acc, ended(similarity(nats(ls), nats(rs)), acc, inv));
   Cons(a, l) => switch restR {
-    Nil => Ended(ls, rs, acc, ended(similarity(nats(ls), nats(rs)), acc,
+    Nil => Ended(acc, ended(similarity(nats(ls), nats(rs)), acc,
       trans(inv, cong((z : Nat) => natAdd(toNat(acc), z), simNil(nats(Cons(a, l)))))));
     Cons(b, r) => sameHeads(ls, rs, a, l, b, r, acc, inv, okL, okR, binEq(b, a), Refl);
   };
@@ -157,7 +157,7 @@ function sameHeads(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l : Li
     erased inv : Holds(ls, rs, Cons(a, l), Cons(b, r), acc), erased okL : IsTrue(ascending(nats(Cons(a, l)))), erased okR : IsTrue(ascending(nats(Cons(b, r)))),
     s : Bool, erased e : Id<Bool>[binEq(b, a), s]) -> State(ls, rs) {
   if (s) {
-    return Counting(ls, rs, a, l, Cons(b, r), Cons(b, r), BZ, acc, inv, okL, okR, Refl,
+    return Counting(a, l, Cons(b, r), Cons(b, r), BZ, acc, inv, okL, okR, Refl,
       transport((z : Nat) => IsTrue(natLeq(toNat(a), z)), sym(natSound(toNat(b), toNat(a), natTrue(binEq(b, a), natEq(toNat(b), toNat(a)), binEqIs(b, a), e))))(leqSelf(toNat(a))),
       okR);
   }
@@ -168,12 +168,12 @@ function lowerHead(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l : Li
     erased inv : Holds(ls, rs, Cons(a, l), Cons(b, r), acc), erased okL : IsTrue(ascending(nats(Cons(a, l)))), erased okR : IsTrue(ascending(nats(Cons(b, r)))),
     erased ne : Id<Bool>[binEq(b, a), false], s : Bool, erased e : Id<Bool>[binLt(a, b), s]) -> State(ls, rs) {
   if (s) {
-    return Walking(ls, rs, l, Cons(b, r), acc,
+    return Walking(l, Cons(b, r), acc,
       trans(inv, cong((z : Nat) => natAdd(toNat(acc), natAdd(natMul(z, toNat(a)), similarity(nats(l), nats(Cons(b, r))))),
         absent(toNat(a), nats(Cons(b, r)), natTrue(binLt(a, b), natLeq(S(toNat(a)), toNat(b)), binLtIs(a, b), e), okR))),
       andR(leads<Nat>(natLeq, toNat(a), nats(l)), inOrder<Nat>(natLeq, nats(l)), okL), okR);
   }
-  return Walking(ls, rs, Cons(a, l), r, acc,
+  return Walking(Cons(a, l), r, acc,
     trans(inv, cong((z : Nat) => natAdd(toNat(acc), z),
       skipSmall(toNat(b), nats(Cons(a, l)), nats(r),
         ltOfLeNe(toNat(b), toNat(a), idIsTrue(natLeq(toNat(b), toNat(a)), leqFalse(S(toNat(a)), toNat(b), natFalse(binLt(a, b), natLeq(S(toNat(a)), toNat(b)), binLtIs(a, b), e))),
@@ -187,7 +187,7 @@ function countStep(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l : Li
     erased inv : Holds(ls, rs, Cons(a, l), restR, acc), erased okL : IsTrue(ascending(nats(Cons(a, l)))), erased okR : IsTrue(ascending(nats(restR))),
     erased run : Id<Nat>[appears(toNat(a), nats(restR)), natAdd(toNat(j), appears(toNat(a), nats(scan)))],
     erased atLeast : IsTrue(leads<Nat>(natLeq, toNat(a), nats(scan))), erased okS : IsTrue(ascending(nats(scan)))) -> State(ls, rs) = switch scan {
-  Nil => Adding(ls, rs, a, mul(j, a), Cons(a, l), restR, acc, inv, okL, okR, counted(nats(restR), j, a, trans(run, plusZero(toNat(j)))));
+  Nil => Adding(a, mul(j, a), Cons(a, l), restR, acc, inv, okL, okR, counted(nats(restR), j, a, trans(run, plusZero(toNat(j)))));
   Cons(c, u) => runGoes(ls, rs, a, l, restR, c, u, j, acc, inv, okL, okR, run, atLeast, okS, binEq(c, a), Refl);
 }
 // Helper: the count is j, so a's term is j * a
@@ -200,12 +200,12 @@ function runGoes(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, l : List
     erased atLeast : IsTrue(leads<Nat>(natLeq, toNat(a), nats(Cons(c, u)))), erased okS : IsTrue(ascending(nats(Cons(c, u)))),
     s : Bool, erased e : Id<Bool>[binEq(c, a), s]) -> State(ls, rs) {
   if (s) {
-    return Counting(ls, rs, a, l, restR, u, inc(j), acc, inv, okL, okR,
+    return Counting(a, l, restR, u, inc(j), acc, inv, okL, okR,
       oneMore(appears(toNat(a), nats(restR)), j, natEq(toNat(c), toNat(a)), appears(toNat(a), nats(u)), run, trans(sym(binEqIs(c, a)), e)),
       leadsTrans<Nat>(natLeq, natTrans(), toNat(a), toNat(c), nats(u), atLeast, andL(leads<Nat>(natLeq, toNat(c), nats(u)), inOrder<Nat>(natLeq, nats(u)), okS)),
       andR(leads<Nat>(natLeq, toNat(c), nats(u)), inOrder<Nat>(natLeq, nats(u)), okS));
   }
-  return Adding(ls, rs, a, mul(j, a), Cons(a, l), restR, acc, inv, okL, okR,
+  return Adding(a, mul(j, a), Cons(a, l), restR, acc, inv, okL, okR,
     counted(nats(restR), j, a,
       trans(run, trans(cong((z : Nat) => natAdd(toNat(j), z),
         absent(toNat(a), nats(Cons(c, u)),
@@ -223,7 +223,7 @@ erased function oneMore(whole : Nat, j : Bin, t : Bool, n : Nat, run : Id<Nat>[w
 function addStep(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, m : Bin, restL : List<Bin>, restR : List<Bin>, acc : Bin,
     erased inv : Holds(ls, rs, restL, restR, acc), erased okL : IsTrue(ascending(nats(restL))), erased okR : IsTrue(ascending(nats(restR))),
     erased each : Id<Nat>[natMul(appears(toNat(a), nats(restR)), toNat(a)), toNat(m)]) -> State(ls, rs) = switch restL {
-  Nil => Ended(ls, rs, acc, ended(similarity(nats(ls), nats(rs)), acc, inv));
+  Nil => Ended(acc, ended(similarity(nats(ls), nats(rs)), acc, inv));
   Cons(c, l) => addGoes(ls, rs, a, m, c, l, restR, acc, inv, okL, okR, each, binEq(c, a), Refl);
 }
 // Helper: c is a, and adds m; or it is the next number
@@ -231,12 +231,12 @@ function addGoes(erased ls : List<Bin>, erased rs : List<Bin>, a : Bin, m : Bin,
     erased inv : Holds(ls, rs, Cons(c, l), restR, acc), erased okL : IsTrue(ascending(nats(Cons(c, l)))), erased okR : IsTrue(ascending(nats(restR))),
     erased each : Id<Nat>[natMul(appears(toNat(a), nats(restR)), toNat(a)), toNat(m)], s : Bool, erased e : Id<Bool>[binEq(c, a), s]) -> State(ls, rs) {
   if (s) {
-    return Adding(ls, rs, a, m, l, restR, add(acc, m),
+    return Adding(a, m, l, restR, add(acc, m),
       addOn(similarity(nats(ls), nats(rs)), acc, m, natMul(appears(toNat(c), nats(restR)), toNat(c)), similarity(nats(l), nats(restR)), inv,
         trans(cong((z : Nat) => natMul(appears(z, nats(restR)), z), natSound(toNat(c), toNat(a), natTrue(binEq(c, a), natEq(toNat(c), toNat(a)), binEqIs(c, a), e))), each)),
       andR(leads<Nat>(natLeq, toNat(c), nats(l)), inOrder<Nat>(natLeq, nats(l)), okL), okR, each);
   }
-  return Walking(ls, rs, Cons(c, l), restR, acc, inv, okL, okR);
+  return Walking(Cons(c, l), restR, acc, inv, okL, okR);
 }
 
 // the loop: one step at a time, until it ends
@@ -246,7 +246,7 @@ function walk(erased ls : List<Bin>, erased rs : List<Bin>, st : State(ls, rs)) 
   Counting(a, l, restR, scan, j, acc, inv, okL, okR, run, atLeast, okS) =>
     walk(ls, rs, countStep(ls, rs, a, l, restR, scan, j, acc, inv, okL, okR, run, atLeast, okS));
   Adding(a, m, restL, restR, acc, inv, okL, okR, each) => walk(ls, rs, addStep(ls, rs, a, m, restL, restR, acc, inv, okL, okR, each));
-  Ended(sum, all) => MkDone(ls, rs, sum, all);
+  Ended(sum, all) => MkDone(sum, all);
 }
 
 // ---------------------------------------------------------------------------
@@ -261,8 +261,8 @@ data Score(es : List<Entry>) { MkScore(n : Bin, erased ok : Id<Nat>[toNat(n), sc
 function certify(es : List<Entry>) -> Score(es) = scoreOf(es, sortedBins(lefts(es)), sortedBins(rights(es)), Refl, Refl)
 function scoreOf(erased es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
     erased el : Id<List<Bin>>[sortedBins(lefts(es)), sl], erased er : Id<List<Bin>>[sortedBins(rights(es)), sr]) -> Score(es) =
-  switch walk(sl, sr, Walking(sl, sr, sl, sr, BZ, Refl, ascendingOf(lefts(es), sl, el).up, ascendingOf(rights(es), sr, er).up)) {
-    MkDone(sum, all) => MkScore(es, sum, trans(sym(all), unsorted(es, sl, sr, el, er)));
+  switch walk(sl, sr, Walking(sl, sr, BZ, Refl, ascendingOf(lefts(es), sl, el).up, ascendingOf(rights(es), sr, er).up)) {
+    MkDone(sum, all) => MkScore(sum, trans(sym(all), unsorted(es, sl, sr, el, er)));
   }
 erased function unsorted(es : List<Entry>, sl : List<Bin>, sr : List<Bin>,
     el : Id<List<Bin>>[sortedBins(lefts(es)), sl], er : Id<List<Bin>>[sortedBins(rights(es)), sr]) -> Id<Nat>[similarity(nats(sl), nats(sr)), score(es)] =

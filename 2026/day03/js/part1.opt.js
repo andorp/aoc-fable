@@ -230,6 +230,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
@@ -377,10 +381,6 @@ function addKey($d$HashKey$K, m, k) {
     $x1.set($x2, $x3);
   }
   return true;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function bothTrees(top, bottom) {

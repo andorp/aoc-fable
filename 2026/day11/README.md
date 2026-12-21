@@ -29,7 +29,7 @@ Today's ideas:
 
 On the FableScript side: a generic library module, [`lib/reading.fab`](../../lib/reading.fab), and
 strings that compute in types. Hitchhiker sections: §5 (`data`, `switch`), §7 (conversion by
-evaluation), §9 (`Prop`), §23 (erasure), §25 (tail calls). Checked with the released fable 0.48.0.
+evaluation), §9 (`Prop`), §23 (erasure), §25 (tail calls). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The machine
 

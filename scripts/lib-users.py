@@ -7,7 +7,7 @@
 Prints two lines: the modules affected (the ones named and every lib/ module that imports one of
 them, transitively), and the day folders whose part1.fab or part2.fab imports any of those. A
 day's part 2 that imports ./part1.fab is covered by its folder. 2026 Days 4-6 are left out: they
-were written against the development checkout and don't build with the release (CLAUDE.md).
+don't import lib/ (written against the development checkout, they build with the release since 0.48.1).
 
 Used by the local /rebuild-days command: only a change to an existing lib/ definition calls for
 a rebuild of the days that use it; an addition doesn't.
@@ -16,7 +16,7 @@ import glob
 import re
 import sys
 
-SKIP = {"2026/day04", "2026/day05", "2026/day06"}  # need the development checkout
+SKIP = {"2026/day04", "2026/day05", "2026/day06"}  # import no lib/ module
 
 
 def imports(path):

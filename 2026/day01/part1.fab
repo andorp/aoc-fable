@@ -288,7 +288,7 @@ function product(b : Board()) -> Int = first(b).id * second(b).id * third(b).id
 // is only a hint for finding the board; the proof is about `ids`.
 function answer(ids : List<Int>, es : List<Entry>) -> Option<TopThree(ids)> = switch rank(es) {
   None => None;
-  Some(b) => whenTrue(isTopThree(ids, b), (ok) => Some(MkTopThree(ids, b, ok)), None);
+  Some(b) => whenTrue(isTopThree(ids, b), (ok) => Some(MkTopThree(b, ok)), None);
 }
 
 // ---------------------------------------------------------------------------

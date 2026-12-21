@@ -188,7 +188,7 @@ erased function endsCount(to : Word, d : Word) -> HowMany<List<Word>>(Endings(to
 erased function endsBy(to : Word, d : Word, s : Bool, e : Id<Bool>[wordEq(d, to), s]) -> HowMany<List<Word>>(Endings(to, d), natToInt(toNat(s ? one : BZ))) {
   if (s) {
     return transportT<Word>((z : Word) => HowMany<List<Word>>(Endings(to, z), 1), sym(wordSound(d, to, idIsTrue(wordEq(d, to), e))))(
-      singleHowMany<List<Word>>(Endings(to, to), Cons(to, Nil), Ended(to), (ds, h) => endedOnly(to, ds, h)));
+      singleHowMany<List<Word>>(Endings(to, to), Cons(to, Nil), Ended, (ds, h) => endedOnly(to, ds, h)));
   }
   return noneHowMany<List<Word>>(Endings(to, d), (ds, h) => notEnded(to, d, ds, h)(e));
 }
@@ -209,10 +209,10 @@ erased function missCount(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, o
     -> HowMany<List<Word>>(Paths(g, to, o), natToInt(toNat(arrives(to, o)))) =
   sameHowMany<List<Word>>(Endings(to, o), Paths(g, to, o), natToInt(toNat(arrives(to, o))), endsCount(to, o),
     (ds, h) => endedPath(g, to, o, ds, h), (ds, h) => onlyEnded(g, t, to, ok, o, ds, h)(e))
-erased function endedPath(g : List<Device>, to : Word, d : Word, ds : List<Word>, h : Ends(to)[d, ds]) -> Path(g, to)[d, ds] = switch h { Ended => Arrive(g, to); }
+erased function endedPath(g : List<Device>, to : Word, d : Word, ds : List<Word>, h : Ends(to)[d, ds]) -> Path(g, to)[d, ds] = switch h { Ended => Arrive; }
 erased function onlyEnded(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, ok : IsTrue(linesOk(g, t)), o : Word, ds : List<Word>, h : Path(g, to)[o, ds])
     -> (e : Id<Option<Info(g)>>[find(g, t, o), None]) -> Ends(to)[o, ds] = switch h {
-  Arrive => (e) => Ended(to);
+  Arrive => (e) => Ended;
   Hop<d, o2, ds2>(wire, rest) => (e) => switch noWire(g, t, ok, d, o2, wire)(e) { };
 }
 
@@ -226,10 +226,10 @@ function tailOf(ds : List<Word>) -> List<Word> = switch ds { Nil => Nil; Cons(d,
 erased function stepCount(g : List<Device>, to : Word, q : Word, o : Word, n : Int, a : HowMany<List<Word>>(Paths(g, to, o), n))
     -> HowMany<List<Word>>(Steps(g, to, q)(o), n) =
   mapHowMany<List<Word>, List<Word>>(Paths(g, to, o), Steps(g, to, q)(o), n, a, (ps : List<Word>) => Cons(q, ps),
-    (x, y, e) => cong((z : List<Word>) => tailOf(z), e), (x, h) => MkStep(g, to, q, o, h), (y, h) => stepBack(g, to, q, o, y, h))
+    (x, y, e) => cong((z : List<Word>) => tailOf(z), e), (x, h) => MkStep(h), (y, h) => stepBack(g, to, q, o, y, h))
 erased function stepBack(g : List<Device>, to : Word, q : Word, o : Word, y : List<Word>, h : Step(g, to, q, o)[y])
     -> Preimage<List<Word>, List<Word>>(Paths(g, to, o), (ps : List<Word>) => Cons(q, ps), y) = switch h {
-  MkStep<ps>(rest) => MkPreimage(Paths(g, to, o), (z : List<Word>) => Cons(q, z), Cons(q, ps), ps, rest, Refl);
+  MkStep<ps>(rest) => MkPreimage(ps, rest, Refl);
 }
 
 // a path starts at its device: two paths with the same devices start at the same one. In Leibniz's
@@ -278,14 +278,13 @@ erased function wiresOf(g : List<Device>, t : Tab<Word, Info(g)>, ok : IsTrue(li
 erased function pathSplit(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, ok : IsTrue(linesOk(g, t)), i : Info(g), os : List<Word>,
     eo : Id<List<Word>>[outsOf(lineOf(g, i)), os], q : Word, ds : List<Word>, h : Path(g, to)[q, ds])
     -> (e : Id<Option<Info(g)>>[find(g, t, q), Some(i)]) -> Or(Ends(to)[q, ds], AnyOf<List<Word>, Word>(Steps(g, to, q), os, ds)) = switch h {
-  Arrive => (e) => InL(Ends(to)[to, Cons(to, Nil)], AnyOf<List<Word>, Word>(Steps(g, to, to), os, Cons(to, Nil)), Ended(to));
+  Arrive => (e) => InL(Ended);
   Hop<d, o, ds2>(wire, rest) => (e) => hopSplit(g, t, to, ok, i, os, eo, d, o, ds2, wire, rest)(e);
 }
 erased function hopSplit(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, ok : IsTrue(linesOk(g, t)), i : Info(g), os : List<Word>,
     eo : Id<List<Word>>[outsOf(lineOf(g, i)), os], d : Word, o : Word, ds : List<Word>, wire : Wire(g)[d, o], rest : Path(g, to)[o, ds])
     -> (e : Id<Option<Info(g)>>[find(g, t, d), Some(i)]) -> Or(Ends(to)[d, Cons(d, ds)], AnyOf<List<Word>, Word>(Steps(g, to, d), os, Cons(d, ds))) = switch wire {
-  MkWire<a, b, outs>(line, output) => (e) => InR(Ends(to)[a, Cons(a, ds)], AnyOf<List<Word>, Word>(Steps(g, to, a), os, Cons(a, ds)),
-    MkAnyOf(Steps(g, to, a), os, Cons(a, ds), b, transport((z : List<Word>) => Elem<Word>[b, z], wiresOf(g, t, ok, a, i, os, eo, outs, line)(e))(output), MkStep(g, to, a, b, rest)));
+  MkWire<a, b, outs>(line, output) => (e) => InR(MkAnyOf(b, transport((z : List<Word>) => Elem<Word>[b, z], wiresOf(g, t, ok, a, i, os, eo, outs, line)(e))(output), MkStep(rest)));
 }
 // and both kinds are paths from q, when q's line lists os
 erased function stepPath(g : List<Device>, to : Word, q : Word, os : List<Word>, given : Elem<Device>[MkDevice(q, os), g], ds : List<Word>,
@@ -294,7 +293,7 @@ erased function stepPath(g : List<Device>, to : Word, q : Word, os : List<Word>,
 }
 erased function stepPathAt(g : List<Device>, to : Word, q : Word, os : List<Word>, given : Elem<Device>[MkDevice(q, os), g], o : Word, m : Elem<Word>[o, os],
     ds : List<Word>, hs : Step(g, to, q, o)[ds]) -> Path(g, to)[q, ds] = switch hs {
-  MkStep<ps>(rest) => Hop(g, to, MkWire(g, given, m), rest);
+  MkStep<ps>(rest) => Hop(MkWire(given, m), rest);
 }
 
 // the sum of the outputs' counts, as `Int`s
@@ -355,7 +354,7 @@ erased function entryAt(g : List<Device>, t : Tab<Word, Info(g)>, to : Word, okL
     -> HowMany<List<Word>>(Paths(g, to, q), natToInt(toNat(countOf(g, i)))) = switch i {
   MkInfo(l, c, r) => switch l {
     MkListed(d, given) => switch d {
-      MkDevice(n, os) => (e) => (lt) => (ok) => deviceAt(g, t, to, okL, k, ih, q, key, ek, MkInfo(g, MkListed(g, MkDevice(n, os), given), c, r), e, n, os, Refl, given, c, r, lt, ok);
+      MkDevice(n, os) => (e) => (lt) => (ok) => deviceAt(g, t, to, okL, k, ih, q, key, ek, MkInfo(MkListed(MkDevice(n, os), given), c, r), e, n, os, Refl, given, c, r, lt, ok);
     };
   };
 }
@@ -418,8 +417,8 @@ const refusedLines : String = "refused: a line of the input has no entry in the 
 function certify(g : List<Device>, from : Word, to : Word, t : Tab<Word, Info(g)>) -> Outcome(g, from, to) =
   whenTrue(tableOk(g, t, to), (okT) =>
     whenTrue(linesOk(g, t), (okL) =>
-      Certified(g, from, to, MkAnswer(g, from, to, binInt(onward(g, to, find(g, t, from), from)), answerOk(g, t, to, okT, okL, from))),
-      Refused(g, from, to, refusedLines)), Refused(g, from, to, refusedTable))
+      Certified(MkAnswer(binInt(onward(g, to, find(g, t, from), from)), answerOk(g, t, to, okT, okL, from))),
+      Refused(refusedLines)), Refused(refusedTable))
 
 // Helper (the algorithm, not trusted): Kahn's algorithm on the reversed wires. A device is ready
 // when all its outputs with a line are counted; its count is the sum of theirs (one for `to`, none
@@ -427,7 +426,7 @@ function certify(g : List<Device>, from : Word, to : Word, t : Tab<Word, Info(g)
 // is never ready and gets no entry, so its line fails `linesOk`. O(devices + wires) steps, each a
 // hash-map look-up or an addition in binary; then the table, sorted by code, O(n log n).
 effect function table(g : List<Device>, to : Word) -{IO}-> Tab<Word, Info(g)> {
-  const lines = arrayFromList(reverse(listedAll<Device>(g, g, Whole<Device>(g), Nil)))!;
+  const lines = arrayFromList(reverse(listedAll<Device>(g, g, Whole<Device>, Nil)))!;
   const n = arrayLength(lines)!;
   const devs = arrayFromList(g)!;
   const at = hashMapNew()!;
@@ -469,7 +468,7 @@ effect function table(g : List<Device>, to : Word) -{IO}-> Tab<Word, Info(g)> {
     arraySet(counts, i, c)!;
     switch arrayGet(lines, i)! {
       None => { }
-      Some(l) => { arrayPush(items, MkTabItem(wordCode(deviceName(d)), deviceName(d), MkInfo(g, l, c, rank)))!; }
+      Some(l) => { arrayPush(items, MkTabItem(wordCode(deviceName(d)), deviceName(d), MkInfo(l, c, rank)))!; }
     }
     rank = inc(rank);
     for (p of arrayGetOr(parents, i, Nil<Int>)!) {
@@ -525,28 +524,28 @@ const exampleRack : List<Device> =
 const exampleLines : List<String> =
   Cons("aaa: you hhh", Cons("you: bbb ccc", Cons("bbb: ddd eee", Cons("ccc: ddd eee fff", Cons("ddd: ggg",
   Cons("eee: out", Cons("fff: out", Cons("ggg: out", Cons("hhh: ccc fff iii", Cons("iii: out", Nil))))))))));
-const exampleRead : Read<Device>(render, exampleLines) = MkRead(render, exampleLines, exampleRack, trivial);
+const exampleRead : Read<Device>(render, exampleLines) = MkRead(exampleRack, trivial);
 
 // Challenge: "these are all of the paths from you to out", the puzzle's five, as paths of the
 // specification. Each wire names its line of the example and the output on it.
 function Route(ds : List<Word>) -> Prop = Path(exampleRack, out)[you, ds]
 erased function viaBbbDddGgg() -> Route(Cons(you, Cons(bbb, Cons(ddd, Cons(ggg, single(out)))))) =
-  Hop(exampleRack, out, MkWire(exampleRack, There(Here), Here), Hop(exampleRack, out, MkWire(exampleRack, There(There(Here)), Here),
-    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(Here)))), Here), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(There(There(Here))))))), Here),
-      Arrive(exampleRack, out)))))
+  Hop(MkWire(There(Here), Here), Hop(MkWire(There(There(Here)), Here),
+    Hop(MkWire(There(There(There(There(Here)))), Here), Hop(MkWire(There(There(There(There(There(There(There(Here))))))), Here),
+      Arrive))))
 erased function viaBbbEee() -> Route(Cons(you, Cons(bbb, Cons(eee, single(out))))) =
-  Hop(exampleRack, out, MkWire(exampleRack, There(Here), Here), Hop(exampleRack, out, MkWire(exampleRack, There(There(Here)), There(Here)),
-    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(Here))))), Here), Arrive(exampleRack, out))))
+  Hop(MkWire(There(Here), Here), Hop(MkWire(There(There(Here)), There(Here)),
+    Hop(MkWire(There(There(There(There(There(Here))))), Here), Arrive)))
 erased function viaCccDddGgg() -> Route(Cons(you, Cons(ccc, Cons(ddd, Cons(ggg, single(out)))))) =
-  Hop(exampleRack, out, MkWire(exampleRack, There(Here), There(Here)), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(Here))), Here),
-    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(Here)))), Here), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(There(There(Here))))))), Here),
-      Arrive(exampleRack, out)))))
+  Hop(MkWire(There(Here), There(Here)), Hop(MkWire(There(There(There(Here))), Here),
+    Hop(MkWire(There(There(There(There(Here)))), Here), Hop(MkWire(There(There(There(There(There(There(There(Here))))))), Here),
+      Arrive))))
 erased function viaCccEee() -> Route(Cons(you, Cons(ccc, Cons(eee, single(out))))) =
-  Hop(exampleRack, out, MkWire(exampleRack, There(Here), There(Here)), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(Here))), There(Here)),
-    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(Here))))), Here), Arrive(exampleRack, out))))
+  Hop(MkWire(There(Here), There(Here)), Hop(MkWire(There(There(There(Here))), There(Here)),
+    Hop(MkWire(There(There(There(There(There(Here))))), Here), Arrive)))
 erased function viaCccFff() -> Route(Cons(you, Cons(ccc, Cons(fff, single(out))))) =
-  Hop(exampleRack, out, MkWire(exampleRack, There(Here), There(Here)), Hop(exampleRack, out, MkWire(exampleRack, There(There(There(Here))), There(There(Here))),
-    Hop(exampleRack, out, MkWire(exampleRack, There(There(There(There(There(There(Here)))))), Here), Arrive(exampleRack, out))))
+  Hop(MkWire(There(Here), There(Here)), Hop(MkWire(There(There(There(Here))), There(There(Here))),
+    Hop(MkWire(There(There(There(There(There(There(Here)))))), Here), Arrive)))
 
 // A small rack, certified at compile time with the table the program would build: two paths,
 // you -> out and you -> aaa -> out. `out` has no line; aaa's entry has rank 0, you's rank 1.
@@ -554,8 +553,8 @@ erased function viaCccFff() -> Route(Cons(you, Cons(ccc, Cons(fff, single(out)))
 //   aaa: out
 const smallRack : List<Device> = Cons(MkDevice(you, two(aaa, out)), Cons(MkDevice(aaa, single(out)), Nil));
 function smallTab(cy : Bin, ry : Bin, ca : Bin, ra : Bin) -> Tab<Word, Info(smallRack)> =
-  Node(Node(Leaf, wordCode(aaa), aaa, MkInfo(smallRack, MkListed(smallRack, MkDevice(aaa, single(out)), There(Here)), ca, ra), Leaf),
-    wordCode(you), you, MkInfo(smallRack, MkListed(smallRack, MkDevice(you, two(aaa, out)), Here), cy, ry), Leaf)
+  Node(Node(Leaf, wordCode(aaa), aaa, MkInfo(MkListed(MkDevice(aaa, single(out)), There(Here)), ca, ra), Leaf),
+    wordCode(you), you, MkInfo(MkListed(MkDevice(you, two(aaa, out)), Here), cy, ry), Leaf)
 const three : Bin = B1(one);
 const smallTwo : Id<String>[reportOn(smallRack, smallTab(B0(one), one, one, BZ)), "2"] = Refl;
 // a count too high, and a rank that an output doesn't lower, are refused

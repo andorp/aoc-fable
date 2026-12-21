@@ -650,19 +650,19 @@ erased function relocate(ins : List<Instr>, a : Name, b : Name, p : Pos, e : Id<
 // The joint between two steps: the derivation the hint points to must be of
 // the name the instruction names. A run-time test, made a proof by `nameSound`.
 function expect(erased ins : List<Instr>, want : Name, s : Derived(ins)) -> Option<Found(ins, want)> =
-  whenTrue(nameEq(s.n, want), (ok) => Some(MkFound(ins, want, s.p, relocate(ins, s.n, want, s.p, nameSound(s.n, want, ok))(s.d))), None)
+  whenTrue(nameEq(s.n, want), (ok) => Some(MkFound(s.p, relocate(ins, s.n, want, s.p, nameSound(s.n, want, ok))(s.d))), None)
 
 // The three rules, applied at run time. Each checks its own condition.
 function viaFrom(erased ins : List<Instr>, n : Name, dx : Offset, dy : Offset, m : Name, erased given : Elem[From(n, dx, dy, m), ins],
     start : Found(ins, m)) -> Option<Derived(ins)> = switch shift(start.p, dx, dy) {
   None => None;
-  Some(p) => whenTrue(holds(shift(start.p, dx, dy), p), (ok) => Some(MkDerived(ins, n, p, ByFrom(ins, given, start.d, ok))), None);
+  Some(p) => whenTrue(holds(shift(start.p, dx, dy), p), (ok) => Some(MkDerived(n, p, ByFrom(given, start.d, ok))), None);
 }
 
 function viaBetween(erased ins : List<Instr>, n : Name, a : Name, b : Name, erased given : Elem[Between(n, a, b), ins],
     left : Found(ins, a), right : Found(ins, b)) -> Option<Derived(ins)> = switch halfway(left.p, right.p) {
   None => None;
-  Some(p) => whenTrue(holds(halfway(left.p, right.p), p), (ok) => Some(MkDerived(ins, n, p, ByBetween(ins, given, left.d, right.d, ok))), None);
+  Some(p) => whenTrue(holds(halfway(left.p, right.p), p), (ok) => Some(MkDerived(n, p, ByBetween(given, left.d, right.d, ok))), None);
 }
 
 // A derivation of every placed name, in the order the plain code placed
@@ -691,7 +691,7 @@ function deriveBy(erased ins : List<Instr>, l : Listed(ins), sa : Option<Derived
 }
 
 function deriveFrom(erased ins : List<Instr>, i : Instr, erased given : Elem[i, ins], sa : Option<Derived(ins)>, sb : Option<Derived(ins)>) -> Option<Derived(ins)> = switch i {
-  At(n, q) => Some(MkDerived(ins, n, q, ByAt(ins, given)));
+  At(n, q) => Some(MkDerived(n, q, ByAt(given)));
   From(n, dx, dy, m) => switch sa {
     None => None;
     Some(s) => switch expect(ins, m, s) { None => None; Some(start) => viaFrom(ins, n, dx, dy, m, given, start); };
@@ -801,7 +801,7 @@ function certify(ins : List<Instr>, t : Tree, d : Derived(ins)) -> Option<Answer
   whenTrue(allClosed((n : Name) => relevantIn(t, n), (n : Name) => pointIn(t, n), ins), (closed) =>
     whenTrue(relevantIn(t, shovel), (rs) => switch expect(ins, shovel, d) {
       None => None;
-      Some(f) => Some(MkAnswer(ins, f.p, f.d,
+      Some(f) => Some(MkAnswer(f.p, f.d,
         uniqueOf(ins, (n : Name) => relevantIn(t, n), (n : Name) => pointIn(t, n), closed, rs, f.p, f.d)));
     }, None), None)
 
@@ -818,7 +818,7 @@ effect function solve(txt : String) -{IO}-> String {
       const raws : Array<Raw> = arrayNew()!;
       for (l of lines) { arrayPush(raws, l.raw)!; }
       const p = locate(raws)!;
-      const listed : Array<Listed(ins)> = arrayFromList(reverse(listedAll(ins, ins, Whole(ins), Nil)))!;
+      const listed : Array<Listed(ins)> = arrayFromList(reverse(listedAll(ins, ins, Whole, Nil)))!;
       const memo = deriveAll(ins, p, listed)!;
       switch (hashMapGet(p.ids, "SHOVEL")!) {
         None => { return "refused: no instruction mentions the SHOVEL"; }

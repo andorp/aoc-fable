@@ -403,7 +403,7 @@ effect function explore(m : Microwave) -{IO}-> List<Reached(m.n)> {
   const pairs = zip(finAll(m.n), toList(m.buttons));
   const seen = hashSetNew()!;
   hashSetAdd(seen, 0)!;
-  const start = MkReached(m.n, 0, Nil);
+  const start = MkReached(0, Nil);
   let found : List<Reached(m.n)> = Cons(start, Nil);
   let level : List<Reached(m.n)> = Cons(start, Nil);
   let more = true;
@@ -413,7 +413,7 @@ effect function explore(m : Microwave) -{IO}-> List<Reached(m.n)> {
       for (p of pairs) {
         const w = quickCap(p.snd, e.v);
         if (hashSetAdd(seen, w)!) {
-          const f = MkReached(m.n, w, appendList(e.path, Cons(p.fst, Nil)));
+          const f = MkReached(w, appendList(e.path, Cons(p.fst, Nil)));
           next = Cons(f, next);
           found = Cons(f, found);
         }
@@ -459,7 +459,7 @@ function certify(m : Microwave, set : List<Reached(m.n)>) -> Option<Answer(m)> =
     (sound) => whenTrue(ascending(m.n, set),
       (asc) => whenTrue(listed(m.n, 0, set),
         (start) => whenTrue(closedAll(m.n, m.buttons, indexOf(m.n, set), set),
-          (closed) => Some(MkAnswer(m, set, sound, complete(m, set, start, closed), distinctOf(m.n, set, asc))),
+          (closed) => Some(MkAnswer(set, sound, complete(m, set, start, closed), distinctOf(m.n, set, asc))),
           None),
         None),
       None),

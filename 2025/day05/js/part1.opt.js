@@ -307,16 +307,16 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
 
 function endsWith(s, p) {
   return BigInt(s.length) >= BigInt(p.length) && s.slice(Number(BigInt(s.length) - BigInt(p.length)), Number(BigInt(s.length))) === p;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -524,7 +524,7 @@ function half($p0) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -539,7 +539,7 @@ function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
   }
 }
 
-function takeNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -570,7 +570,7 @@ function takeNat($p0, $p1) {
   }
 }
 
-function dropNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat($p0, $p1) {
   while (true) {
     let n = $p0;
     let xs = $p1;
@@ -965,7 +965,7 @@ function underBin(b, h) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dintervals$m$fits(l, h, a, b) {
+function $n$d$n$d$d$n$d$n$d$dlib$dintervals$m$fits(l, h, a, b) {
   return both(binLeq(l, a), (((a) => (((b) => a ? b : false))(underBin(b, h))))(binLeBy(a, b, false)));
 }
 
@@ -975,7 +975,7 @@ function nodeOf(l, h, a, b, left, right) {
     case "None": { return None; }
     default: { const $s$1 = right; switch ($s$1.tag) {
   case "None": { return None; }
-  default: return whenTrue($d$d$d$d$d$d$d$d$d$dlib$dintervals$m$fits(l, h, a, b), (ok) => Some(INode(a, b, $s.value, $s$1.value)), None);
+  default: return whenTrue($n$d$n$d$d$n$d$n$d$dlib$dintervals$m$fits(l, h, a, b), (ok) => Some(INode(a, b, $s.value, $s$1.value)), None);
 } }
   }
 }
@@ -992,10 +992,10 @@ function ivsFrom(fuel, bs, l, h) {
 }
 
 function splitAt(f, bs, k, l, h) {
-  const $s = dropNat(k, bs);
+  const $s = $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat(k, bs);
   switch ($s.tag) {
     case "Nil": { return None; }
-    default: { let mid = $s.head; const a = mid.a; const b = mid.b; return nodeOf(l, h, a, b, ivsFrom(f, takeNat(k, bs), l, Some(a)), ivsFrom(f, $s.tail, inc(b), h)); }
+    default: { let mid = $s.head; const a = mid.a; const b = mid.b; return nodeOf(l, h, a, b, ivsFrom(f, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(k, bs), l, Some(a)), ivsFrom(f, $s.tail, inc(b), h)); }
   }
 }
 
@@ -1476,12 +1476,12 @@ const exampleDoc = MkDoc(exampleDb);
 const exampleKnown = listedAll(exampleDb.ranges, Nil);
 
 function knownAt(i) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(exampleKnown, intToNat(i));
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(exampleKnown, intToNat(i));
 }
 
 const nothing = None;
 
-const goodHints = Cons(nothing, Cons($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(exampleKnown, intToNat(3n)), Cons(nothing, Cons($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(exampleKnown, intToNat(2n)), Cons($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(exampleKnown, intToNat(1n)), Cons(nothing, Nil))))));
+const goodHints = Cons(nothing, Cons($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(exampleKnown, intToNat(3n)), Cons(nothing, Cons($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(exampleKnown, intToNat(2n)), Cons($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(exampleKnown, intToNat(1n)), Cons(nothing, Nil))))));
 
 const twoBlocks = Cons(MkBlock(binFrom(BZ, Cons(D3, Nil)), binFrom(BZ, Cons(D5, Nil))), Cons(MkBlock(bin2(D1, D0), bin2(D2, D0)), Nil));
 

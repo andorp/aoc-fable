@@ -31,7 +31,7 @@ Today's ideas:
 
 On the FableScript side: why a proof wants a `data` of tokens rather than strings, `eq` on a derived enumeration inside the
 specification, and proofs by computation over a state machine. Hitchhiker sections: §5 (refinement by `switch`), §7 (Π types), §9 (`Id`),
-§16 (derived instances), §23 (erasure). Checked with the released fable 0.48.0.
+§16 (derived instances), §23 (erasure). Written for the released fable 0.48.0, checked with 0.48.1.
 
 It builds on [2025 Day 6](../../2025/day06/README.md), where a one-pass program was also proven equal to a specification that reads
 the input another way (pieces against a pass), and on `Digit` and `charsOf` from earlier days
@@ -288,7 +288,7 @@ erased function runIs(ts : List<Tok>) -> Id<Int>[run(ts), suffixSum<Tok>(at, ts)
 
 ```fable
 data Answer(text : String) { MkAnswer(n : Int, erased ok : Id<Int>[n, total(text)]) }
-function answer(text : String) -> Answer(text) = MkAnswer(text, run(tokensOf(text)), runIs(tokensOf(text)))
+function answer(text : String) -> Answer(text) = MkAnswer(run(tokensOf(text)), runIs(tokensOf(text)))
 ```
 
 There is no test and no `Option`: every text has an answer, and its proof is the theorem. What is printed is the specification's sum, for

@@ -27,7 +27,7 @@ Today's ideas:
 On the FableScript side: hints, what the checker can refute by itself (an `impossible` arm), and pins for
 numbers too large to count to. Hitchhiker sections: §6 (indexed families), §9 (`prop`), §5 (`impossible`),
 §23 (erasure). "2026 Day N" below is a day of the year this repository started with. Checked with the
-released fable 0.48.0.
+released fable 0.48.0, checked with 0.48.1.
 
 ## 1. Product IDs, valid and invalid
 
@@ -502,7 +502,7 @@ for every rule.
 ```fable
 const takeTurns : Id<String>[sumText(MkRange(id2(D9, D5, trivial), id3(D1, D1, D5, trivial))), "210"] = Refl;
 const addedOnce : Id<String>[sumText(MkRange(MkId(D1, Cons(D1, Cons(D1, Cons(D0, Nil))), trivial), MkId(D1, Cons(D1, Cons(D1, Cons(D2, Nil))), trivial))), "1111"] = Refl;
-erased function sevenIsValid(h : IsRepeated(intToNat(7))) -> Absurd = noneInvalid(Z, eleven, Beyond(Z, eleven, Refl), trivial, intToNat(7), h)(Refl)(Refl)
+erased function sevenIsValid(h : IsRepeated(intToNat(7))) -> Absurd = noneInvalid(Z, eleven, Beyond(eleven, Refl), trivial, intToNat(7), h)(Refl)(Refl)
 ```
 
 `takeTurns` is the puzzle's 95-115, with 99 and then 111. `addedOnce` is 1110-1112. `sevenIsValid` says what the rule leaves out: a sequence

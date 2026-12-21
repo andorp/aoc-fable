@@ -192,7 +192,7 @@ data Rearranged(program : List<Color>) {
 // `rearrange` gives `None`, never a wrong number.
 function answer(program : List<Color>) -> Option<Rearranged(program)> {
   const out = rearrange(program);
-  return whenTrue(followsTrick(R, bagOf(program), out), (ok) => Some(MkRearranged(program, out, ok)), None);
+  return whenTrue(followsTrick(R, bagOf(program), out), (ok) => Some(MkRearranged(out, ok)), None);
 }
 
 // Challenge: "what distance would the rearranged program cause the robot to

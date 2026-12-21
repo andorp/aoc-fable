@@ -21,7 +21,7 @@ Today's ideas:
 - **Counting pairs, one coordinate at a time.** An occurrence is a (position, way) pair. Eight counts of positions, each a theorem we already
   have, add up to the count of pairs, because a pair names its way ([`lib/ways.fab`](../../lib/ways.fab)'s `byWays`).
 
-Hitchhiker sections: §9 (`prop`, `Id`), §16 (derived instances), §23 (erasure), §25 (recursion and the stack). Checked with the released fable 0.48.0.
+Hitchhiker sections: §9 (`prop`, `Id`), §16 (derived instances), §23 (erasure), §25 (recursion and the stack). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The letters
 
@@ -194,7 +194,7 @@ erased function counted(g : Grid, h : List<List<Flags>>, ok : IsTrue(allPass<Cel
 
 ```fable
 function certifyOn(g : Grid, h : List<List<Flags>>, lg : List<List<Cell>>, erased e : Id<List<List<Cell>>>[laid(g, h), lg]) -> Option<Answer(g)> =
-  whenTrue(allPass<Cell>(cellOk, lg), (ok) => Some(MkAnswer(g, sumOf<Way>(waysCount(lg), allWays), answerOk(g, h, lg, e, ok))), None)
+  whenTrue(allPass<Cell>(cellOk, lg), (ok) => Some(MkAnswer(sumOf<Way>(waysCount(lg), allWays), answerOk(g, h, lg, e, ok))), None)
 ```
 
 The labelled grid is built once and passed with the erased equation that it is `laid(g, h)` ([2025 Day 8](../../2025/day08/README.md)). Written as
@@ -342,7 +342,7 @@ function ends(a : Option<Letter>, b : Option<Letter>) -> Bool =
   (isAt(a, LM) ? isAt(b, LS) : false) ? true : (isAt(b, LM) ? isAt(a, LS) : false)
 function xTest(x : Letter, ns : List<Option<Letter>>) -> Bool =
   eq(x, LA) ? (ends(ringAt<Letter>(ns, NorthWest), ringAt<Letter>(ns, SouthEast)) ? ends(ringAt<Letter>(ns, NorthEast), ringAt<Letter>(ns, SouthWest)) : false) : false
-function solve(g : Grid) -> Answer2(g) = MkAnswer2(g, countPasses<Letter>(xTest, g), counted(g))
+function solve(g : Grid) -> Answer2(g) = MkAnswer2(countPasses<Letter>(xTest, g), counted(g))
 ```
 
 This is the competitive programmer's test: an A, and at the two ends of each diagonal an M and an S, in either order. `countPasses`

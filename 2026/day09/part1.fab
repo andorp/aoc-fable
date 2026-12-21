@@ -236,13 +236,13 @@ erased function atRow(b : Board, r : Nat, c : Nat, row : List<Tile>, e : Id<Opti
 // Challenge: "| is a vertical trace. It connects to the tiles above and below
 // it". A known trace's side, deduced from the tile itself.
 function given(erased b : Board, erased r : Nat, erased c : Nat, s : Shape, erased isAt : Id<Option<Tile>>[at(b, r, c), Some(Trace(s))], d : Dir) -> Known(b, r, c, d) =
-  MkKnown(b, r, c, d, points(s, d), ByTile(b, isAt))
+  MkKnown(points(s, d), ByTile(isAt))
 
 // Helper: a cell before any deduction: a known trace knows its four sides.
 function initCell(erased b : Board, erased r : Nat, erased c : Nat, t : Tile, erased isAt : Id<Option<Tile>>[at(b, r, c), Some(t)]) -> Cell(b, r, c) = switch t {
-  Wall => MkCell(b, r, c, t, isAt, None, None, None, None);
-  Damaged => MkCell(b, r, c, t, isAt, None, None, None, None);
-  Trace(s) => MkCell(b, r, c, t, isAt, Some(given(b, r, c, s, isAt, Up)), Some(given(b, r, c, s, isAt, Right)),
+  Wall => MkCell(t, isAt, None, None, None, None);
+  Damaged => MkCell(t, isAt, None, None, None, None);
+  Trace(s) => MkCell(t, isAt, Some(given(b, r, c, s, isAt, Up)), Some(given(b, r, c, s, isAt, Right)),
                      Some(given(b, r, c, s, isAt, Down)), Some(given(b, r, c, s, isAt, Left)));
 }
 
@@ -253,14 +253,14 @@ function initCell(erased b : Board, erased r : Nat, erased c : Nat, t : Tile, er
 function initLine(erased b : Board, erased r : Nat, erased c : Nat, row : List<Tile>, cells : List<Tile>,
     erased onRow : Id<Option<List<Tile>>>[nth<List<Tile>>(grid(b), r), Some(row)],
     erased left : Id<List<Tile>>[dropNat<Tile>(c, row), cells]) -> Line(b, r)[c] = switch cells {
-  Nil => LEnd(b, r, trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left)));
-  Cons(t, more) => LCell(b, r, initCell(b, r, c, t, trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left))),
+  Nil => LEnd(trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left)));
+  Cons(t, more) => LCell(initCell(b, r, c, t, trans(atRow(b, r, c, row, onRow), dropNth(c, row, cells, left))),
                          initLine(b, r, S(c), row, more, onRow, dropStep(c, row, cells, left)));
 }
 
 function initGrid(erased b : Board, erased r : Nat, rows : List<List<Tile>>, erased left : Id<List<List<Tile>>>[dropNat<List<Tile>>(r, grid(b)), rows]) -> Grid(b)[r] = switch rows {
-  Nil => GEnd(b, dropNth(r, grid(b), rows, left));
-  Cons(row, more) => GRow(b, initLine(b, r, Z, row, row, dropNth(r, grid(b), rows, left), Refl),
+  Nil => GEnd(dropNth(r, grid(b), rows, left));
+  Cons(row, more) => GRow(initLine(b, r, Z, row, row, dropNth(r, grid(b), rows, left), Refl),
                           initGrid(b, S(r), more, dropStep(r, grid(b), rows, left)));
 }
 
@@ -304,7 +304,7 @@ erased function wallBlocks(b : Board, r : Nat, c : Nat, d : Dir, qr : Nat, qc : 
 function across(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erased here : IsTrue(live(at(b, r, c))), erased qr : Nat, erased qc : Nat,
     erased near : Id<Option<Pos>>[nb(r, c, d), Some(MkPos(qr, qc))], t : Tile, erased isAt : Id<Option<Tile>>[at(b, qr, qc), Some(t)],
     facing : Option<Known(b, qr, qc, opp(d))>) -> Option<Known(b, r, c, d)> = switch t {
-  Wall => Some(MkKnown(b, r, c, d, false, ByBlocked(b, here, wallBlocks(b, r, c, d, qr, qc, near, isAt))));
+  Wall => Some(MkKnown(false, ByBlocked(here, wallBlocks(b, r, c, d, qr, qc, near, isAt))));
   Trace(s) => mirrored(b, r, c, d, here, qr, qc, near, facing);
   Damaged => mirrored(b, r, c, d, here, qr, qc, near, facing);
 }
@@ -312,14 +312,14 @@ function across(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erase
 function mirrored(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erased here : IsTrue(live(at(b, r, c))), erased qr : Nat, erased qc : Nat,
     erased near : Id<Option<Pos>>[nb(r, c, d), Some(MkPos(qr, qc))], facing : Option<Known(b, qr, qc, opp(d))>) -> Option<Known(b, r, c, d)> = switch facing {
   None => None;
-  Some(k) => switch k { MkKnown(v, why) => Some(MkKnown(b, r, c, d, v, ByMirror(b, here, near, why))); };
+  Some(k) => switch k { MkKnown(v, why) => Some(MkKnown(v, ByMirror(here, near, why))); };
 }
 
 // One side of a live cell, from its neighbour (kept if already known).
 function look(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erased here : IsTrue(live(at(b, r, c))), old : Option<Known(b, r, c, d)>, n : Nb(b, r, c, d)) -> Option<Known(b, r, c, d)> = switch old {
   Some(k) => Some(k);
   None => switch n {
-    NOff(off) => Some(MkKnown(b, r, c, d, false, ByBlocked(b, here, off)));
+    NOff(off) => Some(MkKnown(false, ByBlocked(here, off)));
     NCell<qr, qc>(near, y) => switch y {
       MkCell(t, isAt, u, ri, dn, le) => across(b, r, c, d, here, qr, qc, near, t, isAt, sideK(b, qr, qc, opp(d), y));
     };
@@ -342,11 +342,11 @@ function byPair(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erase
 function samePair(erased b : Board, erased r : Nat, erased c : Nat, d : Dir, erased here : IsTrue(live(at(b, r, c))), a : Dir, e : Dir,
     v1 : Bool, erased w1 : Side(b)[r, c, a, v1], v2 : Bool, erased w2 : Side(b)[r, c, e, v2], erased split : IsTrue(apart(a, e, d))) -> Option<Known(b, r, c, d)> {
   if (v1) {
-    if (v2) { return Some(MkKnown(b, r, c, d, false, ByTwo(b, here, w1, w2, split))); }
+    if (v2) { return Some(MkKnown(false, ByTwo(here, w1, w2, split))); }
     return None;
   }
   if (v2) { return None; }
-  return Some(MkKnown(b, r, c, d, true, ByTwo(b, here, w1, w2, split)));
+  return Some(MkKnown(true, ByTwo(here, w1, w2, split)));
 }
 
 // Helper: the first answer of two.
@@ -376,11 +376,11 @@ function updateLive(erased b : Board, erased r : Nat, erased c : Nat, t : Tile, 
   whenTrue(live(Some(t)), (ok) => settle(b, r, c, t, isAt, liveHere(b, r, c, t, isAt, ok),
       look(b, r, c, Up, liveHere(b, r, c, t, isAt, ok), u, nu), look(b, r, c, Right, liveHere(b, r, c, t, isAt, ok), ri, nr),
       look(b, r, c, Down, liveHere(b, r, c, t, isAt, ok), dn, nd), look(b, r, c, Left, liveHere(b, r, c, t, isAt, ok), le, nl)),
-    MkCell(b, r, c, t, isAt, u, ri, dn, le))
+    MkCell(t, isAt, u, ri, dn, le))
 
 function settle(erased b : Board, erased r : Nat, erased c : Nat, t : Tile, erased isAt : Id<Option<Tile>>[at(b, r, c), Some(t)], erased here : IsTrue(live(at(b, r, c))),
     u : Option<Known(b, r, c, Up)>, ri : Option<Known(b, r, c, Right)>, dn : Option<Known(b, r, c, Down)>, le : Option<Known(b, r, c, Left)>) -> Cell(b, r, c) =
-  MkCell(b, r, c, t, isAt,
+  MkCell(t, isAt,
     fill(b, r, c, Up, here, u, Right, ri, Down, dn, Left, le, trivial, trivial, trivial),
     fill(b, r, c, Right, here, ri, Up, u, Down, dn, Left, le, trivial, trivial, trivial),
     fill(b, r, c, Down, here, dn, Up, u, Right, ri, Left, le, trivial, trivial, trivial),
@@ -403,8 +403,8 @@ erased function offBlocks(b : Board, r : Nat, c : Nat, d : Dir, qr : Nat, qc : N
 
 // The neighbour to the right: the next cell of the line, or the end.
 function rightNb(erased b : Board, erased r : Nat, erased c : Nat, rest : Line(b, r)[S(c)]) -> Nb(b, r, c, Right) = switch rest {
-  LEnd(off) => NOff(b, r, c, Right, offBlocks(b, r, c, Right, r, S(c), Refl, off));
-  LCell(y, more) => NCell(b, r, c, Right, Refl, y);
+  LEnd(off) => NOff(offBlocks(b, r, c, Right, r, S(c), Refl, off));
+  LCell(y, more) => NCell(Refl, y);
 }
 
 // Helper: the line above, walked along with the current one: none above
@@ -415,18 +415,18 @@ data Above(b : Board)[r : Nat, c : Nat] {
 }
 
 function upNb(erased b : Board, erased r : Nat, erased c : Nat, a : Above(b)[r, c]) -> Nb(b, r, c, Up) = switch a {
-  ATop => NOff(b, r, c, Up, trivial);
+  ATop => NOff(trivial);
   ARow<k, c1>(line) => switch line {
-    LEnd(off) => NOff(b, r, c, Up, offBlocks(b, r, c, Up, k, c, Refl, off));
-    LCell(y, rest) => NCell(b, r, c, Up, Refl, y);
+    LEnd(off) => NOff(offBlocks(b, r, c, Up, k, c, Refl, off));
+    LCell(y, rest) => NCell(Refl, y);
   };
 }
 
 function upNext(erased b : Board, erased r : Nat, erased c : Nat, a : Above(b)[r, c]) -> Above(b)[r, S(c)] = switch a {
-  ATop => ATop(b);
+  ATop => ATop;
   ARow<k, c1>(line) => switch line {
-    LEnd(off) => ARow(b, LEnd(b, k, offNext(b, k, c, off)));
-    LCell(y, rest) => ARow(b, rest);
+    LEnd(off) => ARow(LEnd(offNext(b, k, c, off)));
+    LCell(y, rest) => ARow(rest);
   };
 }
 
@@ -439,18 +439,18 @@ data Below(b : Board, r : Nat)[c : Nat] {
 
 function downNb(erased b : Board, erased r : Nat, erased c : Nat, w : Below(b, r)[c]) -> Nb(b, r, c, Down) = switch w {
   BRow(line) => switch line {
-    LEnd(off) => NOff(b, r, c, Down, offBlocks(b, r, c, Down, S(r), c, Refl, off));
-    LCell(y, rest) => NCell(b, r, c, Down, Refl, y);
+    LEnd(off) => NOff(offBlocks(b, r, c, Down, S(r), c, Refl, off));
+    LCell(y, rest) => NCell(Refl, y);
   };
-  BNone(off) => NOff(b, r, c, Down, offBlocks(b, r, c, Down, S(r), c, Refl, cong((o : Option<List<Tile>>) => tileIn(o, c), off)));
+  BNone(off) => NOff(offBlocks(b, r, c, Down, S(r), c, Refl, cong((o : Option<List<Tile>>) => tileIn(o, c), off)));
 }
 
 function downNext(erased b : Board, erased r : Nat, erased c : Nat, w : Below(b, r)[c]) -> Below(b, r)[S(c)] = switch w {
   BRow(line) => switch line {
-    LEnd(off) => BRow(b, r, LEnd(b, S(r), offNext(b, S(r), c, off)));
-    LCell(y, rest) => BRow(b, r, rest);
+    LEnd(off) => BRow(LEnd(offNext(b, S(r), c, off)));
+    LCell(y, rest) => BRow(rest);
   };
-  BNone(off) => BNone(b, r, off);
+  BNone(off) => BNone(off);
 }
 
 // Helper: a cell gained a side in this sweep (`look` and `fill` keep the
@@ -473,21 +473,21 @@ data Swept(b : Board, r : Nat, c : Nat) { MkSwept(line : Line(b, r)[c], changed 
 // One sweep of a line: each cell sees its new left neighbour, its old right
 // one, the new line above and the old line below.
 function sweepLine(erased b : Board, erased r : Nat, erased c : Nat, line : Line(b, r)[c], nl : Nb(b, r, c, Left), up : Above(b)[r, c], down : Below(b, r)[c]) -> Swept(b, r, c) = switch line {
-  LEnd(off) => MkSwept(b, r, c, LEnd(b, r, off), false);
+  LEnd(off) => MkSwept(LEnd(off), false);
   LCell(x, rest) => sweepOn(b, r, c, x, update(b, r, c, x, upNb(b, r, c, up), rightNb(b, r, c, rest), downNb(b, r, c, down), nl), rest, up, down);
 }
 
 function sweepOn(erased b : Board, erased r : Nat, erased c : Nat, x : Cell(b, r, c), y : Cell(b, r, c), rest : Line(b, r)[S(c)], up : Above(b)[r, c], down : Below(b, r)[c]) -> Swept(b, r, c) =
-  consCell(b, r, c, y, grew(b, r, c, x, y), sweepLine(b, r, S(c), rest, NCell(b, r, S(c), Left, Refl, y), upNext(b, r, c, up), downNext(b, r, c, down)))
+  consCell(b, r, c, y, grew(b, r, c, x, y), sweepLine(b, r, S(c), rest, NCell(Refl, y), upNext(b, r, c, up), downNext(b, r, c, down)))
 
 function consCell(erased b : Board, erased r : Nat, erased c : Nat, y : Cell(b, r, c), g : Bool, s : Swept(b, r, S(c))) -> Swept(b, r, c) = switch s {
-  MkSwept(line, ch) => MkSwept(b, r, c, LCell(b, r, y, line), g ? true : ch);
+  MkSwept(line, ch) => MkSwept(LCell(y, line), g ? true : ch);
 }
 
 // Helper: the line below row r, as `sweepLine` wants it.
 function belowOf(erased b : Board, erased r : Nat, rest : Grid(b)[S(r)]) -> Below(b, r)[Z] = switch rest {
-  GEnd(off) => BNone(b, r, off);
-  GRow(line, more) => BRow(b, r, line);
+  GEnd(off) => BNone(off);
+  GRow(line, more) => BRow(line);
 }
 
 // A swept grid, and whether the sweep deduced anything.
@@ -495,16 +495,16 @@ data SweptG(b : Board, r : Nat) { MkSweptG(grid : Grid(b)[r], changed : Bool) }
 
 // One sweep of the grid, top to bottom.
 function sweepGrid(erased b : Board, erased r : Nat, g : Grid(b)[r], above : Above(b)[r, Z]) -> SweptG(b, r) = switch g {
-  GEnd(off) => MkSweptG(b, r, GEnd(b, off), false);
-  GRow(line, rest) => sweepRest(b, r, sweepLine(b, r, Z, line, NOff(b, r, Z, Left, trivial), above, belowOf(b, r, rest)), rest);
+  GEnd(off) => MkSweptG(GEnd(off), false);
+  GRow(line, rest) => sweepRest(b, r, sweepLine(b, r, Z, line, NOff(trivial), above, belowOf(b, r, rest)), rest);
 }
 
 function sweepRest(erased b : Board, erased r : Nat, s : Swept(b, r, Z), rest : Grid(b)[S(r)]) -> SweptG(b, r) = switch s {
-  MkSwept(line, ch) => consRow(b, r, line, ch, sweepGrid(b, S(r), rest, ARow(b, line)));
+  MkSwept(line, ch) => consRow(b, r, line, ch, sweepGrid(b, S(r), rest, ARow(line)));
 }
 
 function consRow(erased b : Board, erased r : Nat, line : Line(b, r)[Z], ch : Bool, s : SweptG(b, S(r))) -> SweptG(b, r) = switch s {
-  MkSweptG(g, ch2) => MkSweptG(b, r, GRow(b, line, g), ch ? true : ch2);
+  MkSweptG(g, ch2) => MkSweptG(GRow(line, g), ch ? true : ch2);
 }
 
 // ---------------------------------------------------------------------------
@@ -906,7 +906,7 @@ data Answer(b : Board) {
 // The certificate: the closure test, then the proofs.
 function certify(erased b : Board, g : Grid(b)[Z]) -> Option<Answer(b)> =
   whenTrue(closed(views(b, g)), (ok) =>
-    Some(MkAnswer(b, views(b, g), tilesOf(b, g), soundOf(b, g),
+    Some(MkAnswer(views(b, g), tilesOf(b, g), soundOf(b, g),
       (r : Nat, c : Nat, d : Dir, v : Bool, w : Side(b)[r, c, d, v]) => complete(b, g, ok, r, c, d, v, w),
       shapedOf(views(b, g), ok))), None)
 
@@ -1012,7 +1012,7 @@ function parseBoard(txt : String) -> Option<Board> {
 function deduce(b : Board) -> Grid(b)[Z] {
   let g : Grid(b)[Z] = initGrid(b, Z, grid(b), Refl);
   while (true) {
-    const s = sweepGrid(b, Z, g, ATop(b));
+    const s = sweepGrid(b, Z, g, ATop);
     g = s.grid;
     if (!s.changed) { break; }
   }

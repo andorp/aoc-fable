@@ -43,7 +43,7 @@ Each year has its own page, with a table of its days and the ideas each one teac
 ## Running a solution
 
 You need the `fable` compiler (and `node` for the JavaScript builds). The solutions check with the
-released fable 0.48.0 (except 2026's Days 4–6, see [its page](2026/README.md)). They import what the
+released fable 0.48.1. They import what the
 release's standard library lacks from [`lib/`](lib/README.md), by relative path
 (`"../../lib/prop.fab"`). The FableScript reference
 (`HITCHHIKER-GUIDE.md`, `HANDBOOK.md`) is not part of this repository: the solutions expect a local

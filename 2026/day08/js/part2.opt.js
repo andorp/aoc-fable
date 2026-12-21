@@ -277,7 +277,7 @@ function natToIntAcc($p0, $p1) {
   }
 }
 
-function parseUnsigned(s) {
+function $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(s) {
   return parseIntStr(s) >= 0n && String$whas$wEq.eq(showInt(parseIntStr(s)), s) ? Some(parseIntStr(s)) : None;
 }
 
@@ -307,7 +307,7 @@ function newtonF($p0, $p1, $p2, $p3) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -390,9 +390,9 @@ function paramsFrom(seed, start, len) {
   case "None": { return None; }
   default: { const $s$2 = len; switch ($s$2.tag) {
   case "None": { return None; }
-  default: { const $s$3 = parseUnsigned($s$1.value); switch ($s$3.tag) {
+  default: { const $s$3 = $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned($s$1.value); switch ($s$3.tag) {
   case "None": { return None; }
-  default: { let a = $s$3.value; const $s$4 = parseUnsigned($s$2.value); switch ($s$4.tag) {
+  default: { let a = $s$3.value; const $s$4 = $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned($s$2.value); switch ($s$4.tag) {
   case "None": { return None; }
   default: return a >= 1n && !((BigInt(s.length) === 0n)) && letters(stringSplit(s, "")) ? Some(MkParams(stringSplit(s, ""), a, $s$4.value)) : None;
 } }
@@ -783,7 +783,7 @@ function bfollow($p0, $p1, $p2) {
     let $v = hops;
     switch ($v.tag) {
       case "Nil": { if (binToInt(p) < lengthAcc(seed, 0n)) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(seed, toNat(p));
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(seed, toNat(p));
 } else {
   return None;
 } }

@@ -315,16 +315,16 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
 
 function endsWith(s, p) {
   return BigInt(s.length) >= BigInt(p.length) && s.slice(Number(BigInt(s.length) - BigInt(p.length)), Number(BigInt(s.length))) === p;
-}
-
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
 }
 
 function arrayFill(n, x) {
@@ -483,7 +483,7 @@ function decideBool(b) {
   return Fails;
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -531,7 +531,7 @@ function half($p0) {
   }
 }
 
-function takeNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -562,7 +562,7 @@ function takeNat($p0, $p1) {
   }
 }
 
-function dropNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat($p0, $p1) {
   while (true) {
     let n = $p0;
     let xs = $p1;
@@ -1184,7 +1184,7 @@ function pages(u) {
 }
 
 function samePage(x, y) {
-  return natEq(numFrom(Z, numDigits(x)), numFrom(Z, numDigits(y)));
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(numFrom(Z, numDigits(x)), numFrom(Z, numDigits(y)));
 }
 
 function says(r, x, y) {
@@ -1239,14 +1239,14 @@ function ruleOf(s) {
 const noUpdate = MkUpdate(Nil, numOfDigits(D0, Cons(D0, Nil)), Nil);
 
 function middleOf(xs) {
-  return cutAt(takeNat(half(lengthNat(xs)), xs), dropNat(half(lengthNat(xs)), xs));
+  return cutAt($n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(half(lengthNat(xs)), xs), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat(half(lengthNat(xs)), xs));
 }
 
 function cutAt(front, rest) {
   const $s = rest;
   switch ($s.tag) {
     case "Nil": { return noUpdate; }
-    default: { let m = $s.head; let back = $s.tail; return evenly(front, m, back, decideBool(natEq(lengthNat(front), lengthNat(back)))); }
+    default: { let m = $s.head; let back = $s.tail; return evenly(front, m, back, decideBool($n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(lengthNat(front), lengthNat(back)))); }
   }
 }
 

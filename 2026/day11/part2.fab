@@ -221,11 +221,11 @@ erased function oneMore(i : Instr, rest : List<Instr>, x : Int, v : Int, p : Pro
   oneMoreBy(i, rest, x, step(i, x), v, p)(Refl)
 
 erased function oneMoreBy(i : Instr, rest : List<Instr>, x : Int, y : Int, v : Int, p : Produces(rest)[y, v]) -> (q : Id<Int>[step(i, x), y]) -> Produces(Cons(i, rest))[x, v] = switch p {
-  Made<z> => (q) => transport((w : Int) => Produces(Cons(i, rest))[x, run(rest, w)], q)(Made(Cons(i, rest)));
+  Made<z> => (q) => transport((w : Int) => Produces(Cons(i, rest))[x, run(rest, w)], q)(Made);
 }
 
 erased function onlyStarts(prog : List<Instr>, v : Int, x : Int) -> (e : Elem<Int>[x, starts(prog, v)]) -> Produces(prog)[x, v] = switch prog {
-  Nil => (e) => elemCase<Int, Produces(Nil)[x, v]>(x, v, Nil, e)((q) => transport((w : Int) => Produces(Nil)[x, w], q)(Made(Nil)))((later) => switch later { });
+  Nil => (e) => elemCase<Int, Produces(Nil)[x, v]>(x, v, Nil, e)((q) => transport((w : Int) => Produces(Nil)[x, w], q)(Made))((later) => switch later { });
   Cons(i, rest) => (e) => oneMore(i, rest, x, v, onlyStarts(rest, v, step(i, x))(originsOnly(i.op, i.cond, x, starts(rest, v))(e)));
 }
 
@@ -319,10 +319,10 @@ erased function ones(ys : List<Int>) -> Counted<Int>[ys, total(constant(1), ys)]
 
 // Challenge: "figure out every location ID which produces the item number".
 erased function census(prog : List<Instr>, v : Int) -> Census(prog, v) =
-  MkCensus(prog, v, starts(prog, v), (x, p) => everyOf(prog, v, x, p), (x, e) => onlyStarts(prog, v, x)(e), onceOf(prog, v))
+  MkCensus(starts(prog, v), (x, p) => everyOf(prog, v, x, p), (x, e) => onlyStarts(prog, v, x)(e), onceOf(prog, v))
 
 // Challenge: "How many location IDs produce item number 2026?"
-function count(prog : List<Instr>, v : Int) -> Answer(prog, v) = MkAnswer(prog, v, readAt(sweep(prog, constant(1)), v), census(prog, v),
+function count(prog : List<Instr>, v : Int) -> Answer(prog, v) = MkAnswer(readAt(sweep(prog, constant(1)), v), census(prog, v),
   (o) => transport((n : Int) => Counted<Int>[starts(prog, v), n],
                    trans(sweepOk(o, prog, constant(1), v), sym(readAtOk(sweep(prog, constant(1)), v))))(ones(starts(prog, v))))
 
@@ -363,8 +363,7 @@ const exampleNot : IsTrue(not(run(exampleRead.items, 413) === pi)) = trivial;
 // were found by brute force outside FableScript. Four location IDs, two of
 // them negative, produce -2; two produce -8; none produces 0.
 const shortLines : List<String> = Cons("acc = acc + 5 if acc < 0", Cons("acc = 3 - acc if acc > 1", Cons("acc = acc + -2 if acc < 2", Nil)));
-const shortRead : Read<Instr>(render, shortLines) = MkRead(render, shortLines,
-  Cons(MkInstr(Add(5), Less(0)), Cons(MkInstr(SubFrom(3), Greater(1)), Cons(MkInstr(Add(0 - 2), Less(2)), Nil))), trivial);
+const shortRead : Read<Instr>(render, shortLines) = MkRead(Cons(MkInstr(Add(5), Less(0)), Cons(MkInstr(SubFrom(3), Greater(1)), Cons(MkInstr(Add(0 - 2), Less(2)), Nil))), trivial);
 
 const shortStarts : Id<List<Int>>[starts(shortRead.items, 0 - 2), Cons(0 - 2, Cons(3, Cons(0 - 5, Cons(0, Nil))))] = Refl;
 const shortFour : Id<Int>[located(shortLines, shortRead, 0 - 2).n, 4] = Refl;

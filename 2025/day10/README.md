@@ -27,7 +27,7 @@ Today's ideas:
 - **A potential instead of a paper argument.** The reference relies on "twice is nothing, order doesn't matter". The certificate never does: it bounds
   plans with repeats and in any order directly, by [Day 10](../../2026/day10/README.md)'s potential argument, one induction over the plan.
 
-Hitchhiker sections: §6 and §19 (indexed families, `Fin`, `Vec`), §9 (`prop`), §23 (erasure). Checked with the released fable 0.48.0.
+Hitchhiker sections: §6 and §19 (indexed families, `Fin`, `Vec`), §9 (`prop`), §23 (erasure). Written for the released fable 0.48.0, checked with 0.48.1.
 
 ## 1. The machines
 
@@ -220,7 +220,7 @@ function certify(m : Machine, plan : List<Fin[m.b]>, t : Cube<Nat>[m.n]) -> Opti
   whenTrue(configures(m, plan), (reached) =>
     whenTrue(heightsOk<m.n, m.b>(m.goal, m.buttons, t), (ok) =>
       whenTrue(natLeq(lengthNat<Fin[m.b]>(plan), cubeAt<Nat, m.n>(t, allOff(m.n))), (le) =>
-        Some(MkSolved(m, lengthNat<Fin[m.b]>(plan), fewestOf(m, t, plan, reached, ok, le))), None), None), None)
+        Some(MkSolved(lengthNat<Fin[m.b]>(plan), fewestOf(m, t, plan, reached, ok, le))), None), None), None)
 ```
 
 The answer is `data Answer(ms) { MkAnswer(total : Nat, erased ok : Total(Fewest)[ms, total]) }`, built machine by machine. Two answers for the same

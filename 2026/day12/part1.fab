@@ -219,7 +219,7 @@ function readRooms(e : Nat, cn : Nat, names : List<String>, ls : List<String>, m
     Some(b) => switch grid(S(e), readTile, dropNat(S(S(e)), ls)) {
       None => None;
       Some(s) => switch readRooms(e, cn, names, dropNat(S(natAdd(S(e), S(e))), ls), k) { None => None; Some(rs) =>
-        Some(VCons(MkRoom(e, cn, b, s), rs)); };
+        Some(VCons(MkRoom(b, s), rs)); };
     };
   };
 }
@@ -227,7 +227,7 @@ function readRooms(e : Nat, cn : Nat, names : List<String>, ls : List<String>, m
 // keep what was read only if it prints back
 function keepSchematic(text : List<String>, w : Plan, names : Vec<String>[w.cn], start : Fin[w.cn])
     -> Option<Schematic(text)> =
-  whenTrue(reads(w, names, start, text), (ok) => Some(MkSchematic(text, w, names, start, ok)), None)
+  whenTrue(reads(w, names, start, text), (ok) => Some(MkSchematic(w, names, start, ok)), None)
 function readNamed(text : List<String>, e : Nat, cn : Nat, names : List<String>) -> Option<Schematic(text)> =
   switch readRooms(e, cn, names, text, cn) {
   None => None;
@@ -284,18 +284,17 @@ erased function sameLookP(w : Plan, k : Nat, t : Fin[w.cn], p : Pos)
 // So a walk on one is a walk on the other.
 erased function toBlocks(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, to : Pos, n : Nat,
     wk : Walk(workshop(w, k, t), from)[to, n]) -> Walk(blk(w, S(k), t), from)[to, n] = switch wk {
-  Stay(o) => Stay(blk(w, S(k), t), from, transport((z : Option<Tile>) => IsTrue(floor(z)), sameLookP(w, k, t, from))(
+  Stay(o) => Stay(transport((z : Option<Tile>) => IsTrue(floor(z)), sameLookP(w, k, t, from))(
     o));
   Step<p, q, n1>(w1, d, e, o) =>
-    Step(blk(w, S(k), t), from, toBlocks(w, k, t, from, p, n1, w1), d, e,
+    Step(toBlocks(w, k, t, from, p, n1, w1), d, e,
     transport((z : Option<Tile>) => IsTrue(floor(z)), sameLookP(w, k, t, q))(o));
 }
 erased function fromBlocks(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, to : Pos, n : Nat,
     wk : Walk(blk(w, S(k), t), from)[to, n]) -> Walk(workshop(w, k, t), from)[to, n] = switch wk {
-  Stay(o) => Stay(workshop(w, k, t), from,
-    transport((z : Option<Tile>) => IsTrue(floor(z)), sym(sameLookP(w, k, t, from)))(o));
+  Stay(o) => Stay(transport((z : Option<Tile>) => IsTrue(floor(z)), sym(sameLookP(w, k, t, from)))(o));
   Step<p, q, n1>(w1, d, e, o) =>
-    Step(workshop(w, k, t), from, fromBlocks(w, k, t, from, p, n1, w1), d, e,
+    Step(fromBlocks(w, k, t, from, p, n1, w1), d, e,
     transport((z : Option<Tile>) => IsTrue(floor(z)), sym(sameLookP(w, k, t, q)))(o));
 }
 
@@ -363,12 +362,12 @@ erased function nbBack(p : Pos, d : Dir, q : Pos) -> (e : Id<Option<Pos>>[nbP(p,
 erased function stepFirst<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], p : Pos, d : Dir, q : Pos,
     e : Id<Option<Pos>>[nbP(p, d), Some(q)], op : IsTrue(floor(lookP(g, p))), to : Pos, n : Nat,
     wk : Walk<h, w>(g, q)[to, n]) -> Walk<h, w>(g, p)[to, S(n)] = switch wk {
-  Stay(o) => Step(g, p, Stay(g, p, op), d, e, o);
-  Step<a, b, k>(w1, d2, e2, o2) => Step(g, p, stepFirst(g, p, d, q, e, op, a, k, w1), d2, e2, o2);
+  Stay(o) => Step(Stay(op), d, e, o);
+  Step<a, b, k>(w1, d2, e2, o2) => Step(stepFirst(g, p, d, q, e, op, a, k, w1), d2, e2, o2);
 }
 erased function walkBack<h : Nat, w : Nat>(g : Vec<Vec<Tile>[w]>[h], from : Pos, to : Pos, n : Nat,
     wk : Walk<h, w>(g, from)[to, n]) -> Walk<h, w>(g, to)[from, n] = switch wk {
-  Stay(o) => Stay(g, from, o);
+  Stay(o) => Stay(o);
   Step<p, q, k>(w1, d, e, o) =>
     stepFirst(g, q, opp(d), p, nbBack(p, d, q)(e), o, from, k, walkBack(g, from, p, k, w1));
 }
@@ -801,7 +800,7 @@ erased function viaOf(l : Links, f : Four<Option<Mark>>, r : Dir, q : Dir, v : B
   None => (h) => switch h { };
   Some(d) => switch y {
     None => (h) => switch h { };
-    Some(k) => (h) => MkVia(l, f, r, q, v, d, k.dist, eo, cong((z : Option<Mark>) => distOf(z), ey),
+    Some(k) => (h) => MkVia(d, k.dist, eo, cong((z : Option<Mark>) => distOf(z), ey),
       sumIsSound(v, d, k.dist, h));
   };
 }
@@ -1235,7 +1234,7 @@ data Sub(w : Plan, k : Nat, o : Option<Fin[w.cn]>,
 erased function subIn(w : Plan, k : Nat, o : Option<Fin[w.cn]>, y : Pos)
     -> (h : IsTrue(floor(lookInP(size(w, k), asRooms(w, k), o, y)))) -> Sub(w, k, o, y) = switch o {
   None => switch y { MkPos(r, c) => (h) => switch h { }; };
-  Some(t2) => switch y { MkPos(r, c) => (h) => MkSub(w, k, Some(t2), MkPos(r, c), t2, Refl, h); };
+  Some(t2) => switch y { MkPos(r, c) => (h) => MkSub(t2, Refl, h); };
 }
 erased function subOf(w : Plan, k : Nat, t : Fin[w.cn], p : Pos, y : Pos, hy : IsTrue(inside(size(w, k), y)))
     -> (h : IsTrue(floor(lookP(blk(w, S(k), t), place(size(w, k), p, y))))) -> Sub(w, k, lookP(bigOf(w, t), p), y) =
@@ -1294,8 +1293,8 @@ erased function arrive(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p
     d : Dir, i : Nat, li : IsTrue(natLt(i, size(w, k))), n : Nat, trip : Trip(w, k, b, t, p0, d0, i0)[p2, d, i, n],
     u : Sub(w, k, lookP(bigOf(w, t), p2), doorPos(w, k, d, i)))
       -> Now(w, k, b, t, p0, d0, i0)[place(size(w, k), p2, doorPos(w, k, d, i)), n] = switch u {
-  MkSub(t3, et, fl) => MkNow(w, k, b, t, p0, d0, i0, p2, d, i, n, trip, t3, et, doorPos(w, k, d, i),
-    sideInside(d, last(w.e, k), i)(li), Z, Stay(blk(w, k, t3), doorPos(w, k, d, i), fl));
+  MkSub(t3, et, fl) => MkNow(p2, d, i, n, trip, t3, et, doorPos(w, k, d, i),
+    sideInside(d, last(w.e, k), i)(li), Z, Stay(fl));
 }
 
 // `Cross` as a lemma: a hypothesis can't be applied in a constructor's erased field, but it can in an argument here.
@@ -1305,7 +1304,7 @@ erased function crossed(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], 
     d2 : Dir, i2 : Nat, n1 : Nat, c : IsTrue(claim(index(t2, b), door(w, k, d, i), door(w, k, d2, i2), n1)), p2 : Pos,
       en : Id<Option<Pos>>[nbP(p, d2), Some(p2)], hf : IsTrue(isSome(lookP(bigOf(w, t), p2))))
     -> Trip(w, k, b, t, p0, d0, i0)[p2, opp(d2), i2, S(natAdd(n1, n))] =
-      Cross(w, k, b, t, p0, d0, i0, p, d, i, n, before, t2, et, d2, i2, n1, c, p2, en, hf)
+      Cross(p, d, i, n, before, t2, et, d2, i2, n1, c, p2, en, hf)
 
 // One step more: inside the square, or across its side (`moved`, lib/paste.fab).
 erased function moveOn(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], p0 : Pos,
@@ -1317,8 +1316,8 @@ erased function moveOn(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k
       -> (o : IsTrue(floor(lookP(blk(w, S(k), t), q)))) -> Now(w, k, b, t, p0, d0, i0)[q, S(natAdd(n1, n0))] =
       switch mv {
   Within(y2, e2, hy2) => (o) =>
-    MkNow(w, k, b, t, p0, d0, i0, p, d, i, n0, trip, t2, et, y2, hy2, S(n1),
-    Step(blk(w, k, t2), doorPos(w, k, d, i), wk, go, e2, floorIn(w, k, t, p, y2, t2, et, hy2)(o)));
+    MkNow(p, d, i, n0, trip, t2, et, y2, hy2, S(n1),
+    Step(wk, go, e2, floorIn(w, k, t, p, y2, t2, et, hy2)(o)));
   Across(p2, i2, ex, en, li) => (o) => arrive(w, k, b, t, p0, d0, i0, p2, opp(go), i2, li, S(natAdd(n1, n0)),
     crossed(w, k, b, t, p0, d0, i0, p, d, i, n0, trip, t2, et, go, i2, n1, ih(t2, d, i, go, i2, n1)(
       endAt(blk(w, k, t2), doorPos(w, k, d, i), y, doorPos(w, k, go, i2), n1, ex)(wk)), p2, en,
@@ -1363,7 +1362,7 @@ erased function reportEq(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn],
     -> (trip : Trip(w, k, b, t, p0, d0, i0)[p, d, i, n0])
       -> (et : Id<Option<Fin[w.cn]>>[lookP(bigOf(w, t), p), Some(t2)])
       -> Report(w, k, b, t, p0, d0, i0, big, q, y)[natAdd(n1, n0)] = switch e {
-  Refl => (trip) => (et) => MkReport(w, k, b, t, p0, d0, i0, p, q, y, d, i, n0, trip, t2, et, n1, c);
+  Refl => (trip) => (et) => MkReport(d, i, n0, trip, t2, et, n1, c);
 }
 erased function report(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k, b), t : Fin[w.cn], p0 : Pos,
     d0 : Dir, i0 : Nat, li : IsTrue(natLt(i0, size(w, k))), big : Pos, q : Dir, y : Nat,
@@ -1373,7 +1372,7 @@ erased function report(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Claims(w, k
       -> Report(w, k, b, t, p0, d0, i0, big, q, y)[n] = (wk) =>
   reportAt(w, k, b, ih, t, p0, d0, i0, big, q, y, ly, place(size(w, k), big, doorPos(w, k, q, y)), n,
     tripOf(w, k, b, ih, t, p0, d0, i0, place(size(w, k), p0, doorPos(w, k, d0, i0)),
-      arrive(w, k, b, t, p0, d0, i0, p0, d0, i0, li, Z, Begin(w, k, b, t, p0, d0, i0),
+      arrive(w, k, b, t, p0, d0, i0, p0, d0, i0, li, Z, Begin,
         subOf(w, k, t, p0, doorPos(w, k, d0, i0), sideInside(d0, last(w.e, k), i0)(li))(
         startFloor(blk(w, S(k), t), place(size(w, k), p0, doorPos(w, k, d0, i0)),
         place(size(w, k), big, doorPos(w, k, q, y)), n, wk))),
@@ -1534,7 +1533,7 @@ erased function stays(w : Plan, k : Nat, b : Vec<Links>[w.cn], t : Fin[w.cn], p0
     ne : Id<Bool>[natEq(i0, middle(w, k)), false], p : Pos, d : Dir, i : Nat, n : Nat,
     trip : Trip(w, k, b, t, sidePos(p0, w.e, j0), p0, i0)[p, d, i, n])
     -> Still(sidePos(p0, w.e, j0), p0, i0)[p, d, i] = switch trip {
-  Begin => MkStill(sidePos(p0, w.e, j0), p0, i0);
+  Begin => MkStill;
   Cross(p1, d1, i1, m, before, t2, et, d2, i2, n1, c, p2, en, hf) =>
     switch noCross(w, k, b, t, p0, j0, i0, ne, p1, d1, i1, t2, d2, i2, n1, c, p2, en, hf,
     stays(w, k, b, t, p0, j0, i0, ne, p1, d1, i1, m, before)) { };
@@ -1741,7 +1740,7 @@ erased function trailToWalk<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], from : P
   None => (wk) => (ok) => switch ok { };
   Some(q) => (wk) => (ok) => trailWalk(g, from, goal, total, r, q, inc(acc))(
     lengthIs(g, from, q, S(toNat(acc)), toNat(inc(acc)), sym(incSound(acc)))(
-      Step(g, from, wk, d, e, andL(floor(lookP(g, q)), trail(g, goal, total, r, q, inc(acc)), ok))))(
+      Step(wk, d, e, andL(floor(lookP(g, q)), trail(g, goal, total, r, q, inc(acc)), ok))))(
     andR(floor(lookP(g, q)), trail(g, goal, total, r, q, inc(acc)), ok));
 }
 erased function gwayWalk<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], from : Pos, goal : Pos, o : Option<Bin>,
@@ -1752,7 +1751,7 @@ erased function gwayWalk<h : Nat, v : Nat>(g : Vec<Vec<Tile>[v]>[h], from : Pos,
   Some(total) => (e) => (ok) =>
     lengthIs(g, from, goal, toNat(total), toNat(n), cong((z : Option<Bin>) => toNat(binOr(z)), e))(
     trailWalk(g, from, goal, total, ds, from, BZ)(
-      Stay(g, from, andL(floor(lookP(g, from)), trail(g, goal, total, ds, from, BZ), ok)))(
+      Stay(andL(floor(lookP(g, from)), trail(g, goal, total, ds, from, BZ), ok)))(
       andR(floor(lookP(g, from)), trail(g, goal, total, ds, from, BZ), ok)));
 }
 erased function groundUp(w : Plan, t : Fin[w.cn], l : Links, ws : Ways,
@@ -1786,7 +1785,7 @@ erased function outWalk(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, p : Pos, t
       -> Walk(blk(w, S(k), t), from)[place(size(w, k), p, y), natAdd(n1, n0)] = switch wk {
   Stay(o) => so;
   Step<y1, y2, n2>(w1, d, e, o) =>
-    Step(blk(w, S(k), t), from, outWalk(w, k, t, from, p, t2, et, x, n0, so, y1, n2, w1), d,
+    Step(outWalk(w, k, t, from, p, t2, et, x, n0, so, y1, n2, w1), d,
     stepIn(size(w, k), p, y1, d, y2)(e), floorOut(w, k, t, p, y2, t2, et)(o));
 }
 
@@ -1802,9 +1801,9 @@ erased function entered(w : Plan, k : Nat, t : Fin[w.cn], from : Pos, p : Pos, d
     -> (o : IsTrue(floor(lookP(blk(w, S(k), t), place(size(w, k), p, midPos(w, k, d))))))
     -> Walk(blk(w, S(k), t), from)[place(size(w, k), p, midPos(w, k, d)), n] = switch a {
   AtStart(p0, d0, e) => (o) => endAt(blk(w, S(k), t), from, from, place(size(w, k), p0, midPos(w, k, d0)), Z, e)(
-    Stay(blk(w, S(k), t), from, transport((z : Pos) => IsTrue(floor(lookP(blk(w, S(k), t), z))), sym(e))(o)));
+    Stay(transport((z : Pos) => IsTrue(floor(lookP(blk(w, S(k), t), z))), sym(e))(o)));
   AtNext(p1, x, p2, n1, en, wk) => (o) =>
-    Step(blk(w, S(k), t), from, wk, x, stepOver(last(w.e, k), p1, x, middle(w, k), p2)(en), o);
+    Step(wk, x, stepOver(last(w.e, k), p1, x, middle(w, k), p2)(en), o);
 }
 
 // a route on squares is a walk
@@ -1883,7 +1882,7 @@ erased function crossWalk(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w,
   None => (wk) => (ok) => switch ok { };
   Some(p2) => (wk) => (ok) => inWalk(w, k, b, ih, t, from, goal, q, total, r, p2, opp(x), inc(acc))(
     transport((z : Nat) => At(w, k, t, from)[p2, opp(x), z], sym(incSound(acc)))(
-      AtNext(w, k, t, from, p, x, p2, toNat(acc), eo, wk)))(ok);
+      AtNext(p, x, p2, toNat(acc), eo, wk)))(ok);
 }
 erased function swayWalk(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, k, b), t : Fin[w.cn], p : Dir,
     q : Dir, o : Option<Bin>, ds : List<Dir>, n : Bin)
@@ -1899,7 +1898,7 @@ erased function swayWalk(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, 
     cong((z : Option<Bin>) => toNat(binOr(z)), e))(
     inWalk(w, k, b, ih, t, place(size(w, k), sidePos(p, w.e, half(w.e)), midPos(w, k, p)), sidePos(q, w.e, half(w.e)),
       q, total, ds, sidePos(p, w.e, half(w.e)), p, BZ)(
-      AtStart(w, k, t, place(size(w, k), sidePos(p, w.e, half(w.e)), midPos(w, k, p)), sidePos(p, w.e, half(w.e)), p,
+      AtStart(sidePos(p, w.e, half(w.e)), p,
         Refl))(ok));
 }
 erased function stepUp(w : Plan, k : Nat, b : Vec<Links>[w.cn], ih : Walks(w, k, b), t : Fin[w.cn], l : Links,
@@ -1940,7 +1939,7 @@ erased function thereIs(w : Plan, k : Nat, b : Vec<Links>[w.cn], lv : Levels(w)[
     ws : Ways, okw : IsTrue(sways(w.e, half(w.e), b, bigOf(w, t), l, ws)), n : Bin,
     e : Id<Option<Bin>>[link(l, Left, Right), Some(n)])
     -> Crossing(workshop(w, k, t), toNat(n)) =
-  MkCrossing(workshop(w, k, t), toNat(n), middle(w, S(k)), middle(w, S(k)), last(w.e, S(k)),
+  MkCrossing(middle(w, S(k)), middle(w, S(k)), last(w.e, S(k)),
     sym(sizeIs(w.e, k, S(w.e))),
     fromBlocks(w, k, t, midPos(w, S(k), Left), midPos(w, S(k), Right), toNat(n),
       stepUp(w, k, b, (t2 : Fin[w.cn], p2 : Dir, q2 : Dir, n2 : Bin) =>
@@ -2261,7 +2260,7 @@ function addGround(w : Plan, erased n : Nat, r : Room(w.e, w.cn), erased rs : Ve
     done : Grounded(w, n, rs), l : Links, f : List<TileField>, y : Ways)
     -> Option<Grounded(w, S(n), VCons(r, rs))> =
   whenTrue(groundRoom(w.e, half(w.e), r.small, l, f), (ok) => whenTrue(gways(w.e, half(w.e), r.small, l, y), (okw) =>
-    Some(MkGrounded(w, S(n), VCons(r, rs), VCons(l, done.links), VCons(f, done.fs),
+    Some(MkGrounded(VCons(l, done.links), VCons(f, done.fs),
       andI(groundRoom(w.e, half(w.e), r.small, l, f), groundAll(w.e, half(w.e), rs, done.links, done.fs), ok,
       done.ok),
       VCons(y, done.ws), andI(gways(w.e, half(w.e), r.small, l, y), gwaysAll(w.e, half(w.e), rs, done.links, done.ws),
@@ -2270,7 +2269,7 @@ function addStep(w : Plan, b : Vec<Links>[w.cn], erased n : Nat, r : Room(w.e, w
     erased rs : Vec<Room(w.e, w.cn)>[n], done : Stepped(w, b, n, rs), l : Links, f : List<Field>, y : Ways)
     -> Option<Stepped(w, b, S(n), VCons(r, rs))> =
   whenTrue(stepRoom(w.e, half(w.e), b, r.big, l, f), (ok) => whenTrue(sways(w.e, half(w.e), b, r.big, l, y), (okw) =>
-    Some(MkStepped(w, b, S(n), VCons(r, rs), VCons(l, done.links), VCons(f, done.fs),
+    Some(MkStepped(VCons(l, done.links), VCons(f, done.fs),
       andI(stepRoom(w.e, half(w.e), b, r.big, l, f), stepAll(w.e, half(w.e), b, rs, done.links, done.fs), ok,
       done.ok),
       VCons(y, done.ws), andI(sways(w.e, half(w.e), b, r.big, l, y),
@@ -2286,7 +2285,7 @@ function squareList<c : Nat>(g : List<List<Fin[c]>>) -> List<Int> =
 effect function groundRooms(w : Plan, erased n : Nat, rooms : Vec<Room(w.e, w.cn)>[n], side : Int, h : Int,
     tab : Array<Option<Bin>>, at0 : Int) -{IO}-> Option<Grounded(w, n, rooms)> {
   return switch rooms {
-    VNil => Some(MkGrounded(w, Z, VNil, VNil, VNil, trivial, VNil, trivial));
+    VNil => Some(MkGrounded(VNil, VNil, trivial, VNil, trivial));
     VCons(r, rs) => groundNext(w, r, rs, groundRooms(w, predN(n), rs, side, h, tab, at0 + 16)!, side, h, tab, at0)!;
   };
 }
@@ -2305,7 +2304,7 @@ effect function stepRooms(w : Plan, b : Vec<Links>[w.cn], erased n : Nat, rooms 
     h : Int, squares : Array<Array<Int>>, old : Array<Option<Bin>>, tab : Array<Option<Bin>>,
     i : Int) -{IO}-> Option<Stepped(w, b, n, rooms)> {
   return switch rooms {
-    VNil => Some(MkStepped(w, b, Z, VNil, VNil, VNil, trivial, VNil, trivial));
+    VNil => Some(MkStepped(VNil, VNil, trivial, VNil, trivial));
     VCons(r, rs) => stepNext(w, b, r, rs, stepRooms(w, b, predN(n), rs, side, h, squares, old, tab, i + 1)!, side, h,
       squares, old, tab, i)!;
   };
@@ -2322,10 +2321,10 @@ function stepWith<n : Nat>(w : Plan, b : Vec<Links>[w.cn], r : Room(w.e, w.cn), 
   addStep(w, b, n, r, rs, g, s.links, s.fields, s.ways)
 
 function firstTower(w : Plan, o : Option<Grounded(w, w.cn, w.rooms)>) -> Option<Tower(w, Z)> =
-  switch o { None => None; Some(g) => Some(MkTower(w, Z, g.links, Ground(w, g.links, g.fs, g.ok, g.ws, g.okw))); }
+  switch o { None => None; Some(g) => Some(MkTower(g.links, Ground(g.links, g.fs, g.ok, g.ws, g.okw))); }
 function nextTower(w : Plan, k : Nat, tw : Tower(w, k), o : Option<Stepped(w, tw.links, w.cn, w.rooms)>)
     -> Option<Tower(w, S(k))> = switch o { None => None; Some(g) =>
-    Some(MkTower(w, S(k), g.links, Next(w, k, tw.links, tw.lv, g.links, g.fs, g.ok, g.ws, g.okw))); }
+    Some(MkTower(g.links, Next(k, tw.links, tw.lv, g.links, g.fs, g.ok, g.ws, g.okw))); }
 
 // The whole workshop: room T once more, with the theorems of section 11.
 function keepAnswer(w : Plan, k : Nat, t : Fin[w.cn], b : Vec<Links>[w.cn], erased low : Levels(w)[k, b], l : Links,
@@ -2338,7 +2337,7 @@ function answerBy(w : Plan, k : Nat, t : Fin[w.cn], b : Vec<Links>[w.cn], erased
     erased ws : Ways, erased okw : IsTrue(sways(w.e, half(w.e), b, bigOf(w, t), l, ws)), o : Option<Bin>,
       erased e : Id<Option<Bin>>[link(l, Left, Right), o]) -> Option<Answer(w, k, t)> = switch o {
   None => None;
-  Some(n) => Some(MkAnswer(w, k, t, n, thereIs(w, k, b, low, t, l, ws, okw, n, e),
+  Some(n) => Some(MkAnswer(n, thereIs(w, k, b, low, t, l, ws, okw, n, e),
     leastIs(w, k, b, low, t, l, fs, ok, n, e)));
 }
 
@@ -2368,7 +2367,7 @@ function exactly(w : Plan, k : Nat, t : Fin[w.cn], a : Option<Answer(w, shift(k,
   switch a {
   None => None;
   Some(x) => switch x { MkAnswer(n, there, least) =>
-    Some(MkAnswer(w, k, t, n, transport((z : Nat) => Crossing(workshop(w, z, t), toNat(n)), shiftZ(k))(there),
+    Some(MkAnswer(n, transport((z : Nat) => Crossing(workshop(w, z, t), toNat(n)), shiftZ(k))(there),
     transport((z : Nat) => Fewest(w, z, t, toNat(n)), shiftZ(k))(least))); };
 }
 
@@ -2420,8 +2419,7 @@ const rT : Fin[S(S(S(S(Z))))] = FZ;
 const rt : Fin[S(S(S(S(Z))))] = FS(FZ);
 const r9 : Fin[S(S(S(S(Z))))] = FS(FS(FZ));
 const r2 : Fin[S(S(S(S(Z))))] = FS(FS(FS(FZ)));
-const roomT : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
-  five(five(r9, r2, rt, rt, r9),
+const roomT : Room(exE, S(S(S(S(Z))))) = MkRoom(five(five(r9, r2, rt, rt, r9),
     five(r2, r9, r2, r9, rt),
     five(rT, rT, rt, r2, rT),
     five(rt, rt, rt, r2, r9),
@@ -2431,8 +2429,7 @@ const roomT : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
     five(Floor, Floor, Wall, Floor, Floor),
     five(Wall, Floor, Floor, Floor, Wall),
     five(Wall, Wall, Floor, Wall, Wall)));
-const roomLowT : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
-  five(five(rt, r9, rt, rt, r9),
+const roomLowT : Room(exE, S(S(S(S(Z))))) = MkRoom(five(five(rt, r9, rt, rt, r9),
     five(r9, rt, r2, rt, rt),
     five(rt, r9, rt, r9, rt),
     five(rt, rt, r2, r2, rt),
@@ -2442,8 +2439,7 @@ const roomLowT : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
     five(Floor, Floor, Wall, Floor, Floor),
     five(Wall, Floor, Floor, Wall, Wall),
     five(Wall, Wall, Floor, Wall, Wall)));
-const room9 : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
-  five(five(r9, r2, r2, r2, r9),
+const room9 : Room(exE, S(S(S(S(Z))))) = MkRoom(five(five(r9, r2, r2, r2, r9),
     five(rt, rt, rt, r9, rt),
     five(rt, r2, rt, rt, rt),
     five(rt, r9, rt, r2, r9),
@@ -2453,8 +2449,7 @@ const room9 : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
     five(Floor, Floor, Wall, Floor, Floor),
     five(Wall, Floor, Wall, Wall, Wall),
     five(Wall, Wall, Floor, Wall, Wall)));
-const room2 : Room(exE, S(S(S(S(Z))))) = MkRoom(exE, S(S(S(S(Z)))),
-  five(five(r9, r2, r2, r9, r9),
+const room2 : Room(exE, S(S(S(S(Z))))) = MkRoom(five(five(r9, r2, r2, r9, r9),
     five(r2, r2, r2, rt, r2),
     five(r2, r2, r2, rt, r2),
     five(r9, rt, r2, r2, r2),
@@ -2480,7 +2475,7 @@ const exampleReads : IsTrue(reads(exPlan, exNames, rT,
 // and these don't: two rooms with one name (the printout agrees, but which room is a "T"?), a name of two
 // characters, and a start that is not room T. Two rooms of one tile are enough to show it.
 function dotRoom(t : Fin[S(S(Z))]) -> Room(Z, S(S(Z))) =
-  MkRoom(Z, S(S(Z)), VCons(VCons(t, VNil), VNil), VCons(VCons(Floor, VNil), VNil))
+  MkRoom(VCons(VCons(t, VNil), VNil), VCons(VCons(Floor, VNil), VNil))
 const dotPlan : Plan = MkPlan(Z, S(S(Z)), VCons(dotRoom(FZ), VCons(dotRoom(FS(FZ)), VNil)));
 function printsFrom(x : String, y : String, start : Fin[dotPlan.cn]) -> Bool =
   reads(dotPlan, VCons(x, VCons(y, VNil)), start,

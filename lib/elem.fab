@@ -119,13 +119,13 @@ erased function elemSnd<A>(x : A, xs : List<A>, ys : List<A>, m : Elem<A>[x, ys]
   Cons(y, t) => There(elemSnd(x, t, ys, m));
 }
 erased function elemSplit<A>(x : A, xs : List<A>, ys : List<A>, m : Elem<A>[x, appendList(xs, ys)]) -> Or(Elem<A>[x, xs], Elem<A>[x, ys]) = switch xs {
-  Nil => InR(Elem<A>[x, Nil], Elem<A>[x, ys], m);
+  Nil => InR(m);
   Cons(y, t) => elemCase<A, Or(Elem<A>[x, Cons(y, t)], Elem<A>[x, ys])>(x, y, appendList(t, ys), m)
-    ((s) => InL(Elem<A>[x, Cons(y, t)], Elem<A>[x, ys], elemHead(x, y, t, s)))((later) => splitStep(x, y, t, ys, elemSplit(x, t, ys, later)));
+    ((s) => InL(elemHead(x, y, t, s)))((later) => splitStep(x, y, t, ys, elemSplit(x, t, ys, later)));
 }
 erased function splitStep<A>(x : A, y : A, t : List<A>, ys : List<A>, o : Or(Elem<A>[x, t], Elem<A>[x, ys])) -> Or(Elem<A>[x, Cons(y, t)], Elem<A>[x, ys]) = switch o {
-  InL(a) => InL(Elem<A>[x, Cons(y, t)], Elem<A>[x, ys], There(a));
-  InR(b) => InR(Elem<A>[x, Cons(y, t)], Elem<A>[x, ys], b);
+  InL(a) => InL(There(a));
+  InR(b) => InR(b);
 }
 
 // membership in map(f, xs) (2025 Day 7 part 2): the image of an element is in it, and each of its elements is an image
@@ -138,10 +138,10 @@ prop From<A, B>(f : (A) -> B, xs : List<A>, y : B) { MkFrom(x : A, m : Elem<A>[x
 erased function elemUnmap<A, B>(f : (A) -> B, y : B, xs : List<A>, m : Elem<B>[y, map<A, B>(f, xs)]) -> From<A, B>(f, xs, y) = switch xs {
   Nil => impossible "nothing is in map(f, Nil)";
   Cons(x, t) => elemCase<B, From<A, B>(f, Cons(x, t), y)>(y, f(x), map<A, B>(f, t), m)
-    ((e) => MkFrom(f, Cons(x, t), y, x, Here, sym(e)))((later) => fromThere<A, B>(f, x, t, y, elemUnmap(f, y, t, later)));
+    ((e) => MkFrom(x, Here, sym(e)))((later) => fromThere<A, B>(f, x, t, y, elemUnmap(f, y, t, later)));
 }
 erased function fromThere<A, B>(f : (A) -> B, x : A, t : List<A>, y : B, r : From<A, B>(f, t, y)) -> From<A, B>(f, Cons(x, t), y) = switch r {
-  MkFrom(z, m, e) => MkFrom(f, Cons(x, t), y, z, There(m), e);
+  MkFrom(z, m, e) => MkFrom(z, There(m), e);
 }
 
 // n is the number of elements
@@ -169,7 +169,7 @@ data Listed<A>(xs : List<A>) { MkListed(i : A, erased given : Elem<A>[i, xs]) }
 // `listedAll(xs, xs, Whole(xs), Nil)`.
 function listedAll<A>(erased xs : List<A>, t : List<A>, erased s : Suffix<A>(xs)[t], acc : List<Listed<A>(xs)>) -> List<Listed<A>(xs)> = switch t {
   Nil => acc;
-  Cons(i, rest) => listedAll(xs, rest, Drop(xs, s), Cons(MkListed(xs, i, widen(xs, i, t, s)(Here)), acc));
+  Cons(i, rest) => listedAll(xs, rest, Drop(s), Cons(MkListed(i, widen(xs, i, t, s)(Here)), acc));
 }
 
 // some elements of xs, in the order they have there: each one is kept or left out
@@ -215,16 +215,16 @@ data Picked<A>(xs : List<A>) { MkPicked(a : A, b : A, erased on : Sub<A>[Cons(a,
 function pickOne<A>(xs : List<A>, k : Nat) -> Option<PickedOne<A>(xs)> = switch xs {
   Nil => None;
   Cons(x, rest) => switch k {
-    Z => Some(MkPickedOne(Cons(x, rest), x, Keep(subNone(rest))));
-    S(j) => switch pickOne(rest, j) { None => None; Some(o) => Some(MkPickedOne(Cons(x, rest), o.b, Leave(o.on))); };
+    Z => Some(MkPickedOne(x, Keep(subNone(rest))));
+    S(j) => switch pickOne(rest, j) { None => None; Some(o) => Some(MkPickedOne(o.b, Leave(o.on))); };
   };
 }
 // the elements at i and i + 1 + k
 function pickTwo<A>(xs : List<A>, i : Nat, k : Nat) -> Option<Picked<A>(xs)> = switch xs {
   Nil => None;
   Cons(x, rest) => switch i {
-    Z => switch pickOne(rest, k) { None => None; Some(o) => Some(MkPicked(Cons(x, rest), x, o.b, Keep(o.on))); };
-    S(j) => switch pickTwo(rest, j, k) { None => None; Some(t) => Some(MkPicked(Cons(x, rest), t.a, t.b, Leave(t.on))); };
+    Z => switch pickOne(rest, k) { None => None; Some(o) => Some(MkPicked(x, o.b, Keep(o.on))); };
+    S(j) => switch pickTwo(rest, j, k) { None => None; Some(t) => Some(MkPicked(t.a, t.b, Leave(t.on))); };
   };
 }
 

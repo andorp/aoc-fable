@@ -19,13 +19,13 @@ const Some = (value) => ({ tag: "Some", value });
 const Z = { tag: "Z" };
 const S = (pred) => ({ tag: "S", pred });
 
+const Refl = { tag: "Refl" };
+
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
 const VNil = { tag: "VNil" };
 const VCons = (head, tail) => ({ tag: "VCons", head, tail });
-
-const Refl = { tag: "Refl" };
 
 const Color = "Color";
 const R = { tag: "R" };
@@ -155,6 +155,10 @@ function args() {
     }
   }
   return acc;
+}
+
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
 }
 
 function stringSplit(s, sep) {
@@ -287,10 +291,6 @@ function arrayToList(a) {
   return acc;
 }
 
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
-}
-
 function Color$whas$wEq$m$eq($a, $b) {
   const $s = $a;
   switch ($s.tag) {
@@ -361,7 +361,7 @@ function size(prog) {
   return countNat(S(prog.k), 0n);
 }
 
-function natEq($p0, $p1) {
+function part1$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -380,7 +380,7 @@ function natEq($p0, $p1) {
 }
 
 function nextSlot(s, k) {
-  return natEq(s, k) ? Z : S(s);
+  return part1$m$natEq(s, k) ? Z : S(s);
 }
 
 function at($p0, $p1) {
@@ -459,7 +459,7 @@ function slotClash($p0, $p1, $p2, $p3, $p4) {
     let $v = rest;
     switch ($v.tag) {
       case "Nil": { return false; }
-      default: { let spot = $v.head; let more = $v.tail; if (natEq(t, s) && differs(c, spot)) {
+      default: { let spot = $v.head; let more = $v.tail; if (part1$m$natEq(t, s) && differs(c, spot)) {
   return true;
 } else {
   $p0 = c;
@@ -767,7 +767,7 @@ function castOption(same, found) {
   }
 }
 
-function certify(codes, progs) {
+function part1$m$certify(codes, progs) {
   return castOption(revRev(codes, Nil), certifyBack(revOnto(codes, Nil), revOnto(progs, Nil), Done));
 }
 
@@ -790,7 +790,7 @@ function main() {
   const $sw = fewestAll(codes);
   switch ($sw.tag) {
     case "Some": { let progs = $sw.value; {
-  const $sw = certify(codes, progs);
+  const $sw = part1$m$certify(codes, progs);
   switch ($sw.tag) {
     case "Some": { let plan = $sw.value; return showInt(planTotal(plan, 0n)); }
     default: return "no certified answer";

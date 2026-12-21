@@ -246,7 +246,7 @@ function hashMapKeys($d$HashKey$K, m) {
   return reverseOnto(xs, Nil);
 }
 
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -295,7 +295,7 @@ function maxN($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
     let i = $p1;
@@ -751,12 +751,12 @@ function crossAll($p0, $p1, $p2) {
 }
 
 function nth2(g, r, c) {
-  return $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth((((o) => ((($sw) => {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth((((o) => ((($sw) => {
   switch ($sw.tag) {
     case "None": { return Nil; }
     default: return $sw.value;
   }
-}))(o)))($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(g, r)), c);
+}))(o)))($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, r)), c);
 }
 
 function allIx($p0, $p1, $p2) {
@@ -792,7 +792,7 @@ function gridIx(g, rows) {
 }
 
 function posEq(p, q) {
-  return natEq(p.r, q.r) ? natEq(p.c, q.c) : false;
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.r, q.r) ? $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(p.c, q.c) : false;
 }
 
 function atPos(g, p) {
@@ -963,12 +963,12 @@ function lineCount($p0, $p1, $p2, $p3, $p4, $p5, $p6, $p7) {
       case "Nil": { return acc; }
       default: { let x = $v.head; let rest = $v.tail; let $v1 = us; switch ($v1.tag) {
   case "Nil": { let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { $p0 = t; $p1 = None; $p2 = Some(x); $p3 = None; $p4 = Nil; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, None, None, b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
-  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = None; $p2 = Some(x); $p3 = Some(v); $p4 = Nil; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, None, None, b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
+  case "Nil": { $p0 = t; $p1 = None; $p2 = Some(x); $p3 = None; $p4 = Nil; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
+  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = None; $p2 = Some(x); $p3 = Some(v); $p4 = Nil; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
 } }
   default: { let u = $v1.head; let ut = $v1.tail; let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = None; $p4 = ut; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, Some(u), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(ut, Z), b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
-  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = Some(v); $p4 = ut; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, Some(u), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(ut, Z), b, $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
+  case "Nil": { $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = None; $p4 = ut; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
+  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = Some(v); $p4 = ut; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
 } }
 } }
     }
@@ -1545,7 +1545,7 @@ function zeroRow(row, x, y, di) {
 }
 
 function lands(row, q, zero) {
-  return zero ? markedAt($d$d$d$d$d$d$d$d$d$dlib$dlist$m$nth(row, q)) : true;
+  return zero ? markedAt($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(row, q)) : true;
 }
 
 function hinted(row, x, y, dB, q, s) {

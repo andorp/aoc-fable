@@ -299,7 +299,7 @@ erased function markedIs(g : Grid, h : List<List<Mark>>, ok1 : IsTrue(gridIx<Cel
 }
 erased function pairIs(g : Grid, r : Nat, c : Nat, a : Pos, b : Pos, onMap : IsTrue(isSome(nth2<String>(g, r, c))), t : IsTrue(pairMeets(g, MkPos(r, c), a, b)))
     -> Antinode(g)[MkPos(r, c)] =
-  MkAntinode(g, a, b, onMap,
+  MkAntinode(a, b, onMap,
     meetsSame(sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), posEq(a, b), twiceAsFar(MkPos(r, c), a, b), t),
     apartOf(a, b, meetsApart(sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), posEq(a, b), twiceAsFar(MkPos(r, c), a, b), t)),
     meetsFar(sameFrequency(atPos<String>(g, a), atPos<String>(g, b)), posEq(a, b), twiceAsFar(MkPos(r, c), a, b), t))
@@ -393,9 +393,9 @@ function certifyOn(g : Grid, erased h : List<List<Mark>>, lg : List<List<Cell>>,
     ants : List<Ant>, erased ea : Id<List<Ant>>[antsOf(g), ants]) -> Outcome(g) =
   whenTrue(gridIx<Cell>(marksOk(g), lg),
     (ok1) => whenTrue(crossAll<Ant, Ant>(pairsCovered(lg), ants, ants),
-      (ok2) => Certified(g, MkAnswer(g, marksCount(lg), answerOk(g, h, lg, el, ants, ea, ok1, ok2))),
-      Refused(g, "an antinode of a pair of antennas is not marked")),
-    Refused(g, "a mark's pair doesn't make an antinode there"))
+      (ok2) => Certified(MkAnswer(marksCount(lg), answerOk(g, h, lg, el, ants, ea, ok1, ok2))),
+      Refused("an antinode of a pair of antennas is not marked")),
+    Refused("a mark's pair doesn't make an antinode there"))
 erased function answerOk(g : Grid, h : List<List<Mark>>, lg : List<List<Cell>>, el : Id<List<List<Cell>>>[laid(g, h), lg],
     ants : List<Ant>, ea : Id<List<Ant>>[antsOf(g), ants], ok1 : IsTrue(gridIx<Cell>(marksOk(g), lg)), ok2 : IsTrue(crossAll<Ant, Ant>(pairsCovered(lg), ants, ants)))
     -> HowMany<Pos>(IsAntinode(g), marksCount(lg)) =

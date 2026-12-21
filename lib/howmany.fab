@@ -60,13 +60,13 @@ prop Without<A>(x : A, ys : List<A>) {
     others : (y : A, e : Elem<A>[y, ys], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, zs])
 }
 erased function without<A>(x : A, ys : List<A>, e : Elem<A>[x, ys]) -> Without<A>(x, ys) = switch e {
-  Here<z, t> => MkWithout(z, Cons(z, t), t, leqSelf(S(lengthNat(t))), (y, m, apart) => notHere(z, t, y, m, apart));
+  Here<z, t> => MkWithout(t, leqSelf(S(lengthNat(t))), (y, m, apart) => notHere(z, t, y, m, apart));
   There<z, w, t>(later) => withoutStep(z, w, t, without(z, t, later));
 }
 erased function notHere<A>(x : A, t : List<A>, y : A, m : Elem<A>[y, Cons(x, t)], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, t] =
   elemCase<A, Elem<A>[y, t]>(y, x, t, m)((s) => switch apart(s) { })((later) => later)
 erased function withoutStep<A>(x : A, w : A, t : List<A>, r : Without<A>(x, t)) -> Without<A>(x, Cons(w, t)) = switch r {
-  MkWithout(zs, fewer, others) => MkWithout(x, Cons(w, t), Cons(w, zs), fewer, (y, m, apart) => othersStep(x, w, t, zs, others, y, m, apart));
+  MkWithout(zs, fewer, others) => MkWithout(Cons(w, zs), fewer, (y, m, apart) => othersStep(x, w, t, zs, others, y, m, apart));
 }
 erased function othersStep<A>(x : A, w : A, t : List<A>, zs : List<A>, others : (y : A, e : Elem<A>[y, t], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, zs],
     y : A, m : Elem<A>[y, Cons(w, t)], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, Cons(w, zs)] =
@@ -109,7 +109,7 @@ erased function oneHowMany<A>(P : (A) -> Prop, n : Int, m : Int, a : HowMany<A>(
 
 // things with P are things with Q and the other way round, so there are as many (2025 Day 4 part 2)
 erased function sameHowMany<A>(P : (A) -> Prop, Q : (A) -> Prop, n : Int, a : HowMany<A>(P, n), pq : (x : A, h : P(x)) -> Q(x), qp : (x : A, h : Q(x)) -> P(x)) -> HowMany<A>(Q, n) =
-  MkHowMany(Q, n, a.xs, a.once, (x, e) => pq(x, a.only(x, e)), (x, h) => a.every(x, qp(x, h)), a.size)
+  MkHowMany(a.xs, a.once, (x, e) => pq(x, a.only(x, e)), (x, h) => a.every(x, qp(x, h)), a.size)
 
 // ---------------------------------------------------------------------------
 // M3. Counting by construction (2025 Day 7 part 2)
@@ -118,7 +118,7 @@ erased function sameHowMany<A>(P : (A) -> Prop, Q : (A) -> Prop, n : Int, a : Ho
 // exactly one thing has P. "Only x0" is membership in [x0], a proposition: a proof about a `prop` (a derivation) can
 // only give a proposition, never an `Id`
 erased function singleHowMany<A>(P : (A) -> Prop, x0 : A, here : P(x0), only : (x : A, h : P(x)) -> Elem<A>[x, Cons(x0, Nil)]) -> HowMany<A>(P, 1) =
-  MkHowMany(P, 1, Cons(x0, Nil), dconsOf<A>(x0, Nil, (e) => notInNil<A, Absurd>(x0, e), DNil),
+  MkHowMany(Cons(x0, Nil), dconsOf<A>(x0, Nil, (e) => notInNil<A, Absurd>(x0, e), DNil),
     (x, e) => elemCase<A, P(x)>(x, x0, Nil, e)((s) => transport(P, sym(s))(here))((later) => notInNil<A, P(x)>(x, later)),
     (x, h) => only(x, h),
     Refl)
@@ -144,7 +144,7 @@ erased function mapHowMany<A, B>(P : (A) -> Prop, Q : (B) -> Prop, n : Int, a : 
     inj : (x : A, y : A, e : Id<B>[f(x), f(y)]) -> Id<A>[x, y],
     into : (x : A, h : P(x)) -> Q(f(x)),
     back : (y : B, h : Q(y)) -> Preimage<A, B>(P, f, y)) -> HowMany<B>(Q, n) =
-  MkHowMany(Q, n, map<A, B>(f, a.xs), distinctMap<A, B>(f, inj, a.xs, a.once),
+  MkHowMany(map<A, B>(f, a.xs), distinctMap<A, B>(f, inj, a.xs, a.once),
     (y, m) => onlyMapped<A, B>(P, Q, f, a.xs, y, elemUnmap<A, B>(f, y, a.xs, m))((x, e) => a.only(x, e))(into),
     (y, h) => everyMapped<A, B>(P, f, a.xs, y, back(y, h))((x, hp) => a.every(x, hp)),
     trans(cong((k : Nat) => natToInt(k), lenMap<A, B>(f, a.xs)), a.size))
@@ -162,7 +162,7 @@ erased function addHowMany<A>(P : (A) -> Prop, Q : (A) -> Prop, R : (A) -> Prop,
     apart : (x : A, hp : P(x), hq : Q(x)) -> Absurd,
     fromP : (x : A, h : P(x)) -> R(x), fromQ : (x : A, h : Q(x)) -> R(x),
     split : (x : A, h : R(x)) -> Or(P(x), Q(x))) -> HowMany<A>(R, n + m) =
-  MkHowMany(R, n + m, appendList(a.xs, b.xs),
+  MkHowMany(appendList(a.xs, b.xs),
     distinctAppend<A>(a.xs, b.xs, a.once, b.once, (x, ex, ey) => apart(x, a.only(x, ex), b.only(x, ey))),
     (x, e) => orCase<Elem<A>[x, a.xs], Elem<A>[x, b.xs], R(x)>(elemSplit<A>(x, a.xs, b.xs, e))((ex) => fromP(x, a.only(x, ex)))((ey) => fromQ(x, b.only(x, ey))),
     (x, h) => orCase<P(x), Q(x), Elem<A>[x, appendList(a.xs, b.xs)]>(split(x, h))((hp) => elemFst<A>(x, a.xs, b.xs, a.every(x, hp)))((hq) => elemSnd<A>(x, a.xs, b.xs, b.every(x, hq))),
@@ -190,7 +190,7 @@ erased function distinctKept<A>(y : A, r : List<A>, b : Bool, fresh : (e : Elem<
 // the list of the things with P, filtered by t, is the list of the things with P that pass t
 erased function keptHowMany<A>(P : (A) -> Prop, t : (A) -> Bool, n : Int, a : HowMany<A>(P, n))
     -> HowMany<A>(Kept<A>(P, t), natToInt(lengthNat(filter<A>(t, a.xs)))) =
-  MkHowMany(Kept<A>(P, t), natToInt(lengthNat(filter<A>(t, a.xs))), filter<A>(t, a.xs), distinctFilter<A>(t, a.xs)(a.once),
+  MkHowMany(filter<A>(t, a.xs), distinctFilter<A>(t, a.xs)(a.once),
     (x, e) => andOf<P(x), IsTrue(t(x))>(a.only(x, filterIn<A>(t, x, a.xs)(e)), filterPasses<A>(t, x, a.xs)(e)),
     (x, h) => elemFilter<A>(t, x, a.xs, a.every(x, andFst<P(x), IsTrue(t(x))>(h)))(andSnd<P(x), IsTrue(t(x))>(h)),
     Refl)
@@ -246,11 +246,11 @@ function countVerdicts<A, H>(erased P : (A) -> Prop, decide : (h : Option<H>, x 
 function countWalk<A, H>(erased P : (A) -> Prop, decide : (h : Option<H>, x : A) -> Verdict<A>(P, x), erased seen : List<A>, rest : List<A>, hs : List<H>,
     n : Int, erased once : Distinct<A>[reverseOnto(seen, rest)], erased cover : (x : A, h : P(x)) -> Elem<A>[x, reverseOnto(seen, rest)],
     erased hm : HowMany<A>(Among<A>(P, seen), n)) -> CountOf<A>(P) = switch rest {
-  Nil => Counts(P, n, amongAll<A>(P, seen, n, hm, cover));
+  Nil => Counts(n, amongAll<A>(P, seen, n, hm, cover));
   Cons(x, more) => switch decide(headOpt<H>(hs), x) {
     Holds(yes) => countWalk<A, H>(P, decide, Cons(x, seen), more, tailOr<H>(hs), n + 1, once, cover, addHolds<A>(P, seen, x, more, n, once, yes, hm));
     Lacks(no) => countWalk<A, H>(P, decide, Cons(x, seen), more, tailOr<H>(hs), n, once, cover, addLacks<A>(P, seen, x, n, no, hm));
-    Open(why) => Unsettled(P, why);
+    Open(why) => Unsettled(why);
   };
 }
 function headOpt<H>(hs : List<H>) -> Option<H> = switch hs { Nil => None; Cons(h, t) => Some(h); }
@@ -258,13 +258,13 @@ function tailOr<H>(hs : List<H>) -> List<H> = switch hs { Nil => Nil; Cons(h, t)
 
 // nothing seen, nothing counted
 erased function noneAmong<A>(P : (A) -> Prop) -> HowMany<A>(Among<A>(P, Nil), 0) =
-  MkHowMany(Among<A>(P, Nil), 0, Nil, DNil, (x, e) => notInNil<A, Among<A>(P, Nil)(x)>(x, e), (x, h) => notInNil<A, Elem<A>[x, Nil]>(x, andSnd(h)), Refl)
+  MkHowMany(Nil, DNil, (x, e) => notInNil<A, Among<A>(P, Nil)(x)>(x, e), (x, h) => notInNil<A, Elem<A>[x, Nil]>(x, andSnd(h)), Refl)
 
 // x has P: one more
 erased function addHolds<A>(P : (A) -> Prop, seen : List<A>, x : A, more : List<A>, n : Int, once : Distinct<A>[reverseOnto(seen, Cons(x, more))],
     yes : P(x), hm : HowMany<A>(Among<A>(P, seen), n)) -> HowMany<A>(Among<A>(P, Cons(x, seen)), n + 1) = switch hm {
   MkHowMany(ys, d, only, every, size) =>
-    MkHowMany(Among<A>(P, Cons(x, seen)), n + 1, Cons(x, ys),
+    MkHowMany(Cons(x, ys),
       dconsOf<A>(x, ys, (e) => revApart<A>(seen, Cons(x, more), x, andSnd(only(x, e)))(once)(Here), d),
       (y, e) => elemCase<A, Among<A>(P, Cons(x, seen))(y)>(y, x, ys, e)((s) => transport(Among<A>(P, Cons(x, seen)), sym(s))(andOf(yes, Here)))(
         (later) => andOf(andFst(only(y, later)), elemStepOf<A>(y, x, seen, andSnd(only(y, later))))),
@@ -276,7 +276,7 @@ erased function addHolds<A>(P : (A) -> Prop, seen : List<A>, x : A, more : List<
 erased function addLacks<A>(P : (A) -> Prop, seen : List<A>, x : A, n : Int, no : (h : P(x)) -> Absurd,
     hm : HowMany<A>(Among<A>(P, seen), n)) -> HowMany<A>(Among<A>(P, Cons(x, seen)), n) = switch hm {
   MkHowMany(ys, d, only, every, size) =>
-    MkHowMany(Among<A>(P, Cons(x, seen)), n, ys, d,
+    MkHowMany(ys, d,
       (y, e) => andOf(andFst(only(y, e)), elemStepOf<A>(y, x, seen, andSnd(only(y, e)))),
       (y, h) => elemCase<A, Elem<A>[y, ys]>(y, x, seen, andSnd(h))((s) => switch no(transport(P, s)(andFst(h))) { })(
         (later) => every(y, andOf(andFst(h), later))),
@@ -292,11 +292,11 @@ erased function amongAll<A>(P : (A) -> Prop, seen : List<A>, n : Int, hm : HowMa
 
 // a member of reverseOnto(s, l) is a member of s or of l
 erased function elemRevBack<A>(y : A, s : List<A>, l : List<A>, m : Elem<A>[y, reverseOnto(s, l)]) -> Or(Elem<A>[y, s], Elem<A>[y, l]) = switch s {
-  Nil => InR(Elem<A>[y, Nil], Elem<A>[y, l], m);
+  Nil => InR(m);
   Cons(z, t) => orCase<Elem<A>[y, t], Elem<A>[y, Cons(z, l)], Or(Elem<A>[y, Cons(z, t)], Elem<A>[y, l])>(elemRevBack<A>(y, t, Cons(z, l), m))(
-    (a) => InL(Elem<A>[y, Cons(z, t)], Elem<A>[y, l], elemStepOf<A>(y, z, t, a)))(
-    (b) => elemCase<A, Or(Elem<A>[y, Cons(z, t)], Elem<A>[y, l])>(y, z, l, b)((e) => InL(Elem<A>[y, Cons(z, t)], Elem<A>[y, l], elemHead<A>(y, z, t, e)))(
-      (later) => InR(Elem<A>[y, Cons(z, t)], Elem<A>[y, l], later)));
+    (a) => InL(elemStepOf<A>(y, z, t, a)))(
+    (b) => elemCase<A, Or(Elem<A>[y, Cons(z, t)], Elem<A>[y, l])>(y, z, l, b)((e) => InL(elemHead<A>(y, z, t, e)))(
+      (later) => InR(later)));
 }
 
 // in a list with no element twice, put together from the reversed s and l, nothing is in both

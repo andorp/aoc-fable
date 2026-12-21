@@ -361,7 +361,7 @@ erased function beforeSome(a : Option<Bin>, t : Bin, lt : IsTrue(before(a, t))) 
 // a turn here, from the way to the left
 erased function fromTurn(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[stepAt(here(g, h, q), d), Some(t)],
     u : IsTrue(turned(here(g, h, q), d, t, round(g, h, q)))) -> Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)) =
-  MkBefore(Moves(g), marked(g, h), rank(g, h), At(q, d), At(q, turnLeft(d)),
+  MkBefore(At(q, turnLeft(d)),
     beforeSome(stepAt(here(g, h, q), turnLeft(d)), t, andL(before(stepAt(here(g, h, q), turnLeft(d)), t), isBlock(kind(pick<Option<L>>(turnLeft(d), round(g, h, q)))), u)),
     turnTo(g, q, d, toAhead(g, h, q, turnLeft(d), isBlock,
       andR(before(stepAt(here(g, h, q), turnLeft(d)), t), isBlock(kind(pick<Option<L>>(turnLeft(d), round(g, h, q)))), u))),
@@ -369,7 +369,7 @@ erased function fromTurn(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d
       andL(before(stepAt(here(g, h, q), turnLeft(d)), t), isBlock(kind(pick<Option<L>>(turnLeft(d), round(g, h, q)))), u)))
 // a turn right from the way to the left faces d again
 erased function turnTo(g : List<List<Cell>>, q : Pos, d : Dir, blocked : IsTrue(isBlock(ahead(g, q, turnLeft(d))))) -> Move(g)[At(q, turnLeft(d)), At(q, d)] =
-  transport<Dir>((z : Dir) => Move(g)[At(q, turnLeft(d)), At(q, z)], rightLeft(d))(Turn(g, blocked))
+  transport<Dir>((z : Dir) => Move(g)[At(q, turnLeft(d)), At(q, z)], rightLeft(d))(Turn(blocked))
 
 // a step forward from the place behind
 erased function fromStep(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[stepAt(here(g, h, q), d), Some(t)],
@@ -382,9 +382,9 @@ erased function fromBehind(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos,
     free : IsTrue(isFree(kind(here(g, h, q)))), o : Option<Pos>, eo : Id<Option<Pos>>[nbP(q, opp(d)), o],
     lt : IsTrue(before(stepAt(nbAt<L>(labelGrid<Cell, Steps>(g, h), o), d), t))) -> Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)) = switch o {
   None => switch d { Up | Right | Down | Left => switch lt { }; };
-  Some(p) => MkBefore(Moves(g), marked(g, h), rank(g, h), At(q, d), At(p, d),
+  Some(p) => MkBefore(At(p, d),
     beforeSome(stepAt(here(g, h, p), d), t, lt),
-    Forward(g, nbReturns(q, d, p, eo), toCell(g, h, q, isFree, free)),
+    Forward(nbReturns(q, d, p, eo), toCell(g, h, q, isFree, free)),
     beforeLt(stepAt(here(g, h, p), d), stepAt(here(g, h, q), d), t, e, lt));
 }
 
@@ -393,8 +393,8 @@ erased function whyBy(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : 
     w : IsTrue(reason(here(g, h, q), d, t, round(g, h, q)))) -> Why(g, h, At(q, d)) =
   orCase<IsTrue(facesAt(kind(here(g, h, q)), d)), Or(IsTrue(turned(here(g, h, q), d, t, round(g, h, q))), IsTrue(stepped(here(g, h, q), d, t, round(g, h, q)))), Why(g, h, At(q, d))>(
     oneOf3(facesAt(kind(here(g, h, q)), d), turned(here(g, h, q), d, t, round(g, h, q)), stepped(here(g, h, q), d, t, round(g, h, q)), w))(
-    (s) => InL(Starts(g)(At(q, d)), Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)), toCell(g, h, q, (z : Option<Cell>) => facesAt(z, d), s)))(
-    (o) => InR(Starts(g)(At(q, d)), Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)), laterWhy(g, h, q, d, t, e, o)))
+    (s) => InL(toCell(g, h, q, (z : Option<Cell>) => facesAt(z, d), s)))(
+    (o) => InR(laterWhy(g, h, q, d, t, e, o)))
 erased function laterWhy(g : List<List<Cell>>, h : List<List<Steps>>, q : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[stepAt(here(g, h, q), d), Some(t)],
     o : Or(IsTrue(turned(here(g, h, q), d, t, round(g, h, q))), IsTrue(stepped(here(g, h, q), d, t, round(g, h, q)))))
     -> Before<Stand>(Moves(g), marked(g, h), rank(g, h), At(q, d)) =
@@ -423,12 +423,12 @@ erased function justified(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g
 prop SomeWay(f : Steps) { MkSomeWay(d : Dir, s : IsTrue(isSome(pick<Option<Bin>>(d, f)))) }
 erased function someWay(f : Steps) -> (a : IsTrue(anyFour(f))) -> SomeWay(f) = switch f {
   MkFour(u, r, dn, l) => switch u {
-    Some(x) => (a) => MkSomeWay(MkFour(u, r, dn, l), Up, trivial);
+    Some(x) => (a) => MkSomeWay(Up, trivial);
     None => switch r {
-      Some(x) => (a) => MkSomeWay(MkFour(u, r, dn, l), Right, trivial);
+      Some(x) => (a) => MkSomeWay(Right, trivial);
       None => switch dn {
-        Some(x) => (a) => MkSomeWay(MkFour(u, r, dn, l), Down, trivial);
-        None => switch l { Some(x) => (a) => MkSomeWay(MkFour(u, r, dn, l), Left, trivial); None => (a) => switch a { }; };
+        Some(x) => (a) => MkSomeWay(Down, trivial);
+        None => switch l { Some(x) => (a) => MkSomeWay(Left, trivial); None => (a) => switch a { }; };
       };
     };
   };
@@ -445,7 +445,7 @@ erased function fstOf3(x : Bool, y : Bool, z : Bool, hx : IsTrue(x)) -> IsTrue(x
 
 // a counted place is visited, and the other way round
 erased function seenBy(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, w : SomeWay(stepsOf(here(g, h, p)))) -> Visited(g, p) = switch w {
-  MkSomeWay(d, s) => Seen(g, p, d, justified(g, h, ok, At(p, d), s));
+  MkSomeWay(d, s) => Seen(d, justified(g, h, ok, At(p, d), s));
 }
 erased function countedSeen(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), p : Pos, o : Option<L>, e : Id<Option<L>>[here(g, h, p), o])
     -> (c : IsTrue(passAt<L>(counted, o, around<L>(labelGrid<Cell, Steps>(g, h), p)))) -> Visited(g, p) = switch o {
@@ -472,7 +472,7 @@ erased function visitsIs(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g,
 
 // AND SHE LEAVES: the exit the walk found is a state she is in, with the map ending in front of her
 erased function leavesBy(g : List<List<Cell>>, h : List<List<Steps>>, ok : OK(g, h), s : Stand) -> (x : IsTrue(exitOk(g, h, s))) -> Leaves(g) = switch s {
-  At(p, d) => (x) => Exit(g, p, d,
+  At(p, d) => (x) => Exit(p, d,
     justified(g, h, ok, At(p, d), andL(isSome(stepAt(here(g, h, p), d)), isNone(ahead(g, p, d)), x)),
     andR(isSome(stepAt(here(g, h, p), d)), isNone(ahead(g, p, d)), x));
 }
@@ -569,7 +569,7 @@ function certifyOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>, 
     erased e : Id<List<List<L>>>[labelGrid<Cell, Steps>(rowsOf(text, lab), h), lg]) -> Option<Answer(text)> =
   whenTrue(allPass<L>(fits, lg),
     (ok) => whenTrue(exitIn(rowsOf(text, lab), lg, exit),
-      (x) => Some(MkAnswer(text, lab, countPasses<L>(counted, lg), visitsOn(rowsOf(text, lab), h, lg, e, ok), leavesOn(rowsOf(text, lab), h, lg, e, ok, exit, x))), None), None)
+      (x) => Some(MkAnswer(lab, countPasses<L>(counted, lg), visitsOn(rowsOf(text, lab), h, lg, e, ok), leavesOn(rowsOf(text, lab), h, lg, e, ok, exit, x))), None), None)
 erased function okOn(g : List<List<Cell>>, h : List<List<Steps>>, lg : List<List<L>>, e : Id<List<List<L>>>[labelGrid<Cell, Steps>(g, h), lg],
     ok : IsTrue(allPass<L>(fits, lg))) -> OK(g, h) =
   transport<List<List<L>>>((z : List<List<L>>) => IsTrue(allPass<L>(fits, z)), sym(e))(ok)
@@ -589,7 +589,7 @@ function neverOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>, lg
     erased e : Id<List<List<L>>>[labelGrid<Cell, Steps>(rowsOf(text, lab), h), lg]) -> Option<Trapped(text)> =
   whenTrue(allPass<L>(fits, lg),
     (ok) => whenTrue(allPass<L>(stays, lg),
-      (stay) => Some(MkTrapped(text, lab, (l) => neverLeaves(rowsOf(text, lab), h, okOn(rowsOf(text, lab), h, lg, e, ok),
+      (stay) => Some(MkTrapped(lab, (l) => neverLeaves(rowsOf(text, lab), h, okOn(rowsOf(text, lab), h, lg, e, ok),
         transport<List<List<L>>>((z : List<List<L>>) => IsTrue(allPass<L>(stays, z)), sym(e))(stay), l))), None), None)
 function loopOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>) -> String = switch never(text, lab, h) {
   None => "refused: the walk found doesn't fit the rules";
@@ -597,7 +597,7 @@ function loopOn(text : List<String>, lab : Lab(text), h : List<List<Steps>>) -> 
 }
 
 function labOf(text : List<String>, read : Read<List<Cell>>(render, text)) -> Option<Lab(text)> =
-  whenTrue(oneGuard(read.items), (one) => Some(MkLab(text, read, one)), None)
+  whenTrue(oneGuard(read.items), (one) => Some(MkLab(read, one)), None)
 
 effect function report(text : List<String>) -{IO}-> String {
   const read = readBack<List<Cell>>(render, guess, text);
@@ -705,15 +705,15 @@ const fortyOne : Id<Nat>[tallyGrid(map(drawn, drawing)), intToNat(41)] = Refl;
 const cornerLines : List<String> = Cons(".#.", Cons(".^#", Cons("...", Nil)));
 const cornerRows : List<List<Cell>> = Cons(Cons(Floor, Cons(Block, Cons(Floor, Nil))), Cons(Cons(Floor, Cons(Guard(Up), Cons(Block, Nil))),
   Cons(Cons(Floor, Cons(Floor, Cons(Floor, Nil))), Nil)));
-const corner : Lab(cornerLines) = MkLab(cornerLines, MkRead(render, cornerLines, cornerRows, trivial), trivial);
+const corner : Lab(cornerLines) = MkLab(MkRead(cornerRows, trivial), trivial);
 const mid : Pos = MkPos(S(Z), S(Z));
 const low : Pos = MkPos(S(S(Z)), S(Z));
 // her walk, a derivation per state, and the exit
-erased function cornerStart() -> Patrol(cornerRows)(At(mid, Up)) = Begin(Starts(cornerRows), Moves(cornerRows), trivial)
-erased function cornerRight() -> Patrol(cornerRows)(At(mid, Right)) = Next(Starts(cornerRows), Moves(cornerRows), cornerStart(), Turn(cornerRows, trivial))
-erased function cornerDown() -> Patrol(cornerRows)(At(mid, Down)) = Next(Starts(cornerRows), Moves(cornerRows), cornerRight(), Turn(cornerRows, trivial))
-erased function cornerWalk() -> Patrol(cornerRows)(At(low, Down)) = Next(Starts(cornerRows), Moves(cornerRows), cornerDown(), Forward(cornerRows, Refl, trivial))
-erased function cornerLeaves() -> Leaves(cornerRows) = Exit(cornerRows, low, Down, cornerWalk(), trivial)
+erased function cornerStart() -> Patrol(cornerRows)(At(mid, Up)) = Begin(trivial)
+erased function cornerRight() -> Patrol(cornerRows)(At(mid, Right)) = Next(cornerStart(), Turn(trivial))
+erased function cornerDown() -> Patrol(cornerRows)(At(mid, Down)) = Next(cornerRight(), Turn(trivial))
+erased function cornerWalk() -> Patrol(cornerRows)(At(low, Down)) = Next(cornerDown(), Forward(Refl, trivial))
+erased function cornerLeaves() -> Leaves(cornerRows) = Exit(low, Down, cornerWalk(), trivial)
 // the steps of that walk: at the middle up 0, right 1, down 2; below it down 3. The program says 2.
 const cornerSteps : List<List<Steps>> = Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Nil))),
   Cons(Cons(noSteps, Cons(MkFour(Some(BZ), Some(B1(BZ)), Some(B0(B1(BZ))), None<Bin>), Cons(noSteps, Nil))),
@@ -742,7 +742,7 @@ const cornerNoExit : Id<String>[reportOn(cornerLines, corner, cornerSteps, At(mi
 const ringLines : List<String> = Cons(".#..", Cons(".^.#", Cons("#...", Cons("..#.", Nil))));
 const ringRows : List<List<Cell>> = Cons(Cons(Floor, Cons(Block, Cons(Floor, Cons(Floor, Nil)))), Cons(Cons(Floor, Cons(Guard(Up), Cons(Floor, Cons(Block, Nil)))),
   Cons(Cons(Block, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))), Cons(Cons(Floor, Cons(Floor, Cons(Block, Cons(Floor, Nil)))), Nil))));
-const ring : Lab(ringLines) = MkLab(ringLines, MkRead(render, ringLines, ringRows, trivial), trivial);
+const ring : Lab(ringLines) = MkLab(MkRead(ringRows, trivial), trivial);
 const ringSteps : List<List<Steps>> = Cons(Cons(noSteps, Cons(noSteps, Cons(noSteps, Cons(noSteps, Nil)))),
   Cons(Cons(noSteps, Cons(MkFour(Some(BZ), Some(B1(BZ)), None<Bin>, None<Bin>), Cons(MkFour(None<Bin>, Some(B0(B1(BZ))), Some(B1(B1(BZ))), None<Bin>), Cons(noSteps, Nil)))),
   Cons(Cons(noSteps, Cons(MkFour(Some(B1(B1(B1(BZ)))), None<Bin>, None<Bin>, Some(B0(B1(B1(BZ))))), Cons(MkFour(None<Bin>, None<Bin>, Some(B0(B0(B1(BZ)))), Some(B1(B0(B1(BZ))))), Cons(noSteps, Nil)))),

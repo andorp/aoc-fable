@@ -328,7 +328,7 @@ erased function boxesFit(w : Nat, h : Nat, bw : Nat, bh : Nat, ss : List<Shape>,
   boxesWith(w, h, bw, bh, ss, hw, hh, transport((z : Nat) => IsTrue(natLeq(lengthNat(ss), z)), sym(rectLength(bw, bh)))(hn))
 erased function boxesWith(w : Nat, h : Nat, bw : Nat, bh : Nat, ss : List<Shape>, hw : IsTrue(natLeq(thrice(bw), w)), hh : IsTrue(natLeq(thrice(bh), h)),
     len : IsTrue(natLeq(lengthNat(ss), lengthNat(rect(bw, bh))))) -> Fits(w, h, ss) =
-  MkFits(w, h, ss, lay(ss, rect(bw, bh)), layDistinct(ss, rect(bw, bh), len, rectDistinct(bw, bh)),
+  MkFits(lay(ss, rect(bw, bh)), layDistinct(ss, rect(bw, bh), len, rectDistinct(bw, bh)),
     (z, m) => layInside(ss, rect(bw, bh), w, h, bw, bh, hw, hh, len, (q, e) => rectInside(bw, bh, q)(e), z)(m))
 
 // ---------------------------------------------------------------------------
@@ -341,7 +341,7 @@ function packOk(w : Nat, h : Nat, ss : List<Shape>, p : Placed[ss]) -> Bool = pa
 function packCellsOk(w : Nat, h : Nat, cells : List<Pos>) -> Bool =
   both(allWith<Pos>((q : Pos) => inRect(w, h, q), cells), allPairs<Pos>((u : Pos, v : Pos) => not(posEq(u, v)), cells))
 erased function packFits(w : Nat, h : Nat, ss : List<Shape>, p : Placed[ss], ok : IsTrue(packOk(w, h, ss, p))) -> Fits(w, h, ss) =
-  MkFits(w, h, ss, p,
+  MkFits(p,
     distinctOf<Pos>(posEq, posRefl, cellsAll<ss>(p))(andR(allWith<Pos>((q : Pos) => inRect(w, h, q), cellsAll<ss>(p)), allPairs<Pos>((u : Pos, v : Pos) => not(posEq(u, v)), cellsAll<ss>(p)), ok)),
     (q, e) => allWithElem<Pos>((u : Pos) => inRect(w, h, u), cellsAll<ss>(p), q, e)(andL(allWith<Pos>((u : Pos) => inRect(w, h, u), cellsAll<ss>(p)), allPairs<Pos>((u : Pos, v : Pos) => not(posEq(u, v)), cellsAll<ss>(p)), ok)))
 
@@ -401,9 +401,9 @@ erased function rangeLeq(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi :
   ROpen<w, h, cs, rest, l, u>(more) => idIsTrue(natLeq(l, S(u)), natLeqTrans(l, u, S(u), isTrueId(natLeq(l, u), rangeLeq(shapes, rest, l, u, more)), leqSucc(u)));
 }
 erased function rangeTally(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi : Nat, r : Range(shapes)[rs, lo, hi]) -> (e : Id<Nat>[lo, hi]) -> Tally(shapes)[rs, lo] = switch r {
-  REnd => (e) => TEnd(shapes);
-  RFits<w, h, cs, rest, l, u>(f, more) => (e) => TFits(shapes, f, rangeTally(shapes, rest, l, u, more)(predEq(l, u, e)));
-  RNot<w, h, cs, rest, l, u>(no, more) => (e) => TNot(shapes, no, rangeTally(shapes, rest, l, u, more)(e));
+  REnd => (e) => TEnd;
+  RFits<w, h, cs, rest, l, u>(f, more) => (e) => TFits(f, rangeTally(shapes, rest, l, u, more)(predEq(l, u, e)));
+  RNot<w, h, cs, rest, l, u>(no, more) => (e) => TNot(no, rangeTally(shapes, rest, l, u, more)(e));
   ROpen<w, h, cs, rest, l, u>(more) => (e) => switch openShut(l, u, rangeLeq(shapes, rest, l, u, more), e) { };
 }
 erased function openShut(l : Nat, u : Nat, h : IsTrue(natLeq(l, u)), e : Id<Nat>[l, S(u)]) -> Absurd =
@@ -437,10 +437,10 @@ function putOn(s : Shape, rest : List<Shape>, t : Turn, x : Nat, y : Nat, p : Op
 // the test of each kind of hint, and the theorem it calls
 function decide(w : Nat, h : Nat, ss : List<Shape>, hint : Hint) -> Option<Verdict(w, h, ss)> = switch hint {
   InBoxes(bw, bh) => whenTrue(both(natLeq(thrice(bw), w), both(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw)))),
-    (ok) => Some(Yes(w, h, ss, boxesBy(w, h, bw, bh, ss, ok))), None);
-  TooBig => whenTrue(not(natLeq(need(ss), natMul(h, w))), (big) => Some(No(w, h, ss, tooBig(w, h, ss, big))), None);
+    (ok) => Some(Yes(boxesBy(w, h, bw, bh, ss, ok))), None);
+  TooBig => whenTrue(not(natLeq(need(ss), natMul(h, w))), (big) => Some(No(tooBig(w, h, ss, big))), None);
   Packed(spots) => packedBy(w, h, ss, placeAll(ss, spots));
-  Unsure(why, searched) => Some(Open(w, h, ss, why, searched));
+  Unsure(why, searched) => Some(Open(why, searched));
 }
 erased function boxesBy(w : Nat, h : Nat, bw : Nat, bh : Nat, ss : List<Shape>,
     ok : IsTrue(both(natLeq(thrice(bw), w), both(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw)))))) -> Fits(w, h, ss) =
@@ -449,7 +449,7 @@ erased function boxesBy(w : Nat, h : Nat, bw : Nat, bh : Nat, ss : List<Shape>,
     andR(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw)), andR(natLeq(thrice(bw), w), both(natLeq(thrice(bh), h), natLeq(lengthNat(ss), natMul(bh, bw))), ok)))
 function packedBy(w : Nat, h : Nat, ss : List<Shape>, o : Option<Placed[ss]>) -> Option<Verdict(w, h, ss)> = switch o {
   None => None;
-  Some(p) => whenTrue(packOk(w, h, ss, p), (ok) => Some(Yes(w, h, ss, packFits(w, h, ss, p, ok))), None);
+  Some(p) => whenTrue(packOk(w, h, ss, p), (ok) => Some(Yes(packFits(w, h, ss, p, ok))), None);
 }
 
 // Challenge: none directly; the regions decided so far, with the open ones' reasons, and whether an
@@ -463,19 +463,19 @@ data Outcome(shapes : List<Shape>, rs : List<Region>) { Decided(c : Counted(shap
 function extend(shapes : List<Shape>, w : Nat, h : Nat, cs : List<Nat>, erased done : List<Region>, acc : Counted(shapes, done),
     v : Verdict(w, h, wanted(shapes, cs))) -> Counted(shapes, Cons(MkRegion(w, h, cs), done)) = switch acc {
   MkCounted(lo, hi, opens, all, range) => switch v {
-    Yes(f) => MkCounted(shapes, Cons(MkRegion(w, h, cs), done), S(lo), S(hi), opens, all, RFits(shapes, f, range));
-    No(no) => MkCounted(shapes, Cons(MkRegion(w, h, cs), done), lo, hi, opens, all, RNot(shapes, no, range));
-    Open(why, searched) => MkCounted(shapes, Cons(MkRegion(w, h, cs), done), lo, S(hi), Cons(why, opens), searched ? all : false, ROpen(shapes, range));
+    Yes(f) => MkCounted(S(lo), S(hi), opens, all, RFits(f, range));
+    No(no) => MkCounted(lo, hi, opens, all, RNot(no, range));
+    Open(why, searched) => MkCounted(lo, S(hi), Cons(why, opens), searched ? all : false, ROpen(range));
   };
 }
 
 // the regions from the last one, so that each step puts one in front: a loop. k numbers them from 1.
 effect function certifyBack(shapes : List<Shape>, back : List<Region>, k : Int, erased done : List<Region>, acc : Counted(shapes, done))
     -{IO}-> Outcome(shapes, reverseOnto(back, done)) = switch back {
-  Nil => Decided(shapes, done, acc);
+  Nil => Decided(acc);
   Cons(r, more) => switch r {
     MkRegion(w, h, cs) => switch decide(w, h, wanted(shapes, cs), hintFor(shapes, w, h, cs, k)!) {
-      None => Refused(shapes, reverseOnto(more, Cons(MkRegion(w, h, cs), done)), strcat("the hint for region ", showInt(k)));
+      None => Refused(strcat("the hint for region ", showInt(k)));
       Some(v) => certifyBack(shapes, more, k - 1, Cons(MkRegion(w, h, cs), done), extend(shapes, w, h, cs, done, acc, v))!;
     };
   };
@@ -488,7 +488,7 @@ erased function rangeBack(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi 
 // Challenge: "How many of the regions can fit all of the presents listed?" -- the certified count
 data Answer(shapes : List<Shape>, rs : List<Region>) { MkAnswer(n : Nat, erased tally : Tally(shapes)[rs, n]) }
 function answerOf(shapes : List<Shape>, rs : List<Region>, lo : Nat, hi : Nat, erased range : Range(shapes)[rs, lo, hi]) -> Option<Answer(shapes, rs)> =
-  whenTrue(natEq(lo, hi), (same) => Some(MkAnswer(shapes, rs, lo, rangeTally(shapes, rs, lo, hi, range)(natSound(lo, hi, same)))), None)
+  whenTrue(natEq(lo, hi), (same) => Some(MkAnswer(lo, rangeTally(shapes, rs, lo, hi, range)(natSound(lo, hi, same)))), None)
 
 // ---------------------------------------------------------------------------
 // 8. Plain code: the hints (boxes, area, a search)
@@ -743,7 +743,7 @@ effect function report(sm : Summary) -{IO}-> String = switch sm {
     !allSpan(shapes) ? "refused: a shape doesn't touch every side of its 3 x 3 box"
     : !countsFit(lengthNat(shapes), regions) ? "refused: a region doesn't list one count per shape"
     : !smallEnough(regions) ? "refused: a region larger than a million units"
-    : counted(shapes, regions, certifyBack(shapes, reverse(regions), length(regions), Nil, MkCounted(shapes, Nil, Z, Z, Nil, true, REnd(shapes)))!);
+    : counted(shapes, regions, certifyBack(shapes, reverse(regions), length(regions), Nil, MkCounted(Z, Z, Nil, true, REnd))!);
 }
 function counted(shapes : List<Shape>, rs : List<Region>, o : Outcome(shapes, reverse(reverse(rs)))) -> String = switch o {
   Refused(why) => strcat("refused: ", why);
@@ -786,7 +786,7 @@ const exLines : List<String> =
   Cons("3:", Cons("##.", Cons("###", Cons("##.", Cons("", Cons("4:", Cons("###", Cons("#..", Cons("###", Cons("", Cons("5:", Cons("###", Cons(".#.", Cons("###", Cons("",
   Cons("4x4: 0 0 0 0 2 0", Cons("12x5: 1 0 1 0 2 2", Cons("12x5: 1 0 1 0 3 2", Nil)))))))))))))))))))))))))))))))));
 // the printer writes the example's text
-const exRead : Doc<Summary>(write, exLines) = MkDoc(write, exLines, exSummary, trivial);
+const exRead : Doc<Summary>(write, exLines) = MkDoc(exSummary, trivial);
 
 // Challenge: "Presents can be rotated and flipped". The eight turns of shape 0, drawn: each is the
 // picture turned clockwise 0 to 3 times, then (the last four) mirrored left to right

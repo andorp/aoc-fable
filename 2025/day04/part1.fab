@@ -104,7 +104,7 @@ data Answer(text : List<String>) { MkAnswer(d : Diagram(text), n : Int, erased o
 
 // For every diagram: there is no test here that could fail.
 function answerOf(erased text : List<String>, d : Diagram(text)) -> Answer(text) =
-  MkAnswer(text, d, countPasses<Spot>(reachable, rowsOf(text, d)), countIs<Spot>(reachable, rowsOf(text, d)))
+  MkAnswer(d, countPasses<Spot>(reachable, rowsOf(text, d)), countIs<Spot>(reachable, rowsOf(text, d)))
 
 // Helper: the number, as text. Whatever number of accessible positions the
 // specification allows, that is what gets printed.
@@ -117,7 +117,7 @@ erased function printed(text : List<String>, answer : Answer(text), n : Int, spe
 // ---------------------------------------------------------------------------
 
 function diagramOf(text : List<String>, read : Read<List<Spot>>(render, text)) -> Option<Diagram(text)> =
-  whenTrue(level(read.items), (grid) => Some(MkDiagram(text, read, grid)), None)
+  whenTrue(level(read.items), (grid) => Some(MkDiagram(read, grid)), None)
 
 function report(text : List<String>) -> String = reportOn(text, readBack<List<Spot>>(render, guess, text))
 function reportOn(text : List<String>, read : Option<Read<List<Spot>>(render, text)>) -> String = switch read {
@@ -192,7 +192,7 @@ const thirteen : Id<Int>[countPasses<Spot>(reachable, exampleRows), 13] = Refl;
 // accessed. (The example through the whole certified answer takes the checker 7 s more.)
 const nineLines : List<String> = Cons("@@@", Cons("@@@", Cons("@@@", Nil)));
 const threeRolls : List<Spot> = Cons(Roll, Cons(Roll, Cons(Roll, Nil)));
-const nineRolls : Diagram(nineLines) = MkDiagram(nineLines, MkRead(render, nineLines, Cons(threeRolls, Cons(threeRolls, Cons(threeRolls, Nil))), trivial), trivial);
+const nineRolls : Diagram(nineLines) = MkDiagram(MkRead(Cons(threeRolls, Cons(threeRolls, Cons(threeRolls, Nil))), trivial), trivial);
 const corners : Id<String>[shown(nineLines, answerOf(nineLines, nineRolls)), "4"] = Refl;
 
 effect function main() -{IO}-> Unit {

@@ -69,7 +69,7 @@ prop Before<A>(step : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, x : A)
 
 // `Next` as a lemma: an argument of a `prop`'s constructor may not apply a parameter (`rank`), one of a lemma may (release 0.48.0)
 erased function nextOf<A>(start : (A) -> Prop, step : (A, A) -> Prop, y : A, x : A, from : Reach<A>(start, step)[y], st : step(y, x)) -> Reach<A>(start, step)[x] =
-  Next(start, step, from, st)
+  Next(from, st)
 
 // a < b <= k gives a + 1 <= k
 erased function ltDown(a : Nat, b : Nat, k : Nat, less : IsTrue(natLt(a, b)), bound : IsTrue(natLeq(b, k))) -> IsTrue(natLeq(S(a), k)) =
@@ -80,8 +80,8 @@ erased function ltDown(a : Nat, b : Nat, k : Nat, less : IsTrue(natLt(a, b)), bo
 erased function reachBelow<A>(start : (A) -> Prop, step : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat,
     why : (x : A, m : M(x)) -> Or(start(x), Before<A>(step, M, rank, x)),
     n : Nat, x : A, m : M(x), bound : IsTrue(natLeq(rank(x), n))) -> Reach<A>(start, step)[x] = switch n {
-  Z => orCase<start(x), Before<A>(step, M, rank, x), Reach<A>(start, step)[x]>(why(x, m))((s) => Begin(start, step, s))((b) => switch noneBefore<A>(step, M, rank, x, b)(bound) { });
-  S(k) => orCase<start(x), Before<A>(step, M, rank, x), Reach<A>(start, step)[x]>(why(x, m))((s) => Begin(start, step, s))((b) => fromBefore<A>(start, step, M, rank, why, k, x, b)(bound));
+  Z => orCase<start(x), Before<A>(step, M, rank, x), Reach<A>(start, step)[x]>(why(x, m))((s) => Begin(s))((b) => switch noneBefore<A>(step, M, rank, x, b)(bound) { });
+  S(k) => orCase<start(x), Before<A>(step, M, rank, x), Reach<A>(start, step)[x]>(why(x, m))((s) => Begin(s))((b) => fromBefore<A>(start, step, M, rank, why, k, x, b)(bound));
 }
 
 // a reason of rank below k + 1: the induction goes on at k
@@ -118,10 +118,10 @@ prop Path1<A>(step : (A, A) -> Prop)[a : A, b : A] {
 
 // the constructors as lemmas: an argument of a `prop`'s constructor may not apply a parameter (release 0.48.0)
 erased function thenOf<A>(step : (A, A) -> Prop, a : A, m : A, b : A, first : step(a, m), rest : Path<A>(step)[m, b]) -> Path<A>(step)[a, b] =
-  Then(step, first, rest)
+  Then(first, rest)
 erased function path1Of<A>(step : (A, A) -> Prop, a : A, m : A, b : A, first : step(a, m), rest : Path<A>(step)[m, b]) -> Path1<A>(step)[a, b] =
-  MkPath1(step, first, rest)
-erased function stayOf<A>(step : (A, A) -> Prop, a : A) -> Path<A>(step)[a, a] = Stay(step)
+  MkPath1(first, rest)
+erased function stayOf<A>(step : (A, A) -> Prop, a : A) -> Path<A>(step)[a, a] = Stay
 
 // one path, then another
 erased function pathJoin<A>(step : (A, A) -> Prop, a : A, m : A, b : A, p : Path<A>(step)[a, m]) -> (q : Path<A>(step)[m, b]) -> Path<A>(step)[a, b] = switch p {
@@ -154,7 +154,7 @@ function Functional<A>(step : (A, A) -> Prop) -> Prop 1 =
 
 // there is a step on from x
 prop Goes<A>(step : (A, A) -> Prop, x : A) { MkGoes<y : A>(st : step(x, y)) }
-erased function goesOf<A>(step : (A, A) -> Prop, x : A, y : A, st : step(x, y)) -> Goes<A>(step, x) = MkGoes(step, x, st)
+erased function goesOf<A>(step : (A, A) -> Prop, x : A, y : A, st : step(x, y)) -> Goes<A>(step, x) = MkGoes(st)
 
 // a path to e, after one more step from its start: still one, by functionality (a path from e goes on along the cycle)
 erased function stillToBy<A>(step : (A, A) -> Prop, e : A, once : Functional<A>(step), m : A, first : step(e, m), back : Path<A>(step)[m, e],

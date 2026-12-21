@@ -110,11 +110,11 @@ data Taken<V>(n : Nat) { MkTaken(cube : Cube<V>[n], rest : List<V>) }
 
 // the table of the first 2^n values of the list, in corner order; d where the list runs out
 function cubeTake<V>(n : Nat, d : V, xs : List<V>) -> Taken<V>(n) = switch n {
-  Z => switch xs { Nil => MkTaken(Z, Corner(d), Nil); Cons(x, rest) => MkTaken(Z, Corner(x), rest); };
+  Z => switch xs { Nil => MkTaken(Corner(d), Nil); Cons(x, rest) => MkTaken(Corner(x), rest); };
   S(k) => takeOn<V>(k, d, cubeTake<V>(k, d, xs));
 }
 function takeOn<V>(k : Nat, d : V, a : Taken<V>(k)) -> Taken<V>(S(k)) = takeBoth<V>(k, a.cube, cubeTake<V>(k, d, a.rest))
-function takeBoth<V>(k : Nat, off : Cube<V>[k], b : Taken<V>(k)) -> Taken<V>(S(k)) = MkTaken(S(k), Split(off, b.cube), b.rest)
+function takeBoth<V>(k : Nat, off : Cube<V>[k], b : Taken<V>(k)) -> Taken<V>(S(k)) = MkTaken(Split(off, b.cube), b.rest)
 
 // ---------------------------------------------------------------------------
 // C4. Changing one corner, and grouping a list by corner (2025 Day 10 part 2)

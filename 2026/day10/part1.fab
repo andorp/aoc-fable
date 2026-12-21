@@ -420,7 +420,7 @@ function certify(m : List<List<Tile>>, h : List<List<Nat>>, plan : List<Ins>) ->
   whenTrue(heightsOk(m, h), (ok) =>
     whenTrue(reaches(m, plan), (rd) =>
       whenTrue(natLeq(lengthNat<Ins>(plan), total(labelGrid<Tile, Nat>(m, h), robots(m))), (le) =>
-        Some(MkAnswer(m, plan, rd, fewestOf(m, h, ok, lengthNat<Ins>(plan), le), strictOf(m, h, ok, plan, rd, le))), None), None), None)
+        Some(MkAnswer(plan, rd, fewestOf(m, h, ok, lengthNat<Ins>(plan), le), strictOf(m, h, ok, plan, rd, le))), None), None), None)
 
 // Helper: what the three tests give together. The plan's length is exactly the
 // robots' total height: at most, by the test, and at least, by the theorem
@@ -661,11 +661,11 @@ const sharedShelter : IsTrue(not(solved(queue, Cons(MkPos(Z, S(S(S(Z)))), Cons(M
 // whole certified answers, every proof computed by the checker, and the
 // read-out on them: 3 * 3 * 2 = 18 (adding would give 3 + 3 + 2 + 1 = 9)
 const corridorAnswer : Answer(corridor) =
-  MkAnswer(corridor, Cons(MkIns(Z, Right), Cons(MkIns(Z, Right), Cons(MkIns(Z, Right), Nil))), trivial,
+  MkAnswer(Cons(MkIns(Z, Right), Cons(MkIns(Z, Right), Cons(MkIns(Z, Right), Nil))), trivial,
     fewestOf(corridor, Cons(Cons(Z, Cons(S(S(S(Z))), Cons(S(S(Z)), Cons(S(Z), Cons(Z, Cons(Z, Nil)))))), Nil), trivial, S(S(S(Z))), trivial), trivial);
 
 const pairAnswer : Answer(pair) =
-  MkAnswer(pair, Cons(MkIns(Z, Left), Cons(MkIns(S(Z), Right), Nil)), trivial,
+  MkAnswer(Cons(MkIns(Z, Left), Cons(MkIns(S(Z), Right), Nil)), trivial,
     fewestOf(pair, Cons(Cons(Z, Cons(Z, Cons(S(Z), Cons(S(S(Z)), Cons(S(Z), Cons(Z, Cons(Z, Nil))))))), Nil), trivial, S(S(Z)), trivial), trivial);
 
 const pinnedProduct : Id<Int>[product(Then(corridorAnswer, Then(corridorAnswer, Then(pairAnswer, NoMore)))), 18] = Refl;

@@ -372,6 +372,10 @@ function args() {
   return acc;
 }
 
+function whenTrue(b, k, no) {
+  return b ? k($irr) : no;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
@@ -433,11 +437,7 @@ function trimEndAt($p0, $p1, $p2) {
   }
 }
 
-function whenTrue(b, k, no) {
-  return b ? k($irr) : no;
-}
-
-function natEq($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
     let b = $p1;
@@ -485,7 +485,7 @@ function half($p0) {
   }
 }
 
-function takeNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
   while (true) {
@@ -516,7 +516,7 @@ function takeNat($p0, $p1) {
   }
 }
 
-function dropNat($p0, $p1) {
+function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat($p0, $p1) {
   while (true) {
     let n = $p0;
     let xs = $p1;
@@ -864,7 +864,7 @@ function digitsInt($p0, $p1) {
   }
 }
 
-function $d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d) {
+function $n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(d) {
   const $s = d;
   switch ($s.tag) {
     case "D0": { return false; }
@@ -996,7 +996,7 @@ function SumOf(bad, r, s) {
 }
 
 function inRange(d, at, g, hi) {
-  const a = $d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d);
+  const a = $n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(d);
   const b = (((a) => (((b) => a ? b : false))(binLeBy(g, hi, false))))(binLeBy(at, g, false));
   return a ? b : false;
 }
@@ -1018,7 +1018,7 @@ function finish(r, hi, st) {
 }
 
 function finishHalf(r, hi, st, q) {
-  return whenTrue((((a) => (((b) => a ? b : false))(binLeBy(hi, binFrom(BZ, appendList(q, q)), true))))($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(q.head)), (ok) => Some(MkRangeSum(st.sum)), None);
+  return whenTrue((((a) => (((b) => a ? b : false))(binLeBy(hi, binFrom(BZ, appendList(q, q)), true))))($n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(q.head)), (ok) => Some(MkRangeSum(st.sum)), None);
 }
 
 function search($p0, $p1, $p2, $p3) {
@@ -1066,7 +1066,7 @@ function borrow($p0) {
   $t.tail = $b;
   return $h;
 } }
-      default: { let d = $v.head; let rest = $v.tail; if ($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d)) {
+      default: { let d = $v.head; let rest = $v.tail; if ($n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(d)) {
   let $b = Cons(prevDigit(d), rest);
   if ($t === undefined) {
     return $b;
@@ -1090,11 +1090,11 @@ function borrow($p0) {
 }
 
 function lastHalf(ds, equal) {
-  return lastOf(takeNat(half(lengthNat(ds)), ds), dropNat(half(lengthNat(ds)), ds), equal);
+  return lastOf($n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(half(lengthNat(ds)), ds), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$dropNat(half(lengthNat(ds)), ds), equal);
 }
 
 function lastOf(high, low, equal) {
-  return natEq(lengthNat(high), lengthNat(low)) ? fits(digitsInt(high, 0n), digitsInt(low, 0n), equal) ? high : reverseOnto(borrow(reverseOnto(high, Nil)), Nil) : replicate(lengthNat(high), D9);
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(lengthNat(high), lengthNat(low)) ? fits(digitsInt(high, 0n), digitsInt(low, 0n), equal) ? high : reverseOnto(borrow(reverseOnto(high, Nil)), Nil) : replicate(lengthNat(high), D9);
 }
 
 function fits(a, b, equal) {
@@ -1220,7 +1220,7 @@ function idOf(s) {
     case "None": { return one; }
     default: { const $s$1 = $s.value; switch ($s$1.tag) {
   case "Nil": { return one; }
-  default: { let d = $s$1.head; return whenTrue($d$d$d$d$d$d$d$d$d$dlib$ddecimal$m$notZero(d), (lead) => MkId(d, $s$1.tail), one); }
+  default: { let d = $s$1.head; return whenTrue($n$d$n$d$d$n$d$n$d$dlib$ddecimal$m$notZero(d), (lead) => MkId(d, $s$1.tail), one); }
 } }
   }
 }

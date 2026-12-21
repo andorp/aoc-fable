@@ -577,7 +577,7 @@ function certify(m : List<List<Tile>>, h : List<List<Nat>>, cn : List<List<Count
       whenTrue(tableOk(m, labelGrid<Tile, Nat>(m, h), labelGrid<Tile, Counts>(m, cn), t), (tk) =>
         whenTrue(breaches(m, plan), (rd) =>
           whenTrue(natLeq(lengthNat<Dir>(plan), phi(labelGrid<Tile, Nat>(m, h), labelGrid<Tile, Counts>(m, cn), t, robots(m))), (le) =>
-            Some(MkAnswer(m, plan, rd, fewestOf(m, h, ok, cn, okc, t, tk, lengthNat<Dir>(plan), le))), None), None), None), None), None)
+            Some(MkAnswer(plan, rd, fewestOf(m, h, ok, cn, okc, t, tk, lengthNat<Dir>(plan), le))), None), None), None), None), None)
 
 // ---------------------------------------------------------------------------
 // 5. The algorithm: A* over joint positions
@@ -931,21 +931,21 @@ const twoRightsShort : IsTrue(not(breaches(twoTiles, Cons(Right, Cons(Right, Nil
 const none4 : Counts = MkCounts(Z, Z, Z, Z);
 
 const twoAnswer : Answer(twoTiles) =
-  MkAnswer(twoTiles, Cons(Right, Cons(Right, Cons(Right, Nil))), trivial,
+  MkAnswer(Cons(Right, Cons(Right, Cons(Right, Nil))), trivial,
     fewestOf(twoTiles, Cons(Cons(S(S(Z)), Cons(S(Z), Cons(Z, Cons(Z, Nil)))), Nil), trivial,
       Cons(Cons(MkCounts(Z, S(S(Z)), Z, Z), Cons(MkCounts(Z, S(Z), Z, Z), Cons(none4, Cons(none4, Nil)))), Nil), trivial,
       Node(Leaf, keyCode(robots(twoTiles)), robots(twoTiles), B1(B1(BZ)), Leaf), trivial, S(S(S(Z))), trivial));
 
 // "#@..S#", three Rights; no table needed
 const corridorAnswer : Answer(corridor) =
-  MkAnswer(corridor, Cons(Right, Cons(Right, Cons(Right, Nil))), trivial,
+  MkAnswer(Cons(Right, Cons(Right, Cons(Right, Nil))), trivial,
     fewestOf(corridor, Cons(Cons(Z, Cons(S(S(S(Z))), Cons(S(S(Z)), Cons(S(Z), Cons(Z, Cons(Z, Nil)))))), Nil), trivial,
       Cons(Cons(none4, Cons(MkCounts(Z, S(S(S(Z))), Z, Z), Cons(MkCounts(Z, S(S(Z)), Z, Z), Cons(MkCounts(Z, S(Z), Z, Z), Cons(none4, Cons(none4, Nil)))))), Nil), trivial,
       Leaf, trivial, S(S(S(Z))), trivial));
 
 // "#@#" above "#S#": one Down
 const columnAnswer : Answer(column) =
-  MkAnswer(column, Cons(Down, Nil), trivial,
+  MkAnswer(Cons(Down, Nil), trivial,
     fewestOf(column, Cons(Cons(Z, Cons(S(Z), Cons(Z, Nil))), Cons(Cons(Z, Cons(Z, Cons(Z, Nil))), Nil)), trivial,
       Cons(Cons(none4, Cons(MkCounts(Z, Z, S(Z), Z), Cons(none4, Nil))), Cons(Cons(none4, Cons(none4, Cons(none4, Nil))), Nil)), trivial,
       Leaf, trivial, S(Z), trivial));

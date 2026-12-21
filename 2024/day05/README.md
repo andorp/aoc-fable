@@ -25,7 +25,7 @@ Today's ideas:
   rule"). One theorem, proven once for any test, says that these are the same statement ([`lib/pairs.fab`](../../lib/pairs.fab) P11,
   `pairsAllOut`, `pairsAllIn`).
 
-Hitchhiker sections: §9 (`prop`, `Id`), §23 (erasure), §25 (recursion and the stack). Checked with the released fable 0.48.0. Part 2 begins at [Part 2](#part-2).
+Hitchhiker sections: §9 (`prop`, `Id`), §23 (erasure), §25 (recursion and the stack). Written for the released fable 0.48.0, checked with 0.48.1. Part 2 begins at [Part 2](#part-2).
 
 ## 1. The specification
 
@@ -143,8 +143,8 @@ the lesson of [2024 Day 2](../day02/README.md): a sum over the updates in order 
 drop updates unseen, and the sum would be too small.
 
 ```fable
-  Some(w) => Fails(fine(rules, a, b), hitBreaks(rules, t, m, sound, a, b, w, e));
-  None => Passes(fine(rules, a, b), missFine(rules, t, m, complete, a, b, e));
+  Some(w) => Fails(hitBreaks(rules, t, m, sound, a, b, w, e));
+  None => Passes(missFine(rules, t, m, complete, a, b, e));
 ```
 
 `pairBy` splits on what `lookup(…, MkRule(b, a))` returned, passed as a variable with an erased equation and `Refl` at the call
@@ -472,9 +472,9 @@ as a loop. The decision per pair, `aheadOk`, compares the pages in binary (`deci
 `pairOk` with the pages swapped: "b before a is fine" is false exactly when the rule a|b is found.
 
 ```fable
-    Fails(broken) => Refused(rules, Cons(u, done), "refused: an update, sorted by the rules, still breaks one of them");
+    Fails(broken) => Refused("refused: an update, sorted by the rules, still breaks one of them");
     Passes(right) => switch decideInOrder<Num>(ahead(rules), (x : Num, y : Num) => aheadOk(rules, t, m, sound, complete, x, y), ys) {
-      Fails(open) => Refused(rules, Cons(u, done), "refused: no rule orders two neighbouring pages of a sorted update");
+      Fails(open) => Refused("refused: no rule orders two neighbouring pages of a sorted update");
 ```
 
 The two refusals say which test failed, not why. The first means the rules have no right order for these pages (a cycle, a rule X|X with X

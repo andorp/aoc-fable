@@ -412,9 +412,11 @@ function main() {
     default: return "";
   }
 }))(readText(path));
-  {
-    const $v = showInt(travel(parseProgram(txt).value));
-    console.log(typeof $v === "bigint" ? $v.toString() : $v);
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(((($sw) => {
+  switch ($sw.tag) {
+    case "Some": { let program = $sw.value; return showInt(travel(program)); }
+    default: return "the program contains a character that is not a color";
   }
+}))(parseProgram(txt)));
 }
 main();
