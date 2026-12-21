@@ -1,6 +1,6 @@
 // lib/iter.fab: doing the same step n times, with its laws.
 //
-//     import { iter, iterLoop, iterRounds, iterPeriod } from "../../lib/iter.fab"
+//     import { iter, iterLoop, iterRounds, iterPeriod, iterHom, iterFixed } from "../../lib/iter.fab"
 //
 // Written here (2025 Day 1). `iter(n, f, x)` is f applied n times to x. It is how a puzzle says
 // "turn the dial 437 clicks" or "run 10⁹ steps", and it is a specification: obviously right, and
@@ -13,6 +13,8 @@
 //   iterStill   a step that changes nothing changes nothing in n rounds
 //   iterRounds  if p steps are always one big step g, then k · p + r steps are r steps and k big ones
 //   iterPeriod  if p steps always lead back to the start, then k · p + r steps are r steps
+//   iterHom     a step that commutes with an operation (f(a ⊕ b) = f(a) ⊕ f(b)) does so n times
+//   iterFixed   a point the step doesn't move stays put for n steps
 //
 // `iterPeriod` is cycle detection's arithmetic ("only the remainder counts") with no division: the
 // caller brings n as k · p + r. `iterRounds` (2025 Day 1 part 2) is for a cycle that leaves
@@ -87,4 +89,18 @@ erased function iterPeriod<A>(k : Nat, p : Nat, r : Nat, f : (A) -> A, back : (y
     -> Id<A>[iter<A>(natAdd(natMul(k, p), r), f, x), iter<A>(r, f, x)] =
   trans(iterRounds<A>(k, p, r, f, (y : A) => y, back, x), iterStill<A>(k, (y : A) => y, (y : A) => Refl, iter<A>(r, f, x)))
 
-export { iter, iterLoop, iterFirst, iterLoopIs, iterAdd, iterMul, iterSame, iterStill, iterRounds, iterPeriod }
+// a step that commutes with an operation does so n times (2024 Day 11: a step over a row that commutes with ++,
+// so that each part of the row evolves on its own)
+erased function iterHom<A>(n : Nat, f : (A) -> A, op : (A, A) -> A, hom : (a : A, b : A) -> Id<A>[f(op(a, b)), op(f(a), f(b))], x : A, y : A)
+    -> Id<A>[iter<A>(n, f, op(x, y)), op(iter<A>(n, f, x), iter<A>(n, f, y))] = switch n {
+  Z => Refl;
+  S(m) => trans(cong(f, iterHom<A>(m, f, op, hom, x, y)), hom(iter<A>(m, f, x), iter<A>(m, f, y)));
+}
+
+// a point the step doesn't move stays put (2024 Day 11)
+erased function iterFixed<A>(n : Nat, f : (A) -> A, x : A, still : Id<A>[f(x), x]) -> Id<A>[iter<A>(n, f, x), x] = switch n {
+  Z => Refl;
+  S(m) => trans(cong(f, iterFixed<A>(m, f, x, still)), still);
+}
+
+export { iter, iterLoop, iterFirst, iterLoopIs, iterAdd, iterMul, iterSame, iterStill, iterRounds, iterPeriod, iterHom, iterFixed }

@@ -1,0 +1,330 @@
+// 2024 Day 11, part 1: how many stones after blinking 25 times.
+//
+//   fable run 2024/day11/part1.fab 2024/day11/example      # 55312
+//   fable run 2024/day11/part1.fab 2024/day11/example 6    # 22 (an optional second argument: the number of blinks)
+//   fable run 2024/day11/part1.fab 2024/day11/input
+//
+// The tutorial is 2024/day11/README.md. Each definition below has a "Challenge:" note quoting the
+// sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day11/part1.md)
+// ===========================================================================
+//
+//   (a) "every time you blink, the stones each simultaneously change according to the first
+//        applicable rule in this list"
+//                               -> `rule`, one stone's replacement, the three rules in their order;
+//                                  `blink`, every stone of the row replaced at once (lib/spread.fab's
+//                                  `spread`)                                        (section 1)
+//   (b) "If the stone is engraved with the number 0, it is replaced by a stone engraved with the
+//        number 1."             -> the first test of `rule`                        (section 1)
+//   (c) "a number that has an even number of digits ... The left half of the digits are engraved on
+//        the new left stone, and the right half of the digits are engraved on the new right stone.
+//        (The new numbers don't keep extra leading zeroes: 1000 would become stones 10 and 0.)"
+//                               -> `halves`, on the number's decimal text: `showInt`, `strlen`,
+//                                  `substr`, and `parseIntStr`, which drops leading zeros (section 1)
+//   (d) "the old stone's number multiplied by 2024"    -> the last case of `rule`  (section 1)
+//   (e) "their order is preserved, and they stay on their perfectly straight line"
+//                               -> `blink` keeps the order; the count doesn't depend on it, and
+//                                  lib/spread.fab proves what it does depend on   (sections 1, 4)
+//   (f) "How many stones will you have after blinking 25 times?"
+//                               -> `stoneCount(25, row)`, the length of the row after 25 blinks;
+//                                  `Answer` holds a number with the proof that it is that (section 2)
+//   (g) "the number engraved on each stone in the line (your puzzle input)"
+//                               -> `Stones(line)`: the numbers, proven to print back as the line
+//                                  (no leading zeros, single spaces); the input must be one line,
+//                                  and a negative number is refused with a message (section 2)
+//
+// The specification is the row itself, blinked 25 times: about 200,000 stones for our input, and
+// part 2's 75 blinks would make 10¹⁴. The program counts instead. A stone's future doesn't depend on
+// its neighbours, so the count of a row is the sum of its stones' counts, and the count of a number
+// after k blinks is the sum of its replacements' counts after k − 1: a dynamic program over
+// (number, blinks left), with a few thousand distinct numbers. Its table is the certificate: each
+// entry is tested against the level below with the specification's own `rule`, and a theorem
+// (lib/spread.fab's `levelsSound`) turns the test into "every count is the length of the row the
+// specification builds". A wrong count is a refusal, never a wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt, parseIntStr, pow } from "fable:int"
+import { stringSplit } from "fable:string"
+import { List, Cons, Nil, map, lengthNat, joinWith, any } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natToInt, intToNat } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong } from "fable:id"
+import { eqSound } from "fable:intprops"
+import { HashSet, hashSetNew, hashSetAdd } from "fable:hashset"
+import { hashMapNew, hashMapSet, hashMapGetOr } from "fable:hashmap"
+import { arrayNew, arrayPush, arrayGetOr, arrayToList } from "fable:array"
+import { isTrueId } from "../../lib/prop.fab"
+import { parseUnsigned } from "../../lib/int.fab"
+import { exactLines } from "../../lib/reading.fab"
+import { Tab, Leaf, TabItem, MkTabItem, tabFromItems } from "../../lib/tab.fab"
+import { spread, spreadN, spreadCount, Levels, Bottom, Level, levelsOk, sumsTo, levelsSound, sumsSound } from "../../lib/spread.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification: the rules, a blink, and the row after n blinks
+// ---------------------------------------------------------------------------
+
+// Challenge: "The left half of the digits are engraved on the new left stone, and the right half of
+// the digits are engraved on the new right stone. (The new numbers don't keep extra leading zeroes:
+// 1000 would become stones 10 and 0.)" The text s of the number cut at h characters; `parseIntStr`
+// reads "00" as 0.
+function halves(s : String, h : Int) -> List<Int> = Cons(parseIntStr(substr(s, 0, h)), Cons(parseIntStr(substr(s, h, h + h)), Nil))
+
+// Challenge: "If the stone is engraved with a number that has an even number of digits, it is
+// replaced by two stones." ... "If none of the other rules apply, the stone is replaced by a new
+// stone; the old stone's number multiplied by 2024 is engraved on the new stone." s is x's digits.
+function evenOrTimes(x : Int, s : String) -> List<Int> = strlen(s) % 2 === 0 ? halves(s, strlen(s) / 2) : Cons(x * 2024, Nil)
+
+// Challenge: "the stones each simultaneously change according to the first applicable rule in this
+// list: If the stone is engraved with the number 0, it is replaced by a stone engraved with the
+// number 1." The stones one stone becomes, in order: the rules tried in the puzzle's order.
+function rule(x : Int) -> List<Int> = x === 0 ? Cons(1, Nil) : evenOrTimes(x, showInt(x))
+
+// Challenge: "Every time you blink, the stones each simultaneously change", "No matter how the stones
+// change, their order is preserved". Every stone replaced by its stones, in place.
+function blink(row : List<Int>) -> List<Int> = spread<Int>(rule, row)
+
+// Challenge: "after blinking 25 times". The row after n blinks: lib/spread.fab's `spreadN`, which is
+// lib/iter.fab's `iter` (n times) of `spreadBy(rule)`, the step `(ys) => spread(rule, ys)`, `blink`
+// itself. (Written with `blink`, `iter(n, blink, row)`, the proof would need an equation between
+// `iter(k, blink, row)` and the library's `iter(k, spreadBy(rule), row)`, which the release's checker
+// can't decide: see the README.)
+function after(n : Nat, row : List<Int>) -> List<Int> = spreadN<Int>(n, rule, row)
+
+// Challenge: "How many stones will you have". The length of that row.
+function stoneCount(n : Nat, row : List<Int>) -> Int = natToInt(lengthNat<Int>(after(n, row)))
+
+// ---------------------------------------------------------------------------
+// 2. The input and the answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "the number engraved on each stone in the line (your puzzle input)". The numbers,
+// separated by single spaces: the printer is the grammar (lib/reading.fab's idea, for one line).
+function render(row : List<Int>) -> String = joinWith(" ", map(showInt, row))
+// Helper: a reading of a line that checks nothing (`parseIntStr` reads "5x" as 50); the printing
+// back does the checking.
+function guess(line : String) -> List<Int> = map(parseIntStr, stringSplit(line, " "))
+
+// the stones of the line, with the proof that they print back as it
+data Stones(line : String) { MkStones(stones : List<Int>, erased ok : IsTrue(eq(render(stones), line))) }
+function keepRow(line : String, xs : List<Int>) -> Option<Stones(line)> = whenTrue(eq(render(xs), line), (ok) => Some(MkStones(xs, ok)), None)
+function readRow(line : String) -> Option<Stones(line)> = keepRow(line, guess(line))
+function stonesOf(erased line : String, r : Stones(line)) -> List<Int> = r.stones
+
+// Challenge: "How many stones will you have after blinking 25 times?" The row read from the line,
+// and the number of stones after `blinks` blinks, with the proof.
+data Answer(line : String, blinks : Nat) {
+  MkAnswer(row : Stones(line), n : Int, erased ok : Id<Int>[n, stoneCount(blinks, stonesOf(line, row))])
+}
+
+// Helper: the number, as text. Whatever the answer, this is the specification's count, printed.
+function shown(erased line : String, erased blinks : Nat, answer : Answer(line, blinks)) -> String = showInt(answer.n)
+erased function printed(line : String, blinks : Nat, answer : Answer(line, blinks))
+    -> Id<String>[shown(line, blinks, answer), showInt(stoneCount(blinks, stonesOf(line, answer.row)))] =
+  cong((z : Int) => showInt(z), answer.ok)
+
+// ---------------------------------------------------------------------------
+// 3. The certificate: the counts by number and blinks left, tested level by level
+// ---------------------------------------------------------------------------
+
+// Helper: the key test of the tables, and its soundness. A table entry for a number is found by
+// routing on the number itself (`self`) and confirmed with `===`.
+function sameInt(a : Int, b : Int) -> Bool = a === b
+function self(x : Int) -> Int = x
+erased function intSound(a : Int, b : Int, h : IsTrue(sameInt(a, b))) -> Id<Int>[a, b] = eqSound(a, b, isTrueId(a === b, h))
+
+// Helper: the two tests. `levelsOk`: at every level, the count of a number is the sum of the counts,
+// one level down, of the stones `rule` makes of it (level 0 counts every stone once). `sumsTo`: the
+// counts of the row's stones at the top level add up to n.
+function tableOk<k : Nat>(m : Levels<Int>[k]) -> Bool = levelsOk<Int, k>(sameInt, self, rule, m)
+function rowOk<k : Nat>(m : Levels<Int>[k], row : List<Int>, n : Int) -> Bool = sumsTo<Int, k>(sameInt, self, m, row, n)
+
+// ---------------------------------------------------------------------------
+// 4. The proof
+// ---------------------------------------------------------------------------
+
+// THE THEOREM: if both tests pass, n is the number of stones after k blinks. lib/spread.fab does the
+// work, for any rule: `levelsSound` (every count in the table is the specification's, by induction on
+// the levels) and `sumsSound` (so is the row's sum). They rest on one fact about the specification,
+// `spreadNApp`: blinking a row is blinking its parts side by side, so each stone evolves on its own.
+// `spreadCount(k, rule, row)` is `stoneCount(k, row)` by computation.
+erased function counted<k : Nat>(m : Levels<Int>[k], row : List<Int>, n : Int, okT : IsTrue(tableOk<k>(m)), okR : IsTrue(rowOk<k>(m, row, n)))
+    -> Id<Int>[n, stoneCount(k, row)] =
+  sumsSound<Int, k>(sameInt, self, rule, m, levelsSound<Int, k>(sameInt, self, rule, intSound, m)(okT), row, n)(okR)
+
+// the outcome: the answer, or which test refused it
+data Outcome(line : String, blinks : Nat) { Certified(answer : Answer(line, blinks)) | Refused(why : String) }
+
+function certify<k : Nat>(erased line : String, row : Stones(line), m : Levels<Int>[k], n : Int) -> Outcome(line, k) =
+  whenTrue(tableOk<k>(m),
+    (okT) => whenTrue(rowOk<k>(m, row.stones, n),
+      (okR) => Certified(MkAnswer(row, n, counted<k>(m, row.stones, n, okT, okR))),
+      Refused("the counts of the row's stones don't add up to the total")),
+    Refused("a count in the table is not the sum of its stones' counts one blink later"))
+
+// ---------------------------------------------------------------------------
+// 5. The program: count by (number, blinks left), bottom up
+// ---------------------------------------------------------------------------
+//
+// Plain code, trusted for nothing. The row doubles about every 1.7 blinks, but the numbers repeat:
+// our input reaches 1,680 distinct numbers in 25 blinks (3,954 in 75). So count per number instead
+// of per stone. First, forwards, the distinct numbers after t blinks for t = 0 .. k − 1 (`layers`);
+// then, backwards, a table per number of blinks left, l = 1 .. k, for the numbers that have l blinks
+// left (those after k − l blinks): the count of x is the sum over its stones y of y's count at
+// l − 1 (1 at l = 0). O(Σ distinct numbers per layer) hash operations, 3,623 entries for our input.
+// The stones of a number are computed with arithmetic here (`children`: its width by powers of ten,
+// the halves by `/` and `%`), not with the specification's text: a mistake in one is a refusal.
+
+// Helper: how many decimal digits x ≥ 0 has
+function width(x : Int) -> Int {
+  let d = 1;
+  let p = 10;
+  while (p <= x) { d = d + 1; p = p * 10; }
+  return d;
+}
+
+// Helper: the stones x becomes, by arithmetic
+function children(x : Int) -> List<Int> {
+  if (x === 0) { return Cons(1, Nil); }
+  const w = width(x);
+  if (w % 2 === 0) {
+    const q = pow(10, w / 2);
+    return Cons(x / q, Cons(x % q, Nil));
+  }
+  return Cons(x * 2024, Nil);
+}
+
+// Helper: the distinct numbers of xs, in order of first appearance
+effect function distinctOf(xs : List<Int>) -{IO}-> Array<Int> {
+  const seen : HashSet<Int> = hashSetNew()!;
+  const out : Array<Int> = arrayNew()!;
+  for (x of xs) { if (hashSetAdd(seen, x)!) { arrayPush(out, x)!; } }
+  return out;
+}
+
+// Helper: the distinct numbers after t blinks, t = 0 .. k − 1
+effect function layers(row : List<Int>, k : Int) -{IO}-> Array<Array<Int>> {
+  const out : Array<Array<Int>> = arrayNew()!;
+  let cur = distinctOf(row)!;
+  for (let t = 0; t < k; t = t + 1) {
+    arrayPush(out, cur)!;
+    const seen : HashSet<Int> = hashSetNew()!;
+    const next : Array<Int> = arrayNew()!;
+    for (x of arrayToList(cur)!) {
+      for (y of children(x)) { if (hashSetAdd(seen, y)!) { arrayPush(next, y)!; } }
+    }
+    cur = next;
+  }
+  return out;
+}
+
+// the program's counts: a table per level 1 .. k (in `tabs`, level l at l − 1), and the total
+data Plan { MkPlan(tabs : Array<Tab<Int, Int>>, n : Int) }
+
+effect function plan(row : List<Int>, k : Int) -{IO}-> Plan {
+  const ls = layers(row, k)!;
+  const tabs : Array<Tab<Int, Int>> = arrayNew()!;
+  let prev = hashMapNew()!;
+  for (let l = 1; l <= k; l = l + 1) {
+    const cur = hashMapNew()!;
+    const items : Array<TabItem<Int, Int>> = arrayNew()!;
+    const none : Array<Int> = arrayNew()!;
+    for (x of arrayToList(arrayGetOr(ls, k - l, none)!)!) {
+      let c = 0;
+      for (y of children(x)) { c = c + (l === 1 ? 1 : hashMapGetOr(prev, y, 0)!); }
+      hashMapSet(cur, x, c)!;
+      arrayPush(items, MkTabItem(x, x, c))!;
+    }
+    arrayPush(tabs, tabFromItems(items)!)!;
+    prev = cur;
+  }
+  let n = 0;
+  for (x of row) { n = n + (k === 0 ? 1 : hashMapGetOr(prev, x, 0)!); }
+  return MkPlan(tabs, n);
+}
+
+// Helper: the tables as levels, level k on top (i is k as an `Int`). A missing table is an empty one:
+// its lookups miss, and the test refuses.
+effect function levelsOf(k : Nat, tabs : Array<Tab<Int, Int>>, i : Int) -{IO}-> Levels<Int>[k] = switch k {
+  Z => Bottom;
+  S(j) => Level(levelsOf(j, tabs, i - 1)!, arrayGetOr(tabs, i - 1, Leaf)!);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Reading, and the report
+// ---------------------------------------------------------------------------
+
+effect function countLine(line : String, row : Stones(line), k : Nat, ki : Int) -{IO}-> String {
+  if (any((x : Int) => x < 0, row.stones)) { return "refused: a stone is engraved with a negative number"; }
+  const p = plan(row.stones, ki)!;
+  const m = levelsOf(k, p.tabs, ki)!;
+  return switch certify<k>(line, row, m, p.n) {
+    Certified(answer) => shown(line, k, answer);
+    Refused(why) => "refused: " + why;
+  };
+}
+
+effect function report(lines : List<String>, k : Nat, ki : Int) -{IO}-> String = switch lines {
+  Nil => "refused: the input has no line of stones";
+  Cons(line, rest) => switch rest {
+    Cons(l2, more) => "refused: the stones are on one line, and the input has more";
+    Nil => switch readRow(line) {
+      None => "refused: the line is not numbers separated by single spaces (without leading zeros)";
+      Some(row) => countLine(line, row, k, ki)!;
+    };
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const a = args()!;
+  const path = switch a { Cons(p, rest) => p; Nil => "2024/day11/input"; };
+  const blinksText = switch a { Cons(p, rest) => switch rest { Cons(b, more) => Some(b); Nil => None<String>; }; Nil => None<String>; };
+  const blinks = switch blinksText { None => Some(25); Some(b) => parseUnsigned(b); };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(switch blinks {
+    None => "refused: the number of blinks is not a number";
+    Some(ki) => report(exactLines(txt), intToNat(ki), ki)!;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is the specification (`rule`, `blink`, `after`, `stoneCount`) and `render`. The
+// proofs say the program meets the specification as written; the pins say the specification is the
+// puzzle's. `showInt`, `strlen`, `substr`, `parseIntStr` and `joinWith` compute in types, so the
+// puzzle's examples are checked as the puzzle prints them.
+
+// Challenge: "If you have an arrangement of five stones engraved with the numbers 0 1 10 99 999 and
+// you blink once, the stones transform as follows: ... 1 2024 1 0 9 9 2021976." All three rules,
+// and the first one first (0 has an odd number of digits, and 0 × 2024 is 0, not 1).
+const fiveStones : List<Int> = Cons(0, Cons(1, Cons(10, Cons(99, Cons(999, Nil)))));
+const oneBlink : Id<String>[render(blink(fiveStones)), "1 2024 1 0 9 9 2021976"] = Refl;
+
+// Challenge: "(The new numbers don't keep extra leading zeroes: 1000 would become stones 10 and 0.)"
+const noLeadingZeros : Id<List<Int>>[rule(1000), Cons(10, Cons(0, Nil))] = Refl;
+
+// Challenge: the longer example, line by line ("Initial arrangement: 125 17", "After 1 blink:
+// 253000 1 7", ...), and "after blinking six times, you would have 22 stones".
+const exampleRow : List<Int> = Cons(125, Cons(17, Nil));
+const exampleRead : IsTrue(eq(render(exampleRow), "125 17")) = trivial;
+const after1 : Id<String>[render(after(S(Z), exampleRow)), "253000 1 7"] = Refl;
+const after2 : Id<String>[render(after(S(S(Z)), exampleRow)), "253 0 2024 14168"] = Refl;
+const after3 : Id<String>[render(after(S(S(S(Z))), exampleRow)), "512072 1 20 24 28676032"] = Refl;
+const after4 : Id<String>[render(after(intToNat(4), exampleRow)), "512 72 2024 2 0 2 4 2867 6032"] = Refl;
+const after5 : Id<String>[render(after(intToNat(5), exampleRow)), "1036288 7 2 20 24 4048 1 4048 8096 28 67 60 32"] = Refl;
+const after6 : Id<String>[render(after(intToNat(6), exampleRow)), "2097446912 14168 4048 2 0 2 4 40 48 2024 40 48 80 96 2 8 6 7 6 0 3 2"] = Refl;
+const sixBlinks : Id<Int>[stoneCount(intToNat(6), exampleRow), 22] = Refl;
+
+// The reading refuses what doesn't print back: "007 1", which `guess` reads as 7 and 1, and "7  1",
+// read as 7, 0 (the empty word) and 1. (`stringSplit` doesn't compute in types, so the guesses are
+// written out.)
+const leadingZeroRefused : Id<Bool>[eq(render(Cons(7, Cons(1, Nil))), "007 1"), false] = Refl;
+const twoSpacesRefused : Id<Bool>[eq(render(Cons(7, Cons(0, Cons(1, Nil)))), "7  1"), false] = Refl;
+
+export { rule, blink, after, stoneCount, render, guess, Stones, MkStones, readRow, stonesOf, sameInt, self, intSound, tableOk, rowOk, counted,
+         children, width, layers, plan, Plan, MkPlan, levelsOf, exampleRow }

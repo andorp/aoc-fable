@@ -1,0 +1,190 @@
+// lib/spread.fab: things that each turn into a list of things at every step, and how many there are after n steps.
+//
+//     import { spread, spreadN, spreadCount, spreadApp, spreadNApp, spreadNNil, spreadNOne, countCons, countOne, countNil,
+//              Levels, Bottom, Level, levelLook, sumsTo, levelsOk, entryOk, levelsSound, sumsSound } from "../../lib/spread.fab"
+//
+// Written here (2024 Day 11). A row of things where, at every step, each thing is replaced by a list of things
+// (`f : (A) -> List<A>`), all at once and in order: stones that split, fish that spawn, polymers that grow. The
+// specification is the row itself, `spreadN(n, f, xs)`, n steps of `spread(f, ·)`, and "how many after n steps" is
+// its length. The row grows exponentially, so a program counts instead: the things one thing becomes after k steps,
+// memoized by (thing, k).
+//
+// SP1 (laws of the row). Each thing evolves on its own: `spreadNApp`, the row of xs ++ ys after n steps is the row of
+// xs followed by the row of ys (the step commutes with ++, so its iterates do: lib/iter.fab's `iterHom`). So the count
+// of a row is the sum of its things' counts (`countCons`), and one thing after k + 1 steps is its list after k
+// (`spreadNOne`). That is the recurrence a memo table follows.
+//
+// SP2 (the memo table as a certificate). `Levels<A>[k]`: a table per number of steps left, 1 to k, each a `Tab`
+// (lib/tab.fab) from a thing to a count; level 0 is "every thing counts 1" and needs no table. The index ties each
+// table to its level, so a count can only be looked up where it means k steps. `levelsOk` tests every entry against
+// the table one level down, with the specification's own `f`: the count is the sum of the counts of f(x) there.
+// `levelsSound`: if the test passes, every count found is the specification's (by induction on the levels; a hit is
+// sound by `tabFound`, and the key test by a soundness hypothesis `sound`). `sumsSound`: a row's sum of counts, looked
+// up, is its count. A wrong count, a missing entry or a table out of order is a refusal, never a wrong number.
+//
+// Use `spreadN` itself in a specification: an equation between `iter(n, step, xs)` for a day's own named step and
+// `iter(n, spreadBy(f), xs)` is a budget error in the release, also through `iterSame`.
+//
+// Cost: the test runs f once per entry and looks up each of its things, O(entries · |f(x)| · log entries).
+
+import { List, Cons, Nil, appendList, lengthNat } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natToInt } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { IsTrue, trivial } from "fable:prop"
+import { eqSound } from "fable:intprops"
+import { both, andLI, andRI, isTrueId } from "./prop.fab"
+import { appendAssoc, appendNil, lenAppend } from "./list.fab"
+import { plusInt } from "./natprops.fab"
+import { iter, iterFirst, iterHom, iterFixed } from "./iter.fab"
+import { someInj, noneSome } from "./option.fab"
+import { transportT } from "./id.fab"
+import { Tab, tabFind, tabAll, Hit, MkHit, tabFound } from "./tab.fab"
+
+// ---------------------------------------------------------------------------
+// SP1. The row, step by step
+// ---------------------------------------------------------------------------
+
+// one step: every thing replaced by its list, in order
+function spread<A>(f : (A) -> List<A>, xs : List<A>) -> List<A> = switch xs {
+  Nil => Nil;
+  Cons(x, rest) => appendList<A>(f(x), spread<A>(f, rest));
+}
+// the step as a function of the row
+function spreadBy<A>(f : (A) -> List<A>) -> (List<A>) -> List<A> = (ys : List<A>) => spread<A>(f, ys)
+// n steps
+function spreadN<A>(n : Nat, f : (A) -> List<A>, xs : List<A>) -> List<A> = iter<List<A>>(n, spreadBy<A>(f), xs)
+// how many things after n steps
+function spreadCount<A>(n : Nat, f : (A) -> List<A>, xs : List<A>) -> Int = natToInt(lengthNat<A>(spreadN<A>(n, f, xs)))
+
+// a step of xs ++ ys is a step of xs, then a step of ys
+erased function spreadApp<A>(f : (A) -> List<A>, xs : List<A>, ys : List<A>)
+    -> Id<List<A>>[spread<A>(f, appendList<A>(xs, ys)), appendList<A>(spread<A>(f, xs), spread<A>(f, ys))] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => trans(cong((r : List<A>) => appendList<A>(f(x), r), spreadApp<A>(f, rest, ys)),
+                         sym(appendAssoc<A>(f(x), spread<A>(f, rest), spread<A>(f, ys))));
+}
+
+// so n steps of xs ++ ys are n steps of xs, then n steps of ys: each thing evolves on its own
+erased function spreadNApp<A>(n : Nat, f : (A) -> List<A>, xs : List<A>, ys : List<A>)
+    -> Id<List<A>>[spreadN<A>(n, f, appendList<A>(xs, ys)), appendList<A>(spreadN<A>(n, f, xs), spreadN<A>(n, f, ys))] =
+  iterHom<List<A>>(n, spreadBy<A>(f), (a : List<A>, b : List<A>) => appendList<A>(a, b), (a : List<A>, b : List<A>) => spreadApp<A>(f, a, b), xs, ys)
+
+// nothing stays nothing
+erased function spreadNNil<A>(n : Nat, f : (A) -> List<A>) -> Id<List<A>>[spreadN<A>(n, f, Nil<A>), Nil<A>] =
+  iterFixed<List<A>>(n, spreadBy<A>(f), Nil<A>, Refl)
+
+// one thing after k + 1 steps: its list after k
+erased function spreadNOne<A>(k : Nat, f : (A) -> List<A>, x : A)
+    -> Id<List<A>>[spreadN<A>(S(k), f, Cons<A>(x, Nil<A>)), spreadN<A>(k, f, f(x))] =
+  trans(sym(iterFirst<List<A>>(k, spreadBy<A>(f), Cons<A>(x, Nil<A>))),
+        cong((r : List<A>) => spreadN<A>(k, f, r), appendNil<A>(f(x))))
+
+// the count of a row is the sum of its things' counts
+erased function countCons<A>(k : Nat, f : (A) -> List<A>, x : A, rest : List<A>)
+    -> Id<Int>[spreadCount<A>(k, f, Cons<A>(x, rest)), spreadCount<A>(k, f, Cons<A>(x, Nil<A>)) + spreadCount<A>(k, f, rest)] =
+  trans(cong((r : List<A>) => natToInt(lengthNat<A>(r)), spreadNApp<A>(k, f, Cons<A>(x, Nil<A>), rest)),
+    trans(cong((m : Nat) => natToInt(m), lenAppend<A>(spreadN<A>(k, f, Cons<A>(x, Nil<A>)), spreadN<A>(k, f, rest))),
+          plusInt(lengthNat<A>(spreadN<A>(k, f, rest)), lengthNat<A>(spreadN<A>(k, f, Cons<A>(x, Nil<A>))))))
+
+// an empty row counts 0
+erased function countNil<A>(k : Nat, f : (A) -> List<A>) -> Id<Int>[spreadCount<A>(k, f, Nil<A>), 0] =
+  cong((r : List<A>) => natToInt(lengthNat<A>(r)), spreadNNil<A>(k, f))
+
+// one thing after k + 1 steps counts as its list after k
+erased function countOne<A>(k : Nat, f : (A) -> List<A>, x : A)
+    -> Id<Int>[spreadCount<A>(S(k), f, Cons<A>(x, Nil<A>)), spreadCount<A>(k, f, f(x))] =
+  cong((r : List<A>) => natToInt(lengthNat<A>(r)), spreadNOne<A>(k, f, x))
+
+// ---------------------------------------------------------------------------
+// SP2. A memo table by levels, tested against the recurrence
+// ---------------------------------------------------------------------------
+
+// a table per number of steps left: `Level(below, t)` holds, for things x, how many things x becomes in k + 1
+// steps, where `below` holds the counts for k steps. Level 0 needs no table: every thing is one thing.
+data Levels<A>[k : Nat] {
+    Bottom -> Levels<A>[Z]
+  | Level<k : Nat>(below : Levels<A>[k], tab : Tab<A, Int>) -> Levels<A>[S(k)]
+}
+
+// the count of x at m's level, if the table has it (`same` decides the key, `code` routes the search)
+function levelLook<A, k : Nat>(same : (A, A) -> Bool, code : (A) -> Int, m : Levels<A>[k], x : A) -> Option<Int> = switch m {
+  Bottom => Some(1);
+  Level<j>(below, t) => tabFind<A, Int>(same, t, code(x), x);
+}
+
+// the counts of ys at m's level, looked up, add up to c; a thing missing from the table fails. A loop over ys:
+// the `switch` on the lookup is written here, not in a helper, so that the recursive call is a tail call.
+function sumsTo<A, k : Nat>(same : (A, A) -> Bool, code : (A) -> Int, m : Levels<A>[k], ys : List<A>, c : Int) -> Bool = switch ys {
+  Nil => c === 0;
+  Cons(y, rest) => switch levelLook<A, k>(same, code, m, y) {
+    None => false;
+    Some(a) => sumsTo<A, k>(same, code, m, rest, c - a);
+  };
+}
+// the step of `sumsTo` with the lookup as a variable o, for the proof to split
+function sumsAt<A, k : Nat>(same : (A, A) -> Bool, code : (A) -> Int, m : Levels<A>[k], o : Option<Int>, rest : List<A>, c : Int) -> Bool = switch o {
+  None => false;
+  Some(a) => sumsTo<A, k>(same, code, m, rest, c - a);
+}
+
+// the test of an entry of the level above m: x becomes c things in one step more than m's level, if the things
+// of f(x) count c at m's level
+function entryOk<A, k : Nat>(same : (A, A) -> Bool, code : (A) -> Int, f : (A) -> List<A>, m : Levels<A>[k]) -> (A, Int) -> Bool =
+  (x : A, c : Int) => sumsTo<A, k>(same, code, m, f(x), c)
+
+// every entry of every level passes
+function levelsOk<A, k : Nat>(same : (A, A) -> Bool, code : (A) -> Int, f : (A) -> List<A>, m : Levels<A>[k]) -> Bool = switch m {
+  Bottom => true;
+  Level<j>(below, t) => both(tabAll<A, Int>(entryOk<A, j>(same, code, f, below), t), levelsOk<A, j>(same, code, f, below));
+}
+
+// what the table claims: every count it has for k steps is the specification's
+function Found<A, k : Nat>(same : (A, A) -> Bool, code : (A) -> Int, f : (A) -> List<A>, m : Levels<A>[k]) -> Type =
+  (x : A, c : Int, e : Id<Option<Int>>[levelLook<A, k>(same, code, m, x), Some<Int>(c)]) -> Id<Int>[c, spreadCount<A>(k, f, Cons<A>(x, Nil<A>))]
+
+// c = (c − a) + a, from a = u, c − a = v and t = u + v: c = t
+erased function addUp(a : Int, c : Int, u : Int, v : Int, t : Int, ea : Id<Int>[a, u], ev : Id<Int>[c - a, v], et : Id<Int>[t, u + v]) -> Id<Int>[c, t] =
+  trans(trans(cong((z : Int) => z + a, ev), cong((z : Int) => v + z, ea)), sym(et))
+
+// THE ROW: if the table's counts are right at its level, a row's counts that add up to c count c things
+erased function sumsSound<A, k : Nat>(same : (A, A) -> Bool, code : (A) -> Int, f : (A) -> List<A>, m : Levels<A>[k], ih : Found<A, k>(same, code, f, m),
+    ys : List<A>, c : Int) -> (h : IsTrue(sumsTo<A, k>(same, code, m, ys, c))) -> Id<Int>[c, spreadCount<A>(k, f, ys)] = switch ys {
+  Nil => (h) => trans(eqSound(c, 0, isTrueId(c === 0, h)), sym(countNil<A>(k, f)));
+  Cons(y, rest) => (h) => sumsAtSound<A, k>(same, code, f, m, ih, y, rest, c, levelLook<A, k>(same, code, m, y), Refl)(h);
+}
+erased function sumsAtSound<A, k : Nat>(same : (A, A) -> Bool, code : (A) -> Int, f : (A) -> List<A>, m : Levels<A>[k], ih : Found<A, k>(same, code, f, m),
+    y : A, rest : List<A>, c : Int, o : Option<Int>, e : Id<Option<Int>>[levelLook<A, k>(same, code, m, y), o])
+    -> (h : IsTrue(sumsAt<A, k>(same, code, m, o, rest, c))) -> Id<Int>[c, spreadCount<A>(k, f, Cons<A>(y, rest))] = switch o {
+  None => (h) => switch h { };
+  Some(a) => (h) => addUp(a, c, spreadCount<A>(k, f, Cons<A>(y, Nil<A>)), spreadCount<A>(k, f, rest), spreadCount<A>(k, f, Cons<A>(y, rest)),
+    ih(y, a, e), sumsSound<A, k>(same, code, f, m, ih, rest, c - a)(h), countCons<A>(k, f, y, rest));
+}
+
+// THE TABLE: if every entry passes, every count found is the specification's. By induction on the levels: level 0
+// counts 1; an entry found one level up passed its test (`tabFound`), and its key is the thing looked up (`sound`).
+erased function levelsSound<A, k : Nat>(same : (A, A) -> Bool, code : (A) -> Int, f : (A) -> List<A>,
+    sound : (a : A, b : A, h : IsTrue(same(a, b))) -> Id<A>[a, b], m : Levels<A>[k])
+    -> (ok : IsTrue(levelsOk<A, k>(same, code, f, m))) -> Found<A, k>(same, code, f, m) = switch m {
+  Bottom => (ok) => (x : A, c : Int, e : Id<Option<Int>>[Some<Int>(1), Some<Int>(c)]) => sym(someInj<Int>(1, c, e));
+  Level<j>(below, t) => (ok) => (x : A, c : Int, e : Id<Option<Int>>[tabFind<A, Int>(same, t, code(x), x), Some<Int>(c)]) =>
+    levelStep<A, j>(same, code, f, sound, below, t,
+      levelsSound<A, j>(same, code, f, sound, below)(andRI<tabAll<A, Int>(entryOk<A, j>(same, code, f, below), t), levelsOk<A, j>(same, code, f, below)>(ok)),
+      andLI<tabAll<A, Int>(entryOk<A, j>(same, code, f, below), t), levelsOk<A, j>(same, code, f, below)>(ok), x, c, e);
+}
+erased function levelStep<A, j : Nat>(same : (A, A) -> Bool, code : (A) -> Int, f : (A) -> List<A>,
+    sound : (a : A, b : A, h : IsTrue(same(a, b))) -> Id<A>[a, b], below : Levels<A>[j], t : Tab<A, Int>, ih : Found<A, j>(same, code, f, below),
+    all : IsTrue(tabAll<A, Int>(entryOk<A, j>(same, code, f, below), t)), x : A, c : Int, e : Id<Option<Int>>[tabFind<A, Int>(same, t, code(x), x), Some<Int>(c)])
+    -> Id<Int>[c, spreadCount<A>(S(j), f, Cons<A>(x, Nil<A>))] =
+  switch tabFound<A, Int>(same, entryOk<A, j>(same, code, f, below), t, code(x), x, c)(all)(e) {
+    MkHit(key, eq, okk) => along<A>(f, S(j), key, x, c, sound(key, x, eq),
+      trans(sumsSound<A, j>(same, code, f, below, ih, f(key), c)(okk), sym(countOne<A>(j, f, key))));
+  }
+// the count of key is the count of x, when key = x
+erased function along<A>(f : (A) -> List<A>, k : Nat, key : A, x : A, c : Int, e : Id<A>[key, x],
+    p : Id<Int>[c, spreadCount<A>(k, f, Cons<A>(key, Nil<A>))]) -> Id<Int>[c, spreadCount<A>(k, f, Cons<A>(x, Nil<A>))] = switch e {
+  Refl => p;
+}
+
+export { spread, spreadBy, spreadN, spreadCount, spreadApp, spreadNApp, spreadNNil, spreadNOne, countCons, countNil, countOne,
+         Levels, Bottom, Level, levelLook, sumsTo, sumsAt, entryOk, levelsOk, Found, addUp, sumsSound, sumsAtSound, levelsSound, levelStep, along }

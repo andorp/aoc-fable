@@ -218,6 +218,10 @@ From 2024 Day 10: `reach.fab` H5 (`Reversed<A>(step)`, `PathTo`, `pathBack` + `b
 `anyDirs` + `SomeDir` + `anyDirIs` (`grid.fab`; some direction passes, and which).
 From its part 2: `grid.fab` G12 (`dirList` with `dirListIn` and `dirsDistinct`: the four directions as a list, complete and without repeats; `nbInj`: two directions
 with the same neighbour are one), `noSucc`, `noSucc2` (`natprops.fab` N25: n is not n + 1 nor n + 2).
+From 2024 Day 11: `spread.fab` (`spread(f, xs)`, every element replaced by a list at once, `spreadN` n times, `spreadCount`; `spreadNApp`: each
+element evolves on its own, and the recurrence `countCons`/`countOne`; `Levels<A>[k]`, a `tab.fab` table per number of steps left, with `levelsOk` +
+`levelsSound`: a memo table of counts by (element, steps left), tested against the level below, holds the specification's counts), `iterHom` and
+`iterFixed` (`iter.fab`; an iterate of a homomorphism is one, a fixed point stays).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -448,7 +452,11 @@ a trailhead reaches" as the marks of the paths read backwards from each 9 (a `Re
 per position, with the heights themselves as the rank that rules out made-up marks, and a sum of counts stated as a relation with a uniqueness
 theorem where the sum's congruence can't be proven (2024 Day 10), and "distinct trails" as a relation indexed by the positions a trail passes, so that
 trails are lists that can be counted, a dynamic program's table of `Int` counts tested with `===` at every position and read back by an induction on the
-levels left, each count a union over the four directions, disjoint because a neighbour names its direction (2024 Day 10 part 2).
+levels left, each count a union over the four directions, disjoint because a neighbour names its direction (2024 Day 10 part 2), and a
+specification in the puzzle's own terms (digits are text: `showInt`, `substr`, `parseIntStr` compute in types, so the puzzle's whole trace is a pin),
+"each stone evolves on its own" as a theorem (a step that replaces every element by a list commutes with `++`, and so do its iterates), and a memo table
+by (number, blinks left) as the certificate, a table per level in a family indexed by the level, tested with the specification's own rule against the
+level below and read back by an induction on the levels (2024 Day 11).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2062,6 +2070,23 @@ effect function main() -{IO}-> Unit {
 - **A count certificate is simpler than a set certificate.** Part 1 needed lists of positions, a test for repeats and a second walk; counts
   need one `Int` per cell, the recurrence tested with `===`, and the heights as the rank. Part 2's own proofs and program took 11 s of the
   38 s check (part 1, imported, is checked again with its pins), its pins about 5 s.
+
+### The release, 0.48.1 (2024 Day 11)
+
+- **`iterSame` can't bridge two named steps.** With `after(n, row) = iter(n, blink, row)` and the library's theorems about
+  `iter(n, spreadBy(rule), row)`, where `blink(ys) = spreadBy(rule)(ys)` is `Refl`, the proof is
+  ``budget error: conversion nested too deeply (kernel depth budget 103) — a value used as a type index is too large to compare; … (while comparing
+  a call of `spreadBy` with a call of `blink`, which kept unfolding …)``, and so is the instance `iterSame(k, spreadBy(rule), blink, (ys) => Refl, row)`
+  itself. It is 2024 Day 2's "one function at two different recursive function arguments", met through the lemma meant to connect them. Write the
+  specification with the library's step (`spreadN(n, rule, row)`), so that only one step function ever appears in a type.
+- **A helper the proof needs can break a loop.** `sumsTo` called `sumsAt` (the lookup's `Option` as a variable, for the proof to split) in its
+  `Cons` arm, and the two were mutually recursive, not a loop: a row of 20,000 stones overflowed node's stack. With the `switch` on the lookup
+  written inline in `sumsTo` it is a `while (true)`, and the proofs still call `sumsAt`: the checker converts `sumsTo`'s unfolded arm into
+  `sumsAt` at `o := levelLook(…)` with no lemma.
+- **A pin can't call `stringSplit`** (it doesn't compute in types, above): a refusal of the reading is pinned with the guess
+  written out, `eq(render(Cons(7, Cons(1, Nil))), "007 1")` against `false`.
+- **The puzzle's numbers as text compute in types**: `showInt`, `strlen`, `substr` and `parseIntStr` evaluate on 10-digit numbers, so all six lines
+  of the example's trace check as `Id<String>[render(after(…)), "…"] = Refl`; with the day's other pins they cost about 3 s of a 12 s check.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
