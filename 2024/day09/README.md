@@ -453,7 +453,7 @@ Today's ideas:
   keeps its unary comparisons short whatever the gaps are. The cap is sound because of an invariant, "every file has at most nine
   blocks", that the program carries along.
 
-Hitchhiker sections as in part 1, and §16 (a data type with a function parameter). Checked with the released fable 0.48.1.
+Hitchhiker sections as in part 1, and §19 for the implicit data parameters of `MTwo<ys, zs>`. Checked with the released fable 0.48.1.
 
 ## P1. The specification: one attempt
 
@@ -505,7 +505,9 @@ As in part 1, lib/run.fab's `endsOne` needs two facts: one attempt goes on from 
   unless the size is zero, and then the move changes nothing (`moveStay`, `oneMoveStay`).
 
 Without the uniqueness, `Attempt` would still contain every step our program takes, and a weaker field would go unnoticed: section P7 weakens
-`first`, `none` and `onlyB` to `IsTrue(true)` in turn, and each time `oneAttempt` is where the file stops checking.
+`first`, `none` and `onlyB` to `IsTrue(true)` in turn, and each time `oneAttempt` is where the file stops checking. The control: with
+`first` weakened, `trivial` passed at the two places that build a `Moves`, and the uniqueness and the pins deleted, the rest checks and the
+program prints 2858.
 
 ## P3. The algorithm: the leftmost gap that fits
 
@@ -642,7 +644,7 @@ without the pins:
 | `Moves` without "leftmost" (`first : IsTrue(true)`) | at `oneAttempt`: ``cannot unify IsTrue(true) (that is, Truth, within the printer's evaluation budget) with IsTrue(noSpan(s1, a1, appendList<Block>(space(s1), appendList<Block>(b1, appendList<Block>(file(j1, s1), c1)))))`` |
 | `Stays` without "no span" (`none : IsTrue(true)`) | the same at `oneAttempt`, for `IsTrue(noSpan(s2, x, appendList<Block>(file(j2, s2), y)))` |
 | `Moves` without "whole files" in b (`onlyB : IsTrue(true)`) | the same at `oneAttempt`, for `IsTrue(absent(j1, b1))` |
-| `afterIs`'s disk keeps file j where it was (its blocks not freed) | at `afterIs`: ``cannot unify Id<Disk>[cellsOnto(…), appendList<Block>(aOf(pre, m), appendList<Block>(file(j, S(l)), appendList<Block>(bOf(r, i, lc, post, g), appendList<Block>(space(S(l)), c))))] with Id<Disk>[cellsOnto(…), after(aOf(pre, m), S(l), bOf(r, i, lc, post, g), j, c)]`` |
+| the specification's `after` writes file j at both places (its blocks not freed) | at `afterIs`: ``cannot unify Id<Disk>[cellsOnto(…), appendList<Block>(aOf(pre, m), appendList<Block>(file(j, S(l)), appendList<Block>(bOf(r, i, lc, post, g), appendList<Block>(space(S(l)), c))))] with Id<Disk>[cellsOnto(…), after(aOf(pre, m), S(l), bOf(r, i, lc, post, g), j, c)]`` |
 | `done` gets the file's blocks after a move, not free space | in `found`: ``cannot unify Attempt(At(diskAt(cs, tr, done), j), At(diskAt(now, g, appendList<Block>(space(S(l)), gapOnto(tr, done))), j-1)) with Attempt(At(diskAt(cs, tr, done), j), At(diskAt(now, g, appendList<Block>(file(j, S(l)), gapOnto(tr, done))), j-1))`` |
 | a file that fits its own gap stays (`stayStep(…, trivial)`) | in `found`: `cannot unify Truth with IsTrue(natLeq(S(rem), S(l)))` |
 | `placeIn` leaves `rem − (s − 1)` free | at `hitStepX`: ``cannot unify Id<List<Cell>>[now, appendList<Cell>(pre, Cons<Cell>(placeIn(MkPlaced(j, l), S(l), x), post))] with Id<List<Cell>>[now, appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), natSub(rem, S(l))), i, lc), post))]`` |
@@ -680,8 +682,8 @@ took 26 s (at a fifth of the size, two gaps of 90,000 blocks): each zero-length 
 
 The cases in [`cases/`](cases/) add part 2's own: a file that only a slide into its own gap would fit (`112`, `partial-slide`: it stays), a
 file that moves into its own gap (`132`), an exact fit (`1221`), a gap joined across a file of length zero and filled by two files
-(`1202111`), and a file whose only fitting span is to its right (`21232`, `fits-right-only`: it stays). The last two and `partial-slide` tell
-part 2's rule from part 1's. [`results.md`](results.md) has every case under `fable run` and both bundles of both parts, all alike. The sweep
+(`1202111`), and a file whose only fitting span is to its right (`21232`, `fits-right-only`: it stays). `partial-slide` and
+`fits-right-only` also give part 1 and part 2 different answers. [`results.md`](results.md) has every case under `fable run` and both bundles of both parts, all alike. The sweep
 (`--part2`) compares both bundles with the literal process on 300 random maps (138 with no move, 151 with a file of length zero, 135 with a file
 other than 0 that stays while another moves): 600 runs, no refusal, no difference; the heaps of `part2.py` agree with the literal process on
 all of them.
