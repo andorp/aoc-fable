@@ -339,7 +339,8 @@ python3 2024/day11/reference/sweep.py                    # 200 random rows again
 
 Both bundles take 0.05–0.07 s on the input, and on the input repeated 3 and 10 times; 0.5 s at 75 blinks; 1.4 s on a row of 20,000 random
 numbers of up to 12 digits. [`results.md`](results.md) has every case under `fable run` and both bundles: the example, the input, and
-`cases/` (a single 0, the five stones at one blink, the example at six and zero blinks, halves with zeros, 12-digit numbers, and the refusals:
+`cases/` (a single 0, the five stones at one blink, the example at six and zero blinks, halves with zeros, 12-digit numbers, 700 stones
+(part 2's `beyond-doubles`), and the refusals:
 leading zero, negative, two lines, two spaces, a trailing space, an empty file, `5x`, a number of blinks that isn't one). The sweep draws rows
 near the interesting numbers (powers of ten and their neighbours, right halves with leading zeros) and 0–30 blinks: 200 rounds, no wrong
 answer and no refusal.
@@ -352,7 +353,7 @@ answer and no refusal.
   line is counted (`cases/two-lines` prints 19025): right for the specification of that line. Without the first, `-5 3` is refused by the
   certificate after a blink (the specification splits the text `"-5"` into `"-"` and `"5"`, the program's arithmetic doesn't), and printed as
   2 stones at 0 blinks, which is what the specification says.
-- **The number of blinks**: 25 is a default in `main`, and the `Nat` given to the proof and the `Int` given to `plan` are both read from it,
+- **The number of blinks**: 25 is a default (`main` is `runDay(25)`), and the `Nat` given to the proof and the `Int` given to `plan` are both read from it,
   side by side (`intToNat(ki)` and `ki`). A `plan` given `ki - 1` is refused (its total is not the sum at the top level), but nothing proves
   that the default is the puzzle's 25: the example's 55312 in `results.md` pins it.
 - **The file to the line**: `readText` and `exactLines` (which drops the trailing empty line).
@@ -361,3 +362,103 @@ answer and no refusal.
 - **The compiler**, and that the plain code (`layers`, `plan`, `children`, `tabFromItems`) terminates. Nothing it computes is trusted: a wrong
   table is refused, and the certificate is sound but not proven complete (an honest table passing the test is checked on every case and in
   the sweep, not proven).
+
+# Part 2: 75 blinks. The same certificate, for a row nobody can build
+
+**Puzzle.** The same stones, the same rules: how many stones after **75** blinks? The puzzle gives no example answer; the reference
+([`reference/part2.py`](reference/part2.py), part 1's memoized count at 75) gives 65,601,038,650,482 for `125 17` and **218817038947400**
+for our input.
+
+**Plan.** Nothing new to prove: part 1 was written with the number of blinks as a parameter of everything that mentions it. Check that
+the program and the certificate scale, and say what changes in what the answer means.
+
+## 9. What changed: one number
+
+Part 1's design choices and which of them depended on "25":
+
+| piece | depends on the number of blinks how |
+|---|---|
+| the specification, `after(n, row)`, `stoneCount(n, row)` | a parameter `n : Nat` |
+| the answer, `Answer(line, blinks)` | a data parameter: an answer for 25 blinks has another type than one for 75 |
+| the certificate, `Levels<Int>[k]` | its index: a table per blink left, so 75 tables |
+| the proof, `counted<k>` and `levelsSound` | for every k, by induction on the levels |
+| the program, `plan(row, k)` | a loop bound |
+| the default in `main` | the only literal: now a parameter of `runDay` |
+
+So part 2 is one line:
+
+```fable
+effect function main() -{IO}-> Unit = runDay(75)!
+```
+
+with `runDay(defaultBlinks)` exported by `part1.fab`, whose own `main` is `runDay(25)!`. `fable run 2024/day11/part2.fab
+2024/day11/example 25` prints part 1's 55312: the same code, another parameter. This is the recipe's "make the thing that changed a
+parameter", done in advance: AoC's part 2 of a "simulate n steps" puzzle is almost always "now many more steps", and the 25 in part 1 was
+small enough to simulate, which is the trap part 2 springs. A part 1 that built the row (183,484 stones, 0.17 s in Python) would have
+needed a new algorithm *and* a new certificate here.
+
+## 10. What 75 blinks change
+
+**The specification can't be run.** After 75 blinks our row has 218,817,038,947,400 stones. `after(intToNat(75), row)` is a list of
+2 · 10¹⁴ elements: nobody, not the checker and not node, will ever build it. It appears only in types (`Answer`'s `ok` field, `counted`'s
+result), and it still says what the number means: the length of the row the puzzle describes. Part 1's specification could, in
+principle, have been checked by running it; part 2's can only be reached through the theorem. That is 2026 Day 11 part 2's lesson, here
+for free.
+
+**The table grows, the row doesn't matter.** The program's cost is the number of (number, blinks left) pairs, not the number of stones:
+
+| | 25 blinks | 75 blinks |
+|---|---|---|
+| stones | 183,484 | 218,817,038,947,400 |
+| distinct numbers | 1,680 | 3,954 |
+| table entries (the certificate) | 3,623 | 126,803 |
+| both bundles | 0.05–0.07 s | 0.52–0.56 s |
+
+The numbers nearly saturate: a blink's layer has 1,631 numbers after 40 blinks, 3,431 after 60 and 3,680 after 70, and near the end
+only one or two of them are new. So the table grows about linearly in the blinks (500 blinks: 6.7 s, with a 92-digit count). The input repeated 10 times costs the same as the input (0.56 s): the
+same numbers. What grows the table is a row of many *different* numbers: 20,000 random numbers of up to 12 digits make 118,761 distinct
+numbers and 463,473 entries, 2.1 s.
+
+**The limit is the number of blinks, and it is the stack.** `levelsOf` builds the levels by plain recursion (a call under the `Level`
+constructor, with `!`), and `levelsOk` tests them the same way (`both(tabAll(…), levelsOk(below))`, part 1's gotcha that `both(a, f(rest))`
+is not a loop). A single 0 takes 0.33 s for 2,000 blinks and answers at 5,000; at 5,500 both bundles end in `RangeError: Maximum call stack
+size exceeded` in `levelsOf`. Seventy times the puzzle's 75, so we state it rather than fix it: a loop that stacks the levels from the
+bottom would carry an index `shift(r, j)` and need a run-time value moved along `shift(k, Z) = k`, which an erased equation can't do
+(`CLAUDE.md`).
+
+**Where the time goes at 75 blinks.** A profile of the input: about half is building the search tables (`tabFromItems`, which sorts each
+level with `fable:array`'s `arraySortBy`), the test of the entries about 15%, and the rest the counting, the reading and the garbage collector. The tables exist only for the
+certificate, so the certificate costs about twice what it checks. The sort is the expensive part, and not because of the algorithm:
+`arraySortBy` on 463,473 `Int`s takes 1.47 s in the `--opt` bundle, node's own `Array.prototype.sort` with the same comparator 0.27 s.
+The emitted merge sort counts its indices with `BigInt` (`let k = 0n`, a `Number(i)` and a bounds check on every access) and copies the
+scratch array back after every pass. Fine at puzzle size; a sort that delegated to the host would make the certificate nearly free.
+
+**The counts pass 2⁵³.** Our answer, 2.2 · 10¹⁴, still fits a double's exact integers, but a slightly larger row doesn't:
+`cases/beyond-doubles` (the 700 numbers 0 … 699) has 15,645,143,049,795,203 stones after 75 blinks, and the same memoized count in
+doubles gives …204. FableScript's `Int` is a BigInt, so nothing changes in the code; in JavaScript with `Number`, or C with `double`,
+this is where part 2 silently goes wrong (the 20,000-stone row is off by 11).
+
+## 11. Try breaking it
+
+Part 2 adds one literal, and it is trusted: `runDay(74)` checks and prints 144047371557017, the right count for 74 blinks. The answer's
+type says "74", but nothing prints the type. The reference in `results.md` is what pins the 75. Everything else is part 1's, and its
+broken variants (section 7) are refused at 75 blinks too: a `children` that splits at the wrong power of ten gives `refused: a count in the
+table is not the sum of its stones' counts one blink later`, a total started at 1 `refused: the counts of the row's stones don't add up to
+the total`.
+
+## 12. Running it
+
+```
+fable run 2024/day11/part2.fab 2024/day11/example        # 65601038650482
+fable run 2024/day11/part2.fab 2024/day11/input
+scripts/run.sh 2024 11 2                                 # both bundles, timed
+python3 2024/day11/reference/sweep.py                    # part 1 at 0-30 blinks, and part 2 on every fourth row
+```
+
+`fable check 2024/day11/part2.fab` takes as long as part 1's (about 11 s): it checks `part1.fab` again, pins included, and adds nothing.
+The sweep's 200 rounds (50 of them at 75 blinks): no wrong answer and no refusal.
+
+## What is *not* proven (part 2)
+
+Part 1's list, with 75 in place of 25: the specification, the reading's guards, the file to the line, the standard library's facts, the
+compiler. The default `runDay(75)` is the one literal of part 2, trusted like part 1's 25.

@@ -4940,7 +4940,7 @@ function report(lines, k, ki) {
   }
 }
 
-function main() {
+function runDay(defaultBlinks) {
   const a = args();
   const path = ((($sw) => {
   switch ($sw.tag) {
@@ -4962,7 +4962,7 @@ function main() {
 }))(a);
   const blinks = ((($sw) => {
   switch ($sw.tag) {
-    case "None": { return Some(25n); }
+    case "None": { return Some(defaultBlinks); }
     default: { let b = $sw.value; return $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(b); }
   }
 }))(blinksText);
@@ -4978,6 +4978,10 @@ function main() {
     default: { let ki = $sw.value; return report(exactLines(txt), intToNat(ki), ki); }
   }
 }))(blinks));
+}
+
+function main() {
+  return runDay(25n);
 }
 
 const fiveStones = Cons(0n, Cons(1n, Cons(10n, Cons(99n, Cons(999n, Nil)))));

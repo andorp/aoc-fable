@@ -1,0 +1,31 @@
+// 2024 Day 11, part 2: how many stones after blinking 75 times.
+//
+//   fable run 2024/day11/part2.fab 2024/day11/example      # 65601038650482
+//   fable run 2024/day11/part2.fab 2024/day11/input
+//   fable run 2024/day11/part2.fab 2024/day11/example 25   # 55312, part 1's answer (an optional number of blinks)
+//
+// The tutorial is 2024/day11/README.md (Part 2). Everything but the number of blinks comes from
+// part1.fab: the rules, the specification, the reading, the program, the certificate and its proof.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day11/part2.md)
+// ===========================================================================
+//
+//   (a) "How many stones would you have after blinking a total of 75 times?"
+//                               -> part 1's `stoneCount(75, row)`: `Answer(line, 75)` holds a number
+//                                  with the proof that it is the length of the row after 75 blinks
+//                                  (part1.fab, section 2); `runDay(75)` reads, counts, certifies and
+//                                  prints it
+//
+// Part 1 was written for this: the number of blinks is a parameter of the specification
+// (`after(n, row)`), of the answer's type, of the certificate (`Levels<Int>[k]`, a table per blink
+// left) and of the program, which counts per (number, blinks left) and never builds the row. What
+// changes is only the size. The row after 75 blinks has about 2 · 10¹⁴ stones: the specification
+// names a list nobody can build, and the answer's type still says what the number means. The table
+// grows from 3,623 entries to 126,803 (the distinct numbers from 1,680 to 3,954), and the counts
+// pass 2⁵³: `Int` is a BigInt, so they stay exact (cases/beyond-doubles).
+
+import { runDay } from "./part1.fab"
+
+// Challenge: "after blinking a total of 75 times"
+effect function main() -{IO}-> Unit = runDay(75)!

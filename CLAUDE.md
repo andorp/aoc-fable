@@ -456,7 +456,9 @@ levels left, each count a union over the four directions, disjoint because a nei
 specification in the puzzle's own terms (digits are text: `showInt`, `substr`, `parseIntStr` compute in types, so the puzzle's whole trace is a pin),
 "each stone evolves on its own" as a theorem (a step that replaces every element by a list commutes with `++`, and so do its iterates), and a memo table
 by (number, blinks left) as the certificate, a table per level in a family indexed by the level, tested with the specification's own rule against the
-level below and read back by an induction on the levels (2024 Day 11).
+level below and read back by an induction on the levels (2024 Day 11), and a part 2 that is part 1 at another parameter, since the number of steps
+was a parameter of the specification, the answer's type, the certificate's index and the program from the start, with the specification a list of
+2 · 10¹⁴ stones that only types name (2024 Day 11 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2087,6 +2089,22 @@ effect function main() -{IO}-> Unit {
   written out, `eq(render(Cons(7, Cons(1, Nil))), "007 1")` against `false`.
 - **The puzzle's numbers as text compute in types**: `showInt`, `strlen`, `substr` and `parseIntStr` evaluate on 10-digit numbers, so all six lines
   of the example's trace check as `Id<String>[render(after(…)), "…"] = Refl`; with the day's other pins they cost about 3 s of a 12 s check.
+
+### The release, 0.48.1 (2024 Day 11 part 2)
+
+- **`fable:array`'s `arraySortBy` is about 5× slower than node's own sort**: 463,473 `Int`s took 1.47 s in the `--opt` bundle, and
+  `Array.prototype.sort` with the same comparator 0.27 s. The emitted merge sort counts its indices as BigInts (`let k = 0n`, a
+  `Number(i)` and a bounds check per access) and copies the scratch array back after every pass. `lib/tab.fab`'s `tabFromItems` sorts
+  with it, which made building the search tables half of 2024 Day 11's run at 75 blinks. Fine at puzzle size; measure it before blaming
+  the certificate.
+- **A part that only changes a constant**: export part 1's `main` body as `runDay(default)` and write part 2's `main` as
+  `effect function main() -{IO}-> Unit = runDay(75)!` (an `=` body with `!` is accepted for an effect function). The literal is then
+  trusted, and only the reference in `results.md` pins it: `runDay(74)` checks and prints the right count for 74.
+- **Stress the dimension a part scales.** Part 2 multiplied the blinks, and the levels of 2024 Day 11's certificate are built (`levelsOf`, a
+  call under a constructor with `!`) and tested (`levelsOk`, `both(…, levelsOk(below))`) by plain recursion, one frame per blink: a single
+  stone answers at 5,000 blinks and overflows node's stack at 5,500, in both bundles. Many stones or a long run would never have shown it.
+- **Counts past 2⁵³ are where a double goes wrong silently**; `Int` is a BigInt, so a test case just above it (2024 Day 11's
+  `cases/beyond-doubles`, where a double-based count is off by one) costs nothing and documents the point.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

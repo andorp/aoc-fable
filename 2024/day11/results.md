@@ -7,13 +7,14 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5010 lines, `js/part1.opt.js`: 1194 lines.
+`js/part1.js`: 5014 lines, `js/part1.opt.js`: 1203 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `55312` | same | same |
 | `input` | `183484` | same | same |
 | `cases/bad-blinks x` | `refused: the number of blinks is not a number` | same | same |
+| `cases/beyond-doubles` | `13189092` | same | same |
 | `cases/big-numbers` | `169564` | same | same |
 | `cases/empty` | `refused: the input has no line of stones` | same | same |
 | `cases/halves-with-zeros 3` | `13` | same | same |
@@ -27,5 +28,29 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/two-lines` | `refused: the stones are on one line, and the input has more` | same | same |
 | `cases/two-spaces` | `refused: the line is not numbers separated by single spaces (without leading zeros)` | same | same |
 | `cases/zero` | `19778` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5018 lines, `js/part2.opt.js`: 1102 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `65601038650482` | same | same |
+| `input` | `218817038947400` | same | same |
+| `cases/bad-blinks x` | `refused: the number of blinks is not a number` | same | same |
+| `cases/beyond-doubles` | `15645143049795203` | same | same |
+| `cases/big-numbers` | `202928937232247` | same | same |
+| `cases/empty` | `refused: the input has no line of stones` | same | same |
+| `cases/halves-with-zeros 3` | `13` | same | same |
+| `cases/leading-zero` | `refused: the line is not numbers separated by single spaces (without leading zeros)` | same | same |
+| `cases/negative` | `refused: a stone is engraved with a negative number` | same | same |
+| `cases/no-blinks 0` | `3` | same | same |
+| `cases/not-a-number` | `refused: the line is not numbers separated by single spaces (without leading zeros)` | same | same |
+| `cases/one-blink 1` | `7` | same | same |
+| `cases/six-blinks 6` | `22` | same | same |
+| `cases/trailing-space` | `refused: the line is not numbers separated by single spaces (without leading zeros)` | same | same |
+| `cases/two-lines` | `refused: the stones are on one line, and the input has more` | same | same |
+| `cases/two-spaces` | `refused: the line is not numbers separated by single spaces (without leading zeros)` | same | same |
+| `cases/zero` | `22938365706844` | same | same |
 
 **All builds agree with `fable run`.**

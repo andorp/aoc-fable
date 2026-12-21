@@ -278,17 +278,22 @@ effect function report(lines : List<String>, k : Nat, ki : Int) -{IO}-> String =
   };
 }
 
-effect function main() -{IO}-> Unit {
+// Helper: the whole run, with the number of blinks when none is given (25 here, part 2's 75). The
+// `Nat` for the proof and the `Int` for the program are both made from the one number read.
+effect function runDay(defaultBlinks : Int) -{IO}-> Unit {
   const a = args()!;
   const path = switch a { Cons(p, rest) => p; Nil => "2024/day11/input"; };
   const blinksText = switch a { Cons(p, rest) => switch rest { Cons(b, more) => Some(b); Nil => None<String>; }; Nil => None<String>; };
-  const blinks = switch blinksText { None => Some(25); Some(b) => parseUnsigned(b); };
+  const blinks = switch blinksText { None => Some(defaultBlinks); Some(b) => parseUnsigned(b); };
   const txt = switch readText(path)! { Some(t) => t; None => ""; };
   print(switch blinks {
     None => "refused: the number of blinks is not a number";
     Some(ki) => report(exactLines(txt), intToNat(ki), ki)!;
   });
 }
+
+// Challenge: "How many stones will you have after blinking 25 times?"
+effect function main() -{IO}-> Unit = runDay(25)!
 
 // ---------------------------------------------------------------------------
 // 7. Pinned at compile time
@@ -327,4 +332,4 @@ const leadingZeroRefused : Id<Bool>[eq(render(Cons(7, Cons(1, Nil))), "007 1"), 
 const twoSpacesRefused : Id<Bool>[eq(render(Cons(7, Cons(0, Cons(1, Nil)))), "7  1"), false] = Refl;
 
 export { rule, blink, after, stoneCount, render, guess, Stones, MkStones, readRow, stonesOf, sameInt, self, intSound, tableOk, rowOk, counted,
-         children, width, layers, plan, Plan, MkPlan, levelsOf, exampleRow }
+         children, width, layers, plan, Plan, MkPlan, levelsOf, exampleRow, Answer, MkAnswer, shown, printed, report, runDay }
