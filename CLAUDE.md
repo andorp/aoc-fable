@@ -1954,7 +1954,8 @@ effect function main() -{IO}-> Unit {
   not judged ill-typed …``; the same proof behind a lemma (`predEq`) checks, and so does the inline `cong` once `el` is annotated (25 lines
   reproduce it; without the `IsTrue` field it checks).
 - **A specification that contains the program's run can still be wrong**: "the leftmost free block" weakened to "any free block" still has
-  every move the two pointers make, and the program's proof doesn't notice. The theorem that the process has one end (`onlyEnd`, from
+  every move the two pointers make: with that change and one line of a lemma adjusted (it proved more than the weaker field asks), the
+  rest of 2024 Day 9 checks and prints 1928 (a control with the uniqueness proof removed). The theorem that the process has one end (`onlyEnd`, from
   `Forced` and `Stuck`) is refused instead. Prove uniqueness for a "do this until" specification: it is what makes it say "the".
 - **`appendList(xs, f(rest))` is a loop too**: the plain and `--opt` bundles emit `layout` (`appendList(replicate(…), layout(…))`) as a
   `while (true)` building the list front first. We had written a reversed loop (`layoutRev`) to avoid a stack overflow that a 200,000-digit map

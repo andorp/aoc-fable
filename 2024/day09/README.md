@@ -168,13 +168,16 @@ erased function onlyEnd(d : Disk, c : Compacted(d), e : Disk, en : Ends<Disk>(Mo
 ```
 
 This theorem is also what holds the specification to the puzzle's wording. With `files` weakened in `Move` (any free block), or `free`
-(any file block), every move the program makes is still a move, but `moveOne` is refused (section 10).
+(any file block), every move the program makes is still a move. We checked it for "any free block": with the uniqueness proof taken out,
+one line of `theMove` changed (it proves the stronger "only file blocks", where the weaker field wants a proof that every block passes
+`(b) => true`), and nothing else, the file checks and prints 1928 on the example. With the uniqueness proof in, `moveOne` is refused
+(section 10).
 
 ## 4. The algorithm: two pointers
 
 The literal process searches the disk for both ends of every move: up to B steps per move for B blocks, and 23,724 moves over 95,177
 blocks is about 2 · 10⁹ steps. The reference's `--literal` takes 0.33 s on the first 2,000 digits (9,475 blocks) and 1.23 s on the first
-4,000: quadratic, about 30 s on the whole input.
+4,000: quadratic, and 30 s on the whole input (measured).
 
 The standard fix: the leftmost free block only ever moves right, and the last file block only ever moves left. So keep a pointer at each, and
 walk them towards each other, O(B) in all:
@@ -329,7 +332,9 @@ data Answer(line : String) {
 ## 9. Pins
 
 The proofs show that the program computes the specification as written. The pins show that the specification is the puzzle's. They use two
-helpers that the program doesn't: `drawing`, a disk drawn as in the puzzle, and `blocksOf`, the other way (one-digit IDs only).
+helpers that the program doesn't: `drawing`, a disk drawn as in the puzzle, and `blocksOf`, the other way (one-digit IDs only). The moves
+and traces are parameterless `erased function`s, not `const`s: as `const`s, built by constructors, `--opt` kept them, and the bundle built
+all seventeen moves at startup (2025 Day 2's gotcha).
 
 - the disks of `12345`, of the example and of `90909` drawn as in the puzzle (`smallDisk`, `exampleDisk`, `ninesDisk`);
 - `12021` is `0....2` (`emptyFile`): the file of length zero takes ID 1;
@@ -337,8 +342,8 @@ helpers that the program doesn't: `drawing`, a disk drawn as in the puzzle, and 
   chain ends at the last line (`smallTrace`, `exampleTrace`). For the first move of 12345:
 
 ```fable
-const move1 : Move(blocksOf("0..111....22222"), blocksOf("02.111....2222.")) =
-  MkMove(blocksOf("0"), blocksOf(".111....2222"), 2, blocksOf(""), trivial, trivial, Refl, Refl);
+erased function move1() -> Move(blocksOf("0..111....22222"), blocksOf("02.111....2222.")) =
+  MkMove(blocksOf("0"), blocksOf(".111....2222"), 2, blocksOf(""), trivial, trivial, Refl, Refl)
 ```
 
 - the example's last line is compact and its checksum is 1928 (`exampleEnd`, `exampleSum`), and 12345's is 60;
@@ -371,7 +376,7 @@ Each variant is the real file with one change (in a scratch folder with a link t
 | a file of length zero takes no ID (`layout` and `layoutRev` alike) | only the pin `emptyFile`: ``(that is, Id<String>["0....1", "0....2"], …)``; without the pins it checks |
 
 The first two are the point of section 3: a specification that allows other moves still contains the program's, and the uniqueness proof
-is where it fails. The checksum variant fails without the pins too, but as a budget error, not a mismatch: `checksumFrom(1, …)` against `checksumFrom(0, …)`
+is where it fails (`fable check` stops at the first error; the control in section 3 shows that the rest needs one line). The checksum variant fails without the pins too, but as a budget error, not a mismatch: `checksumFrom(1, …)` against `checksumFrom(0, …)`
 is the release's trouble with one recursive function at two first arguments (2024 Day 3 part 2). The last is a mistake made jointly in the
 specification and the program, which no proof can see, and which neither our input nor the example exercises (they have no file of length
 zero): the pin and `cases/zero-length-file` catch it.

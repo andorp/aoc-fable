@@ -19,13 +19,8 @@ const Some = (value) => ({ tag: "Some", value });
 const Z = { tag: "Z" };
 const S = (pred) => ({ tag: "S", pred });
 
-const Refl = { tag: "Refl" };
-
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
-
-const Stop = (fin) => ({ tag: "Stop", fin });
-const Go = (first, rest) => ({ tag: "Go", first, rest });
 
 const BZ = { tag: "BZ" };
 const B0 = (h) => ({ tag: "B0", h });
@@ -43,8 +38,6 @@ const D8 = { tag: "D8" };
 const D9 = { tag: "D9" };
 
 const MkRead = (items) => ({ tag: "MkRead", items });
-
-const MkMove = (a, m, x, z, files, free, from, to) => ({ tag: "MkMove", a, m, x, z, files, free, from, to });
 
 const MkCompacted = (n) => ({ tag: "MkCompacted", n });
 
@@ -461,52 +454,6 @@ function answer(line) {
     default: { let read = $s.value; return Some(MkAnswer(read, compactMap(read.items))); }
   }
 }
-
-function blockOf(c) {
-  return String$whas$wEq.eq(c, ".") ? None : Some(digitInt(guessDigit(c)));
-}
-
-const move1 = MkMove(map(blockOf, charsOf("0")), map(blockOf, charsOf(".111....2222")), 2n, map(blockOf, charsOf("")), $irr, $irr, Refl, Refl);
-
-const move2 = MkMove(map(blockOf, charsOf("02")), map(blockOf, charsOf("111....222")), 2n, map(blockOf, charsOf(".")), $irr, $irr, Refl, Refl);
-
-const move3 = MkMove(map(blockOf, charsOf("022111")), map(blockOf, charsOf("...22")), 2n, map(blockOf, charsOf("..")), $irr, $irr, Refl, Refl);
-
-const move4 = MkMove(map(blockOf, charsOf("0221112")), map(blockOf, charsOf("..2")), 2n, map(blockOf, charsOf("...")), $irr, $irr, Refl, Refl);
-
-const move5 = MkMove(map(blockOf, charsOf("02211122")), map(blockOf, charsOf(".")), 2n, map(blockOf, charsOf("....")), $irr, $irr, Refl, Refl);
-
-const smallTrace = Go(move1, Go(move2, Go(move3, Go(move4, Go(move5, Stop($irr))))));
-
-const exampleEnd = $irr;
-
-const exMove1 = MkMove(map(blockOf, charsOf("00")), map(blockOf, charsOf("..111...2...333.44.5555.6666.777.88889")), 9n, map(blockOf, charsOf("")), $irr, $irr, Refl, Refl);
-
-const exMove2 = MkMove(map(blockOf, charsOf("009")), map(blockOf, charsOf(".111...2...333.44.5555.6666.777.8888")), 9n, map(blockOf, charsOf(".")), $irr, $irr, Refl, Refl);
-
-const exMove3 = MkMove(map(blockOf, charsOf("0099")), map(blockOf, charsOf("111...2...333.44.5555.6666.777.888")), 8n, map(blockOf, charsOf("..")), $irr, $irr, Refl, Refl);
-
-const exMove4 = MkMove(map(blockOf, charsOf("00998111")), map(blockOf, charsOf("..2...333.44.5555.6666.777.88")), 8n, map(blockOf, charsOf("...")), $irr, $irr, Refl, Refl);
-
-const exMove5 = MkMove(map(blockOf, charsOf("009981118")), map(blockOf, charsOf(".2...333.44.5555.6666.777.8")), 8n, map(blockOf, charsOf("....")), $irr, $irr, Refl, Refl);
-
-const exMove6 = MkMove(map(blockOf, charsOf("0099811188")), map(blockOf, charsOf("2...333.44.5555.6666.777.")), 8n, map(blockOf, charsOf(".....")), $irr, $irr, Refl, Refl);
-
-const exMove7 = MkMove(map(blockOf, charsOf("009981118882")), map(blockOf, charsOf("..333.44.5555.6666.77")), 7n, map(blockOf, charsOf(".......")), $irr, $irr, Refl, Refl);
-
-const exMove8 = MkMove(map(blockOf, charsOf("0099811188827")), map(blockOf, charsOf(".333.44.5555.6666.7")), 7n, map(blockOf, charsOf("........")), $irr, $irr, Refl, Refl);
-
-const exMove9 = MkMove(map(blockOf, charsOf("00998111888277")), map(blockOf, charsOf("333.44.5555.6666.")), 7n, map(blockOf, charsOf(".........")), $irr, $irr, Refl, Refl);
-
-const exMove10 = MkMove(map(blockOf, charsOf("009981118882777333")), map(blockOf, charsOf("44.5555.666")), 6n, map(blockOf, charsOf("...........")), $irr, $irr, Refl, Refl);
-
-const exMove11 = MkMove(map(blockOf, charsOf("009981118882777333644")), map(blockOf, charsOf("5555.66")), 6n, map(blockOf, charsOf("............")), $irr, $irr, Refl, Refl);
-
-const exMove12 = MkMove(map(blockOf, charsOf("00998111888277733364465555")), map(blockOf, charsOf("6")), 6n, map(blockOf, charsOf(".............")), $irr, $irr, Refl, Refl);
-
-const exampleTrace = Go(exMove1, Go(exMove2, Go(exMove3, Go(exMove4, Go(exMove5, Go(exMove6, Go(exMove7, Go(exMove8, Go(exMove9, Go(exMove10, Go(exMove11, Go(exMove12, Stop(exampleEnd)))))))))))));
-
-const noGaps = Stop($irr);
 
 function main() {
   const path = ((($sw) => {

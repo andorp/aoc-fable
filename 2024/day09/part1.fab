@@ -141,7 +141,8 @@ data Compacted(d : Disk) {
 // A move is forced: the leftmost free block is in one place (a cut whose front holds only file blocks,
 // lib/cut.fab's `firstCut`), and so is the last file block (`lastCut`). So two moves from one disk go to
 // one disk, and lib/run.fab's `endsOne` makes any two ends of the process the same disk. Without this, a
-// specification whose move picked any free block would still describe the program's run, and its checksum
+// specification whose move picked any free block would still contain every move of the program's run (with
+// that change, and one line of `theMove` adjusted, everything else checks and prints 1928), and its checksum
 // would not be the puzzle's answer.
 
 // Helper: two cuts of one disk, as the two moves see it, are the same cut; so the moves put the same
@@ -510,23 +511,23 @@ const emptyFile : Id<String>[drawing(disk(mapText("12021"))), "0....2"] = Refl;
 
 // Challenge: "The first example from above would undergo the following changes: 0..111....22222,
 // 02.111....2222., 022111....222.., 0221112...22..., 02211122..2...., 022111222......": each line is one move
-const move1 : Move(blocksOf("0..111....22222"), blocksOf("02.111....2222.")) =
-  MkMove(blocksOf("0"), blocksOf(".111....2222"), 2, blocksOf(""), trivial, trivial, Refl, Refl);
-const move2 : Move(blocksOf("02.111....2222."), blocksOf("022111....222..")) =
-  MkMove(blocksOf("02"), blocksOf("111....222"), 2, blocksOf("."), trivial, trivial, Refl, Refl);
-const move3 : Move(blocksOf("022111....222.."), blocksOf("0221112...22...")) =
-  MkMove(blocksOf("022111"), blocksOf("...22"), 2, blocksOf(".."), trivial, trivial, Refl, Refl);
-const move4 : Move(blocksOf("0221112...22..."), blocksOf("02211122..2....")) =
-  MkMove(blocksOf("0221112"), blocksOf("..2"), 2, blocksOf("..."), trivial, trivial, Refl, Refl);
-const move5 : Move(blocksOf("02211122..2...."), blocksOf("022111222......")) =
-  MkMove(blocksOf("02211122"), blocksOf("."), 2, blocksOf("...."), trivial, trivial, Refl, Refl);
+erased function move1() -> Move(blocksOf("0..111....22222"), blocksOf("02.111....2222.")) =
+  MkMove(blocksOf("0"), blocksOf(".111....2222"), 2, blocksOf(""), trivial, trivial, Refl, Refl)
+erased function move2() -> Move(blocksOf("02.111....2222."), blocksOf("022111....222..")) =
+  MkMove(blocksOf("02"), blocksOf("111....222"), 2, blocksOf("."), trivial, trivial, Refl, Refl)
+erased function move3() -> Move(blocksOf("022111....222.."), blocksOf("0221112...22...")) =
+  MkMove(blocksOf("022111"), blocksOf("...22"), 2, blocksOf(".."), trivial, trivial, Refl, Refl)
+erased function move4() -> Move(blocksOf("0221112...22..."), blocksOf("02211122..2....")) =
+  MkMove(blocksOf("0221112"), blocksOf("..2"), 2, blocksOf("..."), trivial, trivial, Refl, Refl)
+erased function move5() -> Move(blocksOf("02211122..2...."), blocksOf("022111222......")) =
+  MkMove(blocksOf("02211122"), blocksOf("."), 2, blocksOf("...."), trivial, trivial, Refl, Refl)
 // and the last line is where the process ends
-const smallTrace : Ends<Disk>(Move, compact)[disk(mapText("12345")), blocksOf("022111222......")] =
-  Go(move1, Go(move2, Go(move3, Go(move4, Go(move5, Stop(trivial))))));
+erased function smallTrace() -> Ends<Disk>(Move, compact)[disk(mapText("12345")), blocksOf("022111222......")] =
+  Go(move1(), Go(move2(), Go(move3(), Go(move4(), Go(move5(), Stop(trivial))))))
 const smallSum : Id<Int>[checksum(blocksOf("022111222......")), 60] = Refl;
 // so every answer for 12345 is 60, whatever program built it
 erased function smallAnswer(c : Compacted(disk(mapText("12345")))) -> Id<Int>[c.n, 60] =
-  trans(onlyEnd(disk(mapText("12345")), c, blocksOf("022111222......"), smallTrace), smallSum)
+  trans(onlyEnd(disk(mapText("12345")), c, blocksOf("022111222......"), smallTrace()), smallSum)
 
 // Challenge: "The final step of this file-compacting process ...: 0099811188827773336446555566..............",
 // "the checksum is the sum of these, 1928": the example's end is compact, and its checksum is 1928
@@ -535,39 +536,40 @@ const exampleSum : Id<Int>[checksum(blocksOf("0099811188827773336446555566......
 // Challenge: "the process of moving blocks ... for the example: 00...111...2...333.44.5555.6666.777.888899, ...,
 // 0099811188827773336446555566..............": the puzzle's twelve moves, each a `Move`, and the end compact
 // (`exampleEnd`)
-const exMove1 : Move(blocksOf("00...111...2...333.44.5555.6666.777.888899"), blocksOf("009..111...2...333.44.5555.6666.777.88889.")) =
-  MkMove(blocksOf("00"), blocksOf("..111...2...333.44.5555.6666.777.88889"), 9, blocksOf(""), trivial, trivial, Refl, Refl);
-const exMove2 : Move(blocksOf("009..111...2...333.44.5555.6666.777.88889."), blocksOf("0099.111...2...333.44.5555.6666.777.8888..")) =
-  MkMove(blocksOf("009"), blocksOf(".111...2...333.44.5555.6666.777.8888"), 9, blocksOf("."), trivial, trivial, Refl, Refl);
-const exMove3 : Move(blocksOf("0099.111...2...333.44.5555.6666.777.8888.."), blocksOf("00998111...2...333.44.5555.6666.777.888...")) =
-  MkMove(blocksOf("0099"), blocksOf("111...2...333.44.5555.6666.777.888"), 8, blocksOf(".."), trivial, trivial, Refl, Refl);
-const exMove4 : Move(blocksOf("00998111...2...333.44.5555.6666.777.888..."), blocksOf("009981118..2...333.44.5555.6666.777.88....")) =
-  MkMove(blocksOf("00998111"), blocksOf("..2...333.44.5555.6666.777.88"), 8, blocksOf("..."), trivial, trivial, Refl, Refl);
-const exMove5 : Move(blocksOf("009981118..2...333.44.5555.6666.777.88...."), blocksOf("0099811188.2...333.44.5555.6666.777.8.....")) =
-  MkMove(blocksOf("009981118"), blocksOf(".2...333.44.5555.6666.777.8"), 8, blocksOf("...."), trivial, trivial, Refl, Refl);
-const exMove6 : Move(blocksOf("0099811188.2...333.44.5555.6666.777.8....."), blocksOf("009981118882...333.44.5555.6666.777.......")) =
-  MkMove(blocksOf("0099811188"), blocksOf("2...333.44.5555.6666.777."), 8, blocksOf("....."), trivial, trivial, Refl, Refl);
-const exMove7 : Move(blocksOf("009981118882...333.44.5555.6666.777......."), blocksOf("0099811188827..333.44.5555.6666.77........")) =
-  MkMove(blocksOf("009981118882"), blocksOf("..333.44.5555.6666.77"), 7, blocksOf("......."), trivial, trivial, Refl, Refl);
-const exMove8 : Move(blocksOf("0099811188827..333.44.5555.6666.77........"), blocksOf("00998111888277.333.44.5555.6666.7.........")) =
-  MkMove(blocksOf("0099811188827"), blocksOf(".333.44.5555.6666.7"), 7, blocksOf("........"), trivial, trivial, Refl, Refl);
-const exMove9 : Move(blocksOf("00998111888277.333.44.5555.6666.7........."), blocksOf("009981118882777333.44.5555.6666...........")) =
-  MkMove(blocksOf("00998111888277"), blocksOf("333.44.5555.6666."), 7, blocksOf("........."), trivial, trivial, Refl, Refl);
-const exMove10 : Move(blocksOf("009981118882777333.44.5555.6666..........."), blocksOf("009981118882777333644.5555.666............")) =
-  MkMove(blocksOf("009981118882777333"), blocksOf("44.5555.666"), 6, blocksOf("..........."), trivial, trivial, Refl, Refl);
-const exMove11 : Move(blocksOf("009981118882777333644.5555.666............"), blocksOf("00998111888277733364465555.66.............")) =
-  MkMove(blocksOf("009981118882777333644"), blocksOf("5555.66"), 6, blocksOf("............"), trivial, trivial, Refl, Refl);
-const exMove12 : Move(blocksOf("00998111888277733364465555.66............."), blocksOf("0099811188827773336446555566..............")) =
-  MkMove(blocksOf("00998111888277733364465555"), blocksOf("6"), 6, blocksOf("............."), trivial, trivial, Refl, Refl);
-const exampleTrace : Ends<Disk>(Move, compact)[disk(mapText("2333133121414131402")), blocksOf("0099811188827773336446555566..............")] =
-  Go(exMove1, Go(exMove2, Go(exMove3, Go(exMove4, Go(exMove5, Go(exMove6, Go(exMove7, Go(exMove8, Go(exMove9, Go(exMove10, Go(exMove11, Go(exMove12, Stop(exampleEnd)))))))))))));
+erased function exMove1() -> Move(blocksOf("00...111...2...333.44.5555.6666.777.888899"), blocksOf("009..111...2...333.44.5555.6666.777.88889.")) =
+  MkMove(blocksOf("00"), blocksOf("..111...2...333.44.5555.6666.777.88889"), 9, blocksOf(""), trivial, trivial, Refl, Refl)
+erased function exMove2() -> Move(blocksOf("009..111...2...333.44.5555.6666.777.88889."), blocksOf("0099.111...2...333.44.5555.6666.777.8888..")) =
+  MkMove(blocksOf("009"), blocksOf(".111...2...333.44.5555.6666.777.8888"), 9, blocksOf("."), trivial, trivial, Refl, Refl)
+erased function exMove3() -> Move(blocksOf("0099.111...2...333.44.5555.6666.777.8888.."), blocksOf("00998111...2...333.44.5555.6666.777.888...")) =
+  MkMove(blocksOf("0099"), blocksOf("111...2...333.44.5555.6666.777.888"), 8, blocksOf(".."), trivial, trivial, Refl, Refl)
+erased function exMove4() -> Move(blocksOf("00998111...2...333.44.5555.6666.777.888..."), blocksOf("009981118..2...333.44.5555.6666.777.88....")) =
+  MkMove(blocksOf("00998111"), blocksOf("..2...333.44.5555.6666.777.88"), 8, blocksOf("..."), trivial, trivial, Refl, Refl)
+erased function exMove5() -> Move(blocksOf("009981118..2...333.44.5555.6666.777.88...."), blocksOf("0099811188.2...333.44.5555.6666.777.8.....")) =
+  MkMove(blocksOf("009981118"), blocksOf(".2...333.44.5555.6666.777.8"), 8, blocksOf("...."), trivial, trivial, Refl, Refl)
+erased function exMove6() -> Move(blocksOf("0099811188.2...333.44.5555.6666.777.8....."), blocksOf("009981118882...333.44.5555.6666.777.......")) =
+  MkMove(blocksOf("0099811188"), blocksOf("2...333.44.5555.6666.777."), 8, blocksOf("....."), trivial, trivial, Refl, Refl)
+erased function exMove7() -> Move(blocksOf("009981118882...333.44.5555.6666.777......."), blocksOf("0099811188827..333.44.5555.6666.77........")) =
+  MkMove(blocksOf("009981118882"), blocksOf("..333.44.5555.6666.77"), 7, blocksOf("......."), trivial, trivial, Refl, Refl)
+erased function exMove8() -> Move(blocksOf("0099811188827..333.44.5555.6666.77........"), blocksOf("00998111888277.333.44.5555.6666.7.........")) =
+  MkMove(blocksOf("0099811188827"), blocksOf(".333.44.5555.6666.7"), 7, blocksOf("........"), trivial, trivial, Refl, Refl)
+erased function exMove9() -> Move(blocksOf("00998111888277.333.44.5555.6666.7........."), blocksOf("009981118882777333.44.5555.6666...........")) =
+  MkMove(blocksOf("00998111888277"), blocksOf("333.44.5555.6666."), 7, blocksOf("........."), trivial, trivial, Refl, Refl)
+erased function exMove10() -> Move(blocksOf("009981118882777333.44.5555.6666..........."), blocksOf("009981118882777333644.5555.666............")) =
+  MkMove(blocksOf("009981118882777333"), blocksOf("44.5555.666"), 6, blocksOf("..........."), trivial, trivial, Refl, Refl)
+erased function exMove11() -> Move(blocksOf("009981118882777333644.5555.666............"), blocksOf("00998111888277733364465555.66.............")) =
+  MkMove(blocksOf("009981118882777333644"), blocksOf("5555.66"), 6, blocksOf("............"), trivial, trivial, Refl, Refl)
+erased function exMove12() -> Move(blocksOf("00998111888277733364465555.66............."), blocksOf("0099811188827773336446555566..............")) =
+  MkMove(blocksOf("00998111888277733364465555"), blocksOf("6"), 6, blocksOf("............."), trivial, trivial, Refl, Refl)
+erased function exampleTrace() -> Ends<Disk>(Move, compact)[disk(mapText("2333133121414131402")), blocksOf("0099811188827773336446555566..............")] =
+  Go(exMove1(), Go(exMove2(), Go(exMove3(), Go(exMove4(), Go(exMove5(), Go(exMove6(), Go(exMove7(), Go(exMove8(), Go(exMove9(), Go(exMove10(), Go(exMove11(), Go(exMove12(), Stop(exampleEnd)))))))))))))
 // so every answer for the example is 1928
 erased function exampleAnswer(c : Compacted(disk(mapText("2333133121414131402")))) -> Id<Int>[c.n, 1928] =
-  trans(onlyEnd(disk(mapText("2333133121414131402")), c, blocksOf("0099811188827773336446555566.............."), exampleTrace), exampleSum)
+  trans(onlyEnd(disk(mapText("2333133121414131402")), c, blocksOf("0099811188827773336446555566.............."), exampleTrace()), exampleSum)
 // Challenge: "A disk map like 90909 would represent three nine-block files in a row (with no free space between
 // them)": nothing to move, so the process ends where it starts
 const ninesDisk : Id<String>[drawing(disk(mapText("90909"))), "000000000111111111222222222"] = Refl;
-const noGaps : Ends<Disk>(Move, compact)[disk(mapText("90909")), disk(mapText("90909"))] = Stop(trivial);
+erased function noGaps() -> Ends<Disk>(Move, compact)[disk(mapText("90909")), disk(mapText("90909"))] =
+  Stop(trivial)
 
 // Helper (pins): does a line read as a disk map?
 function reads(line : String) -> Bool = switch readBack<Digit>(showDigit, guessDigit, charsOf(line)) { None => false; Some(r) => true; }

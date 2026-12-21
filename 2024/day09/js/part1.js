@@ -5208,53 +5208,13 @@ const exampleDisk = Refl;
 
 const emptyFile = Refl;
 
-const move1 = MkMove(blocksOf("0"), blocksOf(".111....2222"), 2n, blocksOf(""), $irr, $irr, Refl, Refl);
-
-const move2 = MkMove(blocksOf("02"), blocksOf("111....222"), 2n, blocksOf("."), $irr, $irr, Refl, Refl);
-
-const move3 = MkMove(blocksOf("022111"), blocksOf("...22"), 2n, blocksOf(".."), $irr, $irr, Refl, Refl);
-
-const move4 = MkMove(blocksOf("0221112"), blocksOf("..2"), 2n, blocksOf("..."), $irr, $irr, Refl, Refl);
-
-const move5 = MkMove(blocksOf("02211122"), blocksOf("."), 2n, blocksOf("...."), $irr, $irr, Refl, Refl);
-
-const smallTrace = Go(move1, Go(move2, Go(move3, Go(move4, Go(move5, Stop($irr))))));
-
 const smallSum = Refl;
 
 const exampleEnd = $irr;
 
 const exampleSum = Refl;
 
-const exMove1 = MkMove(blocksOf("00"), blocksOf("..111...2...333.44.5555.6666.777.88889"), 9n, blocksOf(""), $irr, $irr, Refl, Refl);
-
-const exMove2 = MkMove(blocksOf("009"), blocksOf(".111...2...333.44.5555.6666.777.8888"), 9n, blocksOf("."), $irr, $irr, Refl, Refl);
-
-const exMove3 = MkMove(blocksOf("0099"), blocksOf("111...2...333.44.5555.6666.777.888"), 8n, blocksOf(".."), $irr, $irr, Refl, Refl);
-
-const exMove4 = MkMove(blocksOf("00998111"), blocksOf("..2...333.44.5555.6666.777.88"), 8n, blocksOf("..."), $irr, $irr, Refl, Refl);
-
-const exMove5 = MkMove(blocksOf("009981118"), blocksOf(".2...333.44.5555.6666.777.8"), 8n, blocksOf("...."), $irr, $irr, Refl, Refl);
-
-const exMove6 = MkMove(blocksOf("0099811188"), blocksOf("2...333.44.5555.6666.777."), 8n, blocksOf("....."), $irr, $irr, Refl, Refl);
-
-const exMove7 = MkMove(blocksOf("009981118882"), blocksOf("..333.44.5555.6666.77"), 7n, blocksOf("......."), $irr, $irr, Refl, Refl);
-
-const exMove8 = MkMove(blocksOf("0099811188827"), blocksOf(".333.44.5555.6666.7"), 7n, blocksOf("........"), $irr, $irr, Refl, Refl);
-
-const exMove9 = MkMove(blocksOf("00998111888277"), blocksOf("333.44.5555.6666."), 7n, blocksOf("........."), $irr, $irr, Refl, Refl);
-
-const exMove10 = MkMove(blocksOf("009981118882777333"), blocksOf("44.5555.666"), 6n, blocksOf("..........."), $irr, $irr, Refl, Refl);
-
-const exMove11 = MkMove(blocksOf("009981118882777333644"), blocksOf("5555.66"), 6n, blocksOf("............"), $irr, $irr, Refl, Refl);
-
-const exMove12 = MkMove(blocksOf("00998111888277733364465555"), blocksOf("6"), 6n, blocksOf("............."), $irr, $irr, Refl, Refl);
-
-const exampleTrace = Go(exMove1, Go(exMove2, Go(exMove3, Go(exMove4, Go(exMove5, Go(exMove6, Go(exMove7, Go(exMove8, Go(exMove9, Go(exMove10, Go(exMove11, Go(exMove12, Stop(exampleEnd)))))))))))));
-
 const ninesDisk = Refl;
-
-const noGaps = Stop($irr);
 
 function reads(line) {
   {
