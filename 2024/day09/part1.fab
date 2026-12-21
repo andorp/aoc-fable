@@ -590,3 +590,7 @@ effect function main() -{IO}-> Unit {
     };
   });
 }
+
+// for part 2: the map, the disk, the checksum, the reading and the pictures
+export { DiskMap, Block, Disk, layout, disk, isFree, isFile, worth, checksum, checksumFrom, never, showDigit, guessDigit, lineOf,
+         showBlock, drawing, mapText, blockOf, blocksOf }

@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5263 lines, `js/part1.opt.js`: 484 lines.
+`js/part1.js`: 5263 lines, `js/part1.opt.js`: 637 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -16,11 +16,42 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/crlf` | `60` | same | same |
 | `cases/empty` | `refused: the disk map is not a single line` | same | same |
 | `cases/even-length` | `6` | same | same |
+| `cases/exact-fit` | `3` | same | same |
+| `cases/fits-right-only` | `21` | same | same |
 | `cases/free-at-end` | `0` | same | same |
 | `cases/leading-space` | `refused: the disk map is not all digits` | same | same |
 | `cases/letter` | `refused: the disk map is not all digits` | same | same |
+| `cases/merged-gap` | `7` | same | same |
 | `cases/no-gaps` | `513` | same | same |
 | `cases/no-newline` | `60` | same | same |
+| `cases/own-gap` | `3` | same | same |
+| `cases/partial-slide` | `3` | same | same |
+| `cases/single-digit` | `0` | same | same |
+| `cases/two-lines` | `refused: the disk map is not a single line` | same | same |
+| `cases/zero-length-file` | `2` | same | same |
+| `cases/zeros` | `0` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6837 lines, `js/part2.opt.js`: 1121 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `2858` | same | same |
+| `input` | `6415163624282` | same | same |
+| `cases/crlf` | `132` | same | same |
+| `cases/empty` | `refused: the disk map is not a single line` | same | same |
+| `cases/even-length` | `12` | same | same |
+| `cases/exact-fit` | `3` | same | same |
+| `cases/fits-right-only` | `29` | same | same |
+| `cases/free-at-end` | `0` | same | same |
+| `cases/leading-space` | `refused: the disk map is not all digits` | same | same |
+| `cases/letter` | `refused: the disk map is not all digits` | same | same |
+| `cases/merged-gap` | `7` | same | same |
+| `cases/no-gaps` | `513` | same | same |
+| `cases/no-newline` | `132` | same | same |
+| `cases/own-gap` | `3` | same | same |
+| `cases/partial-slide` | `5` | same | same |
 | `cases/single-digit` | `0` | same | same |
 | `cases/two-lines` | `refused: the disk map is not a single line` | same | same |
 | `cases/zero-length-file` | `2` | same | same |

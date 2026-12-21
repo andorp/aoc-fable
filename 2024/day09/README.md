@@ -418,3 +418,282 @@ process: 600 runs, no refusal, no difference.
 - **The compiler** and node.
 
 Termination, the uniqueness of the result and the agreement of the two pointers with the process are proven.
+
+# Part 2
+
+**Puzzle.** Now whole files move, each once, in decreasing ID order: a file goes to the leftmost span of free blocks to its left that is
+long enough for it, and stays if there is none. The checksum is the same. In the example the answer is **2858**:
+
+```
+00...111...2...333.44.5555.6666.777.888899
+0099.111...2...333.44.5555.6666.777.8888..
+0099.1117772...333.44.5555.6666.....8888..
+0099.111777244.333....5555.6666.....8888..
+00992111777.44.333....5555.6666.....8888..
+```
+
+On our input 10,000 files are attempted and 4,911 of them move. The reference ([`reference/part2.py`](reference/part2.py)) answers
+**6415163624282**, with ten heaps of gaps by length and with the literal process (`--literal`, 162 s on the input).
+
+**Plan.** The same three steps as part 1, with a new kind of step and a new algorithm:
+
+1. One *attempt* is a relation `Attempt(p, q)` between two states, a disk with the ID of the file to attempt next, and the process is lib/run.fab's
+   `Ends` over it, from the map's disk and its highest ID to the first state with an ID below 0.
+2. The attempts have one end (`onlyEnd`), so a number that is the checksum of some end is the answer.
+3. The program keeps the cells of the disk, a gap and a file each, in a search tree that knows the largest gap below each node, finds the
+   leftmost gap that fits in O(log n), and is proven attempt by attempt to be the process.
+
+Today's ideas:
+
+- **A specification with two kinds of step, and its words held by uniqueness.** "Leftmost", "to the left of the file" and "whole files" are
+  fields of `Moves` and `Stays`, and the theorem that one attempt goes on from each state is what refuses a weaker reading of any of them.
+- **A search tree indexed by the list it holds** (`MaxTree<A>(size)[xs]`, new in [`lib/maxtree.fab`](../../lib/maxtree.fab)): a search, a pop and
+  a build say in their types what they do to the list, so the proofs about the disk never look inside the tree.
+- **A size capped at the largest query.** Files have at most nine blocks, so the tree needs to know a gap's size only up to nine; that
+  keeps its unary comparisons short whatever the gaps are. The cap is sound because of an invariant, "every file has at most nine
+  blocks", that the program carries along.
+
+Hitchhiker sections as in part 1, and §16 (a data type with a function parameter). Checked with the released fable 0.48.1.
+
+## P1. The specification: one attempt
+
+The state is a disk and the file to attempt, `At(d, j)`; the process starts at the map's disk and its last ID (`start`), and stops below 0
+(`finished`). An attempt at file j of s blocks either moves it or leaves it:
+
+```fable
+data Attempt(p : St, q : St) {
+    Moves(j : Int, s : Nat, a : Disk, b : Disk, c : Disk, live : IsTrue(0 <= j),
+          onlyA : IsTrue(absent(j, a)), onlyB : IsTrue(absent(j, b)), onlyC : IsTrue(absent(j, c)),
+          first : IsTrue(noSpan(s, a, appendList<Block>(space(s), appendList<Block>(b, appendList<Block>(file(j, s), c))))),
+          from : Id<St>[p, At(before(a, s, b, j, c), j)],
+          to : Id<St>[q, At(after(a, s, b, j, c), j - 1)])
+  | Stays(j : Int, s : Nat, x : Disk, y : Disk, live : IsTrue(0 <= j),
+          onlyX : IsTrue(absent(j, x)), onlyY : IsTrue(absent(j, y)),
+          none : IsTrue(noSpan(s, x, appendList<Block>(file(j, s), y))),
+          from : Id<St>[p, At(appendList<Block>(x, appendList<Block>(file(j, s), y)), j)],
+          to : Id<St>[q, At(appendList<Block>(x, appendList<Block>(file(j, s), y)), j - 1)])
+}
+```
+
+`before(a, s, b, j, c)` is `a ++ [s free] ++ b ++ [s blocks of j] ++ c` and `after` swaps the two pieces. Each sentence of the puzzle is a field:
+
+- "whole files": the file is *all* the blocks with ID j, as `absent(j, …)` on every other piece (part 1 needed nothing like it, a block
+  being a block);
+- "the leftmost span ... that could fit the file": no span of s free blocks starts in a (`noSpan`; the blocks after a are passed along, since
+  a span may start in a and end after it);
+- "to the left of a file": the span comes before the file in the cut, so `before` can't be written for a span to its right;
+- "the file does not move": `Stays`, with no span of s free blocks starting anywhere before the file.
+
+A file of length zero has no blocks, so it `Stays` with x empty: there `noSpan(0, …)` holds only for nothing in front, since every place has
+zero free blocks in a row. Its free blocks on both sides are then one span, which the pins `emptyMoves` and `emptyTrace` show on `12021`.
+
+```fable
+function noSpan(s : Nat, xs : Disk, after : Disk) -> Bool = switch xs {
+  Nil => true;
+  Cons(b, rest) => freeRun(s, Cons<Block>(b, appendList<Block>(rest, after))) ? false : noSpan(s, rest, after);
+}
+```
+
+## P2. One end
+
+As in part 1, lib/run.fab's `endsOne` needs two facts: one attempt goes on from each state (`oneAttempt`), and none from a finished one
+(`attemptStuck`). The first is the work. Two attempts from the same state are at the same j, so it remains to show that their pieces agree:
+
+- **the size**: a cut with j's blocks only in the middle has as many blocks there as j has in all (`countIs`, by a `count` of j's blocks);
+- **the span**: two cuts at a span of s free blocks with no span before either are one cut (`firstSpan`, by induction on both fronts);
+- **a move against a stay**: the file is the same (`firstCut`), and the move's span lies before it, which the stay's `none` denies;
+  unless the size is zero, and then the move changes nothing (`moveStay`, `oneMoveStay`).
+
+Without the uniqueness, `Attempt` would still contain every step our program takes, and a weaker field would go unnoticed: section P7 weakens
+`first`, `none` and `onlyB` to `IsTrue(true)` in turn, and each time `oneAttempt` is where the file stops checking.
+
+## P3. The algorithm: the leftmost gap that fits
+
+The literal process scans the blocks left of each file for a span: 10,000 files over up to 95,177 blocks each, some 10⁹ steps (the
+reference's `--literal` takes 162 s in Python). The standard improvements:
+
+- **Work with spans, not blocks.** A gap only ever shrinks from its left end, and the space a file leaves is right of every file still to
+  attempt, so it is never used again: the gaps left of the file are the map's gaps, each with some files moved into its left end.
+- **Find the leftmost gap of at least s free blocks in O(log n).** The reference keeps a heap of gaps per remaining length (lengths of nine or
+  more together, since no file is longer) and takes the smallest start among the heaps s..9. We use a segment tree over the gaps in their
+  order, each node with the largest gap below it: the search goes down the leftmost subtree whose largest gap fits. The tree suits a proof
+  better: its leaves are the gaps in their order, so a hit is a cut of that list, which is what `Moves` asks for.
+
+Both are O(n log n) for n digits. The checksum is part 1's, computed in one pass at the end.
+
+## P4. The disk as cells
+
+Left of the file the process attempts next, the disk is a list of **cells**, each a gap and then a file that hasn't been attempted; a gap holds
+the files moved into it (packed at its left, latest first) and then `rem` free blocks:
+
+```fable
+data Placed { MkPlaced(id : Int, lenM1 : Nat) }
+data Gap { MkGap(moved : List<Placed>, rem : Nat) }
+data Cell { MkCell(gap : Gap, id : Int, lenM1 : Nat) }
+```
+
+A file in a cell has at least one block (`lenM1` is its size less one), so two gaps never touch: a file of no blocks makes no cell, and its free
+blocks join the next gap. After the last cell come the trailing gap and the part of the disk no attempt will touch again, `done`:
+
+```fable
+function diskAt(cs : List<Cell>, tr : Gap, done : Disk) -> Disk = cellsOnto(cs, gapOnto(tr, done))
+```
+
+Each piece writes its blocks in front of the rest (`placedOnto`, `movedOnto`, `gapOnto`, `cellOnto`, `cellsOnto`), so the disk is one nest of
+calls and an equation about it is a `cong` and one of the `…Split` lemmas. The cut that `Moves` needs at a hit is two functions of the
+pieces, `aOf(pre, m)` and `bOf(r, i, lc, post, g)`, and `beforeIs`/`afterIs` prove that the disk before and after the hit is `before` and
+`after` of them.
+
+The map's cells come from `cellsOf`, and `layoutCells` proves that they and the trailing gap are part 1's `layout` of the map. A first version
+added each free digit as `natAdd(pend, digitNat(d))`; `natAdd` recurses on its left argument, so a long run of zero-length files, whose free
+blocks keep adding up, cost O(pend) per digit: 5.4 s for a gap of 90,000 blocks. Adding on the other side, `natAdd(digitNat(d), pend)`, costs
+nine steps at most, and one `plusComm` in `layoutStep` makes up the difference. Our input has no file of length zero, so its gaps are digits.
+
+## P5. A search tree indexed by its list
+
+[`lib/maxtree.fab`](../../lib/maxtree.fab) holds a list in a balanced tree whose type is the list:
+
+```fable
+data MaxTree<A>(size : (A) -> Nat)[xs : List<A>] {
+    MTip -> MaxTree<A>(size)[Nil<A>]
+  | MOne(x : A) -> MaxTree<A>(size)[Cons<A>(x, Nil<A>)]
+  | MTwo<ys : List<A>, zs : List<A>>(l : MaxTree<A>(size)[ys], r : MaxTree<A>(size)[zs], top : Nat,
+        erased bound : IsTrue(allWith<A>((x : A) => natLeq(size(x), top), appendList<A>(ys, zs)))) -> MaxTree<A>(size)[appendList<A>(ys, zs)]
+}
+```
+
+A node joins two lists with `++`, and carries a `top` with the proof that no element below it has a larger size. The list is an index, not a
+function of the tree (`leaves(t)`), so a node's type needs no recursive function of its own children; the operations then say what they do:
+
+- `leftmost(size, xs, t, s, f)` gives `LHit` with a cut `xs = pre ++ [x] ++ post`, s ≤ size(x), every element of `pre` smaller than s, and a tree
+  of `pre ++ [f(x)] ++ post`; or `LMiss` with "every element is smaller than s". A node whose `top` is below s is passed over with its `bound`.
+- `unsnoc(size, xs, t)`: `xs = rs ++ [x]` and a tree of `rs`, or `xs = Nil`;
+- `maxTreeOf(size, xs)`: a tree of xs, by pairing neighbours level by level, about log₂ n deep.
+
+The day's tree is `MaxTree<Cell>(cellSize)`, and the replacement at a hit moves the file into the cell's gap:
+
+```fable
+function placeIn(p : Placed, s : Nat, c : Cell) -> Cell = switch c {
+  MkCell(g, i, lc) => switch g { MkGap(m, rem) => MkCell(MkGap(Cons<Placed>(p, m), natSub(rem, s)), i, lc); };
+}
+```
+
+`MaxTree` has a type parameter, a value parameter (a function) and an index, the combination that broke the checker's evaluation of a `switch`
+in Day 8 (0.48.0). With 0.48.1 a compile-time `Refl` through `maxTreeOf`, `leftmost` and `mtTop` on a three-element list checks.
+
+**The size, capped.** The first version used a cell's free blocks, `remOf(c)`, as its size. Each attempt rebuilds a path of the tree, and each
+node on it compares the tops of its two children with `maxN`, which costs the smaller of them in unary steps. Two gaps of 90,000 blocks side by
+side (20,000 files of length zero) made every attempt pay 90,000 steps: 26 s for 10,000 files. But a file has at most nine blocks, so all a
+search needs to know of a gap is its size up to nine, which is also why the reference puts the lengths of nine or more in one heap:
+
+```fable
+function nine() -> Nat = S(S(S(S(S(S(S(S(S(Z)))))))))
+function cellSize(c : Cell) -> Nat = minN(remOf(c), nine())
+```
+
+A miss of the tree then says `S(minN(rem, 9)) ≤ s` for every cell, and that is "no room" only when s ≤ 9: `capLt` (`lib/natprops.fab` N24)
+needs it. So `Inv` carries `lens`, "every cell's file has at most nine blocks" (`cellSmall`), proven at the start digit by digit (`lensInit`) and
+kept by every attempt (a cell whose gap changes keeps its file, `lensCut`). With the cap the same input takes 0.19 s.
+
+## P6. One attempt, proven
+
+`Inv(cs, tr, done, j)` is what the attempts need of the state: the cells' IDs rise and end at most at j (`rising`), so file j, if it has blocks,
+is the last cell, and no other cell is j; every file in a gap, the trailing gap and `done` has an ID above j, since it moved or was attempted
+(`cellUp`, `gapUp`, `above`), so j has no blocks there; and `lens`. An attempt pops the last cell and splits four ways, each a lemma that builds
+the `Attempt` from the program's cut and one that gives `Inv` at j − 1:
+
+| case | the program | the specification |
+|---|---|---|
+| the last cell isn't file j (or there is none) | nothing changes | `Stays` with s = 0 (`skipStep`, `riseOther`: the cell's ID is below j) |
+| the tree finds a cell with room | j goes into that gap after the files already there, its blocks become free in `done` | `Moves` with a = the cells before the hit (`hitStepX`) |
+| no cell has room, but j's own gap has | j slides into its own gap | `Moves` with a = all cells, b = the free rest (`lastStep`) |
+| no room anywhere | the file becomes part of `done` | `Stays` (`stayStep`) |
+
+The loop is part 1's: the state `Loop(p0)` carries the attempts so far (`SoFar`) and `Inv` in erased fields, `run` tests `j < 0`, and at the
+end hands over `Rearranged(p0)`. The hit gives the library's cut with an unknown `x`; `hitStepX` takes `x` apart into its gap and file, and
+`remSplit` turns s ≤ rem into rem = s + (rem − s), the shape `hitStep` was written for:
+
+```fable
+    MkGap(m, rem) => hitStep(cs, rs, g, j, l, tr, done, e, inv, live, now, pre, post, m, natSub(rem, S(l)), i, lc,
+```
+
+**The checksum as a loop.** The first program printed `Maximum call stack size exceeded` on the input: part 1's `checksumFrom` is the
+specification, `worth(p, b) + checksumFrom(p + 1, rest)`, one frame per block, and part 1's program never ran it (its pointers add up as they
+go). `checksumAcc` adds into an accumulator, a loop, and `checksumAccIs` proves `checksumAcc(p, d, acc)` = `acc + checksumFrom(p, d)` by
+induction, with no lemma: the "call against a sum" shape that the release checks (2024 Day 3).
+
+## P7. Pins, and try breaking it
+
+The pins (section 8 of the file) are the puzzle's picture as ten attempts, four `Moves` and six `Stays`, each with its cut written out, chained
+into an `Ends` from `start(mapText("2333133121414131402"))` that stops after file 0 (`exampleTrace`). Its end's checksum is 2858, and with
+`onlyEnd` every answer for the example is 2858 (`exampleAnswer`). The same for `12021`, where file 2 crosses the zero-length file 1 into a span
+of four (`emptyTrace`, `emptyAnswer`):
+
+```fable
+erased function try4() -> Attempt(At(blocksOf("0099.1117772...333.44.5555.6666.....8888.."), 4), At(blocksOf("0099.111777244.333....5555.6666.....8888.."), 3)) =
+  Moves(4, S(S(Z)), blocksOf("0099.1117772"), blocksOf(".333."), blocksOf(".5555.6666.....8888.."), trivial, trivial, trivial, trivial, trivial, Refl, Refl)
+```
+
+Each variant below is the real file with one change, in a scratch folder (the lib variants with a copy of `lib/`); the specification variants
+without the pins:
+
+| change | what happens |
+|---|---|
+| `Moves` without "leftmost" (`first : IsTrue(true)`) | at `oneAttempt`: ``cannot unify IsTrue(true) (that is, Truth, within the printer's evaluation budget) with IsTrue(noSpan(s1, a1, appendList<Block>(space(s1), appendList<Block>(b1, appendList<Block>(file(j1, s1), c1)))))`` |
+| `Stays` without "no span" (`none : IsTrue(true)`) | the same at `oneAttempt`, for `IsTrue(noSpan(s2, x, appendList<Block>(file(j2, s2), y)))` |
+| `Moves` without "whole files" in b (`onlyB : IsTrue(true)`) | the same at `oneAttempt`, for `IsTrue(absent(j1, b1))` |
+| `afterIs`'s disk keeps file j where it was (its blocks not freed) | at `afterIs`: ``cannot unify Id<Disk>[cellsOnto(…), appendList<Block>(aOf(pre, m), appendList<Block>(file(j, S(l)), appendList<Block>(bOf(r, i, lc, post, g), appendList<Block>(space(S(l)), c))))] with Id<Disk>[cellsOnto(…), after(aOf(pre, m), S(l), bOf(r, i, lc, post, g), j, c)]`` |
+| `done` gets the file's blocks after a move, not free space | in `found`: ``cannot unify Attempt(At(diskAt(cs, tr, done), j), At(diskAt(now, g, appendList<Block>(space(S(l)), gapOnto(tr, done))), j-1)) with Attempt(At(diskAt(cs, tr, done), j), At(diskAt(now, g, appendList<Block>(file(j, S(l)), gapOnto(tr, done))), j-1))`` |
+| a file that fits its own gap stays (`stayStep(…, trivial)`) | in `found`: `cannot unify Truth with IsTrue(natLeq(S(rem), S(l)))` |
+| `placeIn` leaves `rem − (s − 1)` free | at `hitStepX`: ``cannot unify Id<List<Cell>>[now, appendList<Cell>(pre, Cons<Cell>(placeIn(MkPlaced(j, l), S(l), x), post))] with Id<List<Cell>>[now, appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), natSub(rem, S(l))), i, lc), post))]`` |
+| the cap at eight | at `lensStep`, for the digit 9: ``cannot unify IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), cellsOf(id+1, false, rest, Z))) with IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), cellsOf(id, true, Cons<Digit>(D9, rest), pend)))`` |
+| `leftmost` passes over a node unless s < top (`natLeq(S(s), top)`) | in lib/maxtree.fab, in `leftmost`: `cannot unify Id<Bool>[natLeq(S(s), top), false] with Id<Bool>[natLeq(s, top), false]` |
+| `mtTwo` keeps the left child's top | in lib/maxtree.fab, at `mtTwo`: ``cannot unify IsTrue(allWith<A>((x : A) => natLeq(size(x), maxN(mtTop<A>(size, ys, l), mtTop<A>(size, zs, r))), appendList<A>(ys, zs))) with IsTrue(allWith<A>((x : A) => natLeq(size(x), mtTop<A>(size, ys, l)), appendList<A>(ys, zs)))`` |
+
+The first three are the point of P2: a specification that allows more still contains the program's every step, and the uniqueness proof is
+where it fails. The cap variant shows what `lens` is for: with a cap below the longest file, a miss would no longer mean "no room".
+
+## P8. Running it
+
+```
+fable run 2024/day09/part2.fab 2024/day09/example   # 2858
+fable run 2024/day09/part2.fab 2024/day09/input     # 6415163624282
+scripts/run.sh 2024 9 2                              # both bundles, with timings
+python3 2024/day09/reference/part2.py 2024/day09/input [--literal]
+python3 2024/day09/reference/sweep.py 300 --part2    # 300 random maps against both bundles
+```
+
+`fable check` takes about 41 s: 17 s are part 1, which it imports and checks again with its pins, 9 s part 2's pins, and the rest its
+proofs and program (about 15 s). Both bundles take 0.15 s on the input. The line repeated, and two maps made to stress the gaps:
+
+| input | digits | answer | `js/part2.js` | `js/part2.opt.js` |
+|---|---|---|---|---|
+| ours | 19,999 | 6415163624282 | 0.14 s | 0.13 s, 103 MB |
+| the line × 3 | 59,997 | 161164716235843 | 0.46 s | 0.47 s, 339 MB |
+| the line × 10 | 199,990 | 5671378048843567 | 1.35 s | 1.30 s, 592 MB |
+| 50,000 files of length zero, then 25,000 files of one block | 150,001 | 18230104175000 | | 0.54 s, 279 MB |
+| twice that many zero-length files, in two gaps | 250,003 | 33857291762501 | | 0.62 s, 326 MB |
+
+The repeated line grows a little faster than linearly: a profile of the × 10 run has about 30% of the time in the garbage collector, the
+rest in the search and the pops, O(n log n). The Python reference takes 0.23 s on the line × 10. The last two rows are where the first version
+took 26 s (at a fifth of the size, two gaps of 90,000 blocks): each zero-length file adds its nine free blocks to one gap of 450,000.
+
+The cases in [`cases/`](cases/) add part 2's own: a file that only a slide into its own gap would fit (`112`, `partial-slide`: it stays), a
+file that moves into its own gap (`132`), an exact fit (`1221`), a gap joined across a file of length zero and filled by two files
+(`1202111`), and a file whose only fitting span is to its right (`21232`, `fits-right-only`: it stays). The last two and `partial-slide` tell
+part 2's rule from part 1's. [`results.md`](results.md) has every case under `fable run` and both bundles of both parts, all alike. The sweep
+(`--part2`) compares both bundles with the literal process on 300 random maps (138 with no move, 151 with a file of length zero, 135 with a file
+other than 0 that stays while another moves): 600 runs, no refusal, no difference; the heaps of `part2.py` agree with the literal process on
+all of them.
+
+## What is *not* proven (part 2)
+
+- **The specification**: `Attempt`, `start` and `finished` say what the puzzle says, and part 1's `layout` and `checksum`. They are pinned on the
+  puzzle's picture, attempt by attempt, and its checksum.
+- **Termination**: `run` recurses on the state with no measure, so a program that never ends is not excluded by the types (it would print
+  nothing). Each attempt lowers j by one, which a `Nat` counter could make structural; we didn't.
+- **The `Int` laws of `fable:intprops`** that the order of IDs uses (`leLtSucc`, `ltPred`, `eqSound`, …), axioms of the release.
+- **The reading**, as in part 1, the compiler and node.
+
+The uniqueness of the result, the agreement of the program with the process attempt by attempt, and the search tree's cuts are proven, with no
+run-time test.

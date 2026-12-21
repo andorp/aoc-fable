@@ -19,7 +19,8 @@
 // N18, `natIsZero` sound, from 2025 Day 10, N19 (parity, halving, (a + c) - a = c, a measure for halving) from its part 2, and N20 (boxes of
 // side three: `thirdPlus`, `thriceBelow`; `plusCancelL`) from 2025 Day 12, N21 (`eqAbove`, `eqBelow`, `natEqSym`) from 2024 Day 1 part 2, N22 (`mulComm`, `quotUnique`, `remZero`: a quotient
 // and its remainder are the only ones) from 2024 Day 7, N23 (`divUnique`, `remUnique`: the same for any
-// remainders) from its part 2. `natAdd` and `natMul` recurse on their left argument, so
+// remainders) from its part 2, N24 (`capLeq`, `capLt`: a size capped at K, `minN(n, K)`, compared with a bound
+// s <= K, says what n says) from 2024 Day 9 part 2. `natAdd` and `natMul` recurse on their left argument, so
 // `natAdd(Z, b)` is `b` and `natAdd(S(a), b)` is `S(natAdd(a, b))` by computation; the lemmas give the
 // other side and the reshuffles. Commutativity was first needed in N12.
 //
@@ -883,6 +884,25 @@ erased function remUnique(a : Nat, b : Nat, m : Nat, r : Nat, s : Nat, e : Id<Na
   plusCancelL(natMul(b, m), r, s, trans(sym(cong((z : Nat) => natAdd(natMul(z, m), r), divUnique(a, b, m, r, s, e, lr, ls))), e))
 
 
+// N24. A size capped at K, against a bound s <= K, says what the size says (2024 Day 9 part 2)
+
+// s <= min(n, K) gives s <= n
+erased function capLeq(s : Nat, n : Nat, k : Nat, h : IsTrue(natLeq(s, minN(n, k)))) -> IsTrue(natLeq(s, n)) = switch s {
+  Z => trivial;
+  S(t) => switch n {
+    Z => switch h { };
+    S(m) => switch k { Z => switch h { }; S(j) => capLeq(t, m, j, h); };
+  };
+}
+// min(n, K) < s <= K gives n < s
+erased function capLt(s : Nat, n : Nat, k : Nat, h : IsTrue(natLeq(S(minN(n, k)), s)), sk : IsTrue(natLeq(s, k))) -> IsTrue(natLeq(S(n), s)) = switch n {
+  Z => h;
+  S(m) => switch k {
+    Z => switch s { Z => switch h { }; S(t) => switch sk { }; };
+    S(j) => switch s { Z => switch h { }; S(t) => capLt(t, m, j, h, sk); };
+  };
+}
+
 export {
   natIsZeroSound,
   lowHalf, lowHalfS, oddDouble, oddDoubleS, oddPlusDouble, subPlus, halfDouble, plusSwap4, halfFuel,
@@ -905,5 +925,6 @@ export {
   plusCancelL, thirdPlus, thriceLt, thriceMono, thriceBelow,
   eqAbove, eqBelow, natEqSym,
   mulZero, mulComm, quotBelow, quotAbove, quotBy, quotUnique, remZero,
-  divBelow, divBy, divUnique, remUnique
+  divBelow, divBy, divUnique, remUnique,
+  capLeq, capLt
 }

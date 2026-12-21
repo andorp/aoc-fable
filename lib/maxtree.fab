@@ -1,0 +1,234 @@
+// lib/maxtree.fab: a list in a balanced tree that knows the largest size below each node.
+//
+//     import { MaxTree, MTip, MOne, MTwo, mtTop, mtBound, mtTwo, Leftmost, LHit, LMiss, leftmost, Unsnoc, NoLast, HasLast,
+//              unsnoc, MaxTreeOf, MkMaxTreeOf, maxTreeOf } from "../../lib/maxtree.fab"
+//
+// Written here (2024 Day 9 part 2). `MaxTree<A>(size)[xs]` holds the list xs, in its order, at its leaves; each inner
+// node keeps a number `top` with the proof that no element below it has a larger `size`. The index is the list
+// itself, so an operation that drops, repeats or reorders an element is a type error, and what it does to the
+// list is in its type:
+//   - `leftmost(size, xs, t, s, f)`: the first element x with s <= size(x), replaced by f(x), as a cut
+//     `pre ++ [x] ++ post` with every element of pre smaller than s; or the proof that every element is smaller
+//     than s (a miss is sound). A node whose top is smaller than s is passed over, so a search costs O(log n)
+//     plus a path for each subtree it enters in vain (none, when the tops are exact maxima, as `mtTwo` builds them);
+//   - `unsnoc(size, xs, t)`: the last element, and a tree of the others;
+//   - `maxTreeOf(size, xs)`: a tree of height about log2 of the length, built by pairing level by level.
+// `size` may be any function: a size capped at the largest query (`minN(n, K)`) keeps every `top` small when the
+// sizes are unary and some are large. Every lemma is `erased`.
+
+import { List, Cons, Nil, appendList } from "fable:list"
+import { Nat, Z, S, natLeq } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { andI, isTrueId, idIsTrue, decideBool, Decided, Passes, Fails } from "./prop.fab"
+import { maxN } from "./nat.fab"
+import { natLeqTrans, maxL, maxR, leqSelf, leqFalse } from "./natprops.fab"
+import { appendAssoc, appendNil } from "./list.fab"
+import { allWith, allWithApp, allWithImp } from "./pairs.fab"
+
+// ---------------------------------------------------------------------------
+// T1. The tree
+// ---------------------------------------------------------------------------
+
+data MaxTree<A>(size : (A) -> Nat)[xs : List<A>] {
+    MTip -> MaxTree<A>(size)[Nil<A>]
+  | MOne(x : A) -> MaxTree<A>(size)[Cons<A>(x, Nil<A>)]
+  | MTwo<ys : List<A>, zs : List<A>>(l : MaxTree<A>(size)[ys], r : MaxTree<A>(size)[zs], top : Nat,
+        erased bound : IsTrue(allWith<A>((x : A) => natLeq(size(x), top), appendList<A>(ys, zs)))) -> MaxTree<A>(size)[appendList<A>(ys, zs)]
+}
+
+// the largest size in the tree (0 for none)
+function mtTop<A>(size : (A) -> Nat, erased xs : List<A>, t : MaxTree<A>(size)[xs]) -> Nat = switch t {
+  MTip => Z;
+  MOne(x) => size(x);
+  MTwo<ys, zs>(l, r, top, bound) => top;
+}
+erased function mtBound<A>(size : (A) -> Nat, xs : List<A>, t : MaxTree<A>(size)[xs])
+    -> IsTrue(allWith<A>((x : A) => natLeq(size(x), mtTop<A>(size, xs, t)), xs)) = switch t {
+  MTip => trivial;
+  MOne(x) => oneBound<A>(size, x);
+  MTwo<ys, zs>(l, r, top, bound) => bound;
+}
+erased function oneBound<A>(size : (A) -> Nat, x : A) -> IsTrue(allWith<A>((y : A) => natLeq(size(y), size(x)), Cons<A>(x, Nil<A>))) =
+  andI(natLeq(size(x), size(x)), true, leqSelf(size(x)), trivial)
+
+// a node over two trees, its top the larger of theirs
+function mtTwo<A>(size : (A) -> Nat, erased ys : List<A>, erased zs : List<A>, l : MaxTree<A>(size)[ys], r : MaxTree<A>(size)[zs])
+    -> MaxTree<A>(size)[appendList<A>(ys, zs)] =
+  MTwo(l, r, maxN(mtTop<A>(size, ys, l), mtTop<A>(size, zs, r)), twoBound<A>(size, ys, zs, l, r))
+erased function leqVia(x : Nat, a : Nat, b : Nat, ab : Id<Bool>[natLeq(a, b), true]) -> (h : IsTrue(natLeq(x, a))) -> IsTrue(natLeq(x, b)) =
+  (h) => idIsTrue(natLeq(x, b), natLeqTrans(x, a, b, isTrueId(natLeq(x, a), h), ab))
+erased function raise<A>(size : (A) -> Nat, a : Nat, b : Nat, ab : Id<Bool>[natLeq(a, b), true], xs : List<A>)
+    -> (h : IsTrue(allWith<A>((x : A) => natLeq(size(x), a), xs))) -> IsTrue(allWith<A>((x : A) => natLeq(size(x), b), xs)) =
+  allWithImp<A>((x : A) => natLeq(size(x), a), (x : A) => natLeq(size(x), b), (x : A) => leqVia(size(x), a, b, ab), xs)
+erased function twoBound<A>(size : (A) -> Nat, ys : List<A>, zs : List<A>, l : MaxTree<A>(size)[ys], r : MaxTree<A>(size)[zs])
+    -> IsTrue(allWith<A>((x : A) => natLeq(size(x), maxN(mtTop<A>(size, ys, l), mtTop<A>(size, zs, r))), appendList<A>(ys, zs))) =
+  allWithApp<A>((x : A) => natLeq(size(x), maxN(mtTop<A>(size, ys, l), mtTop<A>(size, zs, r))), ys, zs,
+                raise<A>(size, mtTop<A>(size, ys, l), maxN(mtTop<A>(size, ys, l), mtTop<A>(size, zs, r)), maxL(mtTop<A>(size, ys, l), mtTop<A>(size, zs, r)), ys)(
+                  mtBound<A>(size, ys, l)))(
+    raise<A>(size, mtTop<A>(size, zs, r), maxN(mtTop<A>(size, ys, l), mtTop<A>(size, zs, r)), maxR(mtTop<A>(size, ys, l), mtTop<A>(size, zs, r)), zs)(
+      mtBound<A>(size, zs, r)))
+
+// ---------------------------------------------------------------------------
+// T2. The leftmost element of size at least s, replaced
+// ---------------------------------------------------------------------------
+
+// Smaller than s: S(size(y)) <= s
+function smallerAll<A>(size : (A) -> Nat, s : Nat, ys : List<A>) -> Bool = allWith<A>((y : A) => natLeq(S(size(y)), s), ys)
+
+data Leftmost<A>(size : (A) -> Nat, xs : List<A>, s : Nat, f : (A) -> A) {
+    LHit(erased now : List<A>, t2 : MaxTree<A>(size)[now], erased pre : List<A>, erased x : A, erased post : List<A>,
+         erased was : Id<List<A>>[xs, appendList<A>(pre, Cons<A>(x, post))],
+         erased isNow : Id<List<A>>[now, appendList<A>(pre, Cons<A>(f(x), post))],
+         erased big : IsTrue(natLeq(s, size(x))), erased small : IsTrue(smallerAll<A>(size, s, pre)))
+  | LMiss(erased small : IsTrue(smallerAll<A>(size, s, xs)))
+}
+
+function leftmost<A>(size : (A) -> Nat, erased xs : List<A>, t : MaxTree<A>(size)[xs], s : Nat, f : (A) -> A) -> Leftmost<A>(size, xs, s, f) = switch t {
+  MTip => LMiss(trivial);
+  MOne(x) => switch decideBool(natLeq(s, size(x))) {
+    Passes(yes) => LHit(Cons<A>(f(x), Nil<A>), MOne(f(x)), Nil<A>, x, Nil<A>, Refl, Refl, bigOf<A>(size, s, x, yes), trivial);
+    Fails(no) => LMiss(oneBelow<A>(size, s, x, no));
+  };
+  MTwo<ys, zs>(l, r, top, bound) => switch decideBool(natLeq(s, top)) {
+    Fails(no) => LMiss(allBelow<A>(size, s, top, appendList<A>(ys, zs), no, bound));
+    Passes(yes) => leftOf<A>(size, ys, zs, l, r, s, f, leftmost<A>(size, ys, l, s, f));
+  };
+}
+erased function bigOf<A>(size : (A) -> Nat, s : Nat, x : A, yes : Id<Bool>[natLeq(s, size(x)), true]) -> IsTrue(natLeq(s, size(x))) =
+  idIsTrue(natLeq(s, size(x)), yes)
+erased function oneBelow<A>(size : (A) -> Nat, s : Nat, x : A, no : Id<Bool>[natLeq(s, size(x)), false]) -> IsTrue(smallerAll<A>(size, s, Cons<A>(x, Nil<A>))) =
+  andI(natLeq(S(size(x)), s), true, idIsTrue(natLeq(S(size(x)), s), leqFalse(s, size(x), no)), trivial)
+// a node whose top is smaller than s: every element below it is
+erased function allBelow<A>(size : (A) -> Nat, s : Nat, top : Nat, xs : List<A>, no : Id<Bool>[natLeq(s, top), false],
+    bound : IsTrue(allWith<A>((x : A) => natLeq(size(x), top), xs))) -> IsTrue(smallerAll<A>(size, s, xs)) =
+  allWithImp<A>((x : A) => natLeq(size(x), top), (x : A) => natLeq(S(size(x)), s), (x : A) => leqVia(S(size(x)), S(top), s, leqFalse(s, top, no)), xs)(bound)
+// a cut of the left part is a cut of the whole
+erased function cutLeft<A>(ys : List<A>, zs : List<A>, pre : List<A>, x : A, post : List<A>, e : Id<List<A>>[ys, appendList<A>(pre, Cons<A>(x, post))])
+    -> Id<List<A>>[appendList<A>(ys, zs), appendList<A>(pre, Cons<A>(x, appendList<A>(post, zs)))] =
+  trans(cong((w : List<A>) => appendList<A>(w, zs), e), appendAssoc<A>(pre, Cons<A>(x, post), zs))
+// a cut of the right part is a cut of the whole, its front the left part and the cut's
+erased function cutRight<A>(ys : List<A>, zs : List<A>, pre : List<A>, x : A, post : List<A>, e : Id<List<A>>[zs, appendList<A>(pre, Cons<A>(x, post))])
+    -> Id<List<A>>[appendList<A>(ys, zs), appendList<A>(appendList<A>(ys, pre), Cons<A>(x, post))] =
+  trans(cong((w : List<A>) => appendList<A>(ys, w), e), sym(appendAssoc<A>(ys, pre, Cons<A>(x, post))))
+erased function belowApp<A>(size : (A) -> Nat, s : Nat, ys : List<A>, zs : List<A>, hy : IsTrue(smallerAll<A>(size, s, ys)), hz : IsTrue(smallerAll<A>(size, s, zs)))
+    -> IsTrue(smallerAll<A>(size, s, appendList<A>(ys, zs))) =
+  allWithApp<A>((y : A) => natLeq(S(size(y)), s), ys, zs, hy)(hz)
+
+function leftOf<A>(size : (A) -> Nat, erased ys : List<A>, erased zs : List<A>, l : MaxTree<A>(size)[ys], r : MaxTree<A>(size)[zs], s : Nat, f : (A) -> A,
+    sl : Leftmost<A>(size, ys, s, f)) -> Leftmost<A>(size, appendList<A>(ys, zs), s, f) = switch sl {
+  LHit(now, l2, pre, x, post, was, isNow, big, small) =>
+    LHit(appendList<A>(now, zs), mtTwo<A>(size, now, zs, l2, r), pre, x, appendList<A>(post, zs),
+         cutLeft<A>(ys, zs, pre, x, post, was), cutLeft<A>(now, zs, pre, f(x), post, isNow), big, small);
+  LMiss(sy) => rightOf<A>(size, ys, zs, l, s, f, sy, leftmost<A>(size, zs, r, s, f));
+}
+function rightOf<A>(size : (A) -> Nat, erased ys : List<A>, erased zs : List<A>, l : MaxTree<A>(size)[ys], s : Nat, f : (A) -> A,
+    erased sy : IsTrue(smallerAll<A>(size, s, ys)), sr : Leftmost<A>(size, zs, s, f)) -> Leftmost<A>(size, appendList<A>(ys, zs), s, f) = switch sr {
+  LHit(now, r2, pre, x, post, was, isNow, big, small) =>
+    LHit(appendList<A>(ys, now), mtTwo<A>(size, ys, now, l, r2), appendList<A>(ys, pre), x, post,
+         cutRight<A>(ys, zs, pre, x, post, was), cutRight<A>(ys, now, pre, f(x), post, isNow), big, belowApp<A>(size, s, ys, pre, sy, small));
+  LMiss(sz) => LMiss(belowApp<A>(size, s, ys, zs, sy, sz));
+}
+
+// ---------------------------------------------------------------------------
+// T3. The last element, cut off
+// ---------------------------------------------------------------------------
+
+data Unsnoc<A>(size : (A) -> Nat, xs : List<A>) {
+    NoLast(erased e : Id<List<A>>[xs, Nil<A>])
+  | HasLast(erased rs : List<A>, rest : MaxTree<A>(size)[rs], x : A, erased e : Id<List<A>>[xs, appendList<A>(rs, Cons<A>(x, Nil<A>))])
+}
+function unsnoc<A>(size : (A) -> Nat, erased xs : List<A>, t : MaxTree<A>(size)[xs]) -> Unsnoc<A>(size, xs) = switch t {
+  MTip => NoLast(Refl);
+  MOne(x) => HasLast(Nil<A>, MTip, x, Refl);
+  MTwo<ys, zs>(l, r, top, bound) => unsnocTwo<A>(size, ys, zs, l, unsnoc<A>(size, zs, r));
+}
+function unsnocTwo<A>(size : (A) -> Nat, erased ys : List<A>, erased zs : List<A>, l : MaxTree<A>(size)[ys], ur : Unsnoc<A>(size, zs))
+    -> Unsnoc<A>(size, appendList<A>(ys, zs)) = switch ur {
+  NoLast(e) => unsnocLeft<A>(size, ys, zs, e, unsnoc<A>(size, ys, l));
+  HasLast(rs, r2, x, e) => HasLast(appendList<A>(ys, rs), mtTwo<A>(size, ys, rs, l, r2), x,
+                                   trans(cong((w : List<A>) => appendList<A>(ys, w), e), sym(appendAssoc<A>(ys, rs, Cons<A>(x, Nil<A>)))));
+}
+function unsnocLeft<A>(size : (A) -> Nat, erased ys : List<A>, erased zs : List<A>, erased e : Id<List<A>>[zs, Nil<A>], ul : Unsnoc<A>(size, ys))
+    -> Unsnoc<A>(size, appendList<A>(ys, zs)) = switch ul {
+  NoLast(el) => NoLast(trans(cong((w : List<A>) => appendList<A>(ys, w), e), trans(appendNil<A>(ys), el)));
+  HasLast(rs, l2, x, el) => HasLast(rs, l2, x, trans(cong((w : List<A>) => appendList<A>(ys, w), e), trans(appendNil<A>(ys), el)));
+}
+
+// ---------------------------------------------------------------------------
+// T4. A tree from a list
+// ---------------------------------------------------------------------------
+//
+// One leaf per element, then pairs of neighbours joined level by level: each level halves the trees, so 64 levels
+// are more than any list in memory needs; if they ran out, the rest would be joined one after the other (a tree as
+// deep as the list is long, still the list).
+
+data MaxTreeOf<A>(size : (A) -> Nat, xs : List<A>) { MkMaxTreeOf(erased ys : List<A>, t : MaxTree<A>(size)[ys], erased e : Id<List<A>>[ys, xs]) }
+data Piece<A>(size : (A) -> Nat) { MkPiece(erased xs : List<A>, t : MaxTree<A>(size)[xs]) }
+erased function flat<A>(size : (A) -> Nat, ps : List<Piece<A>(size)>) -> List<A> = switch ps {
+  Nil => Nil<A>;
+  Cons(p, rest) => switch p { MkPiece(xs, t) => appendList<A>(xs, flat<A>(size, rest)); };
+}
+function leaves<A>(size : (A) -> Nat, xs : List<A>) -> List<Piece<A>(size)> = switch xs {
+  Nil => Nil<Piece<A>(size)>;
+  Cons(x, rest) => Cons<Piece<A>(size)>(MkPiece(Cons<A>(x, Nil<A>), MOne(x)), leaves<A>(size, rest));
+}
+function join<A>(size : (A) -> Nat, a : Piece<A>(size), b : Piece<A>(size)) -> Piece<A>(size) = switch a {
+  MkPiece(ys, ta) => switch b { MkPiece(zs, tb) => MkPiece(appendList<A>(ys, zs), mtTwo<A>(size, ys, zs, ta, tb)); };
+}
+function pairUp<A>(size : (A) -> Nat, ps : List<Piece<A>(size)>) -> List<Piece<A>(size)> = switch ps {
+  Nil => Nil<Piece<A>(size)>;
+  Cons(a, rest) => switch rest {
+    Nil => Cons<Piece<A>(size)>(a, Nil<Piece<A>(size)>);
+    Cons(b, more) => Cons<Piece<A>(size)>(join<A>(size, a, b), pairUp<A>(size, more));
+  };
+}
+erased function leavesFlat<A>(size : (A) -> Nat, xs : List<A>) -> Id<List<A>>[flat<A>(size, leaves<A>(size, xs)), xs] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => cong((w : List<A>) => Cons<A>(x, w), leavesFlat<A>(size, rest));
+}
+erased function pairFlat<A>(size : (A) -> Nat, ps : List<Piece<A>(size)>) -> Id<List<A>>[flat<A>(size, pairUp<A>(size, ps)), flat<A>(size, ps)] = switch ps {
+  Nil => Refl;
+  Cons(a, rest) => switch rest {
+    Nil => Refl;
+    Cons(b, more) => pairStep<A>(size, a, b, more, pairFlat<A>(size, more));
+  };
+}
+erased function pairStep<A>(size : (A) -> Nat, a : Piece<A>(size), b : Piece<A>(size), more : List<Piece<A>(size)>,
+    ih : Id<List<A>>[flat<A>(size, pairUp<A>(size, more)), flat<A>(size, more)])
+    -> Id<List<A>>[flat<A>(size, Cons<Piece<A>(size)>(join<A>(size, a, b), pairUp<A>(size, more))),
+                   flat<A>(size, Cons<Piece<A>(size)>(a, Cons<Piece<A>(size)>(b, more)))] = switch a {
+  MkPiece(ys, ta) => switch b {
+    MkPiece(zs, tb) => trans(cong((v : List<A>) => appendList<A>(appendList<A>(ys, zs), v), ih), appendAssoc<A>(ys, zs, flat<A>(size, more)));
+  };
+}
+function build<A>(size : (A) -> Nat, fuel : Nat, ps : List<Piece<A>(size)>) -> MaxTreeOf<A>(size, flat<A>(size, ps)) = switch ps {
+  Nil => MkMaxTreeOf(Nil<A>, MTip, Refl);
+  Cons(a, rest) => switch rest {
+    Nil => switch a { MkPiece(xs, t) => MkMaxTreeOf(xs, t, sym(appendNil<A>(xs))); };
+    Cons(b, more) => switch fuel {
+      Z => joinAll<A>(size, Cons<Piece<A>(size)>(a, Cons<Piece<A>(size)>(b, more)));
+      S(f) => switch build<A>(size, f, pairUp<A>(size, Cons<Piece<A>(size)>(a, Cons<Piece<A>(size)>(b, more)))) {
+        MkMaxTreeOf(xs, t, e) => MkMaxTreeOf(xs, t, trans(e, pairFlat<A>(size, Cons<Piece<A>(size)>(a, Cons<Piece<A>(size)>(b, more)))));
+      };
+    };
+  };
+}
+function joinAll<A>(size : (A) -> Nat, ps : List<Piece<A>(size)>) -> MaxTreeOf<A>(size, flat<A>(size, ps)) = switch ps {
+  Nil => MkMaxTreeOf(Nil<A>, MTip, Refl);
+  Cons(a, rest) => switch a {
+    MkPiece(xs, ta) => switch joinAll<A>(size, rest) {
+      MkMaxTreeOf(ys, t, e) => MkMaxTreeOf(appendList<A>(xs, ys), mtTwo<A>(size, xs, ys, ta, t), cong((v : List<A>) => appendList<A>(xs, v), e));
+    };
+  };
+}
+// Helper: 64 levels
+function sixtyFour() -> Nat = dbl6(S(Z))
+function dbl6(n : Nat) -> Nat = twice(twice(twice(twice(twice(twice(n))))))
+function twice(n : Nat) -> Nat = switch n { Z => Z; S(k) => S(S(twice(k))); }
+function maxTreeOf<A>(size : (A) -> Nat, xs : List<A>) -> MaxTreeOf<A>(size, xs) = switch build<A>(size, sixtyFour(), leaves<A>(size, xs)) {
+  MkMaxTreeOf(ys, t, e) => MkMaxTreeOf(ys, t, trans(e, leavesFlat<A>(size, xs)));
+}
+
+export { MaxTree, MTip, MOne, MTwo, mtTop, mtBound, mtTwo, smallerAll, Leftmost, LHit, LMiss, leftmost, Unsnoc, NoLast, HasLast, unsnoc,
+         MaxTreeOf, MkMaxTreeOf, maxTreeOf }

@@ -210,6 +210,9 @@ From 2024 Day 9: `run.fab` (`Ends<A>(step, done)[a, e]`, a process that steps un
 one step per state and none from a stopped one give one end; `SoFar` + `soFarEnds`: the steps so far, as a loop keeps them), `cut.fab` (`firstCut`,
 `lastCut`: a cut at the first failing element after only passing ones, or before only passing ones, is in one place; `appendCancel`, `consHead`,
 `consTail`, `Snoc` + `snocOf`: a list of length k + 1 as its front and its last element, `revOntoApp`, `allWithRevOnto`).
+From its part 2: `maxtree.fab` (`MaxTree<A>(size)[xs]`, a list in a balanced tree indexed by the list, each node with the largest `size` below it;
+`leftmost`: the first element of size at least s replaced, as a cut with a smaller front, or a proof that none is; `unsnoc`, `maxTreeOf`),
+`natprops.fab` N24 (`capLeq`, `capLt`: a size capped at K against a bound s ≤ K), `pairs.fab` P13 (`allWithFst`, `allWithSnd`, `allWithApp`, `allWithImp`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -433,7 +436,9 @@ equation whose quotient and remainder are a hint, so that the uniqueness of divi
 row", with the induction over the rows written once for any row test as a Π type (2024 Day 8 part 2), and a process "do this until that holds"
 as a relation (a step is a witness: the cut that the puzzle's sentence describes, with the proofs that it is the right one) with a theorem
 that it has one end, which is also the test of the specification's wording, and two pointers with no run-time check at all, proven to be
-the process by an invariant that carries the moves so far (2024 Day 9).
+the process by an invariant that carries the moves so far (2024 Day 9), and a relation with two kinds of step whose wording ("leftmost",
+"whole files") is held by the uniqueness theorem, with a search tree indexed by the list it holds, so that a search's cut and a pop are
+types the proof uses as they are, its sizes capped at the largest query and the cap kept sound by an invariant (2024 Day 9 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -877,7 +882,8 @@ effect function main() -{IO}-> Unit {
   evaluates a `switch` on one of its values (a compile-time example), it fails with
   `type error: switch: constructor arm does not line up with the value — more field values
   than the arm has binders`, with **no location** (`"site":{}` under `--json`). Without the
-  `<A>`, or without the index, it checks. Make the family monomorphic (Day 8's `Word`).
+  `<A>`, or without the index, it checks. Make the family monomorphic (Day 8's `Word`). **Fixed in 0.48.1**: the reproducer, with
+  the constructors' data parameters implicit, checks and evaluates, and `lib/maxtree.fab`'s `MaxTree<A>(size)[xs]` is such a family (2024 Day 9 part 2).
 - **An indexed list built in a tail loop, with no cast**: count the remaining letters r
   *down* and index the accumulator by `natAdd(r, s0)`. When r is `S(q)` that is
   `S(natAdd(q, s0))` by computation, so a letter at `natAdd(q, s0)` goes in front, and at `Z`
@@ -1971,6 +1977,33 @@ effect function main() -{IO}-> Unit {
 - A checksum from the wrong position (`checksumFrom(1, d)`), with the pins removed, is not a mismatch but
   `budget error: definitions force too deeply (force budget 103)` at the lemma that compares it with `checksumFrom(0, …)`: 2024 Day 3 part 2's
   "one recursive function at two first arguments".
+
+### The release, 0.48.1 (2024 Day 9 part 2)
+
+- **A specification function run on the whole input can overflow the stack.** Part 1's `checksumFrom` (`worth(p, b) + checksumFrom(p + 1,
+  rest)`, one frame per block) was never run by part 1's program; part 2 called it on 95,177 blocks: `Maximum call stack size exceeded`.
+  Run an accumulator twin (`checksumAcc`) and prove `Id<Int>[checksumAcc(p, d, acc), acc + checksumFrom(p, d)]` by induction (the "call
+  against a sum" shape, which checks with no lemma).
+- **Unary numbers in a data structure cost their size per comparison.** A segment tree whose nodes keep `maxN` of their children's tops
+  compared two gaps of 90,000 blocks at every attempt: 26 s for 10,000 files. Cap the size at the largest query (`minN(rem, 9)`, files
+  have at most nine blocks): 0.19 s. A miss then means "too small" only for s ≤ 9, so the invariant "every file has at most nine
+  blocks" goes into the loop's state, and `capLt` (`lib/natprops.fab` N24) uses it. A cap below the longest file is refused at the digit 9.
+- **`natAdd` recurses on its left argument, so add the small number on the left.** An accumulator `natAdd(pend, d)` costs O(pend) per
+  step (5.4 s for one gap of 90,000 blocks); `natAdd(d, pend)` costs at most nine, and `plusComm` bridges the one lemma that wanted the
+  other order.
+- **Index a container by the list it holds**, `MaxTree<A>(size)[xs]` with `MTwo<ys, zs>(…) -> MaxTree<A>(size)[appendList<A>(ys, zs)]`,
+  rather than defining its list by a function of the tree (which a node's own proof field would need while the type is being defined).
+  Every operation states its effect on the list (`LHit`'s `was`/`isNow`, `HasLast`'s `e`), and the proofs about the contents never look
+  inside the tree. Day 8's checker bug about a family with a type parameter, a value parameter and an index did not show: a compile-time
+  `Refl` through `maxTreeOf`, `leftmost` and `mtTop` checks with 0.48.1 (with a function as the value parameter).
+- **A function used only in types that reads an erased field must be `erased` itself**: `flat` over `MkPiece(erased xs, t)` as a plain
+  `function` is ``quantity error: `xs` is erased (0 runtime uses) but is used between 0 and many times``.
+- **A `switch` on an erased variable refines the hypotheses that mention it**, in an `erased function` with no goal lambda: `hitStepX`
+  takes the library's hit `x : Cell` with `was : Id<List<Cell>>[rs, appendList<Cell>(pre, Cons<Cell>(x, post))]`, and after
+  `switch x { MkCell(gx, i, lc) => switch gx { MkGap(m, rem) => … } }` both `was` and `big` are about `MkCell(MkGap(m, rem), i, lc)`.
+- **Size the oracle on the inputs that stress the program.** `part2.py`'s first version fell back to an O(n · B) scan when a file had length
+  zero, so the input repeated three times (which turns gaps into files, some of length zero) ran for minutes. Merging spans at the span level and
+  bucketing lengths of nine or more together made it O(n log n).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -1,0 +1,1261 @@
+// 2024 Day 9, part 2: the filesystem checksum after moving whole files.
+//
+//   fable run 2024/day09/part2.fab 2024/day09/example   # 2858
+//   fable run 2024/day09/part2.fab 2024/day09/input
+//
+// The tutorial is 2024/day09/README.md ("Part 2"). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day09/part2.md)
+// ===========================================================================
+//
+//   (a) "attempt to move whole files to the leftmost span of free space blocks that could fit the file"
+//                              -> `Attempt`'s `Moves`: the disk is a ++ [s free] ++ b ++ [file j, s blocks]
+//                                 ++ c, no span of s free blocks starts in a (`noSpan`), and the file
+//                                 goes where the span was                               (section 1)
+//   (b) "If there is no span of free space to the left of a file that is large enough to fit the file,
+//        the file does not move"
+//                              -> `Stays`: the disk is x ++ [file j] ++ y and no span of s free blocks
+//                                 starts in x                                           (section 1)
+//   (c) "moving whole files": the file is *all* the blocks with its ID, in a row
+//                              -> `absent(j, …)` on every other piece of the disk         (section 1)
+//   (d) "Attempt to move each file exactly once in order of decreasing file ID number starting with the
+//        file with the highest file ID number"
+//                              -> the state `At(d, j)`: j is the file to attempt, one less after each
+//                                 attempt, from `topId` down to 0, and lib/run.fab's `Ends` (section 1)
+//   (e) "The process of updating the filesystem checksum is the same"
+//                              -> part 1's `checksum`, and `Rearranged`: a number, an end of the
+//                                 attempts, and the proof that the number is its checksum; `onlyEnd`:
+//                                 every end is that one                                (sections 1, 2)
+//
+// Section 8 pins the specification on the puzzle's picture: the example's ten attempts, four moves and six
+// stays, and its checksum 2858; and a file of length zero, which joins the free blocks on its two sides.
+//
+// The program (sections 3 to 6) keeps the part of the disk left of the file it attempts as cells, a gap
+// and then a file each, in a search tree that knows the largest gap below each node (lib/maxtree.fab): the
+// leftmost gap that fits is found in O(log n). It is proven to be the process attempt by attempt, as in
+// part 1; there is no run-time check, and no refusal but the reading's.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, appendList, replicate } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, natSub, natToInt, intToNat } from "fable:nat"
+import { minN } from "../../lib/nat.fab"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { eqRefl, notLtOfLe, ltTrans, ltPred, ltSucc, neqOfLt, neqOfGt, leOfNotLt, leLtSucc, leOfLt, ltLeTrans, eqSound, eqComplete, eqOfNotLt } from "fable:intprops"
+import { isTrueId, idIsTrue, andL, andR, andI, both, bothMono, bothCase, decideBool, Decided, Passes, Fails } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { plusZero, plusComm, subBack, capLeq, capLt } from "../../lib/natprops.fab"
+import { appendAssoc, appendNil } from "../../lib/list.fab"
+import { allWith, allWithFst, allWithSnd, allWithApp, allWithImp } from "../../lib/pairs.fab"
+import { MaxTree, MTip, MOne, MTwo, smallerAll, Leftmost, LHit, LMiss, leftmost, Unsnoc, NoLast, HasLast, unsnoc, MaxTreeOf, MkMaxTreeOf, maxTreeOf } from "../../lib/maxtree.fab"
+import { consHead, consTail, appendCancel, firstCut } from "../../lib/cut.fab"
+import { Ends, Stop, Go, endsOne, SoFar, Begun, Took, soFarEnds } from "../../lib/run.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitNat } from "../../lib/decimal.fab"
+import { Read, readBack, exactLines, charsOf } from "../../lib/reading.fab"
+import { DiskMap, Block, Disk, layout, disk, isFree, checksum, checksumFrom, worth, never, showDigit, guessDigit, lineOf, mapText, blocksOf } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Helper: s blocks of file j, s blocks of free space
+function file(j : Int, s : Nat) -> Disk = replicate(s, Some<Int>(j))
+function space(s : Nat) -> Disk = replicate(s, None<Int>)
+
+// Challenge: "moving whole files": a block that is not part of file j, and a piece of the disk with none of
+// file j's blocks
+function otherThan(j : Int, b : Block) -> Bool = switch b { None => true; Some(i) => i === j ? false : true; }
+function absent(j : Int, xs : Disk) -> Bool = allWith<Block>((b : Block) => otherThan(j, b), xs)
+
+// Challenge: "a span of free space blocks that could fit the file": the next s blocks are free
+function freeRun(s : Nat, xs : Disk) -> Bool = switch s {
+  Z => true;
+  S(t) => switch xs { Nil => false; Cons(b, rest) => isFree(b) ? freeRun(t, rest) : false; };
+}
+// Challenge: "the leftmost span": no span of s free blocks starts in xs (the blocks after xs, `after`, may
+// end a span that starts in xs)
+function noSpan(s : Nat, xs : Disk, after : Disk) -> Bool = switch xs {
+  Nil => true;
+  Cons(b, rest) => freeRun(s, Cons<Block>(b, appendList<Block>(rest, after))) ? false : noSpan(s, rest, after);
+}
+
+// Challenge: "Attempt to move each file exactly once in order of decreasing file ID number": the disk, and the
+// ID of the file to attempt next
+data St { At(d : Disk, j : Int) }
+function diskOf(st : St) -> Disk = switch st { At(d, j) => d; }
+function idOf(st : St) -> Int = switch st { At(d, j) => j; }
+// Challenge: "... starting with the file with the highest file ID number": the last ID `layout` gives
+function topId(id : Int, isFile : Bool, ds : DiskMap) -> Int = switch ds {
+  Nil => id - 1;
+  Cons(d, rest) => isFile ? topId(id + 1, false, rest) : topId(id, true, rest);
+}
+function start(ds : DiskMap) -> St = At(disk(ds), topId(0, true, ds))
+// Challenge: the attempts end after file 0
+function finished(st : St) -> Bool = switch st { At(d, j) => j < 0; }
+
+// Helper: a disk cut for a move, before it (the span, then the file further on) and after it
+function before(a : Disk, s : Nat, b : Disk, j : Int, c : Disk) -> Disk =
+  appendList<Block>(a, appendList<Block>(space(s), appendList<Block>(b, appendList<Block>(file(j, s), c))))
+function after(a : Disk, s : Nat, b : Disk, j : Int, c : Disk) -> Disk =
+  appendList<Block>(a, appendList<Block>(file(j, s), appendList<Block>(b, appendList<Block>(space(s), c))))
+
+// Challenge: "attempt to move whole files to the leftmost span of free space blocks that could fit the file ...
+// If there is no span of free space to the left of a file that is large enough to fit the file, the file does
+// not move": one attempt, at file j of s blocks, from p to q. `Moves`: the span is the first s blocks after
+// a, no span of s free blocks starts in a, and the span comes before the file. `Stays`: no span of s free
+// blocks starts before the file. In both, the file is all of j's blocks (a, b, c, x, y have none)
+data Attempt(p : St, q : St) {
+    Moves(j : Int, s : Nat, a : Disk, b : Disk, c : Disk, live : IsTrue(0 <= j),
+          onlyA : IsTrue(absent(j, a)), onlyB : IsTrue(absent(j, b)), onlyC : IsTrue(absent(j, c)),
+          first : IsTrue(noSpan(s, a, appendList<Block>(space(s), appendList<Block>(b, appendList<Block>(file(j, s), c))))),
+          from : Id<St>[p, At(before(a, s, b, j, c), j)],
+          to : Id<St>[q, At(after(a, s, b, j, c), j - 1)])
+  | Stays(j : Int, s : Nat, x : Disk, y : Disk, live : IsTrue(0 <= j),
+          onlyX : IsTrue(absent(j, x)), onlyY : IsTrue(absent(j, y)),
+          none : IsTrue(noSpan(s, x, appendList<Block>(file(j, s), y))),
+          from : Id<St>[p, At(appendList<Block>(x, appendList<Block>(file(j, s), y)), j)],
+          to : Id<St>[q, At(appendList<Block>(x, appendList<Block>(file(j, s), y)), j - 1)])
+}
+
+// Challenge: "Start over, now compacting the amphipod's hard drive using this new method instead. What is the
+// resulting filesystem checksum?": a number, an end e of the attempts from p, and the proof that the number is
+// the checksum of e's disk. `onlyEnd` (section 2) makes e the only end
+data Rearranged(p : St) {
+  MkRearranged(n : Int, erased e : St, erased ends : Ends<St>(Attempt, finished)[p, e], erased ok : Id<Int>[n, checksum(diskOf(e))])
+}
+
+// ---------------------------------------------------------------------------
+// 2. One end
+// ---------------------------------------------------------------------------
+//
+// From each state at most one attempt goes on (`oneAttempt`), and none from a finished one (`attemptStuck`); so
+// lib/run.fab's `endsOne` makes the end of the attempts one state, and the number in `Rearranged` the checksum
+// of every end (`onlyEnd`). The size of the file is the number of j's blocks (`countIs`); the span is the
+// first that fits (`firstSpan`); the rest is part 1's cut (`firstCut`, lib/cut.fab).
+
+// Helper: how many blocks of file j a piece of the disk holds
+function count(j : Int, xs : Disk) -> Nat = switch xs {
+  Nil => Z;
+  Cons(b, rest) => otherThan(j, b) ? count(j, rest) : S(count(j, rest));
+}
+
+// Helper: the test `absent` applies, at a block of file j: false
+erased function selfOther(j : Int) -> Id<Bool>[otherThan(j, Some<Int>(j)), false] = cong((z : Bool) => z ? false : true, eqRefl(j))
+
+// Helper: a step of a walk that `absent` passes, and the same step of `count`
+erased function skipOne(g : Bool, rest : Bool, n : Nat, m : Nat, w : Nat, h : IsTrue(g ? rest : false),
+    ih : (h1 : IsTrue(rest)) -> Id<Nat>[n, w]) -> Id<Nat>[g ? n : S(m), w] {
+  if (g) { return ih(h); }
+  return switch h { };
+}
+erased function countSkip(j : Int, a : Disk, w : Disk) -> (h : IsTrue(absent(j, a))) -> Id<Nat>[count(j, appendList<Block>(a, w)), count(j, w)] = switch a {
+  Nil => (h) => Refl;
+  Cons(x, rest) => (h) => skipOne(otherThan(j, x), absent(j, rest), count(j, appendList<Block>(rest, w)), count(j, appendList<Block>(rest, w)), count(j, w),
+                                  h, (h1) => countSkip(j, rest, w)(h1));
+}
+erased function countSpace(j : Int, s : Nat, w : Disk) -> Id<Nat>[count(j, appendList<Block>(space(s), w)), count(j, w)] = switch s {
+  Z => Refl;
+  S(t) => countSpace(j, t, w);
+}
+erased function countHere(z : Bool, e : Id<Bool>[z, true], n : Nat, w : Nat, ih : Id<Nat>[S(n), w]) -> Id<Nat>[(z ? false : true) ? n : S(n), w] =
+  switch e { Refl => ih; }
+erased function countFile(j : Int, s : Nat, w : Disk) -> Id<Nat>[count(j, appendList<Block>(file(j, s), w)), natAdd(s, count(j, w))] = switch s {
+  Z => Refl;
+  S(t) => countHere(j === j, eqRefl(j), count(j, appendList<Block>(file(j, t), w)), S(natAdd(t, count(j, w))),
+                    cong((n : Nat) => S(n), countFile(j, t, w)));
+}
+erased function countNone(j : Int, c : Disk, h : IsTrue(absent(j, c))) -> Id<Nat>[count(j, c), Z] =
+  trans(cong((w : Disk) => count(j, w), sym(appendNilB(c))), countSkip(j, c, Nil<Block>)(h))
+erased function appendNilB(xs : Disk) -> Id<Disk>[appendList<Block>(xs, Nil<Block>), xs] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => cong((w : Disk) => Cons<Block>(x, w), appendNilB(rest));
+}
+
+// THE SIZE: the file of a cut is all of j's blocks, so its size is their number
+erased function countIs(j : Int, s : Nat, x : Disk, y : Disk, ox : IsTrue(absent(j, x)), oy : IsTrue(absent(j, y)))
+    -> Id<Nat>[count(j, appendList<Block>(x, appendList<Block>(file(j, s), y))), s] =
+  trans(countSkip(j, x, appendList<Block>(file(j, s), y))(ox),
+        trans(countFile(j, s, y), trans(cong((n : Nat) => natAdd(s, n), countNone(j, y, oy)), plusZero(s))))
+erased function countMoves(j : Int, s : Nat, a : Disk, b : Disk, c : Disk, oa : IsTrue(absent(j, a)), ob : IsTrue(absent(j, b)), oc : IsTrue(absent(j, c)))
+    -> Id<Nat>[count(j, before(a, s, b, j, c)), s] =
+  trans(countSkip(j, a, appendList<Block>(space(s), appendList<Block>(b, appendList<Block>(file(j, s), c))))(oa),
+        trans(countSpace(j, s, appendList<Block>(b, appendList<Block>(file(j, s), c))), countIs(j, s, b, c, ob, oc)))
+
+// Helper: a walk that `noSpan` passes, one step
+erased function noSpanTail(g : Bool, rest : Bool, h : IsTrue(g ? false : rest)) -> IsTrue(rest) {
+  if (g) { return switch h { }; }
+  return h;
+}
+erased function noSpanHead(g : Bool, rest : Bool, h : IsTrue(g ? false : rest), hg : IsTrue(g)) -> Absurd {
+  if (g) { return switch h { }; }
+  return switch hg { };
+}
+
+// THE FIRST SPAN: two cuts a1 ++ r1 = a2 ++ r2 where a span starts at each cut and none before it are one cut. By
+// induction on both fronts: a shorter one would put a span where the longer says there is none
+erased function firstSpan(s : Nat, a1 : Disk, a2 : Disk, r1 : Disk, r2 : Disk, e : Id<Disk>[appendList<Block>(a1, r1), appendList<Block>(a2, r2)],
+    f1 : IsTrue(freeRun(s, r1)), f2 : IsTrue(freeRun(s, r2)), n1 : IsTrue(noSpan(s, a1, r1)), n2 : IsTrue(noSpan(s, a2, r2))) -> Id<Disk>[a1, a2] = switch a1 {
+  Nil => switch a2 {
+    Nil => Refl;
+    Cons(y, t) => switch noSpanHead(freeRun(s, Cons<Block>(y, appendList<Block>(t, r2))), noSpan(s, t, r2), n2,
+                                    transport((w : Disk) => IsTrue(freeRun(s, w)), e)(f1)) { };
+  };
+  Cons(x, ta) => switch a2 {
+    Nil => switch noSpanHead(freeRun(s, Cons<Block>(x, appendList<Block>(ta, r1))), noSpan(s, ta, r1), n1,
+                             transport((w : Disk) => IsTrue(freeRun(s, w)), sym(e))(f2)) { };
+    Cons(y, tb) => trans(cong((v : Block) => Cons<Block>(v, ta), consHead<Block>(x, appendList<Block>(ta, r1), y, appendList<Block>(tb, r2), e)),
+                         cong((w : Disk) => Cons<Block>(y, w),
+                              firstSpan(s, ta, tb, r1, r2, consTail<Block>(x, appendList<Block>(ta, r1), y, appendList<Block>(tb, r2), e), f1, f2,
+                                        noSpanTail(freeRun(s, Cons<Block>(x, appendList<Block>(ta, r1))), noSpan(s, ta, r1), n1),
+                                        noSpanTail(freeRun(s, Cons<Block>(y, appendList<Block>(tb, r2))), noSpan(s, tb, r2), n2))));
+  };
+}
+
+// Helper: a span of s free blocks is a span; and no span starts in a ++ w, so none in w
+erased function spaceRun(s : Nat, w : Disk) -> IsTrue(freeRun(s, appendList<Block>(space(s), w))) = switch s {
+  Z => trivial;
+  S(t) => spaceRun(t, w);
+}
+erased function spaceRunL(s : Nat, b : Disk, w : Disk) -> IsTrue(freeRun(s, appendList<Block>(appendList<Block>(space(s), b), w))) = switch s {
+  Z => trivial;
+  S(t) => spaceRunL(t, b, w);
+}
+erased function noSpanDrop(s : Nat, a : Disk, w : Disk, r : Disk) -> (h : IsTrue(noSpan(s, appendList<Block>(a, w), r))) -> IsTrue(noSpan(s, w, r)) = switch a {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => noSpanDrop(s, rest, w, r)(noSpanTail(freeRun(s, Cons<Block>(x, appendList<Block>(appendList<Block>(rest, w), r))),
+                                                                noSpan(s, appendList<Block>(rest, w), r), h));
+}
+
+// Helper: `absent` of a piece made of two
+erased function absentApp(j : Int, a : Disk, w : Disk, oa : IsTrue(absent(j, a))) -> (ow : IsTrue(absent(j, w))) -> IsTrue(absent(j, appendList<Block>(a, w))) = switch a {
+  Nil => (ow) => ow;
+  Cons(x, rest) => (ow) => absentStep(otherThan(j, x), absent(j, rest), absent(j, appendList<Block>(rest, w)), oa, (h1) => absentApp(j, rest, w, h1)(ow));
+}
+erased function absentStep(g : Bool, rest : Bool, more : Bool, h : IsTrue(g ? rest : false), ih : (h1 : IsTrue(rest)) -> IsTrue(more)) -> IsTrue(g ? more : false) {
+  if (g) { return ih(h); }
+  return switch h { };
+}
+erased function absentSpace(j : Int, s : Nat, w : Disk, ow : IsTrue(absent(j, w))) -> IsTrue(absent(j, appendList<Block>(space(s), w))) = switch s {
+  Z => ow;
+  S(t) => absentSpace(j, t, w, ow);
+}
+
+// Helper: before(a, s, b, j, c) is (a ++ span ++ b) ++ file ++ c
+erased function regroup(a : Disk, s : Nat, b : Disk, j : Int, c : Disk)
+    -> Id<Disk>[before(a, s, b, j, c), appendList<Block>(appendList<Block>(a, appendList<Block>(space(s), b)), appendList<Block>(file(j, s), c))] =
+  trans(cong((w : Disk) => appendList<Block>(a, w), sym(appendAssoc<Block>(space(s), b, appendList<Block>(file(j, s), c)))),
+        sym(appendAssoc<Block>(a, appendList<Block>(space(s), b), appendList<Block>(file(j, s), c))))
+
+// two moves of one size from one disk: the same disk after them. A size of zero moves nothing; otherwise the
+// spans are one (`firstSpan`), and so are the files (`firstCut`)
+erased function movesSame(j : Int, s : Nat, a1 : Disk, b1 : Disk, c1 : Disk, a2 : Disk, b2 : Disk, c2 : Disk,
+    ob1 : IsTrue(absent(j, b1)), ob2 : IsTrue(absent(j, b2)),
+    f1 : IsTrue(noSpan(s, a1, appendList<Block>(space(s), appendList<Block>(b1, appendList<Block>(file(j, s), c1))))),
+    f2 : IsTrue(noSpan(s, a2, appendList<Block>(space(s), appendList<Block>(b2, appendList<Block>(file(j, s), c2))))),
+    e : Id<Disk>[before(a1, s, b1, j, c1), before(a2, s, b2, j, c2)]) -> Id<Disk>[after(a1, s, b1, j, c1), after(a2, s, b2, j, c2)] = switch s {
+  Z => e;
+  S(k) => movesSpan(j, k, a1, b1, c1, a2, b2, c2, ob1, ob2,
+                    firstSpan(S(k), a1, a2, appendList<Block>(space(S(k)), appendList<Block>(b1, appendList<Block>(file(j, S(k)), c1))),
+                              appendList<Block>(space(S(k)), appendList<Block>(b2, appendList<Block>(file(j, S(k)), c2))), e,
+                              spaceRun(S(k), appendList<Block>(b1, appendList<Block>(file(j, S(k)), c1))),
+                              spaceRun(S(k), appendList<Block>(b2, appendList<Block>(file(j, S(k)), c2))), f1, f2), e);
+}
+erased function movesSpan(j : Int, k : Nat, a1 : Disk, b1 : Disk, c1 : Disk, a2 : Disk, b2 : Disk, c2 : Disk,
+    ob1 : IsTrue(absent(j, b1)), ob2 : IsTrue(absent(j, b2)), ea : Id<Disk>[a1, a2],
+    e : Id<Disk>[before(a1, S(k), b1, j, c1), before(a2, S(k), b2, j, c2)]) -> Id<Disk>[after(a1, S(k), b1, j, c1), after(a2, S(k), b2, j, c2)] = switch ea {
+  Refl => movesFile(j, k, a1, b1, c1, b2, c2, ob1, ob2,
+                    appendCancel<Block>(space(S(k)), appendList<Block>(b1, appendList<Block>(file(j, S(k)), c1)), appendList<Block>(b2, appendList<Block>(file(j, S(k)), c2)),
+                                        appendCancel<Block>(a1, appendList<Block>(space(S(k)), appendList<Block>(b1, appendList<Block>(file(j, S(k)), c1))),
+                                                            appendList<Block>(space(S(k)), appendList<Block>(b2, appendList<Block>(file(j, S(k)), c2))), e)));
+}
+erased function movesFile(j : Int, k : Nat, a : Disk, b1 : Disk, c1 : Disk, b2 : Disk, c2 : Disk, ob1 : IsTrue(absent(j, b1)), ob2 : IsTrue(absent(j, b2)),
+    e : Id<Disk>[appendList<Block>(b1, appendList<Block>(file(j, S(k)), c1)), appendList<Block>(b2, appendList<Block>(file(j, S(k)), c2))])
+    -> Id<Disk>[after(a, S(k), b1, j, c1), after(a, S(k), b2, j, c2)] =
+  movesRest(j, k, a, b1, c1, b2, c2,
+            firstCut<Block>((b : Block) => otherThan(j, b), b1, b2, Some<Int>(j), Some<Int>(j), appendList<Block>(file(j, k), c1), appendList<Block>(file(j, k), c2),
+                            selfOther(j), selfOther(j), ob1, ob2, e), e)
+erased function movesRest(j : Int, k : Nat, a : Disk, b1 : Disk, c1 : Disk, b2 : Disk, c2 : Disk, eb : Id<Disk>[b1, b2],
+    e : Id<Disk>[appendList<Block>(b1, appendList<Block>(file(j, S(k)), c1)), appendList<Block>(b2, appendList<Block>(file(j, S(k)), c2))])
+    -> Id<Disk>[after(a, S(k), b1, j, c1), after(a, S(k), b2, j, c2)] = switch eb {
+  Refl => cong((w : Disk) => after(a, S(k), b1, j, w),
+               appendCancel<Block>(file(j, S(k)), c1, c2, appendCancel<Block>(b1, appendList<Block>(file(j, S(k)), c1), appendList<Block>(file(j, S(k)), c2), e)));
+}
+
+// a move and a stay from one disk: only with a size of zero, which moves nothing. Otherwise the file is one
+// (`firstCut`), and the span of the move is a span before it, which the stay says there is not
+erased function moveStay(j : Int, s : Nat, a : Disk, b : Disk, c : Disk, x : Disk, y : Disk,
+    oa : IsTrue(absent(j, a)), ob : IsTrue(absent(j, b)), ox : IsTrue(absent(j, x)), oy : IsTrue(absent(j, y)),
+    nx : IsTrue(noSpan(s, x, appendList<Block>(file(j, s), y))),
+    e : Id<Disk>[before(a, s, b, j, c), appendList<Block>(x, appendList<Block>(file(j, s), y))])
+    -> Id<Disk>[after(a, s, b, j, c), appendList<Block>(x, appendList<Block>(file(j, s), y))] = switch s {
+  Z => e;
+  S(k) => never(moveStayBy(j, k, a, b, c, x, y, nx,
+                           firstCut<Block>((v : Block) => otherThan(j, v), x, appendList<Block>(a, appendList<Block>(space(S(k)), b)), Some<Int>(j), Some<Int>(j),
+                                           appendList<Block>(file(j, k), y), appendList<Block>(file(j, k), c), selfOther(j), selfOther(j), ox,
+                                           absentApp(j, a, appendList<Block>(space(S(k)), b), oa)(absentSpace(j, S(k), b, ob)),
+                                           trans(sym(e), regroup(a, S(k), b, j, c)))));
+}
+erased function moveStayBy(j : Int, k : Nat, a : Disk, b : Disk, c : Disk, x : Disk, y : Disk, nx : IsTrue(noSpan(S(k), x, appendList<Block>(file(j, S(k)), y))),
+    ex : Id<Disk>[x, appendList<Block>(a, appendList<Block>(space(S(k)), b))]) -> Absurd = switch ex {
+  Refl => noSpanHead(freeRun(S(k), Cons<Block>(None<Int>, appendList<Block>(appendList<Block>(space(k), b), appendList<Block>(file(j, S(k)), y)))),
+                     noSpan(S(k), appendList<Block>(space(k), b), appendList<Block>(file(j, S(k)), y)),
+                     noSpanDrop(S(k), a, appendList<Block>(space(S(k)), b), appendList<Block>(file(j, S(k)), y))(nx),
+                     spaceRunL(k, b, appendList<Block>(file(j, S(k)), y)));
+}
+
+// Helper: the disk and the ID of two states that are one
+erased function sameAt(d1 : Disk, d2 : Disk, j1 : Int, j2 : Int, ed : Id<Disk>[d1, d2], ej : Id<Int>[j1, j2]) -> Id<St>[At(d1, j1 - 1), At(d2, j2 - 1)] =
+  switch ed { Refl => switch ej { Refl => Refl; }; }
+
+// two moves from one state, with the ID made one
+erased function twoMoves(j : Int, j2 : Int, ej : Id<Int>[j, j2], s1 : Nat, a1 : Disk, b1 : Disk, c1 : Disk, s2 : Nat, a2 : Disk, b2 : Disk, c2 : Disk,
+    oa1 : IsTrue(absent(j, a1)), ob1 : IsTrue(absent(j, b1)), oc1 : IsTrue(absent(j, c1)),
+    f1 : IsTrue(noSpan(s1, a1, appendList<Block>(space(s1), appendList<Block>(b1, appendList<Block>(file(j, s1), c1))))),
+    oa2 : IsTrue(absent(j2, a2)), ob2 : IsTrue(absent(j2, b2)), oc2 : IsTrue(absent(j2, c2)),
+    f2 : IsTrue(noSpan(s2, a2, appendList<Block>(space(s2), appendList<Block>(b2, appendList<Block>(file(j2, s2), c2))))),
+    e : Id<Disk>[before(a1, s1, b1, j, c1), before(a2, s2, b2, j2, c2)]) -> Id<Disk>[after(a1, s1, b1, j, c1), after(a2, s2, b2, j2, c2)] = switch ej {
+  Refl => twoSizes(j, s1, a1, b1, c1, s2, a2, b2, c2, ob1, ob2, f1, f2, e,
+                   trans(sym(countMoves(j, s1, a1, b1, c1, oa1, ob1, oc1)), trans(cong((w : Disk) => count(j, w), e), countMoves(j, s2, a2, b2, c2, oa2, ob2, oc2))));
+}
+erased function twoSizes(j : Int, s1 : Nat, a1 : Disk, b1 : Disk, c1 : Disk, s2 : Nat, a2 : Disk, b2 : Disk, c2 : Disk,
+    ob1 : IsTrue(absent(j, b1)), ob2 : IsTrue(absent(j, b2)),
+    f1 : IsTrue(noSpan(s1, a1, appendList<Block>(space(s1), appendList<Block>(b1, appendList<Block>(file(j, s1), c1))))),
+    f2 : IsTrue(noSpan(s2, a2, appendList<Block>(space(s2), appendList<Block>(b2, appendList<Block>(file(j, s2), c2))))),
+    e : Id<Disk>[before(a1, s1, b1, j, c1), before(a2, s2, b2, j, c2)], es : Id<Nat>[s1, s2])
+    -> Id<Disk>[after(a1, s1, b1, j, c1), after(a2, s2, b2, j, c2)] = switch es {
+  Refl => movesSame(j, s1, a1, b1, c1, a2, b2, c2, ob1, ob2, f1, f2, e);
+}
+// a move and a stay from one state, with the ID made one
+erased function oneMoveStay(j : Int, j2 : Int, ej : Id<Int>[j, j2], s1 : Nat, a : Disk, b : Disk, c : Disk, s2 : Nat, x : Disk, y : Disk,
+    oa : IsTrue(absent(j, a)), ob : IsTrue(absent(j, b)), oc : IsTrue(absent(j, c)), ox : IsTrue(absent(j2, x)), oy : IsTrue(absent(j2, y)),
+    nx : IsTrue(noSpan(s2, x, appendList<Block>(file(j2, s2), y))),
+    e : Id<Disk>[before(a, s1, b, j, c), appendList<Block>(x, appendList<Block>(file(j2, s2), y))])
+    -> Id<Disk>[after(a, s1, b, j, c), appendList<Block>(x, appendList<Block>(file(j2, s2), y))] = switch ej {
+  Refl => moveStaySize(j, s1, a, b, c, s2, x, y, oa, ob, ox, oy, nx, e,
+                       trans(sym(countMoves(j, s1, a, b, c, oa, ob, oc)), trans(cong((w : Disk) => count(j, w), e), countIs(j, s2, x, y, ox, oy))));
+}
+erased function moveStaySize(j : Int, s1 : Nat, a : Disk, b : Disk, c : Disk, s2 : Nat, x : Disk, y : Disk,
+    oa : IsTrue(absent(j, a)), ob : IsTrue(absent(j, b)), ox : IsTrue(absent(j, x)), oy : IsTrue(absent(j, y)),
+    nx : IsTrue(noSpan(s2, x, appendList<Block>(file(j, s2), y))),
+    e : Id<Disk>[before(a, s1, b, j, c), appendList<Block>(x, appendList<Block>(file(j, s2), y))], es : Id<Nat>[s1, s2])
+    -> Id<Disk>[after(a, s1, b, j, c), appendList<Block>(x, appendList<Block>(file(j, s2), y))] = switch es {
+  Refl => moveStay(j, s1, a, b, c, x, y, oa, ob, ox, oy, nx, e);
+}
+
+// Helper: the two halves of one state
+erased function stDisk(d1 : Disk, j1 : Int, d2 : Disk, j2 : Int, e : Id<St>[At(d1, j1), At(d2, j2)]) -> Id<Disk>[d1, d2] = cong((st : St) => diskOf(st), e)
+erased function stId(d1 : Disk, j1 : Int, d2 : Disk, j2 : Int, e : Id<St>[At(d1, j1), At(d2, j2)]) -> Id<Int>[j1, j2] = cong((st : St) => idOf(st), e)
+
+// ONE ATTEMPT: from each state at most one attempt goes on
+erased function oneAttempt(p : St, q1 : St, q2 : St, u : Attempt(p, q1), v : Attempt(p, q2)) -> Id<St>[q1, q2] = switch u {
+  Moves(j1, s1, a1, b1, c1, l1, oa1, ob1, oc1, f1, from1, to1) => switch v {
+    Moves(j2, s2, a2, b2, c2, l2, oa2, ob2, oc2, f2, from2, to2) =>
+      trans(to1, trans(sameAt(after(a1, s1, b1, j1, c1), after(a2, s2, b2, j2, c2), j1, j2,
+                              twoMoves(j1, j2, stId(before(a1, s1, b1, j1, c1), j1, before(a2, s2, b2, j2, c2), j2, trans(sym(from1), from2)),
+                                       s1, a1, b1, c1, s2, a2, b2, c2, oa1, ob1, oc1, f1, oa2, ob2, oc2, f2,
+                                       stDisk(before(a1, s1, b1, j1, c1), j1, before(a2, s2, b2, j2, c2), j2, trans(sym(from1), from2))),
+                              stId(before(a1, s1, b1, j1, c1), j1, before(a2, s2, b2, j2, c2), j2, trans(sym(from1), from2))), sym(to2)));
+    Stays(j2, s2, x, y, l2, ox, oy, nx, from2, to2) =>
+      trans(to1, trans(sameAt(after(a1, s1, b1, j1, c1), appendList<Block>(x, appendList<Block>(file(j2, s2), y)), j1, j2,
+                              oneMoveStay(j1, j2, stId(before(a1, s1, b1, j1, c1), j1, appendList<Block>(x, appendList<Block>(file(j2, s2), y)), j2, trans(sym(from1), from2)),
+                                          s1, a1, b1, c1, s2, x, y, oa1, ob1, oc1, ox, oy, nx,
+                                          stDisk(before(a1, s1, b1, j1, c1), j1, appendList<Block>(x, appendList<Block>(file(j2, s2), y)), j2, trans(sym(from1), from2))),
+                              stId(before(a1, s1, b1, j1, c1), j1, appendList<Block>(x, appendList<Block>(file(j2, s2), y)), j2, trans(sym(from1), from2))), sym(to2)));
+  };
+  Stays(j1, s1, x, y, l1, ox, oy, nx, from1, to1) => switch v {
+    Moves(j2, s2, a2, b2, c2, l2, oa2, ob2, oc2, f2, from2, to2) =>
+      trans(to1, trans(sameAt(appendList<Block>(x, appendList<Block>(file(j1, s1), y)), after(a2, s2, b2, j2, c2), j1, j2,
+                              sym(oneMoveStay(j2, j1, stId(before(a2, s2, b2, j2, c2), j2, appendList<Block>(x, appendList<Block>(file(j1, s1), y)), j1, trans(sym(from2), from1)),
+                                              s2, a2, b2, c2, s1, x, y, oa2, ob2, oc2, ox, oy, nx,
+                                              stDisk(before(a2, s2, b2, j2, c2), j2, appendList<Block>(x, appendList<Block>(file(j1, s1), y)), j1, trans(sym(from2), from1)))),
+                              stId(appendList<Block>(x, appendList<Block>(file(j1, s1), y)), j1, before(a2, s2, b2, j2, c2), j2, trans(sym(from1), from2))), sym(to2)));
+    Stays(j2, s2, x2, y2, l2, ox2, oy2, nx2, from2, to2) =>
+      trans(to1, trans(sameAt(appendList<Block>(x, appendList<Block>(file(j1, s1), y)), appendList<Block>(x2, appendList<Block>(file(j2, s2), y2)), j1, j2,
+                              stDisk(appendList<Block>(x, appendList<Block>(file(j1, s1), y)), j1, appendList<Block>(x2, appendList<Block>(file(j2, s2), y2)), j2, trans(sym(from1), from2)),
+                              stId(appendList<Block>(x, appendList<Block>(file(j1, s1), y)), j1, appendList<Block>(x2, appendList<Block>(file(j2, s2), y2)), j2, trans(sym(from1), from2))),
+                       sym(to2)));
+  };
+}
+
+// NO ATTEMPT AFTER FILE 0: an attempt is at an ID of at least 0
+erased function attemptStuck(p : St, q : St, h : IsTrue(finished(p)), u : Attempt(p, q)) -> Absurd = switch u {
+  Moves(j, s, a, b, c, live, oa, ob, oc, f, from, to) => stuckAt(before(a, s, b, j, c), j, live, transport((st : St) => IsTrue(finished(st)), from)(h));
+  Stays(j, s, x, y, live, ox, oy, nx, from, to) => stuckAt(appendList<Block>(x, appendList<Block>(file(j, s), y)), j, live, transport((st : St) => IsTrue(finished(st)), from)(h));
+}
+erased function stuckAt(d : Disk, j : Int, live : IsTrue(0 <= j), h : IsTrue(j < 0)) -> Absurd =
+  switch transport((z : Bool) => IsTrue(z), notLtOfLe(0, j, isTrueId(0 <= j, live)))(h) { }
+
+// THE END IS ONE: the number in a `Rearranged` is the checksum of every end of the attempts
+erased function onlyEnd(p : St, r : Rearranged(p), e : St, en : Ends<St>(Attempt, finished)[p, e]) -> Id<Int>[r.n, checksum(diskOf(e))] = switch r {
+  MkRearranged(n, e0, ends, ok) =>
+    trans(ok, cong((st : St) => checksum(diskOf(st)), endsOne<St>(Attempt, finished, oneAttempt, attemptStuck, p, e0, e, ends, en)));
+}
+
+// ---------------------------------------------------------------------------
+// 3. The disk as cells
+// ---------------------------------------------------------------------------
+//
+// Left of the file the process attempts next, the disk is as the map made it, except that files from the right
+// have moved into its gaps. So it is a list of cells, each a gap and then a file that hasn't been attempted; a gap
+// holds the files moved into it (packed at its left, in the order they came) and then `rem` free blocks. A free
+// block never touches another gap's: a file of at least one block stands between them (a file of no blocks makes
+// no cell, and its gap joins the next one). After the last cell come the trailing gap and the part of the disk that
+// no attempt will change again (`done`). Every function here writes a piece of the disk in front of the rest (`…Onto`),
+// so the disk is one nest of them, and an equation about it is a `cong` and one of the lemmas `…Split`.
+
+// Helper: a file that moved into a gap (its ID and its size less one: it has at least one block)
+data Placed { MkPlaced(id : Int, lenM1 : Nat) }
+// Helper: a gap, the files moved into it (the latest first) and the free blocks left
+data Gap { MkGap(moved : List<Placed>, rem : Nat) }
+// Helper: a cell, a gap and then a file of at least one block
+data Cell { MkCell(gap : Gap, id : Int, lenM1 : Nat) }
+
+// Helper: the blocks of each piece, in front of a disk w
+function placedOnto(p : Placed, w : Disk) -> Disk = switch p { MkPlaced(i, l) => appendList<Block>(file(i, S(l)), w); }
+function movedOnto(m : List<Placed>, w : Disk) -> Disk = switch m { Nil => w; Cons(p, rest) => movedOnto(rest, placedOnto(p, w)); }
+function gapOnto(g : Gap, w : Disk) -> Disk = switch g { MkGap(m, rem) => movedOnto(m, appendList<Block>(space(rem), w)); }
+function cellOnto(c : Cell, w : Disk) -> Disk = switch c { MkCell(g, i, l) => gapOnto(g, appendList<Block>(file(i, S(l)), w)); }
+function cellsOnto(cs : List<Cell>, w : Disk) -> Disk = switch cs { Nil => w; Cons(c, rest) => cellOnto(c, cellsOnto(rest, w)); }
+
+// Helper: what the program reads of a cell
+function remOf(c : Cell) -> Nat = switch c { MkCell(g, i, l) => switch g { MkGap(m, rem) => rem; }; }
+function cellId(c : Cell) -> Int = switch c { MkCell(g, i, l) => i; }
+function cellIds(cs : List<Cell>) -> List<Int> = switch cs { Nil => Nil; Cons(c, rest) => Cons(cellId(c), cellIds(rest)); }
+
+// Helper: the cells, the trailing gap and the done part, one disk
+function diskAt(cs : List<Cell>, tr : Gap, done : Disk) -> Disk = cellsOnto(cs, gapOnto(tr, done))
+
+// Helper: the cells cut at a hit, before the span (`aOf`) and between the span and the file (`bOf`)
+function aOf(pre : List<Cell>, m : List<Placed>) -> Disk = cellsOnto(pre, movedOnto(m, Nil<Block>))
+function bOf(r : Nat, i : Int, lc : Nat, post : List<Cell>, g : Gap) -> Disk =
+  appendList<Block>(space(r), appendList<Block>(file(i, S(lc)), cellsOnto(post, gapOnto(g, Nil<Block>))))
+
+erased function cellsApp(xs : List<Cell>, ys : List<Cell>, w : Disk) -> Id<Disk>[cellsOnto(appendList<Cell>(xs, ys), w), cellsOnto(xs, cellsOnto(ys, w))] = switch xs {
+  Nil => Refl;
+  Cons(c, rest) => cong((v : Disk) => cellOnto(c, v), cellsApp(rest, ys, w));
+}
+erased function placedSplit(p : Placed, u : Disk, w : Disk) -> Id<Disk>[placedOnto(p, appendList<Block>(u, w)), appendList<Block>(placedOnto(p, u), w)] = switch p {
+  MkPlaced(i, l) => sym(appendAssoc<Block>(file(i, S(l)), u, w));
+}
+erased function movedSplit(m : List<Placed>, u : Disk, w : Disk) -> Id<Disk>[movedOnto(m, appendList<Block>(u, w)), appendList<Block>(movedOnto(m, u), w)] = switch m {
+  Nil => Refl;
+  Cons(p, rest) => trans(cong((v : Disk) => movedOnto(rest, v), placedSplit(p, u, w)), movedSplit(rest, placedOnto(p, u), w));
+}
+erased function gapSplit(g : Gap, u : Disk, w : Disk) -> Id<Disk>[gapOnto(g, appendList<Block>(u, w)), appendList<Block>(gapOnto(g, u), w)] = switch g {
+  MkGap(m, rem) => trans(cong((v : Disk) => movedOnto(m, v), sym(appendAssoc<Block>(space(rem), u, w))), movedSplit(m, appendList<Block>(space(rem), u), w));
+}
+erased function cellSplit(c : Cell, u : Disk, w : Disk) -> Id<Disk>[cellOnto(c, appendList<Block>(u, w)), appendList<Block>(cellOnto(c, u), w)] = switch c {
+  MkCell(g, i, l) => trans(cong((v : Disk) => gapOnto(g, v), sym(appendAssoc<Block>(file(i, S(l)), u, w))), gapSplit(g, appendList<Block>(file(i, S(l)), u), w));
+}
+erased function cellsSplit(cs : List<Cell>, u : Disk, w : Disk) -> Id<Disk>[cellsOnto(cs, appendList<Block>(u, w)), appendList<Block>(cellsOnto(cs, u), w)] = switch cs {
+  Nil => Refl;
+  Cons(c, rest) => trans(cong((v : Disk) => cellOnto(c, v), cellsSplit(rest, u, w)), cellSplit(c, cellsOnto(rest, u), w));
+}
+// s + r free blocks are s and then r
+erased function spaceAdd(s : Nat, r : Nat, v : Disk) -> Id<Disk>[appendList<Block>(space(natAdd(s, r)), v), appendList<Block>(space(s), appendList<Block>(space(r), v))] = switch s {
+  Z => Refl;
+  S(t) => cong((w : Disk) => Cons<Block>(None<Int>, w), spaceAdd(t, r, v));
+}
+
+// Helper: the pieces before and after the span, as `aOf` and `bOf` read them
+erased function aIs(pre : List<Cell>, m : List<Placed>, z : Disk) -> Id<Disk>[cellsOnto(pre, movedOnto(m, z)), appendList<Block>(aOf(pre, m), z)] =
+  trans(cong((v : Disk) => cellsOnto(pre, v), movedSplit(m, Nil<Block>, z)), cellsSplit(pre, movedOnto(m, Nil<Block>), z))
+erased function bIs(r : Nat, i : Int, lc : Nat, post : List<Cell>, g : Gap, v : Disk)
+    -> Id<Disk>[appendList<Block>(space(r), appendList<Block>(file(i, S(lc)), cellsOnto(post, gapOnto(g, v)))), appendList<Block>(bOf(r, i, lc, post, g), v)] =
+  trans(cong((w : Disk) => appendList<Block>(space(r), appendList<Block>(file(i, S(lc)), w)),
+             trans(cong((w : Disk) => cellsOnto(post, w), gapSplit(g, Nil<Block>, v)), cellsSplit(post, gapOnto(g, Nil<Block>), v))),
+        trans(cong((w : Disk) => appendList<Block>(space(r), w), sym(appendAssoc<Block>(file(i, S(lc)), cellsOnto(post, gapOnto(g, Nil<Block>)), v))),
+              sym(appendAssoc<Block>(space(r), appendList<Block>(file(i, S(lc)), cellsOnto(post, gapOnto(g, Nil<Block>))), v))))
+
+// THE CUT, BEFORE AND AFTER: a file of s blocks after the cells pre, a cell with room for it, post and a gap g, as the
+// specification cuts it; and the same disk with the file moved into that cell and its blocks free
+erased function beforeIs(pre : List<Cell>, m : List<Placed>, s : Nat, r : Nat, i : Int, lc : Nat, post : List<Cell>, g : Gap, j : Int, c : Disk)
+    -> Id<Disk>[cellsOnto(appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(m, natAdd(s, r)), i, lc), post)), gapOnto(g, appendList<Block>(file(j, s), c))),
+                before(aOf(pre, m), s, bOf(r, i, lc, post, g), j, c)] =
+  trans(cellsApp(pre, Cons<Cell>(MkCell(MkGap(m, natAdd(s, r)), i, lc), post), gapOnto(g, appendList<Block>(file(j, s), c))),
+  trans(cong((w : Disk) => cellsOnto(pre, movedOnto(m, w)), spaceAdd(s, r, appendList<Block>(file(i, S(lc)), cellsOnto(post, gapOnto(g, appendList<Block>(file(j, s), c)))))),
+  trans(cong((w : Disk) => cellsOnto(pre, movedOnto(m, appendList<Block>(space(s), w))), bIs(r, i, lc, post, g, appendList<Block>(file(j, s), c))),
+        aIs(pre, m, appendList<Block>(space(s), appendList<Block>(bOf(r, i, lc, post, g), appendList<Block>(file(j, s), c)))))))
+erased function afterIs(pre : List<Cell>, m : List<Placed>, j : Int, l : Nat, r : Nat, i : Int, lc : Nat, post : List<Cell>, g : Gap, c : Disk)
+    -> Id<Disk>[cellsOnto(appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc), post)), gapOnto(g, appendList<Block>(space(S(l)), c))),
+                after(aOf(pre, m), S(l), bOf(r, i, lc, post, g), j, c)] =
+  trans(cellsApp(pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc), post), gapOnto(g, appendList<Block>(space(S(l)), c))),
+  trans(cong((w : Disk) => cellsOnto(pre, movedOnto(m, appendList<Block>(file(j, S(l)), w))), bIs(r, i, lc, post, g, appendList<Block>(space(S(l)), c))),
+        aIs(pre, m, appendList<Block>(file(j, S(l)), appendList<Block>(bOf(r, i, lc, post, g), appendList<Block>(space(S(l)), c))))))
+// the same when the span is in the gap g just before the file: a is all the cells and g's moved files, b the free blocks left
+erased function beforeLast(cs : List<Cell>, m : List<Placed>, s : Nat, r : Nat, j : Int, c : Disk)
+    -> Id<Disk>[cellsOnto(cs, gapOnto(MkGap(m, natAdd(s, r)), appendList<Block>(file(j, s), c))), before(aOf(cs, m), s, space(r), j, c)] =
+  trans(cong((w : Disk) => cellsOnto(cs, movedOnto(m, w)), spaceAdd(s, r, appendList<Block>(file(j, s), c))),
+        aIs(cs, m, appendList<Block>(space(s), appendList<Block>(space(r), appendList<Block>(file(j, s), c)))))
+erased function afterLast(cs : List<Cell>, m : List<Placed>, j : Int, l : Nat, r : Nat, c : Disk)
+    -> Id<Disk>[cellsOnto(cs, gapOnto(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), appendList<Block>(space(S(l)), c))), after(aOf(cs, m), S(l), space(r), j, c)] =
+  aIs(cs, m, appendList<Block>(file(j, S(l)), appendList<Block>(space(r), appendList<Block>(space(S(l)), c))))
+// and when the file stays: x is all the cells and the gap g
+erased function stayIs(cs : List<Cell>, g : Gap, v : Disk) -> Id<Disk>[cellsOnto(cs, gapOnto(g, v)), appendList<Block>(cellsOnto(cs, gapOnto(g, Nil<Block>)), v)] =
+  trans(cong((w : Disk) => cellsOnto(cs, w), gapSplit(g, Nil<Block>, v)), cellsSplit(cs, gapOnto(g, Nil<Block>), v))
+// the last cell, file j, cut off the cells
+erased function lastIs(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, c : Disk, e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))])
+    -> Id<Disk>[cellsOnto(cs, c), cellsOnto(rs, gapOnto(g, appendList<Block>(file(j, S(l)), c)))] =
+  trans(cong((w : List<Cell>) => cellsOnto(w, c), e), cellsApp(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>), c))
+
+// Challenge: "the leftmost span of free space blocks that could fit the file": a cell is quiet for a file of s
+// blocks when its gap has fewer than s free blocks
+function quiet(s : Nat, cs : List<Cell>) -> Bool = allWith<Cell>((c : Cell) => natLeq(S(remOf(c)), s), cs)
+
+// Helper: one step of `noSpan` when the run from the first block is too short
+erased function noSpanStep(g : Bool, rest : Bool, e : Id<Bool>[g, false], h : IsTrue(rest)) -> IsTrue(g ? false : rest) =
+  transport((z : Bool) => IsTrue(z ? false : rest), sym(e))(h)
+// Helper: r < k
+erased function leqDown(r : Nat, k : Nat, h : IsTrue(natLeq(S(r), k))) -> IsTrue(natLeq(r, k)) = switch r {
+  Z => trivial;
+  S(r2) => switch k { Z => switch h { }; S(k2) => leqDown(r2, k2, h); };
+}
+
+// r < k free blocks and then a file block: no run of k free blocks
+erased function freeRunStop(k : Nat, r : Nat, v : Disk, w : Disk, i : Int, u : Disk, e : Id<Disk>[appendList<Block>(v, w), Cons<Block>(Some<Int>(i), u)],
+    h : IsTrue(natLeq(S(r), k))) -> Id<Bool>[freeRun(k, appendList<Block>(appendList<Block>(space(r), v), w)), false] = switch r {
+  Z => switch k { Z => switch h { }; S(k2) => cong((x : Disk) => freeRun(S(k2), x), e); };
+  S(r2) => switch k { Z => switch h { }; S(k2) => freeRunStop(k2, r2, v, w, i, u, e, h); };
+}
+// so none starts among them, when the file block follows (in v, or at the start of what comes after)
+erased function noSpanSpace(k : Nat, rem : Nat, v : Disk, after : Disk, i : Int, u : Disk, e : Id<Disk>[appendList<Block>(v, after), Cons<Block>(Some<Int>(i), u)],
+    h : IsTrue(natLeq(rem, k))) -> (hv : IsTrue(noSpan(S(k), v, after))) -> IsTrue(noSpan(S(k), appendList<Block>(space(rem), v), after)) = switch rem {
+  Z => (hv) => hv;
+  S(r) => (hv) => noSpanStep(freeRun(k, appendList<Block>(appendList<Block>(space(r), v), after)), noSpan(S(k), appendList<Block>(space(r), v), after),
+                             freeRunStop(k, r, v, after, i, u, e, h), noSpanSpace(k, r, v, after, i, u, e, leqDown(r, k, h))(hv));
+}
+// and none starts at a file block
+erased function noSpanFile(k : Nat, i : Int, n : Nat, y : Disk, after : Disk) -> (hy : IsTrue(noSpan(S(k), y, after))) -> IsTrue(noSpan(S(k), appendList<Block>(file(i, n), y), after)) = switch n {
+  Z => (hy) => hy;
+  S(n2) => (hy) => noSpanFile(k, i, n2, y, after)(hy);
+}
+erased function noSpanPlaced(k : Nat, p : Placed, y : Disk, after : Disk) -> (hy : IsTrue(noSpan(S(k), y, after))) -> IsTrue(noSpan(S(k), placedOnto(p, y), after)) = switch p {
+  MkPlaced(i, l) => noSpanFile(k, i, S(l), y, after);
+}
+erased function noSpanMoved(k : Nat, m : List<Placed>, y : Disk, after : Disk) -> (hy : IsTrue(noSpan(S(k), y, after))) -> IsTrue(noSpan(S(k), movedOnto(m, y), after)) = switch m {
+  Nil => (hy) => hy;
+  Cons(p, rest) => (hy) => noSpanMoved(k, rest, placedOnto(p, y), after)(noSpanPlaced(k, p, y, after)(hy));
+}
+// QUIET CELLS: no span of s free blocks starts in cells whose gaps have fewer
+erased function noSpanCell(k : Nat, c : Cell, x : Disk, after : Disk)
+    -> (q : IsTrue(natLeq(S(remOf(c)), S(k)))) -> (hx : IsTrue(noSpan(S(k), x, after))) -> IsTrue(noSpan(S(k), cellOnto(c, x), after)) = switch c {
+  MkCell(g, i, l) => switch g {
+    MkGap(m, rem) => (q) => (hx) =>
+      noSpanMoved(k, m, appendList<Block>(space(rem), appendList<Block>(file(i, S(l)), x)), after)(
+        noSpanSpace(k, rem, appendList<Block>(file(i, S(l)), x), after, i, appendList<Block>(appendList<Block>(file(i, l), x), after), Refl, q)(
+          noSpanFile(k, i, S(l), x, after)(hx)));
+  };
+}
+erased function noSpanCells(k : Nat, cs : List<Cell>, x : Disk, after : Disk)
+    -> (q : IsTrue(quiet(S(k), cs))) -> (hx : IsTrue(noSpan(S(k), x, after))) -> IsTrue(noSpan(S(k), cellsOnto(cs, x), after)) = switch cs {
+  Nil => (q) => (hx) => hx;
+  Cons(c, rest) => (q) => (hx) =>
+    noSpanCell(k, c, cellsOnto(rest, x), after)(andL(natLeq(S(remOf(c)), S(k)), quiet(S(k), rest), q))(
+      noSpanCells(k, rest, x, after)(andR(natLeq(S(remOf(c)), S(k)), quiet(S(k), rest), q))(hx));
+}
+
+// Helper: the IDs a piece of the disk may hold. Above j: a block that is free or of a later file; `gapUp`, `cellUp`: the
+// moved files in a gap, in a cell's gap, are later files
+function above(j : Int, b : Block) -> Bool = switch b { None => true; Some(i) => j < i; }
+function placedUp(j : Int, p : Placed) -> Bool = switch p { MkPlaced(i, l) => j < i; }
+function gapUp(j : Int, g : Gap) -> Bool = switch g { MkGap(m, rem) => allWith<Placed>((p : Placed) => placedUp(j, p), m); }
+function cellUp(j : Int, c : Cell) -> Bool = switch c { MkCell(g, i, l) => gapUp(j, g); }
+
+// Helper: what is above j is above j - 1
+erased function overDown(j : Int, i : Int, h : IsTrue(j < i)) -> IsTrue(j - 1 < i) = idIsTrue(j - 1 < i, ltTrans(j - 1, j, i, ltPred(j), isTrueId(j < i, h)))
+erased function aboveDown(j : Int, b : Block) -> (h : IsTrue(above(j, b))) -> IsTrue(above(j - 1, b)) = switch b {
+  None => (h) => trivial;
+  Some(i) => (h) => overDown(j, i, h);
+}
+erased function placedDown(j : Int, p : Placed) -> (h : IsTrue(placedUp(j, p))) -> IsTrue(placedUp(j - 1, p)) = switch p {
+  MkPlaced(i, l) => (h) => overDown(j, i, h);
+}
+erased function gapDown(j : Int, g : Gap) -> (h : IsTrue(gapUp(j, g))) -> IsTrue(gapUp(j - 1, g)) = switch g {
+  MkGap(m, rem) => allWithImp<Placed>((p : Placed) => placedUp(j, p), (p : Placed) => placedUp(j - 1, p), (p : Placed) => placedDown(j, p), m);
+}
+erased function cellDown(j : Int, c : Cell) -> (h : IsTrue(cellUp(j, c))) -> IsTrue(cellUp(j - 1, c)) = switch c {
+  MkCell(g, i, l) => gapDown(j, g);
+}
+erased function cellsDown(j : Int, cs : List<Cell>, h : IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), cs))) -> IsTrue(allWith<Cell>((c : Cell) => cellUp(j - 1, c), cs)) =
+  allWithImp<Cell>((c : Cell) => cellUp(j, c), (c : Cell) => cellUp(j - 1, c), (c : Cell) => cellDown(j, c), cs)(h)
+erased function blocksDown(j : Int, xs : Disk, h : IsTrue(allWith<Block>((b : Block) => above(j, b), xs))) -> IsTrue(allWith<Block>((b : Block) => above(j - 1, b), xs)) =
+  allWithImp<Block>((b : Block) => above(j, b), (b : Block) => above(j - 1, b), (b : Block) => aboveDown(j, b), xs)(h)
+
+// Helper: x < j, so x is not j
+erased function notAt(x : Int, j : Int, h : IsTrue(x < j)) -> Id<Bool>[otherThan(j, Some<Int>(x)), true] =
+  cong((z : Bool) => z ? false : true, neqOfLt(x, j, isTrueId(x < j, h)))
+erased function absentFile(j : Int, i : Int, n : Nat, w : Disk, ne : Id<Bool>[otherThan(j, Some<Int>(i)), true])
+    -> (hw : IsTrue(absent(j, w))) -> IsTrue(absent(j, appendList<Block>(file(i, n), w))) = switch n {
+  Z => (hw) => hw;
+  S(n2) => (hw) => andI(otherThan(j, Some<Int>(i)), absent(j, appendList<Block>(file(i, n2), w)), idIsTrue(otherThan(j, Some<Int>(i)), ne), absentFile(j, i, n2, w, ne)(hw));
+}
+erased function absentSpaces(j : Int, r : Nat) -> IsTrue(absent(j, space(r))) = switch r { Z => trivial; S(r2) => absentSpaces(j, r2); }
+erased function aboveOther(j : Int, b : Block) -> (h : IsTrue(above(j, b))) -> IsTrue(otherThan(j, b)) = switch b {
+  None => (h) => trivial;
+  Some(i) => (h) => idIsTrue(otherThan(j, Some<Int>(i)), cong((z : Bool) => z ? false : true, neqOfGt(i, j, isTrueId(j < i, h))));
+}
+erased function absentAbove(j : Int, xs : Disk, h : IsTrue(allWith<Block>((b : Block) => above(j, b), xs))) -> IsTrue(absent(j, xs)) =
+  allWithImp<Block>((b : Block) => above(j, b), (b : Block) => otherThan(j, b), (b : Block) => aboveOther(j, b), xs)(h)
+erased function absentPlaced(j : Int, p : Placed, w : Disk) -> (h : IsTrue(placedUp(j, p))) -> (hw : IsTrue(absent(j, w))) -> IsTrue(absent(j, placedOnto(p, w))) = switch p {
+  MkPlaced(i, l) => (h) => (hw) => absentFile(j, i, S(l), w, cong((z : Bool) => z ? false : true, neqOfGt(i, j, isTrueId(j < i, h))))(hw);
+}
+erased function absentMoved(j : Int, m : List<Placed>, w : Disk) -> (h : IsTrue(allWith<Placed>((p : Placed) => placedUp(j, p), m)))
+    -> (hw : IsTrue(absent(j, w))) -> IsTrue(absent(j, movedOnto(m, w))) = switch m {
+  Nil => (h) => (hw) => hw;
+  Cons(p, rest) => (h) => (hw) => absentMoved(j, rest, placedOnto(p, w))(andR(placedUp(j, p), allWith<Placed>((q : Placed) => placedUp(j, q), rest), h))(
+                                    absentPlaced(j, p, w)(andL(placedUp(j, p), allWith<Placed>((q : Placed) => placedUp(j, q), rest), h))(hw));
+}
+erased function absentGap(j : Int, g : Gap, w : Disk) -> (h : IsTrue(gapUp(j, g))) -> (hw : IsTrue(absent(j, w))) -> IsTrue(absent(j, gapOnto(g, w))) = switch g {
+  MkGap(m, rem) => (h) => (hw) => absentMoved(j, m, appendList<Block>(space(rem), w))(h)(absentSpace(j, rem, w, hw));
+}
+// FILE j IS NOT AMONG THE CELLS: their files come before j, and their gaps hold files after j
+erased function absentCells(j : Int, cs : List<Cell>, w : Disk) -> (hi : IsTrue(allWith<Int>((x : Int) => x < j, cellIds(cs))))
+    -> (hu : IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), cs))) -> (hw : IsTrue(absent(j, w))) -> IsTrue(absent(j, cellsOnto(cs, w))) = switch cs {
+  Nil => (hi) => (hu) => (hw) => hw;
+  Cons(c, rest) => (hi) => (hu) => (hw) =>
+    absentCell(j, c, cellsOnto(rest, w))(andL(cellId(c) < j, allWith<Int>((x : Int) => x < j, cellIds(rest)), hi))(andL(cellUp(j, c), allWith<Cell>((d : Cell) => cellUp(j, d), rest), hu))(
+      absentCells(j, rest, w)(andR(cellId(c) < j, allWith<Int>((x : Int) => x < j, cellIds(rest)), hi))(andR(cellUp(j, c), allWith<Cell>((d : Cell) => cellUp(j, d), rest), hu))(hw));
+}
+erased function absentCell(j : Int, c : Cell, w : Disk) -> (hi : IsTrue(cellId(c) < j)) -> (hu : IsTrue(cellUp(j, c))) -> (hw : IsTrue(absent(j, w))) -> IsTrue(absent(j, cellOnto(c, w))) = switch c {
+  MkCell(g, i, l) => (hi) => (hu) => (hw) => absentGap(j, g, appendList<Block>(file(i, S(l)), w))(hu)(absentFile(j, i, S(l), w, notAt(i, j, hi))(hw));
+}
+
+// Helper: the cells' IDs rise, after `lo` and up to `hi` (Challenge: "in order of decreasing file ID number": the cell
+// at the right end is the file to attempt, if it has blocks)
+function beyond(lo : Option<Int>, i : Int) -> Bool = switch lo { None => true; Some(l) => l < i; }
+function capped(lo : Option<Int>, hi : Int) -> Bool = switch lo { None => true; Some(l) => l <= hi; }
+function rising(lo : Option<Int>, ids : List<Int>, hi : Int) -> Bool = switch ids {
+  Nil => capped(lo, hi);
+  Cons(i, rest) => beyond(lo, i) ? rising(Some<Int>(i), rest, hi) : false;
+}
+
+erased function cellIdsApp(xs : List<Cell>, ys : List<Cell>) -> Id<List<Int>>[cellIds(appendList<Cell>(xs, ys)), appendList<Int>(cellIds(xs), cellIds(ys))] = switch xs {
+  Nil => Refl;
+  Cons(c, rest) => cong((w : List<Int>) => Cons<Int>(cellId(c), w), cellIdsApp(rest, ys));
+}
+// Helper: l < x is l <= x - 1
+erased function lePrev(l : Int, x : Int, h : IsTrue(l < x)) -> IsTrue(l <= x - 1) = idIsTrue(l <= x - 1, trans(leLtSucc(l, x - 1), isTrueId(l < x, h)))
+erased function ltOfPrev(l : Int, x : Int, h : IsTrue(l <= x - 1)) -> IsTrue(l < x) = idIsTrue(l < x, trans(sym(leLtSucc(l, x - 1)), isTrueId(l <= x - 1, h)))
+// Helper: x <= j and x is not j, so x <= j - 1
+erased function ltOrAt(x : Int, j : Int, b : Bool, e : Id<Bool>[x < j, b], nlt : Id<Bool>[j < x, false], ne : Id<Bool>[x === j, false]) -> Id<Bool>[x < j, true] {
+  if (b) { return e; }
+  return switch trans(sym(eqComplete(x, j, eqOfNotLt(x, j, e, nlt))), ne) { };
+}
+erased function belowOf(x : Int, j : Int, le : IsTrue(x <= j), ne : Id<Bool>[x === j, false]) -> IsTrue(x <= j - 1) =
+  lePrev(x, j, idIsTrue(x < j, ltOrAt(x, j, x < j, Refl, notLtOfLe(x, j, isTrueId(x <= j, le)), ne)))
+
+// the last ID and the ones before it
+erased function risingFront(lo : Option<Int>, ids : List<Int>, x : Int, hi : Int)
+    -> (h : IsTrue(rising(lo, appendList<Int>(ids, Cons<Int>(x, Nil<Int>)), hi))) -> IsTrue(rising(lo, ids, x - 1)) = switch ids {
+  Nil => switch lo { None => (h) => trivial; Some(l) => (h) => lePrev(l, x, andL(l < x, x <= hi, h)); };
+  Cons(i, rest) => (h) => bothMono(beyond(lo, i), rising(Some<Int>(i), appendList<Int>(rest, Cons<Int>(x, Nil<Int>)), hi), rising(Some<Int>(i), rest, x - 1),
+                                   (h2) => risingFront(Some<Int>(i), rest, x, hi)(h2), h);
+}
+erased function risingLast(lo : Option<Int>, ids : List<Int>, x : Int, hi : Int)
+    -> (h : IsTrue(rising(lo, appendList<Int>(ids, Cons<Int>(x, Nil<Int>)), hi))) -> IsTrue(x <= hi) = switch ids {
+  Nil => (h) => andR(beyond(lo, x), x <= hi, h);
+  Cons(i, rest) => (h) => bothCase(beyond(lo, i), rising(Some<Int>(i), appendList<Int>(rest, Cons<Int>(x, Nil<Int>)), hi), x <= hi,
+                                   (h2) => risingLast(Some<Int>(i), rest, x, hi)(h2), h);
+}
+erased function risingBack(lo : Option<Int>, ids : List<Int>, x : Int, hi : Int, hx : IsTrue(x <= hi))
+    -> (h : IsTrue(rising(lo, ids, x - 1))) -> IsTrue(rising(lo, appendList<Int>(ids, Cons<Int>(x, Nil<Int>)), hi)) = switch ids {
+  Nil => switch lo { None => (h) => hx; Some(l) => (h) => andI(l < x, x <= hi, ltOfPrev(l, x, h), hx); };
+  Cons(i, rest) => (h) => bothMono(beyond(lo, i), rising(Some<Int>(i), rest, x - 1), rising(Some<Int>(i), appendList<Int>(rest, Cons<Int>(x, Nil<Int>)), hi),
+                                   (h2) => risingBack(Some<Int>(i), rest, x, hi, hx)(h2), h);
+}
+// every ID is at most hi
+erased function risingCap(l : Int, ids : List<Int>, hi : Int) -> (h : IsTrue(rising(Some<Int>(l), ids, hi))) -> IsTrue(l <= hi) = switch ids {
+  Nil => (h) => h;
+  Cons(i, rest) => (h) => idIsTrue(l <= hi, leOfLt(l, hi, ltLeTrans(l, i, hi, isTrueId(l < i, andL(l < i, rising(Some<Int>(i), rest, hi), h)),
+                                                    isTrueId(i <= hi, risingCap(i, rest, hi)(andR(l < i, rising(Some<Int>(i), rest, hi), h))))));
+}
+erased function risingLe(lo : Option<Int>, ids : List<Int>, hi : Int) -> (h : IsTrue(rising(lo, ids, hi))) -> IsTrue(allWith<Int>((x : Int) => x <= hi, ids)) = switch ids {
+  Nil => (h) => trivial;
+  Cons(i, rest) => (h) => andI(i <= hi, allWith<Int>((x : Int) => x <= hi, rest), risingCap(i, rest, hi)(andR(beyond(lo, i), rising(Some<Int>(i), rest, hi), h)),
+                               risingLe(Some<Int>(i), rest, hi)(andR(beyond(lo, i), rising(Some<Int>(i), rest, hi), h)));
+}
+// IDs rising up to j - 1 are all before j
+erased function idsBelow(ids : List<Int>, j : Int, h : IsTrue(rising(None<Int>, ids, j - 1))) -> IsTrue(allWith<Int>((x : Int) => x < j, ids)) =
+  allWithImp<Int>((x : Int) => x <= j - 1, (x : Int) => x < j, (x : Int) => (hx : IsTrue(x <= j - 1)) => ltOfPrev(x, j, hx), ids)(risingLe(None<Int>, ids, j - 1)(h))
+
+// Helper: the blocks the done part gains are above j - 1
+erased function aboveSpace(k : Int, s : Nat) -> IsTrue(allWith<Block>((b : Block) => above(k, b), space(s))) = switch s { Z => trivial; S(t) => aboveSpace(k, t); }
+erased function aboveFile(k : Int, i : Int, n : Nat, h : IsTrue(k < i)) -> IsTrue(allWith<Block>((b : Block) => above(k, b), file(i, n))) = switch n {
+  Z => trivial;
+  S(t) => andI(k < i, allWith<Block>((b : Block) => above(k, b), file(i, t)), h, aboveFile(k, i, t, h));
+}
+erased function abovePlaced(k : Int, p : Placed, w : Disk) -> (h : IsTrue(placedUp(k, p))) -> (hw : IsTrue(allWith<Block>((b : Block) => above(k, b), w)))
+    -> IsTrue(allWith<Block>((b : Block) => above(k, b), placedOnto(p, w))) = switch p {
+  MkPlaced(i, l) => (h) => (hw) => allWithApp<Block>((b : Block) => above(k, b), file(i, S(l)), w, aboveFile(k, i, S(l), h))(hw);
+}
+erased function aboveMoved(k : Int, m : List<Placed>, w : Disk) -> (h : IsTrue(allWith<Placed>((p : Placed) => placedUp(k, p), m)))
+    -> (hw : IsTrue(allWith<Block>((b : Block) => above(k, b), w))) -> IsTrue(allWith<Block>((b : Block) => above(k, b), movedOnto(m, w))) = switch m {
+  Nil => (h) => (hw) => hw;
+  Cons(p, rest) => (h) => (hw) => aboveMoved(k, rest, placedOnto(p, w))(andR(placedUp(k, p), allWith<Placed>((q : Placed) => placedUp(k, q), rest), h))(
+                                    abovePlaced(k, p, w)(andL(placedUp(k, p), allWith<Placed>((q : Placed) => placedUp(k, q), rest), h))(hw));
+}
+erased function aboveGap(k : Int, g : Gap, w : Disk) -> (h : IsTrue(gapUp(k, g))) -> (hw : IsTrue(allWith<Block>((b : Block) => above(k, b), w)))
+    -> IsTrue(allWith<Block>((b : Block) => above(k, b), gapOnto(g, w))) = switch g {
+  MkGap(m, rem) => (h) => (hw) => aboveMoved(k, m, appendList<Block>(space(rem), w))(h)(allWithApp<Block>((b : Block) => above(k, b), space(rem), w, aboveSpace(k, rem))(hw));
+}
+
+// ---------------------------------------------------------------------------
+// 4. The cells in a search tree
+// ---------------------------------------------------------------------------
+//
+// The leftmost gap with room for s blocks, in O(log n): the cells in lib/maxtree.fab's `MaxTree`, indexed by the list of
+// them in their order, each node with the largest size of a cell below it and the proof that none is larger. A node
+// whose size is too small is passed over, with the proof that every cell in it is smaller than s; the index is the
+// specification's list of cells, so a search that cuts it in the wrong place or a pop that drops a cell is a type
+// error. The size of a cell is its free blocks capped at nine: a file has at most nine blocks (`Inv`'s `lens`: it is
+// one digit), so a gap of nine or more fits every file, and the sizes stay small however long the gaps that files of
+// length zero join (comparing unary numbers costs their size).
+
+// Helper: the most blocks a file has
+function nine() -> Nat = S(S(S(S(S(S(S(S(S(Z)))))))))
+// Helper: what the tree knows of a cell: its free blocks, capped at nine
+function cellSize(c : Cell) -> Nat = minN(remOf(c), nine())
+// Helper: a cell's file has at most nine blocks
+function cellSmall(c : Cell) -> Bool = switch c { MkCell(g, i, lc) => natLeq(S(lc), nine()); }
+
+// Helper: does a file of s blocks fit into n free blocks: n = s + r, or n < s
+data Fit(s : Nat, n : Nat) { Fits(r : Nat, erased e : Id<Nat>[n, natAdd(s, r)]) | Short(erased lt : IsTrue(natLeq(S(n), s))) }
+function fit(s : Nat, n : Nat) -> Fit(s, n) = switch s {
+  Z => Fits(n, Refl);
+  S(k) => switch n { Z => Short(trivial); S(m) => fitUp(k, m, fit(k, m)); };
+}
+function fitUp(erased k : Nat, erased m : Nat, f : Fit(k, m)) -> Fit(S(k), S(m)) = switch f {
+  Fits(r, e) => Fits(r, cong((x : Nat) => S(x), e));
+  Short(lt) => Short(lt);
+}
+
+// Challenge: "move whole files to the leftmost span of free space blocks": file p of s blocks into the gap of the cell
+// the search found, at its left end
+function placeIn(p : Placed, s : Nat, c : Cell) -> Cell = switch c {
+  MkCell(g, i, lc) => switch g { MkGap(m, rem) => MkCell(MkGap(Cons<Placed>(p, m), natSub(rem, s)), i, lc); };
+}
+// Helper: cells smaller than s <= 9 by their capped size are quiet
+erased function quietOf(s : Nat, cs : List<Cell>, sk : IsTrue(natLeq(s, nine())), h : IsTrue(smallerAll<Cell>(cellSize, s, cs))) -> IsTrue(quiet(s, cs)) =
+  allWithImp<Cell>((c : Cell) => natLeq(S(cellSize(c)), s), (c : Cell) => natLeq(S(remOf(c)), s),
+                   (c : Cell) => (hc : IsTrue(natLeq(S(cellSize(c)), s))) => capLt(s, remOf(c), nine(), hc, sk), cs)(h)
+// Helper: a gap with room for s has s + r free blocks
+erased function remSplit(s : Nat, rem : Nat, h : IsTrue(natLeq(s, rem))) -> Id<Nat>[rem, natAdd(s, natSub(rem, s))] =
+  sym(trans(plusComm(s, natSub(rem, s)), subBack(s, rem, isTrueId(natLeq(s, rem), h))))
+
+// Helper: the blocks of the tree in front of w, as deep as the tree (`treeIs`: they are the cells')
+function treeOnto(erased cs : List<Cell>, t : MaxTree<Cell>(cellSize)[cs], w : Disk) -> Disk = switch t {
+  MTip => w;
+  MOne(c) => cellOnto(c, w);
+  MTwo<xs, ys>(l, r, top, bound) => treeOnto(xs, l, treeOnto(ys, r, w));
+}
+erased function treeIs(cs : List<Cell>, t : MaxTree<Cell>(cellSize)[cs], w : Disk) -> Id<Disk>[treeOnto(cs, t, w), cellsOnto(cs, w)] = switch t {
+  MTip => Refl;
+  MOne(c) => Refl;
+  MTwo<xs, ys>(l, r, top, bound) => trans(cong((v : Disk) => treeOnto(xs, l, v), treeIs(ys, r, w)),
+                                         trans(treeIs(xs, l, cellsOnto(ys, w)), sym(cellsApp(xs, ys, w))));
+}
+
+// ---------------------------------------------------------------------------
+// 5. One attempt, proven
+// ---------------------------------------------------------------------------
+//
+// The program's state is the tree of cells, the trailing gap, the done part and the ID j. What the attempts need
+// to know about it is `Inv`: the cells' IDs rise up to j (so file j, if it has blocks, is the last cell, and no other
+// cell is j), and every file in a gap or in the done part comes after j. Each case of the attempt below is one
+// lemma that builds the specification's `Moves` or `Stays` from the program's cut, and one that gives `Inv` for j - 1.
+
+// Helper: what the program keeps true from one attempt to the next
+data Inv(cs : List<Cell>, tr : Gap, done : Disk, j : Int) {
+  MkInv(rise : IsTrue(rising(None<Int>, cellIds(cs), j)), ups : IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), cs)),
+        trUp : IsTrue(gapUp(j, tr)), doneUp : IsTrue(allWith<Block>((b : Block) => above(j, b), done)),
+        lens : IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), cs)))
+}
+
+// Helper: what `Inv` says once file j, the last cell, is cut off
+erased function idsLast(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))])
+    -> Id<List<Int>>[cellIds(cs), appendList<Int>(cellIds(rs), Cons<Int>(j, Nil<Int>))] =
+  trans(cong((w : List<Cell>) => cellIds(w), e), cellIdsApp(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>)))
+erased function riseRest(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))],
+    h : IsTrue(rising(None<Int>, cellIds(cs), j))) -> IsTrue(rising(None<Int>, cellIds(rs), j - 1)) =
+  risingFront(None<Int>, cellIds(rs), j, j)(transport((w : List<Int>) => IsTrue(rising(None<Int>, w, j)), idsLast(cs, rs, g, j, l, e))(h))
+erased function upsRest(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))],
+    h : IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), cs))) -> IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), rs)) =
+  allWithFst<Cell>((c : Cell) => cellUp(j, c), rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))(transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), w)), e)(h))
+erased function upLast(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))],
+    h : IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), cs))) -> IsTrue(gapUp(j, g)) =
+  andL(gapUp(j, g), true, allWithSnd<Cell>((c : Cell) => cellUp(j, c), rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))(transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), w)), e)(h)))
+// Helper: the trailing gap and the done part hold no block of j, and with s free blocks or file j in front they are above j - 1
+erased function absentDone(j : Int, tr : Gap, done : Disk, inv : Inv(Nil<Cell>, tr, done, j)) -> IsTrue(absent(j, gapOnto(tr, done))) = switch inv {
+  MkInv(rise, ups, trUp, doneUp, lens) => absentGap(j, tr, done)(trUp)(absentAbove(j, done, doneUp));
+}
+erased function doneSpace(j : Int, s : Nat, tr : Gap, done : Disk, trUp : IsTrue(gapUp(j, tr)), doneUp : IsTrue(allWith<Block>((b : Block) => above(j, b), done)))
+    -> IsTrue(allWith<Block>((b : Block) => above(j - 1, b), appendList<Block>(space(s), gapOnto(tr, done)))) =
+  allWithApp<Block>((b : Block) => above(j - 1, b), space(s), gapOnto(tr, done), aboveSpace(j - 1, s))(aboveGap(j - 1, tr, done)(gapDown(j, tr)(trUp))(blocksDown(j, done, doneUp)))
+erased function doneFile(j : Int, s : Nat, tr : Gap, done : Disk, trUp : IsTrue(gapUp(j, tr)), doneUp : IsTrue(allWith<Block>((b : Block) => above(j, b), done)))
+    -> IsTrue(allWith<Block>((b : Block) => above(j - 1, b), appendList<Block>(file(j, s), gapOnto(tr, done)))) =
+  allWithApp<Block>((b : Block) => above(j - 1, b), file(j, s), gapOnto(tr, done), aboveFile(j - 1, j, s, idIsTrue(j - 1 < j, ltPred(j))))(
+    aboveGap(j - 1, tr, done)(gapDown(j, tr)(trUp))(blocksDown(j, done, doneUp)))
+
+// Helper: what `lens` says once file j is cut off, and of file j itself
+erased function lensRest(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))],
+    h : IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), cs))) -> IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), rs)) =
+  allWithFst<Cell>((c : Cell) => cellSmall(c), rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))(transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), w)), e)(h))
+erased function lensLast(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))],
+    h : IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), cs))) -> IsTrue(natLeq(S(l), nine())) =
+  andL(natLeq(S(l), nine()), true,
+       allWithSnd<Cell>((c : Cell) => cellSmall(c), rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))(transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), w)), e)(h)))
+// a cell whose gap changes keeps its file
+erased function lensCut(pre : List<Cell>, post : List<Cell>, g1 : Gap, g2 : Gap, i : Int, lc : Nat,
+    h : IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), appendList<Cell>(pre, Cons<Cell>(MkCell(g1, i, lc), post)))))
+    -> IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), appendList<Cell>(pre, Cons<Cell>(MkCell(g2, i, lc), post)))) =
+  allWithApp<Cell>((c : Cell) => cellSmall(c), pre, Cons<Cell>(MkCell(g2, i, lc), post),
+                   allWithFst<Cell>((c : Cell) => cellSmall(c), pre, Cons<Cell>(MkCell(g1, i, lc), post))(h))(
+    allWithSnd<Cell>((c : Cell) => cellSmall(c), pre, Cons<Cell>(MkCell(g1, i, lc), post))(h))
+
+// MOVED INTO A CELL: the file j of S(l) blocks, the last cell, goes into the gap of the cell after pre, the first with room
+erased function hitStep(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, tr : Gap, done : Disk,
+    e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))], inv : Inv(cs, tr, done, j), live : IsTrue(0 <= j),
+    now : List<Cell>, pre : List<Cell>, post : List<Cell>, m : List<Placed>, r : Nat, i : Int, lc : Nat,
+    was : Id<List<Cell>>[rs, appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(m, natAdd(S(l), r)), i, lc), post))],
+    isNow : Id<List<Cell>>[now, appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc), post))],
+    q : IsTrue(quiet(S(l), pre)))
+    -> Attempt(At(diskAt(cs, tr, done), j), At(diskAt(now, g, appendList<Block>(space(S(l)), gapOnto(tr, done))), j - 1)) = switch inv {
+  MkInv(rise, ups, trUp, doneUp, lens) =>
+    hitStepBy(cs, rs, g, j, l, tr, done, e, live, now, pre, post, m, r, i, lc, was, isNow, q,
+              transport((w : List<Int>) => IsTrue(allWith<Int>((x : Int) => x < j, w)), trans(cong((w : List<Cell>) => cellIds(w), was), cellIdsApp(pre, Cons<Cell>(MkCell(MkGap(m, natAdd(S(l), r)), i, lc), post))))(
+                idsBelow(cellIds(rs), j, riseRest(cs, rs, g, j, l, e, rise))),
+              transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), w)), was)(upsRest(cs, rs, g, j, l, e, ups)),
+              upLast(cs, rs, g, j, l, e, ups), absentGap(j, tr, done)(trUp)(absentAbove(j, done, doneUp)));
+}
+erased function hitStepBy(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, tr : Gap, done : Disk,
+    e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))], live : IsTrue(0 <= j),
+    now : List<Cell>, pre : List<Cell>, post : List<Cell>, m : List<Placed>, r : Nat, i : Int, lc : Nat,
+    was : Id<List<Cell>>[rs, appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(m, natAdd(S(l), r)), i, lc), post))],
+    isNow : Id<List<Cell>>[now, appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc), post))],
+    q : IsTrue(quiet(S(l), pre)),
+    below : IsTrue(allWith<Int>((x : Int) => x < j, appendList<Int>(cellIds(pre), Cons<Int>(i, cellIds(post))))),
+    ups : IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(m, natAdd(S(l), r)), i, lc), post)))),
+    upG : IsTrue(gapUp(j, g)), oc : IsTrue(absent(j, gapOnto(tr, done))))
+    -> Attempt(At(diskAt(cs, tr, done), j), At(diskAt(now, g, appendList<Block>(space(S(l)), gapOnto(tr, done))), j - 1)) =
+  Moves(j, S(l), aOf(pre, m), bOf(r, i, lc, post, g), gapOnto(tr, done), live,
+        absentCells(j, pre, movedOnto(m, Nil<Block>))(allWithFst<Int>((x : Int) => x < j, cellIds(pre), Cons<Int>(i, cellIds(post)))(below))(
+          allWithFst<Cell>((c : Cell) => cellUp(j, c), pre, Cons<Cell>(MkCell(MkGap(m, natAdd(S(l), r)), i, lc), post))(ups))(
+          absentMoved(j, m, Nil<Block>)(andL(gapUp(j, MkGap(m, natAdd(S(l), r))), allWith<Cell>((c : Cell) => cellUp(j, c), post),
+                                             allWithSnd<Cell>((c : Cell) => cellUp(j, c), pre, Cons<Cell>(MkCell(MkGap(m, natAdd(S(l), r)), i, lc), post))(ups)))(trivial)),
+        absentSpace(j, r, appendList<Block>(file(i, S(lc)), cellsOnto(post, gapOnto(g, Nil<Block>))),
+          absentFile(j, i, S(lc), cellsOnto(post, gapOnto(g, Nil<Block>)),
+                     notAt(i, j, andL(i < j, allWith<Int>((x : Int) => x < j, cellIds(post)), allWithSnd<Int>((x : Int) => x < j, cellIds(pre), Cons<Int>(i, cellIds(post)))(below))))(
+            absentCells(j, post, gapOnto(g, Nil<Block>))(andR(i < j, allWith<Int>((x : Int) => x < j, cellIds(post)), allWithSnd<Int>((x : Int) => x < j, cellIds(pre), Cons<Int>(i, cellIds(post)))(below)))(
+              andR(gapUp(j, MkGap(m, natAdd(S(l), r))), allWith<Cell>((c : Cell) => cellUp(j, c), post),
+                   allWithSnd<Cell>((c : Cell) => cellUp(j, c), pre, Cons<Cell>(MkCell(MkGap(m, natAdd(S(l), r)), i, lc), post))(ups)))(
+              absentGap(j, g, Nil<Block>)(upG)(trivial)))),
+        oc,
+        noSpanCells(l, pre, movedOnto(m, Nil<Block>), appendList<Block>(space(S(l)), appendList<Block>(bOf(r, i, lc, post, g), appendList<Block>(file(j, S(l)), gapOnto(tr, done)))))(q)(
+          noSpanMoved(l, m, Nil<Block>, appendList<Block>(space(S(l)), appendList<Block>(bOf(r, i, lc, post, g), appendList<Block>(file(j, S(l)), gapOnto(tr, done)))))(trivial)),
+        cong((d : Disk) => At(d, j), trans(lastIs(cs, rs, g, j, l, gapOnto(tr, done), e),
+                                         trans(cong((w : List<Cell>) => cellsOnto(w, gapOnto(g, appendList<Block>(file(j, S(l)), gapOnto(tr, done)))), was),
+                                               beforeIs(pre, m, S(l), r, i, lc, post, g, j, gapOnto(tr, done))))),
+        cong((d : Disk) => At(d, j - 1), trans(cong((w : List<Cell>) => cellsOnto(w, gapOnto(g, appendList<Block>(space(S(l)), gapOnto(tr, done)))), isNow),
+                                             afterIs(pre, m, j, l, r, i, lc, post, g, gapOnto(tr, done)))))
+erased function hitInv(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, tr : Gap, done : Disk,
+    e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))], inv : Inv(cs, tr, done, j),
+    now : List<Cell>, pre : List<Cell>, post : List<Cell>, m : List<Placed>, r : Nat, i : Int, lc : Nat,
+    was : Id<List<Cell>>[rs, appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(m, natAdd(S(l), r)), i, lc), post))],
+    isNow : Id<List<Cell>>[now, appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc), post))])
+    -> Inv(now, g, appendList<Block>(space(S(l)), gapOnto(tr, done)), j - 1) = switch inv {
+  MkInv(rise, ups, trUp, doneUp, lens) =>
+    MkInv(transport((w : List<Int>) => IsTrue(rising(None<Int>, w, j - 1)),
+                    sym(trans(cong((w : List<Cell>) => cellIds(w), isNow),
+                              trans(cellIdsApp(pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc), post)),
+                                    sym(trans(cong((w : List<Cell>) => cellIds(w), was), cellIdsApp(pre, Cons<Cell>(MkCell(MkGap(m, natAdd(S(l), r)), i, lc), post))))))))(
+            riseRest(cs, rs, g, j, l, e, rise)),
+          transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellUp(j - 1, c), w)), sym(isNow))(
+            upsCut(j, l, pre, post, m, r, natAdd(S(l), r), i, lc, transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), w)), was)(upsRest(cs, rs, g, j, l, e, ups)))),
+          gapDown(j, g)(upLast(cs, rs, g, j, l, e, ups)),
+          doneSpace(j, S(l), tr, done, trUp, doneUp),
+          transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), w)), sym(isNow))(
+            lensCut(pre, post, MkGap(m, natAdd(S(l), r)), MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc,
+                    transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), w)), was)(lensRest(cs, rs, g, j, l, e, lens)))));
+}
+// the cell the search hit, taken apart: its gap had S(l) + r free blocks, r what is left
+erased function hitStepX(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, tr : Gap, done : Disk,
+    e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))], inv : Inv(cs, tr, done, j), live : IsTrue(0 <= j),
+    now : List<Cell>, pre : List<Cell>, x : Cell, post : List<Cell>, was : Id<List<Cell>>[rs, appendList<Cell>(pre, Cons<Cell>(x, post))],
+    isNow : Id<List<Cell>>[now, appendList<Cell>(pre, Cons<Cell>(placeIn(MkPlaced(j, l), S(l), x), post))],
+    big : IsTrue(natLeq(S(l), cellSize(x))), small : IsTrue(smallerAll<Cell>(cellSize, S(l), pre)), sk : IsTrue(natLeq(S(l), nine())))
+    -> Attempt(At(diskAt(cs, tr, done), j), At(diskAt(now, g, appendList<Block>(space(S(l)), gapOnto(tr, done))), j - 1)) = switch x {
+  MkCell(gx, i, lc) => switch gx {
+    MkGap(m, rem) => hitStep(cs, rs, g, j, l, tr, done, e, inv, live, now, pre, post, m, natSub(rem, S(l)), i, lc,
+                             trans(was, cong((n : Nat) => appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(m, n), i, lc), post)), remSplit(S(l), rem, capLeq(S(l), rem, nine(), big)))),
+                             isNow, quietOf(S(l), pre, sk, small));
+  };
+}
+erased function hitInvX(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, tr : Gap, done : Disk,
+    e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))], inv : Inv(cs, tr, done, j),
+    now : List<Cell>, pre : List<Cell>, x : Cell, post : List<Cell>, was : Id<List<Cell>>[rs, appendList<Cell>(pre, Cons<Cell>(x, post))],
+    isNow : Id<List<Cell>>[now, appendList<Cell>(pre, Cons<Cell>(placeIn(MkPlaced(j, l), S(l), x), post))],
+    big : IsTrue(natLeq(S(l), cellSize(x))))
+    -> Inv(now, g, appendList<Block>(space(S(l)), gapOnto(tr, done)), j - 1) = switch x {
+  MkCell(gx, i, lc) => switch gx {
+    MkGap(m, rem) => hitInv(cs, rs, g, j, l, tr, done, e, inv, now, pre, post, m, natSub(rem, S(l)), i, lc,
+                            trans(was, cong((n : Nat) => appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(m, n), i, lc), post)), remSplit(S(l), rem, capLeq(S(l), rem, nine(), big)))),
+                            isNow);
+  };
+}
+
+// Helper: the cells after file j went into one of them, above j - 1
+erased function upsCut(j : Int, l : Nat, pre : List<Cell>, post : List<Cell>, m : List<Placed>, r : Nat, n : Nat, i : Int, lc : Nat,
+    ups : IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(m, n), i, lc), post)))))
+    -> IsTrue(allWith<Cell>((c : Cell) => cellUp(j - 1, c), appendList<Cell>(pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc), post)))) =
+  allWithApp<Cell>((c : Cell) => cellUp(j - 1, c), pre, Cons<Cell>(MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc), post),
+                   cellsDown(j, pre, allWithFst<Cell>((c : Cell) => cellUp(j, c), pre, Cons<Cell>(MkCell(MkGap(m, n), i, lc), post))(ups)))(
+    andI(cellUp(j - 1, MkCell(MkGap(Cons<Placed>(MkPlaced(j, l), m), r), i, lc)), allWith<Cell>((c : Cell) => cellUp(j - 1, c), post),
+         andI(j - 1 < j, allWith<Placed>((p : Placed) => placedUp(j - 1, p), m), idIsTrue(j - 1 < j, ltPred(j)),
+              gapDown(j, MkGap(m, r))(andL(gapUp(j, MkGap(m, n)), allWith<Cell>((c : Cell) => cellUp(j, c), post),
+                                           allWithSnd<Cell>((c : Cell) => cellUp(j, c), pre, Cons<Cell>(MkCell(MkGap(m, n), i, lc), post))(ups)))),
+         cellsDown(j, post, andR(gapUp(j, MkGap(m, n)), allWith<Cell>((c : Cell) => cellUp(j, c), post),
+                                 allWithSnd<Cell>((c : Cell) => cellUp(j, c), pre, Cons<Cell>(MkCell(MkGap(m, n), i, lc), post))(ups)))))
+
+// MOVED INTO ITS OWN GAP: no cell has room, but the gap just before file j does
+erased function lastStep(cs : List<Cell>, rs : List<Cell>, mL : List<Placed>, r : Nat, j : Int, l : Nat, tr : Gap, done : Disk,
+    e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(MkGap(mL, natAdd(S(l), r)), j, l), Nil<Cell>))], inv : Inv(cs, tr, done, j), live : IsTrue(0 <= j),
+    q : IsTrue(quiet(S(l), rs)))
+    -> Attempt(At(diskAt(cs, tr, done), j), At(diskAt(rs, MkGap(Cons<Placed>(MkPlaced(j, l), mL), r), appendList<Block>(space(S(l)), gapOnto(tr, done))), j - 1)) = switch inv {
+  MkInv(rise, ups, trUp, doneUp, lens) =>
+    Moves(j, S(l), aOf(rs, mL), space(r), gapOnto(tr, done), live,
+          absentCells(j, rs, movedOnto(mL, Nil<Block>))(idsBelow(cellIds(rs), j, riseRest(cs, rs, MkGap(mL, natAdd(S(l), r)), j, l, e, rise)))(
+            upsRest(cs, rs, MkGap(mL, natAdd(S(l), r)), j, l, e, ups))(absentMoved(j, mL, Nil<Block>)(upLast(cs, rs, MkGap(mL, natAdd(S(l), r)), j, l, e, ups))(trivial)),
+          absentSpaces(j, r), absentGap(j, tr, done)(trUp)(absentAbove(j, done, doneUp)),
+          noSpanCells(l, rs, movedOnto(mL, Nil<Block>), appendList<Block>(space(S(l)), appendList<Block>(space(r), appendList<Block>(file(j, S(l)), gapOnto(tr, done)))))(q)(
+            noSpanMoved(l, mL, Nil<Block>, appendList<Block>(space(S(l)), appendList<Block>(space(r), appendList<Block>(file(j, S(l)), gapOnto(tr, done)))))(trivial)),
+          cong((d : Disk) => At(d, j), trans(lastIs(cs, rs, MkGap(mL, natAdd(S(l), r)), j, l, gapOnto(tr, done), e), beforeLast(rs, mL, S(l), r, j, gapOnto(tr, done)))),
+          cong((d : Disk) => At(d, j - 1), afterLast(rs, mL, j, l, r, gapOnto(tr, done))));
+}
+erased function lastInv(cs : List<Cell>, rs : List<Cell>, mL : List<Placed>, r : Nat, j : Int, l : Nat, tr : Gap, done : Disk,
+    e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(MkGap(mL, natAdd(S(l), r)), j, l), Nil<Cell>))], inv : Inv(cs, tr, done, j))
+    -> Inv(rs, MkGap(Cons<Placed>(MkPlaced(j, l), mL), r), appendList<Block>(space(S(l)), gapOnto(tr, done)), j - 1) = switch inv {
+  MkInv(rise, ups, trUp, doneUp, lens) =>
+    MkInv(riseRest(cs, rs, MkGap(mL, natAdd(S(l), r)), j, l, e, rise), cellsDown(j, rs, upsRest(cs, rs, MkGap(mL, natAdd(S(l), r)), j, l, e, ups)),
+          andI(j - 1 < j, allWith<Placed>((p : Placed) => placedUp(j - 1, p), mL), idIsTrue(j - 1 < j, ltPred(j)),
+               gapDown(j, MkGap(mL, r))(upLast(cs, rs, MkGap(mL, natAdd(S(l), r)), j, l, e, ups))),
+          doneSpace(j, S(l), tr, done, trUp, doneUp), lensRest(cs, rs, MkGap(mL, natAdd(S(l), r)), j, l, e, lens));
+}
+
+// STAYS: no gap left of file j has room for it
+erased function stayStep(cs : List<Cell>, rs : List<Cell>, mL : List<Placed>, rem : Nat, j : Int, l : Nat, tr : Gap, done : Disk,
+    e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(MkGap(mL, rem), j, l), Nil<Cell>))], inv : Inv(cs, tr, done, j), live : IsTrue(0 <= j),
+    q : IsTrue(quiet(S(l), rs)), lt : IsTrue(natLeq(S(rem), S(l))))
+    -> Attempt(At(diskAt(cs, tr, done), j), At(diskAt(rs, MkGap(mL, rem), appendList<Block>(file(j, S(l)), gapOnto(tr, done))), j - 1)) = switch inv {
+  MkInv(rise, ups, trUp, doneUp, lens) =>
+    Stays(j, S(l), cellsOnto(rs, gapOnto(MkGap(mL, rem), Nil<Block>)), gapOnto(tr, done), live,
+          absentCells(j, rs, gapOnto(MkGap(mL, rem), Nil<Block>))(idsBelow(cellIds(rs), j, riseRest(cs, rs, MkGap(mL, rem), j, l, e, rise)))(
+            upsRest(cs, rs, MkGap(mL, rem), j, l, e, ups))(absentGap(j, MkGap(mL, rem), Nil<Block>)(upLast(cs, rs, MkGap(mL, rem), j, l, e, ups))(trivial)),
+          absentGap(j, tr, done)(trUp)(absentAbove(j, done, doneUp)),
+          noSpanCells(l, rs, gapOnto(MkGap(mL, rem), Nil<Block>), appendList<Block>(file(j, S(l)), gapOnto(tr, done)))(q)(
+            noSpanMoved(l, mL, appendList<Block>(space(rem), Nil<Block>), appendList<Block>(file(j, S(l)), gapOnto(tr, done)))(
+              noSpanSpace(l, rem, Nil<Block>, appendList<Block>(file(j, S(l)), gapOnto(tr, done)), j, appendList<Block>(file(j, l), gapOnto(tr, done)), Refl, lt)(trivial))),
+          cong((d : Disk) => At(d, j), trans(lastIs(cs, rs, MkGap(mL, rem), j, l, gapOnto(tr, done), e), stayIs(rs, MkGap(mL, rem), appendList<Block>(file(j, S(l)), gapOnto(tr, done))))),
+          cong((d : Disk) => At(d, j - 1), stayIs(rs, MkGap(mL, rem), appendList<Block>(file(j, S(l)), gapOnto(tr, done)))));
+}
+erased function stayInv(cs : List<Cell>, rs : List<Cell>, g : Gap, j : Int, l : Nat, tr : Gap, done : Disk,
+    e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))], inv : Inv(cs, tr, done, j))
+    -> Inv(rs, g, appendList<Block>(file(j, S(l)), gapOnto(tr, done)), j - 1) = switch inv {
+  MkInv(rise, ups, trUp, doneUp, lens) =>
+    MkInv(riseRest(cs, rs, g, j, l, e, rise), cellsDown(j, rs, upsRest(cs, rs, g, j, l, e, ups)), gapDown(j, g)(upLast(cs, rs, g, j, l, e, ups)),
+          doneFile(j, S(l), tr, done, trUp, doneUp), lensRest(cs, rs, g, j, l, e, lens));
+}
+
+// NO BLOCKS: file j is not a cell (its size was 0), so it stays where it is, nowhere, and nothing changes
+erased function skipStep(cs : List<Cell>, tr : Gap, done : Disk, j : Int, inv : Inv(cs, tr, done, j), live : IsTrue(0 <= j),
+    rise : IsTrue(rising(None<Int>, cellIds(cs), j - 1)))
+    -> Attempt(At(diskAt(cs, tr, done), j), At(diskAt(cs, tr, done), j - 1)) = switch inv {
+  MkInv(rise0, ups, trUp, doneUp, lens) =>
+    Stays(j, Z, Nil<Block>, diskAt(cs, tr, done), live, trivial,
+          absentCells(j, cs, gapOnto(tr, done))(idsBelow(cellIds(cs), j, rise))(ups)(absentGap(j, tr, done)(trUp)(absentAbove(j, done, doneUp))),
+          trivial, Refl, Refl);
+}
+erased function skipInv(cs : List<Cell>, tr : Gap, done : Disk, j : Int, inv : Inv(cs, tr, done, j), rise : IsTrue(rising(None<Int>, cellIds(cs), j - 1)))
+    -> Inv(cs, tr, done, j - 1) = switch inv {
+  MkInv(rise0, ups, trUp, doneUp, lens) => MkInv(rise, cellsDown(j, cs, ups), gapDown(j, tr)(trUp), blocksDown(j, done, doneUp), lens);
+}
+// Helper: no cells, or the last one before j: the IDs rise up to j - 1
+erased function riseEmpty(cs : List<Cell>, j : Int, e : Id<List<Cell>>[cs, Nil<Cell>]) -> IsTrue(rising(None<Int>, cellIds(cs), j - 1)) =
+  transport((w : List<Cell>) => IsTrue(rising(None<Int>, cellIds(w), j - 1)), sym(e))(trivial)
+erased function riseOther(cs : List<Cell>, rs : List<Cell>, g : Gap, i : Int, l : Nat, j : Int, e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, i, l), Nil<Cell>))],
+    rise : IsTrue(rising(None<Int>, cellIds(cs), j)), no : Id<Bool>[i === j, false]) -> IsTrue(rising(None<Int>, cellIds(cs), j - 1)) =
+  transport((w : List<Int>) => IsTrue(rising(None<Int>, w, j - 1)), sym(idsLast(cs, rs, g, i, l, e)))(
+    risingBack(None<Int>, cellIds(rs), i, j - 1,
+               belowOf(i, j, risingLast(None<Int>, cellIds(rs), i, j)(transport((w : List<Int>) => IsTrue(rising(None<Int>, w, j)), idsLast(cs, rs, g, i, l, e))(rise)), no))(
+      risingFront(None<Int>, cellIds(rs), i, j)(transport((w : List<Int>) => IsTrue(rising(None<Int>, w, j)), idsLast(cs, rs, g, i, l, e))(rise))))
+
+// ---------------------------------------------------------------------------
+// 6. The program
+// ---------------------------------------------------------------------------
+
+// Challenge: "add up the result of multiplying each of these blocks' position with the file ID number it contains": part 1's
+// `checksumFrom` is the specification, and recurses once per block; the program adds up in a loop, proven the same
+function checksumAcc(p : Int, d : Disk, acc : Int) -> Int = switch d { Nil => acc; Cons(b, rest) => checksumAcc(p + 1, rest, acc + worth(p, b)); }
+erased function checksumAccIs(p : Int, d : Disk, acc : Int) -> Id<Int>[checksumAcc(p, d, acc), acc + checksumFrom(p, d)] = switch d {
+  Nil => Refl;
+  Cons(b, rest) => checksumAccIs(p + 1, rest, acc + worth(p, b));
+}
+
+// Helper: the loop's state, with the attempts so far from p0 to its disk (`SoFar`, lib/run.fab) and `Inv`
+data Loop(p0 : St) {
+  MkLoop(erased cs : List<Cell>, t : MaxTree<Cell>(cellSize)[cs], tr : Gap, done : Disk, j : Int,
+         erased so : SoFar<St>(Attempt, p0)[At(diskAt(cs, tr, done), j)], erased inv : Inv(cs, tr, done, j))
+}
+
+// Challenge: "Attempt to move each file exactly once in order of decreasing file ID number": one attempt per j, until j < 0
+function run(erased p0 : St, st : Loop(p0)) -> Rearranged(p0) = switch st {
+  MkLoop(cs, t, tr, done, j, so, inv) => switch decideBool(j < 0) {
+    Passes(yes) => MkRearranged(checksumAcc(0, treeOnto(cs, t, gapOnto(tr, done)), 0), At(diskAt(cs, tr, done), j),
+                                soFarEnds<St>(Attempt, finished, p0, At(diskAt(cs, tr, done), j), At(diskAt(cs, tr, done), j), so, Stop(idIsTrue(j < 0, yes))),
+                                trans(checksumAccIs(0, treeOnto(cs, t, gapOnto(tr, done)), 0), cong((d : Disk) => checksum(d), treeIs(cs, t, gapOnto(tr, done)))));
+    Fails(no) => run(p0, attempt(p0, cs, unsnoc<Cell>(cellSize, cs, t), t, tr, done, j, so, inv, idIsTrue(0 <= j, leOfNotLt(0, j, no))));
+  };
+}
+// Challenge: "attempt to move whole files": file j has blocks exactly when it is the last cell
+function attempt(erased p0 : St, erased cs : List<Cell>, pop : Unsnoc<Cell>(cellSize, cs), t : MaxTree<Cell>(cellSize)[cs], tr : Gap, done : Disk, j : Int,
+    erased so : SoFar<St>(Attempt, p0)[At(diskAt(cs, tr, done), j)], erased inv : Inv(cs, tr, done, j), erased live : IsTrue(0 <= j)) -> Loop(p0) = switch pop {
+  NoLast(e) => MkLoop(cs, t, tr, done, j - 1, Took(so, skipStep(cs, tr, done, j, inv, live, riseEmpty(cs, j, e))), skipInv(cs, tr, done, j, inv, riseEmpty(cs, j, e)));
+  HasLast(rs, t1, c, e) => lastCell(p0, cs, rs, t1, c, e, t, tr, done, j, so, inv, live);
+}
+function lastCell(erased p0 : St, erased cs : List<Cell>, erased rs : List<Cell>, t1 : MaxTree<Cell>(cellSize)[rs], c : Cell,
+    erased e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(c, Nil<Cell>))], t : MaxTree<Cell>(cellSize)[cs], tr : Gap, done : Disk, j : Int,
+    erased so : SoFar<St>(Attempt, p0)[At(diskAt(cs, tr, done), j)], erased inv : Inv(cs, tr, done, j), erased live : IsTrue(0 <= j)) -> Loop(p0) = switch c {
+  MkCell(g, i, l) => switch decideBool(i === j) {
+    Passes(yes) => found(p0, cs, rs, t1, g, l, j, trans(e, cong((x : Int) => appendList<Cell>(rs, Cons<Cell>(MkCell(g, x, l), Nil<Cell>)), eqSound(i, j, yes))), tr, done, so, inv, live,
+                         leftmost<Cell>(cellSize, rs, t1, S(l), (x : Cell) => placeIn(MkPlaced(j, l), S(l), x)));
+    Fails(no) => MkLoop(cs, t, tr, done, j - 1, Took(so, skipStep(cs, tr, done, j, inv, live, riseOther(cs, rs, g, i, l, j, e, inv.rise, no))),
+                        skipInv(cs, tr, done, j, inv, riseOther(cs, rs, g, i, l, j, e, inv.rise, no)));
+  };
+}
+// Challenge: "the leftmost span of free space blocks that could fit the file": first among the cells, then the gap just before
+function found(erased p0 : St, erased cs : List<Cell>, erased rs : List<Cell>, t1 : MaxTree<Cell>(cellSize)[rs], g : Gap, l : Nat, j : Int,
+    erased e : Id<List<Cell>>[cs, appendList<Cell>(rs, Cons<Cell>(MkCell(g, j, l), Nil<Cell>))], tr : Gap, done : Disk,
+    erased so : SoFar<St>(Attempt, p0)[At(diskAt(cs, tr, done), j)], erased inv : Inv(cs, tr, done, j), erased live : IsTrue(0 <= j),
+    sr : Leftmost<Cell>(cellSize, rs, S(l), (x : Cell) => placeIn(MkPlaced(j, l), S(l), x))) -> Loop(p0) = switch sr {
+  LHit(now, t2, pre, x, post, was, isNow, big, small) =>
+    MkLoop(now, t2, g, appendList<Block>(space(S(l)), gapOnto(tr, done)), j - 1,
+           Took(so, hitStepX(cs, rs, g, j, l, tr, done, e, inv, live, now, pre, x, post, was, isNow, big, small, lensLast(cs, rs, g, j, l, e, inv.lens))),
+           hitInvX(cs, rs, g, j, l, tr, done, e, inv, now, pre, x, post, was, isNow, big));
+  LMiss(small) => switch g {
+    MkGap(mL, rem) => switch fit(S(l), rem) {
+      Fits(r, er) =>
+        MkLoop(rs, t1, MkGap(Cons<Placed>(MkPlaced(j, l), mL), r), appendList<Block>(space(S(l)), gapOnto(tr, done)), j - 1,
+               Took(so, lastStep(cs, rs, mL, r, j, l, tr, done, trans(e, cong((n : Nat) => appendList<Cell>(rs, Cons<Cell>(MkCell(MkGap(mL, n), j, l), Nil<Cell>)), er)), inv, live, quietOf(S(l), rs, lensLast(cs, rs, g, j, l, e, inv.lens), small))),
+               lastInv(cs, rs, mL, r, j, l, tr, done, trans(e, cong((n : Nat) => appendList<Cell>(rs, Cons<Cell>(MkCell(MkGap(mL, n), j, l), Nil<Cell>)), er)), inv));
+      Short(lt) =>
+        MkLoop(rs, t1, MkGap(mL, rem), appendList<Block>(file(j, S(l)), gapOnto(tr, done)), j - 1,
+               Took(so, stayStep(cs, rs, mL, rem, j, l, tr, done, e, inv, live, quietOf(S(l), rs, lensLast(cs, rs, g, j, l, e, inv.lens), small), lt)), stayInv(cs, rs, MkGap(mL, rem), j, l, tr, done, e, inv));
+    };
+  };
+}
+
+// Challenge: "The digits alternate between indicating the length of a file and the length of free space": the cells of
+// the map, from a file of ID id (or a free digit before it) with `pend` free blocks waiting; a file of no blocks makes no
+// cell, and its free blocks wait for the next one
+function cellsOf(id : Int, isFile : Bool, ds : DiskMap, pend : Nat) -> List<Cell> = switch ds {
+  Nil => Nil<Cell>;
+  Cons(d, rest) => isFile ? (switch digitNat(d) {
+                              Z => cellsOf(id + 1, false, rest, pend);
+                              S(l) => Cons<Cell>(MkCell(MkGap(Nil<Placed>, pend), id, l), cellsOf(id + 1, false, rest, Z));
+                            })
+                          : cellsOf(id, true, rest, natAdd(digitNat(d), pend));
+}
+// Helper: the free blocks after the last file with blocks
+function trailOf(isFile : Bool, ds : DiskMap, pend : Nat) -> Nat = switch ds {
+  Nil => pend;
+  Cons(d, rest) => isFile ? (switch digitNat(d) { Z => trailOf(false, rest, pend); S(l) => trailOf(false, rest, Z); })
+                          : trailOf(true, rest, natAdd(digitNat(d), pend));
+}
+
+// THE CELLS ARE THE MAP: the free blocks waiting and the map's disk are the cells and the trailing gap
+erased function layoutCells(id : Int, isFile : Bool, ds : DiskMap, pend : Nat)
+    -> Id<Disk>[appendList<Block>(space(pend), layout(id, isFile, ds)), cellsOnto(cellsOf(id, isFile, ds, pend), gapOnto(MkGap(Nil<Placed>, trailOf(isFile, ds, pend)), Nil<Block>))] {
+  return switch ds {
+    Nil => Refl;
+    Cons(d, rest) => layoutStep(id, isFile, d, rest, pend);
+  };
+}
+erased function layoutStep(id : Int, isFile : Bool, d : Digit, rest : DiskMap, pend : Nat)
+    -> Id<Disk>[appendList<Block>(space(pend), layout(id, isFile, Cons<Digit>(d, rest))),
+                cellsOnto(cellsOf(id, isFile, Cons<Digit>(d, rest), pend), gapOnto(MkGap(Nil<Placed>, trailOf(isFile, Cons<Digit>(d, rest), pend)), Nil<Block>))] {
+  if (isFile) {
+    return switch d {
+      D0 => layoutCells(id + 1, false, rest, pend);
+      D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 =>
+        cong((w : Disk) => appendList<Block>(space(pend), appendList<Block>(file(id, digitNat(d)), w)), layoutCells(id + 1, false, rest, Z));
+    };
+  }
+  return trans(sym(spaceAdd(pend, digitNat(d), layout(id, true, rest))),
+               trans(cong((n : Nat) => appendList<Block>(space(n), layout(id, true, rest)), plusComm(pend, digitNat(d))),
+                     layoutCells(id, true, rest, natAdd(digitNat(d), pend))));
+}
+// the IDs of the cells rise, after lo and up to the last ID the map gives
+erased function risingInit(lo : Option<Int>, id : Int, isFile : Bool, ds : DiskMap, pend : Nat, h : IsTrue(beyond(lo, id)))
+    -> IsTrue(rising(lo, cellIds(cellsOf(id, isFile, ds, pend)), topId(id, isFile, ds))) {
+  return switch ds {
+    Nil => switch lo { None => trivial; Some(x) => lePrev(x, id, h); };
+    Cons(d, rest) => risingStep(lo, id, isFile, d, rest, pend, h);
+  };
+}
+erased function risingStep(lo : Option<Int>, id : Int, isFile : Bool, d : Digit, rest : DiskMap, pend : Nat, h : IsTrue(beyond(lo, id)))
+    -> IsTrue(rising(lo, cellIds(cellsOf(id, isFile, Cons<Digit>(d, rest), pend)), topId(id, isFile, Cons<Digit>(d, rest)))) {
+  if (isFile) {
+    return switch d {
+      D0 => risingInit(lo, id + 1, false, rest, pend, beyondUp(lo, id, h));
+      D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 =>
+        andI(beyond(lo, id), rising(Some<Int>(id), cellIds(cellsOf(id + 1, false, rest, Z)), topId(id + 1, false, rest)), h,
+             risingInit(Some<Int>(id), id + 1, false, rest, Z, idIsTrue(id < id + 1, ltSucc(id))));
+    };
+  }
+  return risingInit(lo, id, true, rest, natAdd(digitNat(d), pend), h);
+}
+erased function beyondUp(lo : Option<Int>, id : Int, h : IsTrue(beyond(lo, id))) -> IsTrue(beyond(lo, id + 1)) = switch lo {
+  None => trivial;
+  Some(x) => idIsTrue(x < id + 1, ltTrans(x, id, id + 1, isTrueId(x < id, h), ltSucc(id)));
+}
+// no file has moved yet
+erased function upsInit(j : Int, id : Int, isFile : Bool, ds : DiskMap, pend : Nat) -> IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), cellsOf(id, isFile, ds, pend))) {
+  return switch ds {
+    Nil => trivial;
+    Cons(d, rest) => upsStep(j, id, isFile, d, rest, pend);
+  };
+}
+erased function upsStep(j : Int, id : Int, isFile : Bool, d : Digit, rest : DiskMap, pend : Nat)
+    -> IsTrue(allWith<Cell>((c : Cell) => cellUp(j, c), cellsOf(id, isFile, Cons<Digit>(d, rest), pend))) {
+  if (isFile) {
+    return switch d {
+      D0 => upsInit(j, id + 1, false, rest, pend);
+      D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => upsInit(j, id + 1, false, rest, Z);
+    };
+  }
+  return upsInit(j, id, true, rest, natAdd(digitNat(d), pend));
+}
+
+// the cells' files have at most nine blocks: each is a digit
+erased function lensInit(id : Int, isFile : Bool, ds : DiskMap, pend : Nat) -> IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), cellsOf(id, isFile, ds, pend))) {
+  return switch ds {
+    Nil => trivial;
+    Cons(d, rest) => lensStep(id, isFile, d, rest, pend);
+  };
+}
+erased function lensStep(id : Int, isFile : Bool, d : Digit, rest : DiskMap, pend : Nat)
+    -> IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), cellsOf(id, isFile, Cons<Digit>(d, rest), pend))) {
+  if (isFile) {
+    return switch d {
+      D0 => lensInit(id + 1, false, rest, pend);
+      D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => lensInit(id + 1, false, rest, Z);
+    };
+  }
+  return lensInit(id, true, rest, natAdd(digitNat(d), pend));
+}
+
+// THE START: the map's cells in a tree, its last free blocks the trailing gap, nothing done, and the highest ID to attempt
+function begin(ds : DiskMap) -> Loop(start(ds)) =
+  switch maxTreeOf<Cell>(cellSize, cellsOf(0, true, ds, Z)) {
+    MkMaxTreeOf(xs, t, e) => MkLoop(xs, t, MkGap(Nil<Placed>, trailOf(true, ds, Z)), Nil<Block>, topId(0, true, ds), beginSo(ds, xs, e), beginInv(ds, xs, e));
+  }
+erased function beginSo(ds : DiskMap, xs : List<Cell>, e : Id<List<Cell>>[xs, cellsOf(0, true, ds, Z)])
+    -> SoFar<St>(Attempt, start(ds))[At(diskAt(xs, MkGap(Nil<Placed>, trailOf(true, ds, Z)), Nil<Block>), topId(0, true, ds))] =
+  transportT<St>((st : St) => SoFar<St>(Attempt, start(ds))[st],
+                 cong((d : Disk) => At(d, topId(0, true, ds)),
+                      trans(layoutCells(0, true, ds, Z), cong((w : List<Cell>) => cellsOnto(w, gapOnto(MkGap(Nil<Placed>, trailOf(true, ds, Z)), Nil<Block>)), sym(e)))))(Begun)
+erased function beginInv(ds : DiskMap, xs : List<Cell>, e : Id<List<Cell>>[xs, cellsOf(0, true, ds, Z)])
+    -> Inv(xs, MkGap(Nil<Placed>, trailOf(true, ds, Z)), Nil<Block>, topId(0, true, ds)) =
+  MkInv(transport((w : List<Cell>) => IsTrue(rising(None<Int>, cellIds(w), topId(0, true, ds))), sym(e))(risingInit(None<Int>, 0, true, ds, Z, trivial)),
+        transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellUp(topId(0, true, ds), c), w)), sym(e))(upsInit(topId(0, true, ds), 0, true, ds, Z)),
+        trivial, trivial,
+        transport((w : List<Cell>) => IsTrue(allWith<Cell>((c : Cell) => cellSmall(c), w)), sym(e))(lensInit(0, true, ds, Z)))
+
+// Challenge: "What is the resulting filesystem checksum?": the attempts on the map's disk, run
+function rearrange(ds : DiskMap) -> Rearranged(start(ds)) = run(start(ds), begin(ds))
+
+// ---------------------------------------------------------------------------
+// 7. Reading
+// ---------------------------------------------------------------------------
+//
+// As in part 1 (lib/reading.fab): the map is read by printing back, one character per digit.
+
+// the map read from a line, and its files moved: the number with the proof (section 2) that it is the checksum of every
+// end of the attempts from the map's disk
+data Answer(line : String) {
+  MkAnswer(read : Read<Digit>(showDigit, charsOf(line)), done : Rearranged(start(read.items)))
+}
+function answer(line : String) -> Option<Answer(line)> = switch readBack<Digit>(showDigit, guessDigit, charsOf(line)) {
+  None => None;
+  Some(read) => Some(MkAnswer(read, rearrange(read.items)));
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day09/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(switch lineOf(exactLines(txt)) {
+    None => "refused: the disk map is not a single line";
+    Some(line) => switch answer(line) {
+      None => "refused: the disk map is not all digits";
+      Some(a) => showInt(a.done.n);
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pins: the puzzle's picture, at compile time
+// ---------------------------------------------------------------------------
+//
+// The proofs show that the program computes the specification as written. These pins show that the
+// specification is the puzzle's: each line of its picture is one attempt, the end is where the attempts stop,
+// and its checksum is 2858, so every answer for the example is 2858 (`onlyEnd`).
+
+// Challenge: "00...111...2...333.44.5555.6666.777.888899, 0099.111...2...333.44.5555.6666.777.8888..,
+// 0099.1117772...333.44.5555.6666.....8888.., 0099.111777244.333....5555.6666.....8888..,
+// 00992111777.44.333....5555.6666.....8888..": the four moves, and the six files that stay in between
+erased function try9() -> Attempt(start(mapText("2333133121414131402")), At(blocksOf("0099.111...2...333.44.5555.6666.777.8888.."), 8)) =
+  Moves(9, S(S(Z)), blocksOf("00"), blocksOf(".111...2...333.44.5555.6666.777.8888"), blocksOf(""), trivial, trivial, trivial, trivial, trivial, Refl, Refl)
+erased function try8() -> Attempt(At(blocksOf("0099.111...2...333.44.5555.6666.777.8888.."), 8), At(blocksOf("0099.111...2...333.44.5555.6666.777.8888.."), 7)) =
+  Stays(8, S(S(S(S(Z)))), blocksOf("0099.111...2...333.44.5555.6666.777."), blocksOf(".."), trivial, trivial, trivial, trivial, Refl, Refl)
+erased function try7() -> Attempt(At(blocksOf("0099.111...2...333.44.5555.6666.777.8888.."), 7), At(blocksOf("0099.1117772...333.44.5555.6666.....8888.."), 6)) =
+  Moves(7, S(S(S(Z))), blocksOf("0099.111"), blocksOf("2...333.44.5555.6666."), blocksOf(".8888.."), trivial, trivial, trivial, trivial, trivial, Refl, Refl)
+erased function try6() -> Attempt(At(blocksOf("0099.1117772...333.44.5555.6666.....8888.."), 6), At(blocksOf("0099.1117772...333.44.5555.6666.....8888.."), 5)) =
+  Stays(6, S(S(S(S(Z)))), blocksOf("0099.1117772...333.44.5555."), blocksOf(".....8888.."), trivial, trivial, trivial, trivial, Refl, Refl)
+erased function try5() -> Attempt(At(blocksOf("0099.1117772...333.44.5555.6666.....8888.."), 5), At(blocksOf("0099.1117772...333.44.5555.6666.....8888.."), 4)) =
+  Stays(5, S(S(S(S(Z)))), blocksOf("0099.1117772...333.44."), blocksOf(".6666.....8888.."), trivial, trivial, trivial, trivial, Refl, Refl)
+erased function try4() -> Attempt(At(blocksOf("0099.1117772...333.44.5555.6666.....8888.."), 4), At(blocksOf("0099.111777244.333....5555.6666.....8888.."), 3)) =
+  Moves(4, S(S(Z)), blocksOf("0099.1117772"), blocksOf(".333."), blocksOf(".5555.6666.....8888.."), trivial, trivial, trivial, trivial, trivial, Refl, Refl)
+erased function try3() -> Attempt(At(blocksOf("0099.111777244.333....5555.6666.....8888.."), 3), At(blocksOf("0099.111777244.333....5555.6666.....8888.."), 2)) =
+  Stays(3, S(S(S(Z))), blocksOf("0099.111777244."), blocksOf("....5555.6666.....8888.."), trivial, trivial, trivial, trivial, Refl, Refl)
+erased function try2() -> Attempt(At(blocksOf("0099.111777244.333....5555.6666.....8888.."), 2), At(blocksOf("00992111777.44.333....5555.6666.....8888.."), 1)) =
+  Moves(2, S(Z), blocksOf("0099"), blocksOf("111777"), blocksOf("44.333....5555.6666.....8888.."), trivial, trivial, trivial, trivial, trivial, Refl, Refl)
+erased function try1() -> Attempt(At(blocksOf("00992111777.44.333....5555.6666.....8888.."), 1), At(blocksOf("00992111777.44.333....5555.6666.....8888.."), 0)) =
+  Stays(1, S(S(S(Z))), blocksOf("00992"), blocksOf("777.44.333....5555.6666.....8888.."), trivial, trivial, trivial, trivial, Refl, Refl)
+erased function try0() -> Attempt(At(blocksOf("00992111777.44.333....5555.6666.....8888.."), 0), At(blocksOf("00992111777.44.333....5555.6666.....8888.."), 0 - 1)) =
+  Stays(0, S(S(Z)), blocksOf(""), blocksOf("992111777.44.333....5555.6666.....8888.."), trivial, trivial, trivial, trivial, Refl, Refl)
+// and after file 0 the attempts stop
+erased function exampleTrace() -> Ends<St>(Attempt, finished)[start(mapText("2333133121414131402")), At(blocksOf("00992111777.44.333....5555.6666.....8888.."), 0 - 1)] =
+  Go(try9(), Go(try8(), Go(try7(), Go(try6(), Go(try5(), Go(try4(), Go(try3(), Go(try2(), Go(try1(), Go(try0(), Stop(trivial)))))))))))
+// Challenge: "the process ... checksum ... in this new example would be 2858"
+const exampleSum : Id<Int>[checksum(blocksOf("00992111777.44.333....5555.6666.....8888..")), 2858] = Refl;
+// so every answer for the example is 2858, whatever program built it
+erased function exampleAnswer(r : Rearranged(start(mapText("2333133121414131402")))) -> Id<Int>[r.n, 2858] =
+  trans(onlyEnd(start(mapText("2333133121414131402")), r, At(blocksOf("00992111777.44.333....5555.6666.....8888.."), 0 - 1), exampleTrace()), exampleSum)
+
+// Challenge: "attempt to move whole files to the leftmost span of free space blocks": a file of length zero has no blocks,
+// so the free blocks on its two sides are one span (0..[1]..2: file 2 fits the span of four), and it "stays" with none
+erased function emptyMoves() -> Attempt(start(mapText("12021")), At(blocksOf("02...."), 1)) =
+  Moves(2, S(Z), blocksOf("0"), blocksOf("..."), blocksOf(""), trivial, trivial, trivial, trivial, trivial, Refl, Refl)
+erased function emptyStays() -> Attempt(At(blocksOf("02...."), 1), At(blocksOf("02...."), 0)) =
+  Stays(1, Z, blocksOf(""), blocksOf("02...."), trivial, trivial, trivial, trivial, Refl, Refl)
+erased function emptyZero() -> Attempt(At(blocksOf("02...."), 0), At(blocksOf("02...."), 0 - 1)) =
+  Stays(0, S(Z), blocksOf(""), blocksOf("2...."), trivial, trivial, trivial, trivial, Refl, Refl)
+erased function emptyTrace() -> Ends<St>(Attempt, finished)[start(mapText("12021")), At(blocksOf("02...."), 0 - 1)] =
+  Go(emptyMoves(), Go(emptyStays(), Go(emptyZero(), Stop(trivial))))
+const emptySum : Id<Int>[checksum(blocksOf("02....")), 2] = Refl;
+erased function emptyAnswer(r : Rearranged(start(mapText("12021")))) -> Id<Int>[r.n, 2] =
+  trans(onlyEnd(start(mapText("12021")), r, At(blocksOf("02...."), 0 - 1), emptyTrace()), emptySum)

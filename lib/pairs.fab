@@ -45,6 +45,8 @@
 // From its part 2 (P12): `elemCount` (a member that passes q makes `tally(q, xs)` positive), `tallyFound` (a positive
 // count gives a witness, `Found`), `countSkip` (the count stays positive past an element that fails), and
 // `allWithMapIn`, `allPairsMapIn` (every pair passes a test of the images: every pair of the mapped list passes it).
+// From 2024 Day 9 part 2 (P13): `allWithFst`, `allWithSnd`, `allWithApp` (every element of xs ++ ys passes, exactly when every
+// element of xs and of ys does), `allWithImp` (every element passes a test implied by one they pass).
 // From 2024 Day 7 (P11): `sumTried`, `sumDecided` for decisions that may give up (`Option<Decided(f(x))>`): the sum, or none.
 // `noneHowMany` (nothing has the property: none) and `howManyIs` (the number written another way) are small
 // pieces of lib/howmany.fab's kind that the proofs here needed.
@@ -835,6 +837,37 @@ erased function allPairsMapIn<A, B>(g : (B, B) -> Bool, f : (A) -> B, xs : List<
     allPairsMapIn<A, B>(g, f, rest)(andR(allWith<A>((y : A) => g(f(x), f(y)), rest), allPairs<A>((a : A, b : A) => g(f(a), f(b)), rest), h)));
 }
 
+// ---------------------------------------------------------------------------
+// P13. `allWith` over two lists joined, and through an implication (2024 Day 9 part 2)
+// ---------------------------------------------------------------------------
+
+// every element of xs ++ ys passes g: every element of xs does, and every element of ys
+erased function allWithFst<A>(g : (A) -> Bool, xs : List<A>, ys : List<A>)
+    -> (h : IsTrue(allWith<A>(g, appendList<A>(xs, ys)))) -> IsTrue(allWith<A>(g, xs)) = switch xs {
+  Nil => (h) => trivial;
+  Cons(x, rest) => (h) => andI(g(x), allWith<A>(g, rest), andL(g(x), allWith<A>(g, appendList<A>(rest, ys)), h),
+                                allWithFst<A>(g, rest, ys)(andR(g(x), allWith<A>(g, appendList<A>(rest, ys)), h)));
+}
+erased function allWithSnd<A>(g : (A) -> Bool, xs : List<A>, ys : List<A>)
+    -> (h : IsTrue(allWith<A>(g, appendList<A>(xs, ys)))) -> IsTrue(allWith<A>(g, ys)) = switch xs {
+  Nil => (h) => h;
+  Cons(x, rest) => (h) => allWithSnd<A>(g, rest, ys)(andR(g(x), allWith<A>(g, appendList<A>(rest, ys)), h));
+}
+// and back: both halves pass, so the whole does
+erased function allWithApp<A>(g : (A) -> Bool, xs : List<A>, ys : List<A>, hx : IsTrue(allWith<A>(g, xs)))
+    -> (hy : IsTrue(allWith<A>(g, ys))) -> IsTrue(allWith<A>(g, appendList<A>(xs, ys))) = switch xs {
+  Nil => (hy) => hy;
+  Cons(x, rest) => (hy) => andI(g(x), allWith<A>(g, appendList<A>(rest, ys)), andL(g(x), allWith<A>(g, rest), hx),
+                                 allWithApp<A>(g, rest, ys, andR(g(x), allWith<A>(g, rest), hx))(hy));
+}
+// a test that implies another at every element: every element passes the other
+erased function allWithImp<A>(f : (A) -> Bool, g : (A) -> Bool, imp : (x : A) -> (h : IsTrue(f(x))) -> IsTrue(g(x)), xs : List<A>)
+    -> (h : IsTrue(allWith<A>(f, xs))) -> IsTrue(allWith<A>(g, xs)) = switch xs {
+  Nil => (h) => trivial;
+  Cons(x, rest) => (h) => andI(g(x), allWith<A>(g, rest), imp(x)(andL(f(x), allWith<A>(f, rest), h)),
+                                allWithImp<A>(f, g, imp, rest)(andR(f(x), allWith<A>(f, rest), h)));
+}
+
 export {
   allWithOf, allSwap, allBoth, allBothL, allBothR, pairsAllOut, pairsAllIn, allYes, allNo, decideAllWith, decideAllFrom,
   pairsYes, pairsNo, decideAllPairs, decidePairsFrom, sumWhere, Summed, MkSummed, sumPass, sumFail, sumWalk, sumDecided, sumTriedWalk, sumTried,
@@ -847,6 +880,6 @@ export {
   passesOpt, atPasses, passing, firstIf, laterAt, firstHowMany, tallyIs, tallyAcc, tallyAccIs,
   pairOpt, pairAt, pairsOf, countPairs, headPair, tailPair, headOf, onward, countPairsIs, countPairsAcc, countPairsAccIs,
   okOpt, pairOk, allWith, allPairs, allWithAt, allPairsAt,
-  pairOptMono, pairIfMono, pairAtMono,
+  pairOptMono, pairIfMono, pairAtMono, allWithFst, allWithSnd, allWithApp, allWithImp,
   succIfPos, succIfStays, countHere, countThere, elemCount, tallyFound, countSkip, allWithMapIn, allPairsMapIn
 }

@@ -13,12 +13,14 @@ const $ffiInBytes = (f, r) => $u8is(r) ? r : $ffiBad(f, 'its result must be Byte
 const $irr = () => $irr;
 
 const $v$IO$0 = { tag: "IO" };
+const Option = () => "Option";
 const None = { tag: "None" };
 const Some = (value) => ({ tag: "Some", value });
 
 const Z = { tag: "Z" };
 const S = (pred) => ({ tag: "S", pred });
 
+const List = () => "List";
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
@@ -167,6 +169,27 @@ function reverseOnto($p0, $p1) {
     switch ($v.tag) {
       case "Nil": { return acc; }
       default: { let h = $v.head; let t = $v.tail; $p0 = t; $p1 = Cons(h, acc); continue; }
+    }
+  }
+}
+
+function joinWith(sep, xs) {
+  const $s = xs;
+  switch ($s.tag) {
+    case "Nil": { return ""; }
+    default: return joinAcc(sep, $s.tail, $s.head);
+  }
+}
+
+function joinAcc($p0, $p1, $p2) {
+  while (true) {
+    let sep = $p0;
+    let xs = $p1;
+    let acc = $p2;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let h = $v.head; let t = $v.tail; $p0 = sep; $p1 = t; $p2 = acc + (sep + h); continue; }
     }
   }
 }
@@ -356,6 +379,112 @@ function noReturn(l) {
   return endsWith(l, "\r") ? l.slice(Number(0n), Number(BigInt(l.length) - 1n)) : l;
 }
 
+const DiskMap = List;
+
+const Block = Option;
+
+const Disk = List;
+
+function layout($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let id = $p0;
+    let file = $p1;
+    let ds = $p2;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let d = $v.head; let rest = $v.tail; if (file) {
+  let $ap = replicate(intToNat(digitInt(d)), Some(id));
+  while (true) {
+    if ($ap.tag !== "Cons") {
+      break;
+    } else {
+}
+    let $an = Cons($ap.head, undefined);
+    if ($t === undefined) {
+      $h = $an;
+    } else {
+      $t.tail = $an;
+    }
+    $t = $an;
+    $ap = $ap.tail;
+  }
+  $p0 = id + 1n;
+  $p1 = false;
+  $p2 = rest;
+  continue;
+} else {
+  let $ap = replicate(intToNat(digitInt(d)), None);
+  while (true) {
+    if ($ap.tag !== "Cons") {
+      break;
+    } else {
+}
+    let $an = Cons($ap.head, undefined);
+    if ($t === undefined) {
+      $h = $an;
+    } else {
+      $t.tail = $an;
+    }
+    $t = $an;
+    $ap = $ap.tail;
+  }
+  $p0 = id;
+  $p1 = true;
+  $p2 = rest;
+  continue;
+} }
+    }
+  }
+}
+
+function disk(ds) {
+  return layout(0n, true, ds);
+}
+
+function isFile(b) {
+  const $s = b;
+  switch ($s.tag) {
+    case "None": { return false; }
+    default: return true;
+  }
+}
+
+function isFree(b) {
+  const $s = b;
+  switch ($s.tag) {
+    case "None": { return true; }
+    default: return false;
+  }
+}
+
+function worth(p, b) {
+  const $s = b;
+  switch ($s.tag) {
+    case "None": { return 0n; }
+    default: return p * $s.value;
+  }
+}
+
+function checksumFrom(p, d) {
+  const $s = d;
+  switch ($s.tag) {
+    case "Nil": { return 0n; }
+    default: return worth(p, $s.head) + checksumFrom(p + 1n, $s.tail);
+  }
+}
+
+function checksum(d) {
+  return checksumFrom(0n, d);
+}
+
 function layoutRev($p0, $p1, $p2, $p3) {
   while (true) {
     let id = $p0;
@@ -453,6 +582,30 @@ function answer(line) {
     case "None": { return None; }
     default: { let read = $s.value; return Some(MkAnswer(read, compactMap(read.items))); }
   }
+}
+
+function showBlock(b) {
+  const $s = b;
+  switch ($s.tag) {
+    case "None": { return "."; }
+    default: return showInt($s.value);
+  }
+}
+
+function drawing(d) {
+  return joinWith("", map(showBlock, d));
+}
+
+function mapText(s) {
+  return map(guessDigit, charsOf(s));
+}
+
+function blockOf(c) {
+  return String$whas$wEq.eq(c, ".") ? None : Some(digitInt(guessDigit(c)));
+}
+
+function blocksOf(s) {
+  return map(blockOf, charsOf(s));
 }
 
 function main() {
