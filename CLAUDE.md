@@ -206,6 +206,10 @@ From its part 2: `natprops.fab` N23 (`divUnique`, `remUnique`: a · m + r = b ·
 From 2024 Day 8: `whereIn` with `holdsAt` (`grid.fab` G10; `where` misses nothing: every position whose element is there and passes is listed),
 `hereIf`, `thereIf` (`elem.fab`; membership in `s ? Cons(y, ys) : ys`).
 From its part 2: `nthLt` (`list.fab` L12; a found index is in range), `widest` + `widestAt` (`grid.fab` G11; the longest row, none longer).
+From 2024 Day 9: `run.fab` (`Ends<A>(step, done)[a, e]`, a process that steps until it stops, with steps in `Type`; `Forced`, `Stuck` and `endsOne`:
+one step per state and none from a stopped one give one end; `SoFar` + `soFarEnds`: the steps so far, as a loop keeps them), `cut.fab` (`firstCut`,
+`lastCut`: a cut at the first failing element after only passing ones, or before only passing ones, is in one place; `appendCancel`, `consHead`,
+`consTail`, `Snoc` + `snocOf`: a list of length k + 1 as its front and its last element, `revOntoApp`, `allWithRevOnto`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -426,7 +430,10 @@ input and needs no rank), tested in two halves: each mark's pair makes it an ant
 the map, walked over a list proven to miss no antenna, with the specification's own equation as a guard where truncated subtraction would
 make up a place (2024 Day 8), and "every place of a line" tested one row at a time, the line's column in a row the solution of a linear
 equation whose quotient and remainder are a hint, so that the uniqueness of division turns a nonzero remainder into "no place in this
-row", with the induction over the rows written once for any row test as a Π type (2024 Day 8 part 2).
+row", with the induction over the rows written once for any row test as a Π type (2024 Day 8 part 2), and a process "do this until that holds"
+as a relation (a step is a witness: the cut that the puzzle's sentence describes, with the proofs that it is the right one) with a theorem
+that it has one end, which is also the test of the specification's wording, and two pointers with no run-time check at all, proven to be
+the process by an invariant that carries the moves so far (2024 Day 9).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1932,6 +1939,37 @@ effect function main() -{IO}-> Unit {
 - **A hint bug the input lets through needs a case each.** Walking by b − a without the gcd, and stopping at the first place off a ragged
   map, both print 927 on our input (no pair there has a common factor, no line leaves a row and comes back); `cases/common-factor`
   and `cases/reentry` refuse them.
+
+### The release, 0.48.1 (2024 Day 9)
+
+- **Write every implicit in a hypothesis that a `switch … Refl` refines, constructors included.** With
+  `el : Id<List<Option<Int>>>[Cons(Some(x), l1), appendList(m, restL)]`, after `switch m` to `Cons(h, t)`, `switch el { Refl => … }` is
+  ``cannot refine index `appendList<?A<x, l1, …>>(t, restL)` against `l1` of constructor Refl — no without-K unification rule decides this
+  equation. Match at a generic index instead …``: the element type, fixed by `Id<List<Option<Int>>>`, is still a metavariable there, and the
+  message points at the without-K rules instead. `appendList<Option<Int>>(m, restL)` fixes that one, and the same error comes back for
+  `Some<?A<…>>(x)`. Annotated, `Cons<Option<Int>>(Some<Int>(x), l1)`, it checks. The day's file writes them everywhere (`<Block>`, `<Int>`), the
+  simplest rule that holds.
+- **A half-annotated hypothesis can run the compiler out of stack.** With `el`'s `Cons(Some(x), l1)` unannotated, a constructor argument
+  `cong((n : Nat) => predN(n), ek)` (next to an `IsTrue(…)` field) is ``budget error: the compiler ran out of JavaScript stack; the program is
+  not judged ill-typed …``; the same proof behind a lemma (`predEq`) checks, and so does the inline `cong` once `el` is annotated (25 lines
+  reproduce it; without the `IsTrue` field it checks).
+- **A specification that contains the program's run can still be wrong**: "the leftmost free block" weakened to "any free block" still has
+  every move the two pointers make, and the program's proof doesn't notice. The theorem that the process has one end (`onlyEnd`, from
+  `Forced` and `Stuck`) is refused instead. Prove uniqueness for a "do this until" specification: it is what makes it say "the".
+- **`appendList(xs, f(rest))` is a loop too**: the plain and `--opt` bundles emit `layout` (`appendList(replicate(…), layout(…))`) as a
+  `while (true)` building the list front first. We had written a reversed loop (`layoutRev`) to avoid a stack overflow that a 200,000-digit map
+  doesn't cause; it stays because it saves building the disk twice (0.62 s against 0.78 s on the input × 10). Measure before working around a stack.
+- **An equation between two different recursive functions, a call against `reverseOnto`, checks**: `Id<Disk>[layoutRev(id, file, ds, acc),
+  reverseOnto(layout(id, file, ds), acc)]` by induction with one lemma, as 2024 Day 3's guess predicts (the sides differ at the top once unfolded).
+- **A trace pinned move by move is cheap; a pin through the program isn't needed.** Each line of the puzzle's trace as a `const` of type
+  `Move(blocksOf("…"), blocksOf("…"))` with the cut written out, chained with `Go`, checks in well under a second for twelve moves; running the
+  program on the example in a pin cost 10 s. With the uniqueness theorem, an `erased function` taking *any* answer for the example proves
+  its number (`exampleAnswer`): the trace's end is the only end.
+- **Names across `lib/` modules, again**: `lib/steps.fab` has a type `Steps` and `lib/rangesum.fab` a constructor `Start`, so `lib/run.fab`'s
+  family is `SoFar` with `Begun`/`Took`. Grep `lib/` before naming a type or constructor there.
+- A checksum from the wrong position (`checksumFrom(1, d)`), with the pins removed, is not a mismatch but
+  `budget error: definitions force too deeply (force budget 103)` at the lemma that compares it with `checksumFrom(0, …)`: 2024 Day 3 part 2's
+  "one recursive function at two first arguments".
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

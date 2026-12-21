@@ -1,0 +1,140 @@
+// lib/cut.fab: a list cut at one element, read from the front or from the back.
+//
+//     import { revOntoApp, allWithRevOnto, appendCancel, consHead, consTail, firstCut, lastCut, Snoc, MkSnoc, snocOf } from "../../lib/cut.fab"
+//
+// Written here (2024 Day 9). A specification that says "the first element that fails a test" or "the last element
+// that fails it" can name it by a cut, `a ++ [c] ++ r` with every element of `a` passing and `c` failing, without a
+// search; these lemmas say that such a cut is in one place, so that the thing it names is one thing:
+//   - `firstCut`: two cuts at a failing element with only passing elements before it have the same front;
+//   - `lastCut`: two cuts at a failing element with only passing elements after it have the same front (by
+//     induction from the front too: a front that is too short leaves the other failing element in a tail that
+//     passes);
+//   - `appendCancel`: a common front cancels, and `consHead`/`consTail` take one cell apart, for any element type
+//     (a `switch` on such an `Id` would need the element type to be a set).
+// A list read from both ends, as a loop that keeps two pointers reads it:
+//   - `Snoc`/`snocOf`: a list of length S(k) is its first k elements and one more;
+//   - `revOntoApp`: reversing a list made of two onto a stack is reversing the second onto the reversed first, so
+//     that `reverseOnto(xs ++ [y], acc)` is `Cons(y, reverseOnto(xs, acc))` by computation after it;
+//   - `allWithRevOnto`: a test that holds on two lists holds on one reversed onto the other.
+// Every lemma is `erased`: nothing reaches the JavaScript.
+
+import { List, Cons, Nil, appendList, reverseOnto, lengthNat } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { andL, andR, andI } from "./prop.fab"
+import { transport } from "./id.fab"
+import { headOf, tailOf } from "./list.fab"
+import { someInj } from "./option.fab"
+import { predN } from "./nat.fab"
+import { allWith } from "./pairs.fab"
+
+// ---------------------------------------------------------------------------
+// C1. One cell of a list, for any element type
+// ---------------------------------------------------------------------------
+
+erased function consHead<A>(x : A, r : List<A>, y : A, s : List<A>, e : Id<List<A>>[Cons(x, r), Cons(y, s)]) -> Id<A>[x, y] =
+  someInj<A>(x, y, cong((w : List<A>) => headOf<A>(w), e))
+erased function consTail<A>(x : A, r : List<A>, y : A, s : List<A>, e : Id<List<A>>[Cons(x, r), Cons(y, s)]) -> Id<List<A>>[r, s] =
+  cong((w : List<A>) => tailOf<A>(w), e)
+
+// xs ++ ys = xs ++ zs gives ys = zs
+erased function appendCancel<A>(xs : List<A>, ys : List<A>, zs : List<A>, e : Id<List<A>>[appendList<A>(xs, ys), appendList<A>(xs, zs)])
+    -> Id<List<A>>[ys, zs] = switch xs {
+  Nil => e;
+  Cons(x, rest) => appendCancel<A>(rest, ys, zs, consTail<A>(x, appendList<A>(rest, ys), x, appendList<A>(rest, zs), e));
+}
+
+// ---------------------------------------------------------------------------
+// C2. Reversal onto a stack
+// ---------------------------------------------------------------------------
+
+// reversing xs ++ ys onto acc: xs first, then ys on top
+erased function revOntoApp<A>(xs : List<A>, ys : List<A>, acc : List<A>)
+    -> Id<List<A>>[reverseOnto<A>(appendList<A>(xs, ys), acc), reverseOnto<A>(ys, reverseOnto<A>(xs, acc))] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => revOntoApp<A>(rest, ys, Cons(x, acc));
+}
+
+// a test that every element of xs and of acc passes, every element of xs reversed onto acc passes
+erased function allWithRevOnto<A>(g : (A) -> Bool, xs : List<A>, acc : List<A>, hx : IsTrue(allWith<A>(g, xs)))
+    -> (ha : IsTrue(allWith<A>(g, acc))) -> IsTrue(allWith<A>(g, reverseOnto<A>(xs, acc))) = switch xs {
+  Nil => (ha) => ha;
+  Cons(x, rest) => (ha) => allWithRevOnto<A>(g, rest, Cons(x, acc), andR(g(x), allWith<A>(g, rest), hx))
+                             (andI(g(x), allWith<A>(g, acc), andL(g(x), allWith<A>(g, rest), hx), ha));
+}
+
+// ---------------------------------------------------------------------------
+// C3. The first and the last element that fail a test
+// ---------------------------------------------------------------------------
+
+// c fails g, and c = y with y passing: impossible
+erased function failsPass<A>(g : (A) -> Bool, c : A, y : A, fc : Id<Bool>[g(c), false], cy : Id<A>[c, y], gy : IsTrue(g(y))) -> IsTrue(false) =
+  transport((z : Bool) => IsTrue(z), fc)(transport((v : A) => IsTrue(g(v)), sym(cy))(gy))
+
+// a cut at c where no element after it fails g, and an element d further on that fails g: impossible
+erased function failsLater<A>(g : (A) -> Bool, t : List<A>, d : A, s : List<A>, fd : Id<Bool>[g(d), false])
+    -> (h : IsTrue(allWith<A>(g, appendList<A>(t, Cons(d, s))))) -> IsTrue(false) = switch t {
+  Nil => (h) => failsPass<A>(g, d, d, fd, Refl, andL(g(d), allWith<A>(g, s), h));
+  Cons(x, rest) => (h) => failsLater<A>(g, rest, d, s, fd)(andR(g(x), allWith<A>(g, appendList<A>(rest, Cons(d, s))), h));
+}
+
+// a ++ [c] ++ r = b ++ [d] ++ s, every element of a and of b passes g, c and d fail it: a = b (so c = d and r = s too,
+// by `appendCancel` and `consHead`/`consTail`). By induction on both fronts: one that is shorter would put the other's
+// failing element at its own failing place
+erased function firstCut<A>(g : (A) -> Bool, a : List<A>, b : List<A>, c : A, d : A, r : List<A>, s : List<A>,
+    fc : Id<Bool>[g(c), false], fd : Id<Bool>[g(d), false], ha : IsTrue(allWith<A>(g, a)), hb : IsTrue(allWith<A>(g, b)),
+    e : Id<List<A>>[appendList<A>(a, Cons(c, r)), appendList<A>(b, Cons(d, s))]) -> Id<List<A>>[a, b] = switch a {
+  Nil => switch b {
+    Nil => Refl;
+    Cons(y, t) => switch failsPass<A>(g, c, y, fc, consHead<A>(c, r, y, appendList<A>(t, Cons(d, s)), e), andL(g(y), allWith<A>(g, t), hb)) { };
+  };
+  Cons(x, ta) => switch b {
+    Nil => switch failsPass<A>(g, d, x, fd, sym(consHead<A>(x, appendList<A>(ta, Cons(c, r)), d, s, e)), andL(g(x), allWith<A>(g, ta), ha)) { };
+    Cons(y, tb) => trans(cong((v : A) => Cons(v, ta), consHead<A>(x, appendList<A>(ta, Cons(c, r)), y, appendList<A>(tb, Cons(d, s)), e)),
+                         cong((w : List<A>) => Cons(y, w),
+                              firstCut<A>(g, ta, tb, c, d, r, s, fc, fd, andR(g(x), allWith<A>(g, ta), ha), andR(g(y), allWith<A>(g, tb), hb),
+                                          consTail<A>(x, appendList<A>(ta, Cons(c, r)), y, appendList<A>(tb, Cons(d, s)), e))));
+  };
+}
+
+// m ++ [c] ++ r = n ++ [d] ++ s, every element of r and of s passes g, c and d fail it: m = n (so c = d and r = s too).
+// By induction on both fronts: one that is shorter leaves the other's failing element in its own tail, which passes
+erased function lastCut<A>(g : (A) -> Bool, m : List<A>, n : List<A>, c : A, d : A, r : List<A>, s : List<A>,
+    fc : Id<Bool>[g(c), false], fd : Id<Bool>[g(d), false], hr : IsTrue(allWith<A>(g, r)), hs : IsTrue(allWith<A>(g, s)),
+    e : Id<List<A>>[appendList<A>(m, Cons(c, r)), appendList<A>(n, Cons(d, s))]) -> Id<List<A>>[m, n] = switch m {
+  Nil => switch n {
+    Nil => Refl;
+    Cons(y, t) => switch failsLater<A>(g, t, d, s, fd)(transport((w : List<A>) => IsTrue(allWith<A>(g, w)), consTail<A>(c, r, y, appendList<A>(t, Cons(d, s)), e))(hr)) { };
+  };
+  Cons(x, tm) => switch n {
+    Nil => switch failsLater<A>(g, tm, c, r, fc)(transport((w : List<A>) => IsTrue(allWith<A>(g, w)), sym(consTail<A>(x, appendList<A>(tm, Cons(c, r)), d, s, e)))(hs)) { };
+    Cons(y, tn) => trans(cong((v : A) => Cons(v, tm), consHead<A>(x, appendList<A>(tm, Cons(c, r)), y, appendList<A>(tn, Cons(d, s)), e)),
+                         cong((w : List<A>) => Cons(y, w),
+                              lastCut<A>(g, tm, tn, c, d, r, s, fc, fd, hr, hs,
+                                         consTail<A>(x, appendList<A>(tm, Cons(c, r)), y, appendList<A>(tn, Cons(d, s)), e))));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// C4. The last element
+// ---------------------------------------------------------------------------
+
+// a list of length S(k): its first k elements, and the last one
+data Snoc<A>(xs : List<A>, k : Nat) {
+  MkSnoc(front : List<A>, last : A, whole : Id<List<A>>[xs, appendList<A>(front, Cons(last, Nil<A>))], len : Id<Nat>[lengthNat<A>(front), k])
+}
+
+erased function snocOf<A>(xs : List<A>, k : Nat, e : Id<Nat>[lengthNat<A>(xs), S(k)]) -> Snoc<A>(xs, k) = switch xs {
+  Nil => impossible "the empty list has length zero";
+  Cons(x, rest) => switch k {
+    Z => switch rest { Nil => MkSnoc(Nil<A>, x, Refl, Refl); Cons(y, more) => impossible "a list of two has length two"; };
+    S(j) => snocCons<A>(x, rest, j, snocOf<A>(rest, j, cong((n : Nat) => predN(n), e)));
+  };
+}
+erased function snocCons<A>(x : A, rest : List<A>, j : Nat, v : Snoc<A>(rest, j)) -> Snoc<A>(Cons(x, rest), S(j)) = switch v {
+  MkSnoc(front, last, whole, len) => MkSnoc(Cons(x, front), last, cong((w : List<A>) => Cons(x, w), whole), cong((n : Nat) => S(n), len));
+}
+
+export { consHead, consTail, appendCancel, revOntoApp, allWithRevOnto, failsPass, failsLater, firstCut, lastCut, Snoc, MkSnoc, snocOf, snocCons }

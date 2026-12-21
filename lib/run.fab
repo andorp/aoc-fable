@@ -1,0 +1,64 @@
+// lib/run.fab: a process that takes steps until it stops, and where it ends.
+//
+//     import { Ends, Stop, Go, SoFar, Begun, Took, Forced, Stuck, endsOne, soFarEnds } from "../../lib/run.fab"
+//
+// Written here (2024 Day 9). A puzzle that says "do this until that holds" has a specification of this shape:
+// `Ends<A>(step, done)[a, e]`, the process from a ends at e: e is a itself when `done(a)` holds (`Stop`), or the end
+// from a state one step on (`Go`). The step is a relation (`step : (A, A) -> Type`), so it can say what a step is
+// (a move between two pictures) without saying how to find one.
+//
+// Such a specification can describe nothing (no end) or several ends. `endsOne` proves that it has at most one end,
+// from two facts about the steps: at most one step leaves each state (`Forced`), and none leaves a state where the
+// process stops (`Stuck`). An answer that names one end then names the end.
+//
+// `SoFar<A>(step, from)[b]`, the steps taken so far, built at the end (`Took`): what a loop that moves forward
+// keeps, one step per round. `soFarEnds` puts it in front of an end from where the loop stopped.
+//
+// Everything is in types and `erased` lemmas: a program that uses it has none of it in the JavaScript.
+
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, sym } from "fable:id"
+import { transportT } from "./id.fab"
+
+// the process from a ends at e
+data Ends<A>(step : (A, A) -> Type, done : (A) -> Bool)[a : A, e : A] {
+    Stop<a : A>(fin : IsTrue(done(a))) -> Ends<A>(step, done)[a, a]
+  | Go<a : A, b : A, e : A>(first : step(a, b), rest : Ends<A>(step, done)[b, e]) -> Ends<A>(step, done)[a, e]
+}
+
+// at most one step leaves each state
+function Forced<A>(step : (A, A) -> Type) -> Type = (a : A, b : A, c : A, s : step(a, b), t : step(a, c)) -> Id<A>[b, c]
+
+// no step leaves a state where the process stops
+function Stuck<A>(step : (A, A) -> Type, done : (A) -> Bool) -> Prop = (a : A, b : A, h : IsTrue(done(a)), s : step(a, b)) -> Absurd
+
+// THE END IS ONE: two ends of the process from a are the same state. By induction on the first: a stop can't be
+// a step, and two first steps go to one state, from which the rest are two ends of one process
+erased function endsOne<A>(step : (A, A) -> Type, done : (A) -> Bool, one : Forced<A>(step), stuck : Stuck<A>(step, done),
+    a : A, e1 : A, e2 : A, p : Ends<A>(step, done)[a, e1], q : Ends<A>(step, done)[a, e2]) -> Id<A>[e1, e2] = switch p {
+  Stop<a1>(fin) => switch q {
+    Stop<a2>(fin2) => Refl;
+    Go<a2, c, e>(first2, rest2) => switch stuck(a, c, fin, first2) { };
+  };
+  Go<a1, b, e>(first, rest) => switch q {
+    Stop<a2>(fin2) => switch stuck(a, b, fin2, first) { };
+    Go<a2, c, f>(first2, rest2) =>
+      endsOne<A>(step, done, one, stuck, b, e1, e2, rest,
+                 transportT<A>((x : A) => Ends<A>(step, done)[x, e2], sym(one(a, b, c, first, first2)))(rest2));
+  };
+}
+
+// the steps taken from `from`, the last one at the end
+data SoFar<A>(step : (A, A) -> Type, from : A)[b : A] {
+    Begun -> SoFar<A>(step, from)[from]
+  | Took<b : A, c : A>(before : SoFar<A>(step, from)[b], last : step(b, c)) -> SoFar<A>(step, from)[c]
+}
+
+// steps from `from` to b, then an end from b: an end from `from`
+erased function soFarEnds<A>(step : (A, A) -> Type, done : (A) -> Bool, from : A, b : A, e : A, st : SoFar<A>(step, from)[b], en : Ends<A>(step, done)[b, e])
+    -> Ends<A>(step, done)[from, e] = switch st {
+  Begun => en;
+  Took<m, b1>(before, last) => soFarEnds<A>(step, done, from, m, e, before, Go(last, en));
+}
+
+export { Ends, Stop, Go, Forced, Stuck, endsOne, SoFar, Begun, Took, soFarEnds }

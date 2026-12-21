@@ -1,0 +1,590 @@
+// 2024 Day 9, part 1: the filesystem checksum after compacting the disk one block at a time.
+//
+//   fable run 2024/day09/part1.fab 2024/day09/example   # 1928
+//   fable run 2024/day09/part1.fab 2024/day09/input
+//
+// The tutorial is 2024/day09/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day09/part1.md)
+// ===========================================================================
+//
+//   (a) "The digits alternate between indicating the length of a file and the length of free space"
+//                              -> `DiskMap`, the digits (lib/decimal.fab's `Digit`), and `layout`,
+//                                 which expands them into blocks, a file's and then a gap's    (sections 1, 2)
+//   (b) "Each file on disk also has an ID number based on the order of the files as they appear
+//        before they are rearranged, starting with ID 0"
+//                              -> `layout`'s `id`: 0 for the first file, one more after each
+//                                 file, also after a file of length zero                      (section 2)
+//   (c) "move file blocks one at a time from the end of the disk to the leftmost free space block"
+//                              -> `Move(d, e)`: d is a ++ [free] ++ m ++ [file x] ++ z with only
+//                                 file blocks in a (so that free block is the leftmost) and only
+//                                 free space in z (so that file block is the last one), and e has
+//                                 x in the free block's place and free space in x's   (section 2)
+//   (d) "until there are no gaps remaining between file blocks"
+//                              -> `compact(d)`: after the first free block, only free space; and
+//                                 lib/run.fab's `Ends(Move, compact)[d, e]`: moves from d until a
+//                                 compact disk e                                       (section 2)
+//   (e) "add up the result of multiplying each of these blocks' position with the file ID number it
+//        contains. The leftmost block is in position 0. If a block contains free space, skip it"
+//                              -> `checksum`                                           (section 2)
+//   (f) "What is the resulting filesystem checksum?"
+//                              -> `Compacted(d)`: a number, an end e of the process from d, and the
+//                                 proof that the number is e's checksum; and `onlyEnd`: every end
+//                                 of the process is e, so the number is *the* checksum (section 3)
+//   (g) "it is a single, very long line"
+//                              -> `lineOf`: one line, and `answer`: its characters read back as
+//                                 digits (lib/reading.fab); anything else is refused   (section 6)
+//
+// Section 7 pins the specification on the puzzle's pictures: the disks of 12345 and of the example,
+// both traces move by move, the example's end and its checksum 1928.
+//
+// Assumed by the puzzle and proven here: the process ends (the program builds an end), and it ends in
+// one place (a move is forced, and none leaves a compact disk: `onlyEnd`).
+//
+// The program is the usual two pointers (section 5): one walks from the left over the disk, one from the
+// right over the disk reversed, and the checksum is added up as the left pointer goes. It is proven to
+// be the process (section 4): every round keeps an invariant (`Inv`) that names the disk the moves so far
+// have made, and the moves themselves (lib/run.fab's `SoFar`). There is no run-time check and no refusal
+// but the reading's.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, appendList, replicate, reverseOnto, reverse, lengthNat, map, joinWith } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { not } from "../../lib/prop.fab"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { transport, transportT } from "../../lib/id.fab"
+import { predEq } from "../../lib/natprops.fab"
+import { appendAssoc, appendNil, reverseReverse, revOntoAppend } from "../../lib/list.fab"
+import { allWith } from "../../lib/pairs.fab"
+import { consTail, appendCancel, revOntoApp, allWithRevOnto, failsLater, firstCut, lastCut, Snoc, MkSnoc, snocOf } from "../../lib/cut.fab"
+import { Ends, Stop, Go, endsOne, SoFar, Begun, Took, soFarEnds } from "../../lib/run.fab"
+import { Digit, D0, digitNat, digitInt, digitOf } from "../../lib/decimal.fab"
+import { Read, readBack, exactLines, charsOf } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The disk map
+// ---------------------------------------------------------------------------
+
+// Challenge: "The disk map uses a dense format", "The digits alternate between indicating the length of
+// a file and the length of free space": the digits, in their order
+const DiskMap : Type = List<Digit>;
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "Using one character for each block where digits are the file ID and . is free space": a
+// block holds a file's ID, or free space
+const Block : Type = Option<Int>;
+const Disk : Type = List<Block>;
+
+// Challenge: "a disk map like 12345 would represent a one-block file, two blocks of free space, a
+// three-block file, four blocks of free space, and then a five-block file", "Each file on disk also has
+// an ID number based on the order of the files ... starting with ID 0": the blocks, left to right. `file`
+// says which kind of length the next digit is; the ID goes up after each file
+function layout(id : Int, file : Bool, ds : DiskMap) -> Disk = switch ds {
+  Nil => Nil;
+  Cons(d, rest) => file ? appendList<Block>(replicate(digitNat(d), Some<Int>(id)), layout(id + 1, false, rest))
+                        : appendList<Block>(replicate(digitNat(d), None<Int>), layout(id, true, rest));
+}
+function disk(ds : DiskMap) -> Disk = layout(0, true, ds)
+
+// Helper: what a block holds
+function isFile(b : Block) -> Bool = switch b { None => false; Some(x) => true; }
+function isFree(b : Block) -> Bool = switch b { None => true; Some(x) => false; }
+
+// Helper: a disk cut for a move, before it (free space, then the file block x further on) and after it
+// (x, then free space)
+function unmoved(a : Disk, m : Disk, x : Int, z : Disk) -> Disk = appendList<Block>(a, Cons<Block>(None<Int>, appendList<Block>(m, Cons<Block>(Some<Int>(x), z))))
+function moved(a : Disk, m : Disk, x : Int, z : Disk) -> Disk = appendList<Block>(a, Cons<Block>(Some<Int>(x), appendList<Block>(m, Cons<Block>(None<Int>, z))))
+
+// Challenge: "move file blocks one at a time from the end of the disk to the leftmost free space
+// block": one move from d to e. The free block is the leftmost one: only file blocks come before it (a).
+// The file block x is the last one: only free space comes after it (z). The rest (m) stays where it is
+data Move(d : Disk, e : Disk) {
+  MkMove(a : Disk, m : Disk, x : Int, z : Disk,
+         files : IsTrue(allWith<Block>(isFile, a)), free : IsTrue(allWith<Block>(isFree, z)),
+         from : Id<Disk>[d, unmoved(a, m, x, z)],
+         to : Id<Disk>[e, moved(a, m, x, z)])
+}
+
+// Challenge: "until there are no gaps remaining between file blocks": after the first free block, only
+// free space
+function compact(d : Disk) -> Bool = switch d {
+  Nil => true;
+  Cons(b, rest) => switch b { None => allWith<Block>(isFree, rest); Some(x) => compact(rest); };
+}
+
+// Challenge: "add up the result of multiplying each of these blocks' position with the file ID number it
+// contains. The leftmost block is in position 0. If a block contains free space, skip it instead"
+function worth(p : Int, b : Block) -> Int = switch b { None => 0; Some(x) => p * x; }
+function checksumFrom(p : Int, d : Disk) -> Int = switch d { Nil => 0; Cons(b, rest) => worth(p, b) + checksumFrom(p + 1, rest); }
+function checksum(d : Disk) -> Int = checksumFrom(0, d)
+
+// Challenge: "Compact the amphipod's hard drive using the process he requested. What is the resulting
+// filesystem checksum?": a number, an end e of the moves from d, and the proof that the number is e's
+// checksum. `onlyEnd` (section 3) makes e the only end
+data Compacted(d : Disk) {
+  MkCompacted(n : Int, erased e : Disk, erased ends : Ends<Disk>(Move, compact)[d, e], erased ok : Id<Int>[n, checksum(e)])
+}
+
+// ---------------------------------------------------------------------------
+// 3. The process has one end
+// ---------------------------------------------------------------------------
+//
+// A move is forced: the leftmost free block is in one place (a cut whose front holds only file blocks,
+// lib/cut.fab's `firstCut`), and so is the last file block (`lastCut`). So two moves from one disk go to
+// one disk, and lib/run.fab's `endsOne` makes any two ends of the process the same disk. Without this, a
+// specification whose move picked any free block would still describe the program's run, and its checksum
+// would not be the puzzle's answer.
+
+// Helper: two cuts of one disk, as the two moves see it, are the same cut; so the moves put the same
+// block in the same place
+erased function sameMove(a1 : Disk, m1 : Disk, x1 : Int, z1 : Disk, a2 : Disk, m2 : Disk, x2 : Int, z2 : Disk,
+    f1 : IsTrue(allWith<Block>(isFile, a1)), f2 : IsTrue(allWith<Block>(isFile, a2)),
+    r1 : IsTrue(allWith<Block>(isFree, z1)), r2 : IsTrue(allWith<Block>(isFree, z2)),
+    e : Id<Disk>[unmoved(a1, m1, x1, z1), unmoved(a2, m2, x2, z2)])
+    -> Id<Disk>[moved(a1, m1, x1, z1), moved(a2, m2, x2, z2)] =
+  sameFront(a1, m1, x1, z1, a2, m2, x2, z2, r1, r2,
+            firstCut<Block>(isFile, a1, a2, None<Int>, None<Int>, appendList<Block>(m1, Cons<Block>(Some<Int>(x1), z1)), appendList<Block>(m2, Cons<Block>(Some<Int>(x2), z2)), Refl, Refl, f1, f2, e), e)
+erased function sameFront(a1 : Disk, m1 : Disk, x1 : Int, z1 : Disk, a2 : Disk, m2 : Disk, x2 : Int, z2 : Disk,
+    r1 : IsTrue(allWith<Block>(isFree, z1)), r2 : IsTrue(allWith<Block>(isFree, z2)), ea : Id<Disk>[a1, a2],
+    e : Id<Disk>[unmoved(a1, m1, x1, z1), unmoved(a2, m2, x2, z2)])
+    -> Id<Disk>[moved(a1, m1, x1, z1), moved(a2, m2, x2, z2)] = switch ea {
+  Refl => sameBack(a1, m1, x1, z1, m2, x2, z2, r1, r2,
+                   consTail<Block>(None<Int>, appendList<Block>(m1, Cons<Block>(Some<Int>(x1), z1)), None<Int>, appendList<Block>(m2, Cons<Block>(Some<Int>(x2), z2)),
+                                   appendCancel<Block>(a1, Cons<Block>(None<Int>, appendList<Block>(m1, Cons<Block>(Some<Int>(x1), z1))), Cons<Block>(None<Int>, appendList<Block>(m2, Cons<Block>(Some<Int>(x2), z2))), e)));
+}
+erased function sameBack(a : Disk, m1 : Disk, x1 : Int, z1 : Disk, m2 : Disk, x2 : Int, z2 : Disk,
+    r1 : IsTrue(allWith<Block>(isFree, z1)), r2 : IsTrue(allWith<Block>(isFree, z2)),
+    t : Id<Disk>[appendList<Block>(m1, Cons<Block>(Some<Int>(x1), z1)), appendList<Block>(m2, Cons<Block>(Some<Int>(x2), z2))])
+    -> Id<Disk>[moved(a, m1, x1, z1), moved(a, m2, x2, z2)] =
+  sameMiddle(a, m1, x1, z1, m2, x2, z2, lastCut<Block>(isFree, m1, m2, Some<Int>(x1), Some<Int>(x2), z1, z2, Refl, Refl, r1, r2, t), t)
+erased function sameMiddle(a : Disk, m1 : Disk, x1 : Int, z1 : Disk, m2 : Disk, x2 : Int, z2 : Disk, em : Id<Disk>[m1, m2],
+    t : Id<Disk>[appendList<Block>(m1, Cons<Block>(Some<Int>(x1), z1)), appendList<Block>(m2, Cons<Block>(Some<Int>(x2), z2))])
+    -> Id<Disk>[moved(a, m1, x1, z1), moved(a, m2, x2, z2)] = switch em {
+  Refl => sameLast(a, m1, x1, z1, x2, z2, appendCancel<Block>(m1, Cons<Block>(Some<Int>(x1), z1), Cons<Block>(Some<Int>(x2), z2), t));
+}
+erased function sameLast(a : Disk, m : Disk, x1 : Int, z1 : Disk, x2 : Int, z2 : Disk, u : Id<Disk>[Cons<Block>(Some<Int>(x1), z1), Cons<Block>(Some<Int>(x2), z2)])
+    -> Id<Disk>[moved(a, m, x1, z1), moved(a, m, x2, z2)] = switch u {
+  Refl => Refl;
+}
+
+// A MOVE IS FORCED: two moves from one disk go to one disk
+erased function moveOne(d : Disk, e1 : Disk, e2 : Disk, s : Move(d, e1), t : Move(d, e2)) -> Id<Disk>[e1, e2] = switch s {
+  MkMove(a1, m1, x1, z1, f1, r1, from1, to1) => switch t {
+    MkMove(a2, m2, x2, z2, f2, r2, from2, to2) =>
+      trans(to1, trans(sameMove(a1, m1, x1, z1, a2, m2, x2, z2, f1, f2, r1, r2, trans(sym(from1), from2)), sym(to2)));
+  };
+}
+
+// Helper: a disk with a free block before a file block is not compact
+erased function notCompact(a : Disk, m : Disk, x : Int, z : Disk, f : IsTrue(allWith<Block>(isFile, a)))
+    -> (h : IsTrue(compact(unmoved(a, m, x, z)))) -> Absurd = switch a {
+  Nil => (h) => switch failsLater<Block>(isFree, m, Some<Int>(x), z, Refl)(h) { };
+  Cons(b, t) => switch b {
+    None => (h) => switch f { };
+    Some(y) => (h) => notCompact(t, m, x, z, f)(h);
+  };
+}
+
+// NO MOVE LEAVES A COMPACT DISK
+erased function compactStuck(d : Disk, e : Disk, h : IsTrue(compact(d)), s : Move(d, e)) -> Absurd = switch s {
+  MkMove(a, m, x, z, f, r, from, to) => notCompact(a, m, x, z, f)(transport<Disk>((w : Disk) => IsTrue(compact(w)), from)(h));
+}
+
+// THE ANSWER IS THE CHECKSUM OF EVERY END: whatever disk the process ends at, its checksum is the number
+erased function onlyEnd(d : Disk, c : Compacted(d), e : Disk, en : Ends<Disk>(Move, compact)[d, e]) -> Id<Int>[c.n, checksum(e)] = switch c {
+  MkCompacted(n, e0, ends, ok) => trans(ok, cong((w : Disk) => checksum(w), endsOne<Disk>(Move, compact, moveOne, compactStuck, d, e0, e, ends, en)));
+}
+
+// ---------------------------------------------------------------------------
+// 4. The invariant of the two pointers, and why each round keeps it
+// ---------------------------------------------------------------------------
+//
+// The loop of section 5 has a position i, a count k, the disk from the left (l) and from the right,
+// reversed (r), and the checksum so far (acc). In the disk the moves so far have made, the first i blocks
+// are done: only file blocks, left in place or moved there (`aRev`, newest first). After them comes a
+// middle of k blocks that no move has touched (`m`), and then free space (`z`). l starts with m, and r with
+// m reversed; acc is the checksum of the done blocks. A round looks at the middle's two ends:
+//   - a file block on the left: it stays, and is done;
+//   - free space on the right: it stays, and joins z;
+//   - free space on the left and a file block on the right: this is the puzzle's move (the left one is the
+//     leftmost free block, the right one the last file block), and both are done.
+// When the middle is empty, the disk is compact, and acc is its checksum.
+
+// Helper: the invariant, as erased fields: the done blocks newest first, the middle, the free space at the end,
+// what l and r hold past the middle, the moves so far, and how i, k, l, r and acc stand to them
+data Inv(d : Disk, i : Int, k : Nat, l : Disk, r : Disk, acc : Int) {
+  MkInv(aRev : Disk, m : Disk, z : Disk, restL : Disk, restR : Disk,
+        files : IsTrue(allWith<Block>(isFile, aRev)), free : IsTrue(allWith<Block>(isFree, z)),
+        done : SoFar<Disk>(Move, d)[reverseOnto<Block>(aRev, appendList<Block>(m, z))],
+        el : Id<Disk>[l, appendList<Block>(m, restL)], er : Id<Disk>[r, reverseOnto<Block>(m, restR)], ek : Id<Nat>[lengthNat<Block>(m), k],
+        ei : Id<Int>[i, natToInt(lengthNat<Block>(aRev))], eacc : Id<Int>[acc, checksumFrom(0, reverse<Block>(aRev))])
+}
+
+// Helper: the checksum of a disk with done blocks in front: theirs, plus the rest's from where they end
+erased function csRevOnto(p : Int, a : Disk, t : Disk)
+    -> Id<Int>[checksumFrom(p, reverseOnto<Block>(a, t)), checksumFrom(p, reverseOnto<Block>(a, Nil<Block>)) + checksumFrom(p + natToInt(lengthNat<Block>(a)), t)] = switch a {
+  Nil => Refl;
+  Cons(x, rest) => trans(csRevOnto(p, rest, Cons<Block>(x, t)),
+                         sym(cong((w : Int) => w + checksumFrom(p + natToInt(lengthNat<Block>(Cons<Block>(x, rest))), t), csRevOnto(p, rest, Cons<Block>(x, Nil<Block>)))));
+}
+
+// Helper: free space adds nothing to the checksum ("If a block contains free space, skip it")
+erased function freeZero(p : Int, z : Disk) -> (h : IsTrue(allWith<Block>(isFree, z))) -> Id<Int>[checksumFrom(p, z), 0] = switch z {
+  Nil => (h) => Refl;
+  Cons(b, rest) => switch b { None => (h) => freeZero(p + 1, rest)(h); Some(x) => (h) => switch h { }; };
+}
+
+// Helper: one more done block, at position i: the checksum grows by i times its ID
+erased function oneMore(a : Disk, i : Int, acc : Int, x : Int, ei : Id<Int>[i, natToInt(lengthNat<Block>(a))], eacc : Id<Int>[acc, checksumFrom(0, reverse<Block>(a))])
+    -> Id<Int>[acc + i * x, checksumFrom(0, reverse<Block>(Cons<Block>(Some<Int>(x), a)))] =
+  trans(cong((w : Int) => w + i * x, eacc),
+        trans(cong((j : Int) => checksumFrom(0, reverse<Block>(a)) + j * x, ei), sym(csRevOnto(0, a, Cons<Block>(Some<Int>(x), Nil<Block>)))))
+
+// Helper: done blocks in front of a compact disk, or free space alone: compact
+erased function compactRevOnto(a : Disk, t : Disk, f : IsTrue(allWith<Block>(isFile, a))) -> (h : IsTrue(compact(t))) -> IsTrue(compact(reverseOnto<Block>(a, t))) = switch a {
+  Nil => (h) => h;
+  Cons(b, rest) => switch b { None => (h) => switch f { }; Some(x) => (h) => compactRevOnto(rest, Cons<Block>(Some<Int>(x), t), f)(h); };
+}
+erased function freeCompact(z : Disk) -> (h : IsTrue(allWith<Block>(isFree, z))) -> IsTrue(compact(z)) = switch z {
+  Nil => (h) => trivial;
+  Cons(b, rest) => switch b { None => (h) => h; Some(x) => (h) => switch h { }; };
+}
+
+// ROUND 1: a file block on the left stays where it is, and is done
+erased function invLeft(d : Disk, i : Int, k : Nat, x : Int, l1 : Disk, r : Disk, acc : Int, inv : Inv(d, i, S(k), Cons<Block>(Some<Int>(x), l1), r, acc))
+    -> Inv(d, i + 1, k, l1, r, acc + i * x) = switch inv {
+  MkInv(aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc) => leftBy(d, i, k, x, l1, r, acc, aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc);
+}
+erased function leftBy(d : Disk, i : Int, k : Nat, x : Int, l1 : Disk, r : Disk, acc : Int, aRev : Disk, m : Disk, z : Disk, restL : Disk, restR : Disk,
+    files : IsTrue(allWith<Block>(isFile, aRev)), free : IsTrue(allWith<Block>(isFree, z)), done : SoFar<Disk>(Move, d)[reverseOnto<Block>(aRev, appendList<Block>(m, z))],
+    el : Id<Disk>[Cons<Block>(Some<Int>(x), l1), appendList<Block>(m, restL)], er : Id<Disk>[r, reverseOnto<Block>(m, restR)], ek : Id<Nat>[lengthNat<Block>(m), S(k)],
+    ei : Id<Int>[i, natToInt(lengthNat<Block>(aRev))], eacc : Id<Int>[acc, checksumFrom(0, reverse<Block>(aRev))]) -> Inv(d, i + 1, k, l1, r, acc + i * x) = switch m {
+  Nil => impossible "the middle has S(k) blocks";
+  Cons(h, t) => switch el {
+    Refl => MkInv(Cons<Block>(Some<Int>(x), aRev), t, z, restL, Cons<Block>(Some<Int>(x), restR), files, free, done, Refl, er, predEq(lengthNat<Block>(t), k, ek),
+                  cong((w : Int) => w + 1, ei), oneMore(aRev, i, acc, x, ei, eacc));
+  };
+}
+
+// ROUND 2: free space on the right stays where it is, and joins the free space at the end
+erased function invRight(d : Disk, i : Int, k : Nat, l : Disk, r1 : Disk, acc : Int, inv : Inv(d, i, S(k), l, Cons<Block>(None<Int>, r1), acc))
+    -> Inv(d, i, k, l, r1, acc) = switch inv {
+  MkInv(aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc) =>
+    rightBy(d, i, k, l, r1, acc, aRev, m, z, restL, restR, files, free, done, el, er, ei, eacc, snocOf<Block>(m, k, ek));
+}
+erased function rightBy(d : Disk, i : Int, k : Nat, l : Disk, r1 : Disk, acc : Int, aRev : Disk, m : Disk, z : Disk, restL : Disk, restR : Disk,
+    files : IsTrue(allWith<Block>(isFile, aRev)), free : IsTrue(allWith<Block>(isFree, z)), done : SoFar<Disk>(Move, d)[reverseOnto<Block>(aRev, appendList<Block>(m, z))],
+    el : Id<Disk>[l, appendList<Block>(m, restL)], er : Id<Disk>[Cons<Block>(None<Int>, r1), reverseOnto<Block>(m, restR)],
+    ei : Id<Int>[i, natToInt(lengthNat<Block>(aRev))], eacc : Id<Int>[acc, checksumFrom(0, reverse<Block>(aRev))], v : Snoc<Block>(m, k)) -> Inv(d, i, k, l, r1, acc) = switch v {
+  MkSnoc(front, last, whole, len) => switch whole {
+    Refl => rightLast(d, i, k, l, r1, acc, aRev, front, last, z, restL, restR, files, free, done, el, trans(er, revOntoApp<Block>(front, Cons<Block>(last, Nil<Block>), restR)), len, ei, eacc);
+  };
+}
+erased function rightLast(d : Disk, i : Int, k : Nat, l : Disk, r1 : Disk, acc : Int, aRev : Disk, front : Disk, last : Block, z : Disk, restL : Disk, restR : Disk,
+    files : IsTrue(allWith<Block>(isFile, aRev)), free : IsTrue(allWith<Block>(isFree, z)),
+    done : SoFar<Disk>(Move, d)[reverseOnto<Block>(aRev, appendList<Block>(appendList<Block>(front, Cons<Block>(last, Nil<Block>)), z))],
+    el : Id<Disk>[l, appendList<Block>(appendList<Block>(front, Cons<Block>(last, Nil<Block>)), restL)], er : Id<Disk>[Cons<Block>(None<Int>, r1), Cons<Block>(last, reverseOnto<Block>(front, restR))],
+    len : Id<Nat>[lengthNat<Block>(front), k], ei : Id<Int>[i, natToInt(lengthNat<Block>(aRev))], eacc : Id<Int>[acc, checksumFrom(0, reverse<Block>(aRev))]) -> Inv(d, i, k, l, r1, acc) = switch er {
+  Refl => MkInv(aRev, front, Cons<Block>(None<Int>, z), Cons<Block>(None<Int>, restL), restR, files, free,
+                transportT<Disk>((w : Disk) => SoFar<Disk>(Move, d)[reverseOnto<Block>(aRev, w)], appendAssoc<Block>(front, Cons<Block>(None<Int>, Nil<Block>), z))(done),
+                trans(el, appendAssoc<Block>(front, Cons<Block>(None<Int>, Nil<Block>), restL)), Refl, len, ei, eacc);
+}
+
+// ROUND 3: free space on the left and a file block on the right: the puzzle's move, and both are done
+erased function invMove(d : Disk, i : Int, k : Nat, l1 : Disk, y : Int, r1 : Disk, acc : Int, inv : Inv(d, i, S(S(k)), Cons<Block>(None<Int>, l1), Cons<Block>(Some<Int>(y), r1), acc))
+    -> Inv(d, i + 1, k, l1, r1, acc + i * y) = switch inv {
+  MkInv(aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc) => moveBy(d, i, k, l1, y, r1, acc, aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc);
+}
+erased function moveBy(d : Disk, i : Int, k : Nat, l1 : Disk, y : Int, r1 : Disk, acc : Int, aRev : Disk, m : Disk, z : Disk, restL : Disk, restR : Disk,
+    files : IsTrue(allWith<Block>(isFile, aRev)), free : IsTrue(allWith<Block>(isFree, z)), done : SoFar<Disk>(Move, d)[reverseOnto<Block>(aRev, appendList<Block>(m, z))],
+    el : Id<Disk>[Cons<Block>(None<Int>, l1), appendList<Block>(m, restL)], er : Id<Disk>[Cons<Block>(Some<Int>(y), r1), reverseOnto<Block>(m, restR)], ek : Id<Nat>[lengthNat<Block>(m), S(S(k))],
+    ei : Id<Int>[i, natToInt(lengthNat<Block>(aRev))], eacc : Id<Int>[acc, checksumFrom(0, reverse<Block>(aRev))]) -> Inv(d, i + 1, k, l1, r1, acc + i * y) = switch m {
+  Nil => impossible "the middle has S(S(k)) blocks";
+  Cons(h, t) => switch el {
+    Refl => moveSplit(d, i, k, y, r1, acc, aRev, t, z, restL, restR, files, free, done, er, ei, eacc, snocOf<Block>(t, k, predEq(lengthNat<Block>(t), S(k), ek)));
+  };
+}
+erased function moveSplit(d : Disk, i : Int, k : Nat, y : Int, r1 : Disk, acc : Int, aRev : Disk, t : Disk, z : Disk, restL : Disk, restR : Disk,
+    files : IsTrue(allWith<Block>(isFile, aRev)), free : IsTrue(allWith<Block>(isFree, z)),
+    done : SoFar<Disk>(Move, d)[reverseOnto<Block>(aRev, Cons<Block>(None<Int>, appendList<Block>(t, z)))],
+    er : Id<Disk>[Cons<Block>(Some<Int>(y), r1), reverseOnto<Block>(t, Cons<Block>(None<Int>, restR))],
+    ei : Id<Int>[i, natToInt(lengthNat<Block>(aRev))], eacc : Id<Int>[acc, checksumFrom(0, reverse<Block>(aRev))], v : Snoc<Block>(t, k))
+    -> Inv(d, i + 1, k, appendList<Block>(t, restL), r1, acc + i * y) = switch v {
+  MkSnoc(front, last, whole, len) => switch whole {
+    Refl => moveLast(d, i, k, y, r1, acc, aRev, front, last, z, restL, restR, files, free, done,
+                     trans(er, revOntoApp<Block>(front, Cons<Block>(last, Nil<Block>), Cons<Block>(None<Int>, restR))), len, ei, eacc);
+  };
+}
+erased function moveLast(d : Disk, i : Int, k : Nat, y : Int, r1 : Disk, acc : Int, aRev : Disk, front : Disk, last : Block, z : Disk, restL : Disk, restR : Disk,
+    files : IsTrue(allWith<Block>(isFile, aRev)), free : IsTrue(allWith<Block>(isFree, z)),
+    done : SoFar<Disk>(Move, d)[reverseOnto<Block>(aRev, Cons<Block>(None<Int>, appendList<Block>(appendList<Block>(front, Cons<Block>(last, Nil<Block>)), z)))],
+    er : Id<Disk>[Cons<Block>(Some<Int>(y), r1), Cons<Block>(last, reverseOnto<Block>(front, Cons<Block>(None<Int>, restR)))],
+    len : Id<Nat>[lengthNat<Block>(front), k], ei : Id<Int>[i, natToInt(lengthNat<Block>(aRev))], eacc : Id<Int>[acc, checksumFrom(0, reverse<Block>(aRev))])
+    -> Inv(d, i + 1, k, appendList<Block>(appendList<Block>(front, Cons<Block>(last, Nil<Block>)), restL), r1, acc + i * y) = switch er {
+  Refl => MkInv(Cons<Block>(Some<Int>(y), aRev), front, Cons<Block>(None<Int>, z), Cons<Block>(Some<Int>(y), restL), Cons<Block>(None<Int>, restR), files, free,
+                Took(done, theMove(aRev, front, y, z, files, free)),
+                appendAssoc<Block>(front, Cons<Block>(Some<Int>(y), Nil<Block>), restL), Refl, len, cong((w : Int) => w + 1, ei), oneMore(aRev, i, acc, y, ei, eacc));
+}
+
+// Helper: the move itself: the done blocks are the front, all file blocks, and z is free space
+erased function theMove(aRev : Disk, front : Disk, y : Int, z : Disk, files : IsTrue(allWith<Block>(isFile, aRev)), free : IsTrue(allWith<Block>(isFree, z)))
+    -> Move(reverseOnto<Block>(aRev, Cons<Block>(None<Int>, appendList<Block>(appendList<Block>(front, Cons<Block>(Some<Int>(y), Nil<Block>)), z))),
+            reverseOnto<Block>(aRev, Cons<Block>(Some<Int>(y), appendList<Block>(front, Cons<Block>(None<Int>, z))))) =
+  MkMove(reverse<Block>(aRev), front, y, z, allWithRevOnto<Block>(isFile, aRev, Nil<Block>, files)(trivial), free,
+         trans(cong((w : Disk) => reverseOnto<Block>(aRev, Cons<Block>(None<Int>, w)), appendAssoc<Block>(front, Cons<Block>(Some<Int>(y), Nil<Block>), z)),
+               revOntoAppend<Block>(aRev, Cons<Block>(None<Int>, appendList<Block>(front, Cons<Block>(Some<Int>(y), z))))),
+         revOntoAppend<Block>(aRev, Cons<Block>(Some<Int>(y), appendList<Block>(front, Cons<Block>(None<Int>, z)))))
+
+// THE START: nothing done, the whole disk in the middle, no move yet
+erased function invStart(ds : DiskMap, r : Disk, l : Disk, er : Id<Disk>[r, reverseOnto<Block>(disk(ds), Nil<Block>)], el : Id<Disk>[l, reverseOnto<Block>(r, Nil<Block>)])
+    -> Inv(disk(ds), 0, lengthNat<Block>(l), l, r, 0) =
+  startBy(disk(ds), r, l, er, trans(el, trans(cong((w : Disk) => reverseOnto<Block>(w, Nil<Block>), er), trans(reverseReverse<Block>(disk(ds)), sym(appendNil<Block>(disk(ds)))))))
+erased function startBy(d : Disk, r : Disk, l : Disk, er : Id<Disk>[r, reverseOnto<Block>(d, Nil<Block>)], el : Id<Disk>[l, appendList<Block>(d, Nil<Block>)]) -> Inv(d, 0, lengthNat<Block>(l), l, r, 0) =
+  MkInv(Nil<Block>, d, Nil<Block>, Nil<Block>, Nil<Block>, trivial, trivial,
+        transportT<Disk>((w : Disk) => SoFar<Disk>(Move, d)[w], sym(appendNil<Block>(d)))(Begun),
+        el, er, cong((w : Disk) => lengthNat<Block>(w), sym(trans(el, appendNil<Block>(d)))), Refl, Refl)
+
+// THE END: the middle is empty, so the disk the moves made is the done blocks and free space: compact, and
+// its checksum is acc
+erased function finalOf(d : Disk, i : Int, l : Disk, r : Disk, acc : Int, inv : Inv(d, i, Z, l, r, acc)) -> Disk = switch inv {
+  MkInv(aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc) => reverseOnto<Block>(aRev, z);
+}
+erased function endsOf(d : Disk, i : Int, l : Disk, r : Disk, acc : Int, inv : Inv(d, i, Z, l, r, acc)) -> Ends<Disk>(Move, compact)[d, finalOf(d, i, l, r, acc, inv)] = switch inv {
+  MkInv(aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc) => endsBy(d, aRev, m, z, files, free, done, ek);
+}
+erased function endsBy(d : Disk, aRev : Disk, m : Disk, z : Disk, files : IsTrue(allWith<Block>(isFile, aRev)), free : IsTrue(allWith<Block>(isFree, z)),
+    done : SoFar<Disk>(Move, d)[reverseOnto<Block>(aRev, appendList<Block>(m, z))], ek : Id<Nat>[lengthNat<Block>(m), Z]) -> Ends<Disk>(Move, compact)[d, reverseOnto<Block>(aRev, z)] = switch m {
+  Nil => soFarEnds<Disk>(Move, compact, d, reverseOnto<Block>(aRev, z), reverseOnto<Block>(aRev, z), done, Stop(compactRevOnto(aRev, z, files)(freeCompact(z)(free))));
+  Cons(h, t) => impossible "the middle is empty";
+}
+erased function okOf(d : Disk, i : Int, l : Disk, r : Disk, acc : Int, inv : Inv(d, i, Z, l, r, acc)) -> Id<Int>[acc, checksum(finalOf(d, i, l, r, acc, inv))] = switch inv {
+  MkInv(aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc) =>
+    trans(eacc, sym(trans(csRevOnto(0, aRev, z), cong((w : Int) => checksumFrom(0, reverse<Block>(aRev)) + w, freeZero(0 + natToInt(lengthNat<Block>(aRev)), z)(free)))));
+}
+
+// Helper: the loop's arms that the invariant rules out. l and r hold the middle, so neither is empty
+// while it isn't; and a middle of one block can't be free space seen from the left and a file block seen
+// from the right
+erased function noLeft(d : Disk, i : Int, k : Nat, r : Disk, acc : Int, inv : Inv(d, i, S(k), Nil<Block>, r, acc)) -> Absurd = switch inv {
+  MkInv(aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc) => switch m {
+    Nil => impossible "the middle has S(k) blocks";
+    Cons(h, t) => impossible "l is empty, the middle is not";
+  };
+}
+erased function noRight(d : Disk, i : Int, k : Nat, l : Disk, acc : Int, inv : Inv(d, i, S(k), l, Nil<Block>, acc)) -> Absurd = switch inv {
+  MkInv(aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc) => noRightBy(m, k, restR, er, snocOf<Block>(m, k, ek));
+}
+erased function noRightBy(m : Disk, k : Nat, restR : Disk, er : Id<Disk>[Nil<Block>, reverseOnto<Block>(m, restR)], v : Snoc<Block>(m, k)) -> Absurd = switch v {
+  MkSnoc(front, last, whole, len) => switch whole {
+    Refl => switch trans(er, revOntoApp<Block>(front, Cons<Block>(last, Nil<Block>), restR)) { };
+  };
+}
+erased function noSingle(d : Disk, i : Int, l1 : Disk, y : Int, r1 : Disk, acc : Int, inv : Inv(d, i, S(Z), Cons<Block>(None<Int>, l1), Cons<Block>(Some<Int>(y), r1), acc)) -> Absurd = switch inv {
+  MkInv(aRev, m, z, restL, restR, files, free, done, el, er, ek, ei, eacc) => switch m {
+    Nil => impossible "the middle has one block";
+    Cons(h, t) => switch t {
+      Nil => switch el { Refl => switch er { }; };
+      Cons(h2, t2) => impossible "the middle has one block";
+    };
+  };
+}
+
+// Helper: ex falso, for the arms above
+erased function never<T>(no : Absurd) -> T = switch no { }
+
+// ---------------------------------------------------------------------------
+// 5. The program: two pointers
+// ---------------------------------------------------------------------------
+//
+// The literal process searches the disk for both ends of every move: O(B) per move for B blocks, and the input
+// has 95,177 blocks and needs 23,724 moves, about 2 * 10^9 steps. The leftmost free block only moves right and
+// the last file block only moves left, so two pointers find each on the way: O(B) in all. The right pointer
+// walks the disk reversed (a list built once), so both are lists and the loop is pure.
+
+// Helper: the disk reversed, built in one loop from the map. `reverseOnto(disk(ds), Nil)` gives the same list
+// (`layoutRevIs`) but builds the disk first: 0.78 s and 376 MB against 0.62 s and 300 MB on the input × 10
+function layoutRev(id : Int, file : Bool, ds : DiskMap, acc : Disk) -> Disk = switch ds {
+  Nil => acc;
+  Cons(d, rest) => file ? layoutRev(id + 1, false, rest, reverseOnto<Block>(replicate(digitNat(d), Some<Int>(id)), acc))
+                        : layoutRev(id, true, rest, reverseOnto<Block>(replicate(digitNat(d), None<Int>), acc));
+}
+erased function layoutRevIs(id : Int, file : Bool, ds : DiskMap, acc : Disk) -> Id<Disk>[layoutRev(id, file, ds, acc), reverseOnto<Block>(layout(id, file, ds), acc)] = switch ds {
+  Nil => Refl;
+  Cons(d, rest) => file
+    ? trans(layoutRevIs(id + 1, false, rest, reverseOnto<Block>(replicate(digitNat(d), Some<Int>(id)), acc)), sym(revOntoApp<Block>(replicate(digitNat(d), Some<Int>(id)), layout(id + 1, false, rest), acc)))
+    : trans(layoutRevIs(id, true, rest, reverseOnto<Block>(replicate(digitNat(d), None<Int>), acc)), sym(revOntoApp<Block>(replicate(digitNat(d), None<Int>), layout(id, true, rest), acc)));
+}
+
+// Challenge: "move file blocks one at a time from the end of the disk to the leftmost free space block
+// until there are no gaps remaining": one round per call, a loop: a file block on the left is done (round 1), free space on the right is
+// dropped (round 2), else the right file block goes to the left free block (round 3). O(B)
+function run(erased d : Disk, i : Int, k : Nat, l : Disk, r : Disk, acc : Int, erased inv : Inv(d, i, k, l, r, acc)) -> Compacted(d) = switch k {
+  Z => MkCompacted(acc, finalOf(d, i, l, r, acc, inv), endsOf(d, i, l, r, acc, inv), okOf(d, i, l, r, acc, inv));
+  S(k1) => switch l {
+    Nil => MkCompacted(0, Nil<Block>, never(noLeft(d, i, k1, r, acc, inv)), never(noLeft(d, i, k1, r, acc, inv)));
+    Cons(lb, l1) => switch r {
+      Nil => MkCompacted(0, Nil<Block>, never(noRight(d, i, k1, l, acc, inv)), never(noRight(d, i, k1, l, acc, inv)));
+      Cons(rb, r1) => switch lb {
+        Some(x) => run(d, i + 1, k1, l1, r, acc + i * x, invLeft(d, i, k1, x, l1, r, acc, inv));
+        None => switch rb {
+          None => run(d, i, k1, l, r1, acc, invRight(d, i, k1, l, r1, acc, inv));
+          Some(y) => switch k1 {
+            Z => MkCompacted(0, Nil<Block>, never(noSingle(d, i, l1, y, r1, acc, inv)), never(noSingle(d, i, l1, y, r1, acc, inv)));
+            S(k2) => run(d, i + 1, k2, l1, r1, acc + i * y, invMove(d, i, k2, l1, y, r1, acc, inv));
+          };
+        };
+      };
+    };
+  };
+}
+
+// Helper: the disk from the map, both ways round, and the loop from the start
+function compactMap(ds : DiskMap) -> Compacted(disk(ds)) = compactFrom(ds, layoutRev(0, true, ds, Nil<Block>), layoutRevIs(0, true, ds, Nil<Block>))
+function compactFrom(ds : DiskMap, r : Disk, erased er : Id<Disk>[r, reverseOnto<Block>(disk(ds), Nil<Block>)]) -> Compacted(disk(ds)) =
+  compactWith(ds, r, reverseOnto<Block>(r, Nil<Block>), er, Refl)
+function compactWith(ds : DiskMap, r : Disk, l : Disk, erased er : Id<Disk>[r, reverseOnto<Block>(disk(ds), Nil<Block>)], erased el : Id<Disk>[l, reverseOnto<Block>(r, Nil<Block>)])
+    -> Compacted(disk(ds)) = run(disk(ds), 0, lengthNat<Block>(l), l, r, 0, invStart(ds, r, l, er, el))
+
+// ---------------------------------------------------------------------------
+// 6. Reading
+// ---------------------------------------------------------------------------
+//
+// The map is read by printing back (lib/reading.fab, from 2026 Day 11), one character per digit: the line's
+// characters are the text, and a digit prints as its numeral. A guess that may be wrong reads each
+// character (a non-digit as 0), and the reading is kept only if every digit prints as the character at
+// its place. So a non-digit, a sign or a space is a refusal, with no code of its own.
+
+// Challenge: "The disk map uses a dense format to represent the layout of files and free space on the
+// disk. The digits alternate ...": one character is one digit
+function showDigit(d : Digit) -> String = showInt(digitInt(d))
+// Helper (reading): the guess, checked by printing back
+function guessDigit(c : String) -> Digit = switch digitOf(c) { None => D0; Some(d) => d; }
+
+// Challenge: "it is a single, very long line": one line, or a refusal
+function lineOf(lines : List<String>) -> Option<String> = switch lines {
+  Nil => None;
+  Cons(line, rest) => switch rest { Nil => Some(line); Cons(other, more) => None; };
+}
+
+// the map read from a line, and its disk compacted: the number with the proof (section 3) that it is the
+// checksum of every end of the moves from the disk of the digits that print as the line
+data Answer(line : String) {
+  MkAnswer(read : Read<Digit>(showDigit, charsOf(line)), done : Compacted(disk(read.items)))
+}
+function answer(line : String) -> Option<Answer(line)> = switch readBack<Digit>(showDigit, guessDigit, charsOf(line)) {
+  None => None;
+  Some(read) => Some(MkAnswer(read, compactMap(read.items)));
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pins: the puzzle's pictures, at compile time
+// ---------------------------------------------------------------------------
+//
+// The proofs show that the program computes the specification as written. These pins show that the
+// specification is the puzzle's: its pictures of the disk, its move-by-move trace of 12345, and its
+// example's end and checksum.
+
+// Helper (pins): a disk drawn as in the puzzle, "." for free space and the ID for a file block
+function showBlock(b : Block) -> String = switch b { None => "."; Some(x) => showInt(x); }
+function drawing(d : Disk) -> String = joinWith("", map(showBlock, d))
+// Helper (pins): a map, and a drawn disk with one-digit IDs, from text
+function mapText(s : String) -> DiskMap = map(guessDigit, charsOf(s))
+function blockOf(c : String) -> Block = eq(c, ".") ? None<Int> : Some<Int>(digitInt(guessDigit(c)))
+function blocksOf(s : String) -> Disk = map(blockOf, charsOf(s))
+
+// Challenge: "the disk map 12345 ... represents these individual blocks: 0..111....22222"
+const smallDisk : Id<String>[drawing(disk(mapText("12345"))), "0..111....22222"] = Refl;
+// Challenge: "the disk map from earlier, 2333133121414131402, ... 00...111...2...333.44.5555.6666.777.888899"
+const exampleDisk : Id<String>[drawing(disk(mapText("2333133121414131402"))), "00...111...2...333.44.5555.6666.777.888899"] = Refl;
+// Challenge: "starting with ID 0": a file of length zero still takes its ID
+const emptyFile : Id<String>[drawing(disk(mapText("12021"))), "0....2"] = Refl;
+
+// Challenge: "The first example from above would undergo the following changes: 0..111....22222,
+// 02.111....2222., 022111....222.., 0221112...22..., 02211122..2...., 022111222......": each line is one move
+const move1 : Move(blocksOf("0..111....22222"), blocksOf("02.111....2222.")) =
+  MkMove(blocksOf("0"), blocksOf(".111....2222"), 2, blocksOf(""), trivial, trivial, Refl, Refl);
+const move2 : Move(blocksOf("02.111....2222."), blocksOf("022111....222..")) =
+  MkMove(blocksOf("02"), blocksOf("111....222"), 2, blocksOf("."), trivial, trivial, Refl, Refl);
+const move3 : Move(blocksOf("022111....222.."), blocksOf("0221112...22...")) =
+  MkMove(blocksOf("022111"), blocksOf("...22"), 2, blocksOf(".."), trivial, trivial, Refl, Refl);
+const move4 : Move(blocksOf("0221112...22..."), blocksOf("02211122..2....")) =
+  MkMove(blocksOf("0221112"), blocksOf("..2"), 2, blocksOf("..."), trivial, trivial, Refl, Refl);
+const move5 : Move(blocksOf("02211122..2...."), blocksOf("022111222......")) =
+  MkMove(blocksOf("02211122"), blocksOf("."), 2, blocksOf("...."), trivial, trivial, Refl, Refl);
+// and the last line is where the process ends
+const smallTrace : Ends<Disk>(Move, compact)[disk(mapText("12345")), blocksOf("022111222......")] =
+  Go(move1, Go(move2, Go(move3, Go(move4, Go(move5, Stop(trivial))))));
+const smallSum : Id<Int>[checksum(blocksOf("022111222......")), 60] = Refl;
+// so every answer for 12345 is 60, whatever program built it
+erased function smallAnswer(c : Compacted(disk(mapText("12345")))) -> Id<Int>[c.n, 60] =
+  trans(onlyEnd(disk(mapText("12345")), c, blocksOf("022111222......"), smallTrace), smallSum)
+
+// Challenge: "The final step of this file-compacting process ...: 0099811188827773336446555566..............",
+// "the checksum is the sum of these, 1928": the example's end is compact, and its checksum is 1928
+const exampleEnd : IsTrue(compact(blocksOf("0099811188827773336446555566.............."))) = trivial;
+const exampleSum : Id<Int>[checksum(blocksOf("0099811188827773336446555566..............")), 1928] = Refl;
+// Challenge: "the process of moving blocks ... for the example: 00...111...2...333.44.5555.6666.777.888899, ...,
+// 0099811188827773336446555566..............": the puzzle's twelve moves, each a `Move`, and the end compact
+// (`exampleEnd`)
+const exMove1 : Move(blocksOf("00...111...2...333.44.5555.6666.777.888899"), blocksOf("009..111...2...333.44.5555.6666.777.88889.")) =
+  MkMove(blocksOf("00"), blocksOf("..111...2...333.44.5555.6666.777.88889"), 9, blocksOf(""), trivial, trivial, Refl, Refl);
+const exMove2 : Move(blocksOf("009..111...2...333.44.5555.6666.777.88889."), blocksOf("0099.111...2...333.44.5555.6666.777.8888..")) =
+  MkMove(blocksOf("009"), blocksOf(".111...2...333.44.5555.6666.777.8888"), 9, blocksOf("."), trivial, trivial, Refl, Refl);
+const exMove3 : Move(blocksOf("0099.111...2...333.44.5555.6666.777.8888.."), blocksOf("00998111...2...333.44.5555.6666.777.888...")) =
+  MkMove(blocksOf("0099"), blocksOf("111...2...333.44.5555.6666.777.888"), 8, blocksOf(".."), trivial, trivial, Refl, Refl);
+const exMove4 : Move(blocksOf("00998111...2...333.44.5555.6666.777.888..."), blocksOf("009981118..2...333.44.5555.6666.777.88....")) =
+  MkMove(blocksOf("00998111"), blocksOf("..2...333.44.5555.6666.777.88"), 8, blocksOf("..."), trivial, trivial, Refl, Refl);
+const exMove5 : Move(blocksOf("009981118..2...333.44.5555.6666.777.88...."), blocksOf("0099811188.2...333.44.5555.6666.777.8.....")) =
+  MkMove(blocksOf("009981118"), blocksOf(".2...333.44.5555.6666.777.8"), 8, blocksOf("...."), trivial, trivial, Refl, Refl);
+const exMove6 : Move(blocksOf("0099811188.2...333.44.5555.6666.777.8....."), blocksOf("009981118882...333.44.5555.6666.777.......")) =
+  MkMove(blocksOf("0099811188"), blocksOf("2...333.44.5555.6666.777."), 8, blocksOf("....."), trivial, trivial, Refl, Refl);
+const exMove7 : Move(blocksOf("009981118882...333.44.5555.6666.777......."), blocksOf("0099811188827..333.44.5555.6666.77........")) =
+  MkMove(blocksOf("009981118882"), blocksOf("..333.44.5555.6666.77"), 7, blocksOf("......."), trivial, trivial, Refl, Refl);
+const exMove8 : Move(blocksOf("0099811188827..333.44.5555.6666.77........"), blocksOf("00998111888277.333.44.5555.6666.7.........")) =
+  MkMove(blocksOf("0099811188827"), blocksOf(".333.44.5555.6666.7"), 7, blocksOf("........"), trivial, trivial, Refl, Refl);
+const exMove9 : Move(blocksOf("00998111888277.333.44.5555.6666.7........."), blocksOf("009981118882777333.44.5555.6666...........")) =
+  MkMove(blocksOf("00998111888277"), blocksOf("333.44.5555.6666."), 7, blocksOf("........."), trivial, trivial, Refl, Refl);
+const exMove10 : Move(blocksOf("009981118882777333.44.5555.6666..........."), blocksOf("009981118882777333644.5555.666............")) =
+  MkMove(blocksOf("009981118882777333"), blocksOf("44.5555.666"), 6, blocksOf("..........."), trivial, trivial, Refl, Refl);
+const exMove11 : Move(blocksOf("009981118882777333644.5555.666............"), blocksOf("00998111888277733364465555.66.............")) =
+  MkMove(blocksOf("009981118882777333644"), blocksOf("5555.66"), 6, blocksOf("............"), trivial, trivial, Refl, Refl);
+const exMove12 : Move(blocksOf("00998111888277733364465555.66............."), blocksOf("0099811188827773336446555566..............")) =
+  MkMove(blocksOf("00998111888277733364465555"), blocksOf("6"), 6, blocksOf("............."), trivial, trivial, Refl, Refl);
+const exampleTrace : Ends<Disk>(Move, compact)[disk(mapText("2333133121414131402")), blocksOf("0099811188827773336446555566..............")] =
+  Go(exMove1, Go(exMove2, Go(exMove3, Go(exMove4, Go(exMove5, Go(exMove6, Go(exMove7, Go(exMove8, Go(exMove9, Go(exMove10, Go(exMove11, Go(exMove12, Stop(exampleEnd)))))))))))));
+// so every answer for the example is 1928
+erased function exampleAnswer(c : Compacted(disk(mapText("2333133121414131402")))) -> Id<Int>[c.n, 1928] =
+  trans(onlyEnd(disk(mapText("2333133121414131402")), c, blocksOf("0099811188827773336446555566.............."), exampleTrace), exampleSum)
+// Challenge: "A disk map like 90909 would represent three nine-block files in a row (with no free space between
+// them)": nothing to move, so the process ends where it starts
+const ninesDisk : Id<String>[drawing(disk(mapText("90909"))), "000000000111111111222222222"] = Refl;
+const noGaps : Ends<Disk>(Move, compact)[disk(mapText("90909")), disk(mapText("90909"))] = Stop(trivial);
+
+// Helper (pins): does a line read as a disk map?
+function reads(line : String) -> Bool = switch readBack<Digit>(showDigit, guessDigit, charsOf(line)) { None => false; Some(r) => true; }
+// Challenge: "The disk map uses a dense format": digits only, so a letter, a sign or a space is refused
+const digitsRead : IsTrue(reads("2333133121414131402")) = trivial;
+const letterRefused : IsTrue(not(reads("12a45"))) = trivial;
+const signRefused : IsTrue(not(reads("-1"))) = trivial;
+const spaceRefused : IsTrue(not(reads("1 2"))) = trivial;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day09/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(switch lineOf(exactLines(txt)) {
+    None => "refused: the disk map is not a single line";
+    Some(line) => switch answer(line) {
+      None => "refused: the disk map is not all digits";
+      Some(a) => showInt(a.done.n);
+    };
+  });
+}
