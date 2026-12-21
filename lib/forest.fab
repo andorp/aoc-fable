@@ -1,0 +1,364 @@
+// lib/forest.fab: a forest given by parent pointers, and how many things lie under a node, from a local test.
+//
+//     import { Under, Itself, Upward, underSnoc, underRank, underRoot, underLinked, Owned, MkOwned, Owns,
+//              KidOwns, MkKidOwns, KidsOwn, Slot, Kid, NoKid, SlotOf, MkSlotOf, Subtree, subtreeHowMany } from "../../lib/forest.fab"
+//
+// Written here (2024 Day 12). A search (breadth-first, depth-first, union-find with paths) leaves a parent pointer at
+// every node it reached, `up : (A) -> Option<A>` (`None` at a root). The forest it describes is a specification of
+// "under": `Under<A>(up)[x, y]`, x is y or x's chain of parents passes y. Never run.
+//
+//   - `underSnoc`, `underRank`: a chain one step longer; along a chain the rank falls, if every parent has a lower
+//     rank than its child (`falls`).
+//   - `underRoot`: marks that every parent step keeps, on a forest whose marked roots are r, are all under r. By
+//     induction on a bound of the rank, as lib/linked.fab's `linkedRoot`, but the chain is the parent pointers' own.
+//   - `underLinked`: if every parent step is an edge of a relation, a chain is a chain of its edges
+//     (lib/linked.fab's `Linked`).
+//   - `subtreeHowMany`: THE THEOREM. Every node x owns some things, `W(x)`, no thing owned by two nodes; how many
+//     things the nodes under p own, `Owns(up, W, p)`, is s(p) for every p, if s passes a local test: s(p) is p's own
+//     count plus s of each child. The children are found in slots (the four neighbours on a grid): `at(p, k)` is
+//     what is in slot k, `every` says that a child is in a slot, `slotInj` that it is in one only. The test at p
+//     needs `s` of p's children only, so a program checks it with one look at each node and its slots: the sizes
+//     of all subtrees in O(nodes · slots), where a walk per root would be O(nodes · roots).
+//     How: the things under p are p's own, or under one child, and these parts don't meet (two children's subtrees
+//     are apart since a chain of parents is unique, and the rank keeps p out of its children's subtrees), so
+//     lib/howmany.fab's `addHowMany` and lib/pairs.fab's `unionHowMany` add them up. An induction on how far the rank
+//     still is from a bound `top`: a child has a higher rank, and nothing is above `top`.
+//
+// Generic over the nodes A, the slots K and the things counted B. `W` is a parameter, so one forest counts several
+// measures (lib/forest.fab is used for the area and the perimeter of every region of a map, from the same hints).
+//
+// A function hypothesis may be applied in an arm of a `switch` on a proof only under a lambda (release 0.48.1), and
+// a `switch` on a proof refines the goal only, so the inductions over `Under` return lambdas that take the
+// hypotheses about the indices.
+
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natLeq, natLt, natAdd } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Or, InL, InR, orCase, isTrueId, idIsTrue } from "./prop.fab"
+import { transport, transportT } from "./id.fab"
+import { someInj } from "./option.fab"
+import { natLeqTrans, natLeqRefl, natLtLeq, leqLtAbsurd, plusSucc, leqPlusL, leqSelf, leqPlusSelf } from "./natprops.fab"
+import { Elem, Here, There, Distinct } from "./elem.fab"
+import { HowMany, sameHowMany, addHowMany } from "./howmany.fab"
+import { noneHowMany, AnyOf, MkAnyOf, AnyOfs, sumOf, unionHowMany } from "./pairs.fab"
+import { Linked, Same, thenOf, edgeOf } from "./linked.fab"
+import { ltDown } from "./reach.fab"
+
+// ---------------------------------------------------------------------------
+// T1. Under: a node, or its chain of parents
+// ---------------------------------------------------------------------------
+
+prop Under<A>(up : (A) -> Option<A>)[x : A, y : A] {
+    Itself<x : A>() -> Under<A>(up)[x, x]
+  | Upward<x : A, z : A, y : A>(e : Id<Option<A>>[up(x), Some(z)], rest : Under<A>(up)[z, y]) -> Under<A>(up)[x, y]
+}
+erased function upwardOf<A>(up : (A) -> Option<A>, x : A, z : A, y : A, e : Id<Option<A>>[up(x), Some(z)], rest : Under<A>(up)[z, y]) -> Under<A>(up)[x, y] =
+  Upward(e, rest)
+erased function itselfOf<A>(up : (A) -> Option<A>, x : A) -> Under<A>(up)[x, x] = Itself<A, up, x>
+
+// one more parent at the end of a chain
+erased function underSnoc<A>(up : (A) -> Option<A>, x : A, c : A, p : A, u : Under<A>(up)[x, c]) -> (e : Id<Option<A>>[up(c), Some(p)]) -> Under<A>(up)[x, p] = switch u {
+  Itself<y> => (e) => upwardOf<A>(up, y, p, p, e, itselfOf<A>(up, p));
+  Upward<y, z, w>(e1, rest) => (e) => upwardOf<A>(up, y, z, p, e1, underSnoc<A>(up, z, w, p, rest)(e));
+}
+
+// along a chain the rank falls, if every parent has a lower rank than its child
+erased function underRank<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    x : A, y : A, u : Under<A>(up)[x, y]) -> (t : Absurd -> Absurd) -> IsTrue(natLeq(rank(y), rank(x))) = switch u {
+  Itself<v> => (t) => leqSelf(rank(v));
+  Upward<v, z, w>(e, rest) => (t) => rankStep<A>(up, rank, falls, v, z, w, e, underRank<A>(up, rank, falls, z, w, rest)(t));
+}
+erased function rankStep<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    v : A, z : A, w : A, e : Id<Option<A>>[up(v), Some(z)], r : IsTrue(natLeq(rank(w), rank(z)))) -> IsTrue(natLeq(rank(w), rank(v))) =
+  idIsTrue(natLeq(rank(w), rank(v)), natLeqTrans(rank(w), rank(z), rank(v), isTrueId(natLeq(rank(w), rank(z)), r),
+    natLtLeq(rank(z), rank(v), isTrueId(natLt(rank(z), rank(v)), falls(v, z, e)))))
+
+// a child's subtree doesn't hold its parent
+erased function notUnderKid<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    c : A, p : A, eu : Id<Option<A>>[up(c), Some(p)], u : Under<A>(up)[p, c]) -> Absurd =
+  leqLtAbsurd(rank(c), rank(p), isTrueId(natLeq(rank(c), rank(p)), underRank<A>(up, rank, falls, p, c, u)((a) => a)), isTrueId(natLt(rank(p), rank(c)), falls(c, p, eu)))
+
+// two chains from one node: one of their ends is under the other
+erased function underLinear<A>(up : (A) -> Option<A>, x : A, a : A, u : Under<A>(up)[x, a])
+    -> (b : A) -> (v : Under<A>(up)[x, b]) -> Or(Under<A>(up)[a, b], Under<A>(up)[b, a]) = switch u {
+  Itself<y> => (b) => (v) => InL(v);
+  Upward<y, z, w>(e, rest) => (b) => (v) => linearStep<A>(up, y, z, w, e, rest, b, v)((b2, v2) => underLinear<A>(up, z, w, rest)(b2)(v2));
+}
+erased function linearStep<A>(up : (A) -> Option<A>, y : A, z : A, w : A, e : Id<Option<A>>[up(y), Some(z)], rest : Under<A>(up)[z, w], b : A, v : Under<A>(up)[y, b])
+    -> (ih : (b2 : A, v2 : Under<A>(up)[z, b2]) -> Or(Under<A>(up)[w, b2], Under<A>(up)[b2, w])) -> Or(Under<A>(up)[w, b], Under<A>(up)[b, w]) = switch v {
+  Itself<t> => (ih) => InR(upwardOf<A>(up, t, z, w, e, rest));
+  Upward<t, z2, b2>(e2, rest2) => (ih) => ih(b2, transport((q : A) => Under<A>(up)[q, b2], someInj<A>(z2, z, trans(sym(e2), e)))(rest2));
+}
+
+// two children of one parent with a node under both are one: what holds of one holds of the other
+erased function oneKid<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    c1 : A, c2 : A, p : A, o : Or(Under<A>(up)[c1, c2], Under<A>(up)[c2, c1]),
+    e1 : Id<Option<A>>[up(c1), Some(p)], e2 : Id<Option<A>>[up(c2), Some(p)], P : (A) -> Prop, h : P(c2)) -> P(c1) =
+  orCase<Under<A>(up)[c1, c2], Under<A>(up)[c2, c1], P(c1)>(o)
+    ((u) => kidAbove<A>(up, rank, falls, c1, c2, u)(p)(e1)(e2)(P)(h))
+    ((u) => kidBelow<A>(up, rank, falls, c2, c1, u)(p)(e2)(e1)(P)(h))
+erased function kidAbove<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    c1 : A, c2 : A, u : Under<A>(up)[c1, c2])
+    -> (p : A) -> (e1 : Id<Option<A>>[up(c1), Some(p)]) -> (e2 : Id<Option<A>>[up(c2), Some(p)]) -> (P : (A) -> Prop) -> (h : P(c2)) -> P(c1) = switch u {
+  Itself<y> => (p) => (e1) => (e2) => (P) => (h) => h;
+  Upward<y, z, w>(e, rest) => (p) => (e1) => (e2) => (P) => (h) =>
+    switch notUnderKid<A>(up, rank, falls, w, p, e2, transport((q : A) => Under<A>(up)[q, w], someInj<A>(z, p, trans(sym(e), e1)))(rest)) { };
+}
+erased function kidBelow<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    c2 : A, c1 : A, u : Under<A>(up)[c2, c1])
+    -> (p : A) -> (e2 : Id<Option<A>>[up(c2), Some(p)]) -> (e1 : Id<Option<A>>[up(c1), Some(p)]) -> (P : (A) -> Prop) -> (h : P(c2)) -> P(c1) = switch u {
+  Itself<y> => (p) => (e2) => (e1) => (P) => (h) => h;
+  Upward<y, z, w>(e, rest) => (p) => (e2) => (e1) => (P) => (h) =>
+    switch notUnderKid<A>(up, rank, falls, w, p, e1, transport((q : A) => Under<A>(up)[q, w], someInj<A>(z, p, trans(sym(e), e2)))(rest)) { };
+}
+
+// ---------------------------------------------------------------------------
+// T2. Marked nodes reach their root; a chain of parents is a chain of edges
+// ---------------------------------------------------------------------------
+
+// a node under p is p, or under one of p's children
+prop Descent<A>(up : (A) -> Option<A>)[x : A, p : A] {
+    IsTop<p : A>() -> Descent<A>(up)[p, p]
+  | ViaKid<x : A, c : A, p : A>(eu : Id<Option<A>>[up(c), Some(p)], u : Under<A>(up)[x, c]) -> Descent<A>(up)[x, p]
+}
+erased function viaKidOf<A>(up : (A) -> Option<A>, x : A, c : A, p : A, eu : Id<Option<A>>[up(c), Some(p)], u : Under<A>(up)[x, c]) -> Descent<A>(up)[x, p] =
+  ViaKid(eu, u)
+erased function descent<A>(up : (A) -> Option<A>, x : A, p : A, u : Under<A>(up)[x, p]) -> Descent<A>(up)[x, p] = switch u {
+  Itself<y> => IsTop<A, up, y>;
+  Upward<y, z, w>(e, rest) => descentStep<A>(up, y, z, w, e, descent<A>(up, z, w, rest));
+}
+erased function descentStep<A>(up : (A) -> Option<A>, y : A, z : A, w : A, e : Id<Option<A>>[up(y), Some(z)], d : Descent<A>(up)[z, w]) -> Descent<A>(up)[y, w] = switch d {
+  IsTop<t> => viaKidOf<A>(up, y, y, t, e, itselfOf<A>(up, y));
+  ViaKid<t, c, q>(eu, u) => viaKidOf<A>(up, y, c, q, eu, upwardOf<A>(up, y, t, c, e, u));
+}
+
+// marks that each parent step keeps, on a forest whose marked roots are under r (are r), are all under r
+erased function underRoot<A>(up : (A) -> Option<A>, M : (A) -> Prop, rank : (A) -> Nat, r : A,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    keep : (x : A, z : A, m : M(x), e : Id<Option<A>>[up(x), Some(z)]) -> M(z),
+    top : (x : A, m : M(x), e : Id<Option<A>>[up(x), None<A>]) -> Under<A>(up)[x, r],
+    x : A, m : M(x)) -> Under<A>(up)[x, r] =
+  rootUnder<A>(up, M, rank, r, falls, keep, top, rank(x), x, m, leqSelf(rank(x)))
+// by induction on a bound n of the rank
+erased function rootUnder<A>(up : (A) -> Option<A>, M : (A) -> Prop, rank : (A) -> Nat, r : A,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    keep : (x : A, z : A, m : M(x), e : Id<Option<A>>[up(x), Some(z)]) -> M(z),
+    top : (x : A, m : M(x), e : Id<Option<A>>[up(x), None<A>]) -> Under<A>(up)[x, r],
+    n : Nat, x : A, m : M(x), bound : IsTrue(natLeq(rank(x), n))) -> Under<A>(up)[x, r] =
+  rootBy<A>(up, M, rank, r, falls, keep, top, n, x, m, bound, up(x), Refl)
+erased function rootBy<A>(up : (A) -> Option<A>, M : (A) -> Prop, rank : (A) -> Nat, r : A,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    keep : (x : A, z : A, m : M(x), e : Id<Option<A>>[up(x), Some(z)]) -> M(z),
+    top : (x : A, m : M(x), e : Id<Option<A>>[up(x), None<A>]) -> Under<A>(up)[x, r],
+    n : Nat, x : A, m : M(x), bound : IsTrue(natLeq(rank(x), n)), o : Option<A>, eo : Id<Option<A>>[up(x), o]) -> Under<A>(up)[x, r] = switch o {
+  None => top(x, m, eo);
+  Some(z) => switch n {
+    Z => switch ltDown(rank(z), rank(x), Z, falls(x, z, eo), bound) { };
+    S(k) => upwardOf<A>(up, x, z, r, eo, rootUnder<A>(up, M, rank, r, falls, keep, top, k, z, keep(x, z, m, eo), ltDown(rank(z), rank(x), S(k), falls(x, z, eo), bound)));
+  };
+}
+
+// a chain of parents whose every step is an edge is a chain of edges
+erased function underLinked<A>(up : (A) -> Option<A>, edge : (A, A) -> Prop, edgeUp : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> edge(x, z),
+    x : A, y : A, u : Under<A>(up)[x, y]) -> (t : Absurd -> Absurd) -> Linked<A>(edge)[x, y] = switch u {
+  Itself<v> => (t) => Same;
+  Upward<v, z, w>(e, rest) => (t) => linkedStep<A>(up, edge, edgeUp, v, z, w, e, underLinked<A>(up, edge, edgeUp, z, w, rest)(t));
+}
+erased function linkedStep<A>(up : (A) -> Option<A>, edge : (A, A) -> Prop, edgeUp : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> edge(x, z),
+    v : A, z : A, w : A, e : Id<Option<A>>[up(v), Some(z)], l : Linked<A>(edge)[z, w]) -> Linked<A>(edge)[v, w] =
+  thenOf<A>(edge, v, z, w, edgeOf<A>(edge, v, z, edgeUp(v, z, e)), l)
+
+// ---------------------------------------------------------------------------
+// T3. How many things the nodes under p own
+// ---------------------------------------------------------------------------
+
+// b is owned by a node under p
+prop Owned<A, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, p : A, b : B) { MkOwned(x : A, u : Under<A>(up)[x, p], w : W(x)(b)) }
+function Owns<A, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, p : A) -> (B) -> Prop = (b : B) => Owned<A, B>(up, W, p, b)
+
+// b is owned under the child of p in slot k
+prop KidOwns<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, p : A, k : K, b : B) {
+  MkKidOwns(c : A, ea : Id<Option<A>>[at(p, k), Some(c)], eu : Id<Option<A>>[up(c), Some(p)], o : Owned<A, B>(up, W, c, b))
+}
+function KidsOwn<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, p : A) -> (K) -> (B) -> Prop =
+  (k : K) => (b : B) => KidOwns<A, K, B>(up, W, at, p, k, b)
+
+// what slot k of p holds, and what the test reads there (v): a child c, and s(c); or no child, and 0
+data Slot<A, K>(up : (A) -> Option<A>, at : (A, K) -> Option<A>, s : (A) -> Int, p : A, k : K, v : Int) {
+    Kid(c : A, ea : Id<Option<A>>[at(p, k), Some(c)], eu : Id<Option<A>>[up(c), Some(p)], ev : Id<Int>[v, s(c)])
+  | NoKid(none : (c : A, ea : Id<Option<A>>[at(p, k), Some(c)], eu : Id<Option<A>>[up(c), Some(p)]) -> Absurd, ev : Id<Int>[v, 0])
+}
+
+// a child of p is in one of p's slots
+prop SlotOf<A, K>(at : (A, K) -> Option<A>, slots : List<K>, p : A, c : A) { MkSlotOf(k : K, m : Elem<K>[k, slots], ea : Id<Option<A>>[at(p, k), Some(c)]) }
+
+// THE INDUCTION: on how far the rank is from `top`
+function Subtree<A, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, s : (A) -> Int, rank : (A) -> Nat, top : Nat, f : Nat) -> Type =
+  (p : A, b : IsTrue(natLeq(top, natAdd(f, rank(p))))) -> HowMany<B>(Owns<A, B>(up, W, p), s(p))
+
+// a child is one step further from the root, so one closer to `top`
+erased function kidCloser<A>(up : (A) -> Option<A>, rank : (A) -> Nat, top : Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    f : Nat, p : A, c : A, eu : Id<Option<A>>[up(c), Some(p)], b : IsTrue(natLeq(top, natAdd(S(f), rank(p))))) -> IsTrue(natLeq(top, natAdd(f, rank(c)))) =
+  idIsTrue(natLeq(top, natAdd(f, rank(c))), natLeqTrans(top, natAdd(f, S(rank(p))), natAdd(f, rank(c)),
+    isTrueId(natLeq(top, natAdd(f, S(rank(p)))), transport((z : Nat) => IsTrue(natLeq(top, z)), sym(plusSucc(f, rank(p))))(b)),
+    leqPlusL(f, S(rank(p)), rank(c), isTrueId(natLt(rank(p), rank(c)), falls(c, p, eu)))))
+// at the bound, a node has no child: the child's rank would be above `top`
+erased function kidBeyond<A>(up : (A) -> Option<A>, rank : (A) -> Nat, top : Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    bounded : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLeq(rank(x), top)),
+    p : A, c : A, eu : Id<Option<A>>[up(c), Some(p)], b : IsTrue(natLeq(top, rank(p)))) -> Absurd =
+  leqLtAbsurd(rank(c), rank(p), natLeqTrans(rank(c), top, rank(p), isTrueId(natLeq(rank(c), top), bounded(c, p, eu)), isTrueId(natLeq(top, rank(p)), b)),
+    isTrueId(natLt(rank(p), rank(c)), falls(c, p, eu)))
+
+// the part of slot k: a child's subtree, counted by the hypothesis, or nothing
+erased function slotPart<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, s : (A) -> Int, p : A, k : K, v : Int,
+    sl : Slot<A, K>(up, at, s, p, k, v), kid : (c : A, eu : Id<Option<A>>[up(c), Some(p)]) -> HowMany<B>(Owns<A, B>(up, W, c), s(c)))
+    -> HowMany<B>(KidsOwn<A, K, B>(up, W, at, p)(k), v) = switch sl {
+  Kid(c, ea, eu, ev) => transportT<Int>((z : Int) => HowMany<B>(KidsOwn<A, K, B>(up, W, at, p)(k), z), sym(ev))(
+    sameHowMany<B>(Owns<A, B>(up, W, c), KidsOwn<A, K, B>(up, W, at, p)(k), s(c), kid(c, eu),
+      (b, h) => kidOwnsOf<A, K, B>(up, W, at, p, k, b, c, ea, eu, h),
+      (b, h) => kidOwnsIs<A, K, B>(up, W, at, p, k, b, c, ea, h)));
+  NoKid(none, ev) => transportT<Int>((z : Int) => HowMany<B>(KidsOwn<A, K, B>(up, W, at, p)(k), z), sym(ev))(
+    noneHowMany<B>(KidsOwn<A, K, B>(up, W, at, p)(k), (b, h) => kidNone<A, K, B>(up, W, at, p, k, b, h, none)));
+}
+erased function kidOwnsOf<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, p : A, k : K, b : B, c : A,
+    ea : Id<Option<A>>[at(p, k), Some(c)], eu : Id<Option<A>>[up(c), Some(p)], o : Owned<A, B>(up, W, c, b)) -> KidOwns<A, K, B>(up, W, at, p, k, b) =
+  MkKidOwns<A, K, B, up, W, at, p, k, b>(c, ea, eu, o)
+erased function kidOwnsIs<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, p : A, k : K, b : B, c : A,
+    ea : Id<Option<A>>[at(p, k), Some(c)], h : KidOwns<A, K, B>(up, W, at, p, k, b)) -> Owned<A, B>(up, W, c, b) = switch h {
+  MkKidOwns(c2, ea2, eu2, o2) => transport((q : A) => Owned<A, B>(up, W, q, b), someInj<A>(c2, c, trans(sym(ea2), ea)))(o2);
+}
+erased function kidNone<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, p : A, k : K, b : B,
+    h : KidOwns<A, K, B>(up, W, at, p, k, b), none : (c : A, ea : Id<Option<A>>[at(p, k), Some(c)], eu : Id<Option<A>>[up(c), Some(p)]) -> Absurd) -> Absurd = switch h {
+  MkKidOwns(c, ea, eu, o) => none(c, ea, eu);
+}
+
+// a thing owned under two slots' children: the two slots are one
+erased function oneSlot<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, rank : (A) -> Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    slotInj : (p : A, k : K, j : K, c : A, ek : Id<Option<A>>[at(p, k), Some(c)], ej : Id<Option<A>>[at(p, j), Some(c)]) -> Id<K>[k, j],
+    ownOne : (x : A, y : A, b : B, wx : W(x)(b), wy : W(y)(b), P : (A) -> Prop, py : P(y)) -> P(x),
+    p : A, k : K, j : K, b : B, hk : KidOwns<A, K, B>(up, W, at, p, k, b), hj : KidOwns<A, K, B>(up, W, at, p, j, b), P : (K) -> Prop, pj : P(j)) -> P(k) = switch hk {
+  MkKidOwns(c1, ea1, eu1, o1) => switch hj {
+    MkKidOwns(c2, ea2, eu2, o2) => switch o1 {
+      MkOwned(x1, u1, w1) => switch o2 {
+        MkOwned(x2, u2, w2) =>
+          oneKid<A>(up, rank, falls, c2, c1, p,
+              underLinear<A>(up, x1, c2, ownOne(x1, x2, b, w1, w2, (q : A) => Under<A>(up)[q, c2], u2))(c1)(u1),
+              eu2, eu1, (q : A) => SlotAt<A, K>(at, p, j, q, P, k),
+              (ea : Id<Option<A>>[at(p, j), Some(c1)]) => transport(P, sym(slotInj(p, k, j, c1, ea1, ea)))(pj))(ea2);
+      };
+    };
+  };
+}
+// a Prop that turns the child in slot j into P(k)
+function SlotAt<A, K>(at : (A, K) -> Option<A>, p : A, j : K, q : A, P : (K) -> Prop, k : K) -> Prop = (ea : Id<Option<A>>[at(p, j), Some(q)]) -> P(k)
+
+// p's own things are not owned under a child: the owner would be p, under its own child
+erased function ownApart<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, rank : (A) -> Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    ownOne : (x : A, y : A, b : B, wx : W(x)(b), wy : W(y)(b), P : (A) -> Prop, py : P(y)) -> P(x),
+    slots : List<K>, p : A, b : B, hw : W(p)(b), hk : AnyOf<B, K>(KidsOwn<A, K, B>(up, W, at, p), slots, b)) -> Absurd = switch hk {
+  MkAnyOf(k, m, h) => switch h {
+    MkKidOwns(c, ea, eu, o) => switch o {
+      MkOwned(x, u, wx) => notUnderKid<A>(up, rank, falls, c, p, eu, ownOne(p, x, b, hw, wx, (q : A) => Under<A>(up)[q, c], u));
+    };
+  };
+}
+// owned under a child is owned under p
+erased function fromKid<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, slots : List<K>, p : A, b : B,
+    hk : AnyOf<B, K>(KidsOwn<A, K, B>(up, W, at, p), slots, b)) -> Owned<A, B>(up, W, p, b) = switch hk {
+  MkAnyOf(k, m, h) => switch h {
+    MkKidOwns(c, ea, eu, o) => switch o { MkOwned(x, u, wx) => MkOwned<A, B, up, W, p, b>(x, underSnoc<A>(up, x, c, p, u)(eu), wx); };
+  };
+}
+// owned under p: p's own, or under a child
+erased function splitOwned<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, slots : List<K>,
+    every : (p : A, c : A, e : Id<Option<A>>[up(c), Some(p)]) -> SlotOf<A, K>(at, slots, p, c),
+    p : A, b : B, h : Owned<A, B>(up, W, p, b)) -> Or(W(p)(b), AnyOf<B, K>(KidsOwn<A, K, B>(up, W, at, p), slots, b)) = switch h {
+  MkOwned(x, u, w) => splitBy<A, K, B>(up, W, at, slots, x, p, descent<A>(up, x, p, u))(b)(w)((c, eu) => every(p, c, eu));
+}
+erased function splitBy<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, slots : List<K>, x : A, p : A, d : Descent<A>(up)[x, p])
+    -> (b : B) -> (w : W(x)(b)) -> (every : (c : A, e : Id<Option<A>>[up(c), Some(p)]) -> SlotOf<A, K>(at, slots, p, c))
+    -> Or(W(p)(b), AnyOf<B, K>(KidsOwn<A, K, B>(up, W, at, p), slots, b)) = switch d {
+  IsTop<t> => (b) => (w) => (every) => InL(w);
+  ViaKid<y, c, q>(eu, u) => (b) => (w) => (every) => InR(kidSlot<A, K, B>(up, W, at, slots, q, c, b, eu, MkOwned<A, B, up, W, c, b>(y, u, w), every(c, eu)));
+}
+erased function kidSlot<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, slots : List<K>, p : A, c : A, b : B,
+    eu : Id<Option<A>>[up(c), Some(p)], o : Owned<A, B>(up, W, c, b), sl : SlotOf<A, K>(at, slots, p, c)) -> AnyOf<B, K>(KidsOwn<A, K, B>(up, W, at, p), slots, b) = switch sl {
+  MkSlotOf(k, m, ea) => MkAnyOf<B, K, KidsOwn<A, K, B>(up, W, at, p), slots, b>(k, m, kidOwnsOf<A, K, B>(up, W, at, p, k, b, c, ea, eu, o));
+}
+
+// one node: its own things, and each slot's part
+erased function subtreeAt<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, slots : List<K>, s : (A) -> Int, rank : (A) -> Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    distinct : Distinct<K>[slots],
+    slotInj : (p : A, k : K, j : K, c : A, ek : Id<Option<A>>[at(p, k), Some(c)], ej : Id<Option<A>>[at(p, j), Some(c)]) -> Id<K>[k, j],
+    every : (p : A, c : A, e : Id<Option<A>>[up(c), Some(p)]) -> SlotOf<A, K>(at, slots, p, c),
+    ownOne : (x : A, y : A, b : B, wx : W(x)(b), wy : W(y)(b), P : (A) -> Prop, py : P(y)) -> P(x),
+    w : (A) -> Int, own : (p : A) -> HowMany<B>(W(p), w(p)),
+    kc : (A) -> (K) -> Int, slot : (p : A, k : K) -> Slot<A, K>(up, at, s, p, k, kc(p)(k)),
+    sum : (p : A) -> Id<Int>[s(p), w(p) + sumOf<K>(kc(p), slots)],
+    p : A, kid : (c : A, eu : Id<Option<A>>[up(c), Some(p)]) -> HowMany<B>(Owns<A, B>(up, W, c), s(c))) -> HowMany<B>(Owns<A, B>(up, W, p), s(p)) =
+  transportT<Int>((z : Int) => HowMany<B>(Owns<A, B>(up, W, p), z), sym(sum(p)))(
+    addHowMany<B>(W(p), AnyOfs<B, K>(KidsOwn<A, K, B>(up, W, at, p), slots), Owns<A, B>(up, W, p), w(p), sumOf<K>(kc(p), slots),
+      own(p),
+      unionHowMany<B, K>(KidsOwn<A, K, B>(up, W, at, p), kc(p), slots, distinct,
+        (k, m) => slotPart<A, K, B>(up, W, at, s, p, k, kc(p)(k), slot(p, k), kid),
+        (k, j, b, hk, hj, P, pj) => oneSlot<A, K, B>(up, W, at, rank, falls, slotInj, ownOne, p, k, j, b, hk, hj, P, pj)),
+      (b, hw, hk) => ownApart<A, K, B>(up, W, at, rank, falls, ownOne, slots, p, b, hw, hk),
+      (b, hw) => MkOwned<A, B, up, W, p, b>(p, itselfOf<A>(up, p), hw),
+      (b, hk) => fromKid<A, K, B>(up, W, at, slots, p, b, hk),
+      (b, h) => splitOwned<A, K, B>(up, W, at, slots, every, p, b, h)))
+
+// THE THEOREM, for every node p: the nodes under p own s(p) things
+erased function subtreeFrom<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, slots : List<K>, s : (A) -> Int,
+    rank : (A) -> Nat, top : Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    bounded : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLeq(rank(x), top)),
+    distinct : Distinct<K>[slots],
+    slotInj : (p : A, k : K, j : K, c : A, ek : Id<Option<A>>[at(p, k), Some(c)], ej : Id<Option<A>>[at(p, j), Some(c)]) -> Id<K>[k, j],
+    every : (p : A, c : A, e : Id<Option<A>>[up(c), Some(p)]) -> SlotOf<A, K>(at, slots, p, c),
+    ownOne : (x : A, y : A, b : B, wx : W(x)(b), wy : W(y)(b), P : (A) -> Prop, py : P(y)) -> P(x),
+    w : (A) -> Int, own : (p : A) -> HowMany<B>(W(p), w(p)),
+    kc : (A) -> (K) -> Int, slot : (p : A, k : K) -> Slot<A, K>(up, at, s, p, k, kc(p)(k)),
+    sum : (p : A) -> Id<Int>[s(p), w(p) + sumOf<K>(kc(p), slots)], f : Nat) -> Subtree<A, B>(up, W, s, rank, top, f) = switch f {
+  Z => (p, b) => subtreeAt<A, K, B>(up, W, at, slots, s, rank, falls, distinct, slotInj, every, ownOne, w, own, kc, slot, sum, p,
+    (c, eu) => switch kidBeyond<A>(up, rank, top, falls, bounded, p, c, eu, b) { });
+  S(g) => (p, b) => subtreeAt<A, K, B>(up, W, at, slots, s, rank, falls, distinct, slotInj, every, ownOne, w, own, kc, slot, sum, p,
+    (c, eu) => subtreeFrom<A, K, B>(up, W, at, slots, s, rank, top, falls, bounded, distinct, slotInj, every, ownOne, w, own, kc, slot, sum, g)(c,
+      kidCloser<A>(up, rank, top, falls, g, p, c, eu, b)));
+}
+erased function subtreeHowMany<A, K, B>(up : (A) -> Option<A>, W : (A) -> (B) -> Prop, at : (A, K) -> Option<A>, slots : List<K>, s : (A) -> Int,
+    rank : (A) -> Nat, top : Nat,
+    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
+    bounded : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLeq(rank(x), top)),
+    distinct : Distinct<K>[slots],
+    slotInj : (p : A, k : K, j : K, c : A, ek : Id<Option<A>>[at(p, k), Some(c)], ej : Id<Option<A>>[at(p, j), Some(c)]) -> Id<K>[k, j],
+    every : (p : A, c : A, e : Id<Option<A>>[up(c), Some(p)]) -> SlotOf<A, K>(at, slots, p, c),
+    ownOne : (x : A, y : A, b : B, wx : W(x)(b), wy : W(y)(b), P : (A) -> Prop, py : P(y)) -> P(x),
+    w : (A) -> Int, own : (p : A) -> HowMany<B>(W(p), w(p)),
+    kc : (A) -> (K) -> Int, slot : (p : A, k : K) -> Slot<A, K>(up, at, s, p, k, kc(p)(k)),
+    sum : (p : A) -> Id<Int>[s(p), w(p) + sumOf<K>(kc(p), slots)], p : A) -> HowMany<B>(Owns<A, B>(up, W, p), s(p)) =
+  subtreeFrom<A, K, B>(up, W, at, slots, s, rank, top, falls, bounded, distinct, slotInj, every, ownOne, w, own, kc, slot, sum, top)(p,
+    idIsTrue(natLeq(top, natAdd(top, rank(p))), leqPlusSelfL(top, rank(p))))
+erased function leqPlusSelfL(a : Nat, b : Nat) -> Id<Bool>[natLeq(a, natAdd(a, b)), true] = switch a {
+  Z => Refl;
+  S(k) => leqPlusSelfL(k, b);
+}
+
+export {
+  Under, Itself, Upward, upwardOf, itselfOf, underSnoc, underRank, rankStep, notUnderKid, underLinear, linearStep, oneKid, kidAbove, kidBelow,
+  Descent, IsTop, ViaKid, viaKidOf, descent, descentStep, underRoot, rootUnder, rootBy, underLinked, linkedStep,
+  Owned, MkOwned, Owns, KidOwns, MkKidOwns, KidsOwn, Slot, Kid, NoKid, SlotOf, MkSlotOf, Subtree, kidCloser, kidBeyond,
+  slotPart, kidOwnsOf, kidOwnsIs, kidNone, oneSlot, SlotAt, ownApart, fromKid, splitOwned, splitBy, kidSlot, subtreeAt, subtreeFrom, subtreeHowMany, leqPlusSelfL
+}

@@ -71,12 +71,12 @@ import { Nat, Z, S, natAdd, natMul, natLt, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Elem, Here, There, Distinct, DNil, elemFst, elemSnd, elemSplit, hereIf, thereIf } from "./elem.fab"
-import { both, andL, andR, andI, andLI, andRI, idIsTrueI, orCase, refute, isTrueId, pickTrue, pickFalse } from "./prop.fab"
+import { both, andL, andR, andI, andLI, andRI, idIsTrueI, idIsTrue, orCase, refute, isTrueId, pickTrue, pickFalse, condElse } from "./prop.fab"
 import { distinctAppend, dconsOf } from "./howmany.fab"
 import { transport, transportT } from "./id.fab"
 import { natEq, shift, maxN } from "./nat.fab"
 import { someInj, refill } from "./option.fab"
-import { maxL, maxR, natLeqTrans, shiftZ, natSound, natEqRefl, natLtIrr, ltSucc, ltStep, noSucc, noSucc2, ltOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
+import { maxL, maxR, natLeqTrans, shiftZ, natSound, natEqRefl, natLtIrr, natLtAsym, ltSucc, ltStep, noSucc, noSucc2, ltOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
 import { nth, allOk, pairsOk, zipOk, allAt, pairsAt, zipAt, lenAppend, setNth, nthSet, nilSet } from "./list.fab"
 
 // ---------------------------------------------------------------------------
@@ -705,6 +705,107 @@ erased function nbInjAt(r : Nat, c : Nat, d1 : Dir, d2 : Dir, q : Pos, e1 : Id<O
   };
 }
 
+// ---------------------------------------------------------------------------
+// G13. Reading order, `where` lists only passing positions, and a step there and back (2024 Day 12)
+// ---------------------------------------------------------------------------
+
+// p comes before q in reading order: an earlier row, or the same row and an earlier column
+function lexLt(x : Bool, y : Bool, z : Bool) -> Bool = x ? true : (y ? z : false)
+function posBefore(p : Pos, q : Pos) -> Bool = switch p {
+  MkPos(pr, pc) => switch q { MkPos(qr, qc) => lexLt(natLt(pr, qr), natEq(pr, qr), natLt(pc, qc)); };
+}
+// p is q, or comes before it
+function posUpTo(p : Pos, q : Pos) -> Bool = posEq(p, q) ? true : posBefore(p, q)
+
+// nothing comes before itself
+erased function lexIrr(a : Nat, b : Nat) -> (h : IsTrue(lexLt(natLt(a, a), natEq(a, a), natLt(b, b)))) -> Absurd = switch a {
+  Z => (h) => switch transport((z : Bool) => IsTrue(z), natLtIrr(b))(h) { };
+  S(k) => (h) => lexIrr(k, b)(h);
+}
+erased function beforeIrr(p : Pos) -> (h : IsTrue(posBefore(p, p))) -> Absurd = switch p { MkPos(r, c) => (h) => lexIrr(r, c)(h); }
+
+// nor do two positions come before each other
+erased function lexAsym(a : Nat, c : Nat, b : Nat, d : Nat)
+    -> (h : IsTrue(lexLt(natLt(a, c), natEq(a, c), natLt(b, d)))) -> (k : IsTrue(lexLt(natLt(c, a), natEq(c, a), natLt(d, b)))) -> Absurd = switch a {
+  Z => switch c {
+    Z => (h) => (k) => switch transport((z : Bool) => IsTrue(z), natLtAsym(b, d, isTrueId(natLt(b, d), h)))(k) { };
+    S(j) => (h) => (k) => switch k { };
+  };
+  S(i) => switch c {
+    Z => (h) => (k) => switch h { };
+    S(j) => (h) => (k) => lexAsym(i, j, b, d)(h)(k);
+  };
+}
+erased function beforeAsym(p : Pos, q : Pos) -> (h : IsTrue(posBefore(p, q))) -> (k : IsTrue(posBefore(q, p))) -> Absurd = switch p {
+  MkPos(a, b) => switch q { MkPos(c, d) => (h) => (k) => lexAsym(a, c, b, d)(h)(k); };
+}
+
+// q at or after p: q doesn't come before p
+erased function upToNot(p : Pos, q : Pos, h : IsTrue(posUpTo(p, q)), k : IsTrue(posBefore(q, p))) -> Absurd =
+  upToBy(p, q, posEq(p, q), Refl, h, k)
+erased function upToBy(p : Pos, q : Pos, s : Bool, es : Id<Bool>[posEq(p, q), s], h : IsTrue(s ? true : posBefore(p, q)), k : IsTrue(posBefore(q, p))) -> Absurd {
+  if (s) {
+    return beforeIrr(q)(transport((z : Pos) => IsTrue(posBefore(q, z)), posSound(p, q)(idIsTrue(posEq(p, q), es)))(k));
+  }
+  return beforeAsym(p, q)(h)(k);
+}
+// at or before, and not the same: before
+erased function upToBefore(p : Pos, q : Pos, h : IsTrue(posUpTo(p, q)), n : Id<Bool>[posEq(p, q), false]) -> IsTrue(posBefore(p, q)) =
+  condElse(posEq(p, q), true, posBefore(p, q), h, n)
+
+// a step and the step back: the neighbour of p that way has p the opposite way
+erased function oppOpp(d : Dir) -> Id<Dir>[opp(opp(d)), d] = switch d { Up | Right | Down | Left => Refl; }
+erased function nbBack(p : Pos, d : Dir, q : Pos, e : Id<Option<Pos>>[nbP(p, d), Some(q)]) -> Id<Option<Pos>>[nbP(q, opp(d)), Some(p)] =
+  nbReturns(p, opp(d), q, transportT<Dir>((z : Dir) => Id<Option<Pos>>[nbP(p, z), Some(q)], sym(oppOpp(d)))(e))
+
+// THE CONVERSE OF `whereIn`: a position listed by `where(f, g)` holds an element that passes f
+prop OnRow<A>(f : (A) -> Bool, r : Nat, c0 : Nat, row : List<A>, q : Pos) {
+  MkOnRow(j : Nat, e : Id<Pos>[q, MkPos(r, shift(j, c0))], h : IsTrue(holdsAt<A>(f, nth<A>(row, j))))
+}
+erased function rowWhereOnly<A>(f : (A) -> Bool, r : Nat, c0 : Nat, row : List<A>, q : Pos, m : Elem<Pos>[q, rowWhere<A>(f, r, c0, row)]) -> OnRow<A>(f, r, c0, row, q) = switch row {
+  Nil => impossible "an empty row lists nothing";
+  Cons(x, rest) => rowOnlyBy<A>(f, r, c0, x, rest, q, f(x), Refl, m)((q2, m2) => rowWhereOnly<A>(f, r, S(c0), rest, q2, m2));
+}
+erased function rowOnlyBy<A>(f : (A) -> Bool, r : Nat, c0 : Nat, x : A, rest : List<A>, q : Pos, s : Bool, es : Id<Bool>[f(x), s],
+    m : Elem<Pos>[q, s ? Cons(MkPos(r, c0), rowWhere<A>(f, r, S(c0), rest)) : rowWhere<A>(f, r, S(c0), rest)])
+    -> (ih : (q2 : Pos, m2 : Elem<Pos>[q2, rowWhere<A>(f, r, S(c0), rest)]) -> OnRow<A>(f, r, S(c0), rest, q2)) -> OnRow<A>(f, r, c0, Cons(x, rest), q) {
+  if (s) {
+    return (ih) => rowHere<A>(f, r, c0, x, rest, q, es, m)(ih);
+  }
+  return (ih) => rowLater<A>(f, r, c0, x, rest, q, ih(q, m));
+}
+erased function rowHere<A>(f : (A) -> Bool, r : Nat, c0 : Nat, x : A, rest : List<A>, q : Pos, es : Id<Bool>[f(x), true],
+    m : Elem<Pos>[q, Cons(MkPos(r, c0), rowWhere<A>(f, r, S(c0), rest))])
+    -> (ih : (q2 : Pos, m2 : Elem<Pos>[q2, rowWhere<A>(f, r, S(c0), rest)]) -> OnRow<A>(f, r, S(c0), rest, q2)) -> OnRow<A>(f, r, c0, Cons(x, rest), q) = switch m {
+  Here => (ih) => MkOnRow(Z, Refl, idIsTrue(f(x), es));
+  There(m2) => (ih) => rowLater<A>(f, r, c0, x, rest, q, ih(q, m2));
+}
+erased function rowLater<A>(f : (A) -> Bool, r : Nat, c0 : Nat, x : A, rest : List<A>, q : Pos, o : OnRow<A>(f, r, S(c0), rest, q)) -> OnRow<A>(f, r, c0, Cons(x, rest), q) = switch o {
+  MkOnRow(j, e, h) => MkOnRow(S(j), e, h);
+}
+
+prop OnGrid<A>(f : (A) -> Bool, r0 : Nat, g : List<List<A>>, q : Pos) {
+  MkOnGrid(k : Nat, j : Nat, e : Id<Pos>[q, MkPos(shift(k, r0), j)], h : IsTrue(holdsAt<A>(f, nth2<A>(g, k, j))))
+}
+erased function whereFromOnly<A>(f : (A) -> Bool, r0 : Nat, g : List<List<A>>, q : Pos, m : Elem<Pos>[q, whereFrom<A>(f, r0, g)]) -> OnGrid<A>(f, r0, g, q) = switch g {
+  Nil => impossible "an empty grid lists nothing";
+  Cons(row, rest) => orCase<Elem<Pos>[q, rowWhere<A>(f, r0, Z, row)], Elem<Pos>[q, whereFrom<A>(f, S(r0), rest)], OnGrid<A>(f, r0, Cons(row, rest), q)>(
+      elemSplit<Pos>(q, rowWhere<A>(f, r0, Z, row), whereFrom<A>(f, S(r0), rest), m))
+    ((m1) => gridFirst<A>(f, r0, row, rest, q, rowWhereOnly<A>(f, r0, Z, row, q, m1)))
+    ((m2) => gridLater<A>(f, r0, row, rest, q, whereFromOnly<A>(f, S(r0), rest, q, m2)));
+}
+erased function gridFirst<A>(f : (A) -> Bool, r0 : Nat, row : List<A>, rest : List<List<A>>, q : Pos, o : OnRow<A>(f, r0, Z, row, q)) -> OnGrid<A>(f, r0, Cons(row, rest), q) = switch o {
+  MkOnRow(j, e, h) => MkOnGrid(Z, j, trans(e, cong((z : Nat) => MkPos(r0, z), shiftZ(j))), h);
+}
+erased function gridLater<A>(f : (A) -> Bool, r0 : Nat, row : List<A>, rest : List<List<A>>, q : Pos, o : OnGrid<A>(f, S(r0), rest, q)) -> OnGrid<A>(f, r0, Cons(row, rest), q) = switch o {
+  MkOnGrid(k, j, e, h) => MkOnGrid(S(k), j, e, h);
+}
+erased function whereOnly<A>(f : (A) -> Bool, g : List<List<A>>, q : Pos, m : Elem<Pos>[q, where<A>(f, g)]) -> IsTrue(holdsAt<A>(f, atPos<A>(g, q))) =
+  onGridAt<A>(f, g, q, whereFromOnly<A>(f, Z, g, q, m))
+erased function onGridAt<A>(f : (A) -> Bool, g : List<List<A>>, q : Pos, o : OnGrid<A>(f, Z, g, q)) -> IsTrue(holdsAt<A>(f, atPos<A>(g, q))) = switch o {
+  MkOnGrid(k, j, e, h) => transport((z : Pos) => IsTrue(holdsAt<A>(f, atPos<A>(g, z))), sym(trans(e, cong((z : Nat) => MkPos(z, j), shiftZ(k)))))(h);
+}
+
 export {
   Dir, Up, Right, Down, Left, opp, Pos, MkPos, nb,
   orNil, nth2, nbAt,
@@ -716,5 +817,7 @@ export {
   turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo,
   setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, atSetSame, atSetApart, atSetHere,
   holdsAt, rowWhereIn, whereFromIn, whereIn, widest, widestAt,
-  dirList, dirListIn, dirsDistinct, rowOf, colOf, nbInj, nbInjAt
+  dirList, dirListIn, dirsDistinct, rowOf, colOf, nbInj, nbInjAt,
+  lexLt, posBefore, posUpTo, lexIrr, beforeIrr, lexAsym, beforeAsym, upToNot, upToBy, upToBefore, oppOpp, nbBack,
+  OnRow, MkOnRow, rowWhereOnly, rowOnlyBy, rowHere, rowLater, OnGrid, MkOnGrid, whereFromOnly, gridFirst, gridLater, whereOnly, onGridAt
 }

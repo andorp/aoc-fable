@@ -222,6 +222,11 @@ From 2024 Day 11: `spread.fab` (`spread(f, xs)`, every element replaced by a lis
 element evolves on its own, and the recurrence `countCons`/`countOne`; `Levels<A>[k]`, a `tab.fab` table per number of steps left, with `levelsOk` +
 `levelsSound`: a memo table of counts by (element, steps left), tested against the level below, holds the specification's counts), `iterHom` and
 `iterFixed` (`iter.fab`; an iterate of a homomorphism is one, a fixed point stays).
+From 2024 Day 12: `forest.fab` (`Under<A>(up)[x, y]`, a forest given by parent pointers, never run; `underRoot`, `underLinked`: a chain of parents
+ends at a marked root and is a `Linked` chain; `subtreeHowMany`: sizes that are a node's own count plus its children's, found in slots, are `HowMany`s
+of what lies under each node, for any measure), `grid.fab` G13 (`posBefore`/`posUpTo`, the reading order, with `beforeIrr`, `upToBefore`; `nbBack`;
+`whereOnly`: what `where` lists passes), `sumOf4` (`pairs.fab`; `sumOf` congruence over the four directions), and `addInt`, `binEqInt`, `add4`, `add4Int`
+(`bin.fab`; `Int` sums proven through binary, without `fable:intprops`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -458,7 +463,9 @@ specification in the puzzle's own terms (digits are text: `showInt`, `substr`, `
 by (number, blinks left) as the certificate, a table per level in a family indexed by the level, tested with the specification's own rule against the
 level below and read back by an induction on the levels (2024 Day 11), and a part 2 that is part 1 at another parameter, since the number of steps
 was a parameter of the specification, the answer's type, the certificate's index and the program from the start, with the specification a list of
-2 · 10¹⁴ stones that only types name (2024 Day 11 part 2).
+2 · 10¹⁴ stones that only types name (2024 Day 11 part 2), and connected components with their sizes from one breadth-first
+search: the spanning forest's parent pointers prove the labels exactly the regions, and sizes tested as "mine plus my children's" are proven
+to count what lies under each root by a theorem about subtrees, one forest for two measures (the plots and the fenced sides) (2024 Day 12).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2105,6 +2112,39 @@ effect function main() -{IO}-> Unit {
   stone answers at 5,000 blinks and overflows node's stack at 5,500, in both bundles. Many stones or a long run would never have shown it.
 - **Counts past 2⁵³ are where a double goes wrong silently**; `Int` is a BigInt, so a test case just above it (2024 Day 11's
   `cases/beyond-doubles`, where a double-based count is off by one) costs nothing and documents the point.
+
+### The release, 0.48.1 (2024 Day 12)
+
+- **`fable check` can run out of node's stack after judging the whole file, from the modules it loads.** The message is
+  ``budget error: the compiler ran out of JavaScript stack; the program is not judged ill-typed (module too wide, or a term too deeply nested)``,
+  with no location. Errors above it are reported first, so a file cut short to find the cause checks. The cost adds up over everything loaded:
+  the day's import block needed 1,093 KB of stack with `fable:intprops` and 918 KB without (node's default is about 984 KB), `lib/letters.fab` was
+  worth about 90 KB, and the day's own first 757 lines needed 987 KB checked directly and 990 KB through an import, so splitting a file doesn't
+  help. Measure with `node --stack-size=N $(readlink -f $(which fable)) check f.fab` and a bisection on N; `scripts/` runs plain `fable`, so the
+  day must fit the default. 2024 Day 12 needs 900–940 KB.
+- **`eqSound` can't be copied out of `fable:intprops`**: it rests on host primitives, and in a non-`fable:` module naming one is
+  ``scope error: `hostIntLtShift` is a host primitive of the standard library: only a `fable:` module names it — prove the law from `ltShift`,
+  exported by `fable:intprops` ``. Every standard module with a sound `Int` equality goes through `fable:intprops`. For sums, compute in `Bin`
+  and carry the result to `Int` with `binEqInt` and `addInt` (`lib/bin.fab`).
+- **A projection `hn.parent` of a variable that a proof later splits doesn't reduce in hypotheses.** A lemma that switches `o : Option<L>` to
+  `Some(y)`, then `y`, then its label `Some(hn)`, is refused with ``impossible arm … is reachable`` or a mismatch at `upIn(c, o)` when the
+  test read `hn.parent`. In a control, `switch o { …; Some(h) => h.par; }` fails where `switch h { MkH(x, p) => p; }` checks. Read the fields of
+  a hint by small `switch` functions (`hRoot`, `hPar`, …) and never project it in anything a proof unfolds.
+- **`stringCodeAt` doesn't compute in types** (`Id<Option<Int>>[stringCodeAt("C", 0), Some(67)] = Refl` is refused), like `stringSplit`: a
+  guess built on it can't be pinned. `substr` with `natToInt` of a `Nat` does compute, so a printer through a string of capitals can.
+- **A changed test fails first where a proof restates it**, again (2024 Day 10 part 2): every variant without a test the proof needs was refused
+  at the lemma that spells the test out (`closedAt`, `upRank`, `areaAt`). Change the restatement as well, and the error moves to the step that
+  needs the dropped part (`upSame` for the parent's plant, `plotsAt` for a plot's own 1).
+- **A joint mistake in a product shows only in a pin**: area + perimeter in both the specification's `Price` and the program's `priceIn` checks
+  (the proof only uses that they agree), and only the sum of the puzzle's 4 × 4 map, 140, refuses it.
+- **A printer for printing back must be unambiguous on every value of its type, not only on what the guess makes.** With plants as
+  `Nat` and `substr(capitals, n, n + 1)`, every plant from 26 up printed as `""`, so the text `AAA` printed back from three A's (price 24)
+  and from A, 26, A, A (price 20): two gardens, two totals, an `Answer` for each, and no proof or test notices (the proofs are about the garden in the answer, and a run on
+  the input never meets a garden the guess doesn't build). Give the extra values a self-delimiting spelling (`#26#`) and pin it.
+- **`natToInt(lengthNat(row))` overflows node's stack on a long row** (12,000 plots), the 2026 Day 4 gotcha met in effectful code: count
+  with a loop. A one-row input of 20,000 is the stress test that finds it; squares and columns don't.
+- **Positions in reading order cost their size twice at scale**: the read-out `sumOfAcc(priceOf(lg), plots(g), 0)` looks each plot up with `atPos`
+  (a walk over the rows), and roots are compared as unary positions, so the input ×10 took 7.6 s against 0.4 s for the input. Fine at puzzle size.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
