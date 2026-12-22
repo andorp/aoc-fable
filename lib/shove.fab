@@ -1,0 +1,335 @@
+// lib/shove.fab: a set of places of a grid that moves one step together, and the grid after it.
+//
+//     import { shape, Shoved, MkShoved, shoved, shovedOk, oneShoved } from "../../lib/shove.fab"
+//
+// Written here (2024 Day 15). Some places of a grid (`S : (Pos) -> Prop`) move one step in direction d, all at once, each with what is
+// on it. The specification says what is at every place afterwards, and how the set was found is no part of it:
+//
+//   - `Shoved<A>(floor, S, d, g, h)`: h is the grid after it. h has the rows of g, and at every place
+//       `came`: where a moved place leads, there is what was on it;
+//       `left`: a place that moved, and that nothing moved into, is empty (`floor`);
+//       `kept`: any other place has what it had.
+//     It is a rule per place, so the order in which a program moves things can't show in it: two neighbours that move together
+//     are no special case.
+//   - `shoved(floor, g, d, ms)`: the grid computed from a list ms of the places: first empty them all, then put what was on each
+//     (in the old grid) one step on. 2k writes for k places, O(k (rows + columns)). A repeated place is harmless.
+//   - `shovedOk`: if ms lists exactly the places of S, and each of them and the place it leads to are on the grid, this is that grid.
+//   - `oneShoved`: for such an S there is one grid after it. It needs the list only to decide what S holds.
+//
+// `shape(g)`, the lengths of the rows, is what two grids must share for "the same at every place" to mean "the same grid" (`gridExt`).
+// Everything but `shape` and `shoved` is in types and `erased` lemmas.
+
+import { List, Cons, Nil, map, lengthNat } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { idIsTrue, firstTrue, laterTrue } from "./prop.fab"
+import { transport } from "./id.fab"
+import { predN } from "./nat.fab"
+import { nth, setNth, headOf, tailOf } from "./list.fab"
+import { refill, someInj } from "./option.fab"
+import { Dir, Pos, MkPos, nth2, nbP, atPos, posEq, posSound, posRefl, posIn, setRow, setAt, atSetSame, atSetApart } from "./grid.fab"
+import { nbBack } from "./readorder.fab"
+
+// ---------------------------------------------------------------------------
+// V1. The specification
+// ---------------------------------------------------------------------------
+
+// how long the rows are
+function shape<A>(g : List<List<A>>) -> List<Nat> = map<List<A>, Nat>((row : List<A>) => lengthNat<A>(row), g)
+
+// x moves to y; no place that moves comes to y
+function Leads(d : Dir, x : Pos, y : Pos) -> Type = Id<Option<Pos>>[nbP(x, d), Some(y)]
+function NoneCame(S1 : (Pos) -> Prop, d : Dir, y : Pos) -> Prop = (x : Pos, m : S1(x), e : Leads(d, x, y)) -> Absurd
+
+data Shoved<A>(floor : A, S1 : (Pos) -> Prop, d : Dir, g : List<List<A>>, h : List<List<A>>) {
+  MkShoved(
+    rows : Id<List<Nat>>[shape<A>(h), shape<A>(g)],
+    came : (x : Pos, y : Pos, m : S1(x), e : Leads(d, x, y)) -> Id<Option<A>>[atPos<A>(h, y), atPos<A>(g, x)],
+    left : (y : Pos, m : S1(y), none : NoneCame(S1, d, y)) -> Id<Option<A>>[atPos<A>(h, y), Some(floor)],
+    kept : (y : Pos, out : (m : S1(y)) -> Absurd, none : NoneCame(S1, d, y)) -> Id<Option<A>>[atPos<A>(h, y), atPos<A>(g, y)])
+}
+
+// ---------------------------------------------------------------------------
+// V2. The grid computed
+// ---------------------------------------------------------------------------
+
+// every place of ms emptied
+function emptied<A>(floor : A, ms : List<Pos>, g : List<List<A>>) -> List<List<A>> = switch ms {
+  Nil => g;
+  Cons(x, rest) => setAt<A>(emptied(floor, rest, g), x, floor);
+}
+// what is on x in g, put on the place o of h
+function putBy<A>(o : Option<Pos>, v : Option<A>, h : List<List<A>>) -> List<List<A>> = switch o {
+  None => h;
+  Some(y) => switch v { None => h; Some(a) => setAt<A>(h, y, a); };
+}
+function putAll<A>(g : List<List<A>>, d : Dir, ms : List<Pos>, h : List<List<A>>) -> List<List<A>> = switch ms {
+  Nil => h;
+  Cons(x, rest) => putBy<A>(nbP(x, d), atPos<A>(g, x), putAll(g, d, rest, h));
+}
+function shoved<A>(floor : A, g : List<List<A>>, d : Dir, ms : List<Pos>) -> List<List<A>> = putAll<A>(g, d, ms, emptied<A>(floor, ms, g))
+
+// ---------------------------------------------------------------------------
+// V3. The rows keep their lengths, and what that says about a place
+// ---------------------------------------------------------------------------
+
+erased function setLength<A>(row : List<A>, c : Nat, v : A) -> Id<Nat>[lengthNat<A>(setNth<A>(row, c, v)), lengthNat<A>(row)] = switch row {
+  Nil => Refl;
+  Cons(x, rest) => switch c { Z => Refl; S(k) => cong((n : Nat) => S(n), setLength<A>(rest, k, v)); };
+}
+erased function setRowShape<A>(g : List<List<A>>, r : Nat, c : Nat, v : A) -> Id<List<Nat>>[shape<A>(setRow<A>(g, r, c, v)), shape<A>(g)] = switch g {
+  Nil => Refl;
+  Cons(row, rest) => switch r {
+    Z => cong((n : Nat) => Cons(n, shape<A>(rest)), setLength<A>(row, c, v));
+    S(k) => cong((ns : List<Nat>) => Cons(lengthNat<A>(row), ns), setRowShape<A>(rest, k, c, v));
+  };
+}
+erased function setShape<A>(g : List<List<A>>, p : Pos, v : A) -> Id<List<Nat>>[shape<A>(setAt<A>(g, p, v)), shape<A>(g)] = switch p {
+  MkPos(r, c) => setRowShape<A>(g, r, c, v);
+}
+erased function emptiedShape<A>(floor : A, ms : List<Pos>, g : List<List<A>>) -> Id<List<Nat>>[shape<A>(emptied<A>(floor, ms, g)), shape<A>(g)] = switch ms {
+  Nil => Refl;
+  Cons(x, rest) => trans(setShape<A>(emptied<A>(floor, rest, g), x, floor), emptiedShape<A>(floor, rest, g));
+}
+erased function putByShape<A>(o : Option<Pos>, v : Option<A>, h : List<List<A>>) -> Id<List<Nat>>[shape<A>(putBy<A>(o, v, h)), shape<A>(h)] = switch o {
+  None => Refl;
+  Some(y) => switch v { None => Refl; Some(a) => setShape<A>(h, y, a); };
+}
+erased function putShape<A>(g : List<List<A>>, d : Dir, ms : List<Pos>, h : List<List<A>>) -> Id<List<Nat>>[shape<A>(putAll<A>(g, d, ms, h)), shape<A>(h)] = switch ms {
+  Nil => Refl;
+  Cons(x, rest) => trans(putByShape<A>(nbP(x, d), atPos<A>(g, x), putAll<A>(g, d, rest, h)), putShape<A>(g, d, rest, h));
+}
+erased function shovedShape<A>(floor : A, g : List<List<A>>, d : Dir, ms : List<Pos>) -> Id<List<Nat>>[shape<A>(shoved<A>(floor, g, d, ms)), shape<A>(g)] =
+  trans(putShape<A>(g, d, ms, emptied<A>(floor, ms, g)), emptiedShape<A>(floor, ms, g))
+
+// whether a place is on the grid can be read off its shape
+function under(n : Nat, c : Nat) -> Bool = switch n { Z => false; S(m) => switch c { Z => true; S(k) => under(m, k); }; }
+function inShape(ns : List<Nat>, r : Nat, c : Nat) -> Bool = switch ns { Nil => false; Cons(n, rest) => switch r { Z => under(n, c); S(k) => inShape(rest, k, c); }; }
+erased function rowIn<A>(row : List<A>, c : Nat) -> Id<Bool>[isSome<A>(nth<A>(row, c)), under(lengthNat<A>(row), c)] = switch row {
+  Nil => Refl;
+  Cons(x, rest) => switch c { Z => Refl; S(k) => rowIn<A>(rest, k); };
+}
+erased function placeIn<A>(g : List<List<A>>, r : Nat, c : Nat) -> Id<Bool>[isSome<A>(nth2<A>(g, r, c)), inShape(shape<A>(g), r, c)] = switch g {
+  Nil => Refl;
+  Cons(row, rest) => switch r { Z => rowIn<A>(row, c); S(k) => placeIn<A>(rest, k, c); };
+}
+// a place on one grid is on every grid of its shape
+erased function sameIn<A>(g : List<List<A>>, h : List<List<A>>, e : Id<List<Nat>>[shape<A>(h), shape<A>(g)], q : Pos, on : IsTrue(isSome<A>(atPos<A>(g, q))))
+    -> IsTrue(isSome<A>(atPos<A>(h, q))) = switch q {
+  MkPos(r, c) => transport<Bool>((b : Bool) => IsTrue(b),
+    trans(placeIn<A>(g, r, c), trans(cong((ns : List<Nat>) => inShape(ns, r, c), sym(e)), sym(placeIn<A>(h, r, c)))))(on);
+}
+
+// THE SAME GRID: rows of the same lengths, and the same at every place
+erased function rowExt<A>(xs : List<A>, ys : List<A>, n : Id<Nat>[lengthNat<A>(xs), lengthNat<A>(ys)], e : (c : Nat) -> Id<Option<A>>[nth<A>(xs, c), nth<A>(ys, c)])
+    -> Id<List<A>>[xs, ys] = switch xs {
+  Nil => switch ys { Nil => Refl; Cons(y, more) => impossible "no element against one"; };
+  Cons(x, rest) => switch ys {
+    Nil => impossible "one element against none";
+    Cons(y, more) => trans(cong((z : A) => Cons(z, rest), someInj<A>(x, y, e(Z))),
+      cong((zs : List<A>) => Cons(y, zs), rowExt<A>(rest, more, cong((k : Nat) => predN(k), n), (c) => e(S(c)))));
+  };
+}
+erased function gridExt<A>(g : List<List<A>>, h : List<List<A>>, n : Id<List<Nat>>[shape<A>(g), shape<A>(h)],
+    e : (r : Nat, c : Nat) -> Id<Option<A>>[nth2<A>(g, r, c), nth2<A>(h, r, c)]) -> Id<List<List<A>>>[g, h] = switch g {
+  Nil => switch h { Nil => Refl; Cons(y, more) => impossible "no row against one"; };
+  Cons(x, rest) => switch h {
+    Nil => impossible "one row against none";
+    Cons(y, more) => trans(cong((z : List<A>) => Cons(z, rest), rowExt<A>(x, y,
+        someInj<Nat>(lengthNat<A>(x), lengthNat<A>(y), cong((ns : List<Nat>) => headOf<Nat>(ns), n)), (c) => e(Z, c))),
+      cong((zs : List<List<A>>) => Cons(y, zs), gridExt<A>(rest, more, cong((ns : List<Nat>) => tailOf<Nat>(ns), n), (r, c) => e(S(r), c))));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// V4. What is at a place after emptying, and after putting
+// ---------------------------------------------------------------------------
+
+erased function refillSome<A>(o : Option<A>, v : A, on : IsTrue(isSome<A>(o))) -> Id<Option<A>>[refill<A>(o, v), Some(v)] = switch o {
+  None => switch on { };
+  Some(x) => Refl;
+}
+
+// a listed place is empty, one that isn't has what it had
+erased function emptyIn<A>(floor : A, ms : List<Pos>, g : List<List<A>>, y : Pos, on : IsTrue(isSome<A>(atPos<A>(g, y)))) -> (m : IsTrue(posIn(y, ms)))
+    -> Id<Option<A>>[atPos<A>(emptied<A>(floor, ms, g), y), Some(floor)] = switch ms {
+  Nil => (m) => switch m { };
+  Cons(x, rest) => emptyInBy<A>(floor, rest, g, y, x, on, posEq(y, x), Refl, (m) => emptyIn<A>(floor, rest, g, y, on)(m));
+}
+erased function emptyInBy<A>(floor : A, rest : List<Pos>, g : List<List<A>>, y : Pos, x : Pos, on : IsTrue(isSome<A>(atPos<A>(g, y))), s : Bool, es : Id<Bool>[posEq(y, x), s],
+    ih : (m : IsTrue(posIn(y, rest))) -> Id<Option<A>>[atPos<A>(emptied<A>(floor, rest, g), y), Some(floor)])
+    -> (m : IsTrue(s ? true : posIn(y, rest))) -> Id<Option<A>>[atPos<A>(setAt<A>(emptied<A>(floor, rest, g), x, floor), y), Some(floor)] {
+  if (s) {
+    return (m) => trans(atSetSame<A>(emptied<A>(floor, rest, g), x, floor, y, idIsTrue(posEq(y, x), es)),
+      refillSome<A>(atPos<A>(emptied<A>(floor, rest, g), y), floor, sameIn<A>(g, emptied<A>(floor, rest, g), emptiedShape<A>(floor, rest, g), y, on)));
+  }
+  return (m) => trans(atSetApart<A>(emptied<A>(floor, rest, g), x, floor, y, es), ih(m));
+}
+erased function emptyOut<A>(floor : A, ms : List<Pos>, g : List<List<A>>, y : Pos) -> (e : Id<Bool>[posIn(y, ms), false])
+    -> Id<Option<A>>[atPos<A>(emptied<A>(floor, ms, g), y), atPos<A>(g, y)] = switch ms {
+  Nil => (e) => Refl;
+  Cons(x, rest) => emptyOutBy<A>(floor, rest, g, y, x, posEq(y, x), Refl, (e) => emptyOut<A>(floor, rest, g, y)(e));
+}
+erased function emptyOutBy<A>(floor : A, rest : List<Pos>, g : List<List<A>>, y : Pos, x : Pos, s : Bool, es : Id<Bool>[posEq(y, x), s],
+    ih : (e : Id<Bool>[posIn(y, rest), false]) -> Id<Option<A>>[atPos<A>(emptied<A>(floor, rest, g), y), atPos<A>(g, y)])
+    -> (e : Id<Bool>[s ? true : posIn(y, rest), false]) -> Id<Option<A>>[atPos<A>(setAt<A>(emptied<A>(floor, rest, g), x, floor), y), atPos<A>(g, y)] {
+  if (s) { return (e) => switch e { }; }
+  return (e) => trans(atSetApart<A>(emptied<A>(floor, rest, g), x, floor, y, es), ih(e));
+}
+
+// does a place of ms lead to y
+function isPlace(o : Option<Pos>, y : Pos) -> Bool = switch o { None => false; Some(q) => posEq(y, q); }
+function landed(d : Dir, ms : List<Pos>, y : Pos) -> Bool = switch ms { Nil => false; Cons(x, rest) => isPlace(nbP(x, d), y) ? true : landed(d, rest, y); }
+// (a `data`, not a `prop`: `oneShoved` proves an `Id` from it)
+data Lander(d : Dir, ms : List<Pos>, y : Pos) { MkLander(x : Pos, m : IsTrue(posIn(x, ms)), e : Id<Option<Pos>>[nbP(x, d), Some(y)]) }
+
+erased function placeIs(o : Option<Pos>, y : Pos) -> (h : IsTrue(isPlace(o, y))) -> Id<Option<Pos>>[o, Some(y)] = switch o {
+  None => (h) => switch h { };
+  Some(q) => (h) => cong((z : Pos) => Some(z), sym(posSound(y, q)(h)));
+}
+erased function landerLater(d : Dir, z : Pos, rest : List<Pos>, y : Pos, l : Lander(d, rest, y)) -> Lander(d, Cons(z, rest), y) = switch l {
+  MkLander(x, m, e) => MkLander(x, laterTrue(posEq(x, z), posIn(x, rest), m), e);
+}
+erased function landerOf(d : Dir, ms : List<Pos>, y : Pos) -> (h : IsTrue(landed(d, ms, y))) -> Lander(d, ms, y) = switch ms {
+  Nil => (h) => switch h { };
+  Cons(x, rest) => landerBy(d, x, rest, y, isPlace(nbP(x, d), y), Refl, (h) => landerOf(d, rest, y)(h));
+}
+erased function landerBy(d : Dir, x : Pos, rest : List<Pos>, y : Pos, s : Bool, es : Id<Bool>[isPlace(nbP(x, d), y), s], ih : (h : IsTrue(landed(d, rest, y))) -> Lander(d, rest, y))
+    -> (h : IsTrue(s ? true : landed(d, rest, y))) -> Lander(d, Cons(x, rest), y) {
+  if (s) { return (h) => MkLander(x, firstTrue(posEq(x, x), posIn(x, rest), posRefl(x)), placeIs(nbP(x, d), y)(idIsTrue(isPlace(nbP(x, d), y), es))); }
+  return (h) => landerLater(d, x, rest, y, ih(h));
+}
+
+// two places that lead to one place are one place
+erased function fromOne(d : Dir, z : Pos, x : Pos, y : Pos, ez : Id<Option<Pos>>[nbP(z, d), Some(y)], ex : Id<Option<Pos>>[nbP(x, d), Some(y)]) -> Id<Pos>[z, x] =
+  someInj<Pos>(z, x, trans(sym(nbBack(z, d, y, ez)), nbBack(x, d, y, ex)))
+
+// putting onto o changes nothing at a place that o isn't, and puts v at the place it is
+erased function putAway<A>(o : Option<Pos>, v : Option<A>, h : List<List<A>>, y : Pos) -> (e : Id<Bool>[isPlace(o, y), false])
+    -> Id<Option<A>>[atPos<A>(putBy<A>(o, v, h), y), atPos<A>(h, y)] = switch o {
+  None => (e) => Refl;
+  Some(q) => switch v { None => (e) => Refl; Some(a) => (e) => atSetApart<A>(h, q, a, y, e); };
+}
+erased function putHere<A>(o : Option<Pos>, v : Option<A>, h : List<List<A>>, y : Pos, onV : IsTrue(isSome<A>(v)), on : IsTrue(isSome<A>(atPos<A>(h, y))))
+    -> (e : IsTrue(isPlace(o, y))) -> Id<Option<A>>[atPos<A>(putBy<A>(o, v, h), y), v] = switch o {
+  None => (e) => switch e { };
+  Some(q) => switch v {
+    None => switch onV { };
+    Some(a) => (e) => trans(atSetSame<A>(h, q, a, y, e), refillSome<A>(atPos<A>(h, y), a, on));
+  };
+}
+
+// where a listed place x leads, there is what was on x
+erased function putCame<A>(g : List<List<A>>, d : Dir, ms : List<Pos>, h : List<List<A>>, x : Pos, y : Pos, ex : Id<Option<Pos>>[nbP(x, d), Some(y)],
+    onX : IsTrue(isSome<A>(atPos<A>(g, x))), onY : IsTrue(isSome<A>(atPos<A>(h, y)))) -> (m : IsTrue(posIn(x, ms)))
+    -> Id<Option<A>>[atPos<A>(putAll<A>(g, d, ms, h), y), atPos<A>(g, x)] = switch ms {
+  Nil => (m) => switch m { };
+  Cons(z, rest) => putCameBy<A>(g, d, z, rest, h, x, y, ex, onX, onY, isPlace(nbP(z, d), y), Refl, (m) => putCame<A>(g, d, rest, h, x, y, ex, onX, onY)(m));
+}
+erased function putCameBy<A>(g : List<List<A>>, d : Dir, z : Pos, rest : List<Pos>, h : List<List<A>>, x : Pos, y : Pos, ex : Id<Option<Pos>>[nbP(x, d), Some(y)],
+    onX : IsTrue(isSome<A>(atPos<A>(g, x))), onY : IsTrue(isSome<A>(atPos<A>(h, y))), s : Bool, es : Id<Bool>[isPlace(nbP(z, d), y), s],
+    ih : (m : IsTrue(posIn(x, rest))) -> Id<Option<A>>[atPos<A>(putAll<A>(g, d, rest, h), y), atPos<A>(g, x)])
+    -> (m : IsTrue(posIn(x, Cons(z, rest)))) -> Id<Option<A>>[atPos<A>(putBy<A>(nbP(z, d), atPos<A>(g, z), putAll<A>(g, d, rest, h)), y), atPos<A>(g, x)] {
+  if (s) {
+    return (m) => putSame<A>(g, d, z, x, y, putAll<A>(g, d, rest, h), onX, sameIn<A>(h, putAll<A>(g, d, rest, h), putShape<A>(g, d, rest, h), y, onY),
+      idIsTrue(isPlace(nbP(z, d), y), es), fromOne(d, z, x, y, placeIs(nbP(z, d), y)(idIsTrue(isPlace(nbP(z, d), y), es)), ex));
+  }
+  return (m) => trans(putAway<A>(nbP(z, d), atPos<A>(g, z), putAll<A>(g, d, rest, h), y)(es), ih(notHead(d, z, rest, x, y, ex, es, posEq(x, z), Refl)(m)));
+}
+erased function putSame<A>(g : List<List<A>>, d : Dir, z : Pos, x : Pos, y : Pos, h : List<List<A>>, onX : IsTrue(isSome<A>(atPos<A>(g, x))), onY : IsTrue(isSome<A>(atPos<A>(h, y))),
+    e : IsTrue(isPlace(nbP(z, d), y)), zx : Id<Pos>[z, x]) -> Id<Option<A>>[atPos<A>(putBy<A>(nbP(z, d), atPos<A>(g, z), h), y), atPos<A>(g, x)] =
+  trans(putHere<A>(nbP(z, d), atPos<A>(g, z), h, y, transport<Pos>((w : Pos) => IsTrue(isSome<A>(atPos<A>(g, w))), sym(zx))(onX), onY)(e),
+        cong((w : Pos) => atPos<A>(g, w), zx))
+// x leads to y and z doesn't, so x is further down the list
+erased function notHead(d : Dir, z : Pos, rest : List<Pos>, x : Pos, y : Pos, ex : Id<Option<Pos>>[nbP(x, d), Some(y)], es : Id<Bool>[isPlace(nbP(z, d), y), false],
+    s : Bool, e : Id<Bool>[posEq(x, z), s]) -> (m : IsTrue(s ? true : posIn(x, rest))) -> IsTrue(posIn(x, rest)) {
+  if (s) { return (m) => switch notHere(d, z, x, y, ex, es, posSound(x, z)(idIsTrue(posEq(x, z), e))) { }; }
+  return (m) => m;
+}
+erased function notHere(d : Dir, z : Pos, x : Pos, y : Pos, ex : Id<Option<Pos>>[nbP(x, d), Some(y)], es : Id<Bool>[isPlace(nbP(z, d), y), false], xz : Id<Pos>[x, z]) -> IsTrue(false) =
+  transport<Bool>((b : Bool) => IsTrue(b), trans(cong((w : Pos) => isPlace(nbP(w, d), y), xz), es))(
+    transport<Option<Pos>>((o : Option<Pos>) => IsTrue(isPlace(o, y)), sym(ex))(posRefl(y)))
+
+// where no listed place leads, putting changed nothing
+erased function putNone<A>(g : List<List<A>>, d : Dir, ms : List<Pos>, h : List<List<A>>, y : Pos) -> (e : Id<Bool>[landed(d, ms, y), false])
+    -> Id<Option<A>>[atPos<A>(putAll<A>(g, d, ms, h), y), atPos<A>(h, y)] = switch ms {
+  Nil => (e) => Refl;
+  Cons(z, rest) => putNoneBy<A>(g, d, z, rest, h, y, isPlace(nbP(z, d), y), Refl, (e) => putNone<A>(g, d, rest, h, y)(e));
+}
+erased function putNoneBy<A>(g : List<List<A>>, d : Dir, z : Pos, rest : List<Pos>, h : List<List<A>>, y : Pos, s : Bool, es : Id<Bool>[isPlace(nbP(z, d), y), s],
+    ih : (e : Id<Bool>[landed(d, rest, y), false]) -> Id<Option<A>>[atPos<A>(putAll<A>(g, d, rest, h), y), atPos<A>(h, y)])
+    -> (e : Id<Bool>[s ? true : landed(d, rest, y), false]) -> Id<Option<A>>[atPos<A>(putBy<A>(nbP(z, d), atPos<A>(g, z), putAll<A>(g, d, rest, h)), y), atPos<A>(h, y)] {
+  if (s) { return (e) => switch e { }; }
+  return (e) => trans(putAway<A>(nbP(z, d), atPos<A>(g, z), putAll<A>(g, d, rest, h), y)(es), ih(e));
+}
+
+// ---------------------------------------------------------------------------
+// V5. The theorems
+// ---------------------------------------------------------------------------
+
+// ms lists exactly the places of S1
+data Lists(S1 : (Pos) -> Prop, ms : List<Pos>) {
+  MkLists(into : (x : Pos, m : S1(x)) -> IsTrue(posIn(x, ms)), outOf : (x : Pos, m : IsTrue(posIn(x, ms))) -> S1(x))
+}
+
+// a test that would refute a hypothesis is false
+erased function falseIf(b : Bool, no : (h : IsTrue(b)) -> Absurd) -> Id<Bool>[b, false] {
+  if (b) { return switch no(trivial) { }; }
+  return Refl;
+}
+erased function noLander(S1 : (Pos) -> Prop, d : Dir, ms : List<Pos>, y : Pos, l : Lists(S1, ms), none : NoneCame(S1, d, y), k : Lander(d, ms, y)) -> Absurd = switch k {
+  MkLander(x, m, e) => none(x, l.outOf(x, m), e);
+}
+
+// THE COMPUTED GRID IS THE SPECIFIED ONE, for places on the grid that lead to places on the grid
+erased function shovedOk<A>(floor : A, S1 : (Pos) -> Prop, d : Dir, g : List<List<A>>, ms : List<Pos>, l : Lists(S1, ms),
+    on : (x : Pos, m : S1(x)) -> IsTrue(isSome<A>(atPos<A>(g, x))),
+    onto : (x : Pos, y : Pos, m : S1(x), e : Leads(d, x, y)) -> IsTrue(isSome<A>(atPos<A>(g, y))))
+    -> Shoved<A>(floor, S1, d, g, shoved<A>(floor, g, d, ms)) =
+  MkShoved(shovedShape<A>(floor, g, d, ms),
+    (x, y, m, e) => putCame<A>(g, d, ms, emptied<A>(floor, ms, g), x, y, e, on(x, m),
+      sameIn<A>(g, emptied<A>(floor, ms, g), emptiedShape<A>(floor, ms, g), y, onto(x, y, m, e)))(l.into(x, m)),
+    (y, m, none) => trans(putNone<A>(g, d, ms, emptied<A>(floor, ms, g), y)(falseIf(landed(d, ms, y), (h) => noLander(S1, d, ms, y, l, none, landerOf(d, ms, y)(h)))),
+      emptyIn<A>(floor, ms, g, y, on(y, m))(l.into(y, m))),
+    (y, out, none) => trans(putNone<A>(g, d, ms, emptied<A>(floor, ms, g), y)(falseIf(landed(d, ms, y), (h) => noLander(S1, d, ms, y, l, none, landerOf(d, ms, y)(h)))),
+      emptyOut<A>(floor, ms, g, y)(falseIf(posIn(y, ms), (h) => out(l.outOf(y, h))))))
+
+// THE GRID AFTER IT IS ONE: two grids that the specification allows are the same at every place, whichever of its three rules
+// speaks about the place, and so they are the same grid
+erased function landedBy(d : Dir, ms : List<Pos>, x : Pos, y : Pos, e : Id<Option<Pos>>[nbP(x, d), Some(y)]) -> (m : IsTrue(posIn(x, ms))) -> IsTrue(landed(d, ms, y)) = switch ms {
+  Nil => (m) => switch m { };
+  Cons(z, rest) => landedAt(d, z, rest, x, y, e, posEq(x, z), Refl, (m) => landedBy(d, rest, x, y, e)(m));
+}
+erased function landedAt(d : Dir, z : Pos, rest : List<Pos>, x : Pos, y : Pos, e : Id<Option<Pos>>[nbP(x, d), Some(y)], s : Bool, es : Id<Bool>[posEq(x, z), s],
+    ih : (m : IsTrue(posIn(x, rest))) -> IsTrue(landed(d, rest, y))) -> (m : IsTrue(s ? true : posIn(x, rest))) -> IsTrue(landed(d, Cons(z, rest), y)) {
+  if (s) {
+    return (m) => firstTrue(isPlace(nbP(z, d), y), landed(d, rest, y), transport<Pos>((w : Pos) => IsTrue(isPlace(nbP(w, d), y)), posSound(x, z)(idIsTrue(posEq(x, z), es)))(
+      transport<Option<Pos>>((o : Option<Pos>) => IsTrue(isPlace(o, y)), sym(e))(posRefl(y))));
+  }
+  return (m) => laterTrue(isPlace(nbP(z, d), y), landed(d, rest, y), ih(m));
+}
+erased function notTrue(b : Bool, e : Id<Bool>[b, false], h : IsTrue(b)) -> Absurd = switch transport<Bool>((c : Bool) => IsTrue(c), e)(h) { }
+
+erased function onePlace<A>(floor : A, S1 : (Pos) -> Prop, d : Dir, g : List<List<A>>, ms : List<Pos>, l : Lists(S1, ms), a : List<List<A>>, b : List<List<A>>,
+    p : Shoved<A>(floor, S1, d, g, a), q : Shoved<A>(floor, S1, d, g, b), y : Pos, s : Bool, es : Id<Bool>[landed(d, ms, y), s], t : Bool, et : Id<Bool>[posIn(y, ms), t])
+    -> Id<Option<A>>[atPos<A>(a, y), atPos<A>(b, y)] {
+  if (s) { return bothCame<A>(floor, S1, d, g, ms, l, a, b, p, q, y, landerOf(d, ms, y)(idIsTrue(landed(d, ms, y), es))); }
+  if (t) {
+    return trans(p.left(y, l.outOf(y, idIsTrue(posIn(y, ms), et)), (x, m, e) => notTrue(landed(d, ms, y), es, landedBy(d, ms, x, y, e)(l.into(x, m)))),
+      sym(q.left(y, l.outOf(y, idIsTrue(posIn(y, ms), et)), (x, m, e) => notTrue(landed(d, ms, y), es, landedBy(d, ms, x, y, e)(l.into(x, m))))));
+  }
+  return trans(p.kept(y, (m) => notTrue(posIn(y, ms), et, l.into(y, m)), (x, m, e) => notTrue(landed(d, ms, y), es, landedBy(d, ms, x, y, e)(l.into(x, m)))),
+    sym(q.kept(y, (m) => notTrue(posIn(y, ms), et, l.into(y, m)), (x, m, e) => notTrue(landed(d, ms, y), es, landedBy(d, ms, x, y, e)(l.into(x, m))))));
+}
+erased function bothCame<A>(floor : A, S1 : (Pos) -> Prop, d : Dir, g : List<List<A>>, ms : List<Pos>, l : Lists(S1, ms), a : List<List<A>>, b : List<List<A>>,
+    p : Shoved<A>(floor, S1, d, g, a), q : Shoved<A>(floor, S1, d, g, b), y : Pos, k : Lander(d, ms, y)) -> Id<Option<A>>[atPos<A>(a, y), atPos<A>(b, y)] = switch k {
+  MkLander(x, m, e) => trans(p.came(x, y, l.outOf(x, m), e), sym(q.came(x, y, l.outOf(x, m), e)));
+}
+erased function oneShoved<A>(floor : A, S1 : (Pos) -> Prop, d : Dir, g : List<List<A>>, ms : List<Pos>, l : Lists(S1, ms), a : List<List<A>>, b : List<List<A>>,
+    p : Shoved<A>(floor, S1, d, g, a), q : Shoved<A>(floor, S1, d, g, b)) -> Id<List<List<A>>>[a, b] =
+  gridExt<A>(a, b, trans(p.rows, sym(q.rows)), (r, c) =>
+    onePlace<A>(floor, S1, d, g, ms, l, a, b, p, q, MkPos(r, c), landed(d, ms, MkPos(r, c)), Refl, posIn(MkPos(r, c), ms), Refl))
+
+export { shape, Leads, NoneCame, Shoved, MkShoved, emptied, putBy, putAll, shoved, sameIn, gridExt, Lists, MkLists, shovedOk, oneShoved }

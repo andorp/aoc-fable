@@ -1,0 +1,54 @@
+// lib/drive.fab: a system driven by a list of instructions, one step for each, and where it ends.
+//
+//     import { Runs, Rest, Obey, Obeyed, Fresh, Heard, heardRuns, OneWay, runsOne } from "../../lib/drive.fab"
+//
+// Written here (2024 Day 15). lib/run.fab is about a process that stops when a test says so; here the steps are given: a list of
+// inputs, and a relation `step : (S, I) -> (S) -> Type`, "input i takes the state s to the state t". The relation says what a step is
+// (it may quantify over anything), not how to compute it.
+//
+//   - `Runs<S, I>(step)[s, is, t]`: the inputs `is`, in their order, take s to t. The specification.
+//   - `Obeyed<S, I>(step, from)[back, t]`: the same, built at the end: `back` are the inputs so far, newest first. What a loop
+//     that moves forward keeps in an erased argument. `heardRuns` puts it in front of a run of the rest; the inputs are then
+//     `reverseOnto(back, is)`, and since `reverseOnto(Cons(i, back), is)` is `reverseOnto(back, Cons(i, is))` by computation, a loop
+//     over the inputs returns a result about the whole list with no cast.
+//   - `runsOne`: if a state and an input allow one state after them (`OneWay`), a list of inputs has one end.
+//
+// Everything is in types and `erased` lemmas: a program that uses it has none of it in the JavaScript.
+
+import { List, Cons, Nil, reverseOnto } from "fable:list"
+import { Id, Refl, sym } from "fable:id"
+import { transportT } from "./id.fab"
+
+// the inputs take s to t, one step for each
+data Runs<S, I>(step : (S, I) -> (S) -> Type)[s : S, is : List<I>, t : S] {
+    Rest<s : S>() -> Runs<S, I>(step)[s, Nil, s]
+  | Obey<s : S, i : I, m : S, is : List<I>, t : S>(first : step(s, i)(m), rest : Runs<S, I>(step)[m, is, t]) -> Runs<S, I>(step)[s, Cons(i, is), t]
+}
+
+// the inputs heard so far, newest first, took `from` to t
+data Obeyed<S, I>(step : (S, I) -> (S) -> Type, from : S)[back : List<I>, t : S] {
+    Fresh -> Obeyed<S, I>(step, from)[Nil, from]
+  | Heard<back : List<I>, m : S, i : I, t : S>(before : Obeyed<S, I>(step, from)[back, m], last : step(m, i)(t)) -> Obeyed<S, I>(step, from)[Cons(i, back), t]
+}
+
+// what was heard, then a run of the rest: a run of all of it
+erased function heardRuns<S, I>(step : (S, I) -> (S) -> Type, from : S, back : List<I>, m : S, is : List<I>, t : S,
+    h : Obeyed<S, I>(step, from)[back, m], r : Runs<S, I>(step)[m, is, t]) -> Runs<S, I>(step)[from, reverseOnto<I>(back, is), t] = switch h {
+  Fresh => r;
+  Heard<back1, m1, i, t1>(before, last) => heardRuns<S, I>(step, from, back1, m1, Cons(i, is), t, before, Obey(last, r));
+}
+
+// at most one state after each state and input
+function OneWay<S, I>(step : (S, I) -> (S) -> Type) -> Type = (s : S, i : I, a : S, b : S, p : step(s, i)(a), q : step(s, i)(b)) -> Id<S>[a, b]
+
+// THE END IS ONE: by induction on the first run; both first steps lead to one state
+erased function runsOne<S, I>(step : (S, I) -> (S) -> Type, one : OneWay<S, I>(step), s : S, is : List<I>, t : S, u : S,
+    p : Runs<S, I>(step)[s, is, t], q : Runs<S, I>(step)[s, is, u]) -> Id<S>[t, u] = switch p {
+  Rest<s1> => switch q { Rest<s2> => Refl; };
+  Obey<s1, i, m, more, t1>(first, rest) => switch q {
+    Obey<s2, j, n, more2, u1>(first2, rest2) =>
+      runsOne<S, I>(step, one, m, more, t, u, rest, transportT<S>((x : S) => Runs<S, I>(step)[x, more, u], sym(one(s, i, m, n, first, first2)))(rest2));
+  };
+}
+
+export { Runs, Rest, Obey, Obeyed, Fresh, Heard, heardRuns, OneWay, runsOne }

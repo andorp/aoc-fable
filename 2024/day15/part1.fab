@@ -1,0 +1,496 @@
+// 2024 Day 15, part 1: the sum of the boxes' GPS coordinates after the robot has tried all its moves.
+//
+//   fable run 2024/day15/part1.fab 2024/day15/example   # 10092
+//   fable run 2024/day15/part1.fab 2024/day15/input
+//
+// The tutorial is 2024/day15/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day15/part1.md)
+// ===========================================================================
+//
+//   (a) "a map of the warehouse and a list of movements the robot will attempt to make"
+//                              -> `Tile`, `Scene`, `Sheet`, `write`               (sections 1 and 6)
+//   (b) "if there are any boxes (O) in the way, the robot will also attempt to push those boxes"
+//                              -> `Pushes` and `Moving`: the least set of places with the robot's,
+//                                 and with each place the one ahead of it if a box is there (section 2)
+//   (c) "if this action would cause the robot or a box to move into a wall (#), nothing moves
+//        instead, including the robot"
+//                              -> `Halted`: one of them has a wall ahead           (section 2)
+//   (d) the pictures: everything that moves goes one place on
+//                              -> `Went`, with lib/shove.fab's `Shoved`            (section 2)
+//   (e) "the moves ... that the robot will attempt to make, in order", "Newlines within the move
+//        sequence should be ignored"
+//                              -> lib/drive.fab's `Runs`, over the lines joined (`allMoves`)  (sections 2 and 6)
+//   (f) "100 times its distance from the top edge of the map plus its distance from the left edge"
+//                              -> `gps`                                            (section 1)
+//   (g) "the sum of all boxes' GPS coordinates after the robot finishes moving"
+//                              -> `total` of the scene that the moves end in       (sections 1 and 7)
+//
+// The puzzle's maps have a wall all around. The program doesn't ask for it: the edge of the map stops
+// a move like a wall does (`canEnter` of `None`).
+//
+// There is no run-time certificate today. To test a simulation one would run it again. Instead the
+// program is proven (sections 3 to 5): `attempt` returns the next scene with the proof that the specification allows it,
+// `obey` keeps the proofs of the attempts so far in an erased argument, and `oneEnd` proves that the
+// specification allows no other end. The only thing that can fail is the reading of the input.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith, appendList, reverseOnto, lengthNat } from "fable:list"
+import { Option, None, Some, isNone, isSome } from "fable:option"
+import { Nat, Z, S, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { firstTrue, laterTrue } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { shift } from "../../lib/nat.fab"
+import { nth, nthPast } from "../../lib/list.fab"
+import { someInj } from "../../lib/option.fab"
+import { Elem, Here, There, elemCase } from "../../lib/elem.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, orNil, nbP, nbAt, atPos, posEq, posSound, posRefl, posIn, posInElem, elemPosIn, where } from "../../lib/grid.fab"
+import { Reach, Begin, Next, reachIn } from "../../lib/reach.fab"
+import { Shoved, shoved, shovedOk, oneShoved, Lists, MkLists } from "../../lib/shove.fab"
+import { Runs, Rest, Obey, Obeyed, Fresh, Heard, heardRuns, runsOne } from "../../lib/drive.fab"
+import { Doc, readDoc, exactLines, sameLines, charsOf, beforeBlank, afterBlank } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The warehouse
+// ---------------------------------------------------------------------------
+
+// Challenge: "if there are any boxes (O) in the way", "move into a wall (#)". What is at a place. The
+// robot is not one of them: there is one robot, and it is a position.
+data Tile { Wall | Crate | Floor }
+const Layout : Type = List<List<Tile>>;
+
+// Challenge: "the robot (@)". The warehouse at a moment: the map, and where the robot is.
+data Scene { MkScene(g : Layout, p : Pos) }
+function mapOf(s : Scene) -> Layout = switch s { MkScene(g, p) => g; }
+function robotOf(s : Scene) -> Pos = switch s { MkScene(g, p) => p; }
+
+// Helper: tests of a place. `None` is off the map.
+function isCrate(x : Tile) -> Bool = switch x { Wall => false; Crate => true; Floor => false; }
+function isFloor(o : Option<Tile>) -> Bool = switch o { None => false; Some(x) => switch x { Wall => false; Crate => false; Floor => true; }; }
+
+// Challenge: "The GPS coordinate of a box is equal to 100 times its distance from the top edge of the
+// map plus its distance from the left edge of the map."
+function gps(p : Pos) -> Int = switch p { MkPos(r, c) => 100 * natToInt(r) + natToInt(c); }
+// Challenge: "the sum of all boxes' GPS coordinates": over the places with a box, a loop.
+function sumGps(ps : List<Pos>, acc : Int) -> Int = switch ps { Nil => acc; Cons(p, rest) => sumGps(rest, acc + gps(p)); }
+function total(s : Scene) -> Int = sumGps(where<Tile>(isCrate, mapOf(s)), 0)
+
+// ---------------------------------------------------------------------------
+// 2. The specification: one attempt, and all of them
+// ---------------------------------------------------------------------------
+
+// Challenge: "if there are any boxes (O) in the way, the robot will also attempt to push those boxes."
+// What moves at x pushes what is at y: y is the place ahead of x, and there is a box on it.
+prop Pushes(g : Layout, d : Dir)[x : Pos, y : Pos] {
+  Push<x : Pos, y : Pos>(ahead : Id<Option<Pos>>[nbP(x, d), Some(y)], crate : Id<Option<Tile>>[atPos<Tile>(g, y), Some(Crate)]) -> Pushes(g, d)[x, y]
+}
+function PushesTo(g : Layout, d : Dir) -> (Pos, Pos) -> Prop = (x : Pos, y : Pos) => Pushes(g, d)[x, y]
+function IsAt(p : Pos) -> (Pos) -> Prop = (x : Pos) => IsTrue(posEq(x, p))
+
+// Challenge: the same sentence. The places whose content takes part in the attempt: the robot's, and all
+// that are pushed from there on. The least such set (lib/reach.fab), so nothing moves without a push.
+function Moving(g : Layout, p : Pos, d : Dir) -> (Pos) -> Prop = (x : Pos) => Reach<Pos>(IsAt(p), PushesTo(g, d))[x]
+
+// Challenge: "move into a wall (#)". What can be entered: floor, and a box's place, since the box moves
+// too. Not a wall, and not what is off the map.
+function canEnter(o : Option<Tile>) -> Bool = switch o { None => false; Some(x) => switch x { Wall => false; Crate => true; Floor => true; }; }
+function aheadOf(g : Layout, d : Dir, x : Pos) -> Option<Tile> = nbAt<Tile>(g, nbP(x, d))
+
+// Challenge: "As the robot (@) attempts to move, ... However, if this action would cause the robot or a
+// box to move into a wall (#), nothing moves instead, including the robot." One attempt takes a scene to a
+// scene. `Went`: none of what moves has a wall ahead, and all of it is one place on. `Halted`: some of it
+// has, and the scene is as it was.
+data Attempt[s : Scene, d : Dir, t : Scene] {
+    Went<g : Layout, p : Pos, d : Dir, h : Layout, q : Pos>(
+      clear : (x : Pos, m : Moving(g, p, d)(x)) -> IsTrue(canEnter(aheadOf(g, d, x))),
+      robot : Id<Option<Pos>>[nbP(p, d), Some(q)],
+      all : Shoved<Tile>(Floor, Moving(g, p, d), d, g, h)) -> Attempt[MkScene(g, p), d, MkScene(h, q)]
+  | Halted<g : Layout, p : Pos, d : Dir>(x : Pos, m : Moving(g, p, d)(x), wall : Id<Bool>[canEnter(aheadOf(g, d, x)), false])
+      -> Attempt[MkScene(g, p), d, MkScene(g, p)]
+}
+function Attempts(s : Scene, d : Dir) -> (Scene) -> Type = (t : Scene) => Attempt[s, d, t]
+
+// Challenge: "the moves (^ for up, v for down, < for left, > for right) that the robot will attempt to
+// make, in order". From s, the moves ds end in t.
+function EndsIn(s : Scene, ds : List<Dir>, t : Scene) -> Type = Runs<Scene, Dir>(Attempts)[s, ds, t]
+
+// ---------------------------------------------------------------------------
+// 3. The program: one attempt
+// ---------------------------------------------------------------------------
+
+// Helper: within f steps from x a walk is off the map. What bounds the walk along the boxes.
+function runsOff(f : Nat, g : Layout, d : Dir, x : Pos) -> Bool = switch f { Z => false; S(k) => offFrom(nbP(x, d), k, g, d); }
+function offFrom(o : Option<Pos>, k : Nat, g : Layout, d : Dir) -> Bool = switch o { None => true; Some(y) => isNone(atPos<Tile>(g, y)) ? true : runsOff(k, g, d, y); }
+
+// Helper: enough steps to be off the map, and the proof
+function enough(g : Layout, p : Pos, d : Dir) -> Nat = switch p { MkPos(r, c) => switch d {
+  Up => S(r);
+  Left => S(c);
+  Down => S(lengthNat<List<Tile>>(g));
+  Right => S(lengthNat<Tile>(rowAt(g, r)));
+}; }
+function rowAt(g : Layout, r : Nat) -> List<Tile> = orNil<Tile>(nth<List<Tile>>(g, r))
+erased function offUp(r : Nat, g : Layout, c : Nat) -> IsTrue(runsOff(S(r), g, Up, MkPos(r, c))) = switch r {
+  Z => trivial;
+  S(k) => laterTrue(isNone(atPos<Tile>(g, MkPos(k, c))), runsOff(S(k), g, Up, MkPos(k, c)), offUp(k, g, c));
+}
+erased function offLeft(c : Nat, g : Layout, r : Nat) -> IsTrue(runsOff(S(c), g, Left, MkPos(r, c))) = switch c {
+  Z => trivial;
+  S(k) => laterTrue(isNone(atPos<Tile>(g, MkPos(r, k))), runsOff(S(k), g, Left, MkPos(r, k)), offLeft(k, g, r));
+}
+erased function noRow(o : Option<List<Tile>>, c : Nat, e : Id<Option<List<Tile>>>[o, None]) -> IsTrue(isNone(nth<Tile>(orNil<Tile>(o), c))) = switch o {
+  None => trivial;
+  Some(row) => impossible "a row where there is none";
+}
+erased function offDown(k : Nat, g : Layout, r : Nat, c : Nat, e : Id<Option<List<Tile>>>[nth<List<Tile>>(g, shift(k, S(r))), None]) -> IsTrue(runsOff(S(k), g, Down, MkPos(r, c))) = switch k {
+  Z => firstTrue(isNone(atPos<Tile>(g, MkPos(S(r), c))), false, noRow(nth<List<Tile>>(g, S(r)), c, e));
+  S(j) => laterTrue(isNone(atPos<Tile>(g, MkPos(S(r), c))), runsOff(S(j), g, Down, MkPos(S(r), c)), offDown(j, g, S(r), c, e));
+}
+erased function noTile(o : Option<Tile>, e : Id<Option<Tile>>[o, None]) -> IsTrue(isNone(o)) = switch o { None => trivial; Some(x) => impossible "a tile where there is none"; }
+erased function offRight(k : Nat, g : Layout, r : Nat, c : Nat, e : Id<Option<Tile>>[nth<Tile>(rowAt(g, r), shift(k, S(c))), None]) -> IsTrue(runsOff(S(k), g, Right, MkPos(r, c))) = switch k {
+  Z => firstTrue(isNone(atPos<Tile>(g, MkPos(r, S(c)))), false, noTile(nth<Tile>(rowAt(g, r), S(c)), e));
+  S(j) => laterTrue(isNone(atPos<Tile>(g, MkPos(r, S(c)))), runsOff(S(j), g, Right, MkPos(r, S(c))), offRight(j, g, r, S(c), e));
+}
+erased function enoughIs(g : Layout, p : Pos, d : Dir) -> IsTrue(runsOff(enough(g, p, d), g, d, p)) = switch p { MkPos(r, c) => switch d {
+  Up => offUp(r, g, c);
+  Left => offLeft(c, g, r);
+  Down => offDown(lengthNat<List<Tile>>(g), g, r, c, nthPast<List<Tile>>(g, S(r)));
+  Right => offRight(lengthNat<Tile>(rowAt(g, r)), g, r, c, nthPast<Tile>(rowAt(g, r), S(c)));
+}; }
+
+// Challenge: "if there are any boxes (O) in the way". From x, boxes one after the other and then floor:
+// ms are x and the places of those boxes.
+prop Chain(g : Layout, d : Dir)[x : Pos, ms : List<Pos>] {
+    Last<x : Pos, y : Pos>(ahead : Id<Option<Pos>>[nbP(x, d), Some(y)], free : Id<Option<Tile>>[atPos<Tile>(g, y), Some(Floor)]) -> Chain(g, d)[x, Cons(x, Nil)]
+  | More<x : Pos, y : Pos, ms : List<Pos>>(ahead : Id<Option<Pos>>[nbP(x, d), Some(y)], crate : Id<Option<Tile>>[atPos<Tile>(g, y), Some(Crate)], rest : Chain(g, d)[y, ms])
+      -> Chain(g, d)[x, Cons(x, ms)]
+}
+// ... or boxes and then a wall: something pushed from x has a wall ahead
+data Blocked(g : Layout, d : Dir, p : Pos) { MkBlocked(x : Pos, m : Moving(g, p, d)(x), wall : Id<Bool>[canEnter(aheadOf(g, d, x)), false]) }
+
+// Helper: what the walk from x finds; p is where the robot is
+data Found(g : Layout, d : Dir, p : Pos, x : Pos) { Free(ms : List<Pos>, erased chain : Chain(g, d)[x, ms]) | Stopped(erased by : Blocked(g, d, p)) }
+
+erased function aheadIs(g : Layout, d : Dir, x : Pos, o : Option<Pos>, e : Id<Option<Pos>>[nbP(x, d), o]) -> Id<Option<Tile>>[aheadOf(g, d, x), nbAt<Tile>(g, o)] =
+  cong((z : Option<Pos>) => nbAt<Tile>(g, z), e)
+erased function wallAt(g : Layout, d : Dir, p : Pos, x : Pos, m : Moving(g, p, d)(x), o : Option<Pos>, e : Id<Option<Pos>>[nbP(x, d), o], w : Id<Bool>[canEnter(nbAt<Tile>(g, o)), false])
+    -> Blocked(g, d, p) =
+  MkBlocked(x, m, trans(cong((z : Option<Tile>) => canEnter(z), aheadIs(g, d, x, o, e)), w))
+erased function neverHere(g : Layout, d : Dir, p : Pos, a : IsTrue(false)) -> Blocked(g, d, p) = switch a { }
+
+// Challenge: "if there are any boxes (O) in the way, the robot will also attempt to push those boxes": look
+// ahead of x; floor ends the walk, a box continues it, a wall (or the edge) stops the attempt.
+function look(f : Nat, g : Layout, d : Dir, erased p : Pos, x : Pos, erased m : Moving(g, p, d)(x), erased off : IsTrue(runsOff(f, g, d, x)))
+    -> Found(g, d, p, x) = lookAt(f, g, d, p, x, m, off, nbP(x, d), Refl)
+function lookAt(f : Nat, g : Layout, d : Dir, erased p : Pos, x : Pos, erased m : Moving(g, p, d)(x), erased off : IsTrue(runsOff(f, g, d, x)),
+    o : Option<Pos>, erased eo : Id<Option<Pos>>[nbP(x, d), o]) -> Found(g, d, p, x) = switch o {
+  None => Stopped(wallAt(g, d, p, x, m, None, eo, Refl));
+  Some(y) => lookOn(f, g, d, p, x, m, off, y, eo, atPos<Tile>(g, y), Refl);
+}
+function lookOn(f : Nat, g : Layout, d : Dir, erased p : Pos, x : Pos, erased m : Moving(g, p, d)(x), erased off : IsTrue(runsOff(f, g, d, x)),
+    y : Pos, erased ey : Id<Option<Pos>>[nbP(x, d), Some(y)], a : Option<Tile>, erased ea : Id<Option<Tile>>[atPos<Tile>(g, y), a]) -> Found(g, d, p, x) = switch a {
+  None => Stopped(wallAt(g, d, p, x, m, Some(y), ey, cong((z : Option<Tile>) => canEnter(z), ea)));
+  Some(t) => switch t {
+    Wall => Stopped(wallAt(g, d, p, x, m, Some(y), ey, cong((z : Option<Tile>) => canEnter(z), ea)));
+    Floor => Free(Cons(x, Nil), Last(ey, ea));
+    Crate => switch f {
+      Z => Stopped(neverHere(g, d, p, off));
+      S(k) => pushOn(g, d, p, x, y, ey, ea, look(k, g, d, p, y, pushed(g, d, p, x, y, m, ey, ea), offNext(k, g, d, x, y, ey, ea, off)));
+    };
+  };
+}
+erased function stillOn(o : Option<Tile>, b : Bool, e : Id<Option<Tile>>[o, Some(Crate)]) -> (h : IsTrue(isNone(o) ? true : b)) -> IsTrue(b) = switch o {
+  None => impossible "no tile against a box";
+  Some(x) => (h) => h;
+}
+erased function offNext(k : Nat, g : Layout, d : Dir, x : Pos, y : Pos, ey : Id<Option<Pos>>[nbP(x, d), Some(y)], ea : Id<Option<Tile>>[atPos<Tile>(g, y), Some(Crate)],
+    off : IsTrue(runsOff(S(k), g, d, x))) -> IsTrue(runsOff(k, g, d, y)) =
+  stillOn(atPos<Tile>(g, y), runsOff(k, g, d, y), ea)(transport<Option<Pos>>((o : Option<Pos>) => IsTrue(offFrom(o, k, g, d)), ey)(off))
+erased function pushed(g : Layout, d : Dir, p : Pos, x : Pos, y : Pos, m : Moving(g, p, d)(x), ey : Id<Option<Pos>>[nbP(x, d), Some(y)], ea : Id<Option<Tile>>[atPos<Tile>(g, y), Some(Crate)])
+    -> Moving(g, p, d)(y) = Next(m, Push(ey, ea))
+function pushOn(erased g : Layout, erased d : Dir, erased p : Pos, x : Pos, erased y : Pos, erased ey : Id<Option<Pos>>[nbP(x, d), Some(y)], erased ea : Id<Option<Tile>>[atPos<Tile>(g, y), Some(Crate)],
+    fd : Found(g, d, p, y)) -> Found(g, d, p, x) = switch fd {
+  Free(ms, chain) => Free(Cons(x, ms), More(ey, ea, chain));
+  Stopped(by) => Stopped(by);
+}
+
+// ---------------------------------------------------------------------------
+// 4. The proof: the walk found exactly what moves
+// ---------------------------------------------------------------------------
+
+erased function chainHead(g : Layout, d : Dir, x : Pos, ms : List<Pos>, c : Chain(g, d)[x, ms]) -> Elem<Pos>[x, ms] = switch c { Last<x1, y>(ahead, free) => Here; More<x1, y, rest1>(ahead, crate, rest) => Here; }
+
+erased function onlyOne<P : Prop>(z : Pos, x : Pos, e : Elem<Pos>[z, Cons(x, Nil)]) -> (f : (s : Id<Pos>[z, x]) -> P) -> P =
+  elemCase<Pos, (f : (s : Id<Pos>[z, x]) -> P) -> P>(z, x, Nil, e)((s) => (f) => f(s))((later) => switch later { })
+
+// NOTHING MADE UP: everything on the list is moved by the robot
+erased function moved(g : Layout, d : Dir, p : Pos, z : Pos, x : Pos, s : Id<Pos>[z, x], m : Moving(g, p, d)(x)) -> Moving(g, p, d)(z) =
+  transport<Pos>((w : Pos) => Moving(g, p, d)(w), sym(s))(m)
+erased function chainMoves(g : Layout, d : Dir, p : Pos, x : Pos, ms : List<Pos>, c : Chain(g, d)[x, ms]) -> (m : Moving(g, p, d)(x), z : Pos, e : Elem<Pos>[z, ms]) -> Moving(g, p, d)(z) = switch c {
+  Last<x1, y>(ahead, free) => (m, z, e) => onlyOne<Moving(g, p, d)(z)>(z, x, e)((s) => moved(g, d, p, z, x, s, m));
+  More<x1, y, rest1>(ahead, crate, rest) => (m, z, e) => elemCase<Pos, Moving(g, p, d)(z)>(z, x, rest1, e)((s) => moved(g, d, p, z, x, s, m))(
+    (later) => chainMoves(g, d, p, y, rest1, rest)(pushed(g, d, p, x, y, m, ahead, crate), z, later));
+}
+
+// NOTHING MISSING: what a listed place pushes is listed
+erased function sameAhead(d : Dir, z : Pos, x : Pos, w : Pos, y : Pos, s : Id<Pos>[z, x], ez : Id<Option<Pos>>[nbP(z, d), Some(w)], ex : Id<Option<Pos>>[nbP(x, d), Some(y)]) -> Id<Pos>[w, y] =
+  someInj<Pos>(w, y, trans(sym(ez), trans(cong((u : Pos) => nbP(u, d), s), ex)))
+erased function crateNotFloor(e : Id<Option<Tile>>[Some(Crate), Some(Floor)]) -> Absurd = switch e { }
+erased function chainClosed(g : Layout, d : Dir, x : Pos, ms : List<Pos>, c : Chain(g, d)[x, ms])
+    -> (z : Pos, w : Pos, e : Elem<Pos>[z, ms], ez : Id<Option<Pos>>[nbP(z, d), Some(w)], cw : Id<Option<Tile>>[atPos<Tile>(g, w), Some(Crate)]) -> Elem<Pos>[w, ms] = switch c {
+  Last<x1, y>(ahead, free) => (z, w, e, ez, cw) => onlyOne<Elem<Pos>[w, Cons(x, Nil)]>(z, x, e)((s) =>
+    switch crateNotFloor(trans(sym(cw), trans(cong((u : Pos) => atPos<Tile>(g, u), sameAhead(d, z, x, w, y, s, ez, ahead)), free))) { });
+  More<x1, y, rest1>(ahead, crate, rest) => (z, w, e, ez, cw) => elemCase<Pos, Elem<Pos>[w, Cons(x, rest1)]>(z, x, rest1, e)(
+    (s) => There(transport<Pos>((u : Pos) => Elem<Pos>[u, rest1], sym(sameAhead(d, z, x, w, y, s, ez, ahead)))(chainHead(g, d, y, rest1, rest))))(
+    (later) => There(chainClosed(g, d, y, rest1, rest)(z, w, later, ez, cw)));
+}
+
+// NO WALL: what is ahead of a listed place can be entered
+erased function entered(g : Layout, d : Dir, z : Pos, x : Pos, y : Pos, a : Tile, s : Id<Pos>[z, x], ahead : Id<Option<Pos>>[nbP(x, d), Some(y)], e : Id<Option<Tile>>[atPos<Tile>(g, y), Some(a)],
+    ok : IsTrue(canEnter(Some(a)))) -> IsTrue(canEnter(aheadOf(g, d, z))) =
+  transport<Pos>((w : Pos) => IsTrue(canEnter(aheadOf(g, d, w))), sym(s))(
+    transport<Option<Tile>>((o : Option<Tile>) => IsTrue(canEnter(o)), sym(trans(aheadIs(g, d, x, Some(y), ahead), e)))(ok))
+erased function chainClear(g : Layout, d : Dir, x : Pos, ms : List<Pos>, c : Chain(g, d)[x, ms]) -> (z : Pos, e : Elem<Pos>[z, ms]) -> IsTrue(canEnter(aheadOf(g, d, z))) = switch c {
+  Last<x1, y>(ahead, free) => (z, e) => onlyOne<IsTrue(canEnter(aheadOf(g, d, z)))>(z, x, e)((s) => entered(g, d, z, x, y, Floor, s, ahead, free, trivial));
+  More<x1, y, rest1>(ahead, crate, rest) => (z, e) => elemCase<Pos, IsTrue(canEnter(aheadOf(g, d, z)))>(z, x, rest1, e)(
+    (s) => entered(g, d, z, x, y, Crate, s, ahead, crate, trivial))((later) => chainClear(g, d, y, rest1, rest)(z, later));
+}
+
+// so the list is exactly what moves
+erased function moves0(g : Layout, p : Pos, d : Dir) -> Moving(g, p, d)(p) = Begin(posRefl(p))
+erased function startIn(p : Pos, x : Pos, ms : List<Pos>, s : IsTrue(posEq(x, p)), e : Elem<Pos>[p, ms]) -> IsTrue(posIn(x, ms)) =
+  transport<Pos>((w : Pos) => IsTrue(posIn(w, ms)), sym(posSound(x, p)(s)))(elemPosIn(p, ms, e))
+erased function stepIn(g : Layout, d : Dir, p : Pos, ms : List<Pos>, c : Chain(g, d)[p, ms], y : Pos, x : Pos, st : Pushes(g, d)[y, x]) -> (m : IsTrue(posIn(y, ms))) -> IsTrue(posIn(x, ms)) = switch st {
+  Push<y1, x1>(ahead, crate) => (m) => elemPosIn(x, ms, chainClosed(g, d, p, ms, c)(y, x, posInElem(y, ms)(m), ahead, crate));
+}
+erased function listed(g : Layout, d : Dir, p : Pos, ms : List<Pos>, c : Chain(g, d)[p, ms]) -> Lists(Moving(g, p, d), ms) =
+  MkLists((x, m) => reachIn<Pos>(IsAt(p), PushesTo(g, d), (z : Pos) => IsTrue(posIn(z, ms)), (z, s) => startIn(p, z, ms, s, chainHead(g, d, p, ms, c)),
+      (y, z, n, st) => stepIn(g, d, p, ms, c, y, z, st)(n), x, m),
+    (x, m) => chainMoves(g, d, p, p, ms, c)(moves0(g, p, d), x, posInElem(x, ms)(m)))
+erased function allClear(g : Layout, d : Dir, p : Pos, ms : List<Pos>, c : Chain(g, d)[p, ms], x : Pos, m : Moving(g, p, d)(x)) -> IsTrue(canEnter(aheadOf(g, d, x))) =
+  chainClear(g, d, p, ms, c)(x, posInElem(x, ms)(listed(g, d, p, ms, c).into(x, m)))
+
+// what moves is on the map: the robot is, and a pushed place has a box; so is the place ahead of it
+erased function crateThere(o : Option<Tile>, e : Id<Option<Tile>>[o, Some(Crate)]) -> IsTrue(isSome(o)) = switch o { None => impossible "no tile against a box"; Some(x) => trivial; }
+erased function floorThere(o : Option<Tile>, f : IsTrue(isFloor(o))) -> IsTrue(isSome(o)) = switch o { None => f; Some(x) => trivial; }
+erased function enterThere(o : Option<Tile>, f : IsTrue(canEnter(o))) -> IsTrue(isSome(o)) = switch o { None => f; Some(x) => trivial; }
+erased function pushThere(g : Layout, d : Dir, y : Pos, x : Pos, st : Pushes(g, d)[y, x]) -> IsTrue(isSome(atPos<Tile>(g, x))) = switch st { Push<y1, x1>(ahead, crate) => crateThere(atPos<Tile>(g, x), crate); }
+erased function onMap(g : Layout, d : Dir, p : Pos, on : IsTrue(isFloor(atPos<Tile>(g, p))), x : Pos, m : Moving(g, p, d)(x)) -> IsTrue(isSome(atPos<Tile>(g, x))) =
+  reachIn<Pos>(IsAt(p), PushesTo(g, d), (z : Pos) => IsTrue(isSome(atPos<Tile>(g, z))),
+    (z, s) => transport<Pos>((w : Pos) => IsTrue(isSome(atPos<Tile>(g, w))), sym(posSound(z, p)(s)))(floorThere(atPos<Tile>(g, p), on)),
+    (y, z, n, st) => pushThere(g, d, y, z, st), x, m)
+erased function ontoMap(g : Layout, d : Dir, x : Pos, y : Pos, e : Id<Option<Pos>>[nbP(x, d), Some(y)], c : IsTrue(canEnter(aheadOf(g, d, x)))) -> IsTrue(isSome(atPos<Tile>(g, y))) =
+  enterThere(atPos<Tile>(g, y), transport<Option<Tile>>((o : Option<Tile>) => IsTrue(canEnter(o)), aheadIs(g, d, x, Some(y), e))(c))
+erased function shovedIs(g : Layout, d : Dir, p : Pos, ms : List<Pos>, c : Chain(g, d)[p, ms], on : IsTrue(isFloor(atPos<Tile>(g, p))))
+    -> Shoved<Tile>(Floor, Moving(g, p, d), d, g, shoved<Tile>(Floor, g, d, ms)) =
+  shovedOk<Tile>(Floor, Moving(g, p, d), d, g, ms, listed(g, d, p, ms, c), (x, m) => onMap(g, d, p, on, x, m), (x, y, m, e) => ontoMap(g, d, x, y, e, allClear(g, d, p, ms, c, x, m)))
+
+// THE END IS ONE. An attempt has one outcome: what moves is what the walk finds, and either something of it has a wall
+// ahead or nothing has
+erased function clash(b : Bool, h : IsTrue(b), e : Id<Bool>[b, false]) -> Absurd = switch transport<Bool>((c : Bool) => IsTrue(c), e)(h) { }
+erased function oneWent(g : Layout, p : Pos, d : Dir, h : Layout, q : Pos, k : Layout, r : Pos, fd : Found(g, d, p, p),
+    clear : (x : Pos, m : Moving(g, p, d)(x)) -> IsTrue(canEnter(aheadOf(g, d, x))), eq1 : Id<Option<Pos>>[nbP(p, d), Some(q)], eq2 : Id<Option<Pos>>[nbP(p, d), Some(r)],
+    a : Shoved<Tile>(Floor, Moving(g, p, d), d, g, h), b : Shoved<Tile>(Floor, Moving(g, p, d), d, g, k)) -> Id<Scene>[MkScene(h, q), MkScene(k, r)] = switch fd {
+  Free(ms, c) => trans(cong((z : Layout) => MkScene(z, q), oneShoved<Tile>(Floor, Moving(g, p, d), d, g, ms, listed(g, d, p, ms, c), h, k, a, b)),
+    cong((z : Pos) => MkScene(k, z), someInj<Pos>(q, r, trans(sym(eq1), eq2))));
+  Stopped(by) => switch by { MkBlocked(x, m, wall) => switch clash(canEnter(aheadOf(g, d, x)), clear(x, m), wall) { }; };
+}
+erased function oneAttempt(s : Scene, d : Dir, a : Scene, b : Scene, u : Attempt[s, d, a], v : Attempt[s, d, b]) -> Id<Scene>[a, b] = switch u {
+  Went<g, p, d1, h, q>(clear, robot, all) => switch v {
+    Went<g2, p2, d2, k, r>(clear2, robot2, all2) => oneWent(g, p, d, h, q, k, r, look(enough(g, p, d), g, d, p, p, moves0(g, p, d), enoughIs(g, p, d)), clear, robot, robot2, all, all2);
+    Halted<g2, p2, d2>(x, m, wall) => switch clash(canEnter(aheadOf(g, d, x)), clear(x, m), wall) { };
+  };
+  Halted<g, p, d1>(x, m, wall) => switch v {
+    Went<g2, p2, d2, k, r>(clear2, robot2, all2) => switch clash(canEnter(aheadOf(g, d, x)), clear2(x, m), wall) { };
+    Halted<g2, p2, d2>(x2, m2, wall2) => Refl;
+  };
+}
+erased function oneEnd(s : Scene, ds : List<Dir>, t : Scene, u : Scene, a : EndsIn(s, ds, t), b : EndsIn(s, ds, u)) -> Id<Scene>[t, u] =
+  runsOne<Scene, Dir>(Attempts, oneAttempt, s, ds, t, u, a, b)
+
+// ---------------------------------------------------------------------------
+// 5. The program: all the attempts
+// ---------------------------------------------------------------------------
+
+// Helper: the robot stands on floor. True at the start (tested once), and kept: what was on its place moves with it.
+function Stands(s : Scene) -> Prop = IsTrue(isFloor(atPos<Tile>(mapOf(s), robotOf(s))))
+
+// Challenge: "Were the robot to attempt the given sequence of moves": the scene after one attempt, with the
+// proof that the specification allows it
+data Tried(s : Scene, d : Dir) { MkTried(t : Scene, erased ok : Attempt[s, d, t], erased on : Stands(t)) }
+function attempt(s : Scene, d : Dir, erased on : Stands(s)) -> Tried(s, d) = switch s {
+  MkScene(g, p) => settle(g, p, d, on, look(enough(g, p, d), g, d, p, p, moves0(g, p, d), enoughIs(g, p, d)));
+}
+function settle(g : Layout, p : Pos, d : Dir, erased on : IsTrue(isFloor(atPos<Tile>(g, p))), fd : Found(g, d, p, p)) -> Tried(MkScene(g, p), d) = switch fd {
+  Stopped(by) => MkTried(MkScene(g, p), halted(g, p, d, by), on);
+  Free(ms, c) => advance(g, p, d, on, ms, c, nbP(p, d), Refl);
+}
+erased function halted(g : Layout, p : Pos, d : Dir, by : Blocked(g, d, p)) -> Attempt[MkScene(g, p), d, MkScene(g, p)] = switch by { MkBlocked(x, m, wall) => Halted(x, m, wall); }
+function advance(g : Layout, p : Pos, d : Dir, erased on : IsTrue(isFloor(atPos<Tile>(g, p))), ms : List<Pos>, erased c : Chain(g, d)[p, ms], o : Option<Pos>, erased eo : Id<Option<Pos>>[nbP(p, d), o])
+    -> Tried(MkScene(g, p), d) = switch o {
+  None => MkTried(MkScene(g, p), halted(g, p, d, wallAt(g, d, p, p, moves0(g, p, d), None, eo, Refl)), on);
+  Some(q) => MkTried(MkScene(shoved<Tile>(Floor, g, d, ms), q),
+    Went((x, m) => allClear(g, d, p, ms, c, x, m), eo, shovedIs(g, d, p, ms, c, on)),
+    transport<Option<Tile>>((z : Option<Tile>) => IsTrue(isFloor(z)), sym(shovedIs(g, d, p, ms, c, on).came(p, q, moves0(g, p, d), eo)))(on));
+}
+
+// Challenge: "After the robot is finished moving". A loop: the attempts so far are an erased argument.
+data End(s : Scene, ds : List<Dir>) { MkEnd(t : Scene, erased ok : EndsIn(s, ds, t)) }
+function obey(erased start : Scene, erased back : List<Dir>, ds : List<Dir>, s : Scene, erased sofar : Obeyed<Scene, Dir>(Attempts, start)[back, s], erased on : Stands(s))
+    -> End(start, reverseOnto<Dir>(back, ds)) = switch ds {
+  Nil => MkEnd(s, heardRuns<Scene, Dir>(Attempts, start, back, s, Nil, s, sofar, Rest));
+  Cons(d, rest) => switch attempt(s, d, on) { MkTried(t, ok, on2) => obey(start, Cons(d, back), rest, t, Heard(sofar, ok), on2); };
+}
+
+// ---------------------------------------------------------------------------
+// 6. The document
+// ---------------------------------------------------------------------------
+
+// Challenge: "a map of the warehouse and a list of movements the robot will attempt to make (your puzzle
+// input)". The robot is a position, so a sheet has one, whatever the text says.
+data Sheet { MkSheet(start : Scene, moves : List<List<Dir>>) }
+
+// Challenge: "Newlines within the move sequence should be ignored."
+function joined(ls : List<List<Dir>>) -> List<Dir> = switch ls { Nil => Nil; Cons(l, rest) => appendList(l, joined(rest)); }
+function allMoves(sh : Sheet) -> List<Dir> = joined(sh.moves)
+
+// Challenge: "The initial positions of these are shown on the map". How a scene and a sheet are written: the
+// grammar we trust. The robot's place is drawn as @, whatever is there: `Stands` asks for floor.
+function tileText(x : Tile) -> String = switch x { Wall => "#"; Crate => "O"; Floor => "."; }
+function rowTexts(row : List<Tile>, c : Nat) -> List<String> = switch row {
+  Nil => Nil;
+  Cons(x, rest) => switch c { Z => Cons("@", map(tileText, rest)); S(k) => Cons(tileText(x), rowTexts(rest, k)); };
+}
+function rowsFrom(g : Layout, r : Nat, c : Nat) -> List<String> = switch g {
+  Nil => Nil;
+  Cons(row, rest) => switch r { Z => Cons(joinWith("", rowTexts(row, c)), map(plainRow, rest)); S(k) => Cons(plainRow(row), rowsFrom(rest, k, c)); };
+}
+function plainRow(row : List<Tile>) -> String = joinWith("", map(tileText, row))
+function drawn(s : Scene) -> List<String> = switch s { MkScene(g, p) => switch p { MkPos(r, c) => rowsFrom(g, r, c); }; }
+function arrow(d : Dir) -> String = switch d { Up => "^"; Down => "v"; Left => "<"; Right => ">"; }
+function arrows(ds : List<Dir>) -> String = joinWith("", map(arrow, ds))
+function write(sh : Sheet) -> List<String> = switch sh.moves { Nil => drawn(sh.start); Cons(l, rest) => appendList(drawn(sh.start), Cons("", map(arrows, sh.moves))); }
+
+// Helper (parsing, not trusted): whatever it gets wrong prints differently, and the input is refused
+function tileOf(s : String) -> Tile = eq(s, "#") ? Wall : (eq(s, "O") ? Crate : Floor)
+function dirOf(s : String) -> Dir = eq(s, "^") ? Up : (eq(s, "v") ? Down : (eq(s, "<") ? Left : Right))
+function atIn(cs : List<String>, c : Nat) -> Option<Nat> = switch cs { Nil => None; Cons(x, rest) => eq(x, "@") ? Some(c) : atIn(rest, S(c)); }
+function robotIn(rows : List<List<String>>, r : Nat) -> Pos = switch rows { Nil => MkPos(r, Z); Cons(row, rest) => switch atIn(row, Z) { Some(c) => MkPos(r, c); None => robotIn(rest, S(r)); }; }
+function guessWith(rows : List<List<String>>, moves : List<String>) -> Sheet =
+  MkSheet(MkScene(map((row : List<String>) => map(tileOf, row), rows), robotIn(rows, Z)), map((l : String) => map(dirOf, charsOf(l)), moves))
+function guess(text : List<String>) -> Sheet = guessWith(map(charsOf, beforeBlank(text)), afterBlank(text))
+
+// ---------------------------------------------------------------------------
+// 7. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "After the robot is finished moving, what is the sum of all boxes' GPS coordinates?" The sheet that
+// the text spells, with the robot on floor, and the scene that its moves end in.
+data Answer(text : List<String>) {
+  MkAnswer(read : Doc<Sheet>(write, text), erased on : Stands(read.doc.start), last : Scene, erased ok : EndsIn(read.doc.start, allMoves(read.doc), last))
+}
+function shown(erased text : List<String>, a : Answer(text)) -> String = showInt(total(a.last))
+// whatever scene the specification allows at the end, its sum is what gets printed
+erased function printed(text : List<String>, a : Answer(text), t : Scene, spec : EndsIn(a.read.doc.start, allMoves(a.read.doc), t)) -> Id<String>[shown(text, a), showInt(total(t))] =
+  cong((z : Scene) => showInt(total(z)), oneEnd(a.read.doc.start, allMoves(a.read.doc), a.last, t, a.ok, spec))
+
+function finish(erased text : List<String>, read : Doc<Sheet>(write, text), erased on : Stands(read.doc.start), e : End(read.doc.start, allMoves(read.doc))) -> Answer(text) = switch e {
+  MkEnd(t, ok) => MkAnswer(read, on, t, ok);
+}
+function solve(erased text : List<String>, read : Doc<Sheet>(write, text), erased on : Stands(read.doc.start)) -> Answer(text) =
+  finish(text, read, on, obey(read.doc.start, Nil, allMoves(read.doc), read.doc.start, Fresh, on))
+
+// Helper: the answer for the lines of the input, or why there is none
+function report(text : List<String>) -> String = switch readDoc<Sheet>(write, guess, text) {
+  None => "refused: not a map (#, O, . and one @), an empty line, and moves (^, v, <, >)";
+  Some(read) => whenTrue<String>(isFloor(atPos<Tile>(mapOf(read.doc.start), robotOf(read.doc.start))), (on) => shown(text, solve(text, read, on)), "refused: there is no robot (@) on the map");
+}
+
+// ---------------------------------------------------------------------------
+// 8. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is sections 1 and 2, `Shoved` in lib/shove.fab, and `write`. What it shares with the program
+// (`gps`, `canEnter`, the directions, `allMoves`) no proof can question: the puzzle's own pictures do.
+
+// Helper: the scene of a drawing. `drawn` gives the drawing back (`pictures`).
+function sceneOf(rows : List<String>) -> Scene = guessWith(map(charsOf, rows), Nil).start
+
+// Challenge: "For example: ########  #...O..  #......": "its GPS coordinate is 100 * 1 + 4 = 104"
+const gpsExample : Id<Int>[total(sceneOf(Cons("#######", Cons("#...O..", Cons("#@.....", Nil))))), 104] = Refl;
+// Challenge: "the warehouse would look like ...": the larger example at its end, "10092"
+const largerEnd : Id<Int>[total(sceneOf(Cons("##########", Cons("#.O.O.OOO#", Cons("#........#",
+  Cons("#OO......#", Cons("#OO@.....#", Cons("#O#.....O#",
+  Cons("#O.....OO#", Cons("#O.....OO#", Cons("#OO....OO#",
+  Cons("##########", Nil)))))))))))), 10092] = Refl;
+
+// Challenge: "<^^>>>vv<v>>v<<", here over two lines: how the sheet of the smaller example is read and written
+const smallText : List<String> = Cons("########", Cons("#..O.O.#", Cons("##@.O..#",
+  Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#",
+  Cons("#......#", Cons("########", Cons("",
+  Cons("<^^>>>vv", Cons("<v>>v<<", Nil)))))))))));
+const smallMoves : List<Dir> = Cons(Left, Cons(Up, Cons(Up, Cons(Right, Cons(Right, Cons(Right, Cons(Down, Cons(Down, Cons(Left, Cons(Down, Cons(Right, Cons(Right, Cons(Down, Cons(Left, Cons(Left, Nil)))))))))))))));
+const smallWritten : IsTrue(sameLines(write(guess(smallText)), smallText)) = trivial;
+const smallRead : Id<List<Dir>>[allMoves(guess(smallText)), smallMoves] = Refl;
+
+// Challenge: "Initial state:", "Move <:", ...: the puzzle's sixteen pictures
+const at0 : Scene = sceneOf(Cons("########", Cons("#..O.O.#", Cons("##@.O..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#......#", Cons("########", Nil)))))))));
+const at1 : Scene = sceneOf(Cons("########", Cons("#..O.O.#", Cons("##@.O..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#......#", Cons("########", Nil)))))))));
+const at2 : Scene = sceneOf(Cons("########", Cons("#.@O.O.#", Cons("##..O..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#......#", Cons("########", Nil)))))))));
+const at3 : Scene = sceneOf(Cons("########", Cons("#.@O.O.#", Cons("##..O..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#......#", Cons("########", Nil)))))))));
+const at4 : Scene = sceneOf(Cons("########", Cons("#..@OO.#", Cons("##..O..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#......#", Cons("########", Nil)))))))));
+const at5 : Scene = sceneOf(Cons("########", Cons("#...@OO#", Cons("##..O..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#......#", Cons("########", Nil)))))))));
+const at6 : Scene = sceneOf(Cons("########", Cons("#...@OO#", Cons("##..O..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#......#", Cons("########", Nil)))))))));
+const at7 : Scene = sceneOf(Cons("########", Cons("#....OO#", Cons("##..@..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))));
+const at8 : Scene = sceneOf(Cons("########", Cons("#....OO#", Cons("##..@..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))));
+const at9 : Scene = sceneOf(Cons("########", Cons("#....OO#", Cons("##.@...#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))));
+const at10 : Scene = sceneOf(Cons("########", Cons("#....OO#", Cons("##.....#", Cons("#..@O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))));
+const at11 : Scene = sceneOf(Cons("########", Cons("#....OO#", Cons("##.....#", Cons("#...@O.#", Cons("#.#.O..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))));
+const at12 : Scene = sceneOf(Cons("########", Cons("#....OO#", Cons("##.....#", Cons("#....@O#", Cons("#.#.O..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))));
+const at13 : Scene = sceneOf(Cons("########", Cons("#....OO#", Cons("##.....#", Cons("#.....O#", Cons("#.#.O@.#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))));
+const at14 : Scene = sceneOf(Cons("########", Cons("#....OO#", Cons("##.....#", Cons("#.....O#", Cons("#.#O@..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))));
+const at15 : Scene = sceneOf(Cons("########", Cons("#....OO#", Cons("##.....#", Cons("#.....O#", Cons("#.#O@..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))));
+const pictures : Id<List<List<String>>>[Cons(drawn(at0), Cons(drawn(at7), Cons(drawn(at15), Nil))),
+  Cons(Cons("########", Cons("#..O.O.#", Cons("##@.O..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#......#", Cons("########", Nil)))))))),
+  Cons(Cons("########", Cons("#....OO#", Cons("##..@..#", Cons("#...O..#", Cons("#.#.O..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))),
+  Cons(Cons("########", Cons("#....OO#", Cons("##.....#", Cons("#.....O#", Cons("#.#O@..#", Cons("#...O..#", Cons("#...O..#", Cons("########", Nil)))))))), Nil)))] = Refl;
+// and the attempt that leads from each to the next
+const move1 : Id<Scene>[attempt(at0, Left, trivial).t, at1] = Refl;
+const move2 : Id<Scene>[attempt(at1, Up, trivial).t, at2] = Refl;
+const move3 : Id<Scene>[attempt(at2, Up, trivial).t, at3] = Refl;
+const move4 : Id<Scene>[attempt(at3, Right, trivial).t, at4] = Refl;
+const move5 : Id<Scene>[attempt(at4, Right, trivial).t, at5] = Refl;
+const move6 : Id<Scene>[attempt(at5, Right, trivial).t, at6] = Refl;
+const move7 : Id<Scene>[attempt(at6, Down, trivial).t, at7] = Refl;
+const move8 : Id<Scene>[attempt(at7, Down, trivial).t, at8] = Refl;
+const move9 : Id<Scene>[attempt(at8, Left, trivial).t, at9] = Refl;
+const move10 : Id<Scene>[attempt(at9, Down, trivial).t, at10] = Refl;
+const move11 : Id<Scene>[attempt(at10, Right, trivial).t, at11] = Refl;
+const move12 : Id<Scene>[attempt(at11, Right, trivial).t, at12] = Refl;
+const move13 : Id<Scene>[attempt(at12, Down, trivial).t, at13] = Refl;
+const move14 : Id<Scene>[attempt(at13, Left, trivial).t, at14] = Refl;
+const move15 : Id<Scene>[attempt(at14, Left, trivial).t, at15] = Refl;
+
+// ANY ANSWER FOR THE SMALLER EXAMPLE IS 2028: the pictures are a run that the specification allows, and it allows one end
+erased function goes(s : Scene, d : Dir, on : Stands(s), t : Scene, e : Id<Scene>[attempt(s, d, on).t, t]) -> Attempt[s, d, t] =
+  transportT<Scene>((z : Scene) => Attempt[s, d, z], e)(attempt(s, d, on).ok)
+erased function smallRun() -> EndsIn(at0, smallMoves, at15) =
+  Obey(goes(at0, Left, trivial, at1, move1), Obey(goes(at1, Up, trivial, at2, move2), Obey(goes(at2, Up, trivial, at3, move3),
+  Obey(goes(at3, Right, trivial, at4, move4), Obey(goes(at4, Right, trivial, at5, move5), Obey(goes(at5, Right, trivial, at6, move6),
+  Obey(goes(at6, Down, trivial, at7, move7), Obey(goes(at7, Down, trivial, at8, move8), Obey(goes(at8, Left, trivial, at9, move9),
+  Obey(goes(at9, Down, trivial, at10, move10), Obey(goes(at10, Right, trivial, at11, move11), Obey(goes(at11, Right, trivial, at12, move12),
+  Obey(goes(at12, Down, trivial, at13, move13), Obey(goes(at13, Left, trivial, at14, move14), Obey(goes(at14, Left, trivial, at15, move15),
+  Rest)))))))))))))))
+erased function smallAnswer(t : Scene, spec : EndsIn(at0, smallMoves, t)) -> Id<Int>[total(t), 2028] =
+  cong((z : Scene) => total(z), oneEnd(at0, smallMoves, t, at15, spec, smallRun()))
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day15/input"; };
+  print(switch readText(path)! { None => strcat("refused: cannot read ", path); Some(txt) => report(exactLines(txt)); });
+}

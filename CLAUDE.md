@@ -240,6 +240,8 @@ r + n = q · size + x, the first one undone; `landsUp`/`landsDown`, the equation
 From its part 2: `crowd.fab` (`most`, `inSpan`, `coverOk` + `coverSound`: no window of k numbers holds more than half of them, whatever its start, from a chain of a few wider windows; `mostLess`, `tallyMono`),
 `someday.fab` (`someBelow` with `someAt`, `noneBelow`, `decideBelow`: "for some number below n" decided with evidence; `everyPeriod`: a test that repeats after p and fails below p fails everywhere; `failsNext`, `leastOf`),
 `roundUp`, `roundDown` (`wrap.fab`; size · k steps end where they began).
+From 2024 Day 15: `drive.fab` (`Runs<S, I>(step)[s, is, t]`: a list of inputs, one step of a relation for each; `Obeyed` + `heardRuns`, the run so far as a loop keeps it, with no cast at the end; `OneWay` + `runsOne`: one outcome per step gives one end),
+`shove.fab` (`Shoved`: a set of places of a grid moved one step together, a rule per place; `shoved` + `shovedOk`, computed from a list; `oneShoved`; `shape` + `gridExt`: grids of one shape with the same at every place are equal).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -488,7 +490,9 @@ none", each about every pair of presses) into them, Cramer's rule in naturals wi
 argument as an induction on the presses traded away, for the machines with many winning ways (2024 Day 13), and an input changed before the same certified program
 runs on it, the change a function of the specification (numerals added digit by digit, proven), with a theorem that says in the puzzle's words what a changed machine means (2024 Day 13 part 2), and modular arithmetic specified as a walk with a teleport at the edge, the
 jump to its end a tested division, and walking back as the same theorem with start and end exchanged (2024 Day 14), and a question the puzzle leaves open made a specification with the evidence for the choice beside it,
-"the first second" searched with a verdict per second from two short calendars (one coordinate each, their periods proven), a claim about every window from a chain of wider ones, and "never" as a theorem from the period (2024 Day 14 part 2).
+"the first second" searched with a verdict per second from two short calendars (one coordinate each, their periods proven), a claim about every window from a chain of wider ones, and "never" as a theorem from the period (2024 Day 14 part 2), and a simulation
+proven with no run-time check at all: "everything that is pushed" as a least set, what is where afterwards as a rule per place, a walk proven to find exactly that set, and one outcome per step as the theorem that keeps "nothing moves"
+from being allowed too often (2024 Day 15).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2240,6 +2244,16 @@ effect function main() -{IO}-> Unit {
 - **A generator can ask for the impossible.** Robots on 9 × 6 tiles repeat after 18 seconds, not 54, so no input meets for the first time at second 31. Use sizes without a common factor for late answers, and keep one case with a common factor.
 - **A list of proof-carrying days as a circle**: `Now` holds the current day, the days that remain and a proof that they end at the size; at the end it takes the first day's list again. No index into a table, no remainder.
 - `Never` is reserved as a constructor name too (``type error: `Never` is a reserved builtin name and cannot be redefined``).
+
+### The release, 0.48.1 (2024 Day 15)
+
+- **`box` and `Map` are reserved, a constructor's field name included**: ``type error: `box` is a reserved builtin name and cannot be redefined``. Day 15's tile is `Crate`, its map `Layout`.
+- **A specification with a "nothing happens" outcome needs a uniqueness theorem.** With the wall dropped from `Halted`, or the clear way from `Went`, the whole program still checks once the uniqueness proof is removed (measured both ways).
+- **A proof of uniqueness can call the program.** Two grids with the same rules are equal place by place, but only by knowing whether something came to a place, and a `Prop` can't be tested. The list that the program's total walk finds can (`oneWent`).
+- **Fuel with a proof that it suffices.** State the bound so that one step peels it: "off the map *within* f steps" (`isNone(…) ? true : runsOff(k, …)`) needed no more facts, "off the map after exactly f steps" needed "x is on the map" at each step.
+  The arm where the fuel is used up then has an `IsTrue(false)`, and no refusal is needed.
+- **A run in one pin gets steeply dearer with its length, a pin per step is cheap.** On an 8 × 8 map six moves in one `Refl` added a few seconds, seven about 25, and fifteen hadn't checked after 170 s; the same 15 moves as 15 pins, each from a written map to a written map, took about 6 s together. `Obey(goes(…, move1), …)`
+  joins them into a run of the specification, and uniqueness makes it a theorem about any answer (`smallAnswer`).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
