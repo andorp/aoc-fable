@@ -249,6 +249,9 @@ From 2024 Day 16: `shortest.fab` (`Costs<A>(start, step)[x, n]`, the costs at wh
 `itemHere`, `sideHere`, `fitsFour`, `fitsHere`; what 2024 Days 6, 10 and 12 each wrote for themselves).
 From its part 2: `shortest.fab` D4 (`Via`: a way to x that passes m; `Through`: such a way to a goal; `viaMarkedBy` + `markReal`: marks tested along the tight steps of a table of distances are exactly the things on the
 lowest ways), `anyDirOf` (`grid.fab`; a direction that passes makes `anyDirs` true).
+From 2024 Day 17: `bitwise.fab` (`pow2`; `Quot`, `Rem`, `IsXor`: a quotient, a remainder and a bitwise exclusive or as types that say what the result is, each with a theorem that one number fits, `oneQuot`, `oneRem`, `oneXor`;
+`sameBits`; on `Bin`, `bxor` + `bxorSound` and `shr` + `shrSound`, a shift right whose count may be huge), `emit.fab` (`Emits<S, O>(step, done)[s, os, e]`: a process that says things while it runs, the step a relation to an `Event`;
+`Spoken` + `spokenEmits`, the run so far as a loop keeps it, newest first; `emitsOuts`, `emitsLast`: one event per state gives one output and one end).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -502,7 +505,9 @@ proven with no run-time check at all: "everything that is pushed" as a least set
 from being allowed too often (2024 Day 15), and a worklist search proven, not tested: its invariant an erased argument (what is done leads to what is done or still to do, all of it reachable, nothing twice), its fuel a count of
 all there is, so that running out is a contradiction by the pigeonhole principle, and a part 2 that only adds a rule to a least set because the specification never said "line" (2024 Day 15 part 2), and the lowest cost over every way as a `Least` from an untrusted Dijkstra's table, by
 two local conditions: no step leads to more than the label plus its cost, and every label is a lower one plus a cost above zero, so that the labels are their own rank; the same test with no answer proves that there is no way (2024 Day 16), and "on at least one of the best paths" as a relation that remembers one place of the way, with marks laid over the tested table and
-asked from both sides: a mark has a reason (a tight step to a mark, below a ceiling that stops the walk), a gap has slack (a strict inequality), so that both sides need only sound tests (2024 Day 16 part 2).
+asked from both sides: a mark has a reason (a tight step to a mark, below a ceiling that stops the walk), a gap has slack (a strict inequality), so that both sides need only sound tests (2024 Day 16 part 2), and a machine's manual as an
+operational semantics (a rule per instruction over naturals, its arithmetic as sentences: a quotient, a remainder, an exclusive or), an interpreter in binary whose every step returns its proof, one output per start as the test of the rules, and a run too
+long for the checker replaced by a theorem about what that program prints for every input (2024 Day 17).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2297,6 +2302,22 @@ effect function main() -{IO}-> Unit {
 - **`natToInt` of a position again** (2024 Day 12): the column of the end tile, converted once, overflowed node's stack on a row of 20,000 tiles. Use `natToIntAcc` (`lib/nat.fab`), and keep the one-row input among the large ones.
 - **Look for the smallest input on which each plausible mistake shows**, with a script that runs the mistakes in Python on random tiny inputs: it found a 2 × 2 and a 3 × 3 maze here, small enough to be pins, where both examples and the input can't tell one of the
   mistakes from the right program.
+
+### The release, 0.48.1 (2024 Day 17)
+
+- **Proven correct and exponentially slow.** `shr(k, a)` goes through the bits of k, two calls per bit, and `bxor` leaves zeros above the top bit: a count with 60 such zeros took 2^60 calls, each of them right. No proof,
+  example or input noticed, only the random sweep, by hanging. Wherever a `Bin` drives a recursion, test `isZero` first, and give the sweep a time limit per run, so that a hang is reported as a difference.
+- **Put the known factor first.** `Id<Nat>[natMul(n, S(S(Z))), dbl(n)]` refuses every proof we tried, by induction, by `trans` or by `Refl` (`budget error: conversion nested too deeply (kernel depth budget 103)`): two recursive
+  functions of one unknown. `natMul(S(S(Z)), n)` computes to a sum, and the same statement checks. So `Quot` is n = d · q + r, divisor first.
+- **A refined equation is held against a `switch` in the function's own type.** In `t(n, b, e : Id<Bool>[none(n), b]) -> Id<Nat>[b ? Z : (switch n { Z => Z; S(p) => p; }), …]`, after `if (b) { return …; }` the arm `Z` *in the signature* is
+  ``coverage error: arm Z can never match: its refinement gives `e` the type `Id<Bool>[none(Z), false]` … mark the arm `impossible` ``, which would be wrong for b = true. State the lemma for any m in place of the `switch`, and
+  let the caller pass it (`shrCase`, `lib/bitwise.fab`).
+- **A run in a pin gets several times slower per round of a loop**: four rounds of three instructions 3 s, five 14 s, six more than 50 s (cause not isolated). Two or three rounds say nothing about ten. Prove what the program prints for every input by induction,
+  and evaluate that function at the example (`halvingsPrinted`, `halvingsOnly`).
+- **Write the implicits of a rule whose index is computed from its fields.** `Cdv(Refl, MkQuot(S(Z), Refl, Refl))` left `?v` and `?q` unsolved in `natAdd(natMul(pow2(?v), ?q), S(Z))` against 13; `Cdv<T5, Z, …>(…)` checks.
+- `argAt` is a reserved builtin name (``type error: `argAt` is a reserved builtin name and cannot be redefined``).
+- **Run the joint mistakes against the examples, not only against the proofs.** Of ten mistakes made in both the rules and the program, the first pins let four through: operand 3, `bxc` with the wrong register, `adv` with a literal operand, B and C swapped in the display.
+- **A fuel of a million in unary costs 0.09 s and 75 MB**, more than the whole run on this input (0.02 s, node included). Measure `node -e 0` before writing "that is node starting up".
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

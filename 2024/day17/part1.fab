@@ -1,0 +1,476 @@
+// 2024 Day 17, part 1: what the 3-bit computer prints.
+//
+//   fable run 2024/day17/part1.fab 2024/day17/example   # 4,6,3,5,6,3,5,2,1,0
+//   fable run 2024/day17/part1.fab 2024/day17/input
+//
+// The tutorial is 2024/day17/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day17/part1.md)
+// ===========================================================================
+//
+//   (a) "its program is a list of 3-bit numbers (0 through 7)"
+//                              -> `Three`, eight constructors; a program is a `List<Three>`   (section 1)
+//   (b) "three registers named A, B, and C ... can instead hold any integer"
+//                              -> `State`: natural numbers in the specification, binary ones in the
+//                                 program. A register that starts below 0 is refused: the puzzle doesn't
+//                                 say what its bits are, and no instruction makes one from others   (sections 1, 4)
+//   (c) "The value of a combo operand can be found as follows"
+//                              -> `combo`; operand 7 "is reserved" and has no value               (section 1)
+//   (d) "The eight instructions are as follows"
+//                              -> `Does`, a rule for each (two for jnz), in the puzzle's words: a quotient,
+//                                 a remainder, an exclusive or                                    (section 1)
+//   (e) "If the computer tries to read an opcode past the end of the program, it instead halts."
+//                              -> `halted`                                                        (section 1)
+//   (f) "Once it halts, what do you get if you use commas to join the values it output"
+//                              -> `Prints(prog)[s, os, e]`: from s the computer outputs os and halts in e;
+//                                 `joined` writes os                                              (section 1)
+//
+// What the puzzle leaves open, and what the program does then: an instruction that needs the value of combo operand 7, or an
+// opcode with no operand after it, has no rule, so the run has no end and the program refuses. A program may also run for ever:
+// a run of a million instructions or more is given up, and the program says so.
+//
+// The specification is a relation over natural numbers and names no algorithm. The program works in binary and tests nothing at
+// run time: each instruction is proven to do what its rule says (section 3), and the rules allow one output (section 2).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { List, Cons, Nil, map, reverse, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natMul, natLeq, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { idIsTrue } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { dbl, succIf } from "../../lib/nat.fab"
+import { plusComm, mulDbl } from "../../lib/natprops.fab"
+import { nth } from "../../lib/list.fab"
+import { someInj } from "../../lib/option.fab"
+import { Bin, BZ, B0, B1, toNat, isZero, zeroSound, lowBit, highBits, posSound, binInt, binOfFuel } from "../../lib/bin.fab"
+import { Num, D0, D1, D2, D4, D7, D9, numOfDigits, numValue, numText, numGuess, numBinIs } from "../../lib/decimal.fab"
+import { readDoc, sameLines, exactLines, word } from "../../lib/reading.fab"
+import { pow2, twoTimes, Quot, MkQuot, Rem, MkRem, oneQuot, oneRem, IsXor, oneXor, bxor, bxorSound, shr, shrSound, quotHalf } from "../../lib/bitwise.fab"
+import { Event, MkEvent, Emits, Quit, Speak, Spoken, Silent, Spoke, say, spokenEmits, OneEvent, NoMore, emitsOuts } from "../../lib/emit.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The challenge as types
+// ---------------------------------------------------------------------------
+
+// Challenge: "3-bit numbers (0 through 7)": an opcode, an operand, or a value that is output
+data Three { T0 | T1 | T2 | T3 | T4 | T5 | T6 | T7 }
+// Challenge: "the value of the literal operand 7 is the number 7"
+function literal(x : Three) -> Nat = switch x {
+  T0 => Z; T1 => S(Z); T2 => S(S(Z)); T3 => S(S(S(Z))); T4 => S(S(S(S(Z)))); T5 => S(S(S(S(S(Z)))));
+  T6 => S(S(S(S(S(S(Z)))))); T7 => S(S(S(S(S(S(S(Z)))))));
+}
+const eight : Nat = S(S(S(S(S(S(S(S(Z))))))));
+
+// Challenge: "A number called the instruction pointer identifies the position in the program from which the next opcode will be
+// read", "three registers named A, B, and C"
+data State { MkState(ip : Nat, a : Nat, b : Nat, c : Nat) }
+function ipOf(s : State) -> Nat = switch s { MkState(ip, a, b, c) => ip; }
+
+// Challenge: "Combo operands 0 through 3 represent literal values 0 through 3. Combo operand 4 represents the value of register A.
+// Combo operand 5 represents the value of register B. Combo operand 6 represents the value of register C. Combo operand 7 is
+// reserved"
+function combo(x : Three, a : Nat, b : Nat, c : Nat) -> Option<Nat> = switch x {
+  T0 | T1 | T2 | T3 => Some(literal(x));
+  T4 => Some(a);
+  T5 => Some(b);
+  T6 => Some(c);
+  T7 => None;
+}
+
+// Challenge: "The eight instructions are as follows". `Does[op, x, s, MkEvent(said, t)]`: opcode op with operand x takes the state s to
+// t and outputs `said`. "Except for jump instructions, the instruction pointer increases by 2".
+data Does[op : Three, x : Three, s : State, e : Event<State, Three>] {
+  // "The adv instruction (opcode 0) performs division. The numerator is the value in the A register. The denominator is found by
+  // raising 2 to the power of the instruction's combo operand. ... truncated to an integer and then written to the A register."
+    Adv<x : Three, ip : Nat, a : Nat, b : Nat, c : Nat, v : Nat, q : Nat>(val : Id<Option<Nat>>[combo(x, a, b, c), Some(v)], div : Quot(a, pow2(v), q))
+      -> Does[T0, x, MkState(ip, a, b, c), MkEvent(None, MkState(S(S(ip)), q, b, c))]
+  // "The bxl instruction (opcode 1) calculates the bitwise XOR of register B and the instruction's literal operand, then stores the
+  // result in register B."
+  | Bxl<x : Three, ip : Nat, a : Nat, b : Nat, c : Nat, r : Nat>(xored : IsXor(b, literal(x), r))
+      -> Does[T1, x, MkState(ip, a, b, c), MkEvent(None, MkState(S(S(ip)), a, r, c))]
+  // "The bst instruction (opcode 2) calculates the value of its combo operand modulo 8 ..., then writes that value to the B register."
+  | Bst<x : Three, ip : Nat, a : Nat, b : Nat, c : Nat, v : Nat, r : Nat>(val : Id<Option<Nat>>[combo(x, a, b, c), Some(v)], mod : Rem(v, eight, r))
+      -> Does[T2, x, MkState(ip, a, b, c), MkEvent(None, MkState(S(S(ip)), a, r, c))]
+  // "The jnz instruction (opcode 3) does nothing if the A register is 0."
+  | Stay<x : Three, ip : Nat, b : Nat, c : Nat>() -> Does[T3, x, MkState(ip, Z, b, c), MkEvent(None, MkState(S(S(ip)), Z, b, c))]
+  // "However, if the A register is not zero, it jumps by setting the instruction pointer to the value of its literal operand"
+  | Jump<x : Three, ip : Nat, a : Nat, b : Nat, c : Nat>() -> Does[T3, x, MkState(ip, S(a), b, c), MkEvent(None, MkState(literal(x), S(a), b, c))]
+  // "The bxc instruction (opcode 4) calculates the bitwise XOR of register B and register C, then stores the result in register B.
+  // (For legacy reasons, this instruction reads an operand but ignores it.)"
+  | Bxc<x : Three, ip : Nat, a : Nat, b : Nat, c : Nat, r : Nat>(xored : IsXor(b, c, r))
+      -> Does[T4, x, MkState(ip, a, b, c), MkEvent(None, MkState(S(S(ip)), a, r, c))]
+  // "The out instruction (opcode 5) calculates the value of its combo operand modulo 8, then outputs that value."
+  | Out<x : Three, ip : Nat, a : Nat, b : Nat, c : Nat, v : Nat, o : Three>(val : Id<Option<Nat>>[combo(x, a, b, c), Some(v)], mod : Rem(v, eight, literal(o)))
+      -> Does[T5, x, MkState(ip, a, b, c), MkEvent(Some(o), MkState(S(S(ip)), a, b, c))]
+  // "The bdv instruction (opcode 6) works exactly like the adv instruction except that the result is stored in the B register. (The
+  // numerator is still read from the A register.)"
+  | Bdv<x : Three, ip : Nat, a : Nat, b : Nat, c : Nat, v : Nat, q : Nat>(val : Id<Option<Nat>>[combo(x, a, b, c), Some(v)], div : Quot(a, pow2(v), q))
+      -> Does[T6, x, MkState(ip, a, b, c), MkEvent(None, MkState(S(S(ip)), a, q, c))]
+  // "The cdv instruction (opcode 7) works exactly like the adv instruction except that the result is stored in the C register."
+  | Cdv<x : Three, ip : Nat, a : Nat, b : Nat, c : Nat, v : Nat, q : Nat>(val : Id<Option<Nat>>[combo(x, a, b, c), Some(v)], div : Quot(a, pow2(v), q))
+      -> Does[T7, x, MkState(ip, a, b, c), MkEvent(None, MkState(S(S(ip)), a, b, q))]
+}
+
+// Challenge: "Each instruction also reads the 3-bit number after it as an input": the opcode at the instruction pointer, the operand
+// after it, and what the two do
+data Step(prog : List<Three>, s : State, e : Event<State, Three>) {
+  Exec(op : Three, x : Three, opAt : Id<Option<Three>>[nth<Three>(prog, ipOf(s)), Some(op)], xAt : Id<Option<Three>>[nth<Three>(prog, S(ipOf(s))), Some(x)],
+    does : Does[op, x, s, e])
+}
+function stepOf(prog : List<Three>) -> (State) -> (Event<State, Three>) -> Type = (s) => (e) => Step(prog, s, e)
+// Challenge: "If the computer tries to read an opcode past the end of the program, it instead halts."
+function halted(prog : List<Three>) -> (State) -> Bool = (s) => isNone<Three>(nth<Three>(prog, ipOf(s)))
+
+// Challenge: "run the given program, collecting any output produced by out instructions": from s, the computer outputs os, in this
+// order, and halts in the state e
+function Prints(prog : List<Three>, s : State, os : List<Three>, e : State) -> Type = Emits<State, Three>(stepOf(prog), halted(prog))[s, os, e]
+
+// Challenge: "Program: 0,1,5,4,3,0", "use commas to join the values it output into a single string"
+function digit3(x : Three) -> String = switch x { T0 => "0"; T1 => "1"; T2 => "2"; T3 => "3"; T4 => "4"; T5 => "5"; T6 => "6"; T7 => "7"; }
+function joined(xs : List<Three>) -> String = joinWith(",", map(digit3, xs))
+
+// Challenge: "initialize the registers to the given values": what the debugger displays, and the state it describes. "it starts at 0,
+// pointing at the first 3-bit number in the program"
+data Setup { MkSetup(a : Num, b : Num, c : Num, prog : List<Three>) }
+function startOf(a : Num, b : Num, c : Num) -> State = MkState(Z, numValue(a), numValue(b), numValue(c))
+
+// Challenge: "what is the program trying to output": the output, with the run that prints it
+data Answer(prog : List<Three>, start : State) { MkAnswer(outs : List<Three>, erased last : State, erased run : Prints(prog, start, outs, last)) }
+
+// ---------------------------------------------------------------------------
+// 2. The rules allow one output
+// ---------------------------------------------------------------------------
+
+// Helper: `literal` tells the eight numbers apart
+function three(n : Nat) -> Three = switch n { Z => T0; S(a) => switch a { Z => T1; S(b) => switch b { Z => T2; S(c) => switch c { Z => T3; S(d) => switch d { Z => T4;
+  S(e) => switch e { Z => T5; S(f) => switch f { Z => T6; S(g) => T7; }; }; }; }; }; }; }
+erased function threeBack(x : Three) -> Id<Three>[three(literal(x)), x] = switch x { T0 | T1 | T2 | T3 | T4 | T5 | T6 | T7 => Refl; }
+erased function literalInj(x : Three, y : Three, e : Id<Nat>[literal(x), literal(y)]) -> Id<Three>[x, y] =
+  trans(sym(threeBack(x)), trans(cong((n : Nat) => three(n), e), threeBack(y)))
+
+// Helper: two values of one combo operand are one, so are two quotients, and two remainders
+erased function oneVal(o : Option<Nat>, v : Nat, w : Nat, p : Id<Option<Nat>>[o, Some(v)], q : Id<Option<Nat>>[o, Some(w)]) -> Id<Nat>[v, w] = someInj<Nat>(v, w, trans(sym(p), q))
+erased function sameDiv(o : Option<Nat>, a : Nat, v : Nat, w : Nat, q : Nat, r : Nat, p1 : Id<Option<Nat>>[o, Some(v)], p2 : Id<Option<Nat>>[o, Some(w)],
+    x : Quot(a, pow2(v), q), y : Quot(a, pow2(w), r)) -> Id<Nat>[q, r] =
+  oneQuot(a, pow2(v), q, r, x, transportT<Nat>((z : Nat) => Quot(a, pow2(z), r), sym(oneVal(o, v, w, p1, p2)))(y))
+erased function sameMod(o : Option<Nat>, v : Nat, w : Nat, q : Nat, r : Nat, p1 : Id<Option<Nat>>[o, Some(v)], p2 : Id<Option<Nat>>[o, Some(w)],
+    x : Rem(v, eight, q), y : Rem(w, eight, r)) -> Id<Nat>[q, r] =
+  oneRem(v, eight, q, r, x, transportT<Nat>((z : Nat) => Rem(z, eight, r), sym(oneVal(o, v, w, p1, p2)))(y))
+
+// Challenge: "The eight instructions": each does one thing. The index leaves one rule for the second derivation, except for jnz, where
+// register A decides.
+erased function oneDoes(op : Three, x : Three, s : State, e : Event<State, Three>, f : Event<State, Three>, p : Does[op, x, s, e], q : Does[op, x, s, f])
+    -> Id<Event<State, Three>>[e, f] = switch p {
+  Adv<x1, ip, a, b, c, v, n>(val, div) => switch q { Adv<x2, ip2, a2, b2, c2, w, m>(val2, div2) =>
+    cong((z : Nat) => MkEvent<State, Three>(None<Three>, MkState(S(S(ip)), z, b, c)), sameDiv(combo(x, a, b, c), a, v, w, n, m, val, val2, div, div2)); };
+  Bxl<x1, ip, a, b, c, r>(h) => switch q { Bxl<x2, ip2, a2, b2, c2, t>(h2) =>
+    cong((z : Nat) => MkEvent<State, Three>(None<Three>, MkState(S(S(ip)), a, z, c)), oneXor(b, literal(x), r, t, h, h2)); };
+  Bst<x1, ip, a, b, c, v, n>(val, mod) => switch q { Bst<x2, ip2, a2, b2, c2, w, m>(val2, mod2) =>
+    cong((z : Nat) => MkEvent<State, Three>(None<Three>, MkState(S(S(ip)), a, z, c)), sameMod(combo(x, a, b, c), v, w, n, m, val, val2, mod, mod2)); };
+  Stay<x1, ip, b, c> => switch q { Stay<x2, ip2, b2, c2> => Refl; };
+  Jump<x1, ip, a, b, c> => switch q { Jump<x2, ip2, a2, b2, c2> => Refl; };
+  Bxc<x1, ip, a, b, c, r>(h) => switch q { Bxc<x2, ip2, a2, b2, c2, t>(h2) =>
+    cong((z : Nat) => MkEvent<State, Three>(None<Three>, MkState(S(S(ip)), a, z, c)), oneXor(b, c, r, t, h, h2)); };
+  Out<x1, ip, a, b, c, v, o>(val, mod) => switch q { Out<x2, ip2, a2, b2, c2, w, u>(val2, mod2) =>
+    cong((z : Three) => MkEvent<State, Three>(Some<Three>(z), MkState(S(S(ip)), a, b, c)),
+      literalInj(o, u, sameMod(combo(x, a, b, c), v, w, literal(o), literal(u), val, val2, mod, mod2))); };
+  Bdv<x1, ip, a, b, c, v, n>(val, div) => switch q { Bdv<x2, ip2, a2, b2, c2, w, m>(val2, div2) =>
+    cong((z : Nat) => MkEvent<State, Three>(None<Three>, MkState(S(S(ip)), a, z, c)), sameDiv(combo(x, a, b, c), a, v, w, n, m, val, val2, div, div2)); };
+  Cdv<x1, ip, a, b, c, v, n>(val, div) => switch q { Cdv<x2, ip2, a2, b2, c2, w, m>(val2, div2) =>
+    cong((z : Nat) => MkEvent<State, Three>(None<Three>, MkState(S(S(ip)), a, b, z)), sameDiv(combo(x, a, b, c), a, v, w, n, m, val, val2, div, div2)); };
+}
+
+// Helper: the program has one opcode and one operand at a place
+erased function oneStep(prog : List<Three>, s : State, e : Event<State, Three>, f : Event<State, Three>, p : Step(prog, s, e), q : Step(prog, s, f)) -> Id<Event<State, Three>>[e, f] = switch p {
+  Exec(op, x, opAt, xAt, does) => switch q { Exec(op2, x2, opAt2, xAt2, does2) =>
+    oneDoes(op, x, s, e, f, does, transportT<Three>((z : Three) => Does[op, z, s, f], sym(someInj<Three>(x, x2, trans(sym(xAt), xAt2))))(
+      transportT<Three>((z : Three) => Does[z, x2, s, f], sym(someInj<Three>(op, op2, trans(sym(opAt), opAt2))))(does2))); };
+}
+// Challenge: "it instead halts": there is no instruction to run there
+erased function noStep(prog : List<Three>, s : State, e : Event<State, Three>, h : IsTrue(isNone<Three>(nth<Three>(prog, ipOf(s)))), p : Step(prog, s, e)) -> Absurd = switch p {
+  Exec(op, x, opAt, xAt, does) => switch transport<Option<Three>>((o : Option<Three>) => IsTrue(isNone<Three>(o)), opAt)(h) { };
+}
+
+// Challenge: "what do you get": two answers for one program and start are the same output
+erased function oneOutput(prog : List<Three>, start : State, x : Answer(prog, start), y : Answer(prog, start)) -> Id<List<Three>>[x.outs, y.outs] =
+  emitsOuts<State, Three>(stepOf(prog), halted(prog), (s, e, f, p, q) => oneStep(prog, s, e, f, p, q), (s, e, h, p) => noStep(prog, s, e, h, p),
+    start, x.outs, y.outs, x.last, y.last, x.run, y.run)
+
+// ---------------------------------------------------------------------------
+// 3. One instruction in binary
+// ---------------------------------------------------------------------------
+
+// Challenge: "these registers aren't limited to 3 bits": the state for registers in binary
+function at(ip : Nat, a : Bin, b : Bin, c : Bin) -> State = MkState(ip, toNat(a), toNat(b), toNat(c))
+
+// Challenge: "the value of the literal operand 7 is the number 7", in binary
+function literalBin(x : Three) -> Bin = switch x {
+  T0 => BZ; T1 => B1(BZ); T2 => B0(B1(BZ)); T3 => B1(B1(BZ)); T4 => B0(B0(B1(BZ))); T5 => B1(B0(B1(BZ))); T6 => B0(B1(B1(BZ))); T7 => B1(B1(B1(BZ)));
+}
+erased function literalIs(x : Three) -> Id<Nat>[toNat(literalBin(x)), literal(x)] = switch x { T0 | T1 | T2 | T3 | T4 | T5 | T6 | T7 => Refl; }
+
+// Challenge: "The value of a combo operand", in binary
+function comboBin(x : Three, a : Bin, b : Bin, c : Bin) -> Option<Bin> = switch x { T0 | T1 | T2 | T3 => Some(literalBin(x)); T4 => Some(a); T5 => Some(b); T6 => Some(c); T7 => None; }
+function valueOf(v : Option<Bin>) -> Option<Nat> = switch v { None => None; Some(w) => Some(toNat(w)); }
+erased function comboIs(x : Three, a : Bin, b : Bin, c : Bin) -> Id<Option<Nat>>[combo(x, toNat(a), toNat(b), toNat(c)), valueOf(comboBin(x, a, b, c))] = switch x {
+  T0 | T1 | T2 | T3 | T4 | T5 | T6 | T7 => Refl;
+}
+
+// Challenge: "modulo 8 (thereby keeping only its lowest 3 bits)"
+function ofBits(b0 : Bool, b1 : Bool, b2 : Bool) -> Three = b2 ? (b1 ? (b0 ? T7 : T6) : (b0 ? T5 : T4)) : (b1 ? (b0 ? T3 : T2) : (b0 ? T1 : T0))
+function lowThree(b : Bin) -> Three = ofBits(lowBit(b), lowBit(highBits(b)), lowBit(highBits(highBits(b))))
+// "thereby": the lowest three bits are the remainder, and the bits above them the multiple of 8
+erased function bitsOf(b : Bin) -> Id<Nat>[toNat(b), succIf(lowBit(b), dbl(toNat(highBits(b))))] = switch b { BZ => Refl; B0(h) => Refl; B1(h) => Refl; }
+erased function eightTimes(q : Nat) -> Id<Nat>[natMul(eight, q), dbl(dbl(dbl(q)))] =
+  trans(mulDbl(S(S(S(S(Z)))), q), cong((z : Nat) => dbl(z), trans(mulDbl(S(S(Z)), q), cong((z : Nat) => dbl(z), twoTimes(q)))))
+erased function threeBits(b0 : Bool, b1 : Bool, b2 : Bool, q : Nat)
+    -> Id<Nat>[succIf(b0, dbl(succIf(b1, dbl(succIf(b2, dbl(q)))))), natAdd(literal(ofBits(b0, b1, b2)), dbl(dbl(dbl(q))))] {
+  if (b0) { if (b1) { if (b2) { return Refl; } return Refl; } if (b2) { return Refl; } return Refl; }
+  if (b1) { if (b2) { return Refl; } return Refl; } if (b2) { return Refl; } return Refl;
+}
+erased function underEight(x : Three) -> Id<Bool>[natLeq(S(literal(x)), eight), true] = switch x { T0 | T1 | T2 | T3 | T4 | T5 | T6 | T7 => Refl; }
+erased function lowThreeSound(b : Bin) -> Rem(toNat(b), eight, literal(lowThree(b))) =
+  MkRem(toNat(highBits(highBits(highBits(b)))),
+    trans(bitsOf(b), trans(cong((z : Nat) => succIf(lowBit(b), dbl(z)), bitsOf(highBits(b))),
+      trans(cong((z : Nat) => succIf(lowBit(b), dbl(succIf(lowBit(highBits(b)), dbl(z)))), bitsOf(highBits(highBits(b)))),
+        trans(threeBits(lowBit(b), lowBit(highBits(b)), lowBit(highBits(highBits(b))), toNat(highBits(highBits(highBits(b))))),
+          trans(plusComm(literal(lowThree(b)), dbl(dbl(dbl(toNat(highBits(highBits(highBits(b)))))))),
+            cong((z : Nat) => natAdd(z, literal(lowThree(b))), sym(eightTimes(toNat(highBits(highBits(highBits(b)))))))))))),
+    underEight(lowThree(b)))
+
+// What an instruction does, found: the state after it in binary, with the proof that the rules allow it; or the computer halts; or no
+// rule fits. Nothing is tested against the rules, so nothing here can turn out wrong at run time.
+data Did(prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin) {
+    Over(erased fin : IsTrue(isNone<Three>(nth<Three>(prog, ip))))
+  | Moved(o : Option<Three>, jp : Nat, a2 : Bin, b2 : Bin, c2 : Bin, erased ok : Step(prog, at(ip, a, b, c), MkEvent(o, at(jp, a2, b2, c2))))
+  | NoRule(why : String)
+}
+
+// Challenge: the five instructions with a combo operand. `v` is its value, `None` for the reserved operand 7: then no rule fits.
+function adv(erased prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin, erased x : Three, erased opAt : Id<Option<Three>>[nth<Three>(prog, ip), Some(T0)],
+    erased xAt : Id<Option<Three>>[nth<Three>(prog, S(ip)), Some(x)], v : Option<Bin>, erased ev : Id<Option<Nat>>[combo(x, toNat(a), toNat(b), toNat(c)), valueOf(v)])
+    -> Did(prog, ip, a, b, c) = switch v {
+  None => NoRule("combo operand 7 is reserved");
+  Some(w) => Moved(None, S(S(ip)), shr(w, a), b, c, Exec(T0, x, opAt, xAt, Adv(ev, shrSound(w, a))));
+}
+function bst(erased prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin, erased x : Three, erased opAt : Id<Option<Three>>[nth<Three>(prog, ip), Some(T2)],
+    erased xAt : Id<Option<Three>>[nth<Three>(prog, S(ip)), Some(x)], v : Option<Bin>, erased ev : Id<Option<Nat>>[combo(x, toNat(a), toNat(b), toNat(c)), valueOf(v)])
+    -> Did(prog, ip, a, b, c) = switch v {
+  None => NoRule("combo operand 7 is reserved");
+  Some(w) => Moved(None, S(S(ip)), a, literalBin(lowThree(w)), c, Exec(T2, x, opAt, xAt,
+    Bst(ev, transportT<Nat>((z : Nat) => Rem(toNat(w), eight, z), sym(literalIs(lowThree(w))))(lowThreeSound(w)))));
+}
+function out(erased prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin, erased x : Three, erased opAt : Id<Option<Three>>[nth<Three>(prog, ip), Some(T5)],
+    erased xAt : Id<Option<Three>>[nth<Three>(prog, S(ip)), Some(x)], v : Option<Bin>, erased ev : Id<Option<Nat>>[combo(x, toNat(a), toNat(b), toNat(c)), valueOf(v)])
+    -> Did(prog, ip, a, b, c) = switch v {
+  None => NoRule("combo operand 7 is reserved");
+  Some(w) => Moved(Some(lowThree(w)), S(S(ip)), a, b, c, Exec(T5, x, opAt, xAt, Out(ev, lowThreeSound(w))));
+}
+function bdv(erased prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin, erased x : Three, erased opAt : Id<Option<Three>>[nth<Three>(prog, ip), Some(T6)],
+    erased xAt : Id<Option<Three>>[nth<Three>(prog, S(ip)), Some(x)], v : Option<Bin>, erased ev : Id<Option<Nat>>[combo(x, toNat(a), toNat(b), toNat(c)), valueOf(v)])
+    -> Did(prog, ip, a, b, c) = switch v {
+  None => NoRule("combo operand 7 is reserved");
+  Some(w) => Moved(None, S(S(ip)), a, shr(w, a), c, Exec(T6, x, opAt, xAt, Bdv(ev, shrSound(w, a))));
+}
+function cdv(erased prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin, erased x : Three, erased opAt : Id<Option<Three>>[nth<Three>(prog, ip), Some(T7)],
+    erased xAt : Id<Option<Three>>[nth<Three>(prog, S(ip)), Some(x)], v : Option<Bin>, erased ev : Id<Option<Nat>>[combo(x, toNat(a), toNat(b), toNat(c)), valueOf(v)])
+    -> Did(prog, ip, a, b, c) = switch v {
+  None => NoRule("combo operand 7 is reserved");
+  Some(w) => Moved(None, S(S(ip)), a, b, shr(w, a), Exec(T7, x, opAt, xAt, Cdv(ev, shrSound(w, a))));
+}
+
+// Challenge: "does nothing if the A register is 0. However, if the A register is not zero, it jumps". `z` is the test of A, whose binary
+// form can have zeros above its top bit.
+function jnz(erased prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin, x : Three, erased opAt : Id<Option<Three>>[nth<Three>(prog, ip), Some(T3)],
+    erased xAt : Id<Option<Three>>[nth<Three>(prog, S(ip)), Some(x)], z : Bool, erased ez : Id<Bool>[isZero(a), z]) -> Did(prog, ip, a, b, c) {
+  if (z) { return Moved(None, S(S(ip)), a, b, c, Exec(T3, x, opAt, xAt, stayed(x, ip, toNat(a), toNat(b), toNat(c), zeroSound(a, idIsTrue(isZero(a), ez))))); }
+  return Moved(None, literal(x), a, b, c, Exec(T3, x, opAt, xAt, jumped(x, ip, toNat(a), toNat(b), toNat(c), posSound(a, notTrueOf(isZero(a), ez)))));
+}
+erased function notTrueOf(z : Bool, e : Id<Bool>[z, false]) -> IsTrue(z ? false : true) { if (z) { return switch e { }; } return trivial; }
+erased function stayed(x : Three, ip : Nat, a : Nat, b : Nat, c : Nat, e : Id<Nat>[a, Z]) -> Does[T3, x, MkState(ip, a, b, c), MkEvent(None, MkState(S(S(ip)), a, b, c))] = switch a {
+  Z => Stay;
+  S(p) => impossible "p + 1 is not 0";
+}
+erased function jumped(x : Three, ip : Nat, a : Nat, b : Nat, c : Nat, e : Id<Bool>[natLeq(S(Z), a), true]) -> Does[T3, x, MkState(ip, a, b, c), MkEvent(None, MkState(literal(x), a, b, c))] = switch a {
+  Z => impossible "1 is not at most 0";
+  S(p) => Jump;
+}
+
+// Challenge: "each identified by a 3-bit number (called the instruction's opcode)"
+function act(erased prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin, op : Three, x : Three, erased opAt : Id<Option<Three>>[nth<Three>(prog, ip), Some(op)],
+    erased xAt : Id<Option<Three>>[nth<Three>(prog, S(ip)), Some(x)]) -> Did(prog, ip, a, b, c) = switch op {
+  T0 => adv(prog, ip, a, b, c, x, opAt, xAt, comboBin(x, a, b, c), comboIs(x, a, b, c));
+  T1 => Moved(None, S(S(ip)), a, bxor(b, literalBin(x)), c, Exec(T1, x, opAt, xAt,
+    Bxl(transportT<Nat>((z : Nat) => IsXor(toNat(b), z, toNat(bxor(b, literalBin(x)))), literalIs(x))(bxorSound(b, literalBin(x))))));
+  T2 => bst(prog, ip, a, b, c, x, opAt, xAt, comboBin(x, a, b, c), comboIs(x, a, b, c));
+  T3 => jnz(prog, ip, a, b, c, x, opAt, xAt, isZero(a), Refl);
+  T4 => Moved(None, S(S(ip)), a, bxor(b, c), c, Exec(T4, x, opAt, xAt, Bxc(bxorSound(b, c))));
+  T5 => out(prog, ip, a, b, c, x, opAt, xAt, comboBin(x, a, b, c), comboIs(x, a, b, c));
+  T6 => bdv(prog, ip, a, b, c, x, opAt, xAt, comboBin(x, a, b, c), comboIs(x, a, b, c));
+  T7 => cdv(prog, ip, a, b, c, x, opAt, xAt, comboBin(x, a, b, c), comboIs(x, a, b, c));
+}
+
+// Challenge: "Each instruction also reads the 3-bit number after it as an input", "If the computer tries to read an opcode past the end
+// of the program, it instead halts": the two numbers read at the instruction pointer
+function execute(prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin) -> Did(prog, ip, a, b, c) = fetched(prog, ip, a, b, c, nth<Three>(prog, ip), Refl)
+function fetched(prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin, o : Option<Three>, erased eo : Id<Option<Three>>[nth<Three>(prog, ip), o]) -> Did(prog, ip, a, b, c) = switch o {
+  None => Over(transport<Option<Three>>((z : Option<Three>) => IsTrue(isNone<Three>(z)), sym(eo))(trivial));
+  Some(op) => withOperand(prog, ip, a, b, c, op, eo, nth<Three>(prog, S(ip)), Refl);
+}
+function withOperand(erased prog : List<Three>, ip : Nat, a : Bin, b : Bin, c : Bin, op : Three, erased eo : Id<Option<Three>>[nth<Three>(prog, ip), Some(op)],
+    p : Option<Three>, erased ep : Id<Option<Three>>[nth<Three>(prog, S(ip)), p]) -> Did(prog, ip, a, b, c) = switch p {
+  None => NoRule("an opcode at the end of the program has no operand");
+  Some(x) => act(prog, ip, a, b, c, op, x, eo, ep);
+}
+
+// ---------------------------------------------------------------------------
+// 4. The run
+// ---------------------------------------------------------------------------
+
+// Challenge: "Once it halts, what do you get": the answer, or why there is none
+data Outcome(prog : List<Three>, start : State) { Halted(answer : Answer(prog, start)) | Refused(why : String) }
+
+// Challenge: "run the given program, collecting any output": one instruction per round, the output newest first, and in types the steps so
+// far. `fuel` is how many instructions may still run.
+function run(fuel : Nat, prog : List<Three>, erased start : State, ip : Nat, a : Bin, b : Bin, c : Bin, back : List<Three>,
+    erased sofar : Spoken<State, Three>(stepOf(prog), start)[back, at(ip, a, b, c)]) -> Outcome(prog, start) = switch fuel {
+  Z => Refused("still running");
+  S(k) => switch execute(prog, ip, a, b, c) {
+    Over(fin) => Halted(MkAnswer(reverse(back), at(ip, a, b, c),
+      spokenEmits<State, Three>(stepOf(prog), halted(prog), start, back, at(ip, a, b, c), Nil, at(ip, a, b, c), sofar, Quit(fin))));
+    Moved(o, jp, a2, b2, c2, ok) => run(k, prog, start, jp, a2, b2, c2, say<Three>(o, back), Spoke(sofar, ok));
+    NoRule(why) => Refused(why);
+  };
+}
+
+// Challenge: "initialize the registers to the given values, then run the given program"
+function runFrom(fuel : Nat, a : Num, b : Num, c : Num, prog : List<Three>) -> Outcome(prog, startOf(a, b, c)) =
+  run(fuel, prog, startOf(a, b, c), Z, a.bin, b.bin, c.bin, Nil, begun(prog, a, b, c))
+// Helper: the registers in binary are the numbers displayed
+erased function begun(prog : List<Three>, a : Num, b : Num, c : Num) -> Spoken<State, Three>(stepOf(prog), startOf(a, b, c))[Nil, at(Z, a.bin, b.bin, c.bin)] =
+  transportT<State>((s : State) => Spoken<State, Three>(stepOf(prog), startOf(a, b, c))[Nil, s],
+    trans(cong((z : Nat) => MkState(Z, z, numValue(b), numValue(c)), sym(numBinIs(a))),
+      trans(cong((z : Nat) => MkState(Z, toNat(a.bin), z, numValue(c)), sym(numBinIs(b))), cong((z : Nat) => MkState(Z, toNat(a.bin), toNat(b.bin), z), sym(numBinIs(c))))))(Silent)
+
+// ---------------------------------------------------------------------------
+// 5. Reading the debugger's display
+// ---------------------------------------------------------------------------
+
+// Challenge: "Register A: 729 ... Program: 0,1,5,4,3,0": how the display is written, the grammar we trust
+function write(s : Setup) -> List<String> = switch s { MkSetup(a, b, c, prog) =>
+  Cons(strcat("Register A: ", numText(a)), Cons(strcat("Register B: ", numText(b)), Cons(strcat("Register C: ", numText(c)), Cons("", Cons(strcat("Program: ", joined(prog)), Nil))))); }
+
+// Helper (parsing, not trusted): whatever these get wrong prints differently
+function threeOf(s : String) -> Three = eq(s, "1") ? T1 : eq(s, "2") ? T2 : eq(s, "3") ? T3 : eq(s, "4") ? T4 : eq(s, "5") ? T5 : eq(s, "6") ? T6 : eq(s, "7") ? T7 : T0
+function after(l : String) -> String = word(stringSplit(l, ": "), 1)
+function guess(ls : List<String>) -> Setup =
+  MkSetup(numGuess(after(word(ls, 0))), numGuess(after(word(ls, 1))), numGuess(after(word(ls, 2))), programOf(after(word(ls, 4))))
+function programOf(s : String) -> List<Three> = eq(s, "") ? Nil : map(threeOf, stringSplit(s, ","))
+
+// Helper: the answer for the lines of the input, or why there is none
+function report(fuel : Nat, text : List<String>) -> String = switch readDoc<Setup>(write, guess, text) {
+  None => "refused: not three registers and a program of numbers from 0 to 7";
+  Some(read) => switch read.doc { MkSetup(a, b, c, prog) => shown(prog, startOf(a, b, c), runFrom(fuel, a, b, c, prog)); };
+}
+function shown(erased prog : List<Three>, erased start : State, r : Outcome(prog, start)) -> String = switch r {
+  Halted(answer) => joined(answer.outs);
+  Refused(why) => strcat("refused: ", why);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `literal`, `combo`, `Does`, `Step`, `halted`, `joined`, `write`, and `Quot`, `Rem`, `IsXor`, `pow2` of lib/bitwise.fab.
+// The first pins are derivations: what the rules themselves say, with no program in between.
+
+// "the literal operand 7 is the number 7", and the table of combo operands, with A = 10, B = 11 and C = 12
+const allThree : List<Three> = Cons(T0, Cons(T1, Cons(T2, Cons(T3, Cons(T4, Cons(T5, Cons(T6, Cons(T7, Nil))))))));
+const literals : Id<List<Nat>>[map(literal, allThree), Cons(Z, Cons(S(Z), Cons(intToNat(2), Cons(intToNat(3), Cons(intToNat(4), Cons(intToNat(5), Cons(intToNat(6), Cons(intToNat(7), Nil))))))))] = Refl;
+const combos : Id<List<Option<Nat>>>[map((x : Three) => combo(x, intToNat(10), intToNat(11), intToNat(12)), allThree), Cons(Some(Z), Cons(Some(S(Z)), Cons(Some(intToNat(2)), Cons(Some(intToNat(3)),
+  Cons(Some(intToNat(10)), Cons(Some(intToNat(11)), Cons(Some(intToNat(12)), Cons(None<Nat>, Nil))))))))] = Refl;
+// Challenge: "If register C contains 9, the program 2,6 would set register B to 1."
+const p26 : List<Three> = Cons(T2, Cons(T6, Nil));
+erased function setsB() -> Prints(p26, MkState(Z, Z, Z, intToNat(9)), Nil, MkState(S(S(Z)), Z, S(Z), intToNat(9))) =
+  Speak(Exec(T2, T6, Refl, Refl, Bst(Refl, MkRem(S(Z), Refl, Refl))), Quit(trivial))
+// Challenge: "If register B contains 29, the program 1,7 would set register B to 26."
+const p17 : List<Three> = Cons(T1, Cons(T7, Nil));
+erased function xorsB() -> Prints(p17, MkState(Z, Z, intToNat(29), Z), Nil, MkState(S(S(Z)), Z, intToNat(26), Z)) =
+  Speak(Exec(T1, T7, Refl, Refl, Bxl(bxorSound(B1(B0(B1(B1(B1(BZ))))), B1(B1(B1(BZ)))))), Quit(trivial))
+// Challenge: "If register B contains 2024 and register C contains 43690, the program 4,0 would set register B to 44354." In binary: the
+// checker can't walk 43690 in unary.
+const bigXor : Id<Int>[binInt(bxor(binOfFuel(2024, intToNat(16)), binOfFuel(43690, intToNat(16)))), 44354] = Refl;
+// The same instruction by its rule, with register A set to something else: 5 xor 6 is 3
+const p40 : List<Three> = Cons(T4, Cons(T0, Nil));
+erased function xorsC() -> Prints(p40, MkState(Z, S(Z), intToNat(5), intToNat(6)), Nil, MkState(S(S(Z)), S(Z), intToNat(3), intToNat(6))) =
+  Speak(Exec(T4, T0, Refl, Refl, Bxc(bxorSound(B1(B0(B1(BZ))), B0(B1(B1(BZ)))))), Quit(trivial))
+// "an operand of 5 would divide A by 2^B": 13 / 4 is 3
+const p05 : List<Three> = Cons(T0, Cons(T5, Nil));
+erased function advByB() -> Prints(p05, MkState(Z, intToNat(13), S(S(Z)), Z), Nil, MkState(S(S(Z)), S(S(S(Z))), S(S(Z)), Z)) =
+  Speak(Exec(T0, T5, Refl, Refl, Adv<T5, Z, intToNat(13), S(S(Z)), Z, S(S(Z)), S(S(S(Z)))>(Refl, MkQuot(S(Z), Refl, Refl))), Quit(trivial))
+// "bdv", "cdv": "The numerator is still read from the A register", and the results go to B and to C. A = 13, B = 2, C = 1; the operands are
+// 5 (register B, so a division by 4) and then 1 (by 2). The puzzle has no example of these two, nor of combo operand 5.
+const p6571 : List<Three> = Cons(T7, Cons(T5, Cons(T6, Cons(T1, Nil))));
+erased function dividesA() -> Prints(p6571, MkState(Z, intToNat(13), S(S(Z)), S(Z)), Nil, MkState(S(S(S(S(Z)))), intToNat(13), intToNat(6), S(S(S(Z))))) =
+  Speak(Exec(T7, T5, Refl, Refl, Cdv<T5, Z, intToNat(13), S(S(Z)), S(Z), S(S(Z)), S(S(S(Z)))>(Refl, MkQuot(S(Z), Refl, Refl))), Speak(Exec(T6, T1, Refl, Refl, Bdv<T1, S(S(Z)), intToNat(13), S(S(Z)), S(S(S(Z))), S(Z), intToNat(6)>(Refl, MkQuot(S(Z), Refl, Refl))), Quit(trivial)))
+// "setting the instruction pointer to the value of its literal operand": a jump to 3, an odd place, where the operand of one instruction is
+// the opcode of the next: 3,3 jumps to 3, and 3,5 there to 5, past the end.
+const p335 : List<Three> = Cons(T3, Cons(T3, Cons(T0, Cons(T3, Cons(T5, Nil)))));
+erased function jumpsOdd() -> Prints(p335, MkState(Z, S(Z), Z, Z), Nil, MkState(intToNat(5), S(Z), Z, Z)) =
+  Speak(Exec(T3, T3, Refl, Refl, Jump), Speak(Exec(T3, T5, Refl, Refl, Jump), Quit(trivial)))
+
+// Then the program on the puzzle's runs, instruction by instruction in the checker.
+function printsOf(fuel : Int, a : Num, prog : List<Three>) -> String = shown(prog, startOf(a, zero, zero), runFrom(intToNat(fuel), a, zero, zero, prog))
+const zero : Num = numOfDigits(D0, Nil);
+// Challenge: "If register A contains 10, the program 5,0,5,1,5,4 would output 0,1,2."
+const threeOuts : Id<String>[printsOf(4, numOfDigits(D1, Cons(D0, Nil)), Cons(T5, Cons(T0, Cons(T5, Cons(T1, Cons(T5, Cons(T4, Nil))))))), "0,1,2"] = Refl;
+// Challenge: "Program: 0,1,5,4,3,0", the program of two examples. The checker can't run it for 30 instructions: four rounds of the loop
+// took it 3 s, five 14 s, and six more than 50 s (we didn't isolate the cause). But what it prints can be proven for every A: A / 2, A / 4, A / 8, ... modulo 8, until nothing is left. By induction on the bits of A, from the rules alone.
+const p015430 : List<Three> = Cons(T0, Cons(T1, Cons(T5, Cons(T4, Cons(T3, Cons(T0, Nil))))));
+const six : Nat = S(S(S(S(S(S(Z))))));
+function halvings(a : Bin) -> List<Three> = switch a { BZ => Cons(T0, Nil); B0(h) => Cons(lowThree(h), isZero(h) ? Nil : halvings(h)); B1(h) => Cons(lowThree(h), isZero(h) ? Nil : halvings(h)); }
+erased function halvingsPrinted(a : Bin) -> Prints(p015430, at(Z, a, BZ, BZ), halvings(a), MkState(six, Z, Z, Z)) = switch a {
+  BZ => halved(a, Nil, nothingLeft());
+  B0(h) => halved(a, isZero(h) ? Nil : halvings(h), goOn(h, isZero(h), Refl, halvingsPrinted(h)));
+  B1(h) => halved(a, isZero(h) ? Nil : halvings(h), goOn(h, isZero(h), Refl, halvingsPrinted(h)));
+}
+// adv by 1 and out of A, in front of what follows
+erased function halved(a : Bin, os : List<Three>, rest : Prints(p015430, MkState(S(S(S(S(Z)))), toNat(highBits(a)), Z, Z), os, MkState(six, Z, Z, Z)))
+    -> Prints(p015430, at(Z, a, BZ, BZ), Cons(lowThree(highBits(a)), os), MkState(six, Z, Z, Z)) =
+  Speak(Exec(T0, T1, Refl, Refl, Adv<T1, Z, toNat(a), Z, Z, S(Z), toNat(highBits(a))>(Refl, quotHalf(a))),
+    Speak(Exec(T5, T4, Refl, Refl, Out<T4, S(S(Z)), toNat(highBits(a)), Z, Z, toNat(highBits(a)), lowThree(highBits(a))>(Refl, lowThreeSound(highBits(a)))), rest))
+// jnz: back to the start, or the end
+erased function goOn(h : Bin, z : Bool, e : Id<Bool>[isZero(h), z], again : Prints(p015430, at(Z, h, BZ, BZ), halvings(h), MkState(six, Z, Z, Z)))
+    -> Prints(p015430, MkState(S(S(S(S(Z)))), toNat(h), Z, Z), z ? Nil : halvings(h), MkState(six, Z, Z, Z)) {
+  if (z) { return transportT<Nat>((n : Nat) => Prints(p015430, MkState(S(S(S(S(Z)))), n, Z, Z), Nil, MkState(six, Z, Z, Z)), sym(zeroSound(h, idIsTrue(isZero(h), e))))(nothingLeft()); }
+  return Speak(Exec(T3, T0, Refl, Refl, jumped(T0, S(S(S(S(Z)))), toNat(h), Z, Z, posSound(h, notTrueOf(isZero(h), e)))), again);
+}
+erased function nothingLeft() -> Prints(p015430, MkState(S(S(S(S(Z)))), Z, Z, Z), Nil, MkState(six, Z, Z, Z)) = Speak(Exec(T3, T0, Refl, Refl, Stay), Quit(trivial))
+// So whatever answer the program gives for a display with this program and B = C = 0, it is this list
+erased function halvingsOnly(a : Num, x : Answer(p015430, startOf(a, zero, zero))) -> Id<List<Three>>[x.outs, halvings(a.bin)] =
+  oneOutput(p015430, startOf(a, zero, zero), x, MkAnswer(halvings(a.bin), MkState(six, Z, Z, Z),
+    transportT<Nat>((n : Nat) => Prints(p015430, MkState(Z, n, Z, Z), halvings(a.bin), MkState(six, Z, Z, Z)), numBinIs(a))(halvingsPrinted(a.bin))))
+// Challenge: "Register A: 729 ... its final output will be 4,6,3,5,6,3,5,2,1,0"
+const example729 : Id<String>[joined(halvings(numOfDigits(D7, Cons(D2, Cons(D9, Nil))).bin)), "4,6,3,5,6,3,5,2,1,0"] = Refl;
+// Challenge: "If register A contains 2024, the program 0,1,5,4,3,0 would output 4,2,5,6,7,7,7,7,3,1,0 and leave 0 in register A."
+const long2024 : Id<String>[joined(halvings(numOfDigits(D2, Cons(D0, Cons(D2, Cons(D4, Nil)))).bin)), "4,2,5,6,7,7,7,7,3,1,0"] = Refl;
+// "Combo operand 7 is reserved", and an opcode without an operand: no rule, so no answer
+const reserved : Id<String>[printsOf(2, zero, Cons(T5, Cons(T7, Nil))), "refused: combo operand 7 is reserved"] = Refl;
+const noOperand : Id<String>[printsOf(2, zero, Cons(T5, Nil)), "refused: an opcode at the end of the program has no operand"] = Refl;
+// The display of the example, but with three different registers
+const display : Id<Bool>[sameLines(write(MkSetup(numOfDigits(D7, Cons(D2, Cons(D9, Nil))), numOfDigits(D1, Nil), numOfDigits(D2, Nil), p015430)),
+  Cons("Register A: 729", Cons("Register B: 1", Cons("Register C: 2", Cons("", Cons("Program: 0,1,5,4,3,0", Nil)))))), true] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day17/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(intToNat(1000000), exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

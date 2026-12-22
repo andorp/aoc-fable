@@ -1,0 +1,92 @@
+// lib/emit.fab: a process that says things while it runs, until it stops.
+//
+//     import { Event, MkEvent, say, Emits, Quit, Speak, Spoken, Silent, Spoke, spokenEmits, OneEvent, NoMore, emitsOuts, emitsLast } from "../../lib/emit.fab"
+//
+// Written here (2024 Day 17). lib/run.fab's `Ends` is a process with an end; here a step may also say something, and what was said, in its
+// order, is what the question is about. The step is a relation `step : (S) -> (Event<S, O>) -> Type`: from s, say `said` (or nothing) and go to `next`.
+//
+//   - `Emits<S, O>(step, done)[s, os, e]`: from s the process says os and stops at e. The specification.
+//   - `Spoken<S, O>(step, from)[back, t]`: the steps so far, built at the end, `back` what was said, newest first. What a loop keeps in an
+//     erased argument. `spokenEmits` puts it in front of a run from t: all that is said is then `reverseOnto(back, os)`, so a loop that ends
+//     with `reverse(back)` needs no cast.
+//   - `emitsOuts`, `emitsLast`: if a state allows one event (`OneEvent`) and none where the process stops (`NoMore`), a start has one list of
+//     things said and one end.
+//
+// Everything is in types and `erased` lemmas: a program that uses it has none of it in the JavaScript.
+
+import { List, Cons, Nil, reverseOnto } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, sym, cong, trans } from "fable:id"
+import { transportT } from "./id.fab"
+
+// what one step does: something said, or nothing, and the state after it
+data Event<S, O> { MkEvent(said : Option<O>, next : S) }
+function saidOf<S, O>(e : Event<S, O>) -> Option<O> = switch e { MkEvent(o, t) => o; }
+function afterOf<S, O>(e : Event<S, O>) -> S = switch e { MkEvent(o, t) => t; }
+
+// what is said first, in front of the rest
+function say<O>(o : Option<O>, os : List<O>) -> List<O> = switch o { None => os; Some(x) => Cons(x, os); }
+
+// from s the process says os and stops at e
+data Emits<S, O>(step : (S) -> (Event<S, O>) -> Type, done : (S) -> Bool)[s : S, os : List<O>, e : S] {
+    Quit<s : S>(fin : IsTrue(done(s))) -> Emits<S, O>(step, done)[s, Nil, s]
+  | Speak<s : S, o : Option<O>, t : S, os : List<O>, e : S>(first : step(s)(MkEvent(o, t)), rest : Emits<S, O>(step, done)[t, os, e]) -> Emits<S, O>(step, done)[s, say<O>(o, os), e]
+}
+
+// the steps so far: from `from` to t, `back` was said, newest first
+data Spoken<S, O>(step : (S) -> (Event<S, O>) -> Type, from : S)[back : List<O>, t : S] {
+    Silent -> Spoken<S, O>(step, from)[Nil, from]
+  | Spoke<back : List<O>, s : S, o : Option<O>, t : S>(before : Spoken<S, O>(step, from)[back, s], last : step(s)(MkEvent(o, t))) -> Spoken<S, O>(step, from)[say<O>(o, back), t]
+}
+
+// the steps so far, then a run from there: a run from the start
+erased function spokenEmits<S, O>(step : (S) -> (Event<S, O>) -> Type, done : (S) -> Bool, from : S, back : List<O>, t : S, os : List<O>, e : S,
+    h : Spoken<S, O>(step, from)[back, t], r : Emits<S, O>(step, done)[t, os, e]) -> Emits<S, O>(step, done)[from, reverseOnto<O>(back, os), e] = switch h {
+  Silent => r;
+  Spoke<back1, s, o, t1>(before, last) =>
+    transportT<List<O>>((z : List<O>) => Emits<S, O>(step, done)[from, z, e], sayBack<O>(o, back1, os))(
+      spokenEmits<S, O>(step, done, from, back1, s, say<O>(o, os), e, before, Speak(last, r)));
+}
+erased function sayBack<O>(o : Option<O>, back : List<O>, os : List<O>) -> Id<List<O>>[reverseOnto<O>(back, say<O>(o, os)), reverseOnto<O>(say<O>(o, back), os)] = switch o {
+  None => Refl;
+  Some(x) => Refl;
+}
+
+// at most one event from each state
+function OneEvent<S, O>(step : (S) -> (Event<S, O>) -> Type) -> Type =
+  (s : S, a : Event<S, O>, b : Event<S, O>, p : step(s)(a), q : step(s)(b)) -> Id<Event<S, O>>[a, b]
+// no event from a state where the process stops
+function NoMore<S, O>(step : (S) -> (Event<S, O>) -> Type, done : (S) -> Bool) -> Prop = (s : S, a : Event<S, O>, h : IsTrue(done(s)), p : step(s)(a)) -> Absurd
+
+// WHAT IS SAID IS ONE LIST: by induction on the first run
+erased function emitsOuts<S, O>(step : (S) -> (Event<S, O>) -> Type, done : (S) -> Bool, one : OneEvent<S, O>(step), no : NoMore<S, O>(step, done),
+    s : S, os : List<O>, us : List<O>, e : S, f : S, p : Emits<S, O>(step, done)[s, os, e], q : Emits<S, O>(step, done)[s, us, f]) -> Id<List<O>>[os, us] = switch p {
+  Quit<s1>(fin) => switch q {
+    Quit<s2>(fin2) => Refl;
+    Speak<s2, o2, t2, us2, f2>(first2, rest2) => switch no(s, MkEvent(o2, t2), fin, first2) { };
+  };
+  Speak<s1, o, t, os1, e1>(first, rest) => switch q {
+    Quit<s2>(fin2) => switch no(s, MkEvent(o, t), fin2, first) { };
+    Speak<s2, o2, t2, us2, f2>(first2, rest2) =>
+      trans(cong((z : Option<O>) => say<O>(z, os1), cong((z : Event<S, O>) => saidOf<S, O>(z), one(s, MkEvent(o, t), MkEvent(o2, t2), first, first2))),
+        cong((z : List<O>) => say<O>(o2, z), emitsOuts<S, O>(step, done, one, no, t, os1, us2, e, f, rest,
+          transportT<S>((x : S) => Emits<S, O>(step, done)[x, us2, f], sym(cong((z : Event<S, O>) => afterOf<S, O>(z), one(s, MkEvent(o, t), MkEvent(o2, t2), first, first2))))(rest2))));
+  };
+}
+// AND THE END IS ONE
+erased function emitsLast<S, O>(step : (S) -> (Event<S, O>) -> Type, done : (S) -> Bool, one : OneEvent<S, O>(step), no : NoMore<S, O>(step, done),
+    s : S, os : List<O>, us : List<O>, e : S, f : S, p : Emits<S, O>(step, done)[s, os, e], q : Emits<S, O>(step, done)[s, us, f]) -> Id<S>[e, f] = switch p {
+  Quit<s1>(fin) => switch q {
+    Quit<s2>(fin2) => Refl;
+    Speak<s2, o2, t2, us2, f2>(first2, rest2) => switch no(s, MkEvent(o2, t2), fin, first2) { };
+  };
+  Speak<s1, o, t, os1, e1>(first, rest) => switch q {
+    Quit<s2>(fin2) => switch no(s, MkEvent(o, t), fin2, first) { };
+    Speak<s2, o2, t2, us2, f2>(first2, rest2) =>
+      emitsLast<S, O>(step, done, one, no, t, os1, us2, e, f, rest,
+        transportT<S>((x : S) => Emits<S, O>(step, done)[x, us2, f], sym(cong((z : Event<S, O>) => afterOf<S, O>(z), one(s, MkEvent(o, t), MkEvent(o2, t2), first, first2))))(rest2));
+  };
+}
+
+export { Event, MkEvent, saidOf, afterOf, say, Emits, Quit, Speak, Spoken, Silent, Spoke, spokenEmits, OneEvent, NoMore, emitsOuts, emitsLast }

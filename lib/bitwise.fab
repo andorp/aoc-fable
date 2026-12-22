@@ -1,0 +1,221 @@
+// lib/bitwise.fab: powers of two, division with a remainder, bits and exclusive or, for `Nat` as a specification and `Bin` as the program.
+//
+//     import { pow2, Quot, MkQuot, Rem, MkRem, oneQuot, oneRem, bitAt, IsXor, oneXor, bxor, bxorSound, shr, shrSound } from "../../lib/bitwise.fab"
+//
+// Written here (2024 Day 17). What a processor does in one instruction, said about natural numbers without naming an algorithm:
+//
+//   W1. `pow2(k)`, 2 to the power k. `Quot(n, d, q)`: q is n / d, truncated (n = d * q + a rest below d). `Rem(n, d, r)`: r is n modulo d.
+//       Each fits one number only (`oneQuot`, `oneRem`), and dividing twice is dividing by the product (`quotTwice`).
+//   W2. `bitAt(i, n)`, bit i of n, the lowest first. `IsXor(a, b, x)`: every bit of x is the exclusive or of the bits of a and b there.
+//       One number only (`oneXor`), since numbers with the same bits are equal (`sameBits`).
+//   W3. `bxor(a, b)` on lib/bin.fab's `Bin`, proven to be an `IsXor` (`bxorSound`).
+//   W4. `shr(k, a)`, a shifted right by k places, k a `Bin` too: proven to be the `Quot` by `pow2` (`shrSound`). k may be far larger than
+//       a has bits (2 to the power k is then a number nobody could write down): the cost is O(bits of a) halvings, not k.
+//
+// `Quot` and `Rem` are types with a witness, never run. All lemmas are `erased`.
+
+import { Nat, Z, S, natAdd, natMul, natLeq } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { xor, idIsTrue } from "./prop.fab"
+import { dbl, half, odd } from "./nat.fab"
+import { plusZero, plusSucc, plusComm, plusAssoc, plusMul, mulAssoc, mulZero, dblPlus, mulDbl, mulComm, natLeqTrans, leqPlusL, mulMonoL, dblMono, leqSucc, divUnique, remUnique } from "./natprops.fab"
+import { Bin, BZ, B0, B1, toNat, isZero, zeroSound, highBits, natBin, natBinSound } from "./bin.fab"
+
+// ---------------------------------------------------------------------------
+// W1. Powers of two, and division with a remainder
+// ---------------------------------------------------------------------------
+
+// 2 to the power k
+function pow2(k : Nat) -> Nat = switch k { Z => S(Z); S(j) => dbl(pow2(j)); }
+
+// q is n / d, truncated: d times q and a rest below d. (The divisor in front: `natMul(2, q)` computes to a sum of two, and the
+// checker gives up on `natMul(q, 2)` next to `dbl(q)`, two recursive functions of one unknown.)
+data Quot(n : Nat, d : Nat, q : Nat) { MkQuot(rest : Nat, sum : Id<Nat>[n, natAdd(natMul(d, q), rest)], less : Id<Bool>[natLeq(S(rest), d), true]) }
+// r is n modulo d: some multiple of d and r, below d
+data Rem(n : Nat, d : Nat, r : Nat) { MkRem(times : Nat, sum : Id<Nat>[n, natAdd(natMul(d, times), r)], less : Id<Bool>[natLeq(S(r), d), true]) }
+
+// helper: the factors exchanged
+erased function flip(n : Nat, d : Nat, q : Nat, r : Nat, e : Id<Nat>[n, natAdd(natMul(d, q), r)]) -> Id<Nat>[n, natAdd(natMul(q, d), r)] =
+  trans(e, cong((z : Nat) => natAdd(z, r), mulComm(d, q)))
+
+// one quotient, one remainder
+erased function oneQuot(n : Nat, d : Nat, q : Nat, p : Nat, x : Quot(n, d, q), y : Quot(n, d, p)) -> Id<Nat>[q, p] = switch x {
+  MkQuot(r, e, l) => switch y { MkQuot(s, f, m) => divUnique(q, p, d, r, s, trans(sym(flip(n, d, q, r, e)), flip(n, d, p, s, f)), l, m); };
+}
+erased function oneRem(n : Nat, d : Nat, r : Nat, s : Nat, x : Rem(n, d, r), y : Rem(n, d, s)) -> Id<Nat>[r, s] = switch x {
+  MkRem(q, e, l) => switch y { MkRem(p, f, m) => remUnique(q, p, d, r, s, trans(sym(flip(n, d, q, r, e)), flip(n, d, p, s, f)), l, m); };
+}
+
+// n / d / e is n / (e * d): with n = q * d + r and q = p * e + t, the rest is t * d + r
+erased function quotTwice(n : Nat, d : Nat, e : Nat, q : Nat, p : Nat, x : Quot(n, d, q), y : Quot(q, e, p)) -> Quot(n, natMul(e, d), p) = switch x {
+  MkQuot(r, en, lr) => switch y {
+    MkQuot(t, eq2, lt) => MkQuot(natAdd(natMul(t, d), r),
+      flip(n, p, natMul(e, d), natAdd(natMul(t, d), r), trans(flip(n, d, q, r, en), trans(cong((z : Nat) => natAdd(natMul(z, d), r), flip(q, e, p, t, eq2)),
+        trans(cong((z : Nat) => natAdd(z, r), trans(plusMul(natMul(p, e), t, d), cong((z : Nat) => natAdd(z, natMul(t, d)), mulAssoc(p, e, d)))),
+          plusAssoc(natMul(p, natMul(e, d)), natMul(t, d), r))))),
+      natLeqTrans(S(natAdd(natMul(t, d), r)), natAdd(natMul(t, d), d), natMul(e, d),
+        trans(cong((z : Nat) => natLeq(z, natAdd(natMul(t, d), d)), sym(plusSucc(natMul(t, d), r))), leqPlusL(natMul(t, d), S(r), d, lr)),
+        trans(cong((z : Nat) => natLeq(z, natMul(e, d)), oneMore(t, d)), mulMonoL(S(t), e, d, lt))));
+  };
+}
+// t * d + d = (t + 1) * d
+erased function oneMore(t : Nat, d : Nat) -> Id<Nat>[natAdd(natMul(t, d), d), natMul(S(t), d)] = plusComm(natMul(t, d), d)
+
+// a power of two is at least 1, and 2^(2k) = 2^k * 2^k
+erased function pow2Pos(k : Nat) -> Id<Bool>[natLeq(S(Z), pow2(k)), true] = switch k {
+  Z => Refl;
+  S(j) => natLeqTrans(S(Z), S(S(Z)), dbl(pow2(j)), Refl, dblMono(S(Z), pow2(j), pow2Pos(j)));
+}
+erased function pow2Dbl(k : Nat) -> Id<Nat>[pow2(dbl(k)), natMul(pow2(k), pow2(k))] = switch k {
+  Z => Refl;
+  S(j) => trans(cong((z : Nat) => dbl(dbl(z)), pow2Dbl(j)),
+    sym(trans(mulDbl(pow2(j), dbl(pow2(j))), cong((z : Nat) => dbl(z), trans(mulComm(pow2(j), dbl(pow2(j))), mulDbl(pow2(j), pow2(j)))))));
+}
+// twice n, as a product, and one times n
+erased function twoTimes(n : Nat) -> Id<Nat>[natMul(S(S(Z)), n), dbl(n)] = trans(sym(dblPlus(n, Z)), plusZero(dbl(n)))
+erased function oneTimes(n : Nat) -> Id<Nat>[natMul(S(Z), n), n] = plusZero(n)
+
+// ---------------------------------------------------------------------------
+// W2. Bits, and exclusive or
+// ---------------------------------------------------------------------------
+
+// bit i of n, the lowest first
+function bitAt(i : Nat, n : Nat) -> Bool = switch i { Z => odd(n); S(j) => bitAt(j, half(n)); }
+
+// x is the bitwise exclusive or of a and b
+function IsXor(a : Nat, b : Nat, x : Nat) -> Type = (i : Nat) -> Id<Bool>[bitAt(i, x), xor(bitAt(i, a), bitAt(i, b))]
+
+// the bits of 2n and 2n + 1: a 0 or a 1, and then those of n
+erased function halfDbl(n : Nat) -> Id<Nat>[half(dbl(n)), n] = switch n { Z => Refl; S(p) => cong((z : Nat) => S(z), halfDbl(p)); }
+erased function halfDblS(n : Nat) -> Id<Nat>[half(S(dbl(n))), n] = switch n { Z => Refl; S(p) => cong((z : Nat) => S(z), halfDblS(p)); }
+erased function oddDbl(n : Nat) -> Id<Bool>[odd(dbl(n)), false] = switch n { Z => Refl; S(p) => oddDbl(p); }
+erased function oddDblS(n : Nat) -> Id<Bool>[odd(S(dbl(n))), true] = switch n { Z => Refl; S(p) => oddDblS(p); }
+erased function bit0At(j : Nat, n : Nat) -> Id<Bool>[bitAt(S(j), dbl(n)), bitAt(j, n)] = cong((z : Nat) => bitAt(j, z), halfDbl(n))
+erased function bit1At(j : Nat, n : Nat) -> Id<Bool>[bitAt(S(j), S(dbl(n))), bitAt(j, n)] = cong((z : Nat) => bitAt(j, z), halfDblS(n))
+// 0 has no bit set
+erased function bitZero(i : Nat) -> Id<Bool>[bitAt(i, Z), false] = switch i { Z => Refl; S(j) => bitZero(j); }
+
+// numbers with the same bits are equal: first for the meanings of binary numbers, by induction on both
+erased function sameBin(a : Bin, b : Bin, h : (i : Nat) -> Id<Bool>[bitAt(i, toNat(a)), bitAt(i, toNat(b))]) -> Id<Nat>[toNat(a), toNat(b)] = switch a {
+  BZ => switch b {
+    BZ => Refl;
+    B0(y) => cong((z : Nat) => dbl(z), sameBin(a, y, (i) => trans(bitZero(i), trans(sym(bitZero(S(i))), trans(h(S(i)), bit0At(i, toNat(y)))))));
+    B1(y) => switch trans(h(Z), oddDblS(toNat(y))) { };
+  };
+  B0(x) => switch b {
+    BZ => cong((z : Nat) => dbl(z), sameBin(x, b, (i) => trans(sym(bit0At(i, toNat(x))), trans(h(S(i)), trans(bitZero(S(i)), sym(bitZero(i)))))));
+    B0(y) => cong((z : Nat) => dbl(z), sameBin(x, y, (i) => trans(sym(bit0At(i, toNat(x))), trans(h(S(i)), bit0At(i, toNat(y))))));
+    B1(y) => switch trans(sym(oddDbl(toNat(x))), trans(h(Z), oddDblS(toNat(y)))) { };
+  };
+  B1(x) => switch b {
+    BZ => switch trans(sym(oddDblS(toNat(x))), h(Z)) { };
+    B0(y) => switch trans(sym(oddDblS(toNat(x))), trans(h(Z), oddDbl(toNat(y)))) { };
+    B1(y) => cong((z : Nat) => S(dbl(z)), sameBin(x, y, (i) => trans(sym(bit1At(i, toNat(x))), trans(h(S(i)), bit1At(i, toNat(y))))));
+  };
+}
+erased function sameBits(m : Nat, n : Nat, h : (i : Nat) -> Id<Bool>[bitAt(i, m), bitAt(i, n)]) -> Id<Nat>[m, n] =
+  trans(sym(natBinSound(m)), trans(sameBin(natBin(m), natBin(n), (i) =>
+    trans(cong((z : Nat) => bitAt(i, z), natBinSound(m)), trans(h(i), cong((z : Nat) => bitAt(i, z), sym(natBinSound(n)))))), natBinSound(n)))
+// one exclusive or
+erased function oneXor(a : Nat, b : Nat, x : Nat, y : Nat, p : IsXor(a, b, x), q : IsXor(a, b, y)) -> Id<Nat>[x, y] =
+  sameBits(x, y, (i) => trans(p(i), sym(q(i))))
+
+// ---------------------------------------------------------------------------
+// W3. Exclusive or in binary
+// ---------------------------------------------------------------------------
+
+// bit by bit. The result can have zeros above its top bit (5 xor 5 is `B0(B0(B0(BZ)))`): compare with `isZero`, `binEq`
+function bxor(a : Bin, b : Bin) -> Bin = switch a {
+  BZ => b;
+  B0(x) => switch b { BZ => a; B0(y) => B0(bxor(x, y)); B1(y) => B1(bxor(x, y)); };
+  B1(x) => switch b { BZ => a; B0(y) => B1(bxor(x, y)); B1(y) => B0(bxor(x, y)); };
+}
+
+// helper: a xor with nothing set on one side
+erased function xorOff(s : Bool, t : Bool, e : Id<Bool>[t, false]) -> Id<Bool>[s, xor(s, t)] = trans(xorOffAt(s), cong((z : Bool) => xor(s, z), sym(e)))
+erased function xorOffAt(s : Bool) -> Id<Bool>[s, xor(s, false)] { if (s) { return Refl; } return Refl; }
+erased function offXor(s : Bool, t : Bool, e : Id<Bool>[t, false]) -> Id<Bool>[s, xor(t, s)] = cong((z : Bool) => xor(z, s), sym(e))
+// helper: both sides of an exclusive or, and its result, exchanged for equal ones
+erased function xorVia(x : Bool, a : Bool, b : Bool, x1 : Bool, a1 : Bool, b1 : Bool, ex : Id<Bool>[x, x1], ea : Id<Bool>[a, a1], eb : Id<Bool>[b, b1],
+    e : Id<Bool>[x1, xor(a1, b1)]) -> Id<Bool>[x, xor(a, b)] =
+  trans(ex, trans(e, trans(cong((z : Bool) => xor(z, b1), sym(ea)), cong((z : Bool) => xor(a, z), sym(eb)))))
+
+// `bxor` is the bitwise exclusive or
+erased function bxorSound(a : Bin, b : Bin) -> IsXor(toNat(a), toNat(b), toNat(bxor(a, b))) = switch a {
+  BZ => (i) => offXor(bitAt(i, toNat(b)), bitAt(i, Z), bitZero(i));
+  B0(x) => switch b {
+    BZ => (i) => xorOff(bitAt(i, dbl(toNat(x))), bitAt(i, Z), bitZero(i));
+    B0(y) => (i) => switch i {
+      Z => xorVia(odd(dbl(toNat(bxor(x, y)))), odd(dbl(toNat(x))), odd(dbl(toNat(y))), false, false, false, oddDbl(toNat(bxor(x, y))), oddDbl(toNat(x)), oddDbl(toNat(y)), Refl);
+      S(j) => xorVia(bitAt(S(j), dbl(toNat(bxor(x, y)))), bitAt(S(j), dbl(toNat(x))), bitAt(S(j), dbl(toNat(y))), bitAt(j, toNat(bxor(x, y))), bitAt(j, toNat(x)), bitAt(j, toNat(y)),
+        bit0At(j, toNat(bxor(x, y))), bit0At(j, toNat(x)), bit0At(j, toNat(y)), bxorSound(x, y)(j));
+    };
+    B1(y) => (i) => switch i {
+      Z => xorVia(odd(S(dbl(toNat(bxor(x, y))))), odd(dbl(toNat(x))), odd(S(dbl(toNat(y)))), true, false, true, oddDblS(toNat(bxor(x, y))), oddDbl(toNat(x)), oddDblS(toNat(y)), Refl);
+      S(j) => xorVia(bitAt(S(j), S(dbl(toNat(bxor(x, y))))), bitAt(S(j), dbl(toNat(x))), bitAt(S(j), S(dbl(toNat(y)))), bitAt(j, toNat(bxor(x, y))), bitAt(j, toNat(x)), bitAt(j, toNat(y)),
+        bit1At(j, toNat(bxor(x, y))), bit0At(j, toNat(x)), bit1At(j, toNat(y)), bxorSound(x, y)(j));
+    };
+  };
+  B1(x) => switch b {
+    BZ => (i) => xorOff(bitAt(i, S(dbl(toNat(x)))), bitAt(i, Z), bitZero(i));
+    B0(y) => (i) => switch i {
+      Z => xorVia(odd(S(dbl(toNat(bxor(x, y))))), odd(S(dbl(toNat(x)))), odd(dbl(toNat(y))), true, true, false, oddDblS(toNat(bxor(x, y))), oddDblS(toNat(x)), oddDbl(toNat(y)), Refl);
+      S(j) => xorVia(bitAt(S(j), S(dbl(toNat(bxor(x, y))))), bitAt(S(j), S(dbl(toNat(x)))), bitAt(S(j), dbl(toNat(y))), bitAt(j, toNat(bxor(x, y))), bitAt(j, toNat(x)), bitAt(j, toNat(y)),
+        bit1At(j, toNat(bxor(x, y))), bit1At(j, toNat(x)), bit0At(j, toNat(y)), bxorSound(x, y)(j));
+    };
+    B1(y) => (i) => switch i {
+      Z => xorVia(odd(dbl(toNat(bxor(x, y)))), odd(S(dbl(toNat(x)))), odd(S(dbl(toNat(y)))), false, true, true, oddDbl(toNat(bxor(x, y))), oddDblS(toNat(x)), oddDblS(toNat(y)), Refl);
+      S(j) => xorVia(bitAt(S(j), dbl(toNat(bxor(x, y)))), bitAt(S(j), S(dbl(toNat(x)))), bitAt(S(j), S(dbl(toNat(y)))), bitAt(j, toNat(bxor(x, y))), bitAt(j, toNat(x)), bitAt(j, toNat(y)),
+        bit0At(j, toNat(bxor(x, y))), bit1At(j, toNat(x)), bit1At(j, toNat(y)), bxorSound(x, y)(j));
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// W4. A shift to the right
+// ---------------------------------------------------------------------------
+
+// a without its k lowest bits. By the bits of k: 2h places are h places twice. Once nothing is left of a the answer is 0 at once, so a k
+// of a million costs no more than a k just above the length of a. Once nothing is left of k the answer is a: without that test a k with n zeros
+// above its top bit (what `bxor` leaves) would take 2^n calls, each of them right.
+function shr(k : Bin, a : Bin) -> Bin = isZero(a) ? BZ : isZero(k) ? a : (switch k {
+  BZ => a;
+  B0(h) => shr(h, shr(h, a));
+  B1(h) => highBits(shr(h, shr(h, a)));
+})
+
+// n / 1 is n, 0 / d is 0, and the high bits are n / 2
+erased function quotOne(n : Nat) -> Quot(n, S(Z), n) = MkQuot(Z, sym(trans(plusZero(natMul(S(Z), n)), oneTimes(n))), Refl)
+erased function quotNone(n : Nat, k : Nat, e : Id<Nat>[n, Z]) -> Quot(n, pow2(k), Z) = MkQuot(Z, trans(e, sym(trans(plusZero(natMul(pow2(k), Z)), mulZero(pow2(k))))), pow2Pos(k))
+erased function quotHalf(b : Bin) -> Quot(toNat(b), S(S(Z)), toNat(highBits(b))) = switch b {
+  BZ => MkQuot(Z, Refl, Refl);
+  B0(h) => MkQuot(Z, sym(trans(plusZero(natMul(S(S(Z)), toNat(h))), twoTimes(toNat(h)))), Refl);
+  B1(h) => MkQuot(S(Z), sym(trans(plusSucc(natMul(S(S(Z)), toNat(h)), Z), cong((z : Nat) => S(z), trans(plusZero(natMul(S(S(Z)), toNat(h))), twoTimes(toNat(h)))))), Refl);
+}
+// a quotient by an equal divisor
+erased function quotBy(n : Nat, d : Nat, e : Nat, q : Nat, same : Id<Nat>[d, e], x : Quot(n, d, q)) -> Quot(n, e, q) = switch same { Refl => x; }
+
+// THE SHIFT IS THE DIVISION: `shr(k, a)` is a / 2^k, truncated
+erased function shrSound(k : Bin, a : Bin) -> Quot(toNat(a), pow2(toNat(k)), toNat(shr(k, a))) =
+  shrCase(k, a, switch k { BZ => a; B0(h) => shr(h, shr(h, a)); B1(h) => highBits(shr(h, shr(h, a))); }, shrStep(k, a), isZero(a), Refl, isZero(k), Refl)
+// helper: the two tests in front of any m that is the quotient
+erased function shrCase(k : Bin, a : Bin, m : Bin, more : Quot(toNat(a), pow2(toNat(k)), toNat(m)), s : Bool, e : Id<Bool>[isZero(a), s], t : Bool, f : Id<Bool>[isZero(k), t])
+    -> Quot(toNat(a), pow2(toNat(k)), toNat(s ? BZ : t ? a : m)) {
+  if (s) { return quotNone(toNat(a), toNat(k), zeroSound(a, idIsTrue(isZero(a), e))); }
+  if (t) { return quotBy(toNat(a), S(Z), pow2(toNat(k)), toNat(a), cong((z : Nat) => pow2(z), sym(zeroSound(k, idIsTrue(isZero(k), f)))), quotOne(toNat(a))); }
+  return more;
+}
+// helper: the quotient by the bits of k
+erased function shrStep(k : Bin, a : Bin)
+    -> Quot(toNat(a), pow2(toNat(k)), toNat(switch k { BZ => a; B0(h) => shr(h, shr(h, a)); B1(h) => highBits(shr(h, shr(h, a))); })) = switch k {
+  BZ => quotOne(toNat(a));
+  B0(h) => shrTwice(h, a);
+  B1(h) => quotBy(toNat(a), natMul(S(S(Z)), pow2(dbl(toNat(h)))), dbl(pow2(dbl(toNat(h)))), toNat(highBits(shr(h, shr(h, a)))), twoTimes(pow2(dbl(toNat(h)))),
+      quotTwice(toNat(a), pow2(dbl(toNat(h))), S(S(Z)), toNat(shr(h, shr(h, a))), toNat(highBits(shr(h, shr(h, a)))), shrTwice(h, a), quotHalf(shr(h, shr(h, a)))));
+}
+erased function shrTwice(h : Bin, a : Bin) -> Quot(toNat(a), pow2(dbl(toNat(h))), toNat(shr(h, shr(h, a)))) =
+  quotBy(toNat(a), natMul(pow2(toNat(h)), pow2(toNat(h))), pow2(dbl(toNat(h))), toNat(shr(h, shr(h, a))), sym(pow2Dbl(toNat(h))),
+    quotTwice(toNat(a), pow2(toNat(h)), pow2(toNat(h)), toNat(shr(h, a)), toNat(shr(h, shr(h, a))), shrSound(h, a), shrSound(h, shr(h, a))))
+
+export { pow2, Quot, MkQuot, Rem, MkRem, oneQuot, oneRem, quotTwice, pow2Pos, pow2Dbl, twoTimes, oneTimes, bitAt, IsXor, bit0At, bit1At, bitZero, sameBin, sameBits, oneXor,
+  bxor, bxorSound, shr, shrSound, quotOne, quotNone, quotHalf, quotBy }
