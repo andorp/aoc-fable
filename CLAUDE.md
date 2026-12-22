@@ -244,6 +244,9 @@ From 2024 Day 15: `drive.fab` (`Runs<S, I>(step)[s, is, t]`: a list of inputs, o
 `shove.fab` (`Shoved`: a set of places of a grid moved one step together, a rule per place; `shoved` + `shovedOk`, computed from a list; `oneShoved`; `shape` + `gridExt`: grids of one shape with the same at every place are equal).
 From its part 2: `explore.fab` (`explore`: a worklist search proven to return exactly the things in a `Reach`, `Explored` with `into` and `outOf`, from a `Graph` (a function that lists the steps) and a bound on how many things
 there are, its fuel shown to suffice by the pigeonhole principle; `Same`, `isIn`; `checkAll`: every element passes, with proofs, or one fails).
+From 2024 Day 16: `shortest.fab` (`Costs<A>(start, step)[x, n]`, the costs at which a thing can be reached, never run; a table of distances tested at each step: no way costs less than the label, `costsIn` with
+`labelUnder`, `atMost`, `underBy`, and some way costs it, `costReal` with the reasons `AtStart`/`Paid`, which need every cost above zero), `laid.fab` (a hint grid laid over a grid and tested with `allPass`, read back at a position: `here`, `round`,
+`itemHere`, `sideHere`, `fitsFour`, `fitsHere`; what 2024 Days 6, 10 and 12 each wrote for themselves).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -495,7 +498,8 @@ jump to its end a tested division, and walking back as the same theorem with sta
 "the first second" searched with a verdict per second from two short calendars (one coordinate each, their periods proven), a claim about every window from a chain of wider ones, and "never" as a theorem from the period (2024 Day 14 part 2), and a simulation
 proven with no run-time check at all: "everything that is pushed" as a least set, what is where afterwards as a rule per place, a walk proven to find exactly that set, and one outcome per step as the theorem that keeps "nothing moves"
 from being allowed too often (2024 Day 15), and a worklist search proven, not tested: its invariant an erased argument (what is done leads to what is done or still to do, all of it reachable, nothing twice), its fuel a count of
-all there is, so that running out is a contradiction by the pigeonhole principle, and a part 2 that only adds a rule to a least set because the specification never said "line" (2024 Day 15 part 2).
+all there is, so that running out is a contradiction by the pigeonhole principle, and a part 2 that only adds a rule to a least set because the specification never said "line" (2024 Day 15 part 2), and the lowest cost over every way as a `Least` from an untrusted Dijkstra's table, by
+two local conditions: no step leads to more than the label plus its cost, and every label is a lower one plus a cost above zero, so that the labels are their own rank; the same test with no answer proves that there is no way (2024 Day 16).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2269,6 +2273,16 @@ effect function main() -{IO}-> Unit {
   (`Cons(p, places(g))`, one more unit of fuel) needs none, so the uniqueness proof can call the search on any scene.
 - **A specification that names a least set outlives its algorithm.** Part 1's proofs about a line were all replaced. `Attempt` was copied word for word over the new tiles, and `Shoved`, `Runs` and their uniqueness theorems were used unchanged.
 - **Measure whether a sweep reaches what is new.** Part 1's generator made one or two trees in 200 files. Count the new kind of event in the oracle, and shape the generator until it is common.
+
+### The release, 0.48.1 (2024 Day 16)
+
+- **A theorem applied to a small instance is a cheap pin of the whole specification.** `erased function westLowest() -> Least(Finishes(west, five), intToNat(11)) = lowestIs(west, westTable, …, trivial, …)` runs the test on a table written out
+  by a script and states what the rules mean there. Two mazes of two and six tiles, with the other pins, added about 1.5 s to a 12 s check. Pick an instance where the plausible mistakes give other numbers.
+- **Make a large constant of the puzzle a parameter of the specification** (`turn : Bin`): proofs hold for any cost, pins use 5, and only the answer's type names 1000, in binary. `trivial` proves `IsTrue(natLt(Z, toNat(thousand)))`.
+- **A statement `if` without `else` outside a loop has to `return`**: ``type error: the branch of a guard `if (c) { ... }` (with no `else`) must end in `return` on every path``. We had guarded the search's start with one; it wasn't needed, since the maze's type
+  says that there is exactly one `S` (and `arraySet` out of range changes nothing).
+- **The best arrival may hide a bug in the examples**: both arrive at the end facing up, so a search that reads only that facing prints both right and is refused on the input.
+- **A maze can't be stacked to make it larger**: three copies have three starts. Generate the large inputs (a serpentine, an empty room, one long row), each of which stresses something else.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

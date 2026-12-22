@@ -1,0 +1,120 @@
+// lib/shortest.fab: the least cost of getting to a thing, as a specification, and what a table of distances must pass to hold it.
+//
+//     import { Costs, Free, Pay, costsIn, underBy, atMost, AtStart, MkAtStart, Paid, MkPaid, costReal } from "../../lib/shortest.fab"
+//
+// Written here (2024 Day 16). lib/reach.fab says what can be reached; here every step has a cost, and the costs add up.
+// `Costs<A>(start, step)[x, n]`: x can be reached from a start by steps that cost n together. `step(y, x, k)`: there is a
+// step from y to x, and it costs k. An inductive relation, never run, and it says nothing about a search: a thing usually has
+// many costs, one for each way there. "The lowest" is then lib/largest.fab's `Least`.
+//
+// A shortest-path search (Dijkstra, Bellman-Ford, breadth-first) leaves a table: a label per thing, its distance in binary
+// (lib/bin.fab), or `None` for a thing it never came to. Nothing about the search is trusted. Two local conditions say that
+// the table is right, whatever made it:
+//   - LOW: a start has label 0, and a step of cost k from a thing labelled b leads to a thing labelled at most k + b
+//     (`atMost`). Then no way to x costs less than x's label, and a thing without a label can't be reached (`costsIn`, with
+//     `labelUnder` as the claim and `underBy` for the step).
+//   - REAL: every label b has a reason: the thing is a start and b is 0 (`AtStart`), or a step of cost k > 0 comes to it from a
+//     thing labelled c, and b = k + c (`Paid`). Then there is a way to x that costs its label (`costReal`). The reasons can't go
+//     round in a circle, since each has a lower label: that is what k > 0 is for.
+// The two are the halves of a `Least`: `costReal` its `can`, `costsIn` its `least` (2024 Day 16's `lowestIs` puts them together, over
+// several things that count as the end). `labelUnder(None, n)` is false, so a thing without a label has no cost.
+//
+// The conditions are about one thing and the steps at it, so a program tests them in one pass over the steps, O(steps), with no
+// queue and no order. Everything here but `atMost` is in types and `erased` lemmas.
+
+import { Nat, Z, S, natAdd, natLeq, natLt } from "fable:nat"
+import { Option, None, Some } from "fable:option"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, sym, trans, cong } from "fable:id"
+import { Or, orCase, isTrueId, idIsTrue } from "./prop.fab"
+import { transport } from "./id.fab"
+import { natLeqTrans, leqSelf, leqPlusL, leqPlusR, ltDown } from "./natprops.fab"
+import { Bin, toNat, binLeq, binLeqSound } from "./bin.fab"
+
+// ---------------------------------------------------------------------------
+// D1. The specification
+// ---------------------------------------------------------------------------
+
+// x can be reached at a cost of n: it is a start (nothing paid yet), or one step from something reached
+prop Costs<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop)[x : A, n : Nat] {
+    Free<x : A>(s : start(x)) -> Costs<A>(start, step)[x, Z]
+  | Pay<y : A, x : A, n : Nat, k : Nat>(from : Costs<A>(start, step)[y, n], st : step(y, x, k)) -> Costs<A>(start, step)[x, natAdd(k, n)]
+}
+// `Pay` as a lemma, for arguments that apply a parameter
+erased function payOf<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, y : A, x : A, n : Nat, k : Nat, from : Costs<A>(start, step)[y, n], st : step(y, x, k))
+    -> Costs<A>(start, step)[x, natAdd(k, n)] = Pay(from, st)
+
+// ---------------------------------------------------------------------------
+// D2. Low: no way costs less than the label
+// ---------------------------------------------------------------------------
+
+// a claim about a thing and a cost that holds at the starts and is kept by the steps holds of every cost
+erased function costsInBy<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, M : (A, Nat) -> Prop, x : A, n : Nat, c : Costs<A>(start, step)[x, n])
+    -> (s : (x : A, h : start(x)) -> M(x, Z), t : (y : A, x : A, n : Nat, k : Nat, m : M(y, n), st : step(y, x, k)) -> M(x, natAdd(k, n))) -> M(x, n) = switch c {
+  Free<z>(h) => (s, t) => s(z, h);
+  Pay<y, z, m, k>(from, st) => (s, t) => t(y, z, m, k, costsInBy(start, step, M, y, m, from)(s, t), st);
+}
+erased function costsIn<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, M : (A, Nat) -> Prop,
+    s : (x : A, h : start(x)) -> M(x, Z), t : (y : A, x : A, n : Nat, k : Nat, m : M(y, n), st : step(y, x, k)) -> M(x, natAdd(k, n)),
+    x : A, n : Nat, c : Costs<A>(start, step)[x, n]) -> M(x, n) =
+  costsInBy<A>(start, step, M, x, n, c)(s, t)
+
+// the claim: there is a label, and it is at most n
+function labelUnder(o : Option<Bin>, n : Nat) -> Bool = switch o { None => false; Some(b) => natLeq(toNat(b), n); }
+// the test of a step that ends at a thing labelled o: there is a label, at most b. In binary
+function atMost(o : Option<Bin>, b : Bin) -> Bool = switch o { None => false; Some(a) => binLeq(a, b); }
+
+// the step of the induction: y is labelled b, at most n; the step costs k, and x's label is at most t = k + b
+erased function underBy(o : Option<Bin>, t : Bin, k : Nat, b : Bin, n : Nat, e : Id<Nat>[toNat(t), natAdd(k, toNat(b))], h : IsTrue(atMost(o, t)), m : IsTrue(natLeq(toNat(b), n)))
+    -> IsTrue(labelUnder(o, natAdd(k, n))) = switch o {
+  None => switch h { };
+  Some(a) => idIsTrue(natLeq(toNat(a), natAdd(k, n)), natLeqTrans(toNat(a), natAdd(k, toNat(b)), natAdd(k, n),
+    trans(cong((z : Nat) => natLeq(toNat(a), z), sym(e)), binLeqSound(a, t, h)),
+    leqPlusL(k, toNat(b), n, isTrueId(natLeq(toNat(b), n), m))));
+}
+
+// ---------------------------------------------------------------------------
+// D3. Real: some way costs the label
+// ---------------------------------------------------------------------------
+
+// the reasons for label b at x
+prop AtStart<A>(start : (A) -> Prop, x : A, b : Bin) { MkAtStart(s : start(x), z : Id<Nat>[toNat(b), Z]) }
+prop Paid<A>(step : (A, A, Nat) -> Prop, D : (A) -> Option<Bin>, x : A, b : Bin) {
+  MkPaid(y : A, c : Bin, k : Nat, from : Id<Option<Bin>>[D(y), Some(c)], st : step(y, x, k), sum : Id<Nat>[toNat(b), natAdd(k, toNat(c))], pos : IsTrue(natLt(Z, k)))
+}
+
+// k > 0, so c is below k + c
+erased function paidLess(b : Nat, k : Nat, c : Nat, sum : Id<Nat>[b, natAdd(k, c)], pos : IsTrue(natLt(Z, k))) -> IsTrue(natLt(c, b)) =
+  transport<Nat>((z : Nat) => IsTrue(natLt(c, z)), sym(sum))(idIsTrue(natLeq(S(c), natAdd(k, c)), leqPlusR(S(Z), k, c, isTrueId(natLeq(S(Z), k), pos))))
+
+// by induction on a bound m of the label
+erased function realBelow<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, D : (A) -> Option<Bin>,
+    why : (x : A, b : Bin, e : Id<Option<Bin>>[D(x), Some(b)]) -> Or(AtStart<A>(start, x, b), Paid<A>(step, D, x, b)),
+    m : Nat, x : A, b : Bin, e : Id<Option<Bin>>[D(x), Some(b)], bound : IsTrue(natLeq(toNat(b), m))) -> Costs<A>(start, step)[x, toNat(b)] = switch m {
+  Z => orCase<AtStart<A>(start, x, b), Paid<A>(step, D, x, b), Costs<A>(start, step)[x, toNat(b)]>(why(x, b, e))((z) => realStart<A>(start, step, x, b, z))
+    ((p) => switch noPaid<A>(step, D, x, b, p)(bound) { });
+  S(j) => orCase<AtStart<A>(start, x, b), Paid<A>(step, D, x, b), Costs<A>(start, step)[x, toNat(b)]>(why(x, b, e))((z) => realStart<A>(start, step, x, b, z))
+    ((p) => realPaid<A>(start, step, D, why, j, x, b, p)(bound));
+}
+erased function realStart<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, x : A, b : Bin, z : AtStart<A>(start, x, b)) -> Costs<A>(start, step)[x, toNat(b)] = switch z {
+  MkAtStart(s, e) => transport<Nat>((n : Nat) => Costs<A>(start, step)[x, n], sym(e))(Free(s));
+}
+erased function realPaid<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, D : (A) -> Option<Bin>,
+    why : (x : A, b : Bin, e : Id<Option<Bin>>[D(x), Some(b)]) -> Or(AtStart<A>(start, x, b), Paid<A>(step, D, x, b)),
+    j : Nat, x : A, b : Bin, p : Paid<A>(step, D, x, b)) -> (bound : IsTrue(natLeq(toNat(b), S(j)))) -> Costs<A>(start, step)[x, toNat(b)] = switch p {
+  MkPaid(y, c, k, from, st, sum, pos) => (bound) => transport<Nat>((n : Nat) => Costs<A>(start, step)[x, n], sym(sum))(
+    payOf<A>(start, step, y, x, toNat(c), k,
+      realBelow<A>(start, step, D, why, j, y, c, from, ltDown(toNat(c), toNat(b), S(j), paidLess(toNat(b), k, toNat(c), sum, pos), bound)), st));
+}
+erased function noPaid<A>(step : (A, A, Nat) -> Prop, D : (A) -> Option<Bin>, x : A, b : Bin, p : Paid<A>(step, D, x, b))
+    -> (bound : IsTrue(natLeq(toNat(b), Z))) -> Absurd = switch p {
+  MkPaid(y, c, k, from, st, sum, pos) => (bound) => ltDown(toNat(c), toNat(b), Z, paidLess(toNat(b), k, toNat(c), sum, pos), bound);
+}
+
+erased function costReal<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, D : (A) -> Option<Bin>,
+    why : (x : A, b : Bin, e : Id<Option<Bin>>[D(x), Some(b)]) -> Or(AtStart<A>(start, x, b), Paid<A>(step, D, x, b)),
+    x : A, b : Bin, e : Id<Option<Bin>>[D(x), Some(b)]) -> Costs<A>(start, step)[x, toNat(b)] =
+  realBelow<A>(start, step, D, why, toNat(b), x, b, e, leqSelf(toNat(b)))
+
+export { Costs, Free, Pay, payOf, costsInBy, costsIn, labelUnder, atMost, underBy, AtStart, MkAtStart, Paid, MkPaid, paidLess, realBelow, realStart, realPaid, noPaid,
+  costReal }

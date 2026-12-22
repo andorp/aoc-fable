@@ -1,0 +1,53 @@
+// lib/laid.fab: a hint grid laid over a grid, and a test of each element with its four neighbours, read back at a position.
+//
+//     import { here, round, fitsFour, itemHere, sideHere, fitsHere } from "../../lib/laid.fab"
+//
+// Written here (2024 Day 16), after three days that each had their own copy (2024 Days 6, 10 and 12). A search leaves a label
+// for each element of a grid g: a hint grid h. `labelGrid(g, h)` (lib/grid.fab) lays it over g, and `allPass` (lib/around.fab)
+// tests every element in one walk. What a proof needs from the walk is always the same:
+//   - `here(g, h, p)`: the labelled element at p, `round(g, h, p)`: the ones across its four sides. What the test saw.
+//   - `itemHere`: without its label, the element at p is g's. `sideHere`: across side d is the one at q, if q is next to p that
+//     way.
+//   - `fitsFour(t)`: a test t of an element and its four neighbours, for `allPass`; `fitsHere`: if the walk passed, t holds at
+//     every position that has an element.
+// h is never trusted, and may have any shape: an element without a label has the label `None`.
+
+import { List } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans } from "fable:id"
+import { Dir, Pos, MkPos, nbP, nbAt, atPos, Labelled, labelGrid, itemOf, labelAt, Four, MkFour, pick } from "./grid.fab"
+import { around, sides, sidesIs, allPass, allPassAt } from "./around.fab"
+
+function here<A, B>(g : List<List<A>>, h : List<List<B>>, p : Pos) -> Option<Labelled<A, B>> = atPos<Labelled<A, B>>(labelGrid<A, B>(g, h), p)
+function round<A, B>(g : List<List<A>>, h : List<List<B>>, p : Pos) -> Four<Option<Labelled<A, B>>> =
+  sides<Labelled<A, B>>(around<Labelled<A, B>>(labelGrid<A, B>(g, h), p))
+
+// the test of an element and its four neighbours, which are taken apart once
+function fitsFour<X>(t : (Option<X>, Four<Option<X>>) -> Bool) -> (X, List<Option<X>>) -> Bool =
+  (y : X, ns : List<Option<X>>) => switch sides<X>(ns) { MkFour(u, r, dn, l) => t(Some(y), MkFour(u, r, dn, l)); }
+
+// without the labels, the elements are g's
+erased function itemHere<A, B>(g : List<List<A>>, h : List<List<B>>, p : Pos) -> Id<Option<A>>[itemOf<A, B>(here<A, B>(g, h, p)), atPos<A>(g, p)] =
+  switch p { MkPos(r, c) => labelAt<A, B>(g, h, r, c); }
+// across side d
+erased function sideIs<A, B>(g : List<List<A>>, h : List<List<B>>, p : Pos, d : Dir)
+    -> Id<Option<Labelled<A, B>>>[pick<Option<Labelled<A, B>>>(d, round<A, B>(g, h, p)), nbAt<Labelled<A, B>>(labelGrid<A, B>(g, h), nbP(p, d))] =
+  sidesIs<Labelled<A, B>>(labelGrid<A, B>(g, h), p, d)
+erased function sideHere<A, B>(g : List<List<A>>, h : List<List<B>>, p : Pos, d : Dir, q : Pos, e : Id<Option<Pos>>[nbP(p, d), Some(q)])
+    -> Id<Option<Labelled<A, B>>>[pick<Option<Labelled<A, B>>>(d, round<A, B>(g, h, p)), here<A, B>(g, h, q)] =
+  trans(sideIs<A, B>(g, h, p, d), cong((o : Option<Pos>) => nbAt<Labelled<A, B>>(labelGrid<A, B>(g, h), o), e))
+
+// THE LEMMA: the walk passed, so the test holds wherever there is an element
+erased function fitsHereBy<A, B>(t : (Option<Labelled<A, B>>, Four<Option<Labelled<A, B>>>) -> Bool, g : List<List<A>>, h : List<List<B>>,
+    ok : IsTrue(allPass<Labelled<A, B>>(fitsFour<Labelled<A, B>>(t), labelGrid<A, B>(g, h))), p : Pos, o : Option<Labelled<A, B>>, e : Id<Option<Labelled<A, B>>>[here<A, B>(g, h, p), o])
+    -> (there : IsTrue(isSome(o))) -> IsTrue(t(o, round<A, B>(g, h, p))) = switch o {
+  None => (there) => switch there { };
+  Some(y) => (there) => allPassAt<Labelled<A, B>>(fitsFour<Labelled<A, B>>(t), labelGrid<A, B>(g, h), ok, p, y)(e);
+}
+erased function fitsHere<A, B>(t : (Option<Labelled<A, B>>, Four<Option<Labelled<A, B>>>) -> Bool, g : List<List<A>>, h : List<List<B>>,
+    ok : IsTrue(allPass<Labelled<A, B>>(fitsFour<Labelled<A, B>>(t), labelGrid<A, B>(g, h))), p : Pos, there : IsTrue(isSome(here<A, B>(g, h, p))))
+    -> IsTrue(t(here<A, B>(g, h, p), round<A, B>(g, h, p))) =
+  fitsHereBy<A, B>(t, g, h, ok, p, here<A, B>(g, h, p), Refl)(there)
+
+export { here, round, fitsFour, itemHere, sideIs, sideHere, fitsHereBy, fitsHere }

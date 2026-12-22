@@ -1,0 +1,538 @@
+// 2024 Day 16, part 1: the lowest score of a reindeer through the maze.
+//
+//   fable run 2024/day16/part1.fab 2024/day16/example          # 7036
+//   fable run 2024/day16/part1.fab 2024/day16/cases/example2   # 11048
+//   fable run 2024/day16/part1.fab 2024/day16/input
+//
+// The tutorial is 2024/day16/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day16/part1.md)
+// ===========================================================================
+//
+//   (a) "The Reindeer start on the Start Tile (marked S) facing East and need to reach the End Tile (marked E)."
+//                              -> `Tile`, `render`; one S and one E (`oneEach`)              (section 1)
+//                                 `startsAt`: on S, facing `Right`                          (section 2)
+//                                 `Finish`: on E, facing any way: the puzzle asks for none   (section 2)
+//   (b) "They can move forward one tile at a time (increasing their score by 1 point), but never into a wall (#)."
+//                              -> `Forward`, which costs 1                                  (section 2)
+//   (c) "They can also rotate clockwise or counterclockwise 90 degrees at a time (increasing their score by 1000 points)."
+//                              -> `Clockwise`, `Counter`, which cost `turn`; the answer says `thousand` (sections 2, 3)
+//   (d) "What is the lowest score a Reindeer could possibly get?"
+//                              -> `Least` (lib/largest.fab): a score that some way through the maze has, and that no
+//                                 way through the maze is below                             (section 3)
+//
+// The puzzle doesn't say what is around the map. A place off the map can't be entered (`isOpen`), so a maze without a wall
+// around it has an answer too. Nor does it say that there is a way through: the program then says so, with a proof.
+//
+// The specification is a relation, never run: which scores can a reindeer have at a tile, facing some way (`Costs`,
+// lib/shortest.fab). The program searches with Dijkstra's algorithm and leaves a table, the lowest score at every tile and
+// facing. Nothing about the search is trusted. One walk over the maze tests the table: no move leads to a score above
+// the mover's plus the cost, and each score is the start's 0 or a neighbouring score plus the cost of the move from there. A
+// theorem of lib/shortest.fab says that a table that passes holds exactly the lowest scores.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S, natAdd, natLt, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayPush, arrayGetOr, arraySet, arrayFill } from "fable:array"
+import { heapNewBy, heapPush, heapPop } from "fable:heap"
+import { both, not, andL, andR, idIsTrue, isTrueId, condThen, notBoth, oneOf2, Or, InL, InR, orCase } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nbP, nbAt, atPos, Labelled, labelGrid, itemOf, labelOf, Four, MkFour, pick, allDirs, dirIn, where, turnRight, turnLeft, rightLeft, leftRight, nbReturns } from "../../lib/grid.fab"
+import { Bin, BZ, B0, B1, toNat, inc, add, isZero, incSound, addSound, zeroSound, sumIs, sumIsSound, binLeq, binLeqSound, binEq, binSound, binInt, binIntOk, binOfFuel } from "../../lib/bin.fab"
+import { natLeqTrans } from "../../lib/natprops.fab"
+import { Least, MkLeast, oneLeast } from "../../lib/largest.fab"
+import { allPass } from "../../lib/around.fab"
+import { here, round, fitsFour, itemHere, sideIs, sideHere, fitsHere } from "../../lib/laid.fab"
+import { Costs, costsIn, labelUnder, atMost, underBy, AtStart, MkAtStart, Paid, MkPaid, costReal } from "../../lib/shortest.fab"
+import { Read, readBack, exactLines, charsOf } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The maze
+// ---------------------------------------------------------------------------
+
+// Challenge: "the Start Tile (marked S)", "the End Tile (marked E)", "a wall (#)". What a tile of the maze can be.
+data Tile { Wall | Floor | StartTile | EndTile }
+
+// Challenge: "you start by grabbing a map". How a row is written: the grammar we trust.
+function mark(t : Tile) -> String = switch t { Wall => "#"; Floor => "."; StartTile => "S"; EndTile => "E"; }
+function render(row : List<Tile>) -> String = joinWith("", map(mark, row))
+
+// Helper (parsing, not trusted): what a line most likely says. Any other character becomes floor, which prints as ".", and
+// the line is refused.
+function tileOf(s : String) -> Tile = eq(s, "#") ? Wall : eq(s, "S") ? StartTile : eq(s, "E") ? EndTile : Floor
+function guess(line : String) -> List<Tile> = map(tileOf, charsOf(line))
+
+// Helper: what is at a place, as tests. Off the map (`None`) is none of them, so nobody moves there.
+function isOpen(o : Option<Tile>) -> Bool = switch o { None => false; Some(t) => switch t { Wall => false; Floor => true; StartTile => true; EndTile => true; }; }
+function isStart(t : Tile) -> Bool = switch t { Wall => false; Floor => false; StartTile => true; EndTile => false; }
+function isEnd(t : Tile) -> Bool = switch t { Wall => false; Floor => false; StartTile => false; EndTile => true; }
+function startAt(o : Option<Tile>) -> Bool = switch o { None => false; Some(t) => isStart(t); }
+function endAt(o : Option<Tile>) -> Bool = switch o { None => false; Some(t) => isEnd(t); }
+
+// Challenge: "the Start Tile", "the End Tile": one of each. (The rules below would make sense of several, too: a race from any
+// S to any E. The puzzle describes one.)
+function single(ps : List<Pos>) -> Bool = switch ps { Nil => false; Cons(p, rest) => switch rest { Nil => true; Cons(q, more) => false; }; }
+function oneEach(g : List<List<Tile>>) -> Bool = both(single(where<Tile>(isStart, g)), single(where<Tile>(isEnd, g)))
+
+// The rows of the maze, with the proofs that they print back as the lines of the input, and that there is one S and one E.
+data Maze(text : List<String>) { MkMaze(read : Read<List<Tile>>(render, text), erased one : IsTrue(oneEach(read.items))) }
+function rowsOf(erased text : List<String>, maze : Maze(text)) -> List<List<Tile>> = maze.read.items
+
+// ---------------------------------------------------------------------------
+// 2. The specification: the scores a reindeer can have
+// ---------------------------------------------------------------------------
+
+// Challenge: "move forward", "rotate clockwise or counterclockwise". Where a reindeer is and the way it faces: what it can do
+// next depends on both.
+data Stand { At(p : Pos, d : Dir) }
+
+// Challenge: "The Reindeer start on the Start Tile (marked S) facing East". East is `Right` on the map.
+function startsAt(g : List<List<Tile>>, s : Stand) -> Bool = switch s { At(p, d) => both(startAt(atPos<Tile>(g, p)), eq(d, Right)); }
+function Starts(g : List<List<Tile>>) -> (Stand) -> Prop = (s : Stand) => IsTrue(startsAt(g, s))
+
+// Challenge: "They can move forward one tile at a time (increasing their score by 1 point), but never into a wall (#). They can
+// also rotate clockwise or counterclockwise 90 degrees at a time (increasing their score by 1000 points)." From the first to
+// the second, and what it costs. The cost of a turn is a parameter, so no proof depends on its being 1000.
+prop Move(g : List<List<Tile>>, turn : Bin)[from : Stand, to : Stand, cost : Nat] {
+    Forward<p : Pos, d : Dir, q : Pos>(next : Id<Option<Pos>>[nbP(p, d), Some(q)], open : IsTrue(isOpen(atPos<Tile>(g, q))))
+      -> Move(g, turn)[At(p, d), At(q, d), S(Z)]
+  | Clockwise<p : Pos, d : Dir>() -> Move(g, turn)[At(p, d), At(p, turnRight(d)), toNat(turn)]
+  | Counter<p : Pos, d : Dir>() -> Move(g, turn)[At(p, d), At(p, turnLeft(d)), toNat(turn)]
+}
+function Moves(g : List<List<Tile>>, turn : Bin) -> (Stand, Stand, Nat) -> Prop = (s : Stand, t : Stand, k : Nat) => Move(g, turn)[s, t, k]
+
+// Challenge: "need to reach the End Tile (marked E)". A reindeer can be on E, facing some way, with a score of n: it got there
+// from the start by moves that cost n together (lib/shortest.fab).
+prop Finish(g : List<List<Tile>>, turn : Bin, n : Nat) {
+  MkFinish(p : Pos, d : Dir, end : IsTrue(endAt(atPos<Tile>(g, p))), way : Costs<Stand>(Starts(g), Moves(g, turn))[At(p, d), n])
+}
+function Finishes(g : List<List<Tile>>, turn : Bin) -> (Nat) -> Prop = (n : Nat) => Finish(g, turn, n)
+
+// ---------------------------------------------------------------------------
+// 3. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "increasing their score by 1000 points". In binary, lowest bit first (1111101000), pinned to be 1000.
+const thousand : Bin = B0(B0(B0(B1(B0(B1(B1(B1(B1(B1(BZ))))))))));
+const thousandIs : Id<Int>[binInt(thousand), 1000] = Refl;
+
+// Challenge: "What is the lowest score a Reindeer could possibly get?" The maze, and the number with the proof that some way
+// through the maze has this score and none has a lower one. Or the proof that there is no way through.
+data Answer(text : List<String>) {
+    Lowest(maze : Maze(text), n : Bin, erased ok : Least(Finishes(rowsOf(text, maze), thousand), toNat(n)))
+  | NoWay(maze : Maze(text), erased none : (n : Nat, f : Finish(rowsOf(text, maze), thousand, n)) -> Absurd)
+}
+
+// Helper: the answer, as text. For a number: whatever lowest score the specification allows, that is what gets printed.
+function shown(erased text : List<String>, answer : Answer(text)) -> String = switch answer { Lowest(maze, n, ok) => showInt(binInt(n)); NoWay(maze, none) => "no way"; }
+erased function printed(text : List<String>, maze : Maze(text), n : Bin, ok : Least(Finishes(rowsOf(text, maze), thousand), toNat(n)),
+    m : Nat, spec : Least(Finishes(rowsOf(text, maze), thousand), m)) -> Id<String>[shown(text, Lowest(maze, n, ok)), showInt(natToInt(m))] =
+  cong((z : Int) => showInt(z), trans(binIntOk(n), cong((k : Nat) => natToInt(k), oneLeast(Finishes(rowsOf(text, maze), thousand), toNat(n), m, ok, spec))))
+
+// ---------------------------------------------------------------------------
+// 4. The certificate: a table of scores laid over the maze, and a test of each tile
+// ---------------------------------------------------------------------------
+
+// Helper: what the search says about a tile: for each way to face, the lowest score there, or `None` if a reindeer can't get
+// there. A tile without a label has none of the four.
+const Scores : Type = Four<Option<Bin>>;
+const L : Type = Labelled<Tile, Scores>;
+const noScores : Scores = MkFour(None<Bin>, None<Bin>, None<Bin>, None<Bin>);
+function scoresOf(o : Option<L>) -> Scores = switch labelOf<Tile, Scores>(o) { None => noScores; Some(f) => f; }
+function scoreAt(o : Option<L>, d : Dir) -> Option<Bin> = pick<Option<Bin>>(d, scoresOf(o))
+function tileAt(o : Option<L>) -> Option<Tile> = itemOf<Tile, Scores>(o)
+
+// Helper: the tests of score t at a tile x, facing d. `a` is what is ahead, `b` what is behind.
+// No move from here leads to a score above t plus its cost.
+function onward(turn : Bin, x : Option<L>, d : Dir, t : Bin, a : Option<L>) -> Bool =
+  both(isOpen(tileAt(a)) ? atMost(scoreAt(a, d), inc(t)) : true,
+    both(atMost(scoreAt(x, turnRight(d)), add(turn, t)), atMost(scoreAt(x, turnLeft(d)), add(turn, t))))
+// The score is the start's 0, or it is paid for: a step from the tile behind, or a turn here, from a score lower by the cost.
+function paidFrom(o : Option<Bin>, k : Bin, t : Bin) -> Bool = switch o { None => false; Some(c) => sumIs(t, k, c); }
+function begins(x : Option<L>, d : Dir) -> Bool = both(startAt(tileAt(x)), eq(d, Right))
+function reason(turn : Bin, x : Option<L>, d : Dir, t : Bin, b : Option<L>) -> Bool =
+  both(begins(x, d), isZero(t)) ? true
+    : (both(isOpen(tileAt(x)), paidFrom(scoreAt(b, d), B1(BZ), t)) ? true
+    : (paidFrom(scoreAt(x, turnLeft(d)), turn, t) ? true : paidFrom(scoreAt(x, turnRight(d)), turn, t)))
+// On the end tile, the score is not below the answer.
+function notBelow(best : Option<Bin>, x : Option<L>, t : Bin) -> Bool = endAt(tileAt(x)) ? (switch best { None => false; Some(b) => binLeq(b, t); }) : true
+
+// The test of one way to face, with the four neighbours f. Where the race begins there is a score, and it is 0.
+function wayBy(turn : Bin, best : Option<Bin>, o : Option<Bin>, x : Option<L>, f : Four<Option<L>>, d : Dir) -> Bool = switch o {
+  None => not(begins(x, d));
+  Some(t) => both(begins(x, d) ? isZero(t) : true, both(onward(turn, x, d, t, pick<Option<L>>(d, f)),
+    both(reason(turn, x, d, t, pick<Option<L>>(opp(d), f)), notBelow(best, x, t))));
+}
+function wayOk(turn : Bin, best : Option<Bin>, x : Option<L>, f : Four<Option<L>>, d : Dir) -> Bool = wayBy(turn, best, scoreAt(x, d), x, f, d)
+// The test of a tile: every way to face.
+function tileOk(turn : Bin, best : Option<Bin>) -> (Option<L>, Four<Option<L>>) -> Bool =
+  (x : Option<L>, f : Four<Option<L>>) => allDirs((d : Dir) => wayOk(turn, best, x, f, d))
+
+// Helper: the answer is the score of the end tile at s.
+function isScore(o : Option<Bin>, b : Bin) -> Bool = switch o { None => false; Some(a) => binEq(a, b); }
+function endsWith(lg : List<List<L>>, b : Bin, s : Stand) -> Bool = switch s {
+  At(p, d) => both(endAt(tileAt(atPos<L>(lg, p))), isScore(scoreAt(atPos<L>(lg, p), d), b));
+}
+
+// ---------------------------------------------------------------------------
+// 5. The proof: the table holds the lowest scores
+// ---------------------------------------------------------------------------
+
+function OK(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>) -> Prop =
+  IsTrue(allPass<L>(fitsFour<L>(tileOk(turn, best)), labelGrid<Tile, Scores>(g, h)))
+function seen(g : List<List<Tile>>, h : List<List<Scores>>, p : Pos) -> Option<L> = here<Tile, Scores>(g, h, p)
+function beside(g : List<List<Tile>>, h : List<List<Scores>>, p : Pos, d : Dir) -> Option<L> = pick<Option<L>>(d, round<Tile, Scores>(g, h, p))
+// the table, as a function
+function table(g : List<List<Tile>>, h : List<List<Scores>>) -> (Stand) -> Option<Bin> = (s : Stand) => switch s { At(p, d) => scoreAt(seen(g, h, p), d); }
+
+// a test of a tile, carried from the labelled maze to the maze and back
+erased function toTile(g : List<List<Tile>>, h : List<List<Scores>>, p : Pos, t : (Option<Tile>) -> Bool, x : IsTrue(t(tileAt(seen(g, h, p))))) -> IsTrue(t(atPos<Tile>(g, p))) =
+  transport<Option<Tile>>((z : Option<Tile>) => IsTrue(t(z)), itemHere<Tile, Scores>(g, h, p))(x)
+erased function fromTile(g : List<List<Tile>>, h : List<List<Scores>>, p : Pos, t : (Option<Tile>) -> Bool, x : IsTrue(t(atPos<Tile>(g, p)))) -> IsTrue(t(tileAt(seen(g, h, p)))) =
+  transport<Option<Tile>>((z : Option<Tile>) => IsTrue(t(z)), sym(itemHere<Tile, Scores>(g, h, p)))(x)
+
+// a place with a score, or a start, is on the map
+erased function scoreThere(o : Option<L>, d : Dir, b : Bin, e : Id<Option<Bin>>[scoreAt(o, d), Some(b)]) -> IsTrue(isSome(o)) = switch o {
+  None => switch d { Up | Right | Down | Left => impossible "no score off the map"; };
+  Some(y) => trivial;
+}
+erased function startThere(o : Option<L>, s : IsTrue(startAt(tileAt(o)))) -> IsTrue(isSome(o)) = switch o { None => s; Some(y) => trivial; }
+
+// the test at a place on the map, for one way to face
+erased function wayAt(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), p : Pos, d : Dir, there : IsTrue(isSome(seen(g, h, p))))
+    -> IsTrue(wayOk(turn, best, seen(g, h, p), round<Tile, Scores>(g, h, p), d)) =
+  dirIn((c : Dir) => wayOk(turn, best, seen(g, h, p), round<Tile, Scores>(g, h, p), c), d)(
+    fitsHere<Tile, Scores>(tileOk(turn, best), g, h, ok, p, there))
+// and what it says of a score t there
+erased function scoreOk(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), p : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), Some(t)])
+    -> IsTrue(wayBy(turn, best, Some(t), seen(g, h, p), round<Tile, Scores>(g, h, p), d)) =
+  transport<Option<Bin>>((o : Option<Bin>) => IsTrue(wayBy(turn, best, o, seen(g, h, p), round<Tile, Scores>(g, h, p), d)), e)(
+    wayAt(g, h, turn, best, ok, p, d, scoreThere(seen(g, h, p), d, t, e)))
+// its three parts
+erased function onwardOf(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), p : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), Some(t)])
+    -> IsTrue(onward(turn, seen(g, h, p), d, t, beside(g, h, p, d))) =
+  andL(onward(turn, seen(g, h, p), d, t, beside(g, h, p, d)), both(reason(turn, seen(g, h, p), d, t, beside(g, h, p, opp(d))), notBelow(best, seen(g, h, p), t)),
+    andR(begins(seen(g, h, p), d) ? isZero(t) : true, both(onward(turn, seen(g, h, p), d, t, beside(g, h, p, d)),
+      both(reason(turn, seen(g, h, p), d, t, beside(g, h, p, opp(d))), notBelow(best, seen(g, h, p), t))), scoreOk(g, h, turn, best, ok, p, d, t, e)))
+erased function reasonEnd(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), p : Pos, d : Dir, t : Bin, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), Some(t)])
+    -> IsTrue(both(reason(turn, seen(g, h, p), d, t, beside(g, h, p, opp(d))), notBelow(best, seen(g, h, p), t))) =
+  andR(onward(turn, seen(g, h, p), d, t, beside(g, h, p, d)), both(reason(turn, seen(g, h, p), d, t, beside(g, h, p, opp(d))), notBelow(best, seen(g, h, p), t)),
+    andR(begins(seen(g, h, p), d) ? isZero(t) : true, both(onward(turn, seen(g, h, p), d, t, beside(g, h, p, d)),
+      both(reason(turn, seen(g, h, p), d, t, beside(g, h, p, opp(d))), notBelow(best, seen(g, h, p), t))), scoreOk(g, h, turn, best, ok, p, d, t, e)))
+
+// NONE LOWER: whatever score a reindeer can have somewhere, the table's is at most that
+
+// where the race begins, the table has a 0
+erased function startUnder(turn : Bin, best : Option<Bin>, o : Option<Bin>, x : Option<L>, f : Four<Option<L>>, d : Dir, s : IsTrue(begins(x, d)), w : IsTrue(wayBy(turn, best, o, x, f, d)))
+    -> IsTrue(labelUnder(o, Z)) = switch o {
+  None => switch notBoth(begins(x, d), s, w) { };
+  Some(t) => transport<Nat>((z : Nat) => IsTrue(natLeq(z, Z)), sym(zeroSound(t, condThen(begins(x, d), isZero(t), true,
+    andL(begins(x, d) ? isZero(t) : true, both(onward(turn, x, d, t, pick<Option<L>>(d, f)), both(reason(turn, x, d, t, pick<Option<L>>(opp(d), f)), notBelow(best, x, t))), w), s))))(trivial);
+}
+erased function lowStart(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), s : Stand) -> (hs : IsTrue(startsAt(g, s))) -> IsTrue(labelUnder(table(g, h)(s), Z)) = switch s {
+  At(p, d) => (hs) => lowStartAt(g, h, turn, best, ok, p, d, fromTile(g, h, p, (z : Option<Tile>) => both(startAt(z), eq(d, Right)), hs));
+}
+erased function lowStartAt(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), p : Pos, d : Dir, b : IsTrue(begins(seen(g, h, p), d)))
+    -> IsTrue(labelUnder(scoreAt(seen(g, h, p), d), Z)) =
+  startUnder(turn, best, scoreAt(seen(g, h, p), d), seen(g, h, p), round<Tile, Scores>(g, h, p), d, b,
+    wayAt(g, h, turn, best, ok, p, d, startThere(seen(g, h, p), andL(startAt(tileAt(seen(g, h, p))), eq(d, Right), b))))
+
+// a move keeps it so: the mover's score t is at most n, and the table's score after the move at most t + k
+erased function lowMove(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), y : Stand, x : Stand, n : Nat, k : Nat, st : Move(g, turn)[y, x, k])
+    -> (m : IsTrue(labelUnder(table(g, h)(y), n))) -> IsTrue(labelUnder(table(g, h)(x), natAdd(k, n))) = switch st {
+  Forward<p, d, q>(next, open) => (m) => lowForward(g, h, turn, best, ok, p, d, q, next, open, n, scoreAt(seen(g, h, p), d), Refl)(m);
+  Clockwise<p, d> => (m) => lowTurn(g, h, turn, best, ok, p, d, turnRight(d), n, scoreAt(seen(g, h, p), d), Refl, (t, w) =>
+    andL(atMost(scoreAt(seen(g, h, p), turnRight(d)), add(turn, t)), atMost(scoreAt(seen(g, h, p), turnLeft(d)), add(turn, t)), w))(m);
+  Counter<p, d> => (m) => lowTurn(g, h, turn, best, ok, p, d, turnLeft(d), n, scoreAt(seen(g, h, p), d), Refl, (t, w) =>
+    andR(atMost(scoreAt(seen(g, h, p), turnRight(d)), add(turn, t)), atMost(scoreAt(seen(g, h, p), turnLeft(d)), add(turn, t)), w))(m);
+}
+erased function lowForward(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), p : Pos, d : Dir, q : Pos,
+    next : Id<Option<Pos>>[nbP(p, d), Some(q)], open : IsTrue(isOpen(atPos<Tile>(g, q))), n : Nat, o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), o])
+    -> (m : IsTrue(labelUnder(o, n))) -> IsTrue(labelUnder(scoreAt(seen(g, h, q), d), S(n))) = switch o {
+  None => (m) => switch m { };
+  Some(t) => (m) => underBy(scoreAt(seen(g, h, q), d), inc(t), S(Z), t, n, incSound(t),
+    transport<Option<L>>((z : Option<L>) => IsTrue(atMost(scoreAt(z, d), inc(t))), sideHere<Tile, Scores>(g, h, p, d, q, next))(
+      condThen(isOpen(tileAt(beside(g, h, p, d))), atMost(scoreAt(beside(g, h, p, d), d), inc(t)), true,
+        andL(isOpen(tileAt(beside(g, h, p, d))) ? atMost(scoreAt(beside(g, h, p, d), d), inc(t)) : true,
+          both(atMost(scoreAt(seen(g, h, p), turnRight(d)), add(turn, t)), atMost(scoreAt(seen(g, h, p), turnLeft(d)), add(turn, t))),
+          onwardOf(g, h, turn, best, ok, p, d, t, e)),
+        transport<Option<L>>((z : Option<L>) => IsTrue(isOpen(tileAt(z))), sym(sideHere<Tile, Scores>(g, h, p, d, q, next)))(fromTile(g, h, q, isOpen, open)))), m);
+}
+erased function lowTurn(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), p : Pos, d : Dir, c : Dir, n : Nat,
+    o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), o],
+    part : (t : Bin, w : IsTrue(both(atMost(scoreAt(seen(g, h, p), turnRight(d)), add(turn, t)), atMost(scoreAt(seen(g, h, p), turnLeft(d)), add(turn, t))))) -> IsTrue(atMost(scoreAt(seen(g, h, p), c), add(turn, t))))
+    -> (m : IsTrue(labelUnder(o, n))) -> IsTrue(labelUnder(scoreAt(seen(g, h, p), c), natAdd(toNat(turn), n))) = switch o {
+  None => (m) => switch m { };
+  Some(t) => (m) => underBy(scoreAt(seen(g, h, p), c), add(turn, t), toNat(turn), t, n, addSound(turn, t),
+    part(t, andR(isOpen(tileAt(beside(g, h, p, d))) ? atMost(scoreAt(beside(g, h, p, d), d), inc(t)) : true,
+      both(atMost(scoreAt(seen(g, h, p), turnRight(d)), add(turn, t)), atMost(scoreAt(seen(g, h, p), turnLeft(d)), add(turn, t))),
+      onwardOf(g, h, turn, best, ok, p, d, t, e))), m);
+}
+
+erased function noneLower(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), s : Stand, n : Nat, c : Costs<Stand>(Starts(g), Moves(g, turn))[s, n])
+    -> IsTrue(labelUnder(table(g, h)(s), n)) =
+  costsIn<Stand>(Starts(g), Moves(g, turn), (x : Stand, m : Nat) => IsTrue(labelUnder(table(g, h)(x), m)),
+    (x, hs) => lowStart(g, h, turn, best, ok, x)(hs), (y, x, m, k, u, st) => lowMove(g, h, turn, best, ok, y, x, m, k, st)(u), s, n, c)
+
+// SOME WAY HAS IT: each score in the table has a reason
+
+function Why(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, x : Stand, t : Bin) -> Prop =
+  Or(AtStart<Stand>(Starts(g), x, t), Paid<Stand>(Moves(g, turn), table(g, h), x, t))
+
+erased function whyScore(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), some : IsTrue(natLt(Z, toNat(turn))), x : Stand, t : Bin)
+    -> (e : Id<Option<Bin>>[table(g, h)(x), Some(t)]) -> Why(g, h, turn, x, t) = switch x {
+  At(p, d) => (e) => whyAt(g, h, turn, some, p, d, t,
+    andL(reason(turn, seen(g, h, p), d, t, beside(g, h, p, opp(d))), notBelow(best, seen(g, h, p), t), reasonEnd(g, h, turn, best, ok, p, d, t, e)));
+}
+erased function whyAt(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, some : IsTrue(natLt(Z, toNat(turn))), p : Pos, d : Dir, t : Bin,
+    r : IsTrue(reason(turn, seen(g, h, p), d, t, beside(g, h, p, opp(d))))) -> Why(g, h, turn, At(p, d), t) =
+  orCase(oneOf2(both(begins(seen(g, h, p), d), isZero(t)), both(isOpen(tileAt(seen(g, h, p))), paidFrom(scoreAt(beside(g, h, p, opp(d)), d), B1(BZ), t)) ? true
+      : (paidFrom(scoreAt(seen(g, h, p), turnLeft(d)), turn, t) ? true : paidFrom(scoreAt(seen(g, h, p), turnRight(d)), turn, t)), r))
+    ((b) => InL(whyStart(g, h, p, d, t, b)))
+    ((r1) => orCase(oneOf2(both(isOpen(tileAt(seen(g, h, p))), paidFrom(scoreAt(beside(g, h, p, opp(d)), d), B1(BZ), t)),
+        paidFrom(scoreAt(seen(g, h, p), turnLeft(d)), turn, t) ? true : paidFrom(scoreAt(seen(g, h, p), turnRight(d)), turn, t), r1))
+      ((b) => InR(whyStep(g, h, turn, p, d, t, b, nbP(p, opp(d)), Refl)))
+      ((r2) => orCase(oneOf2(paidFrom(scoreAt(seen(g, h, p), turnLeft(d)), turn, t), paidFrom(scoreAt(seen(g, h, p), turnRight(d)), turn, t), r2))
+        ((b) => InR(whyTurn(g, h, turn, some, p, turnLeft(d), d, t, clockwiseTo(g, turn, p, d), scoreAt(seen(g, h, p), turnLeft(d)), Refl)(b)))
+        ((b) => InR(whyTurn(g, h, turn, some, p, turnRight(d), d, t, counterTo(g, turn, p, d), scoreAt(seen(g, h, p), turnRight(d)), Refl)(b)))))
+
+// the start, with 0
+erased function whyStart(g : List<List<Tile>>, h : List<List<Scores>>, p : Pos, d : Dir, t : Bin, b : IsTrue(both(begins(seen(g, h, p), d), isZero(t)))) -> AtStart<Stand>(Starts(g), At(p, d), t) =
+  MkAtStart(toTile(g, h, p, (z : Option<Tile>) => both(startAt(z), eq(d, Right)), andL(begins(seen(g, h, p), d), isZero(t), b)), zeroSound(t, andR(begins(seen(g, h, p), d), isZero(t), b)))
+
+// a turn to d, from either side
+erased function clockwiseTo(g : List<List<Tile>>, turn : Bin, p : Pos, d : Dir) -> Move(g, turn)[At(p, turnLeft(d)), At(p, d), toNat(turn)] =
+  transport<Dir>((c : Dir) => Move(g, turn)[At(p, turnLeft(d)), At(p, c), toNat(turn)], rightLeft(d))(Clockwise)
+erased function counterTo(g : List<List<Tile>>, turn : Bin, p : Pos, d : Dir) -> Move(g, turn)[At(p, turnRight(d)), At(p, d), toNat(turn)] =
+  transport<Dir>((c : Dir) => Move(g, turn)[At(p, turnRight(d)), At(p, c), toNat(turn)], leftRight(d))(Counter)
+erased function whyTurn(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, some : IsTrue(natLt(Z, toNat(turn))), p : Pos, c : Dir, d : Dir, t : Bin,
+    st : Move(g, turn)[At(p, c), At(p, d), toNat(turn)], o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), c), o])
+    -> (b : IsTrue(paidFrom(o, turn, t))) -> Paid<Stand>(Moves(g, turn), table(g, h), At(p, d), t) = switch o {
+  None => (b) => switch b { };
+  Some(a) => (b) => MkPaid(At(p, c), a, toNat(turn), e, st, sumIsSound(t, turn, a, b), some);
+}
+
+// a step from the tile behind: it is on the map (there is a score there), and a step forward from it leads here
+erased function whyStep(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, p : Pos, d : Dir, t : Bin,
+    b : IsTrue(both(isOpen(tileAt(seen(g, h, p))), paidFrom(scoreAt(beside(g, h, p, opp(d)), d), B1(BZ), t))), o : Option<Pos>, e : Id<Option<Pos>>[nbP(p, opp(d)), o])
+    -> Paid<Stand>(Moves(g, turn), table(g, h), At(p, d), t) = switch o {
+  None => switch paidNone(d, t, transport<Option<L>>((z : Option<L>) => IsTrue(paidFrom(scoreAt(z, d), B1(BZ), t)),
+      trans(sideIs<Tile, Scores>(g, h, p, opp(d)), cong((z : Option<Pos>) => nbAt<L>(labelGrid<Tile, Scores>(g, h), z), e)))(
+    andR(isOpen(tileAt(seen(g, h, p))), paidFrom(scoreAt(beside(g, h, p, opp(d)), d), B1(BZ), t), b))) { };
+  Some(q) => whyStepFrom(g, h, turn, p, d, t, q, nbReturns(p, d, q, e), toTile(g, h, p, isOpen, andL(isOpen(tileAt(seen(g, h, p))), paidFrom(scoreAt(beside(g, h, p, opp(d)), d), B1(BZ), t), b)),
+    scoreAt(seen(g, h, q), d), Refl)(
+    transport<Option<L>>((z : Option<L>) => IsTrue(paidFrom(scoreAt(z, d), B1(BZ), t)), sideHere<Tile, Scores>(g, h, p, opp(d), q, e))(
+      andR(isOpen(tileAt(seen(g, h, p))), paidFrom(scoreAt(beside(g, h, p, opp(d)), d), B1(BZ), t), b)));
+}
+erased function paidNone(d : Dir, t : Bin, b : IsTrue(paidFrom(scoreAt(None<L>, d), B1(BZ), t))) -> Absurd = switch d { Up | Right | Down | Left => switch b { }; }
+erased function whyStepFrom(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, p : Pos, d : Dir, t : Bin, q : Pos, next : Id<Option<Pos>>[nbP(q, d), Some(p)],
+    open : IsTrue(isOpen(atPos<Tile>(g, p))), o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, q), d), o])
+    -> (b : IsTrue(paidFrom(o, B1(BZ), t))) -> Paid<Stand>(Moves(g, turn), table(g, h), At(p, d), t) = switch o {
+  None => (b) => switch b { };
+  Some(a) => (b) => MkPaid(At(q, d), a, S(Z), e, Forward(next, open), sumIsSound(t, B1(BZ), a, b), trivial);
+}
+
+// THE ANSWER: the score of the end tile, which no score on an end tile is below
+
+// a score on the end tile is at least the answer
+erased function endUnder(best : Option<Bin>, x : Option<L>, t : Bin, end : IsTrue(endAt(tileAt(x))), w : IsTrue(notBelow(best, x, t))) -> IsTrue(labelUnder(best, toNat(t))) = switch best {
+  None => condThen(endAt(tileAt(x)), false, true, w, end);
+  Some(b) => idIsTrue(natLeq(toNat(b), toNat(t)), binLeqSound(b, t, condThen(endAt(tileAt(x)), binLeq(b, t), true, w, end)));
+}
+erased function underTrans(best : Option<Bin>, t : Nat, n : Nat, a : IsTrue(labelUnder(best, t)), b : IsTrue(natLeq(t, n))) -> IsTrue(labelUnder(best, n)) = switch best {
+  None => a;
+  Some(c) => idIsTrue(natLeq(toNat(c), n), natLeqTrans(toNat(c), t, n, isTrueId(natLeq(toNat(c), t), a), isTrueId(natLeq(t, n), b)));
+}
+erased function finishUnder(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), n : Nat, f : Finish(g, turn, n)) -> IsTrue(labelUnder(best, n)) = switch f {
+  MkFinish(p, d, end, way) => finishBy(g, h, turn, best, ok, n, p, d, end, scoreAt(seen(g, h, p), d), Refl)(noneLower(g, h, turn, best, ok, At(p, d), n, way));
+}
+erased function finishBy(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), n : Nat, p : Pos, d : Dir, end : IsTrue(endAt(atPos<Tile>(g, p))),
+    o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), o]) -> (u : IsTrue(labelUnder(o, n))) -> IsTrue(labelUnder(best, n)) = switch o {
+  None => (u) => switch u { };
+  Some(t) => (u) => underTrans(best, toNat(t), n, endUnder(best, seen(g, h, p), t, fromTile(g, h, p, endAt, end),
+    andR(reason(turn, seen(g, h, p), d, t, beside(g, h, p, opp(d))), notBelow(best, seen(g, h, p), t), reasonEnd(g, h, turn, best, ok, p, d, t, e))), u);
+}
+
+// some way to the end has it
+erased function finishAt(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), some : IsTrue(natLt(Z, toNat(turn))), b : Bin, s : Stand)
+    -> (w : IsTrue(endsWith(labelGrid<Tile, Scores>(g, h), b, s))) -> Finish(g, turn, toNat(b)) = switch s {
+  At(p, d) => (w) => finishOf(g, h, turn, best, ok, some, b, p, d, toTile(g, h, p, endAt, andL(endAt(tileAt(seen(g, h, p))), isScore(scoreAt(seen(g, h, p), d), b), w)),
+    scoreAt(seen(g, h, p), d), Refl)(andR(endAt(tileAt(seen(g, h, p))), isScore(scoreAt(seen(g, h, p), d), b), w));
+}
+erased function finishOf(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Option<Bin>, ok : OK(g, h, turn, best), some : IsTrue(natLt(Z, toNat(turn))), b : Bin, p : Pos, d : Dir,
+    end : IsTrue(endAt(atPos<Tile>(g, p))), o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), o]) -> (w : IsTrue(isScore(o, b))) -> Finish(g, turn, toNat(b)) = switch o {
+  None => (w) => switch w { };
+  Some(t) => (w) => transport<Nat>((n : Nat) => Finish(g, turn, n), binSound(t, b, w))(MkFinish(p, d, end,
+    costReal<Stand>(Starts(g), Moves(g, turn), table(g, h), (x, a, ex) => whyScore(g, h, turn, best, ok, some, x, a)(ex), At(p, d), t, e)));
+}
+
+erased function lowestIs(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, some : IsTrue(natLt(Z, toNat(turn))), b : Bin, ok : OK(g, h, turn, Some(b)), s : Stand,
+    w : IsTrue(endsWith(labelGrid<Tile, Scores>(g, h), b, s))) -> Least(Finishes(g, turn), toNat(b)) =
+  MkLeast(finishAt(g, h, turn, Some(b), ok, some, b, s)(w), (n, f) => finishUnder(g, h, turn, Some(b), ok, n, f))
+erased function noneIs(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, ok : OK(g, h, turn, None<Bin>), n : Nat, f : Finish(g, turn, n)) -> Absurd =
+  finishUnder(g, h, turn, None<Bin>, ok, n, f)
+
+// ---------------------------------------------------------------------------
+// 6. The program
+// ---------------------------------------------------------------------------
+
+// Helper (the algorithm, not trusted): what the search found: the table, and the lowest score on the end tile with the
+// stand that has it, if there is one.
+data Found { MkFound(h : List<List<Scores>>, best : Option<Bin>, end : Stand) }
+// a state of the search: its number, 4 · (r · w + c) + facing, and a score
+data Entry { MkEntry(score : Int, s : Int) }
+function dirOf(i : Int) -> Dir = i === 0 ? Up : (i === 1 ? Right : (i === 2 ? Down : Left))
+// a score in binary. 64 bits hold any score of a maze that fits in memory; were it too large, the test would refuse it
+const bits : Nat = intToNat(64);
+function binOf(n : Int) -> Option<Bin> = n < 0 ? None : Some(binOfFuel(n, bits))
+
+// Dijkstra's algorithm with a binary heap: take the open state with the lowest score, and offer its three moves their scores.
+// A state is pushed again when its score drops, and an entry that is out of date is skipped. O(s log s) for s = 4 · tiles.
+effect function search(rows : List<List<Tile>>) -{IO}-> Found {
+  let n = 0;
+  let w = 0;
+  for (row of rows) {
+    let len = 0;
+    for (t of row) { len = len + 1; }
+    if (len > w) { w = len; }
+    n = n + 1;
+  }
+  const size = n * w;
+  const open = arrayFill(size, false)!;
+  const lens = arrayNew()!;
+  let start = -1;
+  let end = -1;
+  let r = 0;
+  for (row of rows) {
+    let c = 0;
+    for (t of row) {
+      arraySet(open, r * w + c, isOpen(Some(t)))!;
+      if (isStart(t)) { start = r * w + c; }
+      if (isEnd(t)) { end = r * w + c; }
+      c = c + 1;
+    }
+    arrayPush(lens, c)!;
+    r = r + 1;
+  }
+  const score = arrayFill(4 * size, -1)!;
+  const heap = heapNewBy<Entry>((a : Entry, b : Entry) => a.score - b.score)!;
+  arraySet(score, 4 * start + 1, 0)!;
+  heapPush(heap, MkEntry(0, 4 * start + 1))!;
+  while (true) {
+    switch (heapPop(heap)!) {
+      None => break;
+      Some(e) => {
+        if (arrayGetOr(score, e.s, -1)! === e.score) {
+          const d = e.s % 4;
+          const i = e.s / 4;
+          const c = i % w;
+          const j = d === 0 ? i - w : (d === 1 ? (c < w - 1 ? i + 1 : -1) : (d === 2 ? i + w : (c > 0 ? i - 1 : -1)));
+          const ahead = arrayGetOr(open, j, false)! ? 4 * j + d : -1;
+          for (m of Cons(MkEntry(e.score + 1, ahead), Cons(MkEntry(e.score + 1000, 4 * i + (d + 1) % 4), Cons(MkEntry(e.score + 1000, 4 * i + (d + 3) % 4), Nil)))) {
+            if (m.s >= 0) {
+              const old = arrayGetOr(score, m.s, -1)!;
+              if (old < 0 || m.score < old) { arraySet(score, m.s, m.score)!; heapPush(heap, m)!; }
+            }
+          }
+        }
+      }
+    }
+  }
+  let best = -1;
+  let way = 0;
+  for (let d = 0; d < 4; d = d + 1) {
+    const s = arrayGetOr(score, 4 * end + d, -1)!;
+    if (s >= 0 && (best < 0 || s < best)) { best = s; way = d; }
+  }
+  let out : List<List<Scores>> = Nil;
+  for (let q = n - 1; q >= 0; q = q - 1) {
+    let line : List<Scores> = Nil;
+    for (let c = arrayGetOr(lens, q, 0)! - 1; c >= 0; c = c - 1) {
+      const k = 4 * (q * w + c);
+      line = Cons(MkFour(binOf(arrayGetOr(score, k, -1)!), binOf(arrayGetOr(score, k + 1, -1)!), binOf(arrayGetOr(score, k + 2, -1)!), binOf(arrayGetOr(score, k + 3, -1)!)), line);
+    }
+    out = Cons(line, out);
+  }
+  return MkFound(out, binOf(best), At(w > 0 && end >= 0 ? MkPos(intToNat(end / w), intToNat(end % w)) : MkPos(Z, Z), dirOf(way)));
+}
+
+// Challenge: "What is the lowest score a Reindeer could possibly get?" The certified answer, if the table passes the tests.
+data Verdict(text : List<String>) { Certified(answer : Answer(text)) | Refused(why : String) }
+
+function certify(text : List<String>, maze : Maze(text), found : Found) -> Verdict(text) = switch found {
+  MkFound(h, best, s) => switch best {
+    None => whenTrue(allPass<L>(fitsFour<L>(tileOk(thousand, None<Bin>)), labelGrid<Tile, Scores>(rowsOf(text, maze), h)),
+      (ok) => Certified(NoWay(maze, (n, f) => noneIs(rowsOf(text, maze), h, thousand, ok, n, f))),
+      Refused("refused: the table of scores doesn't fit the maze"));
+    Some(b) => whenTrue(allPass<L>(fitsFour<L>(tileOk(thousand, Some(b))), labelGrid<Tile, Scores>(rowsOf(text, maze), h)),
+      (ok) => whenTrue(endsWith(labelGrid<Tile, Scores>(rowsOf(text, maze), h), b, s),
+        (w) => Certified(Lowest(maze, b, lowestIs(rowsOf(text, maze), h, thousand, trivial, b, ok, s, w))),
+        Refused("refused: the end tile doesn't have the score")),
+      Refused("refused: the table of scores doesn't fit the maze"));
+  };
+}
+
+function mazeOf(text : List<String>, read : Read<List<Tile>>(render, text)) -> Option<Maze(text)> =
+  whenTrue(oneEach(read.items), (one) => Some(MkMaze(read, one)), None)
+
+effect function report(text : List<String>) -{IO}-> String = switch readBack<List<Tile>>(render, guess, text) {
+  None => "refused: not a maze of #, ., S and E";
+  Some(read) => switch mazeOf(text, read) {
+    None => "refused: not one S and one E";
+    Some(maze) => switch certify(text, maze, search(rowsOf(text, maze))!) {
+      Refused(why) => why;
+      Certified(answer) => shown(text, answer);
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Compile-time examples
+// ---------------------------------------------------------------------------
+
+// Challenge: "marked S", "marked E", "a wall (#)". Rows of the puzzle's map, and the printer that has to give them back.
+const exampleRow : Id<String>[render(Cons(Wall, Cons(StartTile, Cons(Floor, Cons(Wall, Cons(EndTile, Nil)))))), "#S.#E"] = Refl;
+const exampleGuess : Id<List<Tile>>[guess("#S.#E"), Cons(Wall, Cons(StartTile, Cons(Floor, Cons(Wall, Cons(EndTile, Nil)))))] = Refl;
+const badTile : Id<Bool>[eq(render(guess("#S.x")), "#S.x"), false] = Refl;
+
+// Challenge: "the Start Tile", "the End Tile". No S, two of them, or two E's: refused.
+const noStart : Id<Bool>[oneEach(Cons(Cons(Floor, Cons(EndTile, Nil)), Nil)), false] = Refl;
+const twoStarts : Id<Bool>[oneEach(Cons(Cons(StartTile, Cons(EndTile, Cons(StartTile, Nil))), Nil)), false] = Refl;
+const twoEnds : Id<Bool>[oneEach(Cons(Cons(StartTile, Cons(EndTile, Cons(EndTile, Nil))), Nil)), false] = Refl;
+
+// The rules on two small mazes. A turn costs 5 here: the numbers are walked in unary, and no two of the rules' costs can be
+// mixed up. A table for each, written out (up, right, down, left at every tile), and the theorem applied to it.
+const five : Bin = B1(B0(B1(BZ)));
+
+// Challenge: "facing East". E is west of S (`ES`): two turns and one step, 11. Facing west at the start it would be 1, and with
+// the costs of a turn and a step exchanged 7.
+const west : List<List<Tile>> = Cons(Cons(EndTile, Cons(StartTile, Nil)), Nil);
+const westTable : List<List<Scores>> = Cons(Cons(MkFour(Some(B0(B0(B0(B0(B1(BZ)))))), Some(B1(B0(B1(B0(B1(BZ)))))), Some(B0(B0(B0(B0(B1(BZ)))))), Some(B1(B1(B0(B1(BZ)))))), Cons(MkFour(Some(B1(B0(B1(BZ)))), Some(BZ), Some(B1(B0(B1(BZ)))), Some(B0(B1(B0(B1(BZ)))))), Nil)), Nil);
+erased function westLowest() -> Least(Finishes(west, five), intToNat(11)) =
+  lowestIs(west, westTable, five, trivial, B1(B1(B0(B1(BZ)))), trivial, At(MkPos(Z, Z), Left), trivial)
+
+// Challenge: "never into a wall (#)". `S#E` over `...`: down, along and up, 4 steps and 3 turns, 19. Through the wall it would be 2.
+const detour : List<List<Tile>> = Cons(Cons(StartTile, Cons(Wall, Cons(EndTile, Nil))), Cons(Cons(Floor, Cons(Floor, Cons(Floor, Nil))), Nil));
+const detourTable : List<List<Scores>> = Cons(Cons(MkFour(Some(B1(B0(B1(BZ)))), Some(BZ), Some(B1(B0(B1(BZ)))), Some(B0(B1(B0(B1(BZ)))))), Cons(noScores, Cons(MkFour(Some(B1(B1(B0(B0(B1(BZ)))))), Some(B0(B0(B0(B1(B1(BZ)))))), Some(B1(B0(B1(B1(B1(BZ)))))), Some(B0(B0(B0(B1(B1(BZ))))))), Nil))), Cons(Cons(MkFour(Some(B0(B0(B0(B0(B1(BZ)))))), Some(B1(B1(B0(B1(BZ))))), Some(B0(B1(B1(BZ)))), Some(B1(B1(B0(B1(BZ)))))), Cons(MkFour(Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B0(B1(B1(BZ))))), Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B1(B1(B0(B1(BZ))))))), Cons(MkFour(Some(B0(B1(B0(B0(B1(BZ)))))), Some(B1(B0(B1(B1(BZ))))), Some(B0(B1(B0(B0(B1(BZ)))))), Some(B1(B1(B1(B0(B1(BZ))))))), Nil))), Nil));
+erased function detourLowest() -> Least(Finishes(detour, five), intToNat(19)) =
+  lowestIs(detour, detourTable, five, trivial, B1(B1(B0(B0(B1(BZ))))), trivial, At(MkPos(Z, S(S(Z))), Up), trivial)
+
+// The test says no to a table that is wrong: all zeros (each is below the truth), no scores at all (the start has one), and an
+// answer above the score of the end tile.
+const zeros : Scores = MkFour(Some(BZ), Some(BZ), Some(BZ), Some(BZ));
+const zerosFail : Id<Bool>[allPass<L>(fitsFour<L>(tileOk(five, Some(BZ))), labelGrid<Tile, Scores>(west, Cons(Cons(zeros, Cons(zeros, Nil)), Nil))), false] = Refl;
+const emptyFails : Id<Bool>[allPass<L>(fitsFour<L>(tileOk(five, None<Bin>)), labelGrid<Tile, Scores>(west, Nil)), false] = Refl;
+const highFails : Id<Bool>[allPass<L>(fitsFour<L>(tileOk(five, Some(B0(B0(B1(B1(BZ))))))), labelGrid<Tile, Scores>(west, westTable)), false] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day16/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(report(exactLines(txt))!);
+}
