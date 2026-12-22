@@ -1,0 +1,99 @@
+// lib/crowd.fab: no window of k numbers holds more than half of them.
+//
+//     import { inSpan, most, coverOk, coverSound } from "../../lib/crowd.fab"
+//
+// Written here (2024 Day 14 part 2). `inSpan(l, k, x)` says that x is one of the k numbers from l on, `most(m, n)` that
+// m is more than half of n. "No window holds most of the xs" is a claim about every start l below w. Trying each start costs w walks
+// over the list. A few wider windows do it: if the numbers from a to c + k - 1 are at most half, then so is every window of k
+// that starts between a and c. `coverOk` tests such a chain of windows, given by the last starts c (hints, not
+// trusted), and `coverSound` proves what it says about every start. Choosing each c as large as possible makes the chain
+// shortest, and it exists exactly when there is no crowded window, since c = a tests the window at a itself (not proven: a missing chain only means that the caller has to look closer).
+//
+// O(n) comparisons of binary numbers for each link of the chain, and all of it runs as loops.
+
+import { List, Cons, Nil, map } from "fable:list"
+import { Nat, S, natAdd, natLeq, natLt } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { andL, andR, idIsTrue, isTrueId } from "./prop.fab"
+import { dbl } from "./nat.fab"
+import { natLeqTrans, leqLtAbsurd, leqFalse, ltNotLeq, dblMono, leqPlusR, succIfMono } from "./natprops.fab"
+import { tally, tallyMap } from "./list.fab"
+import { Bin, BZ, B0, toNat, inc, incSound, add, addSound, binLeq, binLeqSound, binLeqIs, binLt, binLtIs } from "./bin.fab"
+import { tallyBin, tallyBinIs } from "./tallybin.fab"
+
+// ---------------------------------------------------------------------------
+// C1. The specification
+// ---------------------------------------------------------------------------
+
+// x is one of the k numbers l, l + 1, ...
+function inSpan(l : Nat, k : Nat, x : Nat) -> Bool = natLeq(l, x) ? natLt(x, natAdd(l, k)) : false
+// m is more than half of n
+function most(m : Nat, n : Nat) -> Bool = natLt(n, dbl(m))
+
+// fewer than too few is too few
+erased function mostLess(a : Nat, b : Nat, n : Nat, p : Id<Bool>[natLeq(a, b), true], few : Id<Bool>[most(b, n), false]) -> Id<Bool>[most(a, n), false] =
+  ltNotLeqS(n, dbl(a), natLeqTrans(dbl(a), dbl(b), n, dblMono(a, b, p), notLt(n, dbl(b), few)))
+erased function notLt(n : Nat, m : Nat, e : Id<Bool>[natLt(n, m), false]) -> Id<Bool>[natLeq(m, n), true] = leqFalse(S(n), m, e)
+erased function ltNotLeqS(n : Nat, m : Nat, p : Id<Bool>[natLeq(m, n), true]) -> Id<Bool>[natLt(n, m), false] = ltNotLeq(S(n), m, p)
+
+// a test that lets more elements through counts at least as many
+erased function tallyMono<A>(f : (A) -> Bool, g : (A) -> Bool, xs : List<A>, imp : (x : A) -> (h : IsTrue(f(x))) -> IsTrue(g(x))) -> Id<Bool>[natLeq(tally<A>(f, xs), tally<A>(g, xs)), true] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => succIfMono(f(x), g(x), tally<A>(f, rest), tally<A>(g, rest), imp(x), tallyMono<A>(f, g, rest, imp));
+}
+
+// ---------------------------------------------------------------------------
+// C2. The chain of windows
+// ---------------------------------------------------------------------------
+
+// a <= x < b
+function inRange(a : Bin, b : Bin, x : Bin) -> Bool = binLeq(a, x) ? binLt(x, b) : false
+// at most half of the n numbers are in a .. b - 1
+function fewIn(n : Bin, xs : List<Bin>, a : Bin, b : Bin) -> Bool = binLeq(B0(tallyBin<Bin>((x : Bin) => inRange(a, b, x), xs, BZ)), n)
+// every start from `from` to w - 1 lies in a link: the link up to c leaves the starts from c + 1
+function coverOk(w : Bin, k : Bin, n : Bin, xs : List<Bin>, from : Bin, cuts : List<Bin>) -> Bool = switch cuts {
+  Nil => binLeq(w, from);
+  Cons(c, rest) => fewIn(n, xs, from, add(c, k)) ? coverOk(w, k, n, xs, inc(c), rest) : false;
+}
+
+// a window that starts between a and c is inside a .. c + k - 1
+erased function spanInRange(k : Bin, a : Bin, c : Bin, l : Nat, la : Id<Bool>[natLeq(toNat(a), l), true], lc : Id<Bool>[natLeq(l, toNat(c)), true], x : Bin)
+    -> (h : IsTrue(inSpan(l, toNat(k), toNat(x)))) -> IsTrue(inRange(a, add(c, k), x)) =
+  (h) => idIsTrue(inRange(a, add(c, k), x), rangeBy(binLeq(a, x), binLt(x, add(c, k)),
+    trans(binLeqIs(a, x), natLeqTrans(toNat(a), l, toNat(x), la, isTrueId(natLeq(l, toNat(x)), andL(natLeq(l, toNat(x)), natLt(toNat(x), natAdd(l, toNat(k))), h)))),
+    trans(binLtIs(x, add(c, k)), trans(cong((z : Nat) => natLeq(S(toNat(x)), z), addSound(c, k)),
+      natLeqTrans(S(toNat(x)), natAdd(l, toNat(k)), natAdd(toNat(c), toNat(k)), isTrueId(natLt(toNat(x), natAdd(l, toNat(k))), andR(natLeq(l, toNat(x)), natLt(toNat(x), natAdd(l, toNat(k))), h)),
+        leqPlusR(l, toNat(c), toNat(k), lc))))))
+erased function rangeBy(p : Bool, q : Bool, ep : Id<Bool>[p, true], eq : Id<Bool>[q, true]) -> Id<Bool>[p ? q : false, true] {
+  if (p) { return eq; }
+  return ep;
+}
+
+// one link
+erased function fewSound(k : Bin, n : Bin, xs : List<Bin>, a : Bin, c : Bin, h : IsTrue(fewIn(n, xs, a, add(c, k))), l : Nat, la : Id<Bool>[natLeq(toNat(a), l), true], lc : Id<Bool>[natLeq(l, toNat(c)), true])
+    -> Id<Bool>[most(tally<Nat>((x : Nat) => inSpan(l, toNat(k), x), map<Bin, Nat>((b : Bin) => toNat(b), xs)), toNat(n)), false] =
+  trans(cong((z : Nat) => most(z, toNat(n)), tallyMap<Bin, Nat>((x : Nat) => inSpan(l, toNat(k), x), (b : Bin) => toNat(b), xs)),
+    ltNotLeqS(toNat(n), dbl(tally<Bin>((x : Bin) => inSpan(l, toNat(k), toNat(x)), xs)),
+      natLeqTrans(dbl(tally<Bin>((x : Bin) => inSpan(l, toNat(k), toNat(x)), xs)), dbl(tally<Bin>((x : Bin) => inRange(a, add(c, k), x), xs)), toNat(n),
+        dblMono(tally<Bin>((x : Bin) => inSpan(l, toNat(k), toNat(x)), xs), tally<Bin>((x : Bin) => inRange(a, add(c, k), x), xs),
+          tallyMono<Bin>((x : Bin) => inSpan(l, toNat(k), toNat(x)), (x : Bin) => inRange(a, add(c, k), x), xs, (x : Bin) => spanInRange(k, a, c, l, la, lc, x))),
+        trans(cong((z : Nat) => natLeq(dbl(z), toNat(n)), sym(tallyBinIs<Bin>((x : Bin) => inRange(a, add(c, k), x), xs))),
+          binLeqSound(B0(tallyBin<Bin>((x : Bin) => inRange(a, add(c, k), x), xs, BZ)), n, h)))))
+
+// the chain: no window of k numbers with a start in from .. w - 1 holds most of them
+erased function coverSound(w : Bin, k : Bin, n : Bin, xs : List<Bin>, from : Bin, cuts : List<Bin>, h : IsTrue(coverOk(w, k, n, xs, from, cuts)), l : Nat,
+    la : Id<Bool>[natLeq(toNat(from), l), true], lw : Id<Bool>[natLeq(S(l), toNat(w)), true])
+    -> Id<Bool>[most(tally<Nat>((x : Nat) => inSpan(l, toNat(k), x), map<Bin, Nat>((b : Bin) => toNat(b), xs)), toNat(n)), false] = switch cuts {
+  Nil => switch leqLtAbsurd(toNat(w), l, natLeqTrans(toNat(w), toNat(from), l, binLeqSound(w, from, h), la), lw) { };
+  Cons(c, rest) => coverBy(w, k, n, xs, from, c, rest, andL(fewIn(n, xs, from, add(c, k)), coverOk(w, k, n, xs, inc(c), rest), h),
+    andR(fewIn(n, xs, from, add(c, k)), coverOk(w, k, n, xs, inc(c), rest), h), l, la, lw, natLeq(l, toNat(c)), Refl);
+}
+erased function coverBy(w : Bin, k : Bin, n : Bin, xs : List<Bin>, from : Bin, c : Bin, rest : List<Bin>, h1 : IsTrue(fewIn(n, xs, from, add(c, k))), h2 : IsTrue(coverOk(w, k, n, xs, inc(c), rest)), l : Nat,
+    la : Id<Bool>[natLeq(toNat(from), l), true], lw : Id<Bool>[natLeq(S(l), toNat(w)), true], s : Bool, e : Id<Bool>[natLeq(l, toNat(c)), s])
+    -> Id<Bool>[most(tally<Nat>((x : Nat) => inSpan(l, toNat(k), x), map<Bin, Nat>((b : Bin) => toNat(b), xs)), toNat(n)), false] {
+  if (s) { return fewSound(k, n, xs, from, c, h1, l, la, e); }
+  return coverSound(w, k, n, xs, inc(c), rest, h2, l, trans(cong((z : Nat) => natLeq(z, l), incSound(c)), leqFalse(l, toNat(c), e)), lw);
+}
+
+export { inSpan, most, mostLess, tallyMono, inRange, fewIn, coverOk, fewSound, coverSound }

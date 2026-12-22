@@ -1,0 +1,558 @@
+// 2024 Day 14, part 2: the first second at which most of the robots are in one place.
+//
+//   fable run 2024/day14/part2.fab 2024/day14/input           # 101 wide, 103 tall
+//   fable run 2024/day14/part2.fab 2024/day14/cases/cluster 9 7
+//
+// Arguments: the input, then the width and the height, each optional. The puzzle gives no example for this part.
+//
+// The tutorial is 2024/day14/README.md, "Part 2". Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day14/part2.md)
+// ===========================================================================
+//
+//   (a) "very rarely, most of the robots should arrange themselves into a picture of a
+//        Christmas tree"       -> `egg`: more than half of the robots are inside one box, a
+//                                 third as wide and a third as tall as the space (section 1)
+//   (b) "the fewest number of seconds that must elapse"
+//                              -> `Least`: at that second, and at none before (section 1)
+//
+// (a) is our reading. The puzzle doesn't say what the picture looks like, how large it is or where. A picture made of most of the
+// robots is somewhere, so most of the robots are close together; "a third" is our choice. What speaks for it is in the README.
+//
+// Everything after section 1 is proven from it. The columns repeat every `width` seconds and the rows every `height`, so
+// 101 + 103 tests of one coordinate rule out nearly all of the 101 * 103 different pictures.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { arrayFill, arrayGetOr, arraySet, arrayPush, arrayNew, arrayToList, arrayFromList, arrayLength } from "fable:array"
+import { Nat, Z, S, natAdd, natMul, natLt, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR, idIsTrue, isTrueId, Decided, Passes, Fails, decideBool } from "../../lib/prop.fab"
+import { emod } from "../../lib/int.fab"
+import { natToIntAcc, third } from "../../lib/nat.fab"
+import { plusZero, plusSucc, plusComm, mulComm, natToIntAccIs } from "../../lib/natprops.fab"
+import { tally, tallyLeq, lenMap } from "../../lib/list.fab"
+import { iter, iterAdd, iterMul, iterFixed } from "../../lib/iter.fab"
+import { Bin, BZ, B0, toNat, add, mul, sumIs, binInt, binOfFuel, natBin, natBinSound, binLt, binLtIs } from "../../lib/bin.fab"
+import { Num, D0, D1, D2, D5, D6, D8, D9, numValue, numBinIs } from "../../lib/decimal.fab"
+import { tallyBin, tallyBinIs } from "../../lib/tallybin.fab"
+import { readBack, exactLines } from "../../lib/reading.fab"
+import { Least, oneLeast } from "../../lib/largest.fab"
+import { wrapUp, wrapDown, landsUp, landsUpSound, landsDown, landsDownSound, roundUp, roundDown } from "../../lib/wrap.fab"
+import { inSpan, most, mostLess, tallyMono, coverOk, coverSound } from "../../lib/crowd.fab"
+import { someBelow, someAt, noneBelow, decideBelow, failsNext, everyPeriod, leastOf } from "../../lib/someday.fab"
+import { Speed, Onward, Back, Robot, MkRobot, MkSpace, Tile, MkTile, moved, second, after, asValues, apartAxes, robotText, robotGuess, realWidth, realHeight, n1, tile, argument } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The challenge as types
+// ---------------------------------------------------------------------------
+
+// Challenge: "the robots ... arrange themselves": where a robot is at second t, part 1's walk
+function tileAt(w : Num, h : Num, t : Nat, r : Robot) -> Tile = switch r { MkRobot(x, y, vx, vy) =>
+  iter<Tile>(t, (z : Tile) => second(numValue(w), numValue(h), vx, vy, z), MkTile(numValue(x), numValue(y))); }
+// ... it is part 1's `after`
+erased function sameWalk(w : Num, h : Num, secs : Num, r : Robot) -> Id<Tile>[tileAt(w, h, numValue(secs), r), after(MkSpace(w, h), secs, r)] = switch r { MkRobot(x, y, vx, vy) => Refl; }
+
+// Challenge: "a picture": it is in a box with its left column l and its top row t, bw wide and bh tall
+function inBox(l : Nat, bw : Nat, t : Nat, bh : Nat, z : Tile) -> Bool = switch z { MkTile(x, y) => inSpan(l, bw, x) ? inSpan(t, bh, y) : false; }
+// Challenge: "most of the robots": more than half of the n are in the box at (l, t). A third of the space each way is our reading.
+function crowded(w : Nat, h : Nat, n : Nat, ts : List<Tile>, l : Nat, t : Nat) -> Bool = most(tally<Tile>((z : Tile) => inBox(l, third(w), t, third(h), z), ts), n)
+// ... for some box with its corner in the space
+function eggIn(w : Nat, h : Nat, n : Nat, ts : List<Tile>) -> Bool = someBelow((l : Nat) => someBelow((t : Nat) => crowded(w, h, n, ts, l, t), h), w)
+// Challenge: "display the Easter egg": at second t
+function egg(w : Num, h : Num, rs : List<Robot>, t : Nat) -> Bool = eggIn(numValue(w), numValue(h), lengthNat(rs), map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs))
+
+// Challenge: "What is the fewest number of seconds that must elapse for the robots to display the Easter egg?"
+data Answer(w : Num, h : Num, rs : List<Robot>) { MkAnswer(seconds : Nat, erased ok : Least((t : Nat) => IsTrue(egg(w, h, rs, t)), seconds)) }
+// Helper: the question has one answer (lib/largest.fab)
+erased function oneAnswer(w : Num, h : Num, rs : List<Robot>, a : Answer(w, h, rs), b : Answer(w, h, rs)) -> Id<Nat>[a.seconds, b.seconds] =
+  oneLeast((t : Nat) => IsTrue(egg(w, h, rs, t)), a.seconds, b.seconds, a.ok, b.ok)
+// Helper: ... or none: the robots never do it, at no second at all; or the input is not one we can answer
+data Outcome(w : Num, h : Num, rs : List<Robot>) {
+  First(answer : Answer(w, h, rs)) | NotEver(erased no : (t : Nat) -> Id<Bool>[egg(w, h, rs, t), false]) | Refused(why : String)
+}
+
+// ---------------------------------------------------------------------------
+// 2. One coordinate of all the robots
+// ---------------------------------------------------------------------------
+
+// Helper: a robot seen from one wall
+data Walk { MkWalk(v : Speed, x : Num) }
+function xWalk(r : Robot) -> Walk = switch r { MkRobot(x, y, vx, vy) => MkWalk(vx, x); }
+function yWalk(r : Robot) -> Walk = switch r { MkRobot(x, y, vx, vy) => MkWalk(vy, y); }
+function walkAt(w : Nat, t : Nat, k : Walk) -> Nat = switch k { MkWalk(v, x) => iter<Nat>(t, (z : Nat) => moved(w, v, z), numValue(x)); }
+// Helper: the coordinates of all robots at second t
+function rowOf(w : Nat, t : Nat, ks : List<Walk>) -> List<Nat> = map<Walk, Nat>((k : Walk) => walkAt(w, t, k), ks)
+
+// Helper: those coordinates in binary, each inside the space. Only proofs use this.
+data RowIs(size : Num, t : Nat)[ks : List<Walk>, xs : List<Bin>] {
+  NoRow -> RowIs(size, t)[Nil, Nil]
+  | OneRow<k : Walk, x : Bin, ks : List<Walk>, xs : List<Bin>>(inside : IsTrue(binLt(x, size.bin)), at : Id<Nat>[walkAt(numValue(size), t, k), toNat(x)], more : RowIs(size, t)[ks, xs]) -> RowIs(size, t)[Cons(k, ks), Cons(x, xs)]
+}
+erased function rowMap(size : Num, t : Nat, ks : List<Walk>, xs : List<Bin>, r : RowIs(size, t)[ks, xs]) -> Id<List<Nat>>[rowOf(numValue(size), t, ks), map<Bin, Nat>((b : Bin) => toNat(b), xs)] = switch r {
+  NoRow => Refl;
+  OneRow<k, x, ks2, xs2>(inside, at, more) => trans(cong((z : Nat) => Cons(z, rowOf(numValue(size), t, ks2)), at), cong((zs : List<Nat>) => Cons(toNat(x), zs), rowMap(size, t, ks2, xs2, more)));
+}
+
+// Challenge: "each second": the next coordinates, proposed with the times around the edge and tested with part 1's equations
+function stepsTo(size : Bin, k : Walk, x : Bin, q : Bin, y : Bin) -> Bool = switch k { MkWalk(v, x0) => switch v { Onward(n) => landsUp(size, n.bin, x, q, y); Back(n) => landsDown(size, n.bin, x, q, y); }; }
+function stepOk(size : Bin, ks : List<Walk>, xs : List<Bin>, qs : List<Bin>, ys : List<Bin>) -> Bool = switch ks {
+  Nil => switch ys { Nil => true; Cons(y, yt) => false; };
+  Cons(k, kt) => switch xs { Nil => false; Cons(x, xt) => switch qs { Nil => false; Cons(q, qt) => switch ys { Nil => false; Cons(y, yt) => stepsTo(size, k, x, q, y) ? stepOk(size, kt, xt, qt, yt) : false; }; }; };
+}
+erased function stepsAt(size : Num, v : Speed, x : Bin, q : Bin, y : Bin, x0 : Num, inside : IsTrue(binLt(x, size.bin)), h : IsTrue(stepsTo(size.bin, MkWalk(v, x0), x, q, y))) -> Id<Nat>[moved(numValue(size), v, toNat(x)), toNat(y)] = switch v {
+  Onward(n) => asValues(wrapUp, toNat(size.bin), numValue(size), numBinIs(size), toNat(x), toNat(x), Refl, toNat(n.bin), numValue(n), numBinIs(n), toNat(y), landsUpSound(size.bin, n.bin, x, q, y, inside, h));
+  Back(n) => asValues(wrapDown, toNat(size.bin), numValue(size), numBinIs(size), toNat(x), toNat(x), Refl, toNat(n.bin), numValue(n), numBinIs(n), toNat(y), landsDownSound(size.bin, n.bin, x, q, y, inside, h));
+}
+erased function stepsIn(size : Bin, v : Speed, x0 : Num, x : Bin, q : Bin, y : Bin, h : IsTrue(stepsTo(size, MkWalk(v, x0), x, q, y))) -> IsTrue(binLt(y, size)) = switch v {
+  Onward(n) => andL(binLt(y, size), sumIs(add(x, n.bin), mul(q, size), y), h);
+  Back(n) => andL(binLt(y, size), sumIs(add(y, n.bin), mul(q, size), x), h);
+}
+erased function rowNext(size : Num, t : Nat, ks : List<Walk>, xs : List<Bin>, qs : List<Bin>, ys : List<Bin>, r : RowIs(size, t)[ks, xs], h : IsTrue(stepOk(size.bin, ks, xs, qs, ys))) -> RowIs(size, S(t))[ks, ys] = switch ks {
+  Nil => switch ys { Nil => NoRow; Cons(y, yt) => switch h { }; };
+  Cons(k, kt) => switch xs { Nil => impossible "a row has a place for each robot"; Cons(x, xt) => switch qs { Nil => switch h { }; Cons(q, qt) => switch ys { Nil => switch h { }; Cons(y, yt) =>
+    rowCons(size, t, k, kt, x, xt, q, y, yt, r, andL(stepsTo(size.bin, k, x, q, y), stepOk(size.bin, kt, xt, qt, yt), h),
+      (r2 : RowIs(size, t)[kt, xt]) => rowNext(size, t, kt, xt, qt, yt, r2, andR(stepsTo(size.bin, k, x, q, y), stepOk(size.bin, kt, xt, qt, yt), h))); }; }; };
+}
+erased function rowCons(size : Num, t : Nat, k : Walk, kt : List<Walk>, x : Bin, xt : List<Bin>, q : Bin, y : Bin, yt : List<Bin>, r : RowIs(size, t)[Cons(k, kt), Cons(x, xt)], h : IsTrue(stepsTo(size.bin, k, x, q, y)),
+    ih : (r2 : RowIs(size, t)[kt, xt]) -> RowIs(size, S(t))[kt, yt]) -> RowIs(size, S(t))[Cons(k, kt), Cons(y, yt)] = switch r {
+  OneRow<k1, x1, k2, x2>(inside, at, more) => switch k { MkWalk(v, x0) =>
+    OneRow(stepsIn(size.bin, v, x0, x, q, y, h), trans(cong((z : Nat) => moved(numValue(size), v, z), at), stepsAt(size, v, x, q, y, x0, inside, h)), ih(more)); };
+}
+
+// Challenge: the puzzle takes for granted that a robot starts inside the space
+function startOf(k : Walk) -> Bin = switch k { MkWalk(v, x) => x.bin; }
+function startsIn(size : Bin, ks : List<Walk>) -> Bool = switch ks { Nil => true; Cons(k, rest) => binLt(startOf(k), size) ? startsIn(size, rest) : false; }
+erased function rowStart(size : Num, ks : List<Walk>, h : IsTrue(startsIn(size.bin, ks))) -> RowIs(size, Z)[ks, map<Walk, Bin>((k : Walk) => startOf(k), ks)] = switch ks {
+  Nil => NoRow;
+  Cons(k, rest) => switch k { MkWalk(v, x) => OneRow(andL(binLt(x.bin, size.bin), startsIn(size.bin, rest), h), sym(numBinIs(x)), rowStart(size, rest, andR(binLt(x.bin, size.bin), startsIn(size.bin, rest), h))); };
+}
+
+// Challenge: "effectively wrapping around the edges": after `size` seconds, k tiles each, a robot has gone round k times
+erased function circle(size : Nat, v : Speed, x : Nat, lx : Id<Bool>[natLeq(S(x), size), true]) -> Id<Nat>[iter<Nat>(size, (z : Nat) => moved(size, v, z), x), x] = switch v {
+  Onward(n) => trans(sym(iterMul<Nat>(size, numValue(n), (z : Nat) => wrapUp(size, z), x)), roundUp(size, numValue(n), x, lx));
+  Back(n) => trans(sym(iterMul<Nat>(size, numValue(n), (z : Nat) => wrapDown(size, z), x)), roundDown(size, numValue(n), x, lx));
+}
+// ... and so after any number of times that many
+erased function circles(k : Nat, size : Nat, v : Speed, x : Nat, lx : Id<Bool>[natLeq(S(x), size), true]) -> Id<Nat>[iter<Nat>(natMul(k, size), (z : Nat) => moved(size, v, z), x), x] =
+  trans(iterMul<Nat>(k, size, (z : Nat) => moved(size, v, z), x), iterFixed<Nat>(k, (y : Nat) => iter<Nat>(size, (z : Nat) => moved(size, v, z), y), x, circle(size, v, x, lx)))
+erased function insideOf(size : Num, x : Num, h : IsTrue(binLt(x.bin, size.bin))) -> Id<Bool>[natLeq(S(numValue(x)), numValue(size)), true] =
+  trans(cong((z : Nat) => natLeq(S(z), numValue(size)), sym(numBinIs(x))), trans(cong((z : Nat) => natLeq(S(toNat(x.bin)), z), sym(numBinIs(size))), trans(sym(binLtIs(x.bin, size.bin)), isTrueId(binLt(x.bin, size.bin), h))))
+erased function rowRound(size : Num, ks : List<Walk>, h : IsTrue(startsIn(size.bin, ks))) -> Id<List<Nat>>[rowOf(numValue(size), numValue(size), ks), rowOf(numValue(size), Z, ks)] = switch ks {
+  Nil => Refl;
+  Cons(k, rest) => switch k { MkWalk(v, x) => trans(cong((z : Nat) => Cons(z, rowOf(numValue(size), numValue(size), rest)), circle(numValue(size), v, numValue(x), insideOf(size, x, andL(binLt(x.bin, size.bin), startsIn(size.bin, rest), h)))),
+    cong((zs : List<Nat>) => Cons(numValue(x), zs), rowRound(size, rest, andR(binLt(x.bin, size.bin), startsIn(size.bin, rest), h)))); };
+}
+
+// ---------------------------------------------------------------------------
+// 3. The days of one coordinate: `size` seconds, each with a verdict
+// ---------------------------------------------------------------------------
+
+// Challenge: "very rarely": at second a no third of this coordinate holds most of the robots, so no box does
+function Calm(size : Num, ks : List<Walk>, a : Nat) -> Type = (l : Nat, li : Id<Bool>[natLt(l, numValue(size)), true]) ->
+  Id<Bool>[most(tally<Nat>((x : Nat) => inSpan(l, third(numValue(size)), x), rowOf(numValue(size), a, ks)), lengthNat(ks)), false]
+// Helper: ... or there may be one, and the coordinates are kept
+data Verdict(size : Num, ks : List<Walk>, a : Nat) { Quiet(erased calm : Calm(size, ks, a)) | Busy(xs : List<Bin>, erased row : RowIs(size, a)[ks, xs]) }
+
+// Helper: what the chain of windows of lib/crowd.fab proves, at the specification's numbers
+erased function calmOf(size : Num, ks : List<Walk>, a : Nat, xs : List<Bin>, row : RowIs(size, a)[ks, xs], k : Bin, ek : Id<Nat>[toNat(k), third(numValue(size))], n : Bin, en : Id<Nat>[toNat(n), lengthNat(ks)], cuts : List<Bin>,
+    h : IsTrue(coverOk(size.bin, k, n, xs, BZ, cuts))) -> Calm(size, ks, a) =
+  (l : Nat, li : Id<Bool>[natLt(l, numValue(size)), true]) => trans(cong((zs : List<Nat>) => most(tally<Nat>((x : Nat) => inSpan(l, third(numValue(size)), x), zs), lengthNat(ks)), rowMap(size, a, ks, xs, row)),
+    atValues(l, map<Bin, Nat>((b : Bin) => toNat(b), xs), toNat(k), third(numValue(size)), ek, toNat(n), lengthNat(ks), en,
+      coverSound(size.bin, k, n, xs, BZ, cuts, h, l, Refl, trans(cong((z : Nat) => natLeq(S(l), z), numBinIs(size)), li))))
+erased function atValues(l : Nat, xs : List<Nat>, k : Nat, k2 : Nat, ek : Id<Nat>[k, k2], n : Nat, n2 : Nat, en : Id<Nat>[n, n2], e : Id<Bool>[most(tally<Nat>((x : Nat) => inSpan(l, k, x), xs), n), false])
+    -> Id<Bool>[most(tally<Nat>((x : Nat) => inSpan(l, k2, x), xs), n2), false] = switch ek { Refl => switch en { Refl => e; }; }
+function judge(size : Num, erased ks : List<Walk>, erased a : Nat, xs : List<Bin>, erased row : RowIs(size, a)[ks, xs], k : Bin, erased ek : Id<Nat>[toNat(k), third(numValue(size))], n : Bin, erased en : Id<Nat>[toNat(n), lengthNat(ks)], cuts : List<Bin>)
+    -> Verdict(size, ks, a) = switch decideBool(coverOk(size.bin, k, n, xs, BZ, cuts)) {
+  Passes(yes) => Quiet(calmOf(size, ks, a, xs, row, k, ek, n, en, cuts, idIsTrue(coverOk(size.bin, k, n, xs, BZ, cuts), yes)));
+  Fails(no) => Busy(xs, row);
+}
+
+// Helper: the verdicts of m seconds from a on
+data Days(size : Num, ks : List<Walk>)[a : Nat, m : Nat] { NoDay<a : Nat> -> Days(size, ks)[a, Z] | Day<a : Nat, m : Nat>(verdict : Verdict(size, ks, a), more : Days(size, ks)[S(a), m]) -> Days(size, ks)[a, S(m)] }
+// Helper: what the plain code proposes for the second after: the times around the edge, the coordinates, and a chain of windows
+data Hint { MkHint(rounds : List<Bin>, at : List<Bin>, cuts : List<Bin>) }
+function daysOf(size : Num, ks : List<Walk>, m : Nat, erased a : Nat, xs : List<Bin>, erased row : RowIs(size, a)[ks, xs], k : Bin, erased ek : Id<Nat>[toNat(k), third(numValue(size))], n : Bin, erased en : Id<Nat>[toNat(n), lengthNat(ks)],
+    cuts : List<Bin>, hints : List<Hint>) -> Option<Days(size, ks)[a, S(m)]> = switch m {
+  Z => Some(Day(judge(size, ks, a, xs, row, k, ek, n, en, cuts), NoDay));
+  S(p) => switch hints { Nil => None; Cons(hint, rest) => switch hint { MkHint(qs, ys, cuts2) => switch decideBool(stepOk(size.bin, ks, xs, qs, ys)) {
+    Fails(no) => None;
+    Passes(yes) => dayBefore(size, ks, p, a, judge(size, ks, a, xs, row, k, ek, n, en, cuts),
+      daysOf(size, ks, p, S(a), ys, rowNext(size, a, ks, xs, qs, ys, row, idIsTrue(stepOk(size.bin, ks, xs, qs, ys), yes)), k, ek, n, en, cuts2, rest));
+  }; }; };
+}
+function dayBefore(erased size : Num, erased ks : List<Walk>, erased p : Nat, erased a : Nat, v : Verdict(size, ks, a), more : Option<Days(size, ks)[S(a), S(p)]>) -> Option<Days(size, ks)[a, S(S(p))]> = switch more { None => None; Some(d) => Some(Day(v, d)); }
+
+// Helper: second t of the search, on one coordinate: t looks like second a, and m verdicts follow before the circle is closed
+data Now(size : Num, ks : List<Walk>, t : Nat) {
+  MkNow<a : Nat, m : Nat>(verdict : Verdict(size, ks, a), more : Days(size, ks)[S(a), m], erased same : Id<List<Nat>>[rowOf(numValue(size), t, ks), rowOf(numValue(size), a, ks)], erased end : Id<Nat>[natAdd(S(a), m), numValue(size)])
+}
+// Helper: seconds that look alike are followed by seconds that look alike
+function rowThen(w : Nat, ks : List<Walk>, xs : List<Nat>) -> List<Nat> = switch ks { Nil => Nil; Cons(k, kt) => switch xs { Nil => Nil; Cons(x, xt) => switch k { MkWalk(v, x0) => Cons(moved(w, v, x), rowThen(w, kt, xt)); }; }; }
+erased function rowThenIs(w : Nat, t : Nat, ks : List<Walk>) -> Id<List<Nat>>[rowOf(w, S(t), ks), rowThen(w, ks, rowOf(w, t, ks))] = switch ks {
+  Nil => Refl;
+  Cons(k, kt) => switch k { MkWalk(v, x) => cong((zs : List<Nat>) => Cons(moved(w, v, iter<Nat>(t, (z : Nat) => moved(w, v, z), numValue(x))), zs), rowThenIs(w, t, kt)); };
+}
+erased function sameThen(w : Nat, t : Nat, a : Nat, ks : List<Walk>, e : Id<List<Nat>>[rowOf(w, t, ks), rowOf(w, a, ks)]) -> Id<List<Nat>>[rowOf(w, S(t), ks), rowOf(w, S(a), ks)] =
+  trans(rowThenIs(w, t, ks), trans(cong((zs : List<Nat>) => rowThen(w, ks, zs), e), sym(rowThenIs(w, a, ks))))
+// Helper: the next second; after the last verdict, the first again
+function next(erased size : Num, erased ks : List<Walk>, erased t : Nat, now : Now(size, ks, t), first : Now(size, ks, Z), erased round : Id<List<Nat>>[rowOf(numValue(size), numValue(size), ks), rowOf(numValue(size), Z, ks)]) -> Now(size, ks, S(t)) = switch now {
+  MkNow<a, m>(verdict, more, same, end) => switch more {
+    Day<a1, m1>(verdict2, more2) => MkNow(verdict2, more2, sameThen(numValue(size), t, a, ks, same), trans(sym(plusSucc(S(a), m1)), end));
+    NoDay<a1> => switch first { MkNow<b, k>(verdict2, more2, same2, end2) => MkNow(verdict2, more2,
+      trans(sameThen(numValue(size), t, a, ks, same), trans(cong((z : Nat) => rowOf(numValue(size), z, ks), trans(sym(plusZero(S(a))), end)), trans(round, same2))), end2); };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 4. Both coordinates
+// ---------------------------------------------------------------------------
+
+// Helper: the two axes of the robots' tiles
+erased function tileIs(w : Num, h : Num, t : Nat, r : Robot) -> Id<Tile>[tileAt(w, h, t, r), MkTile(walkAt(numValue(w), t, xWalk(r)), walkAt(numValue(h), t, yWalk(r)))] = switch r {
+  MkRobot(x, y, vx, vy) => apartAxes(t, numValue(w), numValue(h), vx, vy, numValue(x), numValue(y));
+}
+erased function mapWalk(w : Nat, t : Nat, side : (Robot) -> Walk, rs : List<Robot>) -> Id<List<Nat>>[map<Robot, Nat>((r : Robot) => walkAt(w, t, side(r)), rs), rowOf(w, t, map<Robot, Walk>(side, rs))] = switch rs {
+  Nil => Refl;
+  Cons(r, rest) => cong((zs : List<Nat>) => Cons(walkAt(w, t, side(r)), zs), mapWalk(w, t, side, rest));
+}
+
+// Challenge: "very rarely": a second that looks like a quiet one on either axis shows nothing, since the robots in a box are among those in its columns, and
+// among those in its rows
+erased function quietX(w : Num, h : Num, rs : List<Robot>, t : Nat, a : Nat, same : Id<List<Nat>>[rowOf(numValue(w), t, map<Robot, Walk>(xWalk, rs)), rowOf(numValue(w), a, map<Robot, Walk>(xWalk, rs))], calm : Calm(w, map<Robot, Walk>(xWalk, rs), a))
+    -> Id<Bool>[egg(w, h, rs, t), false] =
+  noneBelow((l : Nat) => someBelow((b : Nat) => crowded(numValue(w), numValue(h), lengthNat(rs), map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs), l, b), numValue(h)), numValue(w), (l : Nat, li : Id<Bool>[natLt(l, numValue(w)), true]) =>
+    noneBelow((b : Nat) => crowded(numValue(w), numValue(h), lengthNat(rs), map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs), l, b), numValue(h), (b : Nat, bi : Id<Bool>[natLt(b, numValue(h)), true]) =>
+      mostLess(tally<Tile>((z : Tile) => inBox(l, third(numValue(w)), b, third(numValue(h)), z), map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs)),
+        tally<Nat>((x : Nat) => inSpan(l, third(numValue(w)), x), map<Robot, Nat>((r : Robot) => walkAt(numValue(w), t, xWalk(r)), rs)), lengthNat(rs),
+        tallyLeq<Robot, Tile, Nat>((z : Tile) => inBox(l, third(numValue(w)), b, third(numValue(h)), z), (x : Nat) => inSpan(l, third(numValue(w)), x), (r : Robot) => tileAt(w, h, t, r), (r : Robot) => walkAt(numValue(w), t, xWalk(r)), rs,
+          (r : Robot) => (hb : IsTrue(inBox(l, third(numValue(w)), b, third(numValue(h)), tileAt(w, h, t, r)))) =>
+            andL(inSpan(l, third(numValue(w)), walkAt(numValue(w), t, xWalk(r))), inSpan(b, third(numValue(h)), walkAt(numValue(h), t, yWalk(r))), boxAt(l, third(numValue(w)), b, third(numValue(h)), tileAt(w, h, t, r), MkTile(walkAt(numValue(w), t, xWalk(r)), walkAt(numValue(h), t, yWalk(r))), tileIs(w, h, t, r), hb))),
+        calmFor(numValue(w), l, third(numValue(w)), t, a, xWalk, rs, same, calm(l, li)))))
+erased function quietY(w : Num, h : Num, rs : List<Robot>, t : Nat, a : Nat, same : Id<List<Nat>>[rowOf(numValue(h), t, map<Robot, Walk>(yWalk, rs)), rowOf(numValue(h), a, map<Robot, Walk>(yWalk, rs))], calm : Calm(h, map<Robot, Walk>(yWalk, rs), a))
+    -> Id<Bool>[egg(w, h, rs, t), false] =
+  noneBelow((l : Nat) => someBelow((b : Nat) => crowded(numValue(w), numValue(h), lengthNat(rs), map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs), l, b), numValue(h)), numValue(w), (l : Nat, li : Id<Bool>[natLt(l, numValue(w)), true]) =>
+    noneBelow((b : Nat) => crowded(numValue(w), numValue(h), lengthNat(rs), map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs), l, b), numValue(h), (b : Nat, bi : Id<Bool>[natLt(b, numValue(h)), true]) =>
+      mostLess(tally<Tile>((z : Tile) => inBox(l, third(numValue(w)), b, third(numValue(h)), z), map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs)),
+        tally<Nat>((y : Nat) => inSpan(b, third(numValue(h)), y), map<Robot, Nat>((r : Robot) => walkAt(numValue(h), t, yWalk(r)), rs)), lengthNat(rs),
+        tallyLeq<Robot, Tile, Nat>((z : Tile) => inBox(l, third(numValue(w)), b, third(numValue(h)), z), (y : Nat) => inSpan(b, third(numValue(h)), y), (r : Robot) => tileAt(w, h, t, r), (r : Robot) => walkAt(numValue(h), t, yWalk(r)), rs,
+          (r : Robot) => (hb : IsTrue(inBox(l, third(numValue(w)), b, third(numValue(h)), tileAt(w, h, t, r)))) =>
+            andR(inSpan(l, third(numValue(w)), walkAt(numValue(w), t, xWalk(r))), inSpan(b, third(numValue(h)), walkAt(numValue(h), t, yWalk(r))), boxAt(l, third(numValue(w)), b, third(numValue(h)), tileAt(w, h, t, r), MkTile(walkAt(numValue(w), t, xWalk(r)), walkAt(numValue(h), t, yWalk(r))), tileIs(w, h, t, r), hb))),
+        calmFor(numValue(h), b, third(numValue(h)), t, a, yWalk, rs, same, calm(b, bi)))))
+erased function boxAt(l : Nat, bw : Nat, b : Nat, bh : Nat, z : Tile, z2 : Tile, e : Id<Tile>[z, z2], hb : IsTrue(inBox(l, bw, b, bh, z))) -> IsTrue(inBox(l, bw, b, bh, z2)) =
+  idIsTrue(inBox(l, bw, b, bh, z2), trans(cong((u : Tile) => inBox(l, bw, b, bh, u), sym(e)), isTrueId(inBox(l, bw, b, bh, z), hb)))
+// Helper: a quiet verdict about second a, read at second t and about the list of robots
+erased function calmFor(w : Nat, l : Nat, k : Nat, t : Nat, a : Nat, side : (Robot) -> Walk, rs : List<Robot>, same : Id<List<Nat>>[rowOf(w, t, map<Robot, Walk>(side, rs)), rowOf(w, a, map<Robot, Walk>(side, rs))],
+    e : Id<Bool>[most(tally<Nat>((x : Nat) => inSpan(l, k, x), rowOf(w, a, map<Robot, Walk>(side, rs))), lengthNat(map<Robot, Walk>(side, rs))), false])
+    -> Id<Bool>[most(tally<Nat>((x : Nat) => inSpan(l, k, x), map<Robot, Nat>((r : Robot) => walkAt(w, t, side(r)), rs)), lengthNat(rs)), false] =
+  trans(cong((zs : List<Nat>) => most(tally<Nat>((x : Nat) => inSpan(l, k, x), zs), lengthNat(rs)), trans(mapWalk(w, t, side, rs), same)),
+    trans(cong((n : Nat) => most(tally<Nat>((x : Nat) => inSpan(l, k, x), rowOf(w, a, map<Robot, Walk>(side, rs))), n), sym(lenMap<Robot, Walk>(side, rs))), e))
+
+// Helper: a second that is quiet on neither axis: its tiles, from both lists of coordinates
+function tilesOf(xs : List<Bin>, ys : List<Bin>) -> List<Tile> = switch xs { Nil => Nil; Cons(x, xt) => switch ys { Nil => Nil; Cons(y, yt) => Cons(MkTile(toNat(x), toNat(y)), tilesOf(xt, yt)); }; }
+function pairUp(xs : List<Nat>, ys : List<Nat>) -> List<Tile> = switch xs { Nil => Nil; Cons(x, xt) => switch ys { Nil => Nil; Cons(y, yt) => Cons(MkTile(x, y), pairUp(xt, yt)); }; }
+erased function pairBins(xs : List<Bin>, ys : List<Bin>) -> Id<List<Tile>>[tilesOf(xs, ys), pairUp(map<Bin, Nat>((b : Bin) => toNat(b), xs), map<Bin, Nat>((b : Bin) => toNat(b), ys))] = switch xs {
+  Nil => Refl;
+  Cons(x, xt) => switch ys { Nil => Refl; Cons(y, yt) => cong((zs : List<Tile>) => Cons(MkTile(toNat(x), toNat(y)), zs), pairBins(xt, yt)); };
+}
+erased function pairRobots(w : Num, h : Num, t : Nat, rs : List<Robot>)
+    -> Id<List<Tile>>[pairUp(rowOf(numValue(w), t, map<Robot, Walk>(xWalk, rs)), rowOf(numValue(h), t, map<Robot, Walk>(yWalk, rs))), map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs)] = switch rs {
+  Nil => Refl;
+  Cons(r, rest) => trans(cong((z : Tile) => Cons(z, pairUp(rowOf(numValue(w), t, map<Robot, Walk>(xWalk, rest)), rowOf(numValue(h), t, map<Robot, Walk>(yWalk, rest)))), sym(tileIs(w, h, t, r))),
+    cong((zs : List<Tile>) => Cons(tileAt(w, h, t, r), zs), pairRobots(w, h, t, rest)));
+}
+erased function tilesAre(w : Num, h : Num, t : Nat, rs : List<Robot>, a : Nat, b : Nat, xs : List<Bin>, ys : List<Bin>, sx : Id<List<Nat>>[rowOf(numValue(w), t, map<Robot, Walk>(xWalk, rs)), rowOf(numValue(w), a, map<Robot, Walk>(xWalk, rs))],
+    sy : Id<List<Nat>>[rowOf(numValue(h), t, map<Robot, Walk>(yWalk, rs)), rowOf(numValue(h), b, map<Robot, Walk>(yWalk, rs))], rx : RowIs(w, a)[map<Robot, Walk>(xWalk, rs), xs], ry : RowIs(h, b)[map<Robot, Walk>(yWalk, rs), ys])
+    -> Id<List<Tile>>[tilesOf(xs, ys), map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs)] =
+  trans(pairBins(xs, ys), trans(cong((zs : List<Nat>) => pairUp(zs, map<Bin, Nat>((b2 : Bin) => toNat(b2), ys)), trans(sym(rowMap(w, a, map<Robot, Walk>(xWalk, rs), xs, rx)), sym(sx))),
+    trans(cong((zs : List<Nat>) => pairUp(rowOf(numValue(w), t, map<Robot, Walk>(xWalk, rs)), zs), trans(sym(rowMap(h, b, map<Robot, Walk>(yWalk, rs), ys, ry)), sym(sy))), pairRobots(w, h, t, rs))))
+
+// Challenge: "display the Easter egg": yes or no. A proposed corner is tried first; if it fails, all corners are,
+// but for the left columns whose own third of the space holds too few
+data Corner { MkCorner(left : Nat, top : Nat) }
+function cornerOk(w : Nat, h : Nat, n : Bin, ts : List<Tile>, l : Nat, t : Nat, bw : Nat, bh : Nat) -> Bool = both(natLt(l, w), both(natLt(t, h), binLt(n, B0(tallyBin<Tile>((z : Tile) => inBox(l, bw, t, bh, z), ts, BZ)))))
+erased function cornerSound(w : Nat, h : Nat, n : Bin, n2 : Nat, en : Id<Nat>[toNat(n), n2], ts : List<Tile>, l : Nat, t : Nat, ok : IsTrue(cornerOk(w, h, n, ts, l, t, third(w), third(h)))) -> Id<Bool>[eggIn(w, h, n2, ts), true] =
+  someAt((i : Nat) => someBelow((j : Nat) => crowded(w, h, n2, ts, i, j), h), w, l, isTrueId(natLt(l, w), andL(natLt(l, w), cornerRest(w, h, n, ts, l, t), ok)),
+    someAt((j : Nat) => crowded(w, h, n2, ts, l, j), h, t, isTrueId(natLt(t, h), andL(natLt(t, h), cornerCount(w, h, n, ts, l, t), andR(natLt(l, w), cornerRest(w, h, n, ts, l, t), ok))),
+      trans(cong((z : Nat) => most(tally<Tile>((u : Tile) => inBox(l, third(w), t, third(h), u), ts), z), sym(en)),
+        trans(cong((z : Nat) => most(z, toNat(n)), sym(tallyBinIs<Tile>((u : Tile) => inBox(l, third(w), t, third(h), u), ts))),
+          trans(sym(binLtIs(n, B0(tallyBin<Tile>((u : Tile) => inBox(l, third(w), t, third(h), u), ts, BZ)))),
+            isTrueId(cornerCount(w, h, n, ts, l, t), andR(natLt(t, h), cornerCount(w, h, n, ts, l, t), andR(natLt(l, w), cornerRest(w, h, n, ts, l, t), ok))))))))
+function cornerCount(w : Nat, h : Nat, n : Bin, ts : List<Tile>, l : Nat, t : Nat) -> Bool = binLt(n, B0(tallyBin<Tile>((z : Tile) => inBox(l, third(w), t, third(h), z), ts, BZ)))
+function cornerRest(w : Nat, h : Nat, n : Bin, ts : List<Tile>, l : Nat, t : Nat) -> Bool = both(natLt(t, h), cornerCount(w, h, n, ts, l, t))
+function tryCorner(w : Nat, h : Nat, n : Bin, erased n2 : Nat, erased en : Id<Nat>[toNat(n), n2], ts : List<Tile>, c : Corner) -> Option<Shown(w, h, n2, ts)> = switch c { MkCorner(l, t) => switch decideBool(cornerOk(w, h, n, ts, l, t, third(w), third(h))) {
+  Passes(yes) => Some(MkShown(cornerSound(w, h, n, n2, en, ts, l, t, idIsTrue(cornerOk(w, h, n, ts, l, t, third(w), third(h)), yes))));
+  Fails(no) => None;
+}; }
+function inColumns(l : Nat, bw : Nat, z : Tile) -> Bool = switch z { MkTile(x, y) => inSpan(l, bw, x); }
+erased function boxColumns(l : Nat, bw : Nat, t : Nat, bh : Nat, z : Tile) -> (h : IsTrue(inBox(l, bw, t, bh, z))) -> IsTrue(inColumns(l, bw, z)) = switch z { MkTile(x, y) => (h) => andL(inSpan(l, bw, x), inSpan(t, bh, y), h); }
+function tryColumns(w : Nat, h : Nat, n : Nat, ts : List<Tile>, l : Nat) -> Decided(someBelow((t : Nat) => crowded(w, h, n, ts, l, t), h)) = switch decideBool(most(tally<Tile>((z : Tile) => inColumns(l, third(w), z), ts), n)) {
+  Passes(yes) => decideBool(someBelow((t : Nat) => crowded(w, h, n, ts, l, t), h));
+  Fails(few) => Fails(noneBelow((t : Nat) => crowded(w, h, n, ts, l, t), h, (t : Nat, ti : Id<Bool>[natLt(t, h), true]) =>
+    mostLess(tally<Tile>((z : Tile) => inBox(l, third(w), t, third(h), z), ts), tally<Tile>((z : Tile) => inColumns(l, third(w), z), ts), n,
+      tallyMono<Tile>((z : Tile) => inBox(l, third(w), t, third(h), z), (z : Tile) => inColumns(l, third(w), z), ts, (z : Tile) => boxColumns(l, third(w), t, third(h), z)), few)));
+}
+function tryAll(w : Nat, h : Nat, n : Nat, ts : List<Tile>) -> Decided(eggIn(w, h, n, ts)) =
+  decideBelow((l : Nat) => someBelow((t : Nat) => crowded(w, h, n, ts, l, t), h), w, (l : Nat) => tryColumns(w, h, n, ts, l))
+data Shown(w : Nat, h : Nat, n : Nat, ts : List<Tile>) { MkShown(erased yes : Id<Bool>[eggIn(w, h, n, ts), true]) }
+function look(w : Num, h : Num, rs : List<Robot>, n : Bin, erased en : Id<Nat>[toNat(n), lengthNat(rs)], erased t : Nat, ts : List<Tile>, erased et : Id<List<Tile>>[ts, map<Robot, Tile>((r : Robot) => tileAt(w, h, t, r), rs)], c : Corner)
+    -> Decided(egg(w, h, rs, t)) = switch tryCorner(numValue(w), numValue(h), n, lengthNat(rs), en, ts, c) {
+  Some(s) => switch s { MkShown(yes) => Passes(trans(sym(cong((zs : List<Tile>) => eggIn(numValue(w), numValue(h), lengthNat(rs), zs), et)), yes)); };
+  None => switch tryAll(numValue(w), numValue(h), lengthNat(rs), ts) {
+    Passes(yes) => Passes(trans(sym(cong((zs : List<Tile>) => eggIn(numValue(w), numValue(h), lengthNat(rs), zs), et)), yes));
+    Fails(no) => Fails(trans(sym(cong((zs : List<Tile>) => eggIn(numValue(w), numValue(h), lengthNat(rs), zs), et)), no));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 5. The search
+// ---------------------------------------------------------------------------
+
+// Helper: after w * h seconds every robot is back at its start
+erased function backAgain(w : Num, h : Num, u : Nat, x : Num, y : Num, vx : Speed, vy : Speed, hx : IsTrue(binLt(x.bin, w.bin)), hy : IsTrue(binLt(y.bin, h.bin)))
+    -> Id<Tile>[tileAt(w, h, natAdd(natMul(numValue(w), numValue(h)), u), MkRobot(x, y, vx, vy)), tileAt(w, h, u, MkRobot(x, y, vx, vy))] =
+  trans(cong((n : Nat) => tileAt(w, h, n, MkRobot(x, y, vx, vy)), plusComm(natMul(numValue(w), numValue(h)), u)),
+    trans(iterAdd<Tile>(u, natMul(numValue(w), numValue(h)), (z : Tile) => second(numValue(w), numValue(h), vx, vy, z), MkTile(numValue(x), numValue(y))),
+      cong((s : Tile) => iter<Tile>(u, (z : Tile) => second(numValue(w), numValue(h), vx, vy, z), s),
+        trans(apartAxes(natMul(numValue(w), numValue(h)), numValue(w), numValue(h), vx, vy, numValue(x), numValue(y)),
+          trans(cong((z : Nat) => MkTile(z, iter<Nat>(natMul(numValue(w), numValue(h)), (q : Nat) => moved(numValue(h), vy, q), numValue(y))),
+              trans(cong((n : Nat) => iter<Nat>(n, (q : Nat) => moved(numValue(w), vx, q), numValue(x)), mulComm(numValue(w), numValue(h))), circles(numValue(h), numValue(w), vx, numValue(x), insideOf(w, x, hx)))),
+            cong((z : Nat) => MkTile(numValue(x), z), circles(numValue(w), numValue(h), vy, numValue(y), insideOf(h, y, hy))))))))
+erased function allAgain(w : Num, h : Num, u : Nat, rs : List<Robot>, hx : IsTrue(startsIn(w.bin, map<Robot, Walk>(xWalk, rs))), hy : IsTrue(startsIn(h.bin, map<Robot, Walk>(yWalk, rs))))
+    -> Id<List<Tile>>[map<Robot, Tile>((r : Robot) => tileAt(w, h, natAdd(natMul(numValue(w), numValue(h)), u), r), rs), map<Robot, Tile>((r : Robot) => tileAt(w, h, u, r), rs)] = switch rs {
+  Nil => Refl;
+  Cons(r, rest) => switch r { MkRobot(x, y, vx, vy) => trans(
+    cong((z : Tile) => Cons(z, map<Robot, Tile>((q : Robot) => tileAt(w, h, natAdd(natMul(numValue(w), numValue(h)), u), q), rest)), backAgain(w, h, u, x, y, vx, vy,
+      andL(binLt(x.bin, w.bin), startsIn(w.bin, map<Robot, Walk>(xWalk, rest)), hx), andL(binLt(y.bin, h.bin), startsIn(h.bin, map<Robot, Walk>(yWalk, rest)), hy))),
+    cong((zs : List<Tile>) => Cons(tileAt(w, h, u, MkRobot(x, y, vx, vy)), zs), allAgain(w, h, u, rest, andR(binLt(x.bin, w.bin), startsIn(w.bin, map<Robot, Walk>(xWalk, rest)), hx), andR(binLt(y.bin, h.bin), startsIn(h.bin, map<Robot, Walk>(yWalk, rest)), hy)))); };
+}
+erased function eggAgain(w : Num, h : Num, u : Nat, rs : List<Robot>, hx : IsTrue(startsIn(w.bin, map<Robot, Walk>(xWalk, rs))), hy : IsTrue(startsIn(h.bin, map<Robot, Walk>(yWalk, rs))))
+    -> Id<Bool>[egg(w, h, rs, natAdd(natMul(numValue(w), numValue(h)), u)), egg(w, h, rs, u)] = cong((zs : List<Tile>) => eggIn(numValue(w), numValue(h), lengthNat(rs), zs), allAgain(w, h, u, rs, hx, hy))
+// Helper: so if they never do it in that time, they never do
+erased function neverAt(w : Num, h : Num, rs : List<Robot>, hx : IsTrue(startsIn(w.bin, map<Robot, Walk>(xWalk, rs))), hy : IsTrue(startsIn(h.bin, map<Robot, Walk>(yWalk, rs))), p : Nat, ep : Id<Nat>[natMul(numValue(w), numValue(h)), S(p)],
+    t : Nat, et : Id<Nat>[t, S(p)], before : Before(w, h, rs, t)) -> (u : Nat) -> Id<Bool>[egg(w, h, rs, u), false] =
+  (u : Nat) => everyPeriod((v : Nat) => egg(w, h, rs, v), p, (v : Nat) => trans(cong((z : Nat) => egg(w, h, rs, natAdd(z, v)), sym(ep)), eggAgain(w, h, v, rs, hx, hy)),
+    (v : Nat, lv : Id<Bool>[natLt(v, S(p)), true]) => before(v, trans(cong((z : Nat) => natLt(v, z), et), lv)), u)
+// Challenge: "the fewest number of seconds": nothing before second t
+function Before(w : Num, h : Num, rs : List<Robot>, t : Nat) -> Type = (u : Nat, lu : Id<Bool>[natLt(u, t), true]) -> Id<Bool>[egg(w, h, rs, u), false]
+erased function beforeNext(w : Num, h : Num, rs : List<Robot>, t : Nat, before : Before(w, h, rs, t), now : Id<Bool>[egg(w, h, rs, t), false]) -> Before(w, h, rs, S(t)) =
+  (u : Nat, lu : Id<Bool>[natLt(u, S(t)), true]) => failsNext((v : Nat) => egg(w, h, rs, v), t, before, now, u, lu)
+
+function firstCorner(cs : List<Corner>) -> Corner = switch cs { Nil => MkCorner(Z, Z); Cons(c, rest) => c; }
+function laterCorners(cs : List<Corner>) -> List<Corner> = switch cs { Nil => Nil; Cons(c, rest) => rest; }
+
+// Challenge: "the fewest number of seconds that must elapse": second by second, f of them left; two verdicts looked up for each, and the robots only looked at when
+// neither is quiet
+function search(w : Num, h : Num, rs : List<Robot>, n : Bin, erased en : Id<Nat>[toNat(n), lengthNat(rs)], erased hx : IsTrue(startsIn(w.bin, map<Robot, Walk>(xWalk, rs))), erased hy : IsTrue(startsIn(h.bin, map<Robot, Walk>(yWalk, rs))),
+    erased p : Nat, erased ep : Id<Nat>[natMul(numValue(w), numValue(h)), S(p)], f : Nat, t : Nat, nx : Now(w, map<Robot, Walk>(xWalk, rs), t), ny : Now(h, map<Robot, Walk>(yWalk, rs), t),
+    fx : Now(w, map<Robot, Walk>(xWalk, rs), Z), fy : Now(h, map<Robot, Walk>(yWalk, rs), Z), corners : List<Corner>, erased ef : Id<Nat>[natAdd(f, t), S(p)], erased before : Before(w, h, rs, t)) -> Outcome(w, h, rs) = switch f {
+  Z => NotEver(neverAt(w, h, rs, hx, hy, p, ep, t, ef, before));
+  S(g) => switch nx { MkNow<a, m>(vx, mx, sx, endx) => switch vx {
+    Quiet(calm) => search(w, h, rs, n, en, hx, hy, p, ep, g, S(t), next(w, map<Robot, Walk>(xWalk, rs), t, nx, fx, rowRound(w, map<Robot, Walk>(xWalk, rs), hx)), next(h, map<Robot, Walk>(yWalk, rs), t, ny, fy, rowRound(h, map<Robot, Walk>(yWalk, rs), hy)),
+      fx, fy, corners, trans(plusSucc(g, t), ef), beforeNext(w, h, rs, t, before, quietX(w, h, rs, t, a, sx, calm)));
+    Busy(xs, rowx) => switch ny { MkNow<b, m2>(vy, my, sy, endy) => switch vy {
+      Quiet(calm) => search(w, h, rs, n, en, hx, hy, p, ep, g, S(t), next(w, map<Robot, Walk>(xWalk, rs), t, nx, fx, rowRound(w, map<Robot, Walk>(xWalk, rs), hx)), next(h, map<Robot, Walk>(yWalk, rs), t, ny, fy, rowRound(h, map<Robot, Walk>(yWalk, rs), hy)),
+        fx, fy, corners, trans(plusSucc(g, t), ef), beforeNext(w, h, rs, t, before, quietY(w, h, rs, t, b, sy, calm)));
+      Busy(ys, rowy) => switch look(w, h, rs, n, en, t, tilesOf(xs, ys), tilesAre(w, h, t, rs, a, b, xs, ys, sx, sy, rowx, rowy), firstCorner(corners)) {
+        Passes(yes) => First(MkAnswer(t, leastOf((v : Nat) => egg(w, h, rs, v), t, yes, before)));
+        Fails(no) => search(w, h, rs, n, en, hx, hy, p, ep, g, S(t), next(w, map<Robot, Walk>(xWalk, rs), t, nx, fx, rowRound(w, map<Robot, Walk>(xWalk, rs), hx)), next(h, map<Robot, Walk>(yWalk, rs), t, ny, fy, rowRound(h, map<Robot, Walk>(yWalk, rs), hy)),
+          fx, fy, laterCorners(corners), trans(plusSucc(g, t), ef), beforeNext(w, h, rs, t, before, no));
+      };
+    }; };
+  }; };
+}
+
+// Helper: one axis, from its hints: the verdicts of `size` seconds, as the search starts on them
+data AxisHint { MkAxisHint(cuts : List<Bin>, hints : List<Hint>) }
+function axis(size : Num, ks : List<Walk>, erased hs : IsTrue(startsIn(size.bin, ks)), n : Bin, erased en : Id<Nat>[toNat(n), lengthNat(ks)], hint : AxisHint, m : Nat, erased em : Id<Nat>[numValue(size), m]) -> Option<Now(size, ks, Z)> = switch m {
+  Z => None;
+  S(p) => switch hint { MkAxisHint(cuts, hints) =>
+    axisNow(size, ks, p, em, daysOf(size, ks, p, Z, map<Walk, Bin>((k : Walk) => startOf(k), ks), rowStart(size, ks, hs), natBin(third(numValue(size))), natBinSound(third(numValue(size))), n, en, cuts, hints)); };
+}
+function axisNow(erased size : Num, erased ks : List<Walk>, erased p : Nat, erased em : Id<Nat>[numValue(size), S(p)], o : Option<Days(size, ks)[Z, S(p)]>) -> Option<Now(size, ks, Z)> = switch o {
+  None => None;
+  Some(d) => switch d { Day<a, m>(v, more) => Some(MkNow(v, more, Refl, sym(em))); };
+}
+
+// Challenge: the whole question, for robots that start inside a space with tiles
+function certify(w : Num, h : Num, rs : List<Robot>, hintX : AxisHint, hintY : AxisHint, corners : List<Corner>) -> Outcome(w, h, rs) = switch decideBool(startsIn(w.bin, map<Robot, Walk>(xWalk, rs))) {
+  Fails(no) => Refused(outside(w.bin, h.bin, rs));
+  Passes(inX) => switch decideBool(startsIn(h.bin, map<Robot, Walk>(yWalk, rs))) {
+    Fails(no) => Refused(outside(w.bin, h.bin, rs));
+    Passes(inY) => certifyIn(w, h, rs, natBin(lengthNat(rs)), natBinSound(lengthNat(rs)), idIsTrue(startsIn(w.bin, map<Robot, Walk>(xWalk, rs)), inX), idIsTrue(startsIn(h.bin, map<Robot, Walk>(yWalk, rs)), inY),
+      hintX, hintY, corners, natMul(numValue(w), numValue(h)), Refl);
+  };
+}
+function certifyIn(w : Num, h : Num, rs : List<Robot>, n : Bin, erased en : Id<Nat>[toNat(n), lengthNat(rs)], erased hx : IsTrue(startsIn(w.bin, map<Robot, Walk>(xWalk, rs))), erased hy : IsTrue(startsIn(h.bin, map<Robot, Walk>(yWalk, rs))),
+    hintX : AxisHint, hintY : AxisHint, corners : List<Corner>, all : Nat, erased ea : Id<Nat>[natMul(numValue(w), numValue(h)), all]) -> Outcome(w, h, rs) = switch all {
+  Z => Refused("the space has no tiles");
+  S(p) => switch axis(w, map<Robot, Walk>(xWalk, rs), hx, n, trans(en, sym(lenMap<Robot, Walk>(xWalk, rs))), hintX, numValue(w), Refl) {
+    None => Refused("a proposed column failed its test");
+    Some(nx) => switch axis(h, map<Robot, Walk>(yWalk, rs), hy, n, trans(en, sym(lenMap<Robot, Walk>(yWalk, rs))), hintY, numValue(h), Refl) {
+      None => Refused("a proposed row failed its test");
+      Some(ny) => search(w, h, rs, n, en, hx, hy, p, ea, S(p), Z, nx, ny, nx, ny, corners, plusZero(S(p)), nothingYet(w, h, rs));
+    };
+  };
+}
+erased function nothingYet(w : Num, h : Num, rs : List<Robot>) -> Before(w, h, rs, Z) = (u : Nat, lu : Id<Bool>[natLt(u, Z), true]) => switch lu { }
+// Helper: which robot starts outside, for the message
+function outside(w : Bin, h : Bin, rs : List<Robot>) -> String = switch rs { Nil => "a robot starts outside the space"; Cons(r, rest) => switch r { MkRobot(x, y, vx, vy) =>
+  both(binLt(x.bin, w), binLt(y.bin, h)) ? outside(w, h, rest) : strcat(robotText(MkRobot(x, y, vx, vy)), " starts outside the space"); }; }
+
+// Helper: the number, as text. `shownIs` proves that it is the answer's, for every answer.
+function shown(erased w : Num, erased h : Num, erased rs : List<Robot>, a : Answer(w, h, rs)) -> String = showInt(natToIntAcc(a.seconds, 0))
+erased function shownIs(w : Num, h : Num, rs : List<Robot>, a : Answer(w, h, rs)) -> Id<String>[shown(w, h, rs, a), showInt(natToInt(a.seconds))] = cong((z : Int) => showInt(z), natToIntAccIs(a.seconds, 0))
+
+// ---------------------------------------------------------------------------
+// 6. The proposals: plain code, not trusted
+// ---------------------------------------------------------------------------
+
+function speedInt(v : Speed) -> Int = switch v { Onward(n) => binInt(n.bin); Back(n) => 0 - binInt(n.bin); }
+function walkSpeed(k : Walk) -> Int = switch k { MkWalk(v, x) => speedInt(v); }
+// the times around the edge of one second from x to y
+function roundsOf(size : Int, v : Int, x : Int, y : Int) -> Int = size <= 0 ? 0 : (v >= 0 ? (x + v) / size : (y - v - x) / size)
+function binOf(n : Int) -> Bin = binOfFuel(n, bits(n, 1, Z))
+function bits(n : Int, top : Int, acc : Nat) -> Nat = top > n ? acc : bits(n, top * 2, S(acc))
+
+// the coordinates of every second, and for each the longest links from the left: at most half of the robots from `from` to c + k - 1
+effect function hintsOf(size : Int, ks : List<Walk>, busy : Array<Bool>) -{IO}-> AxisHint {
+  const speeds = arrayFromList(map<Walk, Int>((k : Walk) => walkSpeed(k), ks))!;
+  const at = arrayFromList(map<Walk, Int>((k : Walk) => binInt(startOf(k)), ks))!;
+  const n = arrayLength(speeds)!;
+  const k = size / 3;
+  const bins : Array<Bin> = arrayNew()!;                    // every coordinate in binary, once
+  for (let i = 0; i < size + 2; i = i + 1) { arrayPush(bins, binOf(i))!; }
+  const out : Array<Hint> = arrayNew()!;
+  let start : List<Bin> = Nil;
+  for (let a = 0; a < size; a = a + 1) {
+    let rounds : List<Bin> = Nil;
+    let places : List<Bin> = Nil;
+    if (a > 0) {
+      for (let i = n - 1; i >= 0; i = i - 1) {
+        const x = arrayGetOr(at, i, 0)!;
+        const v = arrayGetOr(speeds, i, 0)!;
+        const y = emod(x + v, size);
+        const q = roundsOf(size, v, x, y);
+        arraySet(at, i, y)!;
+        places = Cons(arrayGetOr(bins, y, BZ)!, places);
+        rounds = Cons(q < size ? arrayGetOr(bins, q, BZ)! : binOf(q), rounds);
+      }
+    }
+    // upTo[i]: how many robots are before place i
+    const count = arrayFill(size + 1, 0)!;
+    for (let i = 0; i < n; i = i + 1) { const x = arrayGetOr(at, i, 0)!; arraySet(count, x + 1, arrayGetOr(count, x + 1, 0)! + 1)!; }
+    for (let i = 1; i <= size; i = i + 1) { arraySet(count, i, arrayGetOr(count, i, 0)! + arrayGetOr(count, i - 1, 0)!)!; }
+    const links : Array<Bin> = arrayNew()!;
+    let from = 0;
+    let c = 0;
+    let open = true;
+    while (open && from < size) {
+      const before = arrayGetOr(count, from, 0)!;
+      c = from;
+      while (c < size && 2 * (arrayGetOr(count, c + k, n)! - before) <= n) { c = c + 1; }
+      if (c === from) { open = false; } else { arrayPush(links, arrayGetOr(bins, c - 1, BZ)!)!; from = c; }
+    }
+    arraySet(busy, a, !open)!;
+    const cuts : List<Bin> = open ? arrayToList(links)! : Nil;
+    if (a === 0) { start = cuts; } else { arrayPush(out, MkHint(rounds, places, cuts))!; }
+  }
+  return MkAxisHint(start, arrayToList(out)!);
+}
+
+// the fullest box at the seconds that are quiet on neither axis, up to the first with most of the robots: prefix sums over the space
+effect function cornersOf(w : Int, h : Int, xs : List<Walk>, ys : List<Walk>, busyX : Array<Bool>, busyY : Array<Bool>) -{IO}-> List<Corner> {
+  const x0 = arrayFromList(map<Walk, Int>((k : Walk) => binInt(startOf(k)), xs))!;
+  const y0 = arrayFromList(map<Walk, Int>((k : Walk) => binInt(startOf(k)), ys))!;
+  const vx = arrayFromList(map<Walk, Int>((k : Walk) => walkSpeed(k), xs))!;
+  const vy = arrayFromList(map<Walk, Int>((k : Walk) => walkSpeed(k), ys))!;
+  const n = arrayLength(x0)!;
+  const bw = w / 3;
+  const bh = h / 3;
+  const out : Array<Corner> = arrayNew()!;
+  let found = false;
+  for (let t = 0; t < w * h && !found; t = t + 1) {
+    if (arrayGetOr(busyX, t % w, false)! && arrayGetOr(busyY, t % h, false)!) {
+      const sum = arrayFill((w + 1) * (h + 1), 0)!;
+      for (let i = 0; i < n; i = i + 1) {
+        const c = (emod(arrayGetOr(y0, i, 0)! + t * arrayGetOr(vy, i, 0)!, h) + 1) * (w + 1) + emod(arrayGetOr(x0, i, 0)! + t * arrayGetOr(vx, i, 0)!, w) + 1;
+        arraySet(sum, c, arrayGetOr(sum, c, 0)! + 1)!;
+      }
+      for (let r = 1; r <= h; r = r + 1) { for (let c = 1; c <= w; c = c + 1) {
+        const i = r * (w + 1) + c;
+        arraySet(sum, i, arrayGetOr(sum, i, 0)! + arrayGetOr(sum, i - 1, 0)! + arrayGetOr(sum, i - w - 1, 0)! - arrayGetOr(sum, i - w - 2, 0)!)!;
+      } }
+      let best = 0 - 1;
+      let left = 0;
+      let top = 0;
+      for (let r = 0; r + bh <= h; r = r + 1) { for (let c = 0; c + bw <= w; c = c + 1) {
+        const i = r * (w + 1) + c;
+        const down = bh * (w + 1);
+        const here = arrayGetOr(sum, i + down + bw, 0)! - arrayGetOr(sum, i + down, 0)! - arrayGetOr(sum, i + bw, 0)! + arrayGetOr(sum, i, 0)!;
+        if (here > best) { best = here; left = c; top = r; }
+      } }
+      arrayPush(out, MkCorner(intToNat(left), intToNat(top)))!;
+      if (2 * best > n) { found = true; }
+    }
+  }
+  return arrayToList(out)!;
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is section 1, with part 1's walk.
+
+// Challenge: "most of the robots", in a space 9 wide and 6 tall, where a box is 3 wide and 2 tall: three robots of four; two of four are not most; two robots at opposite
+// corners of a box, one column too far apart, and one row too far apart
+function shows9(ts : List<Tile>) -> Bool = eggIn(intToNat(9), intToNat(6), lengthNat(ts), ts)
+const boxes : Id<List<Bool>>[Cons(shows9(Cons(tile(2, 1), Cons(tile(8, 5), Cons(tile(4, 2), Cons(tile(3, 1), Nil))))), Cons(shows9(Cons(tile(2, 1), Cons(tile(4, 2), Cons(tile(8, 5), Cons(tile(0, 5), Nil))))),
+  Cons(shows9(Cons(tile(6, 4), Cons(tile(8, 5), Nil))), Cons(shows9(Cons(tile(2, 1), Cons(tile(5, 2), Nil))), Cons(shows9(Cons(tile(2, 1), Cons(tile(4, 3), Nil))), Nil))))),
+  Cons(true, Cons(false, Cons(true, Cons(false, Cons(false, Nil)))))] = Refl;
+// Challenge: "101 tiles wide and 103 tiles tall": the box in the real space
+const realBox : Id<List<Nat>>[Cons(third(numValue(realWidth)), Cons(third(numValue(realHeight)), Nil)), Cons(intToNat(33), Cons(intToNat(34), Nil))] = Refl;
+// Challenge: "the fewest number of seconds": two robots that meet at second 2 and at no second before
+const pair : List<Robot> = Cons(MkRobot(n1(D0), n1(D0), Onward(n1(D2)), Onward(n1(D1))), Cons(MkRobot(n1(D8), n1(D5), Back(n1(D1)), Back(n1(D1))), Nil));
+const meeting : Id<List<Bool>>[Cons(egg(n1(D9), n1(D6), pair, intToNat(0)), Cons(egg(n1(D9), n1(D6), pair, intToNat(1)), Cons(egg(n1(D9), n1(D6), pair, intToNat(2)), Nil))), Cons(false, Cons(false, Cons(true, Nil)))] = Refl;
+
+// Helper: the answer for the lines of the input, or why there is none
+effect function report(w : Num, h : Num, text : List<String>) -{IO}-> String {
+  const read = readBack<Robot>(robotText, robotGuess, text);
+  return switch read {
+    None => "refused: not a list of robots (p=x,y v=x,y on each line)";
+    Some(r) => solve(w, h, r.items)!;
+  };
+}
+effect function solve(w : Num, h : Num, rs : List<Robot>) -{IO}-> String {
+  const xs = map<Robot, Walk>(xWalk, rs);
+  const ys = map<Robot, Walk>(yWalk, rs);
+  const busyX = arrayFill(binInt(w.bin), false)!;
+  const busyY = arrayFill(binInt(h.bin), false)!;
+  const hintX = hintsOf(binInt(w.bin), xs, busyX)!;
+  const hintY = hintsOf(binInt(h.bin), ys, busyY)!;
+  const corners = cornersOf(binInt(w.bin), binInt(h.bin), xs, ys, busyX, busyY)!;
+  return switch certify(w, h, rs, hintX, hintY, corners) {
+    First(a) => shown(w, h, rs, a);
+    NotEver(no) => "never: at no second are most of the robots in one box a third as wide and as tall as the space";
+    Refused(why) => strcat("refused: ", why);
+  };
+}
+
+effect function main() -{IO}-> Unit {
+  const given = args()!;
+  const path = switch given { Cons(p, rest) => p; Nil => "2024/day14/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { Some(t) => t; None => ""; });
+  print(switch argument(given, 1, realWidth) {
+    None => "refused: the width is not a number";
+    Some(w) => switch argument(given, 2, realHeight) { None => "refused: the height is not a number"; Some(h) => report(w, h, text)!; };
+  });
+  return {};
+}

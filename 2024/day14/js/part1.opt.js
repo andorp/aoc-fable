@@ -46,11 +46,14 @@ const MkRead = (items) => ({ tag: "MkRead", items });
 
 const MkLanding = (rounds, at) => ({ tag: "MkLanding", rounds, at });
 
+const Speed = "Speed";
 const Onward = (tiles) => ({ tag: "Onward", tiles });
 const Back = (tiles) => ({ tag: "Back", tiles });
 
+const Robot = "Robot";
 const MkRobot = (x, y, vx, vy) => ({ tag: "MkRobot", x, y, vx, vy });
 
+const Tile = "Tile";
 const MkTile = (x, y) => ({ tag: "MkTile", x, y });
 
 const Low = { tag: "Low" };
@@ -95,6 +98,61 @@ function idiv(n, d) {
 
 function digit(d) {
   return "0123456789".slice(Number(d), Number(d + 1n));
+}
+
+function natAdd($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natMul($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $ap = b; while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = p; $p1 = b; continue; }
+    }
+  }
 }
 
 function natLeq($p0, $p1) {
@@ -265,6 +323,14 @@ function dbl(n) {
   switch ($s.tag) {
     case "Z": { return Z; }
     default: return S(S(dbl($s.pred)));
+  }
+}
+
+function iter(n, f, x) {
+  const $s = n;
+  switch ($s.tag) {
+    case "Z": { return x; }
+    default: return f(iter($s.pred, f, x));
   }
 }
 
@@ -674,6 +740,18 @@ function digitBin(d) {
   }
 }
 
+function numFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), intToNat(digitInt(d))); $p1 = rest; continue; }
+    }
+  }
+}
+
 const tenBin = B0(B1(B0(B1(BZ))));
 
 function binFrom($p0, $p1) {
@@ -863,6 +941,21 @@ function $n$d$n$d$d$n$d$n$d$dlib$dint$m$emod(a, d) {
   return (d === 0n ? 0n : a % d) < 0n ? (d === 0n ? 0n : a % d) + abs(d) : d === 0n ? 0n : a % d;
 }
 
+function wrapUp(size, x) {
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(S(x), size) ? Z : S(x);
+}
+
+function wrapDown(size, x) {
+  const $s = x;
+  switch ($s.tag) {
+    case "Z": { const $s$1 = size; switch ($s$1.tag) {
+  case "Z": { return Z; }
+  default: return $s$1.pred;
+} }
+    default: return $s.pred;
+  }
+}
+
 function landsUp(size, n, x, q, r) {
   const a = binLeBy(r, size, true);
   const b = sumIs(add(x, n), mul(q, size), r);
@@ -916,6 +1009,22 @@ function hintDown(size, n, x) {
 
 function hintDownBy(size, to, at, fuel) {
   return MkLanding(binOfFuel(((($a) => size === 0n ? 0n : $a / size))(at - to), fuel), binOfFuel(at, fuel));
+}
+
+function moved(size, v, x) {
+  const $s = v;
+  switch ($s.tag) {
+    case "Onward": { return iter(numFrom(Z, numDigits($s.tiles)), (z) => wrapUp(size, z), x); }
+    default: return iter(numFrom(Z, numDigits($s.tiles)), (z) => wrapDown(size, z), x);
+  }
+}
+
+function second(w, h, vx, vy, t) {
+  return MkTile(moved(w, vx, t.x), moved(h, vy, t.y));
+}
+
+function after(s, secs, r) {
+  return iter(numFrom(Z, numDigits(secs)), (t) => second(numFrom(Z, numDigits(s.width)), numFrom(Z, numDigits(s.height)), r.vx, r.vy, t), MkTile(numFrom(Z, numDigits(r.x)), numFrom(Z, numDigits(r.y))));
 }
 
 function sideBy(low, mid) {
@@ -1115,6 +1224,10 @@ function report(w, h, secs, text) {
   default: return showInt(binInt($s$1.answer.factor));
 } }
   }
+}
+
+function n1(d) {
+  return numOfDigits(d, Nil);
 }
 
 function n3(d, e, f) {

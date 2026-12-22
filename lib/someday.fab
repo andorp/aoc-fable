@@ -1,0 +1,90 @@
+// lib/someday.fab: "for some number below n", "for none", and what a period says about every number.
+//
+//     import { someBelow, someAt, noneBelow, decideBelow, everyPeriod, leastOf } from "../../lib/someday.fab"
+//
+// Written here (2024 Day 14 part 2). `someBelow(g, n)` tries g at n - 1, ..., 0 (a loop); `someAt` and `noneBelow` prove its two answers
+// from a witness and from a refutation of each, and `decideBelow` decides it from a decision for each number. (`below` of lib/nat.fab is the same for "every number below n".)
+// `everyPeriod`: a test that repeats after p > 0 and fails everywhere below p fails everywhere. `leastOf`: a number that
+// passes after only failures is the `Least` (lib/largest.fab) that passes.
+
+import { Nat, Z, S, natAdd, natSub, natLeq, natLt } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Decided, Passes, Fails, idIsTrue, refute } from "./prop.fab"
+import { natLeqTrans, natLeqRefl, natLeqAntisym, leqSucc, leqFalse, leqPlusFst, plusSucc, plusComm, subBack, falseTrue } from "./natprops.fab"
+import { Least, MkLeast } from "./largest.fab"
+
+function someBelow(g : (Nat) -> Bool, n : Nat) -> Bool = switch n { Z => false; S(k) => g(k) ? true : someBelow(g, k); }
+
+// k is below n or n's last number: the step of both lemmas
+erased function lastOr(i : Nat, k : Nat, li : Id<Bool>[natLeq(S(i), S(k)), true], s : Bool, e : Id<Bool>[natLeq(S(i), k), s]) -> LastOr(i, k) {
+  if (s) { return Earlier(e); }
+  return Last(sameAs(i, k, li, leqFalse(S(i), k, e)));
+}
+data LastOr(i : Nat, k : Nat) { Earlier(e : Id<Bool>[natLeq(S(i), k), true]) | Last(e : Id<Nat>[k, i]) }
+erased function sameAs(i : Nat, k : Nat, p : Id<Bool>[natLeq(i, k), true], q : Id<Bool>[natLeq(S(k), S(i)), true]) -> Id<Nat>[k, i] = sym(natLeqAntisym(i, k, p, q))
+
+erased function noneBelow(g : (Nat) -> Bool, n : Nat, no : (i : Nat, li : Id<Bool>[natLt(i, n), true]) -> Id<Bool>[g(i), false]) -> Id<Bool>[someBelow(g, n), false] = switch n {
+  Z => Refl;
+  S(k) => noneStep(g(k), someBelow(g, k), no(k, natLeqRefl(k)), noneBelow(g, k, (i : Nat, li : Id<Bool>[natLt(i, k), true]) => no(i, natLeqTrans(S(i), k, S(k), li, leqSucc(k)))));
+}
+erased function noneStep(a : Bool, b : Bool, ea : Id<Bool>[a, false], eb : Id<Bool>[b, false]) -> Id<Bool>[a ? true : b, false] {
+  if (a) { return ea; }
+  return eb;
+}
+erased function someAt(g : (Nat) -> Bool, n : Nat, i : Nat, li : Id<Bool>[natLt(i, n), true], yes : Id<Bool>[g(i), true]) -> Id<Bool>[someBelow(g, n), true] = switch n {
+  Z => impossible "nothing is below 0";
+  S(k) => someStep(g, i, k, yes, lastOr(i, k, li, natLeq(S(i), k), Refl), (e : Id<Bool>[natLt(i, k), true]) => someAt(g, k, i, e, yes));
+}
+erased function someStep(g : (Nat) -> Bool, i : Nat, k : Nat, yes : Id<Bool>[g(i), true], o : LastOr(i, k), ih : (e : Id<Bool>[natLt(i, k), true]) -> Id<Bool>[someBelow(g, k), true])
+    -> Id<Bool>[g(k) ? true : someBelow(g, k), true] = switch o {
+  Earlier(e) => someOr(g(k), someBelow(g, k), ih(e));
+  Last(e) => someHere(g(k), someBelow(g, k), trans(cong((z : Nat) => g(z), e), yes));
+}
+erased function someOr(a : Bool, b : Bool, eb : Id<Bool>[b, true]) -> Id<Bool>[a ? true : b, true] { if (a) { return Refl; } return eb; }
+erased function someHere(a : Bool, b : Bool, ea : Id<Bool>[a, true]) -> Id<Bool>[a ? true : b, true] { if (a) { return Refl; } return switch ea { }; }
+
+// decided number by number, when g(i) is decided more cheaply than by running it
+function decideBelow(erased g : (Nat) -> Bool, n : Nat, d : (i : Nat) -> Decided(g(i))) -> Decided(someBelow(g, n)) = switch n {
+  Z => Fails(Refl);
+  S(k) => switch d(k) { Passes(yes) => Passes(someHere(g(k), someBelow(g, k), yes)); Fails(no) => decideMore(g, k, no, decideBelow(g, k, d)); };
+}
+function decideMore(erased g : (Nat) -> Bool, erased k : Nat, erased no : Id<Bool>[g(k), false], more : Decided(someBelow(g, k))) -> Decided(g(k) ? true : someBelow(g, k)) = switch more {
+  Passes(yes) => Passes(someOr(g(k), someBelow(g, k), yes));
+  Fails(none) => Fails(noneStep(g(k), someBelow(g, k), no, none));
+}
+
+// one more failure
+erased function failsNext(f : (Nat) -> Bool, t : Nat, before : (u : Nat, lu : Id<Bool>[natLt(u, t), true]) -> Id<Bool>[f(u), false], now : Id<Bool>[f(t), false], u : Nat, lu : Id<Bool>[natLt(u, S(t)), true])
+    -> Id<Bool>[f(u), false] = failsBy(f, t, before, now, u, lastOr(u, t, lu, natLeq(S(u), t), Refl))
+erased function failsBy(f : (Nat) -> Bool, t : Nat, before : (u : Nat, lu : Id<Bool>[natLt(u, t), true]) -> Id<Bool>[f(u), false], now : Id<Bool>[f(t), false], u : Nat, o : LastOr(u, t)) -> Id<Bool>[f(u), false] = switch o {
+  Earlier(e) => before(u, e);
+  Last(e) => trans(cong((z : Nat) => f(z), sym(e)), now);
+}
+
+// a test with period S(p) that fails below S(p) fails everywhere; `fuel` is at least u
+erased function everyBy(f : (Nat) -> Bool, p : Nat, again : (u : Nat) -> Id<Bool>[f(natAdd(S(p), u)), f(u)], first : (u : Nat, lu : Id<Bool>[natLt(u, S(p)), true]) -> Id<Bool>[f(u), false],
+    fuel : Nat, u : Nat, lu : Id<Bool>[natLeq(u, fuel), true], s : Bool, e : Id<Bool>[natLeq(S(u), S(p)), s]) -> Id<Bool>[f(u), false] {
+  if (s) { return first(u, e); }
+  return switch fuel {
+    Z => switch falseTrue(trans(sym(e), natLeqTrans(u, Z, p, lu, Refl))) { };
+    S(g) => everyBack(f, p, again, u, leqFalse(S(u), S(p), e), everyBy(f, p, again, first, g, natSub(u, S(p)), lessLeft(p, u, g, leqFalse(S(u), S(p), e), lu), natLeq(S(natSub(u, S(p))), S(p)), Refl));
+  };
+}
+erased function everyBack(f : (Nat) -> Bool, p : Nat, again : (u : Nat) -> Id<Bool>[f(natAdd(S(p), u)), f(u)], u : Nat, le : Id<Bool>[natLeq(S(p), u), true], ih : Id<Bool>[f(natSub(u, S(p))), false]) -> Id<Bool>[f(u), false] =
+  trans(cong((z : Nat) => f(z), sym(trans(plusComm(S(p), natSub(u, S(p))), subBack(S(p), u, le)))), trans(again(natSub(u, S(p))), ih))
+erased function lessLeft(p : Nat, u : Nat, g : Nat, le : Id<Bool>[natLeq(S(p), u), true], lu : Id<Bool>[natLeq(u, S(g)), true]) -> Id<Bool>[natLeq(natSub(u, S(p)), g), true] =
+  natLeqTrans(natSub(u, S(p)), natAdd(natSub(u, S(p)), p), g, leqPlusFst(natSub(u, S(p)), p),
+    trans(cong((z : Nat) => natLeq(z, S(g)), trans(sym(plusSucc(natSub(u, S(p)), p)), subBack(S(p), u, le))), lu))
+erased function everyPeriod(f : (Nat) -> Bool, p : Nat, again : (u : Nat) -> Id<Bool>[f(natAdd(S(p), u)), f(u)], first : (u : Nat, lu : Id<Bool>[natLt(u, S(p)), true]) -> Id<Bool>[f(u), false], u : Nat)
+    -> Id<Bool>[f(u), false] = everyBy(f, p, again, first, u, u, natLeqRefl(u), natLeq(S(u), S(p)), Refl)
+
+// passes at t, after only failures
+erased function leastOf(f : (Nat) -> Bool, t : Nat, now : Id<Bool>[f(t), true], before : (u : Nat, lu : Id<Bool>[natLt(u, t), true]) -> Id<Bool>[f(u), false]) -> Least((u : Nat) => IsTrue(f(u)), t) =
+  MkLeast(idIsTrue(f(t), now), (m : Nat, h : IsTrue(f(m))) => leastBy(f, t, before, m, h, natLeq(t, m), Refl))
+erased function leastBy(f : (Nat) -> Bool, t : Nat, before : (u : Nat, lu : Id<Bool>[natLt(u, t), true]) -> Id<Bool>[f(u), false], m : Nat, h : IsTrue(f(m)), s : Bool, e : Id<Bool>[natLeq(t, m), s]) -> IsTrue(natLeq(t, m)) {
+  if (s) { return idIsTrue(natLeq(t, m), e); }
+  return switch refute(f(m), before(m, leqFalse(t, m, e)), h) { };
+}
+
+export { someBelow, someAt, noneBelow, decideBelow, failsNext, everyPeriod, leastOf }

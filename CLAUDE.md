@@ -237,6 +237,9 @@ From its part 2: `decadd.fab` (`plusNum(x, y)`, the sum of two `Num`s written di
 `addLow` + `addLowIs`, the sum last digit first; `low` with `lowReverse`, `reverseLow`: a numeral read from its last digit).
 From 2024 Day 14: `wrap.fab` (a circle of `size` places walked one step at a time, `wrapUp`/`wrapDown`, and where n steps lead: `upLands`, x + n = q · size + r, and `downLands`,
 r + n = q · size + x, the first one undone; `landsUp`/`landsDown`, the equations as tests in binary with hints `hintUp`/`hintDown`), and `tallybin.fab` (`tallyBin` + `tallyBinIs`: `tally` in binary, as a loop).
+From its part 2: `crowd.fab` (`most`, `inSpan`, `coverOk` + `coverSound`: no window of k numbers holds more than half of them, whatever its start, from a chain of a few wider windows; `mostLess`, `tallyMono`),
+`someday.fab` (`someBelow` with `someAt`, `noneBelow`, `decideBelow`: "for some number below n" decided with evidence; `everyPeriod`: a test that repeats after p and fails below p fails everywhere; `failsNext`, `leastOf`),
+`roundUp`, `roundDown` (`wrap.fab`; size · k steps end where they began).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -484,7 +487,8 @@ bounds over every plan of the whole arcade, with a uniqueness theorem for both n
 none", each about every pair of presses) into them, Cramer's rule in naturals with every difference written as a sum and the other sign by exchanging the axes, and an exchange
 argument as an induction on the presses traded away, for the machines with many winning ways (2024 Day 13), and an input changed before the same certified program
 runs on it, the change a function of the specification (numerals added digit by digit, proven), with a theorem that says in the puzzle's words what a changed machine means (2024 Day 13 part 2), and modular arithmetic specified as a walk with a teleport at the edge, the
-jump to its end a tested division, and walking back as the same theorem with start and end exchanged (2024 Day 14).
+jump to its end a tested division, and walking back as the same theorem with start and end exchanged (2024 Day 14), and a question the puzzle leaves open made a specification with the evidence for the choice beside it,
+"the first second" searched with a verdict per second from two short calendars (one coordinate each, their periods proven), a claim about every window from a chain of wider ones, and "never" as a theorem from the period (2024 Day 14 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2225,6 +2229,17 @@ effect function main() -{IO}-> Unit {
   plain `cannot unify`. So a budget error at a product of binary numbers can simply mean that a factor is the wrong one: compare the factors one by one.
 - `default` is a reserved word (``lex error: `default` is a JavaScript reserved word and cannot be used as an identifier``).
 - **`totality error: … it reaches `bitsOf``**: a hint function that halves an `Int` keeps the whole program out of the pins. Take the fuel from a `Bin`'s length instead (`bitsUpTo`, `lib/cramer.fab`'s `width`).
+
+### The release, 0.48.1 (2024 Day 14 part 2)
+
+- **An open question needs a specification and a robustness check, of the specification itself.** "A picture" has no definition. Write one sentence as a type, then vary its constant and try unrelated readings in the reference: boxes of 1/4 to 1/2 of the space and
+  five other criteria all name the same second, and 1/5 is too small (221 of 500 robots). We first counted windows on each axis alone, which suggested that 1/5 works and that 1/2 doesn't: both wrong for boxes.
+- **A shortcut can need a tighter constant than the specification.** With half the space, every day of either axis is crowded by chance (all 101 and all 103), no second is ruled out, and the program ran for over 50 s, though 6516 would still be the only answer.
+- **A hint that only saves time hides its bugs.** A chain of windows that fails its test makes a day "busy", never the answer wrong. Time the program, and count how often the slow path runs.
+- **Time the slow path by itself.** On the input `look` runs once and its hint is right. An input with two different majorities (`cases/two-majorities`, and one at full size) took 5.7 s for one second; a test per column before the boxes made it about 2 s.
+- **A generator can ask for the impossible.** Robots on 9 × 6 tiles repeat after 18 seconds, not 54, so no input meets for the first time at second 31. Use sizes without a common factor for late answers, and keep one case with a common factor.
+- **A list of proof-carrying days as a circle**: `Now` holds the current day, the days that remain and a proof that they end at the size; at the end it takes the first day's list again. No index into a table, no remainder.
+- `Never` is reserved as a constructor name too (``type error: `Never` is a reserved builtin name and cannot be redefined``).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

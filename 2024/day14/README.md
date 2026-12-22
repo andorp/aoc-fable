@@ -179,3 +179,164 @@ That took about 25 s more, 2 s for each robot. Walking a robot through all 100 s
 - **The numbers 101, 103 and 100**, pinned as their text, and that the optional arguments are used as given.
 - **That the program always answers.** A failed test is a refusal. The sweep (200 random files) and the input had none.
 - **The compiler**, and `showInt`. `shownIs` proves that the text printed is `showInt` of the safety factor.
+
+# Part 2
+
+**Puzzle.** "Very rarely, most of the robots should arrange themselves into a picture of a Christmas tree. What is the fewest number of seconds that must elapse?"
+There is no example, no picture, and no size. For our input the reference ([`reference/part2.py`](reference/part2.py)) gives **6516**.
+
+Most people solve this one by looking at pictures. A program has to say what it looks for, and a certified one has to say it in a type.
+
+Today's ideas:
+
+- **A specification of something the puzzle leaves open.** We choose one sentence, write it down, and look for evidence that the choice doesn't matter.
+- **Two short periods in place of one long one.** 204 tests of one coordinate each rule out every second before the answer.
+- **"No window is too full"** as a chain of a few wider windows, with a theorem that they cover every start.
+- **"Never" as a theorem.** The robots repeat, so a search that ends without a hit is a proof about every second there is.
+
+## 5. What is a picture?
+
+"Most of the robots" is more than half of them. A picture is in one place, so most of the robots are close together. How close is our choice: in one box, a third as wide and a third as tall as the space.
+
+```fable
+function crowded(w : Nat, h : Nat, n : Nat, ts : List<Tile>, l : Nat, t : Nat) -> Bool = most(tally<Tile>((z : Tile) => inBox(l, third(w), t, third(h), z), ts), n)
+function eggIn(w : Nat, h : Nat, n : Nat, ts : List<Tile>) -> Bool = someBelow((l : Nat) => someBelow((t : Nat) => crowded(w, h, n, ts, l, t), h), w)
+```
+
+`egg(w, h, rs, t)` says it of the robots' tiles at second t, after part 1's walk. The question is about the first such second:
+
+```fable
+data Answer(w : Num, h : Num, rs : List<Robot>) { MkAnswer(seconds : Nat, erased ok : Least((t : Nat) => IsTrue(egg(w, h, rs, t)), seconds)) }
+```
+
+`Least` ([`lib/largest.fab`](../../lib/largest.fab)) says that this second has the property and that every second with it is at least as late. `oneAnswer` proves that no input has two answers.
+
+No proof can say that this is what the author of the puzzle meant. What we have is evidence, measured with the reference:
+
+| reading | best second | its value | the next best |
+|---|---|---|---|
+| no two robots on one tile | 6516 | 500 different tiles | 499 |
+| smallest safety factor (part 1's number) | 6516 | 1.03 · 10⁸ | 1.32 · 10⁸ |
+| longest line in a row | 6516 | 31 | 6 |
+| smallest spread | 6516 | 740 | 1110 |
+| robots next to another robot | 6516 | 357 | 211 |
+
+The size of the box matters little either. We counted the fullest box at every one of the 10,403 seconds:
+
+| box | fullest box, at 6516 | the next best second |
+|---|---|---|
+| 1/5 of the width and height | 221 of 500 | 82 |
+| 1/4 | 268 | 112 |
+| 1/3 | 354 | 156 |
+| 2/5 | 361 | 189 |
+| 1/2 | 375 | 239 |
+
+From a quarter to a half, 6516 is the only second with more than 250. A fifth is too small for this tree, and the answer would be `never`. A half would still be right, but section 6's shortcut would be lost: random robots put more than half of
+themselves into some half of the columns on *every* day. `part2.py --draw` shows the tree.
+
+## 6. Rows and columns have their own calendars
+
+The naive check of one second counts the robots in 101 · 103 boxes, 5 million steps, for thousands of seconds. But a robot's column repeats every 101 seconds, and its row every 103. If a box holds most of
+the robots, then so do its columns, and so do its rows. So we ask 101 + 103 questions about one coordinate, and a second can only be the answer if its column day *and* its row day pass.
+
+On our input one column day of 101 passes (at most 380 robots in 33 columns; the next has 196) and one row day of 103 (387; the next has 197). The Chinese remainder theorem would give the second right away. We walk the calendar
+instead, one look at two verdicts per second: 6517 steps cost little, there is no case for sizes with a common factor, and "no second before" needs no argument about congruences.
+
+The proof that a robot returns to its column is part 1's jump, used once more. 101 seconds of k steps are k times round:
+
+```fable
+erased function roundUp(size : Nat, k : Nat, x : Nat, lx : Id<Bool>[natLeq(S(x), size), true]) -> Id<Nat>[iter<Nat>(natMul(size, k), (z : Nat) => wrapUp(size, z), x), x] =
+  upLands(size, natMul(size, k), x, k, x, roundSum(size, k, x), lx, lx)
+```
+
+([`lib/wrap.fab`](../../lib/wrap.fab).) It needs x inside the space. A robot that starts at column 105 of 101 walks away and never comes back.
+
+## 7. No third of the columns is crowded
+
+A quiet verdict is a claim about every start of a window:
+
+```fable
+function Calm(size : Num, ks : List<Walk>, a : Nat) -> Type = (l : Nat, li : Id<Bool>[natLt(l, numValue(size)), true]) ->
+```
+
+101 starts times 500 robots times 204 days are 10 million range checks. A few wider windows are enough: if the columns from a to c + 32 hold at most half of the robots, then so does every
+window of 33 that starts between a and c, because it lies inside. So the proposal is a list of such c, each as large as possible, and the test counts once for each ([`lib/crowd.fab`](../../lib/crowd.fab), new):
+
+```fable
+function coverOk(w : Bin, k : Bin, n : Bin, xs : List<Bin>, from : Bin, cuts : List<Bin>) -> Bool = switch cuts {
+  Nil => binLeq(w, from);
+  Cons(c, rest) => fewIn(n, xs, from, add(c, k)) ? coverOk(w, k, n, xs, inc(c), rest) : false;
+}
+```
+
+`coverSound` proves the claim for every start. Where the links begin and end comes from prefix sums in plain code, and nothing trusts it: a chain with a hole fails the test, and the day counts as busy, which costs time and no correctness.
+
+The verdicts are kept in a family indexed by the day, `Days(size, ks)[a, m]`: m verdicts from day a on. Each day's coordinates are the day before's plus the speeds, tested with part 1's `landsUp` and `landsDown` for one second.
+
+## 8. The search
+
+```fable
+data Now(size : Num, ks : List<Walk>, t : Nat) {
+  MkNow<a : Nat, m : Nat>(verdict : Verdict(size, ks, a), more : Days(size, ks)[S(a), m], erased same : Id<List<Nat>>[rowOf(numValue(size), t, ks), rowOf(numValue(size), a, ks)], erased end : Id<Nat>[natAdd(S(a), m), numValue(size)])
+}
+```
+
+"Second t looks like day a, and m more verdicts follow before the circle closes." `next` moves both on by one, and after the last verdict it starts at the first again, which `rowRound` justifies. `search` holds one `Now` per axis and a proof that
+nothing happened before t:
+
+- a quiet verdict on either axis rules t out (`quietX`, `quietY`);
+- if both are busy, `look` decides. A proposed box is tried first. If it is not full, all boxes are tried, but for the left columns whose own third of the space holds too few robots (`tryColumns`).
+
+`look` returns `Decided(egg(w, h, rs, t))`: the box is there, or it is proven that none is. A "no" has to be proven too: if the program could just skip a second it can't settle, "the fewest" would be false. Two different majorities, one in the columns and another in the
+rows, get this far and are refuted ([`cases/two-majorities`](cases/two-majorities)).
+
+If w · h seconds pass without a hit, the program says `never`, and that is a theorem about all seconds:
+
+```fable
+  First(answer : Answer(w, h, rs)) | NotEver(erased no : (t : Nat) -> Id<Bool>[egg(w, h, rs, t), false]) | Refused(why : String)
+```
+
+`everyPeriod` ([`lib/someday.fab`](../../lib/someday.fab), new) says that a test which repeats after p and fails below p fails everywhere. After w · h seconds every robot is back. The real period can be shorter: on 9 × 6 tiles it is 18 seconds. We noticed when our generator
+couldn't make robots meet for the first time at second 31 there. The proof only needs *a* period. The puzzle's example is a `never` as well; nobody claimed a tree for it.
+
+(`Never` is a reserved name, so the constructor is `NotEver`.)
+
+## Running it
+
+```
+fable run 2024/day14/part2.fab 2024/day14/input            # 6516
+fable run 2024/day14/part2.fab 2024/day14/cases/cluster 9 7  # 31: the space is 9 wide and 7 tall
+scripts/run.sh 2024 14 2                                   # both bundles, with timings
+python3 2024/day14/reference/part2.py 2024/day14/input --draw
+python3 2024/day14/reference/part2.py 2024/day14/input --readings
+python3 2024/day14/reference/sweep2.py                     # random robots with planted meetings, against the second-by-second search
+```
+
+Both bundles take 0.25 s on the input, 1.3 s on ten times the robots and 14 s on a hundred times (50,000 robots, 1.5 GB: every day's coordinates are kept until the test has run). A second that is busy on both axes and shows nothing took about
+2 s with 500 robots in our test (one pair of different majorities), and more if many columns are crowded; our input has none. `fable check` takes 15 s, of which part 1's file and the library take 9.
+
+## Try breaking it
+
+Each of these is a type error at the step that needs what was dropped (we removed the pins first, since a failing pin hides other errors):
+
+- **Call every day quiet** (`trivial` for the chain's result): `cannot unify Truth with IsTrue(coverOk(size.bin, k, n, xs, BZ, cuts))`.
+- **Skip the test of a day's coordinates**: `cannot unify Truth with IsTrue(stepOk(size.bin, ks, xs, qs, ys))`.
+- **Walk back where a robot goes onward**: `cannot unify IsTrue(stepsTo(…)) with IsTrue(landsUp(size.bin, n.bin, x, q, y))`.
+- **Skip a second that neither axis settles**: `cannot unify Before(w, h, rs, t) with Before(w, h, rs, S(t))`.
+- **Print the second after**: `cannot unify Least(…, t) with Least(…, S(t))`.
+- **Search one second fewer**: `cannot unify Id<Nat>[natAdd(S(p), Z), S(p)] with Id<Nat>[natAdd(p, Z), S(p)]`.
+- **Forget to move the columns on**: `cannot unify Now(w, …, t) with Now(w, …, S(t))`.
+- **Skip the test that robots start inside**: `cannot unify Truth with IsTrue(startsIn(w.bin, …))`.
+
+**Caught only by a pin.** With a quarter in place of a third everywhere, in the specification, the program and the hints, everything checks. It even prints 6516, but `never` for [`cases/cluster`](cases/cluster).
+`boxes` refuses it: five small drawings on 9 × 6 tiles that fix the size of the box (one tile further apart is too far) and that two of four robots are not most.
+
+## What is *not* proven
+
+- **That this is the picture.** "More than half of the robots in a box a third as wide and as tall as the space" is our reading of "most of the robots should arrange themselves into a picture". The table in section 5 is evidence, not a proof. An input whose tree is larger than
+  a third of the space would get another answer or `never`. The box doesn't wrap around the edges ([`cases/over-the-edge`](cases/over-the-edge)).
+- **The specification of the walk**, and the grammar, from part 1.
+- **That the program is fast.** The hints only save time. With useless chains every second needs the slow look, by our estimate hours for a run (we stopped one after a minute). A wrong coordinate is a refusal.
+- **How large a space may be.** The days of an axis are built by a plain recursion: a space of 3 × 2,000 tiles works, 3 × 5,000 overflows node's stack. The search also walks up to w · h seconds: 2,000 × 2,000 tiles
+  with three robots and no early answer didn't finish in 90 s.
+- **The compiler**, and `showInt`. `shownIs` proves that the text printed is `showInt` of the second.

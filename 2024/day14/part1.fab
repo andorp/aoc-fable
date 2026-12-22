@@ -325,3 +325,6 @@ effect function main() -{IO}-> Unit {
   });
   return {};
 }
+
+// for part 2
+export { Speed, Onward, Back, Robot, MkRobot, MkSpace, Tile, MkTile, moved, second, after, asValues, apartAxes, robotText, robotGuess, realWidth, realHeight, n1, tile, argument }

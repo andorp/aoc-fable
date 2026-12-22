@@ -7,20 +7,25 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4936 lines, `js/part1.opt.js`: 1196 lines.
+`js/part1.js`: 4936 lines, `js/part1.opt.js`: 1309 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example 11 7` | `12` | same | same |
 | `input` | `217132650` | same | same |
+| `cases/at-start 9 6` | `0` | same | same |
 | `cases/bad-seconds 11 7 -1` | `refused: the seconds are not a number` | same | same |
 | `cases/blank-line` | `refused: not a list of robots (p=x,y v=x,y on each line)` | same | same |
+| `cases/cluster 9 7` | `0` | same | same |
+| `cases/common-factor 9 6` | `0` | same | same |
 | `cases/cut-short` | `refused: not a list of robots (p=x,y v=x,y on each line)` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/empty-quadrant 11 7` | `0` | same | same |
 | `cases/even-size 4 6 3` | `9` | same | same |
+| `cases/exactly-half 9 6` | `0` | same | same |
 | `cases/fast 11 7` | `8` | same | same |
 | `cases/full-circles 11 7 3` | `2` | same | same |
+| `cases/last-second 9 7` | `0` | same | same |
 | `cases/leading-zero 11 7` | `12` | same | same |
 | `cases/long-time 11 7 1000000000000000000000000000001` | `6` | same | same |
 | `cases/minus-zero 11 7` | `1` | same | same |
@@ -30,7 +35,44 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/one-tile 1 1` | `0` | same | same |
 | `cases/outside 11 7` | `refused: p=11,3 v=-1,0 starts outside the space` | same | same |
 | `cases/outside-below 11 7` | `refused: p=1,7 v=1,1 starts outside the space` | same | same |
+| `cases/over-the-edge 9 7` | `0` | same | same |
 | `cases/plus-sign` | `refused: not a list of robots (p=x,y v=x,y on each line)` | same | same |
 | `cases/standing 11 7` | `2` | same | same |
+| `cases/two-majorities 9 6` | `0` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6194 lines, `js/part2.opt.js`: 2021 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example 11 7` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `input` | `6516` | same | same |
+| `cases/at-start 9 6` | `0` | same | same |
+| `cases/bad-seconds 11 7 -1` | `0` | same | same |
+| `cases/blank-line` | `refused: not a list of robots (p=x,y v=x,y on each line)` | same | same |
+| `cases/cluster 9 7` | `31` | same | same |
+| `cases/common-factor 9 6` | `13` | same | same |
+| `cases/cut-short` | `refused: not a list of robots (p=x,y v=x,y on each line)` | same | same |
+| `cases/empty` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/empty-quadrant 11 7` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/even-size 4 6 3` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/exactly-half 9 6` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/fast 11 7` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/full-circles 11 7 3` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/last-second 9 7` | `62` | same | same |
+| `cases/leading-zero 11 7` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/long-time 11 7 1000000000000000000000000000001` | `8` | same | same |
+| `cases/minus-zero 11 7` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/negative-position` | `refused: not a list of robots (p=x,y v=x,y on each line)` | same | same |
+| `cases/no-width 0 7` | `refused: p=0,0 v=1,1 starts outside the space` | same | same |
+| `cases/now 11 7 0` | `8` | same | same |
+| `cases/one-tile 1 1` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/outside 11 7` | `refused: p=11,3 v=-1,0 starts outside the space` | same | same |
+| `cases/outside-below 11 7` | `refused: p=1,7 v=1,1 starts outside the space` | same | same |
+| `cases/over-the-edge 9 7` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/plus-sign` | `refused: not a list of robots (p=x,y v=x,y on each line)` | same | same |
+| `cases/standing 11 7` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
+| `cases/two-majorities 9 6` | `never: at no second are most of the robots in one box a third as wide and as tall as the space` | same | same |
 
 **All builds agree with `fable run`.**

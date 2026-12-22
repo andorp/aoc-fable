@@ -1,6 +1,6 @@
 // lib/wrap.fab: walking around a circle of tiles, one at a time, and landing without the walk.
 //
-//     import { wrapUp, wrapDown, landsUp, landsUpSound, landsDown, landsDownSound, Landing, MkLanding, hintUp, hintDown } from "../../lib/wrap.fab"
+//     import { wrapUp, wrapDown, landsUp, landsUpSound, landsDown, landsDownSound, roundUp, roundDown, Landing, MkLanding, hintUp, hintDown } from "../../lib/wrap.fab"
 //
 // Written here (2024 Day 14). The places are 0 .. size - 1. `wrapUp(size, x)` goes to the next one, and from the last one
 // to 0; `wrapDown(size, x)` goes back, and from 0 to the last one. n steps are `iter(n, ...)` (lib/iter.fab): a
@@ -14,6 +14,8 @@
 // The first is an induction on n that peels one step off x + n and, at the edge, one round off q. The second is the first,
 // walked back: a step down undoes a step up (`downUp`), so n steps down undo n steps up (`undo`).
 //
+// `roundUp`, `roundDown` (part 2): size * k steps end where they started.
+//
 // `landsUp` and `landsDown` are the two equations as tests in binary, for an untrusted quotient q and place r
 // (`hintUp`, `hintDown`: plain `Int` division). Their cost depends on the digits of n, not on n.
 
@@ -22,7 +24,7 @@ import { IsTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { both, andL, andR, idIsTrue, isTrueId } from "./prop.fab"
 import { natEq, predN } from "./nat.fab"
-import { natSound, natEqOf, leqFalse, natLeqAntisym, leqLtAbsurd, leqPlusFst, plusSucc, plusZero, plusAssoc, plusCancelL, remUnique, natLeqTrans } from "./natprops.fab"
+import { natSound, natEqOf, leqFalse, natLeqAntisym, leqLtAbsurd, leqPlusFst, plusSucc, plusZero, plusAssoc, plusCancelL, remUnique, natLeqTrans, plusComm, mulComm } from "./natprops.fab"
 import { iter, iterFirst } from "./iter.fab"
 import { Bin, BZ, B0, B1, toNat, add, mul, addSound, mulSound, sumIs, sumIsSound, binLt, binLtSound, binInt, binOfFuel } from "./bin.fab"
 import { emod } from "./int.fab"
@@ -122,6 +124,19 @@ erased function landsDownSound(size : Bin, n : Bin, x : Bin, q : Bin, r : Bin, i
     binLtSound(x, size, inside), binLtSound(r, size, andL(binLt(r, size), sumIs(add(r, n), mul(q, size), x), h)))
 
 // ---------------------------------------------------------------------------
+// W4b. All the way round (2024 Day 14 part 2)
+// ---------------------------------------------------------------------------
+
+// size * k steps are k times round, and end where they started, up or down. Only for a place inside: from outside, a walk up
+// never comes back (so `iterPeriod` of lib/iter.fab, which asks for every start, doesn't apply)
+erased function roundUp(size : Nat, k : Nat, x : Nat, lx : Id<Bool>[natLeq(S(x), size), true]) -> Id<Nat>[iter<Nat>(natMul(size, k), (z : Nat) => wrapUp(size, z), x), x] =
+  upLands(size, natMul(size, k), x, k, x, roundSum(size, k, x), lx, lx)
+erased function roundDown(size : Nat, k : Nat, x : Nat, lx : Id<Bool>[natLeq(S(x), size), true]) -> Id<Nat>[iter<Nat>(natMul(size, k), (z : Nat) => wrapDown(size, z), x), x] =
+  downLands(size, natMul(size, k), x, k, x, roundSum(size, k, x), lx, lx)
+erased function roundSum(size : Nat, k : Nat, x : Nat) -> Id<Nat>[natAdd(x, natMul(size, k)), natAdd(natMul(k, size), x)] =
+  trans(plusComm(x, natMul(size, k)), cong((z : Nat) => natAdd(z, x), mulComm(size, k)))
+
+// ---------------------------------------------------------------------------
 // W5. The proposals, not proven
 // ---------------------------------------------------------------------------
 
@@ -134,4 +149,4 @@ function hintUpBy(size : Int, far : Int, fuel : Nat) -> Landing = MkLanding(binO
 function hintDown(size : Bin, n : Bin, x : Bin) -> Landing = hintDownBy(binInt(size), binInt(x) - binInt(n), emod(binInt(x) - binInt(n), binInt(size)), bitsUpTo(add(size, n)))
 function hintDownBy(size : Int, to : Int, at : Int, fuel : Nat) -> Landing = MkLanding(binOfFuel((at - to) / size, fuel), binOfFuel(at, fuel))
 
-export { wrapUp, wrapDown, upInside, downUp, upLands, undo, downLands, landsUp, landsDown, landsUpSound, landsDownSound, Landing, MkLanding, hintUp, hintDown }
+export { wrapUp, wrapDown, upInside, downUp, upLands, undo, downLands, landsUp, landsDown, landsUpSound, landsDownSound, roundUp, roundDown, Landing, MkLanding, hintUp, hintDown }
