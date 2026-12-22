@@ -1,0 +1,137 @@
+// lib/wrap.fab: walking around a circle of tiles, one at a time, and landing without the walk.
+//
+//     import { wrapUp, wrapDown, landsUp, landsUpSound, landsDown, landsDownSound, Landing, MkLanding, hintUp, hintDown } from "../../lib/wrap.fab"
+//
+// Written here (2024 Day 14). The places are 0 .. size - 1. `wrapUp(size, x)` goes to the next one, and from the last one
+// to 0; `wrapDown(size, x)` goes back, and from 0 to the last one. n steps are `iter(n, ...)` (lib/iter.fab): a
+// specification with no remainder in it, which can be read as "run into the edge, come in on the other side".
+//
+// Where n steps lead is a division, stated here with sums, so that nothing is cut at 0:
+//
+//   upLands     x + n = q * size + r  with x, r < size: n steps up from x lead to r
+//   downLands   r + n = q * size + x  with x, r < size: n steps down from x lead to r
+//
+// The first is an induction on n that peels one step off x + n and, at the edge, one round off q. The second is the first,
+// walked back: a step down undoes a step up (`downUp`), so n steps down undo n steps up (`undo`).
+//
+// `landsUp` and `landsDown` are the two equations as tests in binary, for an untrusted quotient q and place r
+// (`hintUp`, `hintDown`: plain `Int` division). Their cost depends on the digits of n, not on n.
+
+import { Nat, Z, S, natAdd, natMul, natLeq } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR, idIsTrue, isTrueId } from "./prop.fab"
+import { natEq, predN } from "./nat.fab"
+import { natSound, natEqOf, leqFalse, natLeqAntisym, leqLtAbsurd, leqPlusFst, plusSucc, plusZero, plusAssoc, plusCancelL, remUnique, natLeqTrans } from "./natprops.fab"
+import { iter, iterFirst } from "./iter.fab"
+import { Bin, BZ, B0, B1, toNat, add, mul, addSound, mulSound, sumIs, sumIsSound, binLt, binLtSound, binInt, binOfFuel } from "./bin.fab"
+import { emod } from "./int.fab"
+
+// ---------------------------------------------------------------------------
+// W1. One step
+// ---------------------------------------------------------------------------
+
+// the next place, and 0 after the last one
+function wrapUp(size : Nat, x : Nat) -> Nat = natEq(S(x), size) ? Z : S(x)
+// the place before, and the last one before 0
+function wrapDown(size : Nat, x : Nat) -> Nat = switch x { Z => predN(size); S(k) => k; }
+
+// x + 1 is the size or below it
+erased function nextLess(size : Nat, x : Nat, lx : Id<Bool>[natLeq(S(x), size), true], ne : Id<Bool>[natEq(S(x), size), false]) -> Id<Bool>[natLeq(S(S(x)), size), true] =
+  nextLessBy(size, x, lx, ne, natLeq(size, S(x)), Refl)
+erased function nextLessBy(size : Nat, x : Nat, lx : Id<Bool>[natLeq(S(x), size), true], ne : Id<Bool>[natEq(S(x), size), false], s : Bool, e : Id<Bool>[natLeq(size, S(x)), s])
+    -> Id<Bool>[natLeq(S(S(x)), size), true] {
+  if (s) { return switch trans(sym(isTrueId(natEq(S(x), size), natEqOf(S(x), size, natLeqAntisym(S(x), size, lx, e)))), ne) { }; }
+  return leqFalse(size, S(x), e);
+}
+
+// a step up stays inside, and a step down undoes it
+erased function upInside(size : Nat, x : Nat, lx : Id<Bool>[natLeq(S(x), size), true]) -> Id<Bool>[natLeq(S(wrapUp(size, x)), size), true] =
+  upInsideBy(size, x, lx, natEq(S(x), size), Refl)
+erased function upInsideBy(size : Nat, x : Nat, lx : Id<Bool>[natLeq(S(x), size), true], s : Bool, e : Id<Bool>[natEq(S(x), size), s])
+    -> Id<Bool>[natLeq(S(s ? Z : S(x)), size), true] {
+  if (s) { return natLeqTrans(S(Z), S(x), size, Refl, lx); }
+  return nextLess(size, x, lx, e);
+}
+erased function downUp(size : Nat, x : Nat) -> Id<Nat>[wrapDown(size, wrapUp(size, x)), x] = downUpBy(size, x, natEq(S(x), size), Refl)
+erased function downUpBy(size : Nat, x : Nat, s : Bool, e : Id<Bool>[natEq(S(x), size), s]) -> Id<Nat>[wrapDown(size, s ? Z : S(x)), x] {
+  if (s) { return cong((z : Nat) => predN(z), sym(natSound(S(x), size, idIsTrue(natEq(S(x), size), e)))); }
+  return Refl;
+}
+
+// ---------------------------------------------------------------------------
+// W2. n steps up
+// ---------------------------------------------------------------------------
+
+// n steps up from x lead to the remainder of x + n
+erased function upLands(size : Nat, n : Nat, x : Nat, q : Nat, r : Nat, e : Id<Nat>[natAdd(x, n), natAdd(natMul(q, size), r)],
+    lx : Id<Bool>[natLeq(S(x), size), true], lr : Id<Bool>[natLeq(S(r), size), true]) -> Id<Nat>[iter<Nat>(n, (z : Nat) => wrapUp(size, z), x), r] = switch n {
+  Z => remUnique(Z, q, size, x, r, trans(sym(plusZero(x)), e), lx, lr);
+  S(m) => trans(sym(iterFirst<Nat>(m, (z : Nat) => wrapUp(size, z), x)), upBy(size, m, x, q, r, trans(sym(plusSucc(x, m)), e), lx, lr, natEq(S(x), size), Refl));
+}
+// ... after the first of them, which is to x + 1, or to 0 with one round less to go
+erased function upBy(size : Nat, m : Nat, x : Nat, q : Nat, r : Nat, e : Id<Nat>[S(natAdd(x, m)), natAdd(natMul(q, size), r)],
+    lx : Id<Bool>[natLeq(S(x), size), true], lr : Id<Bool>[natLeq(S(r), size), true], s : Bool, es : Id<Bool>[natEq(S(x), size), s])
+    -> Id<Nat>[iter<Nat>(m, (z : Nat) => wrapUp(size, z), s ? Z : S(x)), r] {
+  if (s) { return upEdge(size, m, x, q, r, e, lx, lr, natSound(S(x), size, idIsTrue(natEq(S(x), size), es))); }
+  return upLands(size, m, S(x), q, r, e, nextLess(size, x, lx, es), lr);
+}
+erased function upEdge(size : Nat, m : Nat, x : Nat, q : Nat, r : Nat, e : Id<Nat>[S(natAdd(x, m)), natAdd(natMul(q, size), r)],
+    lx : Id<Bool>[natLeq(S(x), size), true], lr : Id<Bool>[natLeq(S(r), size), true], edge : Id<Nat>[S(x), size])
+    -> Id<Nat>[iter<Nat>(m, (z : Nat) => wrapUp(size, z), Z), r] = switch q {
+  Z => switch leqLtAbsurd(size, r, trans(cong((z : Nat) => natLeq(size, z), sym(e)), trans(cong((z : Nat) => natLeq(z, S(natAdd(x, m))), sym(edge)), leqPlusFst(S(x), m))), lr) { };
+  S(p) => upLands(size, m, Z, p, r, plusCancelL(size, m, natAdd(natMul(p, size), r),
+      trans(cong((z : Nat) => natAdd(z, m), sym(edge)), trans(e, plusAssoc(size, natMul(p, size), r)))),
+    natLeqTrans(S(Z), S(x), size, Refl, lx), lr);
+}
+
+// ---------------------------------------------------------------------------
+// W3. n steps down
+// ---------------------------------------------------------------------------
+
+// n steps down undo n steps up
+erased function undo(size : Nat, n : Nat, x : Nat) -> Id<Nat>[iter<Nat>(n, (z : Nat) => wrapDown(size, z), iter<Nat>(n, (z : Nat) => wrapUp(size, z), x)), x] = switch n {
+  Z => Refl;
+  S(m) => trans(sym(iterFirst<Nat>(m, (z : Nat) => wrapDown(size, z), wrapUp(size, iter<Nat>(m, (z : Nat) => wrapUp(size, z), x)))),
+    trans(cong((y : Nat) => iter<Nat>(m, (z : Nat) => wrapDown(size, z), y), downUp(size, iter<Nat>(m, (z : Nat) => wrapUp(size, z), x))), undo(size, m, x)));
+}
+// n steps down from x lead to the place from which n steps up lead to x
+erased function downLands(size : Nat, n : Nat, x : Nat, q : Nat, r : Nat, e : Id<Nat>[natAdd(r, n), natAdd(natMul(q, size), x)],
+    lx : Id<Bool>[natLeq(S(x), size), true], lr : Id<Bool>[natLeq(S(r), size), true]) -> Id<Nat>[iter<Nat>(n, (z : Nat) => wrapDown(size, z), x), r] =
+  trans(cong((y : Nat) => iter<Nat>(n, (z : Nat) => wrapDown(size, z), y), sym(upLands(size, n, r, q, x, e, lr, lx))), undo(size, n, r))
+
+// ---------------------------------------------------------------------------
+// W4. The equations as tests in binary
+// ---------------------------------------------------------------------------
+
+function landsUp(size : Bin, n : Bin, x : Bin, q : Bin, r : Bin) -> Bool = both(binLt(r, size), sumIs(add(x, n), mul(q, size), r))
+function landsDown(size : Bin, n : Bin, x : Bin, q : Bin, r : Bin) -> Bool = both(binLt(r, size), sumIs(add(r, n), mul(q, size), x))
+
+// what a passed `sumIs` says about the numbers
+erased function sumOfTest(a : Bin, n : Bin, q : Bin, size : Bin, b : Bin, h : IsTrue(sumIs(add(a, n), mul(q, size), b)))
+    -> Id<Nat>[natAdd(toNat(a), toNat(n)), natAdd(natMul(toNat(q), toNat(size)), toNat(b))] =
+  trans(sym(addSound(a, n)), trans(sumIsSound(add(a, n), mul(q, size), b, h), cong((z : Nat) => natAdd(z, toNat(b)), mulSound(q, size))))
+
+erased function landsUpSound(size : Bin, n : Bin, x : Bin, q : Bin, r : Bin, inside : IsTrue(binLt(x, size)), h : IsTrue(landsUp(size, n, x, q, r)))
+    -> Id<Nat>[iter<Nat>(toNat(n), (z : Nat) => wrapUp(toNat(size), z), toNat(x)), toNat(r)] =
+  upLands(toNat(size), toNat(n), toNat(x), toNat(q), toNat(r), sumOfTest(x, n, q, size, r, andR(binLt(r, size), sumIs(add(x, n), mul(q, size), r), h)),
+    binLtSound(x, size, inside), binLtSound(r, size, andL(binLt(r, size), sumIs(add(x, n), mul(q, size), r), h)))
+erased function landsDownSound(size : Bin, n : Bin, x : Bin, q : Bin, r : Bin, inside : IsTrue(binLt(x, size)), h : IsTrue(landsDown(size, n, x, q, r)))
+    -> Id<Nat>[iter<Nat>(toNat(n), (z : Nat) => wrapDown(toNat(size), z), toNat(x)), toNat(r)] =
+  downLands(toNat(size), toNat(n), toNat(x), toNat(q), toNat(r), sumOfTest(r, n, q, size, x, andR(binLt(r, size), sumIs(add(r, n), mul(q, size), x), h)),
+    binLtSound(x, size, inside), binLtSound(r, size, andL(binLt(r, size), sumIs(add(r, n), mul(q, size), x), h)))
+
+// ---------------------------------------------------------------------------
+// W5. The proposals, not proven
+// ---------------------------------------------------------------------------
+
+// how often n steps go past the edge, and the place where they end
+data Landing { MkLanding(rounds : Bin, at : Bin) }
+// n steps from x: x + n and r + n are divided by the size. No proposal is larger than size + n, so its bits are enough
+function bitsUpTo(b : Bin) -> Nat = switch b { BZ => Z; B0(h) => S(bitsUpTo(h)); B1(h) => S(bitsUpTo(h)); }
+function hintUp(size : Bin, n : Bin, x : Bin) -> Landing = hintUpBy(binInt(size), binInt(x) + binInt(n), bitsUpTo(add(size, n)))
+function hintUpBy(size : Int, far : Int, fuel : Nat) -> Landing = MkLanding(binOfFuel(far / size, fuel), binOfFuel(far % size, fuel))
+function hintDown(size : Bin, n : Bin, x : Bin) -> Landing = hintDownBy(binInt(size), binInt(x) - binInt(n), emod(binInt(x) - binInt(n), binInt(size)), bitsUpTo(add(size, n)))
+function hintDownBy(size : Int, to : Int, at : Int, fuel : Nat) -> Landing = MkLanding(binOfFuel((at - to) / size, fuel), binOfFuel(at, fuel))
+
+export { wrapUp, wrapDown, upInside, downUp, upLands, undo, downLands, landsUp, landsDown, landsUpSound, landsDownSound, Landing, MkLanding, hintUp, hintDown }

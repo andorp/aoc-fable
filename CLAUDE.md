@@ -235,6 +235,8 @@ ax · by = ay · bx + d; `misses` + `missNever` and `divides` + `dividesOnly`: v
 `quotHint`, `remHint`; `trade`: with parallel columns, c of one unknown are worth e of the other, so a goal that undoing a trade keeps holds everywhere once it holds below c).
 From its part 2: `decadd.fab` (`plusNum(x, y)`, the sum of two `Num`s written digit by digit with a carry, as a `Num`, with `plusNumIs`: its value is `natAdd` of theirs;
 `addLow` + `addLowIs`, the sum last digit first; `low` with `lowReverse`, `reverseLow`: a numeral read from its last digit).
+From 2024 Day 14: `wrap.fab` (a circle of `size` places walked one step at a time, `wrapUp`/`wrapDown`, and where n steps lead: `upLands`, x + n = q · size + r, and `downLands`,
+r + n = q · size + x, the first one undone; `landsUp`/`landsDown`, the equations as tests in binary with hints `hintUp`/`hintDown`), and `tallybin.fab` (`tallyBin` + `tallyBinIs`: `tally` in binary, as a loop).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -481,7 +483,8 @@ new rule and its law, with straight sections counted by their first fences and a
 bounds over every plan of the whole arcade, with a uniqueness theorem for both numbers and two lemmas that carry a verdict per machine ("this way is the cheapest", or "there is
 none", each about every pair of presses) into them, Cramer's rule in naturals with every difference written as a sum and the other sign by exchanging the axes, and an exchange
 argument as an induction on the presses traded away, for the machines with many winning ways (2024 Day 13), and an input changed before the same certified program
-runs on it, the change a function of the specification (numerals added digit by digit, proven), with a theorem that says in the puzzle's words what a changed machine means (2024 Day 13 part 2).
+runs on it, the change a function of the specification (numerals added digit by digit, proven), with a theorem that says in the puzzle's words what a changed machine means (2024 Day 13 part 2), and modular arithmetic specified as a walk with a teleport at the edge, the
+jump to its end a tested division, and walking back as the same theorem with start and end exchanged (2024 Day 14).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2205,6 +2208,23 @@ effect function main() -{IO}-> Unit {
   arguments is not the budget error of 2024 Day 3 part 2, whose recursive call was under a `+` (here it is a tail call).
 - **200 cases of a finite table are cheap** (`columnIs`, two or-patterns under an `if` on the carry): lib/decadd.fab checks in about 8 s, of which lib/decimal.fab, which it imports, takes 5.5 to 6.
 - **An answer that needs no change of method is what a specification without the estimate buys.** Part 1 left "no more than 100 times" out of `Best`; with it, part 2 would have been a new specification.
+
+### The release, 0.48.1 (2024 Day 14)
+
+- **State a subtraction as the other direction's sum.** "x − n modulo w is r" is "n steps onward from r lead to x": one theorem (`upLands`) and `undo` cover negative speeds, with no `emod` in a proof.
+- **Mistakes shared by specification and program print certified wrong numbers.** A sign read the wrong way (226164736) and the middle counted as a half (242093124) both check once the pins are gone. Try such joint
+  variants with the pins deleted, and give each trusted choice a pin that differs: a worked trace from the puzzle fixes axes, signs and both edges at once.
+- **An example with equal counts can't tell them apart.** With 1, 3, 4, 1 robots, a product that takes the first quadrant twice and never the last one prints 12, checks, and prints 246474900 on the input. Pin such a
+  product on counts that are all different (1, 2, 3, 5).
+- **Pin the specification on the puzzle's picture, not the program on the puzzle's input.** Twelve robots through `place` cost the checker about 25 s, by a list or one by one; the twelve tiles of the picture written out, counted by
+  the specification, cost nothing we could measure. `results.md` runs the example through the program.
+- **A lambda that calls a function with a known constructor converts by itself**: `iter(n, (z) => moved(size, Onward(k), z), x)` is accepted for `iter(n, (y) => iter(k, (z) => wrapUp(size, z), y), x)`, since `moved` isn't
+  recursive. (2024 Day 11's budget error is about two *recursive* step functions.)
+- **Take a step function as a parameter to prove two directions at once** (`rounds(…, step : (Nat, Nat) -> Nat, …)`), and call it with the named function.
+- **`mul(a, b)` against `mul(a, c)` is a budget error, not a mismatch** (`conversion nested too deeply (kernel depth budget 103)`; `lib/bin.fab`'s `mul`, or a copy of it); `mul(a, b)` against `mul(c, b)`, or `add` in its place, is a
+  plain `cannot unify`. So a budget error at a product of binary numbers can simply mean that a factor is the wrong one: compare the factors one by one.
+- `default` is a reserved word (``lex error: `default` is a JavaScript reserved word and cannot be used as an identifier``).
+- **`totality error: … it reaches `bitsOf``**: a hint function that halves an `Int` keeps the whole program out of the pins. Take the fuel from a `Bin`'s length instead (`bitsUpTo`, `lib/cramer.fab`'s `width`).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

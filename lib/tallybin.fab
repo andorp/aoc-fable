@@ -1,0 +1,32 @@
+// lib/tallybin.fab: counting the elements that pass a test, in binary and as a loop.
+//
+//     import { tallyBin, tallyBinIs } from "../../lib/tallybin.fab"
+//
+// Written here (2024 Day 14). `tally(f, xs)` (lib/list.fab) is the count as a specification: a `Nat`, and one stack frame
+// per element. `tallyBin(f, xs, BZ)` is the same number as a `Bin`, for a count that is multiplied or compared
+// afterwards, and it runs as a loop. O(n) `inc`s, each O(1) on average.
+// `lib/pairs.fab` has the loop that counts in `Nat` (`tallyAcc`); this module loads much less.
+
+import { List, Cons, Nil } from "fable:list"
+import { Nat, Z, S, natAdd } from "fable:nat"
+import { Id, Refl, cong, trans } from "fable:id"
+import { succIf } from "./nat.fab"
+import { plusSucc, plusZero } from "./natprops.fab"
+import { tally } from "./list.fab"
+import { Bin, BZ, toNat, inc, incSound } from "./bin.fab"
+
+function tallyBin<A>(f : (A) -> Bool, xs : List<A>, acc : Bin) -> Bin = switch xs { Nil => acc; Cons(x, rest) => tallyBin(f, rest, f(x) ? inc(acc) : acc); }
+
+// what is counted on top of acc is the tally
+erased function tallyBinOnto<A>(f : (A) -> Bool, xs : List<A>, acc : Bin) -> Id<Nat>[toNat(tallyBin<A>(f, xs, acc)), natAdd(tally<A>(f, xs), toNat(acc))] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => trans(tallyBinOnto<A>(f, rest, f(x) ? inc(acc) : acc), oneOnto(f(x), tally<A>(f, rest), acc));
+}
+erased function oneOnto(b : Bool, n : Nat, acc : Bin) -> Id<Nat>[natAdd(n, toNat(b ? inc(acc) : acc)), natAdd(succIf(b, n), toNat(acc))] {
+  if (b) { return trans(cong((z : Nat) => natAdd(n, z), incSound(acc)), plusSucc(n, toNat(acc))); }
+  return Refl;
+}
+erased function tallyBinIs<A>(f : (A) -> Bool, xs : List<A>) -> Id<Nat>[toNat(tallyBin<A>(f, xs, BZ)), tally<A>(f, xs)] =
+  trans(tallyBinOnto<A>(f, xs, BZ), plusZero(tally<A>(f, xs)))
+
+export { tallyBin, tallyBinOnto, tallyBinIs }

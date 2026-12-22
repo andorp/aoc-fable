@@ -1,0 +1,327 @@
+// 2024 Day 14, part 1: the safety factor of the robots' positions after 100 seconds.
+//
+//   fable run 2024/day14/part1.fab 2024/day14/example 11 7    # 12 (the example's space is 11 tiles wide, 7 tall)
+//   fable run 2024/day14/part1.fab 2024/day14/input           # 101 wide, 103 tall, 100 seconds
+//
+// Arguments: the input, then the width, the height and the seconds, each optional.
+//
+// The tutorial is 2024/day14/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day14/part1.md)
+// ===========================================================================
+//
+//   (a) "all of the robots' current positions (p) and velocities (v), one robot per line"
+//                              -> `Robot`, read by printing every line back   (sections 1, 5)
+//   (b) "each second, the robot moves 1 tile to the right and 2 tiles up"
+//                              -> `second`: |v| steps of one tile on each axis        (section 1)
+//   (c) "When a robot would run into an edge of the space they're in, they instead
+//        teleport to the other side"
+//                              -> `wrapUp`, `wrapDown` of lib/wrap.fab: one step, and
+//                                 from the last tile to the first               (section 1)
+//   (d) "Where will the robots be after 100 seconds?"
+//                              -> `after`: `second`, 100 times                 (section 1)
+//   (e) "Robots that are exactly in the middle (horizontally or vertically) don't
+//        count as being in any quadrant"
+//                              -> `side`: as many tiles before it as after it (section 1)
+//   (f) "count the number of robots in each quadrant", "Multiplying these together"
+//                              -> `factorOf`, `safety`                         (section 1)
+//
+// Assumed by the puzzle, checked here: that every robot starts inside the space. One outside it is a refusal.
+//
+// The specification has no remainder in it: the robots walk, tile by tile. The program jumps to the last second with
+// one division per axis, tested in binary, and lib/wrap.fab proves that the walk ends on that tile.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, reverse, reverseOnto } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natMul, natLt, natToInt, intToNat } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { idIsTrue, Passes, Fails, decideBool } from "../../lib/prop.fab"
+import { transportT } from "../../lib/id.fab"
+import { natEq, dbl } from "../../lib/nat.fab"
+import { tally, reverseReverse } from "../../lib/list.fab"
+import { iter, iterMul } from "../../lib/iter.fab"
+import { Bin, BZ, B1, toNat, mul, mulSound, binInt, binIntOk, binLt, binLtIs, binEq, binEqIs } from "../../lib/bin.fab"
+import { Num, Digit, D0, D1, D2, D3, D4, D5, D7, numValue, numText, numGuess, numOfDigits, numBinIs } from "../../lib/decimal.fab"
+import { tallyBin, tallyBinIs } from "../../lib/tallybin.fab"
+import { readBack, exactLines, word } from "../../lib/reading.fab"
+import { wrapUp, wrapDown, landsUp, landsUpSound, landsDown, landsDownSound, Landing, MkLanding, hintUp, hintDown } from "../../lib/wrap.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The challenge as types
+// ---------------------------------------------------------------------------
+
+// Challenge: "Positive x means the robot is moving to the right, and positive y means the robot is moving down": a speed
+// on one axis is a direction and a number of tiles, away from the left or top wall (`Onward`) or towards it (`Back`).
+data Speed { Onward(tiles : Num) | Back(tiles : Num) }
+// Challenge: "p=x,y where x represents the number of tiles the robot is from the left wall and y ... from the top wall"
+data Robot { MkRobot(x : Num, y : Num, vx : Speed, vy : Speed) }
+// Challenge: "a space which is 101 tiles wide and 103 tiles tall", "in this example ... only 11 tiles wide and 7 tiles tall"
+data Space { MkSpace(width : Num, height : Num) }
+// Helper: where a robot is. Two robots "can share the same tile", so nothing is said about others.
+data Tile { MkTile(x : Nat, y : Nat) }
+
+// Challenge: "given in tiles per second", "effectively wrapping around the edges": one second on one axis, tile by tile
+function moved(size : Nat, v : Speed, x : Nat) -> Nat = switch v {
+  Onward(n) => iter<Nat>(numValue(n), (z : Nat) => wrapUp(size, z), x);
+  Back(n) => iter<Nat>(numValue(n), (z : Nat) => wrapDown(size, z), x);
+}
+// Challenge: "each second, the robot moves 1 tile to the right and 2 tiles up"
+function second(w : Nat, h : Nat, vx : Speed, vy : Speed, t : Tile) -> Tile = switch t { MkTile(x, y) => MkTile(moved(w, vx, x), moved(h, vy, y)); }
+// Challenge: "Where will the robots be after 100 seconds?"
+function after(s : Space, secs : Num, r : Robot) -> Tile = switch s { MkSpace(w, h) => switch r { MkRobot(x, y, vx, vy) =>
+  iter<Tile>(numValue(secs), (t : Tile) => second(numValue(w), numValue(h), vx, vy, t), MkTile(numValue(x), numValue(y))); }; }
+
+// Challenge: "Robots that are exactly in the middle (horizontally or vertically)": a robot at x has x tiles before it, and
+// if there are as many after it, the size is x + 1 + x. A larger size puts it in the first half, a smaller one in the
+// second. (An even size has no middle.)
+data Side { Low | Middle | High }
+function sideBy(low : Bool, mid : Bool) -> Side = low ? Low : (mid ? Middle : High)
+function side(size : Nat, x : Nat) -> Side = sideBy(natLt(S(dbl(x)), size), natEq(S(dbl(x)), size))
+
+// Challenge: "count the number of robots in each quadrant", "don't count as being in any quadrant" (`Between`)
+data Area { TopLeft | TopRight | BottomLeft | BottomRight | Between } has <Eq>
+function areaOf(x : Side, y : Side) -> Area = switch x {
+  Low => switch y { Low => TopLeft; Middle => Between; High => BottomLeft; };
+  Middle => Between;
+  High => switch y { Low => TopRight; Middle => Between; High => BottomRight; };
+}
+function areaAt(w : Nat, h : Nat, t : Tile) -> Area = switch t { MkTile(x, y) => areaOf(side(w, x), side(h, y)); }
+function areaAfter(s : Space, secs : Num, r : Robot) -> Area = switch s { MkSpace(w, h) => areaAt(numValue(w), numValue(h), after(MkSpace(w, h), secs, r)); }
+function areasAfter(s : Space, secs : Num, rs : List<Robot>) -> List<Area> = map<Robot, Area>((r : Robot) => areaAfter(s, secs, r), rs)
+
+// Challenge: "In this example, the quadrants contain 1, 3, 4, and 1 robot. Multiplying these together gives a total safety
+// factor of 12."
+function countIn(a : Area, xs : List<Area>) -> Nat = tally<Area>((b : Area) => eq(a, b), xs)
+function factorOf(xs : List<Area>) -> Nat = natMul(natMul(countIn(TopLeft, xs), countIn(TopRight, xs)), natMul(countIn(BottomLeft, xs), countIn(BottomRight, xs)))
+function safety(s : Space, secs : Num, rs : List<Robot>) -> Nat = factorOf(areasAfter(s, secs, rs))
+
+// Challenge: "What will the safety factor be after exactly 100 seconds have elapsed?" The number in binary, with the proof
+// that it is the safety factor of these robots, in this space, after this many seconds.
+data Answer(s : Space, secs : Num, rs : List<Robot>) { MkAnswer(factor : Bin, erased ok : Id<Nat>[toNat(factor), safety(s, secs, rs)]) }
+
+// ---------------------------------------------------------------------------
+// 2. All the seconds at once, on one axis
+// ---------------------------------------------------------------------------
+
+// Challenge: "Predict the motion of the robots": where a robot is on one axis at the end
+data Landed(size : Num, secs : Num, v : Speed, x : Num) {
+  MkLanded(at : Bin, erased ok : Id<Nat>[iter<Nat>(numValue(secs), (z : Nat) => moved(numValue(size), v, z), numValue(x)), toNat(at)])
+}
+
+// Helper: n seconds of k tiles are n * k tiles, and the walk over them ends where the test says
+erased function rounds(size : Num, secs : Num, n : Num, x : Num, step : (Nat, Nat) -> Nat, at : Bin,
+    e : Id<Nat>[iter<Nat>(toNat(mul(secs.bin, n.bin)), (z : Nat) => step(toNat(size.bin), z), toNat(x.bin)), toNat(at)])
+    -> Id<Nat>[iter<Nat>(numValue(secs), (y : Nat) => iter<Nat>(numValue(n), (z : Nat) => step(numValue(size), z), y), numValue(x)), toNat(at)] =
+  trans(sym(iterMul<Nat>(numValue(secs), numValue(n), (z : Nat) => step(numValue(size), z), numValue(x))),
+    asValues(step, toNat(size.bin), numValue(size), numBinIs(size), toNat(x.bin), numValue(x), numBinIs(x), toNat(mul(secs.bin, n.bin)), natMul(numValue(secs), numValue(n)),
+      trans(mulSound(secs.bin, n.bin), trans(cong((z : Nat) => natMul(z, toNat(n.bin)), numBinIs(secs)), cong((z : Nat) => natMul(numValue(secs), z), numBinIs(n)))), toNat(at), e))
+// Helper: the same statement at equal numbers
+erased function asValues(step : (Nat, Nat) -> Nat, s : Nat, s2 : Nat, es : Id<Nat>[s, s2], x : Nat, x2 : Nat, ex : Id<Nat>[x, x2], m : Nat, m2 : Nat, em : Id<Nat>[m, m2], r : Nat,
+    e : Id<Nat>[iter<Nat>(m, (z : Nat) => step(s, z), x), r]) -> Id<Nat>[iter<Nat>(m2, (z : Nat) => step(s2, z), x2), r] =
+  switch es { Refl => switch ex { Refl => switch em { Refl => e; }; }; }
+
+// Challenge: "you don't have to simulate the robots for very long": or not at all. Where the walk ends (`at`) and how often it goes
+// past the edge (`rounds`) are proposed by a division and tested: x + n = rounds * size + at. `None` means that a proposal
+// failed its test, which would be a bug here.
+function landAt(size : Num, secs : Num, v : Speed, x : Num, erased inside : IsTrue(binLt(x.bin, size.bin))) -> Option<Landed(size, secs, v, x)> = switch v {
+  Onward(n) => onward(size, secs, n, x, inside, mul(secs.bin, n.bin), Refl, hintUp(size.bin, mul(secs.bin, n.bin), x.bin));
+  Back(n) => back(size, secs, n, x, inside, mul(secs.bin, n.bin), Refl, hintDown(size.bin, mul(secs.bin, n.bin), x.bin));
+}
+function onward(size : Num, erased secs : Num, erased n : Num, x : Num, erased inside : IsTrue(binLt(x.bin, size.bin)), m : Bin, erased em : Id<Bin>[mul(secs.bin, n.bin), m], l : Landing)
+    -> Option<Landed(size, secs, Onward(n), x)> = switch l { MkLanding(q, r) => switch decideBool(landsUp(size.bin, m, x.bin, q, r)) {
+  Fails(no) => None;
+  Passes(yes) => Some(MkLanded(r, rounds(size, secs, n, x, wrapUp, r,
+    trans(cong((b : Bin) => iter<Nat>(toNat(b), (z : Nat) => wrapUp(toNat(size.bin), z), toNat(x.bin)), em), landsUpSound(size.bin, m, x.bin, q, r, inside, idIsTrue(landsUp(size.bin, m, x.bin, q, r), yes))))));
+}; }
+function back(size : Num, erased secs : Num, erased n : Num, x : Num, erased inside : IsTrue(binLt(x.bin, size.bin)), m : Bin, erased em : Id<Bin>[mul(secs.bin, n.bin), m], l : Landing)
+    -> Option<Landed(size, secs, Back(n), x)> = switch l { MkLanding(q, r) => switch decideBool(landsDown(size.bin, m, x.bin, q, r)) {
+  Fails(no) => None;
+  Passes(yes) => Some(MkLanded(r, rounds(size, secs, n, x, wrapDown, r,
+    trans(cong((b : Bin) => iter<Nat>(toNat(b), (z : Nat) => wrapDown(toNat(size.bin), z), toNat(x.bin)), em), landsDownSound(size.bin, m, x.bin, q, r, inside, idIsTrue(landsDown(size.bin, m, x.bin, q, r), yes))))));
+}; }
+
+// ---------------------------------------------------------------------------
+// 3. A robot's quadrant
+// ---------------------------------------------------------------------------
+
+// Helper: the two axes don't touch each other, so n seconds of both are n seconds of each
+erased function apartAxes(n : Nat, w : Nat, h : Nat, vx : Speed, vy : Speed, x : Nat, y : Nat)
+    -> Id<Tile>[iter<Tile>(n, (t : Tile) => second(w, h, vx, vy, t), MkTile(x, y)),
+      MkTile(iter<Nat>(n, (z : Nat) => moved(w, vx, z), x), iter<Nat>(n, (z : Nat) => moved(h, vy, z), y))] = switch n {
+  Z => Refl;
+  S(m) => cong((t : Tile) => second(w, h, vx, vy, t), apartAxes(m, w, h, vx, vy, x, y));
+}
+
+// Challenge: "exactly in the middle": the side in binary. `B1(x)` is 2x + 1. A robot put on the wrong side would only change
+// a count, so both comparisons are proven equal to the specification's, not only sound.
+function sideBin(size : Bin, x : Bin) -> Side = sideBy(binLt(B1(x), size), binEq(B1(x), size))
+erased function sideBinIs(size : Num, x : Bin) -> Id<Side>[sideBin(size.bin, x), side(numValue(size), toNat(x))] =
+  trans(cong((b : Bool) => sideBy(b, binEq(B1(x), size.bin)), binLtIs(B1(x), size.bin)),
+    trans(cong((b : Bool) => sideBy(natLt(S(dbl(toNat(x))), toNat(size.bin)), b), binEqIs(B1(x), size.bin)), cong((z : Nat) => side(z, toNat(x)), numBinIs(size))))
+
+// Helper: the quadrant of a robot, from where it lands on both axes
+erased function areaIs(w : Num, h : Num, secs : Num, x : Num, y : Num, vx : Speed, vy : Speed, a : Landed(w, secs, vx, x), b : Landed(h, secs, vy, y))
+    -> Id<Area>[areaAfter(MkSpace(w, h), secs, MkRobot(x, y, vx, vy)), areaOf(sideBin(w.bin, a.at), sideBin(h.bin, b.at))] =
+  trans(cong((t : Tile) => areaAt(numValue(w), numValue(h), t), apartAxes(numValue(secs), numValue(w), numValue(h), vx, vy, numValue(x), numValue(y))),
+    trans(cong((z : Nat) => areaOf(side(numValue(w), z), side(numValue(h), iter<Nat>(numValue(secs), (u : Nat) => moved(numValue(h), vy, u), numValue(y)))), a.ok),
+      trans(cong((z : Nat) => areaOf(side(numValue(w), toNat(a.at)), side(numValue(h), z)), b.ok),
+        trans(cong((s : Side) => areaOf(s, side(numValue(h), toNat(b.at))), sym(sideBinIs(w, a.at))), cong((s : Side) => areaOf(sideBin(w.bin, a.at), s), sym(sideBinIs(h, b.at)))))))
+
+// Helper: a robot with its quadrant, or why there is none
+data Placed(s : Space, secs : Num, r : Robot) { InArea(area : Area, erased ok : Id<Area>[areaAfter(s, secs, r), area]) | Lost(why : String) }
+
+// Challenge: "Where will the robots be": one robot. The puzzle takes for granted that it starts inside the space.
+function place(w : Num, h : Num, secs : Num, x : Num, y : Num, vx : Speed, vy : Speed) -> Placed(MkSpace(w, h), secs, MkRobot(x, y, vx, vy)) = switch decideBool(binLt(x.bin, w.bin)) {
+  Fails(no) => Lost("starts outside the space");
+  Passes(inX) => switch decideBool(binLt(y.bin, h.bin)) {
+    Fails(no) => Lost("starts outside the space");
+    Passes(inY) => placeBy(w, h, secs, x, y, vx, vy, landAt(w, secs, vx, x, idIsTrue(binLt(x.bin, w.bin), inX)), landAt(h, secs, vy, y, idIsTrue(binLt(y.bin, h.bin), inY)));
+  };
+}
+function placeBy(w : Num, h : Num, erased secs : Num, erased x : Num, erased y : Num, erased vx : Speed, erased vy : Speed, onX : Option<Landed(w, secs, vx, x)>, onY : Option<Landed(h, secs, vy, y)>)
+    -> Placed(MkSpace(w, h), secs, MkRobot(x, y, vx, vy)) = switch onX {
+  None => Lost("has a proposed tile that failed its test");
+  Some(a) => switch onY {
+    None => Lost("has a proposed tile that failed its test");
+    Some(b) => InArea(areaOf(sideBin(w.bin, a.at), sideBin(h.bin, b.at)), areaIs(w, h, secs, x, y, vx, vy, a, b));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 4. The safety factor
+// ---------------------------------------------------------------------------
+
+// Helper: the quadrants of all robots, or the first refusal
+data Areas(s : Space, secs : Num, rs : List<Robot>) { MkAreas(areas : List<Area>, erased ok : Id<List<Area>>[areasAfter(s, secs, rs), areas]) | NoAreas(why : String) }
+// Helper: one robot in front
+erased function oneMore(s : Space, secs : Num, r : Robot, rs : List<Robot>, a : Area, xs : List<Area>, ea : Id<Area>[areaAfter(s, secs, r), a], ex : Id<List<Area>>[areasAfter(s, secs, rs), xs])
+    -> Id<List<Area>>[areasAfter(s, secs, Cons(r, rs)), Cons(a, xs)] =
+  trans(cong((z : Area) => Cons(z, areasAfter(s, secs, rs)), ea), cong((zs : List<Area>) => Cons(a, zs), ex))
+// Helper: from the last robot, so that each step is a tail call; the result is for the robots of `back`, reversed, and then `done`
+function placeAll(w : Num, h : Num, secs : Num, back : List<Robot>, erased done : List<Robot>, xs : List<Area>, erased ex : Id<List<Area>>[areasAfter(MkSpace(w, h), secs, done), xs])
+    -> Areas(MkSpace(w, h), secs, reverseOnto(back, done)) = switch back {
+  Nil => MkAreas(xs, ex);
+  Cons(r, rest) => switch r { MkRobot(x, y, vx, vy) => switch place(w, h, secs, x, y, vx, vy) {
+    Lost(why) => NoAreas(strcat(robotText(MkRobot(x, y, vx, vy)), strcat(" ", why)));
+    InArea(a, ea) => placeAll(w, h, secs, rest, Cons(MkRobot(x, y, vx, vy), done), Cons(a, xs), oneMore(MkSpace(w, h), secs, MkRobot(x, y, vx, vy), done, a, xs, ea, ex));
+  }; };
+}
+
+// Challenge: "Multiplying these together": the counts and their product, in binary
+function countBin(a : Area, xs : List<Area>) -> Bin = tallyBin<Area>((b : Area) => eq(a, b), xs, BZ)
+function factorBin(xs : List<Area>) -> Bin = mul(mul(countBin(TopLeft, xs), countBin(TopRight, xs)), mul(countBin(BottomLeft, xs), countBin(BottomRight, xs)))
+erased function timesIs(a : Bin, b : Bin, m : Nat, n : Nat, ea : Id<Nat>[toNat(a), m], eb : Id<Nat>[toNat(b), n]) -> Id<Nat>[toNat(mul(a, b)), natMul(m, n)] =
+  trans(mulSound(a, b), trans(cong((z : Nat) => natMul(z, toNat(b)), ea), cong((z : Nat) => natMul(m, z), eb)))
+erased function countIs(a : Area, xs : List<Area>) -> Id<Nat>[toNat(countBin(a, xs)), countIn(a, xs)] = tallyBinIs<Area>((b : Area) => eq(a, b), xs)
+erased function factorIs(xs : List<Area>) -> Id<Nat>[toNat(factorBin(xs)), factorOf(xs)] =
+  timesIs(mul(countBin(TopLeft, xs), countBin(TopRight, xs)), mul(countBin(BottomLeft, xs), countBin(BottomRight, xs)), natMul(countIn(TopLeft, xs), countIn(TopRight, xs)),
+    natMul(countIn(BottomLeft, xs), countIn(BottomRight, xs)),
+    timesIs(countBin(TopLeft, xs), countBin(TopRight, xs), countIn(TopLeft, xs), countIn(TopRight, xs), countIs(TopLeft, xs), countIs(TopRight, xs)),
+    timesIs(countBin(BottomLeft, xs), countBin(BottomRight, xs), countIn(BottomLeft, xs), countIn(BottomRight, xs), countIs(BottomLeft, xs), countIs(BottomRight, xs)))
+
+// Challenge: "What will the safety factor be after exactly 100 seconds have elapsed?"
+data Outcome(s : Space, secs : Num, rs : List<Robot>) { Certified(answer : Answer(s, secs, rs)) | Refused(why : String) }
+function certify(w : Num, h : Num, secs : Num, rs : List<Robot>) -> Outcome(MkSpace(w, h), secs, rs) = switch placeAll(w, h, secs, reverse(rs), Nil, Nil, Refl) {
+  NoAreas(why) => Refused(why);
+  MkAreas(xs, ok) => Certified(MkAnswer(factorBin(xs), trans(factorIs(xs), cong((zs : List<Area>) => factorOf(zs),
+    sym(transportT((zs : List<Robot>) => Id<List<Area>>[areasAfter(MkSpace(w, h), secs, zs), xs], reverseReverse<Robot>(rs))(ok))))));
+}
+
+// Helper: the number, as text. `shownIs` proves that it is the safety factor, for every answer.
+function shown(erased s : Space, erased secs : Num, erased rs : List<Robot>, t : Answer(s, secs, rs)) -> String = showInt(binInt(t.factor))
+erased function shownIs(s : Space, secs : Num, rs : List<Robot>, t : Answer(s, secs, rs)) -> Id<String>[shown(s, secs, rs, t), showInt(natToInt(safety(s, secs, rs)))] =
+  cong((z : Int) => showInt(z), trans(binIntOk(t.factor), cong((z : Nat) => natToInt(z), t.ok)))
+
+// ---------------------------------------------------------------------------
+// 5. Reading the robots
+// ---------------------------------------------------------------------------
+
+// Challenge: "p=0,4 v=3,-3": how a line is written, the grammar we trust
+function speedText(v : Speed) -> String = switch v { Onward(n) => numText(n); Back(n) => strcat("-", numText(n)); }
+function robotText(r : Robot) -> String = switch r { MkRobot(x, y, vx, vy) =>
+  strcat("p=", strcat(numText(x), strcat(",", strcat(numText(y), strcat(" v=", strcat(speedText(vx), strcat(",", speedText(vy)))))))); }
+
+// Helper (parsing, not trusted): whatever it gets wrong prints differently
+function speedGuess(s : String) -> Speed = eq(substr(s, 0, 1), "-") ? Back(numGuess(substr(s, 1, strlen(s)))) : Onward(numGuess(s))
+function robotGuess(l : String) -> Robot = robotFrom(stringSplit(word(stringSplit(word(stringSplit(l, "="), 1), " "), 0), ","), stringSplit(word(stringSplit(l, "="), 2), ","))
+function robotFrom(p : List<String>, v : List<String>) -> Robot = MkRobot(numGuess(word(p, 0)), numGuess(word(p, 1)), speedGuess(word(v, 0)), speedGuess(word(v, 1)))
+
+// Helper: the answer for the lines of the input, or why there is none
+function report(w : Num, h : Num, secs : Num, text : List<String>) -> String = switch readBack<Robot>(robotText, robotGuess, text) {
+  None => "refused: not a list of robots (p=x,y v=x,y on each line)";
+  Some(read) => switch certify(w, h, secs, read.items) {
+    Refused(why) => strcat("refused: ", why);
+    Certified(t) => shown(MkSpace(w, h), secs, read.items, t);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is section 1, `wrapUp` and `wrapDown`, and `robotText`.
+
+// Helper: a number of one digit or more, as written
+function n1(d : Digit) -> Num = numOfDigits(d, Nil)
+function n2(d : Digit, e : Digit) -> Num = numOfDigits(d, Cons(e, Nil))
+function n3(d : Digit, e : Digit, f : Digit) -> Num = numOfDigits(d, Cons(e, Cons(f, Nil)))
+// Challenge: "101 tiles wide and 103 tiles tall", "after exactly 100 seconds"
+const realWidth : Num = n3(D1, D0, D1);
+const realHeight : Num = n3(D1, D0, D3);
+const hundred : Num = n3(D1, D0, D0);
+const theNumbers : Id<List<String>>[Cons(numText(realWidth), Cons(numText(realHeight), Cons(numText(hundred), Nil))), Cons("101", Cons("103", Cons("100", Nil)))] = Refl;
+
+// Challenge: "Here is what robot p=2,4 v=2,-3 does for the first few seconds": the five pictures, in the example's space. They
+// fix which axis is which, that a negative y is up, and both kinds of teleport.
+function oneSecond(x : Int, y : Int) -> Tile = second(intToNat(11), intToNat(7), Onward(n1(D2)), Back(n1(D3)), MkTile(intToNat(x), intToNat(y)))
+function tile(x : Int, y : Int) -> Tile = MkTile(intToNat(x), intToNat(y))
+const fiveSeconds : Id<List<Tile>>[Cons(oneSecond(2, 4), Cons(oneSecond(4, 1), Cons(oneSecond(6, 5), Cons(oneSecond(8, 2), Cons(oneSecond(10, 6), Nil))))),
+  Cons(tile(4, 1), Cons(tile(6, 5), Cons(tile(8, 2), Cons(tile(10, 6), Cons(tile(1, 3), Nil)))))] = Refl;
+const walker : Robot = MkRobot(n1(D2), n1(D4), Onward(n1(D2)), Back(n1(D3)));
+const walkerText : Id<String>[robotText(walker), "p=2,4 v=2,-3"] = Refl;
+const walkerAfter : Id<Tile>[after(MkSpace(n2(D1, D1), n1(D7)), n1(D5), walker), tile(1, 3)] = Refl;
+
+// Challenge: "exactly in the middle": columns 4, 5 and 6 of 11; an even width has no middle
+const middles : Id<List<Side>>[Cons(side(intToNat(11), intToNat(4)), Cons(side(intToNat(11), intToNat(5)), Cons(side(intToNat(11), intToNat(6)),
+  Cons(side(intToNat(4), intToNat(1)), Cons(side(intToNat(4), intToNat(2)), Nil))))), Cons(Low, Cons(Middle, Cons(High, Cons(Low, Cons(High, Nil)))))] = Refl;
+
+// Challenge: "the number of robots on each tile after 100 seconds has elapsed looks like this", "the quadrants contain 1, 3, 4, and
+// 1 robot", "a total safety factor of 12": the twelve robots of that picture, row by row, and the count of them. (That the program
+// takes the example's robots there is in results.md: placing one robot costs the checker about 2 s.)
+const pictured : List<Tile> = Cons(tile(6, 0), Cons(tile(6, 0), Cons(tile(9, 0), Cons(tile(0, 2), Cons(tile(1, 3), Cons(tile(2, 3), 
+  Cons(tile(5, 4), Cons(tile(3, 5), Cons(tile(4, 5), Cons(tile(4, 5), Cons(tile(1, 6), Cons(tile(6, 6), Nil))))))))))));
+const picturedAreas : List<Area> = map<Tile, Area>((t : Tile) => areaAt(intToNat(11), intToNat(7), t), pictured);
+const exampleCounts : Id<List<Nat>>[Cons(countIn(TopLeft, picturedAreas), Cons(countIn(TopRight, picturedAreas), Cons(countIn(BottomLeft, picturedAreas), Cons(countIn(BottomRight, picturedAreas), Nil)))),
+  Cons(intToNat(1), Cons(intToNat(3), Cons(intToNat(4), Cons(intToNat(1), Nil))))] = Refl;
+const exampleFactor : Id<Nat>[factorOf(picturedAreas), intToNat(12)] = Refl;
+// Challenge: "Multiplying these together": each quadrant once. The example has 1 robot in two of them, so it can't tell those two
+// apart; here the counts are 1, 2, 3 and 5.
+const eachOnce : Id<Nat>[factorOf(Cons(TopLeft, Cons(TopRight, Cons(TopRight, Cons(BottomLeft, Cons(BottomLeft, Cons(BottomLeft, Cons(Between,
+  Cons(BottomRight, Cons(BottomRight, Cons(BottomRight, Cons(BottomRight, Cons(BottomRight, Nil))))))))))))), intToNat(30)] = Refl;
+
+// Helper: a number given as an argument, digits only
+function argument(ws : List<String>, i : Int, usual : Num) -> Option<Num> = argumentBy(word(ws, i), usual)
+function argumentBy(s : String, usual : Num) -> Option<Num> = eq(s, "") ? Some(usual) : (eq(numText(numGuess(s)), s) ? Some(numGuess(s)) : None)
+
+effect function main() -{IO}-> Unit {
+  const given = args()!;
+  const path = switch given { Cons(p, rest) => p; Nil => "2024/day14/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { Some(t) => t; None => ""; });
+  print(switch argument(given, 1, realWidth) {
+    None => "refused: the width is not a number";
+    Some(w) => switch argument(given, 2, realHeight) {
+      None => "refused: the height is not a number";
+      Some(h) => switch argument(given, 3, hundred) { None => "refused: the seconds are not a number"; Some(secs) => report(w, h, secs, text); };
+    };
+  });
+  return {};
+}
