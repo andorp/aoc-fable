@@ -28,8 +28,8 @@ def make(rng):
     rows[r][rng.randrange(len(rows[r]))] = "@"
     if rng.random() < 0.5:
         rows = [["#"] * (w + 2)] + [["#"] + row + ["#"] for row in rows] + [["#"] * (w + 2)]
-    moves = "".join(rng.choice("^v<>") for _ in range(rng.randint(1, 120)))
-    cut = rng.randint(1, len(moves))
+    moves = "".join(rng.choice("^v<>") for _ in range(rng.randint(0, 120)))
+    cut = rng.randint(1, max(1, len(moves)))
     return "\n".join("".join(row) for row in rows) + "\n\n" + "\n".join(moves[i:i + cut] for i in range(0, len(moves), cut)) + "\n"
 
 

@@ -1,6 +1,6 @@
 // lib/shove.fab: a set of places of a grid that moves one step together, and the grid after it.
 //
-//     import { shape, Shoved, MkShoved, shoved, shovedOk, oneShoved } from "../../lib/shove.fab"
+//     import { shape, Shoved, MkShoved, shoved, Lists, MkLists, shovedOk, oneShoved, gridExt, sameIn } from "../../lib/shove.fab"
 //
 // Written here (2024 Day 15). Some places of a grid (`S : (Pos) -> Prop`) move one step in direction d, all at once, each with what is
 // on it. The specification says what is at every place afterwards, and how the set was found is no part of it:

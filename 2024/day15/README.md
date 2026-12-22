@@ -192,7 +192,8 @@ Each of these is a type error (we removed the pins first, since a failing pin hi
 - **Skip the floor test**: `cannot unify Truth with Stands(read.doc.start)`.
 - **Drop the wall from `Halted`**, or the clear way from `Went`: the program still has its proof (without the uniqueness section, both files check), and `oneAttempt` is refused, with
   `cannot unify Id<Bool>[false, false] with Id<Bool>[canEnter(aheadOf(g, d, x)), false]` for the first. This is what section 5 is for.
-- **Don't empty the old places** (in `lib/shove.fab`): once the lemma that spells out `shoved` is changed too, `shovedOk` can't prove `came` from it: `cannot unify Id<Option<A>>[atPos<A>(putAll<A>(g, d, ms, emptied<A>(floor, ms, g)), y), …] with Id<Option<A>>[atPos<A>(shoved<A>(floor, g, d, ms), y), …]`.
+- **Don't empty the old places** (in `lib/shove.fab`, with the proofs changed to match as far as they go): the boxes still arrive (`came`), and `left` is refused, since a place that was left isn't floor:
+  `cannot unify Id<Option<A>>[atPos<A>(emptied<A>(floor, ms, g), y), Some<A>(floor)] with Id<Option<A>>[atPos<A>(g, y), Some<A>(floor)]`.
 
 **Caught only by a pin.** Three mistakes made in the specification and the program alike pass every proof: rows and columns exchanged in `gps`, `^` read and written as down, and only the first line of moves used.
 The puzzle's own numbers and pictures refuse them:
@@ -203,7 +204,7 @@ const gpsExample : Id<Int>[total(sceneOf(Cons("#######", Cons("#...O..", Cons("#
 
 The sixteen pictures of the smaller example are pinned as fifteen attempts (`move1` … `move15`), and they give a theorem with them: *any* scene the
 specification allows at the end of that example has the sum 2028 (`smallAnswer`). Running all fifteen moves in one pin didn't work: six moves
-add a few seconds to the check, seven about 25, and fifteen were still running when we stopped them after 170 s. (We think that the checker evaluates each map again for every look at it.) One pin per move, from a written map to a written map, takes about six seconds for all of them.
+add a few seconds to the check, seven about 25, and fifteen were still running when we stopped them after 170 s. (We haven't isolated the cause. The seventh move is also the first that pushes four boxes, but from a written map that move alone is cheap.) One pin per move, from a written map to a written map, takes about six seconds for all of them.
 
 ## What is *not* proven
 

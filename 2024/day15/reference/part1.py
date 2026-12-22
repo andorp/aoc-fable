@@ -1,12 +1,12 @@
 """2024 Day 15, part 1: the sum of the boxes' GPS coordinates after the robot's moves.
 
-    python3 2024/day15/reference/part1.py [file] [--map]     # default: 2024/day15/input
+    python3 2024/day15/reference/part1.py [file] [--map] [--stats]     # default: 2024/day15/input
     2024/day15/example -> 10092, 2024/day15/cases/small -> 2028, input -> 1492518
 
-Technique: the puzzle's sentence as a recursion on sets of places. `push(p)` tries to move what is at p: a wall stops it, a
-box first pushes what is in front of it. The boxes are a set of places and a chain of k boxes is k removals and k insertions:
-O(moves x longest chain), a dictionary for the walls. With --map it also draws the warehouse, as the puzzle does.
-It also counts how the attempts went (on stderr with --stats).
+Technique: direct simulation. The boxes are a set of places. A move walks along the boxes ahead of the robot; if a free place comes
+after them, each of the k boxes is taken out of the set and put back one place on, else nothing changes: O(moves x longest chain).
+--map also draws the warehouse at the end, as the puzzle does; --stats counts (on stderr) how the attempts went. A file with no
+blank line is a map with no moves.
 """
 import sys
 
@@ -14,8 +14,8 @@ WAY = {"^": (-1, 0), ">": (0, 1), "v": (1, 0), "<": (0, -1)}
 
 
 def read(text):
-    top, bottom = text.split("\n\n", 1)
-    rows = top.split("\n")
+    top, _, bottom = text.partition("\n\n")
+    rows = top.rstrip("\n").split("\n")
     at = {(r, c): x for r, row in enumerate(rows) for c, x in enumerate(row)}
     return rows, at, bottom.replace("\n", "")
 

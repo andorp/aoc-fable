@@ -2252,7 +2252,7 @@ effect function main() -{IO}-> Unit {
 - **A proof of uniqueness can call the program.** Two grids with the same rules are equal place by place, but only by knowing whether something came to a place, and a `Prop` can't be tested. The list that the program's total walk finds can (`oneWent`).
 - **Fuel with a proof that it suffices.** State the bound so that one step peels it: "off the map *within* f steps" (`isNone(…) ? true : runsOff(k, …)`) needed no more facts, "off the map after exactly f steps" needed "x is on the map" at each step.
   The arm where the fuel is used up then has an `IsTrue(false)`, and no refusal is needed.
-- **A run in one pin gets steeply dearer with its length, a pin per step is cheap.** On an 8 × 8 map six moves in one `Refl` added a few seconds, seven about 25, and fifteen hadn't checked after 170 s; the same 15 moves as 15 pins, each from a written map to a written map, took about 6 s together. `Obey(goes(…, move1), …)`
+- **A run in one pin can be out of reach where a pin per step is cheap** (cause not isolated). On an 8 × 8 map six moves in one `Refl` added a few seconds, seven about 25, and fifteen hadn't checked after 170 s; the same 15 moves as 15 pins, each from a written map to a written map, took about 6 s together. `Obey(goes(…, move1), …)`
   joins them into a run of the specification, and uniqueness makes it a theorem about any answer (`smallAnswer`).
 
 ### Our library, `lib/` (Days 7–9 refactor)
