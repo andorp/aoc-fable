@@ -7,20 +7,52 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 3905 lines, `js/part1.opt.js`: 628 lines.
+`js/part1.js`: 3905 lines, `js/part1.opt.js`: 666 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `6` | same | same |
 | `input` | `267` | same | same |
+| `cases/beyond-doubles` | `2` | same | same |
 | `cases/blank-design` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
 | `cases/capital` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
 | `cases/empty` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
 | `cases/empty-towel` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
 | `cases/flipped` | `1` | same | same |
 | `cases/inside-a-pattern` | `1` | same | same |
+| `cases/listed-twice` | `2` | same | same |
 | `cases/longest-first-fails` | `1` | same | same |
 | `cases/many-dead-ends` | `1` | same | same |
+| `cases/no-blank-line` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
+| `cases/no-designs` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
+| `cases/no-space` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
+| `cases/no-towels` | `0` | same | same |
+| `cases/one-towel-many-times` | `1` | same | same |
+| `cases/repeated-design` | `2` | same | same |
+| `cases/repeated-towel` | `1` | same | same |
+| `cases/shortest-first-fails` | `1` | same | same |
+| `cases/trailing-comma` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
+| `cases/unknown-stripe` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
+| `cases/windows-lines` | `1` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 4691 lines, `js/part2.opt.js`: 603 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `16` | same | same |
+| `input` | `796449099271652` | same | same |
+| `cases/beyond-doubles` | `2075470279991907435266` | same | same |
+| `cases/blank-design` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
+| `cases/capital` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
+| `cases/empty` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
+| `cases/empty-towel` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
+| `cases/flipped` | `1` | same | same |
+| `cases/inside-a-pattern` | `1` | same | same |
+| `cases/listed-twice` | `6` | same | same |
+| `cases/longest-first-fails` | `1` | same | same |
+| `cases/many-dead-ends` | `137590621159726105` | same | same |
 | `cases/no-blank-line` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
 | `cases/no-designs` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |
 | `cases/no-space` | `refused: not a line of towel patterns, an empty line, and designs` | same | same |

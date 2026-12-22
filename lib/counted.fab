@@ -1,0 +1,33 @@
+// lib/counted.fab: a number with the proof that it counts the things with a property, and such numbers added up along a list.
+//
+//     import { HowManyOf, MkHowManyOf, countsOnto, SumOf, MkSumOf, countAll } from "../../lib/counted.fab"
+//
+// Written here (2024 Day 19 part 2). `HowManyOf(P)` is what a program returns that counts the things with P: the number, and an erased
+// `HowMany(P, n)` (lib/howmany.fab). `countAll` counts for each key of a list and adds up, as a loop, with the sum's specification
+// (`Counts`, lib/pairs.fab) as its result. A key that is listed twice counts twice.
+
+import { List, Cons, Nil, reverseOnto } from "fable:list"
+import { HowMany } from "./howmany.fab"
+import { Counts, NoKeys, AddKey } from "./pairs.fab"
+
+data HowManyOf<A>(P : (A) -> Prop) { MkHowManyOf(n : Int, erased ok : HowMany<A>(P, n)) }
+
+// the keys seen (newest first) and those to come
+erased function countsOnto<A, K>(F : (K) -> (A) -> Prop, seen : List<K>, ks : List<K>, n : Int, m : Int, a : Counts<A, K>(F)[seen, n]) -> (b : Counts<A, K>(F)[ks, m])
+    -> Counts<A, K>(F)[reverseOnto(seen, ks), n + m] = switch a {
+  NoKeys => (b) => b;
+  AddKey<k, t, s, r>(here, rest) => (b) => countsOnto<A, K>(F, t, Cons<K>(k, ks), r, s + m, rest)(AddKey<A, K, F, k, ks, s, m>(here, b));
+}
+
+data SumOf<A, K>(F : (K) -> (A) -> Prop, ks : List<K>) { MkSumOf(n : Int, erased ok : Counts<A, K>(F)[ks, n]) }
+
+// THE SUM. A loop
+function countAll<A, K>(erased F : (K) -> (A) -> Prop, count : (k : K) -> HowManyOf<A>(F(k)), ks : List<K>) -> SumOf<A, K>(F, ks) =
+  countAllOnto<A, K>(F, count, Nil<K>, ks, 0, NoKeys<A, K, F>)
+function countAllOnto<A, K>(erased F : (K) -> (A) -> Prop, count : (k : K) -> HowManyOf<A>(F(k)), erased seen : List<K>, rest : List<K>, n : Int, erased sofar : Counts<A, K>(F)[seen, n])
+    -> SumOf<A, K>(F, reverseOnto(seen, rest)) = switch rest {
+  Nil => MkSumOf<A, K, F, reverseOnto(seen, Nil<K>)>(n, countsOnto<A, K>(F, seen, Nil<K>, n, 0, sofar)(NoKeys<A, K, F>));
+  Cons(k, more) => switch count(k) { MkHowManyOf(s, ok) => countAllOnto<A, K>(F, count, Cons<K>(k, seen), more, s + n, AddKey<A, K, F, k, seen, s, n>(ok, sofar)); };
+}
+
+export { HowManyOf, MkHowManyOf, countsOnto, SumOf, MkSumOf, countAll, countAllOnto }

@@ -1,0 +1,184 @@
+// 2024 Day 19, part 2: in how many different ways each design can be laid out with the towels, all added up.
+//
+//   fable run 2024/day19/part2.fab 2024/day19/example    # 16
+//   fable run 2024/day19/part2.fab 2024/day19/input      # 796449099271652
+//
+// The tutorial is 2024/day19/README.md. The input, `laid` and the comparison of stripes come from part 1.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day19/part2.md)
+// ===========================================================================
+//
+//   (a) "all of the different ways the above example's designs can be made"
+//                              -> `Arranged`: a row of towels, part 1's `Possible` with the row in sight   (section 1)
+//   (b) "brwrr can be made in two different ways: b, r, wr, r or br, wr, r"
+//                              -> `HowMany` (lib/howmany.fab): the rows, none twice, none missing          (section 1)
+//   (c) "ubwu and bbrgwb are still impossible"
+//                              -> a count of 0 comes with the same proof as any other                      (section 1)
+//   (d) "Adding up all of the ways"
+//                              -> `Counts` (lib/pairs.fab): one count per design on the list               (section 1)
+//
+// Two ways are different if they are different rows of patterns. A pattern that the first line lists twice is one pattern, so it doesn't make more ways.
+//
+// Nothing is tested at run time, as in part 1.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, reverse, appendList } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { transport } from "../../lib/id.fab"
+import { reverseReverse, consHead, consTail } from "../../lib/list.fab"
+import { Elem, Here, There, elemCase } from "../../lib/elem.fab"
+import { readDoc, exactLines } from "../../lib/reading.fab"
+import { HowMany, singleHowMany, mapHowMany, sameHowMany, Preimage, MkPreimage } from "../../lib/howmany.fab"
+import { Counts, oneCounts } from "../../lib/pairs.fab"
+import { HowManyOf, MkHowManyOf, SumOf, MkSumOf, countAll } from "../../lib/counted.fab"
+import { Suffixes, firstOf, suffixesOf } from "../../lib/suffixes.fab"
+import { NonEmpty, MkNonEmpty, lettersOf, Trie, trieOf, trieHas, trieOnly } from "../../lib/trie.fab"
+import { Neat, trieNeat, Took, MkTook, FrontAs, At, frontAs, AsFits, MkAsFits, asFits, HowManyAt, countFront, tookEq } from "../../lib/triecount.fab"
+import { Stripe, Pattern, Onsen, MkOnsen, written, guess, laid, Possible, MkPossible, same, oursToo, patternOf, examplePatterns, exampleDesigns } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "Here are all of the different ways the above example's designs can be made". One way: a row of towels, each with one of the patterns,
+// whose stripes are the design
+prop Arranged(towels : List<Pattern>, design : List<Stripe>, row : List<Pattern>) {
+  MkArranged(ours : (t : Pattern, e : Elem<Pattern>[t, row]) -> Elem<Pattern>[t, towels], match : Id<List<Stripe>>[laid(row), design])
+}
+// Helper: the ways for a design, as a property of rows that depends on the design
+function Ways(towels : List<Pattern>) -> (List<Stripe>) -> (List<Pattern>) -> Prop = (design : List<Stripe>) => (row : List<Pattern>) => Arranged(towels, design, row)
+
+// Challenge: "What do you get if you add up the number of different ways you could make each design?"
+function WaysOf(towels : List<Pattern>) -> (Pattern) -> (List<Pattern>) -> Prop = (d : Pattern) => Ways(towels)(lettersOf<Stripe>(d))
+data Total(o : Onsen) { MkTotal(n : Int, erased ok : Counts<List<Pattern>, Pattern>(WaysOf(o.towels))[o.designs, n]) }
+
+// Helper: part 1's "possible" is "in some way"
+erased function possibleOf(towels : List<Pattern>, design : List<Stripe>, row : List<Pattern>, a : Arranged(towels, design, row)) -> Possible(towels, design) = switch a {
+  MkArranged(ours, match) => MkPossible(row, ours, match);
+}
+
+// ---------------------------------------------------------------------------
+// 2. The first towel, and the others
+// ---------------------------------------------------------------------------
+
+// Helper: nothing remains. One way: no towel. A towel has a stripe, so no other row lays nothing
+erased function emptyWay(towels : List<Pattern>) -> Arranged(towels, Nil, Nil) = MkArranged((t, e) => switch e { }, Refl)
+erased function onlyEmpty(towels : List<Pattern>, row : List<Pattern>, a : Arranged(towels, Nil, row)) -> Elem<List<Pattern>>[row, Cons(Nil, Nil)] = switch a {
+  MkArranged(ours, match) => noStripes(row)(match);
+}
+erased function noStripes(row : List<Pattern>) -> (match : Id<List<Stripe>>[laid(row), Nil]) -> Elem<List<Pattern>>[row, Cons(Nil, Nil)] = switch row {
+  Nil => (match) => Here;
+  Cons(t, more) => switch t { MkNonEmpty(y, ys) => (match) => switch match { }; };
+}
+
+// Helper: the row that a first towel and the row after it make
+function rowOf(x : Stripe) -> (Took<Stripe, List<Pattern>>) -> List<Pattern> = (k : Took<Stripe, List<Pattern>>) => Cons(MkNonEmpty(x, k.ws), k.b)
+
+// Helper: two different choices make different rows
+erased function rowInj(x : Stripe, k : Took<Stripe, List<Pattern>>, j : Took<Stripe, List<Pattern>>) -> (e : Id<List<Pattern>>[rowOf(x)(k), rowOf(x)(j)]) -> Id<Took<Stripe, List<Pattern>>>[k, j] = switch k {
+  MkTook(ws, b) => switch j { MkTook(vs, c) => (e) => tookEq<Stripe, List<Pattern>>(ws, vs, b, c,
+    cong((w : Pattern) => w.more, consHead<Pattern>(MkNonEmpty(x, ws), b, MkNonEmpty(x, vs), c, e)), consTail<Pattern>(MkNonEmpty(x, ws), b, MkNonEmpty(x, vs), c, e)); };
+}
+
+// Helper: a towel at the front and a way for the rest are a way for the design ...
+erased function fromChoice(towels : List<Pattern>, x : Stripe, xs : List<Stripe>, k : Took<Stripe, List<Pattern>>, r : AsFits<Stripe, List<Pattern>>(Ways(towels), trieOf<Stripe>(same, towels), x, xs, k))
+    -> Arranged(towels, Cons(x, xs), rowOf(x)(k)) = switch r {
+  MkAsFits(rest, w, q, e) => towelFirst(towels, x, k.ws, k.b, rest, xs, trieOnly<Stripe>(same, towels, x, k.ws, w), q, e);
+}
+erased function towelFirst(towels : List<Pattern>, x : Stripe, ws : List<Stripe>, row : List<Pattern>, rest : List<Stripe>, xs : List<Stripe>, m : Elem<Pattern>[MkNonEmpty(x, ws), towels], a : Arranged(towels, rest, row),
+    e : Id<List<Stripe>>[appendList(ws, rest), xs]) -> Arranged(towels, Cons(x, xs), Cons(MkNonEmpty(x, ws), row)) = switch a {
+  MkArranged(ours, match) => MkArranged((u, i) => oursToo(towels, MkNonEmpty(x, ws), row, u, m, i)(ours),
+    cong((z : List<Stripe>) => Cons(x, z), trans(cong((z : List<Stripe>) => appendList(ws, z), match), e)));
+}
+
+// Helper: ... and each way for the design comes from one
+erased function toChoice(towels : List<Pattern>, x : Stripe, xs : List<Stripe>, row : List<Pattern>, a : Arranged(towels, Cons(x, xs), row))
+    -> Preimage<Took<Stripe, List<Pattern>>, List<Pattern>>(At<Stripe, List<Pattern>>(Ways(towels), trieOf<Stripe>(same, towels), x, xs), rowOf(x), row) = switch a {
+  MkArranged(ours, match) => choiceOf(towels, x, xs, row)(ours)(match);
+}
+erased function choiceOf(towels : List<Pattern>, x : Stripe, xs : List<Stripe>, row : List<Pattern>) -> (ours : (t : Pattern, e : Elem<Pattern>[t, row]) -> Elem<Pattern>[t, towels]) -> (match : Id<List<Stripe>>[laid(row), Cons(x, xs)])
+    -> Preimage<Took<Stripe, List<Pattern>>, List<Pattern>>(At<Stripe, List<Pattern>>(Ways(towels), trieOf<Stripe>(same, towels), x, xs), rowOf(x), row) = switch row {
+  Nil => (ours) => (match) => switch match { };
+  Cons(t, more) => switch t { MkNonEmpty(y, ys) => (ours) => (match) => choiceAt(trieOf<Stripe>(same, towels), Ways(towels), y, x, ys, more, appendList(ys, laid(more)), xs,
+    consHead<Stripe>(y, appendList(ys, laid(more)), x, xs, match), consTail<Stripe>(y, appendList(ys, laid(more)), x, xs, match),
+    frontAs<Stripe, List<Pattern>>(Ways(towels), trieOf<Stripe>(same, towels), y, ys, laid(more), more, trieHas<Stripe>(same, towels, y, ys, ours(MkNonEmpty(y, ys), Here)), MkArranged((u, e) => ours(u, There(e)), Refl))); };
+}
+erased function choiceAt(t : Trie<Stripe>, Q : (List<Stripe>) -> (List<Pattern>) -> Prop, y : Stripe, x : Stripe, ys : List<Stripe>, more : List<Pattern>, all : List<Stripe>, xs : List<Stripe>, e : Id<Stripe>[y, x], es : Id<List<Stripe>>[all, xs],
+    f : FrontAs<Stripe, List<Pattern>>(Q)[t, y, all, MkTook(ys, more)]) -> Preimage<Took<Stripe, List<Pattern>>, List<Pattern>>(At<Stripe, List<Pattern>>(Q, t, x, xs), rowOf(x), Cons(MkNonEmpty(y, ys), more)) =
+  switch e { Refl => switch es { Refl => MkPreimage<Took<Stripe, List<Pattern>>, List<Pattern>, At<Stripe, List<Pattern>>(Q, t, y, all), rowOf(y), Cons(MkNonEmpty(y, ys), more)>(MkTook(ys, more), f, Refl); }; }
+
+// ---------------------------------------------------------------------------
+// 3. The program
+// ---------------------------------------------------------------------------
+
+// Challenge: "gbbr can be made 4 different ways". The ways for x, xs, when we know how many there are for every shorter rest. The trie has each pattern once
+function stepWays(erased towels : List<Pattern>, trie : Trie<Stripe>, erased is : Id<Trie<Stripe>>[trieOf<Stripe>(same, towels), trie], x : Stripe, erased xs : List<Stripe>,
+    table : Suffixes<Stripe>(HowManyAt<Stripe, List<Pattern>>(Ways(towels)))[xs]) -> HowManyOf<List<Pattern>>(Ways(towels)(Cons(x, xs))) =
+  switch countFront<Stripe, List<Pattern>>(same, Ways(towels), trie, transport((z : Trie<Stripe>) => Neat<Stripe>[z], is)(trieNeat<Stripe>(same, towels)), x, xs, table) {
+    MkHowManyOf(n, ok) => MkHowManyOf<List<Pattern>, Ways(towels)(Cons(x, xs))>(n, rowsOf(towels, trie, is, x, xs, n, ok));
+  }
+erased function rowsOf(towels : List<Pattern>, trie : Trie<Stripe>, is : Id<Trie<Stripe>>[trieOf<Stripe>(same, towels), trie], x : Stripe, xs : List<Stripe>, n : Int,
+    ok : HowMany<Took<Stripe, List<Pattern>>>(At<Stripe, List<Pattern>>(Ways(towels), trie, x, xs), n)) -> HowMany<List<Pattern>>(Ways(towels)(Cons(x, xs)), n) =
+  mapHowMany<Took<Stripe, List<Pattern>>, List<Pattern>>(At<Stripe, List<Pattern>>(Ways(towels), trie, x, xs), Ways(towels)(Cons(x, xs)), n, ok, rowOf(x),
+    (k, j, e) => rowInj(x, k, j)(e),
+    (k, f) => fromChoice(towels, x, xs, k, asFits<Stripe, List<Pattern>>(Ways(towels), trieOf<Stripe>(same, towels), x, xs, k,
+      transport((z : Trie<Stripe>) => FrontAs<Stripe, List<Pattern>>(Ways(towels))[z, x, xs, k], sym(is))(f))),
+    (row, a) => transport((z : Trie<Stripe>) => Preimage<Took<Stripe, List<Pattern>>, List<Pattern>>(At<Stripe, List<Pattern>>(Ways(towels), z, x, xs), rowOf(x), row), is)(toChoice(towels, x, xs, row, a)))
+
+// Challenge: "rrbgbr can be made 6 different ways". One design, from its end to its beginning
+function waysFor(erased towels : List<Pattern>, trie : Trie<Stripe>, erased is : Id<Trie<Stripe>>[trieOf<Stripe>(same, towels), trie], design : List<Stripe>) -> HowManyOf<List<Pattern>>(Ways(towels)(design)) =
+  switch firstOf<Stripe, HowManyAt<Stripe, List<Pattern>>(Ways(towels)), reverse(reverse(design))>(suffixesOf<Stripe>(HowManyAt<Stripe, List<Pattern>>(Ways(towels)),
+      (x : Stripe, erased xs : List<Stripe>, table : Suffixes<Stripe>(HowManyAt<Stripe, List<Pattern>>(Ways(towels)))[xs]) => stepWays(towels, trie, is, x, xs, table),
+      MkHowManyOf<List<Pattern>, Ways(towels)(Nil)>(1, singleHowMany<List<Pattern>>(Ways(towels)(Nil), Nil, emptyWay(towels), (row, a) => onlyEmpty(towels, row, a))), reverse(design))) {
+    MkHowManyOf(n, ok) => MkHowManyOf<List<Pattern>, Ways(towels)(design)>(n, turnedBack(towels, design, n, ok));
+  }
+erased function turnedBack(towels : List<Pattern>, design : List<Stripe>, n : Int, ok : HowMany<List<Pattern>>(Ways(towels)(reverse(reverse(design))), n)) -> HowMany<List<Pattern>>(Ways(towels)(design), n) =
+  sameHowMany<List<Pattern>>(Ways(towels)(reverse(reverse(design))), Ways(towels)(design), n, ok,
+    (row, a) => transport((z : List<Stripe>) => Arranged(towels, z, row), reverseReverse<Stripe>(design))(a),
+    (row, a) => transport((z : List<Stripe>) => Arranged(towels, z, row), sym(reverseReverse<Stripe>(design)))(a))
+
+// Challenge: "Adding up all of the ways". The trie is built once, for all designs
+function solve(o : Onsen) -> Total(o) = switch o { MkOnsen(towels, designs) => solveWith(towels, designs, trieOf<Stripe>(same, towels), Refl); }
+function solveWith(towels : List<Pattern>, designs : List<Pattern>, trie : Trie<Stripe>, erased is : Id<Trie<Stripe>>[trieOf<Stripe>(same, towels), trie]) -> Total(MkOnsen(towels, designs)) =
+  totalOf(towels, designs, countAll<List<Pattern>, Pattern>(WaysOf(towels), (d : Pattern) => waysFor(towels, trie, is, lettersOf<Stripe>(d)), designs))
+function totalOf(erased towels : List<Pattern>, erased designs : List<Pattern>, c : SumOf<List<Pattern>, Pattern>(WaysOf(towels), designs)) -> Total(MkOnsen(towels, designs)) = switch c { MkSumOf(n, ok) => MkTotal(n, ok); }
+
+// Helper: the text printed
+function shown(erased o : Onsen, a : Total(o)) -> String = showInt(a.n)
+// Helper: whatever number the specification allows is the number printed
+erased function printed(o : Onsen, a : Total(o), m : Int, spec : Counts<List<Pattern>, Pattern>(WaysOf(o.towels))[o.designs, m]) -> Id<String>[shown(o, a), showInt(m)] =
+  cong((z : Int) => showInt(z), oneCounts<List<Pattern>, Pattern>(WaysOf(o.towels), o.designs, a.n, m, a.ok, spec))
+
+// ---------------------------------------------------------------------------
+// 4. Compile-time examples
+// ---------------------------------------------------------------------------
+
+// Challenge: "16 (2 + 1 + 4 + 6 + 1 + 2)", and 0 for "ubwu and bbrgwb". The puzzle's number for each of the eight designs
+function waysOfExample(p : Pattern) -> Int = waysFor(examplePatterns, trieOf<Stripe>(same, examplePatterns), Refl, lettersOf<Stripe>(p)).n
+const exampleWays : Id<List<Int>>[map(waysOfExample, exampleDesigns), Cons(2, Cons(1, Cons(4, Cons(6, Cons(0, Cons(1, Cons(2, Cons(0, Nil))))))))] = Refl;
+const exampleTotal : Id<Int>[solve(MkOnsen(examplePatterns, exampleDesigns)).n, 16] = Refl;
+
+// Challenge: "different ways". A pattern listed twice is one pattern, a design listed twice is two designs
+const oncePerPattern : Id<Int>[solve(MkOnsen(Cons(patternOf("r"), Cons(patternOf("r"), Nil)), Cons(patternOf("rr"), Cons(patternOf("rr"), Nil)))).n, 2] = Refl;
+
+// ---------------------------------------------------------------------------
+// 5. Input and output
+// ---------------------------------------------------------------------------
+
+// Helper: read, solve, print. The rest is the file
+function report(text : List<String>) -> String = switch readDoc<Onsen>(written, guess, text) {
+  None => "refused: not a line of towel patterns, an empty line, and designs";
+  Some(read) => shown(read.doc, solve(read.doc));
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day19/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

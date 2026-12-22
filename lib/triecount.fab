@@ -1,0 +1,205 @@
+// lib/triecount.fab: in how many ways a word of a trie stands at the front of a list, each with the ways to go on from there.
+//
+//     import { Neat, insertNeat, trieNeat, Took, MkTook, FrontAs, At, frontAs, AsFits, MkAsFits, asFits, HowManyAt, countFront } from "../../lib/triecount.fab"
+//
+// Written here (2024 Day 19 part 2), on top of lib/trie.fab. `front` there finds SOME word at the front. A count has to meet each word
+// once, and that needs a fact about the trie which finding doesn't: siblings have different letters. `Neat[t]` says it, as "no word that starts with this letter
+// can be read further along", and `trieNeat` proves it of every `trieOf(same, ws)`. A word that is listed twice is in the trie once.
+//
+// `Took(ws, b)`: a word (its letters after the first) and a way b to go on. `FrontAs(Q)[t, x, xs, k]`: k's word is in t and stands at the front of x, xs,
+// and Q(rest)(b) holds for its b and what remains. `frontAs` and `asFits` translate, as `frontOf` and `frontFits` do in lib/trie.fab. `countFront`
+// counts these pairs, if for every suffix of xs we know how many b there are (a `Suffixes` table of `HowManyOf`s, lib/counted.fab).
+
+import { List, Cons, Nil, appendList } from "fable:list"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, sym } from "fable:id"
+import { Or, InL, InR, orCase } from "./prop.fab"
+import { transport } from "./id.fab"
+import { consTail } from "./list.fab"
+import { elemCase } from "./elem.fab"
+import { HowMany, singleHowMany, mapHowMany, addHowMany, sameHowMany, Preimage, MkPreimage } from "./howmany.fab"
+import { noneHowMany } from "./pairs.fab"
+import { HowManyOf, MkHowManyOf } from "./counted.fab"
+import { Suffixes, SEnd, SAt, firstOf } from "./suffixes.fab"
+import { NonEmpty, MkNonEmpty, Compared, Equal, Apart, Trie, TNil, TNode, Word, WEnd, WDown, WNext, spine, insert, insertAt, insertOnly, OneOf, trieOnto, trieOf } from "./trie.fab"
+
+// ---------------------------------------------------------------------------
+// U1. Siblings have different letters
+// ---------------------------------------------------------------------------
+
+prop Neat<A>[t : Trie<A>] {
+    NeatNil -> Neat<A>[TNil<A>]
+  | NeatNode<y : A, ends : Bool, down : Trie<A>, next : Trie<A>>(alone : (vs : List<A>, w : Word<A>[next, y, vs]) -> Absurd, below : Neat<A>[down], beside : Neat<A>[next])
+      -> Neat<A>[TNode<A>(y, ends, down, next)]
+}
+erased function aloneOf<A>(y : A, ends : Bool, down : Trie<A>, next : Trie<A>, h : Neat<A>[TNode<A>(y, ends, down, next)], vs : List<A>, w : Word<A>[next, y, vs]) -> Absurd = switch h { NeatNode(alone, below, beside) => alone(vs, w); }
+erased function belowOf<A>(y : A, ends : Bool, down : Trie<A>, next : Trie<A>, h : Neat<A>[TNode<A>(y, ends, down, next)]) -> Neat<A>[down] = switch h { NeatNode(alone, below, beside) => below; }
+erased function besideOf<A>(y : A, ends : Bool, down : Trie<A>, next : Trie<A>, h : Neat<A>[TNode<A>(y, ends, down, next)]) -> Neat<A>[next] = switch h { NeatNode(alone, below, beside) => beside; }
+
+erased function noWord<A>(y : A, vs : List<A>, w : Word<A>[TNil<A>, y, vs]) -> Absurd = switch w { }
+erased function spineNeat<A>(x : A, xs : List<A>) -> Neat<A>[spine<A>(x, xs)] = switch xs {
+  Nil => NeatNode((vs, w) => noWord<A>(x, vs, w), NeatNil, NeatNil);
+  Cons(y, ys) => NeatNode((vs, w) => noWord<A>(x, vs, w), spineNeat<A>(y, ys), NeatNil);
+}
+// one more word keeps it so: the new word goes beside a node only if its letter is another one
+erased function insertNeat<A>(same : (x : A, y : A) -> Compared<A>(x, y), t : Trie<A>, x : A, xs : List<A>, h : Neat<A>[t]) -> Neat<A>[insert<A>(same, t, x, xs)] = switch t {
+  TNil => spineNeat<A>(x, xs);
+  TNode(y, ends, down, next) => neatAt<A>(same, y, ends, down, next, x, xs, h, same(x, y));
+}
+erased function neatAt<A>(same : (x : A, y : A) -> Compared<A>(x, y), y : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, h : Neat<A>[TNode<A>(y, ends, down, next)], c : Compared<A>(x, y))
+    -> Neat<A>[insertAt<A>(same, y, ends, down, next, x, xs, c)] = switch c {
+  Equal(e) => switch xs {
+    Nil => NeatNode((vs, w) => aloneOf<A>(y, ends, down, next, h, vs, w), belowOf<A>(y, ends, down, next, h), besideOf<A>(y, ends, down, next, h));
+    Cons(z, zs) => NeatNode((vs, w) => aloneOf<A>(y, ends, down, next, h, vs, w), insertNeat<A>(same, down, z, zs, belowOf<A>(y, ends, down, next, h)), besideOf<A>(y, ends, down, next, h));
+  };
+  Apart(no) => NeatNode((vs, w) => stillAlone<A>(y, x, xs, next, vs, insertOnly<A>(same, next, x, xs, y, vs, w), no, (v) => aloneOf<A>(y, ends, down, next, h, vs, v)),
+    belowOf<A>(y, ends, down, next, h), insertNeat<A>(same, next, x, xs, besideOf<A>(y, ends, down, next, h)));
+}
+erased function stillAlone<A>(y : A, x : A, xs : List<A>, next : Trie<A>, vs : List<A>, o : OneOf<A>(x, xs, next, y, vs), no : (e : Id<A>[x, y]) -> Absurd, old : (v : Word<A>[next, y, vs]) -> Absurd) -> Absurd = switch o {
+  InL(m) => elemCase<NonEmpty<A>, Absurd>(MkNonEmpty<A>(y, vs), MkNonEmpty<A>(x, xs), Nil<NonEmpty<A>>, m)((e) => no(sym(cong((w : NonEmpty<A>) => w.first, e))))((later) => switch later { });
+  InR(v) => old(v);
+}
+erased function ontoNeat<A>(same : (x : A, y : A) -> Compared<A>(x, y), ws : List<NonEmpty<A>>, t : Trie<A>, h : Neat<A>[t]) -> Neat<A>[trieOnto<A>(same, ws, t)] = switch ws {
+  Nil => h;
+  Cons(w, more) => ontoNeat<A>(same, more, insert<A>(same, t, w.first, w.more), insertNeat<A>(same, t, w.first, w.more, h));
+}
+erased function trieNeat<A>(same : (x : A, y : A) -> Compared<A>(x, y), ws : List<NonEmpty<A>>) -> Neat<A>[trieOf<A>(same, ws)] = ontoNeat<A>(same, ws, TNil<A>, NeatNil)
+
+// ---------------------------------------------------------------------------
+// U2. Which word, and how it goes on
+// ---------------------------------------------------------------------------
+
+data Took<A, B> { MkTook(ws : List<A>, b : B) }
+
+prop FrontAs<A, B>(Q : (List<A>) -> (B) -> Prop)[t : Trie<A>, x : A, xs : List<A>, k : Took<A, B>] {
+    AEnd<x : A, ends : Bool, down : Trie<A>, next : Trie<A>, xs : List<A>, b : B>(e : IsTrue(ends), q : Q(xs)(b)) -> FrontAs<A, B>(Q)[TNode<A>(x, ends, down, next), x, xs, MkTook<A, B>(Nil<A>, b)]
+  | ADown<x : A, ends : Bool, down : Trie<A>, next : Trie<A>, y : A, ys : List<A>, ws : List<A>, b : B>(f : FrontAs<A, B>(Q)[down, y, ys, MkTook<A, B>(ws, b)])
+      -> FrontAs<A, B>(Q)[TNode<A>(x, ends, down, next), x, Cons<A>(y, ys), MkTook<A, B>(Cons<A>(y, ws), b)]
+  | ANext<z : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, k : Took<A, B>>(f : FrontAs<A, B>(Q)[next, x, xs, k]) -> FrontAs<A, B>(Q)[TNode<A>(z, ends, down, next), x, xs, k]
+}
+function At<A, B>(Q : (List<A>) -> (B) -> Prop, t : Trie<A>, x : A, xs : List<A>) -> (Took<A, B>) -> Prop = (k : Took<A, B>) => FrontAs<A, B>(Q)[t, x, xs, k]
+
+// a word of the trie, then a rest that b goes on with
+erased function frontAs<A, B>(Q : (List<A>) -> (B) -> Prop, t : Trie<A>, x : A, ws : List<A>, rest : List<A>, b : B, w : Word<A>[t, x, ws], q : Q(rest)(b)) -> FrontAs<A, B>(Q)[t, x, appendList<A>(ws, rest), MkTook<A, B>(ws, b)] = switch w {
+  WEnd<x1, e1, d1, n1>(e) => AEnd<A, B, Q, x1, e1, d1, n1, rest, b>(e, q);
+  WDown<x1, e1, d1, n1, y, ys>(d) => ADown<A, B, Q, x1, e1, d1, n1, y, appendList<A>(ys, rest), ys, b>(frontAs<A, B>(Q, d1, y, ys, rest, b, d, q));
+  WNext<z, e1, d1, n1, x1, xs1>(n) => ANext<A, B, Q, z, e1, d1, n1, x1, appendList<A>(xs1, rest), MkTook<A, B>(xs1, b)>(frontAs<A, B>(Q, n1, x1, xs1, rest, b, n, q));
+}
+// and back
+prop AsFits<A, B>(Q : (List<A>) -> (B) -> Prop, t : Trie<A>, x : A, xs : List<A>, k : Took<A, B>) { MkAsFits(rest : List<A>, w : Word<A>[t, x, k.ws], q : Q(rest)(k.b), e : Id<List<A>>[appendList<A>(k.ws, rest), xs]) }
+erased function asFits<A, B>(Q : (List<A>) -> (B) -> Prop, t : Trie<A>, x : A, xs : List<A>, k : Took<A, B>, f : FrontAs<A, B>(Q)[t, x, xs, k]) -> AsFits<A, B>(Q, t, x, xs, k) = switch f {
+  AEnd<x1, e1, d1, n1, xs1, b>(e, q) => MkAsFits<A, B, Q, TNode<A>(x1, e1, d1, n1), x1, xs1, MkTook<A, B>(Nil<A>, b)>(xs1, WEnd(e), q, Refl);
+  ADown<x1, e1, d1, n1, y, ys, ws, b>(d) => asDown<A, B>(Q, x1, e1, d1, n1, y, ys, ws, b, asFits<A, B>(Q, d1, y, ys, MkTook<A, B>(ws, b), d));
+  ANext<z, e1, d1, n1, x1, xs1, k1>(n) => asNext<A, B>(Q, z, e1, d1, n1, x1, xs1, k1, asFits<A, B>(Q, n1, x1, xs1, k1, n));
+}
+erased function asDown<A, B>(Q : (List<A>) -> (B) -> Prop, x : A, ends : Bool, down : Trie<A>, next : Trie<A>, y : A, ys : List<A>, ws : List<A>, b : B, r : AsFits<A, B>(Q, down, y, ys, MkTook<A, B>(ws, b)))
+    -> AsFits<A, B>(Q, TNode<A>(x, ends, down, next), x, Cons<A>(y, ys), MkTook<A, B>(Cons<A>(y, ws), b)) = switch r {
+  MkAsFits(rest, w, q, e) => MkAsFits<A, B, Q, TNode<A>(x, ends, down, next), x, Cons<A>(y, ys), MkTook<A, B>(Cons<A>(y, ws), b)>(rest, WDown(w), q, cong((z : List<A>) => Cons<A>(y, z), e));
+}
+erased function asNext<A, B>(Q : (List<A>) -> (B) -> Prop, z : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, k : Took<A, B>, r : AsFits<A, B>(Q, next, x, xs, k))
+    -> AsFits<A, B>(Q, TNode<A>(z, ends, down, next), x, xs, k) = switch r { MkAsFits(rest, w, q, e) => MkAsFits<A, B, Q, TNode<A>(z, ends, down, next), x, xs, k>(rest, WNext(w), q, e); }
+
+// ---------------------------------------------------------------------------
+// U3. The count at one node
+// ---------------------------------------------------------------------------
+
+// the word ends at this node
+prop EndAs<A, B>(Q : (List<A>) -> (B) -> Prop, ends : Bool, xs : List<A>)[k : Took<A, B>] { MkEndAs<b : B>(e : IsTrue(ends), q : Q(xs)(b)) -> EndAs<A, B>(Q, ends, xs)[MkTook<A, B>(Nil<A>, b)] }
+function EndAt<A, B>(Q : (List<A>) -> (B) -> Prop, ends : Bool, xs : List<A>) -> (Took<A, B>) -> Prop = (k : Took<A, B>) => EndAs<A, B>(Q, ends, xs)[k]
+// or it goes on below
+prop OnAs<A, B>(Q : (List<A>) -> (B) -> Prop)[down : Trie<A>, xs : List<A>, k : Took<A, B>] {
+  MkOnAs<down : Trie<A>, y : A, ys : List<A>, ws : List<A>, b : B>(f : FrontAs<A, B>(Q)[down, y, ys, MkTook<A, B>(ws, b)]) -> OnAs<A, B>(Q)[down, Cons<A>(y, ys), MkTook<A, B>(Cons<A>(y, ws), b)]
+}
+function OnAt<A, B>(Q : (List<A>) -> (B) -> Prop, down : Trie<A>, xs : List<A>) -> (Took<A, B>) -> Prop = (k : Took<A, B>) => OnAs<A, B>(Q)[down, xs, k]
+
+function endTook<A, B>() -> (B) -> Took<A, B> = (b : B) => MkTook<A, B>(Nil<A>, b)
+function pushTook<A, B>(y : A) -> (Took<A, B>) -> Took<A, B> = (k : Took<A, B>) => MkTook<A, B>(Cons<A>(y, k.ws), k.b)
+
+erased function endBack<A, B>(Q : (List<A>) -> (B) -> Prop, xs : List<A>, k : Took<A, B>, h : EndAs<A, B>(Q, true, xs)[k]) -> Preimage<B, Took<A, B>>(Q(xs), endTook<A, B>(), k) = switch h {
+  MkEndAs<b>(e, q) => MkPreimage<B, Took<A, B>, Q(xs), endTook<A, B>(), MkTook<A, B>(Nil<A>, b)>(b, q, Refl);
+}
+erased function endNever<A, B>(Q : (List<A>) -> (B) -> Prop, xs : List<A>, k : Took<A, B>, h : EndAs<A, B>(Q, false, xs)[k]) -> Absurd = switch h { MkEndAs<b>(e, q) => impossible "no word ends here"; }
+function countEnds<A, B>(erased Q : (List<A>) -> (B) -> Prop, ends : Bool, erased xs : List<A>, c : HowManyOf<B>(Q(xs))) -> HowManyOf<Took<A, B>>(EndAt<A, B>(Q, ends, xs)) {
+  if (ends) { return switch c { MkHowManyOf(n, ok) => MkHowManyOf<Took<A, B>, EndAt<A, B>(Q, true, xs)>(n, mapHowMany<B, Took<A, B>>(Q(xs), EndAt<A, B>(Q, true, xs), n, ok, endTook<A, B>(),
+    (a, b, e) => cong((k : Took<A, B>) => k.b, e), (b, q) => MkEndAs<A, B, Q, true, xs, b>(trivial, q), (k, h) => endBack<A, B>(Q, xs, k, h))); }; }
+  return MkHowManyOf<Took<A, B>, EndAt<A, B>(Q, false, xs)>(0, noneHowMany<Took<A, B>>(EndAt<A, B>(Q, false, xs), (k, h) => endNever<A, B>(Q, xs, k, h)));
+}
+
+erased function onBack<A, B>(Q : (List<A>) -> (B) -> Prop, down : Trie<A>, y : A, ys : List<A>, k : Took<A, B>, h : OnAs<A, B>(Q)[down, Cons<A>(y, ys), k])
+    -> Preimage<Took<A, B>, Took<A, B>>(At<A, B>(Q, down, y, ys), pushTook<A, B>(y), k) = switch h {
+  MkOnAs<d1, y1, ys1, ws, b>(f) => MkPreimage<Took<A, B>, Took<A, B>, At<A, B>(Q, down, y, ys), pushTook<A, B>(y), MkTook<A, B>(Cons<A>(y, ws), b)>(MkTook<A, B>(ws, b), f, Refl);
+}
+erased function onInto<A, B>(Q : (List<A>) -> (B) -> Prop, down : Trie<A>, y : A, ys : List<A>, k : Took<A, B>, f : FrontAs<A, B>(Q)[down, y, ys, k]) -> OnAs<A, B>(Q)[down, Cons<A>(y, ys), pushTook<A, B>(y)(k)] = switch k {
+  MkTook(ws, b) => MkOnAs<A, B, Q, down, y, ys, ws, b>(f);
+}
+erased function pushInj<A, B>(y : A, k : Took<A, B>, j : Took<A, B>, e : Id<Took<A, B>>[pushTook<A, B>(y)(k), pushTook<A, B>(y)(j)]) -> Id<Took<A, B>>[k, j] = switch k {
+  MkTook(ws, b) => switch j { MkTook(vs, c) => tookEq<A, B>(ws, vs, b, c, consTail<A>(y, ws, y, vs, cong((z : Took<A, B>) => z.ws, e)), cong((z : Took<A, B>) => z.b, e)); };
+}
+erased function tookEq<A, B>(ws : List<A>, vs : List<A>, b : B, c : B, e1 : Id<List<A>>[ws, vs], e2 : Id<B>[b, c]) -> Id<Took<A, B>>[MkTook<A, B>(ws, b), MkTook<A, B>(vs, c)] = switch e1 { Refl => switch e2 { Refl => Refl; }; }
+
+// the two together, at a node with our letter. Nothing beside it counts: `Neat`
+erased function endApartOn<A, B>(Q : (List<A>) -> (B) -> Prop, ends : Bool, down : Trie<A>, xs : List<A>, k : Took<A, B>, h : EndAs<A, B>(Q, ends, xs)[k]) -> (g : OnAs<A, B>(Q)[down, xs, k]) -> Absurd = switch h {
+  MkEndAs<b>(e, q) => (g) => switch g { };
+}
+erased function endIsFront<A, B>(Q : (List<A>) -> (B) -> Prop, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, xs : List<A>, k : Took<A, B>, h : EndAs<A, B>(Q, ends, xs)[k]) -> FrontAs<A, B>(Q)[TNode<A>(y, ends, down, next), y, xs, k] = switch h {
+  MkEndAs<b>(e, q) => AEnd<A, B, Q, y, ends, down, next, xs, b>(e, q);
+}
+erased function onIsFront<A, B>(Q : (List<A>) -> (B) -> Prop, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, xs : List<A>, k : Took<A, B>, h : OnAs<A, B>(Q)[down, xs, k]) -> FrontAs<A, B>(Q)[TNode<A>(y, ends, down, next), y, xs, k] = switch h {
+  MkOnAs<d1, z, zs, ws, b>(f) => ADown<A, B, Q, y, ends, d1, next, z, zs, ws, b>(f);
+}
+erased function wordAt<A, B>(Q : (List<A>) -> (B) -> Prop, t : Trie<A>, x : A, xs : List<A>, k : Took<A, B>, r : AsFits<A, B>(Q, t, x, xs, k)) -> Word<A>[t, x, k.ws] = switch r { MkAsFits(rest, w, q, e) => w; }
+// x and y stay two letters with an equation between them: a match on f at [TNode(y, …), y, …] would need axiom K
+erased function endOrOn<A, B>(Q : (List<A>) -> (B) -> Prop, x : A, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, xs : List<A>, k : Took<A, B>, e : Id<A>[x, y], neat : Neat<A>[TNode<A>(y, ends, down, next)],
+    f : FrontAs<A, B>(Q)[TNode<A>(y, ends, down, next), x, xs, k]) -> Or(EndAs<A, B>(Q, ends, xs)[k], OnAs<A, B>(Q)[down, xs, k]) = switch f {
+  AEnd<x1, e1, d1, n1, xs1, b>(h, q) => InL(MkEndAs<A, B, Q, ends, xs, b>(h, q));
+  ADown<x1, e1, d1, n1, z, zs, ws, b>(d) => InR(MkOnAs<A, B, Q, down, z, zs, ws, b>(d));
+  ANext<z, e1, d1, n1, x1, xs1, k1>(n) => switch aloneOf<A>(y, ends, down, next, neat, k.ws, transport((v : A) => Word<A>[next, v, k.ws], e)(wordAt<A, B>(Q, next, x, xs, k, asFits<A, B>(Q, next, x, xs, k, n)))) { };
+}
+erased function nodeHowMany<A, B>(Q : (List<A>) -> (B) -> Prop, x : A, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, xs : List<A>, e : Id<A>[x, y], neat : Neat<A>[TNode<A>(y, ends, down, next)], n : Int, m : Int,
+    a : HowMany<Took<A, B>>(EndAt<A, B>(Q, ends, xs), n), b : HowMany<Took<A, B>>(OnAt<A, B>(Q, down, xs), m)) -> HowMany<Took<A, B>>(At<A, B>(Q, TNode<A>(y, ends, down, next), x, xs), n + m) =
+  addHowMany<Took<A, B>>(EndAt<A, B>(Q, ends, xs), OnAt<A, B>(Q, down, xs), At<A, B>(Q, TNode<A>(y, ends, down, next), x, xs), n, m, a, b,
+    (k, h, g) => endApartOn<A, B>(Q, ends, down, xs, k, h)(g),
+    (k, h) => transport((v : A) => FrontAs<A, B>(Q)[TNode<A>(y, ends, down, next), v, xs, k], sym(e))(endIsFront<A, B>(Q, y, ends, down, next, xs, k, h)),
+    (k, h) => transport((v : A) => FrontAs<A, B>(Q)[TNode<A>(y, ends, down, next), v, xs, k], sym(e))(onIsFront<A, B>(Q, y, ends, down, next, xs, k, h)),
+    (k, f) => endOrOn<A, B>(Q, x, y, ends, down, next, xs, k, e, neat, f))
+// at a node with another letter, all of them are beside it
+erased function notHere<A, B>(Q : (List<A>) -> (B) -> Prop, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, k : Took<A, B>, f : FrontAs<A, B>(Q)[TNode<A>(y, ends, down, next), x, xs, k],
+    no : (e : Id<A>[x, y]) -> Absurd) -> FrontAs<A, B>(Q)[next, x, xs, k] = switch f {
+  AEnd(e, q) => switch no(Refl) { };
+  ADown(d) => switch no(Refl) { };
+  ANext(n) => n;
+}
+
+// ---------------------------------------------------------------------------
+// U4. The count
+// ---------------------------------------------------------------------------
+
+// how many ways there are to go on with a suffix
+function HowManyAt<A, B>(Q : (List<A>) -> (B) -> Prop) -> (List<A>) -> Type = (r : List<A>) => HowManyOf<B>(Q(r))
+
+// THE COUNT: along the siblings to our letter, and then the words that end here and those that go on
+function countFront<A, B>(same : (x : A, y : A) -> Compared<A>(x, y), erased Q : (List<A>) -> (B) -> Prop, t : Trie<A>, erased neat : Neat<A>[t], x : A, erased xs : List<A>, table : Suffixes<A>(HowManyAt<A, B>(Q))[xs])
+    -> HowManyOf<Took<A, B>>(At<A, B>(Q, t, x, xs)) = switch t {
+  TNil => MkHowManyOf<Took<A, B>, At<A, B>(Q, TNil<A>, x, xs)>(0, noneHowMany<Took<A, B>>(At<A, B>(Q, TNil<A>, x, xs), (k, f) => switch f { }));
+  TNode(y, ends, down, next) => switch same(x, y) {
+    Apart(no) => switch countFront<A, B>(same, Q, next, besideOf<A>(y, ends, down, next, neat), x, xs, table) {
+      MkHowManyOf(n, ok) => MkHowManyOf<Took<A, B>, At<A, B>(Q, TNode<A>(y, ends, down, next), x, xs)>(n, sameHowMany<Took<A, B>>(At<A, B>(Q, next, x, xs), At<A, B>(Q, TNode<A>(y, ends, down, next), x, xs), n, ok,
+        (k, f) => ANext<A, B, Q, y, ends, down, next, x, xs, k>(f), (k, f) => notHere<A, B>(Q, y, ends, down, next, x, xs, k, f, no)));
+    };
+    Equal(e) => switch countEnds<A, B>(Q, ends, xs, firstOf<A, HowManyAt<A, B>(Q), xs>(table)) {
+      MkHowManyOf(n, a) => switch countOn<A, B>(same, Q, down, belowOf<A>(y, ends, down, next, neat), xs, table) {
+        MkHowManyOf(m, b) => MkHowManyOf<Took<A, B>, At<A, B>(Q, TNode<A>(y, ends, down, next), x, xs)>(n + m, nodeHowMany<A, B>(Q, x, y, ends, down, next, xs, e, neat, n, m, a, b));
+      };
+    };
+  };
+}
+function countOn<A, B>(same : (x : A, y : A) -> Compared<A>(x, y), erased Q : (List<A>) -> (B) -> Prop, down : Trie<A>, erased neat : Neat<A>[down], erased xs : List<A>, table : Suffixes<A>(HowManyAt<A, B>(Q))[xs])
+    -> HowManyOf<Took<A, B>>(OnAt<A, B>(Q, down, xs)) = switch table {
+  SEnd(v) => MkHowManyOf<Took<A, B>, OnAt<A, B>(Q, down, Nil<A>)>(0, noneHowMany<Took<A, B>>(OnAt<A, B>(Q, down, Nil<A>), (k, h) => switch h { }));
+  SAt<ys>(y, v, rest) => switch countFront<A, B>(same, Q, down, neat, y, ys, rest) {
+    MkHowManyOf(n, ok) => MkHowManyOf<Took<A, B>, OnAt<A, B>(Q, down, Cons<A>(y, ys))>(n, mapHowMany<Took<A, B>, Took<A, B>>(At<A, B>(Q, down, y, ys), OnAt<A, B>(Q, down, Cons<A>(y, ys)), n, ok, pushTook<A, B>(y),
+      (k, j, e) => pushInj<A, B>(y, k, j, e), (k, f) => onInto<A, B>(Q, down, y, ys, k, f), (k, h) => onBack<A, B>(Q, down, y, ys, k, h)));
+  };
+}
+
+export { Neat, NeatNil, NeatNode, aloneOf, insertNeat, trieNeat, Took, MkTook, FrontAs, AEnd, ADown, ANext, At, frontAs, AsFits, MkAsFits, asFits, HowManyAt, countFront, countOn, countEnds, tookEq }

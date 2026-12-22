@@ -8,7 +8,7 @@
 //
 // `Word<A>[t, x, xs]`: the word x, xs can be read in t. An inductive relation with no equality test in it. `trieHas` and `trieOnly`: what can
 // be read in `trieOf(same, ws)` is exactly the words ws. Nothing says that siblings have different letters. `trieOf` makes them so, which makes
-// it fast, but no theorem needs it, since `front` tries the siblings to the right of a letter that led nowhere.
+// it fast, but no theorem needs it, since `front` tries the siblings to the right of a letter that led nowhere. Counting needs it: lib/triecount.fab proves it.
 //
 // `Front<A>(Q)[t, x, xs]`: some word of t stands at the front of x, xs, and what remains has the property Q : (List<A>) -> Prop.
 // `front` decides it, if Q is decided for every suffix of xs (a `Suffixes` table, lib/suffixes.fab): it goes down the trie and along the

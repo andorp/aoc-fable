@@ -140,7 +140,7 @@ and from there on nobody looks inside the trie. `same` compares two letters and 
 
 **An invariant that we don't need.** In our tries, two siblings never have the same letter. So when the letter fits and leads nowhere, there is no point in looking at `next`. Leaving that call out is right for every trie that `trieOf` makes, and the checker refuses it:
 `coverage error: switch is not exhaustive: missing case FEnd`. The type `Trie` doesn't say that siblings differ. We could have proven that it holds and carried it along. Looking at `next` costs a few node visits (they are in
-the 78,662) and no proof.
+the 78,662) and no proof. [Part 2](#11-what-part-1-didnt-need) does need it.
 
 ## 6. A towel at the front
 
@@ -231,3 +231,125 @@ definition: every row of towels up to seven stripes is laid out.
 - **Speed.** Nothing proves that the trie has one path per beginning, or how many steps the program takes.
 - **The stack.** A total function can still overflow node's stack, on a towel of 10,000 stripes.
 - **The compiler**, and `fable:fs` reading the file.
+
+# Part 2
+
+**Puzzle.** In how many different ways can each design be laid out? Add them up. In the example: 2 + 1 + 4 + 6 + 1 + 2 = **16**.
+
+The reference ([`reference/part2.py`](reference/part2.py)) gives **796449099271652** for our input. One design alone has 128,226,546,164,424 ways, so listing them is out of the question.
+
+**Plan.**
+
+1. Name one way: the row of towels that part 1's `Possible` kept to itself.
+2. Count rows, not designs. `HowMany` says that a number counts the things with a property, none twice and none missing.
+3. Keep part 1's table, walk and trie. An entry is now a number with a proof that it counts.
+4. Find out what part 1 never proved about the trie, because finding didn't need it.
+
+Today's ideas:
+
+- **Finding is not counting.** A structure that holds the right words can still hold one of them twice. Part 1 can't notice, and part 2 would be wrong.
+- **A recurrence as three theorems**: one thing, a one-to-one image, a disjoint union ([2025 Day 7](../../2025/day07/README.md)).
+
+## 9. One way
+
+```fable
+prop Arranged(towels : List<Pattern>, design : List<Stripe>, row : List<Pattern>) {
+  MkArranged(ours : (t : Pattern, e : Elem<Pattern>[t, row]) -> Elem<Pattern>[t, towels], match : Id<List<Stripe>>[laid(row), design])
+}
+```
+
+The fields are part 1's. The row has moved from a field to a parameter, so now there is something to count. (`possibleOf` proves that a design with a way is possible in part 1's sense. The program doesn't use it.) The answer adds up a count for each design on the list:
+
+```fable
+data Total(o : Onsen) { MkTotal(n : Int, erased ok : Counts<List<Pattern>, Pattern>(WaysOf(o.towels))[o.designs, n]) }
+```
+
+`Counts` ([`lib/pairs.fab`](../../lib/pairs.fab)) has a `HowMany` for each key, and `oneCounts` says that only one number fits. "Different" means different as lists of patterns. If the first line lists `r` twice, a row with `r` in it is still one row. A design that is
+listed twice is counted twice ([`cases/listed-twice`](cases/listed-twice)).
+
+An impossible design has 0 ways, with the same proof as any other number: `every` in `HowMany` says that each way is in the empty list.
+
+## 10. The recurrence
+
+The ways for a design `x, xs` are the choices of a first towel and a way for the rest:
+
+```fable
+data Took<A, B> { MkTook(ws : List<A>, b : B) }
+```
+
+`ws` are the letters of the towel after its first one, and `b` is how it goes on, here a row of towels. `rowOf(x)` makes a row out of the two. It is one-to-one (`rowInj`), what it makes is a way (`fromChoice`), and every way is made so (`toChoice`). With `mapHowMany` that means:
+as many ways as choices.
+
+[`lib/triecount.fab`](../../lib/triecount.fab), new today, counts the choices at a node of the trie with our letter. Either the towel ends here, and there are as many choices as ways for the rest, or it goes on below. The two exclude each other, so
+`addHowMany` gives n + m:
+
+```fable
+        MkHowManyOf(m, b) => MkHowManyOf<Took<A, B>, At<A, B>(Q, TNode<A>(y, ends, down, next), x, xs)>(n + m, nodeHowMany<A, B>(Q, x, y, ends, down, next, xs, e, neat, n, m, a, b));
+```
+
+At the end of the design there is one way to lay nothing, the empty row (`onlyEmpty`). Any towel has a stripe, so a longer row can't lay nothing. That is what `NonEmpty` is good for: an empty towel would make infinitely many ways.
+
+## 11. What part 1 didn't need
+
+`addHowMany` wants everything that `Front` allows to be in one of the two halves. There is a third rule, `ANext`: a word further along that also starts with our letter. In our tries that never happens, and now we have to prove it:
+
+```fable
+  | NeatNode<y : A, ends : Bool, down : Trie<A>, next : Trie<A>>(alone : (vs : List<A>, w : Word<A>[next, y, vs]) -> Absurd, below : Neat<A>[down], beside : Neat<A>[next])
+```
+
+"No word that starts with y can be read further along", at every node. `insertNeat` keeps it: a word goes past a node only if its first letter is another one. The proof is short because `insertOnly` from part 1 already says which words are in the
+trie afterwards.
+
+Was it needed? We changed `insert` so that a word always gets a new branch, also when its first letter is already there. All theorems of `lib/trie.fab` still hold after small changes to their proofs, since that trie has exactly the same words. Part 1 checks with it and
+prints 267. Then `neatAt`, the step of `insertNeat` at one node, fails:
+
+```
+type error: cannot unify Word<A>[insert<A>(same, next, x, Nil<A>), y, vs] with Word<A>[next, y, vs]
+```
+
+"The same set of words" is a complete description for part 1 and not for part 2.
+
+One proof had to be stated more generally than it was used. The lemma that splits the choices is only applied where `x` is `y`, and written for one letter it is refused: `matching for constructor AEnd needs axiom K: the self-equation y = y at type A cannot be deleted`.
+With two letters and an equation between them it checks.
+
+## 12. The program
+
+`stepWays`, `waysFor` and `solve` have the shape of part 1's `stepLeft`, `decide` and `solve`, with `HowManyOf` ([`lib/counted.fab`](../../lib/counted.fab), a number with an erased `HowMany`) for `Settled`. Nothing is tested at run time here either.
+
+The walk never looks past a letter that fitted, but it can't stop at the first towel that works either, since every towel that fits adds to the count. The same model in Python visits 213,937 nodes for our input, against part 1's 78,662: about 11 per stripe.
+
+`Int` is exact. Our answer is below 2⁵³, about 9 · 10¹⁵, by a factor of 11, and the input with its designs ten times is not far from it. [`cases/beyond-doubles`](cases/beyond-doubles) goes past it, where a program that counts in doubles may round.
+
+**Times.** Both bundles take 0.07 s on the input, 0.27 s with its designs ten times, 0.35 s for 4,000 random designs with 400 towels, and 0.2 s for a design of 20,000 stripes, whose count has 5,293 digits.
+A design of 40,000 stripes has a count of 10,586 digits, and the program ends with node's `Maximum call stack size exceeded`. That is `showInt`, which recurses once per digit ([2026 Day 11](../../2026/day11/README.md)).
+
+`fable check` takes 18 s, of which part 1, checked again as an import, is 9 s.
+
+## 13. Examples at compile time
+
+`exampleWays` has the puzzle's number for each design: 2, 1, 4, 6, 0, 1, 2, 0. `exampleTotal` is the 16. `oncePerPattern` pins what "different" means: with `r, r` as towels, the design `rr` has one way, and listing it twice makes 2.
+
+## Running part 2
+
+```
+fable run 2024/day19/part2.fab 2024/day19/example    # 16
+fable run 2024/day19/part2.fab 2024/day19/input
+scripts/run.sh 2024 19 2
+python3 2024/day19/reference/part2.py 2024/day19/example
+python3 2024/day19/reference/sweep2.py               # random inputs, against the Python reference
+```
+
+In a sweep of 1,000 inputs (`sweep2.py 1000 5`), 472 of them with a pattern listed twice, no run differed and none was refused. The sweep holds the reference against the definition too: it lists every row of towels up to seven stripes, and counts them.
+
+## Try breaking part 2
+
+- **Multiply instead of add** (`n * m` in `countFront`): `cannot unify HowMany<…>(…, n+m) with HowMany<…>(…, n*m)`.
+- **Count towels instead of ways** (1 for a towel that fits, whatever the rest): `cannot unify HowMany<Took<A, B>>(EndAt<A, B>(Q, true, xs), n) with HowMany<Took<A, B>>(EndAt<A, B>(Q, true, xs), 1)`.
+- **Look past the letter too**, as part 1's `front` does, and add what is there: `cannot unify HowMany<…>(…, n+m) with HowMany<…>(…, n+m+countFront<A, B>(same, Q, next, _, x, xs, table).n)`. It would add 0 every time, and the checker doesn't work that out.
+- **0 ways to lay nothing**: `cannot unify HowMany<List<Pattern>>(Ways(towels)(Nil<Stripe>), 1) with HowMany<List<Pattern>>(Ways(towels)(Nil<Stripe>), 0)`.
+- **Claim that the trie is neat without the theorem** (`NeatNil`): `cannot unify Neat<Stripe>[TNil<Stripe>] with Neat<Stripe>[trie]`.
+
+## What is *not* proven in part 2
+
+- **The specification**: `Arranged`, `WaysOf` and `Total`, on top of part 1's `laid`. That equal patterns make equal ways is our reading, and `oncePerPattern` pins it.
+- **The refusals, the stack and the compiler**, as in part 1. A count of about 10,000 digits can't be printed.

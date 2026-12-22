@@ -261,6 +261,8 @@ From its part 2: `threshold.fab` (`Upward(P)`: a property of numbers that stays 
 From 2024 Day 19: `settled.fab` (`Settled(P)`: a proposition with a proof or a refutation, erased, carried over by `settledBy`; `Tallies<A>(P)[xs, n]`: how many elements of a list have P, repeats included, with `oneTallies`,
 and `countSettled`, the count as a loop), `suffixes.fab` (`Suffixes<A>(V)[xs]`: a value about every suffix of a list, the table of a dynamic program from the right, filled in a loop by `suffixesOf`), `trie.fab` (`NonEmpty`, `Compared`, `Trie` with its
 meaning `Word`; `trieHas`, `trieOnly`: exactly the words of a list; `front`: does a word stand at the front of a list, with a rest that a `Suffixes` table approves of, decided both ways).
+From its part 2: `counted.fab` (`HowManyOf(P)`: a number with an erased `HowMany`; `countAll`: one per key of a list, added up in a loop, with `Counts` as the result), `triecount.fab` (`Neat`: siblings of a trie have different letters, proven of
+every `trieOf`; `countFront`: how many words stand at the front of a list, each with the ways to go on, from a `Suffixes` table of counts).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -520,7 +522,8 @@ long for the checker replaced by a theorem about what that program prints for ev
 whose registers may be unknown (`Knows`: if it is known, it is right), and the least of the last list, each candidate run for real and refuted by the uniqueness of the output (2024 Day 17 part 2), and the fewest steps to one place from two hints with separate jobs, labels that
 only bound from below and one path that is walked, so that no reasons for the labels are needed, with a specification by places and a program on a grid joined by one equation per place (2024 Day 18), and "the first time at which" from two neighbours, by a theorem that the property stays once it holds (a walk past more
 obstacles is one past fewer), so that part 1's program, asked twice, settles a claim about every earlier time, at a place that an untrusted binary search found (2024 Day 18 part 2), and
-a dynamic program that is total and proven, its table a family over the suffixes whose entries are proofs or refutations, so that a count needs no test at the end, with a trie that three theorems reduce to the list of its words (2024 Day 19).
+a dynamic program that is total and proven, its table a family over the suffixes whose entries are proofs or refutations, so that a count needs no test at the end, with a trie that three theorems reduce to the list of its words (2024 Day 19), and the same table with a proven count per entry, where counting needs an invariant that finding didn't (no word in the trie twice), so that "it holds exactly these words" is a complete
+description for one part and not for the other (2024 Day 19 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2379,6 +2382,14 @@ effect function main() -{IO}-> Unit {
   stack). Put the field that gets deep last.
 - **Check whether the input needs the algorithm.** Plain backtracking takes 7,194 calls on ours, since 131 of the 133 impossible designs have no towel that fits at their front. The exponential case is only in `cases/many-dead-ends`.
 - **`HowMany` counts things, a puzzle may count lines.** A design listed twice counts twice; `Distinct` would have refused such an input, `Tallies` doesn't.
+
+### The release, 0.48.1 (2024 Day 19 part 2)
+
+- **Finding is not counting.** A theorem "exactly these words can be read" says nothing about how often. A trie with a new branch for every word passes all of part 1's theorems and gives its right answer; only `addHowMany`'s split asks for `Neat`.
+- **Matching a proof at an index used twice needs axiom K**: `switch f` on `f : FrontAs(Q)[TNode(y, …), y, xs, k]` is ``coverage error: matching for constructor AEnd needs axiom K: the self-equation `y` = `y` at type `A` cannot be deleted …``. State the lemma for two letters x and y with `e : Id<A>[x, y]`,
+  don't match on e, and use it by `transport`.
+- **A step function's type can be pushed through a family**: `Q : (List<A>) -> (B) -> Prop` as a curried predicate makes `HowManyOf<B>(Q(r))` the table's entry type and `mapHowMany`'s argument with no lambda.
+- **Don't wait with `pgrep -f name` in a command line that contains the name**: it finds itself. `scripts/build-js.py` takes `JOBS=9` for more cases at a time.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

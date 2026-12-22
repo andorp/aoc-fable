@@ -207,3 +207,5 @@ effect function main() -{IO}-> Unit {
   print(report(exactLines(switch read { Some(t) => t; None => ""; })));
   return {};
 }
+
+export { Stripe, White, Blue, Black, Red, Green, letter, Pattern, patternText, Onsen, MkOnsen, written, patternOf, guess, laid, Possible, MkPossible, same, oursToo, examplePatterns, exampleDesigns }

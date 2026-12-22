@@ -32,6 +32,7 @@ const MkCountIn = (n) => ({ tag: "MkCountIn", n });
 const SEnd = (v) => ({ tag: "SEnd", v });
 const SAt = (x, v, rest) => ({ tag: "SAt", x, v, rest });
 
+const NonEmpty = () => "NonEmpty";
 const MkNonEmpty = (first, more) => ({ tag: "MkNonEmpty", first, more });
 
 const Equal = { tag: "Equal" };
@@ -40,13 +41,17 @@ const Apart = { tag: "Apart" };
 const TNil = { tag: "TNil" };
 const TNode = (letter, ends, down, next) => ({ tag: "TNode", letter, ends, down, next });
 
+const Stripe = "Stripe";
 const White = { tag: "White" };
 const Blue = { tag: "Blue" };
 const Black = { tag: "Black" };
 const Red = { tag: "Red" };
 const Green = { tag: "Green" };
 
+const Onsen = "Onsen";
 const MkOnsen = (towels, designs) => ({ tag: "MkOnsen", towels, designs });
+
+const Possible = (towels, design) => "Possible";
 
 const MkAnswer = (n) => ({ tag: "MkAnswer", n });
 
@@ -477,6 +482,8 @@ function letter(s) {
   }
 }
 
+const Pattern = NonEmpty;
+
 function patternText(p) {
   return joinWith("", map(letter, lettersOf(p)));
 }
@@ -507,6 +514,37 @@ function guess(text) {
 
 function guessFrom(head, designs) {
   return MkOnsen(map(patternOf, BigInt(head.length) === 0n ? Nil : stringSplit(head, ", ")), map(patternOf, designs));
+}
+
+function laid($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let row = $p0;
+    let $v = row;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let t = $v.head; let more = $v.tail; let $ap = lettersOf(t); while (true) {
+  if ($ap.tag !== "Cons") {
+    break;
+  } else {
+}
+  let $an = Cons($ap.head, undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.tail = $an;
+  }
+  $t = $an;
+  $ap = $ap.tail;
+} $p0 = more; continue; }
+    }
+  }
 }
 
 function same(x, y) {
