@@ -1,0 +1,286 @@
+// lib/walk.fab: the fewest steps from one place of a grid to another, one step up, right, down or left at a time.
+//
+//     import { Walks, Trip, Fewest, NoWalk, Unproven, fewest, walkFrom, Hint, MkHint, breadthFirst } from "../../lib/walk.fab"
+//
+// Written here (2024 Day 18). `free : (Pos) -> Bool` says which places can be entered. `Walks(free, from, to)` is the property
+// "n steps lead from `from` to `to`, all of them on free places", a case of lib/shortest.fab's `Costs` in which every step costs 1. The
+// fewest steps are its `Least` (lib/largest.fab). The specification speaks of places only. The program walks over a grid g with a
+// test `open` of its elements, and the caller proves that the two agree: `holdsAt(open, atPos(g, p))` is `free(p)` at every p.
+//
+// `breadthFirst` leaves two hints, neither of them trusted: a label for each place (its distance from the start) and a list of
+// directions, a path. They have separate jobs:
+//   - LABELS BOUND EVERY WALK FROM BELOW. The start is labelled 0, and an open place next to one labelled b is labelled at most b + 1 (`lowOk`,
+//     one walk over the grid). Then no walk to a place is shorter than its label (`walkLow`), and a place without a label can't be
+//     reached.
+//   - THE PATH IS THE WITNESS. Following the directions from the start stays on open places and ends at the goal (`pathOk`), so there
+//     is a walk of that length (`walkReal`).
+// If the path is no longer than the goal's label, its length is the least. Nobody has to show that the labels of other places are
+// distances: a label that is too low is harmless, it only bounds less. (lib/shortest.fab's other half, `costReal`, proves
+// every label from reasons. That needs more tests, and is for when the whole table matters.)
+//
+// `fewest(…)` runs the tests on the hints and gives a `Trip`: `Fewest` with the number, `NoWalk` with the proof that there is none, or
+// `Unproven`, if a hint failed. `walkFrom` is the search and the tests together. The search and the test of the
+// labels are O(places). The path test looks each place up in the grid's lists: O(path * (width + height)). No refusal is expected.
+
+import { List, Cons, Nil, lengthNat } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, trans, sym } from "fable:id"
+import { arrayNew, arrayPush, arrayGetOr, arraySet, arrayFill } from "fable:array"
+import { both, andL, andR, idIsTrue, isTrueId, condThen, Passes, Fails, decideBool } from "./prop.fab"
+import { transport } from "./id.fab"
+import { natToIntAcc } from "./nat.fab"
+import { natLeqTrans, plusZero, plusSucc } from "./natprops.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, nbP, atPos, Labelled, labelGrid, itemOf, labelOf, Four, pick, allDirs, dirIn, posEq, posSound, posRefl, holdsAt } from "./grid.fab"
+import { Bin, toNat, inc, isZero, incSound, zeroSound, binLeq, binLeqSound, natBin, natBinSound, binOfFuel } from "./bin.fab"
+import { Least, MkLeast } from "./largest.fab"
+import { allPass } from "./around.fab"
+import { here, round, fitsFour, itemHere, sideHere, fitsHere } from "./laid.fab"
+import { Costs, Free, Pay, costsIn, labelUnder, atMost, underBy } from "./shortest.fab"
+
+// ---------------------------------------------------------------------------
+// W1. The specification
+// ---------------------------------------------------------------------------
+
+// one step to a free place next to p. It costs 1
+prop Stride(free : (Pos) -> Bool)[p : Pos, q : Pos, k : Nat] {
+  Toward<p : Pos, d : Dir, q : Pos>(next : Id<Option<Pos>>[nbP(p, d), Some(q)], ok : IsTrue(free(q))) -> Stride(free)[p, q, S(Z)]
+}
+function Strides(free : (Pos) -> Bool) -> (Pos, Pos, Nat) -> Prop = (p : Pos, q : Pos, k : Nat) => Stride(free)[p, q, k]
+// a walk begins at `from`, which has to be free as well
+function Begins(free : (Pos) -> Bool, from : Pos) -> (Pos) -> Prop = (p : Pos) => IsTrue(both(posEq(p, from), free(p)))
+// n steps lead from `from` to `to`
+function Walks(free : (Pos) -> Bool, from : Pos, to : Pos) -> (Nat) -> Prop = (n : Nat) => Costs<Pos>(Begins(free, from), Strides(free))[to, n]
+
+// the grid says the same as `free`
+function Agree<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool) -> Type = (p : Pos) -> Id<Bool>[holdsAt<A>(open, atPos<A>(g, p)), free(p)]
+function openAt<A>(open : (A) -> Bool, g : List<List<A>>, p : Pos) -> Bool = holdsAt<A>(open, atPos<A>(g, p))
+erased function toFree<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool, same : Agree<A>(open, g, free), p : Pos, h : IsTrue(openAt<A>(open, g, p))) -> IsTrue(free(p)) =
+  transport<Bool>((z : Bool) => IsTrue(z), same(p))(h)
+erased function toOpen<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool, same : Agree<A>(open, g, free), p : Pos, h : IsTrue(free(p))) -> IsTrue(openAt<A>(open, g, p)) =
+  transport<Bool>((z : Bool) => IsTrue(z), sym(same(p)))(h)
+
+// ---------------------------------------------------------------------------
+// W2. The labels: no walk is shorter
+// ---------------------------------------------------------------------------
+
+// the label of an element, if it is there and has one
+function labelIn<A>(o : Option<Labelled<A, Option<Bin>>>) -> Option<Bin> = switch labelOf<A, Option<Bin>>(o) { None => None; Some(l) => l; }
+
+// the test of a labelled element and its neighbours: an open neighbour is labelled at most one more
+function stepsTo<A>(open : (A) -> Bool, y : Option<Labelled<A, Option<Bin>>>, b1 : Bin) -> Bool = holdsAt<A>(open, itemOf<A, Option<Bin>>(y)) ? atMost(labelIn<A>(y), b1) : true
+function lowBy<A>(open : (A) -> Bool, o : Option<Bin>, f : Four<Option<Labelled<A, Option<Bin>>>>) -> Bool = switch o {
+  None => true;
+  Some(b) => lowFrom<A>(open, inc(b), f);
+}
+function lowFrom<A>(open : (A) -> Bool, b1 : Bin, f : Four<Option<Labelled<A, Option<Bin>>>>) -> Bool = allDirs((d : Dir) => stepsTo<A>(open, pick<Option<Labelled<A, Option<Bin>>>>(d, f), b1))
+function lowOk<A>(open : (A) -> Bool) -> (Option<Labelled<A, Option<Bin>>>, Four<Option<Labelled<A, Option<Bin>>>>) -> Bool =
+  (x : Option<Labelled<A, Option<Bin>>>, f : Four<Option<Labelled<A, Option<Bin>>>>) => lowBy<A>(open, labelIn<A>(x), f)
+// of the whole grid
+function allLow<A>(open : (A) -> Bool, g : List<List<A>>, h : List<List<Option<Bin>>>) -> Bool =
+  allPass<Labelled<A, Option<Bin>>>(fitsFour<Labelled<A, Option<Bin>>>(lowOk<A>(open)), labelGrid<A, Option<Bin>>(g, h))
+
+// the label at a place, and whether it is there and 0
+function label<A>(g : List<List<A>>, h : List<List<Option<Bin>>>, p : Pos) -> Option<Bin> = labelIn<A>(here<A, Option<Bin>>(g, h, p))
+function isNought(o : Option<Bin>) -> Bool = switch o { None => false; Some(b) => isZero(b); }
+
+erased function labelThere<A>(o : Option<Labelled<A, Option<Bin>>>, b : Bin, e : Id<Option<Bin>>[labelIn<A>(o), Some(b)]) -> IsTrue(isSome(o)) = switch o {
+  None => impossible "no label off the grid";
+  Some(y) => trivial;
+}
+erased function noughtUnder(o : Option<Bin>, z : IsTrue(isNought(o))) -> IsTrue(labelUnder(o, Z)) = switch o {
+  None => z;
+  Some(b) => transport<Nat>((n : Nat) => IsTrue(natLeq(n, Z)), sym(zeroSound(b, z)))(trivial);
+}
+erased function lowBegin<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool, h : List<List<Option<Bin>>>, from : Pos, z : IsTrue(isNought(label<A>(g, h, from))),
+    x : Pos, s : IsTrue(both(posEq(x, from), free(x)))) -> IsTrue(labelUnder(label<A>(g, h, x), Z)) =
+  transport<Pos>((p : Pos) => IsTrue(labelUnder(label<A>(g, h, p), Z)), sym(posSound(x, from)(andL(posEq(x, from), free(x), s))))(noughtUnder(label<A>(g, h, from), z))
+
+// a step keeps "the label is at most the number of steps"
+erased function lowStep<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool, same : Agree<A>(open, g, free), h : List<List<Option<Bin>>>, ok : IsTrue(allLow<A>(open, g, h)),
+    y : Pos, x : Pos, n : Nat, k : Nat, st : Stride(free)[y, x, k]) -> (m : IsTrue(labelUnder(label<A>(g, h, y), n))) -> IsTrue(labelUnder(label<A>(g, h, x), natAdd(k, n))) = switch st {
+  Toward<p, d, q>(next, okq) => (m) => lowGo<A>(open, g, h, ok, p, d, q, next, toOpen<A>(open, g, free, same, q, okq), n, label<A>(g, h, p), Refl)(m);
+}
+erased function lowGo<A>(open : (A) -> Bool, g : List<List<A>>, h : List<List<Option<Bin>>>, ok : IsTrue(allLow<A>(open, g, h)), p : Pos, d : Dir, q : Pos,
+    next : Id<Option<Pos>>[nbP(p, d), Some(q)], oq : IsTrue(openAt<A>(open, g, q)), n : Nat, o : Option<Bin>, e : Id<Option<Bin>>[label<A>(g, h, p), o])
+    -> (m : IsTrue(labelUnder(o, n))) -> IsTrue(labelUnder(label<A>(g, h, q), S(n))) = switch o {
+  None => (m) => switch m { };
+  Some(b) => (m) => underBy(label<A>(g, h, q), inc(b), S(Z), b, n, incSound(b),
+    condThen(holdsAt<A>(open, itemOf<A, Option<Bin>>(here<A, Option<Bin>>(g, h, q))), atMost(label<A>(g, h, q), inc(b)), true,
+      transport<Option<Labelled<A, Option<Bin>>>>((z : Option<Labelled<A, Option<Bin>>>) => IsTrue(stepsTo<A>(open, z, inc(b))), sideHere<A, Option<Bin>>(g, h, p, d, q, next))(
+        dirIn((c : Dir) => stepsTo<A>(open, pick<Option<Labelled<A, Option<Bin>>>>(c, round<A, Option<Bin>>(g, h, p)), inc(b)), d)(
+          transport<Option<Bin>>((z : Option<Bin>) => IsTrue(lowBy<A>(open, z, round<A, Option<Bin>>(g, h, p))), e)(
+            fitsHere<A, Option<Bin>>(lowOk<A>(open), g, h, ok, p, labelThere<A>(here<A, Option<Bin>>(g, h, p), b, e))))),
+      transport<Option<A>>((z : Option<A>) => IsTrue(holdsAt<A>(open, z)), sym(itemHere<A, Option<Bin>>(g, h, q)))(oq)), m);
+}
+
+// THE FIRST LEMMA: no walk to x has fewer steps than x's label says, and without a label there is no walk
+erased function walkLow<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool, same : Agree<A>(open, g, free), h : List<List<Option<Bin>>>, ok : IsTrue(allLow<A>(open, g, h)),
+    from : Pos, z : IsTrue(isNought(label<A>(g, h, from))), x : Pos, n : Nat, w : Walks(free, from, x)(n)) -> IsTrue(labelUnder(label<A>(g, h, x), n)) =
+  costsIn<Pos>(Begins(free, from), Strides(free), (p : Pos, m : Nat) => IsTrue(labelUnder(label<A>(g, h, p), m)),
+    (p, s) => lowBegin<A>(open, g, free, h, from, z, p, s), (y, p, m, k, u, st) => lowStep<A>(open, g, free, same, h, ok, y, p, m, k, st)(u), x, n, w)
+
+// ---------------------------------------------------------------------------
+// W3. The path: some walk has this many steps
+// ---------------------------------------------------------------------------
+
+// the directions lead from p over places that pass f to `to`
+function pathOk(f : (Pos) -> Bool, p : Pos, ds : List<Dir>, to : Pos) -> Bool = switch ds {
+  Nil => posEq(p, to);
+  Cons(d, rest) => switch nbP(p, d) { None => false; Some(q) => f(q) ? pathOk(f, q, rest, to) : false; };
+}
+erased function goOf(free : (Pos) -> Bool, from : Pos, p : Pos, d : Dir, q : Pos, n : Nat, w : Walks(free, from, p)(n), next : Id<Option<Pos>>[nbP(p, d), Some(q)], ok : IsTrue(free(q)))
+    -> Walks(free, from, q)(S(n)) = Pay(w, Toward(next, ok))
+erased function followed(f : (Pos) -> Bool, free : (Pos) -> Bool, imp : (p : Pos, h : IsTrue(f(p))) -> IsTrue(free(p)), from : Pos, to : Pos, p : Pos, ds : List<Dir>, n : Nat,
+    w : Walks(free, from, p)(n)) -> (h : IsTrue(pathOk(f, p, ds, to))) -> Walks(free, from, to)(natAdd(lengthNat(ds), n)) = switch ds {
+  Nil => (h) => transport<Pos>((q : Pos) => Walks(free, from, q)(n), posSound(p, to)(h))(w);
+  Cons(d, rest) => followedBy(f, free, imp, from, to, p, d, rest, n, w, nbP(p, d), Refl);
+}
+erased function followedBy(f : (Pos) -> Bool, free : (Pos) -> Bool, imp : (p : Pos, h : IsTrue(f(p))) -> IsTrue(free(p)), from : Pos, to : Pos, p : Pos, d : Dir, rest : List<Dir>, n : Nat,
+    w : Walks(free, from, p)(n), o : Option<Pos>, e : Id<Option<Pos>>[nbP(p, d), o])
+    -> (h : IsTrue(switch o { None => false; Some(q) => f(q) ? pathOk(f, q, rest, to) : false; })) -> Walks(free, from, to)(S(natAdd(lengthNat(rest), n))) = switch o {
+  None => (h) => switch h { };
+  Some(q) => (h) => transport<Nat>((m : Nat) => Walks(free, from, to)(m), plusSucc(lengthNat(rest), n))(
+    followed(f, free, imp, from, to, q, rest, S(n), goOf(free, from, p, d, q, n, w, e, imp(q, andL(f(q), pathOk(f, q, rest, to), h))))(andR(f(q), pathOk(f, q, rest, to), h)));
+}
+erased function beginOf(free : (Pos) -> Bool, from : Pos, ok : IsTrue(free(from))) -> Walks(free, from, from)(Z) = Free(beginsAt(posEq(from, from), free(from), posRefl(from), ok))
+erased function beginsAt(a : Bool, b : Bool, h : IsTrue(a), k : IsTrue(b)) -> IsTrue(both(a, b)) { if (a) { return k; } return switch h { }; }
+
+// THE SECOND LEMMA: a path from a free place is a walk, one step for each direction
+erased function walkReal(f : (Pos) -> Bool, free : (Pos) -> Bool, imp : (p : Pos, h : IsTrue(f(p))) -> IsTrue(free(p)), from : Pos, to : Pos, ds : List<Dir>,
+    s : IsTrue(f(from)), h : IsTrue(pathOk(f, from, ds, to))) -> Walks(free, from, to)(lengthNat(ds)) =
+  transport<Nat>((m : Nat) => Walks(free, from, to)(m), plusZero(lengthNat(ds)))(followed(f, free, imp, from, to, from, ds, Z, beginOf(free, from, imp(from, s)))(h))
+
+// ---------------------------------------------------------------------------
+// W4. The two together
+// ---------------------------------------------------------------------------
+
+// the goal's label is there and no less than n
+function notUnder(n : Bin, o : Option<Bin>) -> Bool = switch o { None => false; Some(b) => binLeq(n, b); }
+erased function overLabel(n : Bin, o : Option<Bin>, m : Nat, h : IsTrue(notUnder(n, o)), u : IsTrue(labelUnder(o, m))) -> IsTrue(natLeq(toNat(n), m)) = switch o {
+  None => switch h { };
+  Some(b) => idIsTrue(natLeq(toNat(n), m), natLeqTrans(toNat(n), toNat(b), m, binLeqSound(n, b, h), isTrueId(natLeq(toNat(b), m), u)));
+}
+erased function noLabel(o : Option<Bin>, m : Nat, s : Id<Bool>[isSome(o), false], u : IsTrue(labelUnder(o, m))) -> Absurd = switch o { None => switch u { }; Some(b) => impossible "there is no label"; }
+
+// what is known about the ways from `from` to `to`
+data Trip(free : (Pos) -> Bool, from : Pos, to : Pos) {
+    Fewest(n : Bin, erased ok : Least(Walks(free, from, to), toNat(n)))
+  | NoWalk(erased none : (n : Nat, w : Walks(free, from, to)(n)) -> Absurd)
+  | Unproven(why : String)
+}
+data Hint { MkHint(labels : List<List<Option<Bin>>>, path : List<Dir>) }
+
+erased function leastBy<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool, same : Agree<A>(open, g, free), h : List<List<Option<Bin>>>, from : Pos, to : Pos, ds : List<Dir>,
+    low : IsTrue(allLow<A>(open, g, h)), z : IsTrue(isNought(label<A>(g, h, from))), s : IsTrue(openAt<A>(open, g, from)), p : IsTrue(pathOk((q : Pos) => openAt<A>(open, g, q), from, ds, to)),
+    t : IsTrue(notUnder(natBin(lengthNat(ds)), label<A>(g, h, to)))) -> Least(Walks(free, from, to), toNat(natBin(lengthNat(ds)))) =
+  MkLeast(transport<Nat>((m : Nat) => Walks(free, from, to)(m), sym(natBinSound(lengthNat(ds))))(
+      walkReal((q : Pos) => openAt<A>(open, g, q), free, (q, o) => toFree<A>(open, g, free, same, q, o), from, to, ds, s, p)),
+    (m, w) => overLabel(natBin(lengthNat(ds)), label<A>(g, h, to), m, t, walkLow<A>(open, g, free, same, h, low, from, z, to, m, w)))
+
+// a start that can't be entered has no walk at all
+erased function notFree(free : (Pos) -> Bool, from : Pos, no : Id<Bool>[free(from), false], x : Pos, n : Nat, w : Walks(free, from, x)(n)) -> Absurd =
+  costsIn<Pos>(Begins(free, from), Strides(free), (p : Pos, m : Nat) => Absurd, (p, s) => notBegun(free, from, no, p, s), (y, p, m, k, u, st) => u, x, n, w)
+erased function notBegun(free : (Pos) -> Bool, from : Pos, no : Id<Bool>[free(from), false], p : Pos, s : IsTrue(both(posEq(p, from), free(p)))) -> Absurd =
+  switch transport<Bool>((z : Bool) => IsTrue(z), no)(transport<Pos>((q : Pos) => IsTrue(free(q)), posSound(p, from)(andL(posEq(p, from), free(p), s)))(andR(posEq(p, from), free(p), s))) { }
+
+// THE TESTS. Each is run once, and its proof is erased
+function fewest<A>(open : (A) -> Bool, g : List<List<A>>, erased free : (Pos) -> Bool, erased same : Agree<A>(open, g, free), from : Pos, to : Pos, hint : Hint) -> Trip(free, from, to) =
+  switch decideBool(openAt<A>(open, g, from)) {
+    Fails(no) => NoWalk((n, w) => notFree(free, from, trans(sym(same(from)), no), to, n, w));
+    Passes(s) => switch hint { MkHint(h, ds) => switch decideBool(allLow<A>(open, g, h)) {
+      Fails(no) => Unproven("a label is too high");
+      Passes(low) => switch decideBool(isNought(label<A>(g, h, from))) {
+        Fails(no) => Unproven("the start is not labelled 0");
+        Passes(z) => switch decideBool(isSome(label<A>(g, h, to))) {
+          Fails(none) => NoWalk((n, w) => noLabel(label<A>(g, h, to), n, none, walkLow<A>(open, g, free, same, h, idIsTrue(allLow<A>(open, g, h), low), from, idIsTrue(isNought(label<A>(g, h, from)), z), to, n, w)));
+          Passes(some) => switch decideBool(pathOk((q : Pos) => openAt<A>(open, g, q), from, ds, to)) {
+            Fails(no) => Unproven("the path doesn't lead to the goal");
+            Passes(p) => switch decideBool(notUnder(natBin(lengthNat(ds)), label<A>(g, h, to))) {
+              Fails(no) => Unproven("the path is longer than the goal's label");
+              Passes(t) => Fewest(natBin(lengthNat(ds)), leastBy<A>(open, g, free, same, h, from, to, ds, idIsTrue(allLow<A>(open, g, h), low), idIsTrue(isNought(label<A>(g, h, from)), z),
+                idIsTrue(openAt<A>(open, g, from), s), idIsTrue(pathOk((q : Pos) => openAt<A>(open, g, q), from, ds, to), p), idIsTrue(notUnder(natBin(lengthNat(ds)), label<A>(g, h, to)), t)));
+            };
+          };
+        };
+      };
+    }; };
+  }
+
+// ---------------------------------------------------------------------------
+// W5. The search
+// ---------------------------------------------------------------------------
+
+// the place's number in the arrays, r * w + c. A column past the widest row has none
+function numberOf(p : Pos, w : Int) -> Int = switch p { MkPos(r, c) => numberBy(natToIntAcc(r, 0), natToIntAcc(c, 0), w); }
+function numberBy(r : Int, c : Int, w : Int) -> Int = c < w ? r * w + c : -1
+// 64 bits hold any distance in a grid that fits in memory; were one too large, the tests would refuse it
+const bits : Nat = intToNat(64);
+function labelFor(n : Int) -> Option<Bin> = n < 0 ? None : Some(binOfFuel(n, bits))
+
+// Breadth-first search with an array as the queue. A place is labelled when it is first met, with one more than the place it was met from, and
+// remembers the direction of that step. (A start that is closed or off the grid gives useless hints: `fewest` answers before it reads them.) The path is read back from the goal. Rows may have different lengths. O(places)
+effect function breadthFirst<A>(open : (A) -> Bool, g : List<List<A>>, from : Pos, to : Pos) -{IO}-> Hint {
+  const lens = arrayNew()!;
+  let w = 0;
+  let n = 0;
+  for (row of g) {
+    let len = 0;
+    for (x of row) { len = len + 1; }
+    arrayPush(lens, len)!;
+    if (len > w) { w = len; }
+    n = n + 1;
+  }
+  const free = arrayFill(n * w, false)!;
+  let r = 0;
+  for (row of g) {
+    let c = 0;
+    for (x of row) { arraySet(free, r * w + c, open(x))!; c = c + 1; }
+    r = r + 1;
+  }
+  const dist = arrayFill(n * w, -1)!;
+  const came = arrayFill(n * w, -1)!;
+  const queue = arrayNew()!;
+  const start = numberOf(from, w);
+  arraySet(dist, start, 0)!;
+  arrayPush(queue, start)!;
+  let i = 0;
+  while (true) {
+    const at = arrayGetOr(queue, i, -1)!;
+    if (at < 0) { break; }
+    i = i + 1;
+    const c = at % w;
+    for (let d = 0; d < 4; d = d + 1) {
+      const next = d === 0 ? at - w : (d === 1 ? (c < w - 1 ? at + 1 : -1) : (d === 2 ? at + w : (c > 0 ? at - 1 : -1)));
+      if (next >= 0 && arrayGetOr(free, next, false)!) {
+        if (arrayGetOr(dist, next, 0)! < 0) {
+          arraySet(dist, next, arrayGetOr(dist, at, 0)! + 1)!;
+          arraySet(came, next, d)!;
+          arrayPush(queue, next)!;
+        }
+      }
+    }
+  }
+  let path : List<Dir> = Nil;
+  let back = numberOf(to, w);
+  for (let k = back < 0 ? 0 : arrayGetOr(dist, back, 0)!; k > 0; k = k - 1) {
+    const d = arrayGetOr(came, back, 0)!;
+    path = Cons(d === 0 ? Up : (d === 1 ? Right : (d === 2 ? Down : Left)), path);
+    back = d === 0 ? back + w : (d === 1 ? back - 1 : (d === 2 ? back - w : back + 1));
+  }
+  let labels : List<List<Option<Bin>>> = Nil;
+  for (let q = n - 1; q >= 0; q = q - 1) {
+    let line : List<Option<Bin>> = Nil;
+    for (let c = arrayGetOr(lens, q, 0)! - 1; c >= 0; c = c - 1) { line = Cons(labelFor(arrayGetOr(dist, q * w + c, -1)!), line); }
+    labels = Cons(line, labels);
+  }
+  return MkHint(labels, path);
+}
+
+// the search and the tests
+effect function walkFrom<A>(open : (A) -> Bool, g : List<List<A>>, erased free : (Pos) -> Bool, erased same : Agree<A>(open, g, free), from : Pos, to : Pos) -{IO}-> Trip(free, from, to) =
+  fewest<A>(open, g, free, same, from, to, breadthFirst<A>(open, g, from, to)!)
+
+export { Stride, Toward, Strides, Begins, Walks, Agree, openAt, toFree, toOpen, labelIn, stepsTo, lowOk, allLow, label, isNought, walkLow, pathOk, followed, walkReal, notUnder,
+  Trip, Fewest, NoWalk, Unproven, Hint, MkHint, leastBy, notFree, fewest, labelFor, breadthFirst, walkFrom }

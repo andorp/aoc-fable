@@ -1,0 +1,238 @@
+// 2024 Day 18, part 1: the fewest steps to the exit after the first bytes have fallen.
+//
+//   fable run 2024/day18/part1.fab -- 2024/day18/example 6 12    # 22 (coordinates 0 to 6, the first 12 bytes)
+//   fable run 2024/day18/part1.fab 2024/day18/input              # coordinates 0 to 70, the first 1024 bytes
+//
+// Arguments: the input, then the largest coordinate and the number of bytes, each optional.
+//
+// The tutorial is 2024/day18/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day18/part1.md)
+// ===========================================================================
+//
+//   (a) "a list of which bytes will fall (your puzzle input) in the order they'll land"
+//                              -> `Byte`, read by printing every line back                  (section 1)
+//   (b) "a two-dimensional grid with coordinates that range from 0 to 70 both horizontally and vertically"
+//                              -> `inSpace`; `Setup` refuses a byte outside                 (sections 1, 2)
+//   (c) "X is the distance from the left edge ... and Y is the distance from the top edge"
+//                              -> `placeOf`: column X, row Y                                (section 1)
+//   (d) "Simulate the first kilobyte (1024 bytes) falling onto your memory space"
+//                              -> `fallen`; `Setup` refuses a list with fewer               (sections 1, 2)
+//   (e) "Corrupted memory coordinates cannot be entered", "You also cannot leave the boundaries"
+//                              -> `safe`                                                    (section 2)
+//   (f) "You can take steps up, down, left, or right", "currently in the top left corner", "the exit in the bottom right
+//        corner"               -> `Walks` of lib/walk.fab, from `corner` to `exit`          (section 2)
+//   (g) "what is the minimum number of steps needed to reach the exit?"
+//                              -> `Least` (lib/largest.fab)                                 (section 2)
+//
+// The puzzle doesn't say what happens if a byte falls on the top left corner, where we are. Here that leaves no way: a walk
+// has to begin at a safe place.
+//
+// The specification has no grid in it: a place is safe if it is in the space and none of the fallen bytes. The program does what the
+// puzzle says and lets the bytes fall into a grid (`memory`), and `memoryIs` proves that the grid is right at every place. A
+// breadth-first search over the grid leaves a distance for each place, and a path. Both are tested, and lib/walk.fab proves that the
+// length of the path is then the fewest steps.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLeq, natToInt, intToNat } from "fable:nat"
+import { stringSplit } from "fable:string"
+import { IsTrue, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans } from "fable:id"
+import { both, not } from "../../lib/prop.fab"
+import { takeNat } from "../../lib/list.fab"
+import { refill } from "../../lib/option.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, atPos, posIn, holdsAt } from "../../lib/grid.fab"
+import { Bin, toNat, binLeq, natBin, binInt, binIntOk } from "../../lib/bin.fab"
+import { Num, Digit, D0, D1, D2, D3, D4, D5, D6, D7, numValue, numText, numGuess, numOfDigits } from "../../lib/decimal.fab"
+import { Read, readBack, exactLines, word } from "../../lib/reading.fab"
+import { Least, oneLeast } from "../../lib/largest.fab"
+import { blank, blankIs, markAll, markAllIs } from "../../lib/marked.fab"
+import { Walks, Trip, Fewest, NoWalk, Unproven, Hint, MkHint, pathOk, fewest, labelFor, walkFrom } from "../../lib/walk.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The bytes
+// ---------------------------------------------------------------------------
+
+// Challenge: "Each byte position is given as an X,Y coordinate". How a line is written: the grammar we trust.
+data Byte { MkByte(x : Num, y : Num) }
+function byteText(b : Byte) -> String = strcat(numText(b.x), strcat(",", numText(b.y)))
+
+// Helper (parsing, not trusted): the two numbers of a line
+function guess(line : String) -> Byte = guessOf(stringSplit(line, ","))
+function guessOf(ws : List<String>) -> Byte = MkByte(numGuess(word(ws, 0)), numGuess(word(ws, 1)))
+
+// Challenge: "X is the distance from the left edge of your memory space and Y is the distance from the top edge". A place of
+// lib/grid.fab is a row and a column, in this order.
+function placeOf(b : Byte) -> Pos = MkPos(numValue(b.y), numValue(b.x))
+
+// Challenge: "Simulate the first kilobyte (1024 bytes)". Where the first bytes have fallen.
+function fallen(count : Num, bytes : List<Byte>) -> List<Pos> = map(placeOf, takeNat(numValue(count), bytes))
+
+// Challenge: "coordinates that range from 0 to 70", "fall into your memory space". The numbers are compared in binary, before
+// any of them is counted out.
+function allInside(top : Num, bytes : List<Byte>) -> Bool = switch bytes {
+  Nil => true;
+  Cons(b, rest) => both(binLeq(b.x.bin, top.bin), binLeq(b.y.bin, top.bin)) ? allInside(top, rest) : false;
+}
+function enough(count : Num, bytes : List<Byte>) -> Bool = binLeq(count.bin, natBin(lengthNat(bytes)))
+
+// The puzzle's data: the largest coordinate, how many bytes fall, and the bytes, which print back as the lines of the input, all fall
+// into the space, and are enough.
+data Setup(text : List<String>) {
+  MkSetup(top : Num, count : Num, read : Read<Byte>(byteText, text), erased inside : IsTrue(allInside(top, read.items)), erased many : IsTrue(enough(count, read.items)))
+}
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "coordinates that range from 0 to 70 both horizontally and vertically"
+function inSpace(top : Nat, p : Pos) -> Bool = switch p { MkPos(r, c) => both(natLeq(c, top), natLeq(r, top)); }
+
+// Challenge: "Corrupted memory coordinates cannot be entered by you or The Historians", "You also cannot leave the boundaries of
+// the memory space"
+function safe(top : Nat, hit : List<Pos>) -> (Pos) -> Bool = (p : Pos) => both(inSpace(top, p), not(posIn(p, hit)))
+
+// Challenge: "in the top left corner of the memory space (at 0,0)", "the exit in the bottom right corner (at 70,70 ...)"
+const corner : Pos = MkPos(Z, Z);
+function exit(top : Nat) -> Pos = MkPos(top, top)
+
+// Challenge: "you need to reach the exit". So many steps lead from the corner to the exit, over safe places only.
+function Ways(top : Num, count : Num, bytes : List<Byte>) -> (Nat) -> Prop = Walks(safe(numValue(top), fallen(count, bytes)), corner, exit(numValue(top)))
+
+// Challenge: "what is the minimum number of steps needed to reach the exit?" A number with the proof that some walk over safe
+// places has this many steps and none has fewer, or the proof that there is no walk (`Trip`, lib/walk.fab).
+function Answer(top : Num, count : Num, bytes : List<Byte>) -> Type = Trip(safe(numValue(top), fallen(count, bytes)), corner, exit(numValue(top)))
+
+// ---------------------------------------------------------------------------
+// 3. The bytes fall
+// ---------------------------------------------------------------------------
+
+// Challenge: "using . for safe and # for corrupted"
+data Cell { Safe | Corrupted }
+function isSafe(x : Cell) -> Bool = switch x { Safe => true; Corrupted => false; }
+
+// Challenge: "As bytes fall into your memory space, they make that coordinate corrupted."
+function memory(top : Nat, hit : List<Pos>) -> List<List<Cell>> = markAll<Cell>(blank<Cell>(S(top), S(top), Safe), hit, Corrupted)
+
+// Helper: at a place in the space (a) where a byte fell (b), there is a corrupted cell, and so on for the other three cases
+erased function cellIs(a : Bool, b : Bool)
+    -> Id<Bool>[holdsAt<Cell>(isSafe, b ? refill<Cell>(a ? Some(Safe) : None, Corrupted) : (a ? Some(Safe) : None)), both(a, not(b))] {
+  if (a) { if (b) { return Refl; } return Refl; }
+  if (b) { return Refl; }
+  return Refl;
+}
+// The grid is right: there is a safe cell at p exactly if p is safe.
+erased function memoryIs(top : Nat, hit : List<Pos>, p : Pos) -> Id<Bool>[holdsAt<Cell>(isSafe, atPos<Cell>(memory(top, hit), p)), safe(top, hit)(p)] = switch p {
+  MkPos(r, c) => trans(cong((o : Option<Cell>) => holdsAt<Cell>(isSafe, o), markAllIs<Cell>(blank<Cell>(S(top), S(top), Safe), hit, Corrupted, MkPos(r, c))),
+    trans(cong((o : Option<Cell>) => holdsAt<Cell>(isSafe, posIn(MkPos(r, c), hit) ? refill<Cell>(o, Corrupted) : o), blankIs<Cell>(S(top), S(top), Safe, MkPos(r, c))),
+      cellIs(inSpace(top, MkPos(r, c)), posIn(MkPos(r, c), hit))));
+}
+
+// ---------------------------------------------------------------------------
+// 4. The program
+// ---------------------------------------------------------------------------
+
+// Challenge: "Afterward, what is the minimum number of steps". The bytes fall, then the search and its tests run (lib/walk.fab).
+effect function solve(top : Num, count : Num, bytes : List<Byte>) -{IO}-> Answer(top, count, bytes) =
+  walkIn(numValue(top), fallen(count, bytes))!
+effect function walkIn(top : Nat, hit : List<Pos>) -{IO}-> Trip(safe(top, hit), corner, exit(top)) =
+  walkFrom<Cell>(isSafe, memory(top, hit), safe(top, hit), (p : Pos) => memoryIs(top, hit, p), corner, exit(top))!
+
+function shown(erased top : Num, erased count : Num, erased bytes : List<Byte>, answer : Answer(top, count, bytes)) -> String = switch answer {
+  Fewest(n, ok) => showInt(binInt(n));
+  NoWalk(none) => "no way";
+  Unproven(why) => strcat("refused: ", why);
+}
+
+// Helper: the number in the answer, if there is one
+function stepsOf(erased free : (Pos) -> Bool, erased from : Pos, erased to : Pos, t : Trip(free, from, to)) -> Option<Int> = switch t { Fewest(n, ok) => Some(binInt(n)); NoWalk(none) => None; Unproven(why) => None; }
+
+// Challenge: "what is the minimum number of steps". If m is the fewest steps that the specification allows, then m is what gets printed.
+erased function printed(top : Num, count : Num, bytes : List<Byte>, n : Bin, ok : Least(Ways(top, count, bytes), toNat(n)), m : Nat, spec : Least(Ways(top, count, bytes), m))
+    -> Id<String>[shown(top, count, bytes, Fewest(n, ok)), showInt(natToInt(m))] =
+  cong((z : Int) => showInt(z), trans(binIntOk(n), cong((k : Nat) => natToInt(k), oneLeast(Ways(top, count, bytes), toNat(n), m, ok, spec))))
+
+// Helper: the input, or why it is refused
+data Start(text : List<String>) { Ready(setup : Setup(text)) | Refused(why : String) }
+function setupOf(text : List<String>, top : Num, count : Num, read : Read<Byte>(byteText, text)) -> Start(text) =
+  whenTrue(allInside(top, read.items), (inside) => whenTrue(enough(count, read.items), (many) => Ready(MkSetup(top, count, read, inside, many)),
+    Refused("refused: fewer bytes than asked for")), Refused("refused: a byte falls outside the memory space"))
+
+effect function report(top : Num, count : Num, text : List<String>) -{IO}-> String = switch readBack<Byte>(byteText, guess, text) {
+  None => "refused: not a list of X,Y positions";
+  Some(read) => switch setupOf(text, top, count, read) {
+    Refused(why) => why;
+    Ready(s) => shown(s.top, s.count, s.read.items, solve(s.top, s.count, s.read.items)!);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 5. Compile-time examples
+// ---------------------------------------------------------------------------
+
+// Challenge: "suppose you're on a smaller grid with coordinates that range from 0 to 6 and the following list". The first 13 bytes of it.
+function byteOn(x : Digit, y : Digit) -> Byte = MkByte(numOfDigits(x, Nil), numOfDigits(y, Nil))
+const exampleBytes : List<Byte> = Cons(byteOn(D5, D4), Cons(byteOn(D4, D2), Cons(byteOn(D4, D5), Cons(byteOn(D3, D0), Cons(byteOn(D2, D1), Cons(byteOn(D6, D3),
+  Cons(byteOn(D2, D4), Cons(byteOn(D1, D5), Cons(byteOn(D0, D6), Cons(byteOn(D3, D3), Cons(byteOn(D2, D6), Cons(byteOn(D5, D1), Cons(byteOn(D1, D2), Nil)))))))))))));
+const twelve : Num = numOfDigits(D1, Cons(D2, Nil));
+const six : Nat = intToNat(6);
+const byteWritten : Id<String>[byteText(MkByte(numOfDigits(D6, Cons(D7, Nil)), numOfDigits(D3, Nil))), "67,3"] = Refl;
+
+// Challenge: "if you were to draw the memory space after the first 12 bytes have fallen (using . for safe and # for corrupted), it would
+// look like this". The answer can't tell X from Y: exchanging them mirrors the space, and every walk with it. The drawing can.
+function drawn(g : List<List<Cell>>) -> List<String> = map((row : List<Cell>) => joinWith("", map((x : Cell) => switch x { Safe => "."; Corrupted => "#"; }, row)), g)
+const exampleDrawn : Id<List<String>>[drawn(memory(six, fallen(twelve, exampleBytes))),
+  Cons("...#...", Cons("..#..#.", Cons("....#..", Cons("...#..#", Cons("..#..#.", Cons(".#..#..", Cons("#.#....", Nil)))))))] = Refl;
+
+// Challenge: "Here (marked with O) is one such path", "would take 22 steps". The path of the puzzle's second drawing, on the safe
+// places of the specification.
+const examplePath : List<Dir> = Cons(Right, Cons(Down, Cons(Down, Cons(Right, Cons(Right, Cons(Up, Cons(Right, Cons(Up, Cons(Right, Cons(Right, Cons(Down,
+  Cons(Down, Cons(Left, Cons(Down, Cons(Left, Cons(Down, Cons(Left, Cons(Down, Cons(Down, Cons(Right, Cons(Right, Cons(Right, Nil))))))))))))))))))))));
+const exampleWalks : Id<Bool>[pathOk(safe(six, fallen(twelve, exampleBytes)), corner, examplePath, exit(six)), true] = Refl;
+const exampleLength : Id<Nat>[lengthNat(examplePath), intToNat(22)] = Refl;
+
+// Challenge: "the minimum number of steps needed to reach the exit". The whole example as a theorem: the distances that a search finds, written
+// out (-1 where nobody gets), pass the tests, so 22 is the least number of steps that the specification allows.
+const exampleDistances : List<List<Int>> =
+  Cons(Cons(0, Cons(1, Cons(2, Cons(-1, Cons(8, Cons(9, Cons(10, Nil))))))),
+  Cons(Cons(1, Cons(2, Cons(-1, Cons(6, Cons(7, Cons(-1, Cons(11, Nil))))))),
+  Cons(Cons(2, Cons(3, Cons(4, Cons(5, Cons(-1, Cons(13, Cons(12, Nil))))))),
+  Cons(Cons(3, Cons(4, Cons(5, Cons(-1, Cons(15, Cons(14, Cons(-1, Nil))))))),
+  Cons(Cons(4, Cons(5, Cons(-1, Cons(17, Cons(16, Cons(-1, Cons(24, Nil))))))),
+  Cons(Cons(5, Cons(-1, Cons(19, Cons(18, Cons(-1, Cons(22, Cons(23, Nil))))))),
+  Cons(Cons(-1, Cons(-1, Cons(-1, Cons(19, Cons(20, Cons(21, Cons(22, Nil))))))), Nil)))))));
+const exampleHint : Hint = MkHint(map((row : List<Int>) => map(labelFor, row), exampleDistances), examplePath);
+const exampleTests : Id<Option<Int>>[stepsOf(safe(six, fallen(twelve, exampleBytes)), corner, exit(six), fewest<Cell>(isSafe, memory(six, fallen(twelve, exampleBytes)), safe(six, fallen(twelve, exampleBytes)),
+  (p : Pos) => memoryIs(six, fallen(twelve, exampleBytes), p), corner, exit(six), exampleHint)), Some(22)] = Refl;
+
+// ---------------------------------------------------------------------------
+// 6. Input and output
+// ---------------------------------------------------------------------------
+
+// Challenge: "(at 70,70 in your memory space, but at 6,6 in this example)", "the first kilobyte (1024 bytes)"
+const seventy : Num = numOfDigits(D7, Cons(D0, Nil));
+const kilobyte : Num = numOfDigits(D1, Cons(D0, Cons(D2, Cons(D4, Nil))));
+
+// Helper: the argument at place i, a number, or the usual one if there is none
+function argument(given : List<String>, i : Int, usual : Num) -> Option<Num> = argumentBy(word(given, i), usual)
+function argumentBy(s : String, usual : Num) -> Option<Num> = eq(s, "") ? Some(usual) : (eq(numText(numGuess(s)), s) ? Some(numGuess(s)) : None)
+
+effect function main() -{IO}-> Unit {
+  const given = args()!;
+  const path = switch given { Cons(p, rest) => p; Nil => "2024/day18/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { Some(t) => t; None => ""; });
+  print(switch argument(given, 1, seventy) {
+    None => "refused: the largest coordinate is not a number";
+    Some(top) => switch argument(given, 2, kilobyte) { None => "refused: the number of bytes is not a number"; Some(count) => report(top, count, text)!; };
+  });
+  return {};
+}

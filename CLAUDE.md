@@ -254,6 +254,8 @@ From 2024 Day 17: `bitwise.fab` (`pow2`; `Quot`, `Rem`, `IsXor`: a quotient, a r
 `Spoken` + `spokenEmits`, the run so far as a loop keeps it, newest first; `emitsOuts`, `emitsLast`: one event per state gives one output and one end).
 From its part 2: `leastof.fab` (`leastOf`: the least number with a property, from a list of candidates that holds every number with it and a test that settles each with evidence; `LeastOf`: `LeastIs` with a `Least`,
 `NoneHas` with a refutation, or `Undecided`; `ValueIn`).
+From 2024 Day 18: `marked.fab` (`blank` + `blankIs`, `markAll` + `markAllIs`: a rectangle with the places of a list marked, and what is at every place afterwards), `walk.fab` (`Walks(free, from, to)`, a step
+up, right, down or left at a time; `walkFrom`: breadth-first search and its tests, giving a `Trip`: `Fewest` with a `Least`, `NoWalk` with a refutation, or `Unproven`; labels bound every walk from below, `walkLow`, and a path is the witness, `walkReal`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -510,7 +512,8 @@ two local conditions: no step leads to more than the label plus its cost, and ev
 asked from both sides: a mark has a reason (a tight step to a mark, below a ceiling that stops the walk), a gap has slack (a strict inequality), so that both sides need only sound tests (2024 Day 16 part 2), and a machine's manual as an
 operational semantics (a rule per instruction over naturals, its arithmetic as sentences: a quotient, a remainder, an exclusive or), an interpreter in binary whose every step returns its proof, one output per start as the test of the rules, and a run too
 long for the checker replaced by a theorem about what that program prints for every input (2024 Day 17), and an input found backwards from the output it must give: a theorem that takes apart *any* run the rules allow through one round of a loop, a list per output that is proven to miss no input, narrowed with an interpreter
-whose registers may be unknown (`Knows`: if it is known, it is right), and the least of the last list, each candidate run for real and refuted by the uniqueness of the output (2024 Day 17 part 2).
+whose registers may be unknown (`Knows`: if it is known, it is right), and the least of the last list, each candidate run for real and refuted by the uniqueness of the output (2024 Day 17 part 2), and the fewest steps to one place from two hints with separate jobs, labels that
+only bound from below and one path that is walked, so that no reasons for the labels are needed, with a specification by places and a program on a grid joined by one equation per place (2024 Day 18).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2334,6 +2337,16 @@ effect function main() -{IO}-> Unit {
 - **An arm of a nested `switch` whose binder has an empty type** must be `impossible` as well: `InR(m) => switch m { };` with `m : Elem[n, Nil]` is ``coverage error: arm InR can never match: its binder `m` has type … mark the arm `impossible` ``.
 - **A test about the input's shape is a precondition of a theorem**, so weakening it is refused where the theorem uses it. Ask for the shape that the proof needs, and refuse the rest by name.
 - **Sweep with an oracle that doesn't share the idea.** Trying every A below 8⁸ with numpy, dropping each A at its first wrong output, takes well under a second per program, and needs neither the digit search nor the assumption about B and C.
+
+### The release, 0.48.1 (2024 Day 18)
+
+- **For the distance of one place, don't prove the whole table.** Labels that grow by at most one per step bound every walk from below, and a path that is walked step by step bounds it from above. No label needs a reason
+  (`costReal`, 2024 Day 16) unless the other distances matter too. A search that already remembers where it came from gives the path for free.
+- **Look for a symmetry of the question before trusting the answers.** Exchanging X and Y mirrors the space with both corners in place, so no input can show it, and no sweep either. Only a pin of the drawing does.
+- **A missing arm is excused when any hypothesis in scope is empty** (Handbook §5): `p(h : IsTrue(true), u : IsTrue(false)) -> IsTrue(false) = switch h { }` checks, and is `coverage error: switch is not exhaustive: missing case trivial`
+  without `u`. So a weakened test whose lemma still checks may be harmless for a second reason. Look for the empty hypothesis before suspecting the checker.
+- **Refuse on numbers in binary before a type's `Nat` is ever built.** `99999999999999999999,0` prints back correctly; comparing its `Bin` with the largest coordinate refuses it at once, `numValue` would never end.
+- `byteAt` is a reserved builtin name (``type error: `byteAt` is a reserved builtin name and cannot be redefined``).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

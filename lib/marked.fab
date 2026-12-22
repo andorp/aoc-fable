@@ -1,0 +1,65 @@
+// lib/marked.fab: a rectangle of equal elements in which some places are marked, one after the other.
+//
+//     import { blank, blankIs, markAll, markAllIs } from "../../lib/marked.fab"
+//
+// Written here (2024 Day 18). A puzzle often gives a grid as a list of places ("these are blocked"). A search and a walk over
+// neighbours want the grid itself. `blank(w, h, x)` is a grid of w columns and h rows that holds x everywhere, and `markAll(g, ps, v)` puts
+// v at every place of the list ps, in the order of the list. Both run, and both say what is at every place afterwards:
+//   - `blankIs`: x inside the rectangle (lib/grid.fab's `inRect`), nothing outside;
+//   - `markAllIs`: v at a place that is in the list (`posIn`), if it is on the grid, and at any other place what was there.
+// So a specification can speak of places and the list, and the program can use the grid. A place off the grid is ignored, and
+// a place may be listed twice.
+//
+// O(w * h) for `blank`; a mark at (r, c) copies r + c cells, so `markAll` is O(length * (w + h)). For a few thousand marks on a
+// grid of a hundred by a hundred that is nothing. For many marks on a large grid, build the grid in an `Array` as a hint instead, and test it.
+
+import { List, Cons, Nil, replicate } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natLt } from "fable:nat"
+import { Id, Refl, cong, trans } from "fable:id"
+import { nth } from "./list.fab"
+import { refill } from "./option.fab"
+import { both } from "./prop.fab"
+import { Pos, MkPos, atPos, orNil, posEq, posIn, inRect, setAt, atSetIs } from "./grid.fab"
+
+function blank<A>(w : Nat, h : Nat, x : A) -> List<List<A>> = replicate<List<A>>(h, replicate<A>(w, x))
+
+// what is at place i of n equal things
+erased function sameAt<A>(n : Nat, x : A, i : Nat) -> Id<Option<A>>[nth<A>(replicate<A>(n, x), i), natLt(i, n) ? Some(x) : None] = switch n {
+  Z => Refl;
+  S(m) => switch i { Z => Refl; S(j) => sameAt<A>(m, x, j); };
+}
+erased function rowOr<A>(w : Nat, x : A, c : Nat, s : Bool)
+    -> Id<Option<A>>[nth<A>(orNil<A>(s ? Some(replicate<A>(w, x)) : None), c), both(natLt(c, w), s) ? Some(x) : None] {
+  if (s) { return trans(sameAt<A>(w, x, c), andTrue<A>(natLt(c, w), x)); }
+  return andFalse<A>(natLt(c, w), x);
+}
+erased function andTrue<A>(b : Bool, x : A) -> Id<Option<A>>[b ? Some(x) : None, both(b, true) ? Some(x) : None] { if (b) { return Refl; } return Refl; }
+erased function andFalse<A>(b : Bool, x : A) -> Id<Option<A>>[None, both(b, false) ? Some(x) : None] { if (b) { return Refl; } return Refl; }
+
+erased function blankIs<A>(w : Nat, h : Nat, x : A, q : Pos) -> Id<Option<A>>[atPos<A>(blank<A>(w, h, x), q), inRect(w, h, q) ? Some(x) : None] = switch q {
+  MkPos(r, c) => trans(cong((o : Option<List<A>>) => nth<A>(orNil<A>(o), c), sameAt<List<A>>(h, replicate<A>(w, x), r)), rowOr<A>(w, x, c, natLt(r, h)));
+}
+
+// v at every place of the list, one after the other
+function markAll<A>(g : List<List<A>>, ps : List<Pos>, v : A) -> List<List<A>> = switch ps {
+  Nil => g;
+  Cons(p, rest) => markAll<A>(setAt<A>(g, p, v), rest, v);
+}
+// marked by p (a), by a later place (b), or not at all
+erased function markBy<A>(a : Bool, b : Bool, o : Option<A>, v : A)
+    -> Id<Option<A>>[b ? refill<A>(a ? refill<A>(o, v) : o, v) : (a ? refill<A>(o, v) : o), (a ? true : b) ? refill<A>(o, v) : o] {
+  if (a) { if (b) { return refillTwice<A>(o, v); } return Refl; }
+  if (b) { return Refl; }
+  return Refl;
+}
+erased function refillTwice<A>(o : Option<A>, v : A) -> Id<Option<A>>[refill<A>(refill<A>(o, v), v), refill<A>(o, v)] = switch o { None => Refl; Some(y) => Refl; }
+
+erased function markAllIs<A>(g : List<List<A>>, ps : List<Pos>, v : A, q : Pos)
+    -> Id<Option<A>>[atPos<A>(markAll<A>(g, ps, v), q), posIn(q, ps) ? refill<A>(atPos<A>(g, q), v) : atPos<A>(g, q)] = switch ps {
+  Nil => Refl;
+  Cons(p, rest) => trans(markAllIs<A>(setAt<A>(g, p, v), rest, v, q),
+    trans(cong((o : Option<A>) => posIn(q, rest) ? refill<A>(o, v) : o, atSetIs<A>(g, p, v, q)), markBy<A>(posEq(q, p), posIn(q, rest), atPos<A>(g, q), v)));
+}
+
+export { blank, blankIs, markAll, markAllIs }
