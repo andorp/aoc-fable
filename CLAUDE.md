@@ -2260,11 +2260,11 @@ effect function main() -{IO}-> Unit {
 
 ### The release, 0.48.1 (2024 Day 15 part 2)
 
-- **In a pin that runs a function with erased proof arguments, make the proof a variable.** `const m : Id<Room>[attempt(at7, Left, size, trivial, Refl).t, at8] = Refl;` cost 6 s; as `erased function m(f : Fits(at7, size)) -> … = Refl`, with f in
-  place of the `Refl`, it cost nothing measurable. The checker computes with an erased argument too. (2025 Day 1 part 2 saw the same.)
+- **A pin as an `erased function` can be much cheaper than as a `const`.** One attempt that pushes nothing: `const m : Id<Room>[attempt(at7, Left, size, trivial, Refl).t, at8] = Refl;` added 6 to 8 s to `fable check`, the same equation as
+  `erased function m() -> … = Refl` 1 to 2 s, and with the last proof as a parameter (`m(f : Fits(at7, size))`) less than one. Cause not isolated: a small loop with an erased proof argument shows no difference. Time both forms, and change one thing at a
+  time: we first blamed the `Refl`, having changed the form as well.
 - **Pin a step as the proof itself**: `erased function move1(f : …) -> Attempt[at0, Left, at1] = attempt(at0, Left, size, trivial, f).ok` checks only if the computed scene is `at1`, with no `Id` and no cast. Part 1's form (an `Id` pin, then `transportT`)
   cost about 4 s more per attempt when the run was put together (we think it evaluates the attempt again to compare): `fable check` took 78 s with it, 31 s with this form.
-- **A size computed from the example is computed again at every step**: with fuel `cells(shape(…))` one attempt took 10 s longer to check than with `intToNat(98)`. Write the number, and let the proof that it is the size be a parameter.
 - **State a bound that needs no side condition.** "Everything reached is on the map" needs the robot on the map, a hypothesis that `runsOne`'s step has no room for. "Everything reached is the robot's place or on the map"
   (`Cons(p, places(g))`, one more unit of fuel) needs none, so the uniqueness proof can call the search on any scene.
 - **A specification that names a least set outlives its algorithm.** Part 1's proofs about a line were all replaced. `Attempt` was copied word for word over the new tiles, and `Shoved`, `Runs` and their uniqueness theorems were used unchanged.

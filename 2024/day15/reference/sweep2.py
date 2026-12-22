@@ -7,8 +7,8 @@ a place, and moves things by recursion: to move what is on a place, first move w
 its other half; if something is stuck, the drawing from before is put back. A quarter of the maps are sweep.py's; the
 others are made for trees: 5 to 12 rows and columns inside a wall, few walls, up to a quarter boxes, and 100 to 400 times one to five
 moves the same way (on sweep.py's maps alone, 200 files had one or two trees). The sweep says how many attempts
-pushed two boxes of the same row at once (a tree), and how many were stuck although one of two boxes in a row could have moved:
-those are new in part 2. Refusals are counted separately: there should be none.
+pushed two boxes of the same row at once (a tree), and how many vertical pushes `slow` had to undo, since a half of some box
+had moved before a wall was met (one half of a single box is enough): those are new in part 2. Refusals are counted separately: there should be none.
 """
 import os
 import random
@@ -91,7 +91,7 @@ def main():
         results = list(pool.map(check, [make(rng) if k % 4 == 0 else trees(rng) for k in range(files)]))
     bad = [b for r in results for b in r[2]]
     print(files, "files; attempts that pushed two boxes in a row at once:", sum(r[0] for r in results),
-          "- stuck though a box could have moved:", sum(r[1] for r in results),
+          "- stuck up or down after a half had moved:", sum(r[1] for r in results),
           "- runs that differ:", len(bad), "of", 3 * files, "- refused:", sum(b[2].startswith("refused") for b in bad))
     for b in bad[:3]:
         print(*b, sep="\n")

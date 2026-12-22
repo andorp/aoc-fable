@@ -256,8 +256,7 @@ prop Pushes(g : Hall, d : Dir)[x : Pos, y : Pos] {
 needs no rule of its own: each half has something ahead of it, and the least set takes both. The rule asks for *both* halves, so it means something on every
 map, and no proof has to show that halves always come in pairs.
 
-`Attempt` is part 1's, word for word, over the new tiles. We copied those lines and the loop. Making part 1 generic in its tiles would have saved about
-60 lines and cost it a type parameter in every lemma about its walk.
+`Attempt` is part 1's, word for word, over the new tiles. We copied those lines, the loop and the uniqueness proof (`oneAttempt`). A module generic in the tiles and in `Pushes` would hold them once; we didn't write it.
 
 ## 10. A search that is proven
 
@@ -321,8 +320,8 @@ python3 2024/day15/reference/sweep2.py               # random warehouses, and a 
 ```
 
 The sweep compares the bundles with two Python programs. One keeps a set of boxes, the other moves characters in the drawing by recursion. Our first generator hardly ever made a tree
-(one or two pushes in 200 files), so it tested part 1 once more. With wider rooms and moves in runs there are about 30 such pushes in 300 files, and hundreds that are stuck although
-some box could have moved. No run differed.
+(one or two pushes in 200 files), so it tested part 1 once more. With wider rooms and moves in runs there are about 30 such pushes in 300 files, and hundreds of vertical pushes that are stuck
+after part of the push had been found free. No run differed.
 
 ## Try breaking part 2
 
@@ -333,23 +332,25 @@ Type errors (again with the pins removed):
 - **Test only the robot** for a wall: `cannot unify Checked<Pos>(canGo(g, d), Cons<Pos>(p, Nil<Pos>)) with Checked<Pos>(canGo(g, d), ms)`.
 - **Move only the robot**: `cannot unify Shoved<Wide>(…, shoved<Wide>(Bare, g, d, ms)) with Shoved<Wide>(…, shoved<Wide>(Bare, g, d, Cons<Pos>(p, Nil<Pos>)))`.
 - **One unit of fuel less**: `cannot unify IsTrue(natLeq(lengthNat<Pos>(places(g)), n)) with IsTrue(natLeq(lengthNat<Pos>(Cons<Pos>(p, places(g))), n))`.
-- **Start the robot at column c** instead of 2c: `cannot unify StandsIn(widen(read.doc.start)) with StandsIn(MkRoom(…, robotOf(read.doc.start)))`.
+- **Start the robot at column c** instead of 2c (with a floor test of its own, so that only the answer can object): `cannot unify End(MkRoom(…, robotOf(read.doc.start)), allMoves(read.doc)) with End(widen(read.doc.start), allMoves(read.doc))`.
 
-**Caught only by a pin.** Two mistakes made in the specification and the program alike pass every proof:
+**Caught only by a pin.** Three mistakes made in the specification and the program alike pass every proof:
 
 - the other half looked for on the wrong side, which tears boxes apart and glues neighbours together: 8805 for the example, 1510964 for the input;
-- the right half counted: 9042 and 1513447.
+- the right half counted: 9042 and 1513447;
+- the robot on the right one of its two places, with the floor proof changed to match: 10816 and 1513300.
 
-The first is refused at the sixth move of the puzzle's smaller example, the first that pushes a tree, and the second by the box at 105. The robot on the right one of its two places (with the proof changed to match) is
-refused by the puzzle's widened map. The twelve pictures are pinned as eleven attempts:
+The first is refused at the sixth move of the puzzle's smaller example, the first that pushes a tree, the second by the box at 105, and the third by the
+puzzle's widened map. The twelve pictures are pinned as eleven attempts:
 
 ```fable
 erased function move6(f : Fits(at5, size)) -> Attempt[at5, Up, at6] = attempt(at5, Up, size, trivial, f).ok
 ```
 
 This checks only if the room that `attempt` computes *is* the next picture. Part 1 compared the rooms first (`move1` …) and then built the `Attempt` with a cast (`goes`). Here that cast cost
-about four seconds for each attempt (we think that the checker computes it again to compare). The parameter f matters too. It is the proof that the fuel suffices, and with `Refl` in its place the checker computes with the proof as well: one attempt that pushes
-nothing took 6 s more, and nothing measurable with f a variable.
+about four seconds for each attempt (we think that the checker computes it again to compare). The form of the pin matters too.
+For one attempt that pushes nothing, `const m : Id<Room>[attempt(…, Refl).t, at8] = Refl;` added 6 to 8 s to the check. The same equation as an `erased function` without parameters added 1 to 2 s, and with
+the proof f as a parameter less than one. We haven't isolated the cause.
 
 As in part 1 the pictures give a theorem, `smallAnswer`: whatever room the specification allows at the end of that example, its sum is 618. (The puzzle gives no number for it. 618 is the sum over its last picture.)
 

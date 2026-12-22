@@ -376,9 +376,8 @@ const at9 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##
 const at10 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##...[][]...##", Cons("##...@[]....##", Cons("##..........##", Cons("##..........##", Cons("##############", Nil))))))));
 const at11 : Room = roomOf(Cons("##############", Cons("##...[].##..##", Cons("##...@.[]...##", Cons("##....[]....##", Cons("##..........##", Cons("##..........##", Cons("##############", Nil))))))));
 const smallWide : Id<Room>[widen(sceneOf(Cons("#######", Cons("#...#.#", Cons("#.....#", Cons("#..OO@#", Cons("#..O..#", Cons("#.....#", Cons("#######", Nil))))))))), at0] = Refl;
-// and the attempt that leads from each to the next: it has this type only if the room it computes is the next picture. The fuel for the
-// 98 places is written as a number (`cells(…)` would be computed again at every step), and the proof f that it is enough is a
-// variable (with `Refl` in its place the checker computes with the proof too, which takes seconds for each of these)
+// and the attempt that leads from each to the next: it has this type only if the room it computes is the next picture. They are functions
+// with the proof f (the fuel is enough for the 98 places) as a parameter: as a `const` with `Refl` for f each took seconds to check
 const size : Nat = intToNat(98);
 erased function move1(f : Fits(at0, size)) -> Attempt[at0, Left, at1] = attempt(at0, Left, size, trivial, f).ok
 erased function move2(f : Fits(at1, size)) -> Attempt[at1, Down, at2] = attempt(at1, Down, size, trivial, f).ok

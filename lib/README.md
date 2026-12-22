@@ -138,8 +138,8 @@ FableScript distribution later. What that will take, as far as we can see:
   be a loop there. `elemFst`, `elemSnd`, `elemSplit` are the membership laws of `appendList`, and `map`, `filter` and `reverse` need theirs.
 - **2025 Day 7's `reach.fab`.** The inductive closure of a relation from a set of starts, with the two halves of "exactly these": closure
   (`reachIn`) and well-founded reasons (`reachAll`). A library would add the reflexive-transitive closure of `step` itself
-  (`Reach` from one start), transitivity, monotonicity in `start` and `step`, and a worklist search (BFS) that returns the marks with
-  both certificates proven rather than tested. `reachIn`'s hypotheses come last as a function (`reachInBy`), and `reachBelow` hands
+  (`Reach` from one start), transitivity, monotonicity in `start` and `step`, and a breadth-first search with distances whose marks come with
+  both certificates proven (`explore.fab` does it for a depth-first one). `reachIn`'s hypotheses come last as a function (`reachInBy`), and `reachBelow` hands
   its arm to `fromBefore`/`noneBefore`, only because an arm of a `switch` on a `prop` can't apply a function parameter; `nextOf` is `Next`
   as a lemma for the same reason in a constructor's argument. With a well-founded order on `A` in the library, the rank could be any such order, not only `Nat`.
 - `charsOf`/`charsFrom` (`reading.fab`) are `stringSplit(s, "")` in a form the checker evaluates; if `stringSplit` were evaluated in types they could go.
