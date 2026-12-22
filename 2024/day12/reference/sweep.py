@@ -1,4 +1,4 @@
-"""2024 Day 12: random gardens, both bundles of part 1 against the reference.
+"""2024 Day 12: random gardens, both bundles of both parts against the references.
 
 Each map has 1-14 rows of 1-14 plots, of one of these kinds:
 - blobs: a few letters grown as random patches, so that regions are large, wind round each other, and
@@ -12,6 +12,9 @@ Each map has 1-14 rows of 1-14 plots, of one of these kinds:
 Every other map must get the reference's answer: the hints come from an algorithm that should always pass
 the tests, so a refusal there is a difference too (the certificate, or the algorithm, would be incomplete).
 
+Part 2's reference counts sides twice, as sections and as corners; a map where the two differ is reported too.
+The maps run in parallel, eight at a time.
+
     python3 2024/day12/reference/sweep.py [count] [seed]      # default 300 maps, seed 1
 """
 import os
@@ -19,10 +22,12 @@ import random
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import importlib
 part1 = importlib.import_module("part1")
+part2 = importlib.import_module("part2")
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -64,36 +69,54 @@ def a_map(rng):
 
 
 def predicted(lines):
-    """None if the program must refuse, else the reference's answer."""
+    """None if the program must refuse, else the references' answers to parts 1 and 2."""
     if any(not ('A' <= ch <= 'Z') for line in lines for ch in line):
         return None
-    return part1.price(part1.rows_of("\n".join(lines) + "\n"))
+    rows = part1.rows_of("\n".join(lines) + "\n")
+    return part1.price(rows), part2.price(rows)
+
+
+def corners_agree(lines):
+    rows = part1.rows_of("\n".join(lines) + "\n")
+    return all(part2.sides(cells) == part2.corners(cells) for ch, cells, depth in part1.regions(rows))
+
+
+def run(path, bundle):
+    return subprocess.run(["node", bundle, path], capture_output=True, text=True).stdout.strip()
 
 
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 300
     rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
-    bundles = ["2024/day12/js/part1.js", "2024/day12/js/part1.opt.js"]
+    bundles = [(p, "2024/day12/js/part%d%s.js" % (p, opt)) for p in (1, 2) for opt in ("", ".opt")]
     bad, kinds = 0, {}
-    with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, "map")
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(8) as pool:
+        jobs = []
         for k in range(count):
             lines, kind = a_map(rng)
+            path = os.path.join(tmp, "map%d" % k)
             open(path, "w").write("\n".join(lines) + "\n")
+            jobs.append((lines, kind, [(p, b, pool.submit(run, path, b)) for p, b in bundles]))
+        for lines, kind, runs in jobs:
             want = predicted(lines)
-            n = kinds.setdefault(kind, [0, 0, 0])
+            n = kinds.setdefault(kind, [0, 0, 0, 0])
             n[0] += 1
             n[1] += want is None
-            n[2] += 0 if want is None else want
-            for b in bundles:
-                got = subprocess.run(["node", b, path], capture_output=True, text=True).stdout.strip()
-                ok = got.startswith("refused") if want is None else got == str(want)
+            if want is not None:
+                n[2] += want[0]
+                n[3] += want[1]
+                if not corners_agree(lines):
+                    bad += 1
+                    print("SIDES AND CORNERS DIFFER", lines)
+            for p, b, job in runs:
+                got = job.result()
+                ok = got.startswith("refused") if want is None else got == str(want[p - 1])
                 if not ok:
                     bad += 1
                     print("DIFFERS", b, lines, "want", want, "got", got)
     print("%d maps, %d differences" % (count, bad))
-    for kind, (n, refused, total) in sorted(kinds.items()):
-        print("  %s: %d, refused %d, sum of the answers %d" % (kind, n, refused, total))
+    for kind, (n, refused, total1, total2) in sorted(kinds.items()):
+        print("  %s: %d, refused %d, sums of the answers %d and %d" % (kind, n, refused, total1, total2))
     sys.exit(1 if bad else 0)
 
 

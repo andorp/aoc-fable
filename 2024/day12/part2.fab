@@ -1,0 +1,351 @@
+// 2024 Day 12, part 2: the total price of fencing with a bulk discount, area times number of sides.
+//
+//   fable run 2024/day12/part2.fab 2024/day12/example   # 1206
+//   fable run 2024/day12/part2.fab 2024/day12/input
+//
+// The tutorial is 2024/day12/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day12/part2.md)
+// ===========================================================================
+//
+//   (a) "Under the bulk discount, instead of using the perimeter to calculate the price, you need
+//        to use the number of sides each region has."
+//                              -> part 1's `Price`, `Total` and `Answer` at another count:
+//                                 `Sections` in place of `Perimeter`             (section 1)
+//   (b) "Each straight section of fence counts as a side, regardless of how long it is."
+//                              -> `GoesOn`: fence b continues fence a, one plot further on the
+//                                 same side of the plots; a section is what such steps link, and
+//                                 a `Side` is its first fence, one that continues no other
+//                                                                                (section 1)
+//      "Counts as a side", once each: every fence of a region is in a section with a first fence
+//      (`sectionStart`), and no section has two (`oneSide`)                      (section 4)
+//   (c) "each section of fence has an in-side and an out-side, so the fence does not connect
+//        across the middle of the region (where the two B regions touch diagonally)"
+//                              -> `GoesOn` asks for one way d for both fences. On the line between
+//                                 the two B regions, the A region's fences face up on one half and
+//                                 down on the other, so none goes on into the next
+//                                                                (section 1, pinned in section 6)
+//
+// The certificate is part 1's: the same hints, tests and forest, with another rule for the sides of
+// a plot that count. A side starts a section if it needs a fence, and the plot one step back along
+// the fence doesn't continue it: that plot is another plant, or needs no fence on this side. The
+// plots to look at are the neighbour across, the neighbour back, and the diagonal one between them:
+// all in the ring of eight that the test already has.
+
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, not, andL, andR, andI, idIsTrue, isTrueId, notBoth } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { someInj } from "../../lib/option.fab"
+import { predEq, natEqRefl } from "../../lib/natprops.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, nbP, nbAt, atPos, itemOf, labelGrid, gridIx, Four, MkFour, pick, dirList } from "../../lib/grid.fab"
+import { HowMany } from "../../lib/howmany.fab"
+import { sumOfAcc } from "../../lib/pairs.fab"
+import { andThen, around, allPass, sides, diagonals, diagonalsIs, diagonalSwap } from "../../lib/around.fab"
+import { Linked, Same, thenOf, edgeOf, firstOne } from "../../lib/linked.fab"
+import { Bin } from "../../lib/bin.fab"
+import { Plant, Garden, Touches, MkTouch, Fence, MkFence, Bound, Hint, L, sameAs, differs, Rule, OK, Placed, here, round, itemNb, sideIs, rootIs,
+  PlotAt, MkPlotAt, Sides, shut, fenceB, wayOf, plotOf, SideOf, MkSideOf, boundSide, sideBound, plantOn, plotHere, counts, countedIs, sv, fenceOf, sameIs,
+  codeAt, stepR, stepC, runWith,
+  bn, hint, fits, placedAt, priceOf, totalIs, Total, plots, oneTotal, smallRows } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification: straight sections of fence
+// ---------------------------------------------------------------------------
+
+// Challenge: "Each straight section of fence counts as a side, regardless of how long it is." A
+// section runs along the plots on its inside, from left to right if it faces up or down, from top
+// to bottom if it faces left or right. The way back along it:
+function back(d : Dir) -> Dir = switch d { Up | Down => Left; Right | Left => Up; }
+
+// Challenge: "each section of fence has an in-side and an out-side, so the fence does not connect
+// across the middle of the region". Fence b goes on where fence a ends: both are fences of p's
+// region, on the same side d of their plots, and a's plot is one step back from b's. Two fences that
+// face opposite ways never go on, though they may lie on one line.
+prop GoesOn(g : Garden, p : Pos, a : Fence, b : Fence) {
+  MkGoesOn(q1 : Pos, q : Pos, d : Dir, ea : Id<Fence>[a, MkFence(q1, d)], eb : Id<Fence>[b, MkFence(q, d)],
+    e : Id<Option<Pos>>[nbP(q, back(d)), Some(q1)], pa : Bound(g, p, a), pb : Bound(g, p, b))
+}
+function Runs(g : Garden, p : Pos) -> (Fence, Fence) -> Prop = (a : Fence, b : Fence) => GoesOn(g, p, a, b)
+
+// Challenge: "the number of sides each region has". A side is counted at its first fence: a fence of
+// the region that goes on from no other.
+prop Side(g : Garden, p : Pos, b : Fence) {
+  MkSide(piece : Bound(g, p, b), first : (a : Fence, k : GoesOn(g, p, a, b)) -> Absurd)
+}
+function Sections(g : Garden, p : Pos) -> (Fence) -> Prop = (b : Fence) => Side(g, p, b)
+
+// ---------------------------------------------------------------------------
+// 2. The test: does a side of a plot start a section?
+// ---------------------------------------------------------------------------
+
+// The section before goes on to here: one step back is the same plant (b), and it needs a fence on
+// the same side too (c is the plot across from it).
+function comes(l : Plant, b : Option<Plant>, c : Option<Plant>) -> Bool = both(sameAs(l, b), differs(l, c))
+function starts(l : Plant, n : Option<Plant>, b : Option<Plant>, c : Option<Plant>) -> Bool = both(differs(l, n), not(comes(l, b, c)))
+
+// As the specification sees it, by position
+function comesTo(g : Garden, l : Plant, d : Dir, o : Option<Pos>) -> Bool = comes(l, nbAt<Plant>(g, o), nbAt<Plant>(g, andThen(o, d)))
+function startAt(g : Garden, x : Pos, d : Dir, o : Option<Plant>) -> Bool = switch o {
+  None => false;
+  Some(l) => both(differs(l, nbAt<Plant>(g, nbP(x, d))), not(comesTo(g, l, d, nbP(x, back(d)))));
+}
+function startB(g : Garden) -> Sides = (x : Pos, d : Dir) => startAt(g, x, d, atPos<Plant>(g, x))
+
+// As the test sees it, from the ring of eight neighbours: part 2's rule for the certificate of part 1
+function startL(l : Plant, n : Option<L>, b : Option<L>, c : Option<L>) -> Bool = starts(l, itemOf<Plant, Hint>(n), itemOf<Plant, Hint>(b), itemOf<Plant, Hint>(c))
+function beginsBy(l : Plant, f : Four<Option<L>>, k : Four<Option<L>>) -> Four<Bool> = switch f {
+  MkFour(u, r, dn, lf) => switch k {
+    MkFour(ur, dr, dl, ul) => MkFour(startL(l, u, lf, ul), startL(l, r, u, ur), startL(l, dn, lf, dl), startL(l, lf, u, ul));
+  };
+}
+function begins(l : Plant, ns : List<Option<L>>) -> Four<Bool> = beginsBy(l, sides<L>(ns), diagonals<L>(ns))
+
+// ---------------------------------------------------------------------------
+// 3. The proof: the sides that start a section, by the test, are the specification's
+// ---------------------------------------------------------------------------
+
+// THE RULE IS THE TEST BY POSITION. The diagonal it reads for side d (`diagonals` names it by a side):
+function cornerOf(d : Dir) -> Dir = switch d { Up => Left; Right => Up; Down => Down; Left => Left; }
+erased function beginsPick(l : Plant, f : Four<Option<L>>, k : Four<Option<L>>, d : Dir)
+    -> Id<Bool>[pick<Bool>(d, beginsBy(l, f, k)), startL(l, pick<Option<L>>(d, f), pick<Option<L>>(back(d), f), pick<Option<L>>(cornerOf(d), k))] = switch f {
+  MkFour(u, r, dn, lf) => switch k { MkFour(ur, dr, dl, ul) => switch d { Up | Right | Down | Left => Refl; }; };
+}
+// ... and it is the plot across from the one before: one step back, then one step out
+erased function cornerIs(g : Garden, h : List<List<Hint>>, p : Pos, d : Dir)
+    -> Id<Option<L>>[pick<Option<L>>(cornerOf(d), diagonals<L>(around<L>(labelGrid<Plant, Hint>(g, h), p))), nbAt<L>(labelGrid<Plant, Hint>(g, h), andThen(nbP(p, back(d)), d))] = switch d {
+  Up => diagonalsIs<L>(labelGrid<Plant, Hint>(g, h), p, Left);
+  Right => diagonalsIs<L>(labelGrid<Plant, Hint>(g, h), p, Up);
+  Down => trans(diagonalsIs<L>(labelGrid<Plant, Hint>(g, h), p, Down), cong((o : Option<Pos>) => nbAt<L>(labelGrid<Plant, Hint>(g, h), o), diagonalSwap(p, Down)));
+  Left => trans(diagonalsIs<L>(labelGrid<Plant, Hint>(g, h), p, Left), cong((o : Option<Pos>) => nbAt<L>(labelGrid<Plant, Hint>(g, h), o), diagonalSwap(p, Left)));
+}
+erased function beginsIs(g : Garden, h : List<List<Hint>>, p : Pos, l : Plant, d : Dir, ep : Id<Option<Plant>>[atPos<Plant>(g, p), Some(l)])
+    -> Id<Bool>[pick<Bool>(d, counts(g, h, begins, p, l)), startB(g)(p, d)] =
+  trans(beginsPick(l, round(g, h, p), diagonals<L>(around<L>(labelGrid<Plant, Hint>(g, h), p)), d),
+    trans(startCong(l, itemOf<Plant, Hint>(pick<Option<L>>(d, round(g, h, p))), nbAt<Plant>(g, nbP(p, d)),
+        itemOf<Plant, Hint>(pick<Option<L>>(back(d), round(g, h, p))), nbAt<Plant>(g, nbP(p, back(d))),
+        itemOf<Plant, Hint>(pick<Option<L>>(cornerOf(d), diagonals<L>(around<L>(labelGrid<Plant, Hint>(g, h), p)))), nbAt<Plant>(g, andThen(nbP(p, back(d)), d)),
+        itemSide(g, h, p, d), itemSide(g, h, p, back(d)),
+        trans(cong((o : Option<L>) => itemOf<Plant, Hint>(o), cornerIs(g, h, p, d)), itemNb(g, h, andThen(nbP(p, back(d)), d)))),
+      sym(cong((o : Option<Plant>) => startAt(g, p, d, o), ep))))
+erased function itemSide(g : Garden, h : List<List<Hint>>, p : Pos, d : Dir) -> Id<Option<Plant>>[itemOf<Plant, Hint>(pick<Option<L>>(d, round(g, h, p))), nbAt<Plant>(g, nbP(p, d))] =
+  trans(cong((o : Option<L>) => itemOf<Plant, Hint>(o), sideIs(g, h, p, d)), itemNb(g, h, nbP(p, d)))
+erased function startCong(l : Plant, n : Option<Plant>, n2 : Option<Plant>, b : Option<Plant>, b2 : Option<Plant>, c : Option<Plant>, c2 : Option<Plant>,
+    en : Id<Option<Plant>>[n, n2], eb : Id<Option<Plant>>[b, b2], ec : Id<Option<Plant>>[c, c2]) -> Id<Bool>[starts(l, n, b, c), starts(l, n2, b2, c2)] =
+  trans(cong((z : Option<Plant>) => starts(l, z, b, c), en), trans(cong((z : Option<Plant>) => starts(l, n2, z, c), eb), cong((z : Option<Plant>) => starts(l, n2, b2, z), ec)))
+erased function beginsOff(g : Garden, p : Pos, d : Dir, ep : Id<Option<Plant>>[atPos<Plant>(g, p), None<Plant>]) -> Id<Bool>[startB(g)(p, d), false] =
+  cong((o : Option<Plant>) => startAt(g, p, d, o), ep)
+
+// THE FENCE BEFORE, by the test: if one step back is the same plant with a fence on the same side, that
+// is a fence of the region too, and b goes on from it
+prop Before(g : Garden, r : Pos, b : Fence, x : Pos, d : Dir) {
+  MkBefore(q1 : Pos, e : Id<Option<Pos>>[nbP(x, back(d)), Some(q1)], pa : Bound(g, r, MkFence(q1, d)), k : GoesOn(g, r, MkFence(q1, d), b))
+}
+erased function beforeOf(g : Garden, r : Pos, b : Fence, piece : Bound(g, r, b), x : Pos, d : Dir, is : Id<Fence>[b, MkFence(x, d)], inside : Linked<Pos>(Touches(g))[r, x],
+    l : Plant, at : Id<Option<Plant>>[atPos<Plant>(g, x), Some(l)], o : Option<Pos>, eo : Id<Option<Pos>>[nbP(x, back(d)), o], h : IsTrue(comesTo(g, l, d, o))) -> Before(g, r, b, x, d) = switch o {
+  None => switch h { };
+  Some(q1) => beforeAt(g, r, b, piece, x, d, is, l, q1, eo,
+    boundOf(g, r, x, d, l, at, q1, eo, inside, andL(sameAs(l, atPos<Plant>(g, q1)), differs(l, nbAt<Plant>(g, nbP(q1, d))), h),
+      andR(sameAs(l, atPos<Plant>(g, q1)), differs(l, nbAt<Plant>(g, nbP(q1, d))), h)));
+}
+erased function beforeAt(g : Garden, r : Pos, b : Fence, piece : Bound(g, r, b), x : Pos, d : Dir, is : Id<Fence>[b, MkFence(x, d)], l : Plant,
+    q1 : Pos, eo : Id<Option<Pos>>[nbP(x, back(d)), Some(q1)], pa : Bound(g, r, MkFence(q1, d))) -> Before(g, r, b, x, d) =
+  MkBefore(q1, eo, pa, MkGoesOn(q1, x, d, Refl, is, eo, pa, piece))
+erased function boundOf(g : Garden, r : Pos, x : Pos, d : Dir, l : Plant, at : Id<Option<Plant>>[atPos<Plant>(g, x), Some(l)], q1 : Pos, eo : Id<Option<Pos>>[nbP(x, back(d)), Some(q1)],
+    inside : Linked<Pos>(Touches(g))[r, x], s : IsTrue(sameAs(l, atPos<Plant>(g, q1))), f : IsTrue(differs(l, nbAt<Plant>(g, nbP(q1, d))))) -> Bound(g, r, MkFence(q1, d)) =
+  sideBound(g, r, MkFence(q1, d), MkSideOf(q1, d, Refl,
+    thenOf<Pos>(Touches(g), r, x, q1, inside, edgeOf<Pos>(Touches(g), x, q1, MkTouch(back(d), eo, l, at, sameIs(l, atPos<Plant>(g, q1), s)))),
+    transport((n : Option<Plant>) => IsTrue(shut(n, nbAt<Plant>(g, nbP(q1, d)))), sym(sameIs(l, atPos<Plant>(g, q1), s)))(f)))
+
+// and the other way: if b goes on from a fence of the region, the test sees it
+erased function comesFrom(g : Garden, r : Pos, l : Plant, at : Id<Option<Plant>>[atPos<Plant>(g, r), Some(l)], b : Fence, x : Pos, d : Dir, is : Id<Fence>[b, MkFence(x, d)],
+    a : Fence, k : GoesOn(g, r, a, b)) -> IsTrue(comesTo(g, l, d, nbP(x, back(d)))) = switch k {
+  MkGoesOn(q1, q, d2, ea, eb, e, pa, pb) => comesBy(g, r, l, at, x, d, q1, q, d2, a, ea, trans(sym(is), eb), e, boundSide(g, r, MkPlotAt(Refl, l, at), a, pa));
+}
+erased function comesBy(g : Garden, r : Pos, l : Plant, at : Id<Option<Plant>>[atPos<Plant>(g, r), Some(l)], x : Pos, d : Dir, q1 : Pos, q : Pos, d2 : Dir, a : Fence,
+    ea : Id<Fence>[a, MkFence(q1, d2)], eb : Id<Fence>[MkFence(x, d), MkFence(q, d2)], e : Id<Option<Pos>>[nbP(q, back(d2)), Some(q1)], w : SideOf(g, fenceB(g), r, a))
+    -> IsTrue(comesTo(g, l, d, nbP(x, back(d)))) = switch w {
+  MkSideOf(q3, d3, is3, in3, open3) =>
+    transport((z : Dir) => IsTrue(comesTo(g, l, z, nbP(x, back(z)))), sym(cong((z : Fence) => wayOf(z), eb)))(
+      transport((z : Pos) => IsTrue(comesTo(g, l, d2, nbP(z, back(d2)))), sym(cong((z : Fence) => plotOf(z), eb)))(
+        transport((z : Option<Pos>) => IsTrue(comesTo(g, l, d2, z)), sym(e))(
+          transport((z : Dir) => IsTrue(comesTo(g, l, z, Some(q1))), cong((z : Fence) => wayOf(z), trans(sym(is3), ea)))(
+            transport((z : Pos) => IsTrue(comesTo(g, l, d3, Some(z))), cong((z : Fence) => plotOf(z), trans(sym(is3), ea)))(
+              comesHere(g, l, q3, d3, plantOn(g, r, q3, l, at, in3), open3))))));
+}
+erased function comesHere(g : Garden, l : Plant, q : Pos, d : Dir, at : Id<Option<Plant>>[atPos<Plant>(g, q), Some(l)], open : IsTrue(fenceB(g)(q, d))) -> IsTrue(comesTo(g, l, d, Some(q))) =
+  andI(sameAs(l, atPos<Plant>(g, q)), differs(l, nbAt<Plant>(g, nbP(q, d))),
+    transport((n : Option<Plant>) => IsTrue(sameAs(l, n)), sym(at))(natEqRefl(l)),
+    transport((n : Option<Plant>) => IsTrue(shut(n, nbAt<Plant>(g, nbP(q, d)))), at)(open))
+
+// THE TEST ACCEPTS EXACTLY THE FIRST FENCES of the region's sections
+erased function sideInto(g : Garden, r : Pos, pr : PlotAt(g, r, r), b : Fence, o : SideOf(g, startB(g), r, b)) -> Side(g, r, b) = switch pr {
+  MkPlotAt(e0, l, at) => switch o {
+    MkSideOf(x, d, is, inside, open) => intoAt(g, r, l, at, b, x, d, is, inside,
+      transport((n : Option<Plant>) => IsTrue(startAt(g, x, d, n)), plantOn(g, r, x, l, at, inside))(open));
+  };
+}
+erased function intoAt(g : Garden, r : Pos, l : Plant, at : Id<Option<Plant>>[atPos<Plant>(g, r), Some(l)], b : Fence, x : Pos, d : Dir, is : Id<Fence>[b, MkFence(x, d)],
+    inside : Linked<Pos>(Touches(g))[r, x], s : IsTrue(startAt(g, x, d, Some(l)))) -> Side(g, r, b) =
+  MkSide(sideBound(g, r, b, MkSideOf(x, d, is, inside,
+      transport((n : Option<Plant>) => IsTrue(shut(n, nbAt<Plant>(g, nbP(x, d)))), sym(plantOn(g, r, x, l, at, inside)))(
+        andL(differs(l, nbAt<Plant>(g, nbP(x, d))), not(comesTo(g, l, d, nbP(x, back(d)))), s)))),
+    (a, k) => notBoth(comesTo(g, l, d, nbP(x, back(d))), comesFrom(g, r, l, at, b, x, d, is, a, k),
+      andR(differs(l, nbAt<Plant>(g, nbP(x, d))), not(comesTo(g, l, d, nbP(x, back(d)))), s)))
+erased function sideOut(g : Garden, r : Pos, pr : PlotAt(g, r, r), b : Fence, w : Side(g, r, b)) -> SideOf(g, startB(g), r, b) = switch w {
+  MkSide(piece, first) => switch boundSide(g, r, pr, b, piece) {
+    MkSideOf(x, d, is, inside, open) => MkSideOf(x, d, is, inside, startsHere(g, r, pr, b, piece, x, d, is, inside, open, (a, k) => first(a, k)));
+  };
+}
+erased function startsHere(g : Garden, r : Pos, pr : PlotAt(g, r, r), b : Fence, piece : Bound(g, r, b), x : Pos, d : Dir, is : Id<Fence>[b, MkFence(x, d)],
+    inside : Linked<Pos>(Touches(g))[r, x], open : IsTrue(fenceB(g)(x, d)), first : (a : Fence, k : GoesOn(g, r, a, b)) -> Absurd) -> IsTrue(startB(g)(x, d)) = switch pr {
+  MkPlotAt(e0, l, at) => transport((n : Option<Plant>) => IsTrue(startAt(g, x, d, n)), sym(plantOn(g, r, x, l, at, inside)))(
+    andI(differs(l, nbAt<Plant>(g, nbP(x, d))), not(comesTo(g, l, d, nbP(x, back(d)))),
+      transport((n : Option<Plant>) => IsTrue(shut(n, nbAt<Plant>(g, nbP(x, d)))), plantOn(g, r, x, l, at, inside))(open),
+      notComes(comesTo(g, l, d, nbP(x, back(d))),
+        (h) => noneBefore(g, r, b, x, d, beforeOf(g, r, b, piece, x, d, is, inside, l, plantOn(g, r, x, l, at, inside), nbP(x, back(d)), Refl, h))((a, k) => first(a, k)))));
+}
+erased function notComes(c : Bool, no : (h : IsTrue(c)) -> Absurd) -> IsTrue(not(c)) {
+  if (c) { return switch no(trivial) { }; }
+  return trivial;
+}
+erased function noneBefore(g : Garden, r : Pos, b : Fence, x : Pos, d : Dir, w : Before(g, r, b, x, d)) -> (first : (a : Fence, k : GoesOn(g, r, a, b)) -> Absurd) -> Absurd = switch w {
+  MkBefore(q1, e, pa, k) => (first) => first(MkFence(q1, d), k);
+}
+
+// THE LAW OF THE RULE: at a root, the hint's count is how many sides the region has
+erased function sectionsIs(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, begins, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))))
+    -> HowMany<Fence>(Sections(g, r), sv(g, h, fenceOf)(r)) =
+  countedIs(Sections, g, h, begins, top, ok, pl, r, mr, startB(g),
+    (p, l, d, ep) => beginsIs(g, h, p, l, d, ep), (p, d, ep) => beginsOff(g, p, d, ep),
+    (b, o) => sideInto(g, r, plotHere(g, h, r, mr), b, o), (b, w) => sideOut(g, r, plotHere(g, h, r, mr), b, w))
+
+// ---------------------------------------------------------------------------
+// 4. The specification counts sections: every fence is on one that has exactly one first fence
+// ---------------------------------------------------------------------------
+
+// how many plots are before x on its row (for a fence facing up or down) or in its column
+function before(b : Fence) -> Nat = switch b { MkFence(x, d) => switch x { MkPos(r, c) => switch d { Up | Down => c; Right | Left => r; }; }; }
+erased function beforeBack(x : Pos, d : Dir, q1 : Pos, e : Id<Option<Pos>>[nbP(x, back(d)), Some(q1)]) -> Id<Nat>[before(MkFence(x, d)), S(before(MkFence(q1, d)))] = switch x {
+  MkPos(r, c) => switch d {
+    Up => switch c { Z => impossible "nothing left of the first column"; S(j) => cong((z : Pos) => S(before(MkFence(z, Up))), someInj<Pos>(MkPos(r, j), q1, e)); };
+    Down => switch c { Z => impossible "nothing left of the first column"; S(j) => cong((z : Pos) => S(before(MkFence(z, Down))), someInj<Pos>(MkPos(r, j), q1, e)); };
+    Right => switch r { Z => impossible "nothing above the first row"; S(k) => cong((z : Pos) => S(before(MkFence(z, Right))), someInj<Pos>(MkPos(k, c), q1, e)); };
+    Left => switch r { Z => impossible "nothing above the first row"; S(k) => cong((z : Pos) => S(before(MkFence(z, Left))), someInj<Pos>(MkPos(k, c), q1, e)); };
+  };
+}
+
+// AT LEAST ONE: from any fence of the region, back along its section, to a first one
+prop StartOf(g : Garden, r : Pos, b : Fence) { MkStartOf(s : Fence, side : Side(g, r, s), l : Linked<Fence>(Runs(g, r))[s, b]) }
+erased function sectionStart(g : Garden, r : Pos, pr : PlotAt(g, r, r), b : Fence, piece : Bound(g, r, b)) -> StartOf(g, r, b) = startFrom(g, r, pr, before(b), b, Refl, piece)
+erased function startFrom(g : Garden, r : Pos, pr : PlotAt(g, r, r), n : Nat, b : Fence, en : Id<Nat>[before(b), n], piece : Bound(g, r, b)) -> StartOf(g, r, b) = switch boundSide(g, r, pr, b, piece) {
+  MkSideOf(x, d, is, inside, open) => startBy(g, r, pr, n, b, en, piece, x, d, is, inside, open);
+}
+erased function startBy(g : Garden, r : Pos, pr : PlotAt(g, r, r), n : Nat, b : Fence, en : Id<Nat>[before(b), n], piece : Bound(g, r, b), x : Pos, d : Dir, is : Id<Fence>[b, MkFence(x, d)],
+    inside : Linked<Pos>(Touches(g))[r, x], open : IsTrue(fenceB(g)(x, d))) -> StartOf(g, r, b) = switch pr {
+  MkPlotAt(e0, l, at) => startIf(g, r, pr, n, b, en, piece, x, d, is, inside, l, at,
+    transport((m : Option<Plant>) => IsTrue(shut(m, nbAt<Plant>(g, nbP(x, d)))), plantOn(g, r, x, l, at, inside))(open), comesTo(g, l, d, nbP(x, back(d))), Refl);
+}
+erased function startIf(g : Garden, r : Pos, pr : PlotAt(g, r, r), n : Nat, b : Fence, en : Id<Nat>[before(b), n], piece : Bound(g, r, b), x : Pos, d : Dir, is : Id<Fence>[b, MkFence(x, d)],
+    inside : Linked<Pos>(Touches(g))[r, x], l : Plant, at : Id<Option<Plant>>[atPos<Plant>(g, r), Some(l)], f : IsTrue(differs(l, nbAt<Plant>(g, nbP(x, d)))),
+    s : Bool, es : Id<Bool>[comesTo(g, l, d, nbP(x, back(d))), s]) -> StartOf(g, r, b) {
+  if (s) {
+    return startBack(g, r, pr, n, b, x, d, trans(cong((z : Fence) => before(z), sym(is)), en),
+      beforeOf(g, r, b, piece, x, d, is, inside, l, plantOn(g, r, x, l, at, inside), nbP(x, back(d)), Refl, idIsTrue(comesTo(g, l, d, nbP(x, back(d))), es)));
+  }
+  return MkStartOf(b, intoAt(g, r, l, at, b, x, d, is, inside,
+    andI(differs(l, nbAt<Plant>(g, nbP(x, d))), not(comesTo(g, l, d, nbP(x, back(d)))), f, transport((z : Bool) => IsTrue(not(z)), sym(es))(trivial))), Same);
+}
+erased function startBack(g : Garden, r : Pos, pr : PlotAt(g, r, r), n : Nat, b : Fence, x : Pos, d : Dir, en : Id<Nat>[before(MkFence(x, d)), n], w : Before(g, r, b, x, d)) -> StartOf(g, r, b) = switch w {
+  MkBefore(q1, e, pa, k) => switch n {
+    Z => switch trans(sym(beforeBack(x, d, q1, e)), en) { };
+    S(m) => startOn(g, r, b, MkFence(q1, d), k, startFrom(g, r, pr, m, MkFence(q1, d), predEq(before(MkFence(q1, d)), m, trans(sym(beforeBack(x, d, q1, e)), en)), pa));
+  };
+}
+erased function startOn(g : Garden, r : Pos, b : Fence, a : Fence, k : GoesOn(g, r, a, b), u : StartOf(g, r, a)) -> StartOf(g, r, b) = switch u {
+  MkStartOf(s, side, l) => MkStartOf(s, side, thenOf<Fence>(Runs(g, r), s, a, b, l, edgeOf<Fence>(Runs(g, r), a, b, k)));
+}
+
+// AT MOST ONE: a fence goes on from one fence only, so two first fences of one section are one (`firstOne`, lib/linked.fab)
+erased function oneSide(g : Garden, r : Pos, s : Fence, t : Fence, a : Side(g, r, s), b : Side(g, r, t), l : Linked<Fence>(Runs(g, r))[s, t], P : (Fence) -> Prop, h : P(t)) -> P(s) = switch a {
+  MkSide(pa, fa) => switch b {
+    MkSide(pb, fb) => firstOne<Fence>(Runs(g, r), (x, y, z, e, e2, Q, q) => oneBefore(g, r, x, y, z, e, e2, Q, q), s, t, (z, k) => fa(z, k), (z, k) => fb(z, k), l, P, h);
+  };
+}
+erased function oneBefore(g : Garden, r : Pos, a : Fence, c : Fence, b : Fence, e : GoesOn(g, r, a, b), e2 : GoesOn(g, r, c, b), P : (Fence) -> Prop, h : P(c)) -> P(a) = switch e {
+  MkGoesOn(q1, q, d, ea, eb, eq1, pa, pb) => switch e2 {
+    MkGoesOn(q2, y, d2, ec, eb2, eq2, pc, pb2) => transport(P, sym(trans(ea, trans(sameFence(q1, q2, q, y, d, d2, trans(sym(eb), eb2), eq1, eq2), sym(ec)))))(h);
+  };
+}
+erased function sameFence(q1 : Pos, q2 : Pos, q : Pos, y : Pos, d : Dir, d2 : Dir, e : Id<Fence>[MkFence(q, d), MkFence(y, d2)], e1 : Id<Option<Pos>>[nbP(q, back(d)), Some(q1)],
+    e2 : Id<Option<Pos>>[nbP(y, back(d2)), Some(q2)]) -> Id<Fence>[MkFence(q1, d), MkFence(q2, d2)] =
+  trans(cong((z : Pos) => MkFence(z, d), someInj<Pos>(q1, q2, trans(sym(e1), trans(cong((z : Fence) => nbP(plotOf(z), back(wayOf(z))), e), e2)))),
+    cong((z : Dir) => MkFence(q2, z), cong((z : Fence) => wayOf(z), e)))
+
+// ---------------------------------------------------------------------------
+// 5. The program
+// ---------------------------------------------------------------------------
+
+// Helper (not trusted): how many sections start at a plot, from the numbered map
+effect function startSides(code : Array<Int>, lens : Array<Int>, n : Int, w : Int, r : Int, c : Int) -{IO}-> Int {
+  const l = codeAt(code, lens, n, w, r, c)!;
+  let k = 0;
+  for (d of dirList) {
+    if (codeAt(code, lens, n, w, r + stepR(d), c + stepC(d))! !== l) {
+      const r1 = r + stepR(back(d));
+      const c1 = c + stepC(back(d));
+      if (codeAt(code, lens, n, w, r1, c1)! !== l || codeAt(code, lens, n, w, r1 + stepR(d), c1 + stepC(d))! === l) { k = k + 1; }
+    }
+  }
+  return k;
+}
+
+effect function main() -{IO}-> Unit = runWith(Sections, begins, sectionsIs, startSides)!
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+// Challenge: for the first map, "the new method of calculating the per-region price by multiplying
+// the region's area by its number of sides produces ... a total price of 80". Its rows are part 1's,
+// the hints' last numbers count sides now. Every total the specification allows for the map is 80.
+const smallSides : List<List<Hint>> =
+  Cons(Cons(hint(0, 0, None<Dir>, 0, 4, 4), Cons(hint(0, 0, Some(Left), 1, 3, 1), Cons(hint(0, 0, Some(Left), 2, 2, 1), Cons(hint(0, 0, Some(Left), 3, 1, 1), Nil<Hint>)))),
+  Cons(Cons(hint(1, 0, None<Dir>, 0, 4, 4), Cons(hint(1, 0, Some(Left), 1, 2, 1), Cons(hint(1, 2, None<Dir>, 0, 4, 8), Cons(hint(1, 3, None<Dir>, 0, 1, 4), Nil<Hint>)))),
+  Cons(Cons(hint(1, 0, Some(Up), 1, 1, 1), Cons(hint(1, 0, Some(Up), 2, 1, 0), Cons(hint(1, 2, Some(Up), 1, 3, 5), Cons(hint(1, 2, Some(Left), 2, 2, 4), Nil<Hint>)))),
+  Cons(Cons(hint(3, 0, None<Dir>, 0, 3, 4), Cons(hint(3, 0, Some(Left), 1, 2, 1), Cons(hint(3, 0, Some(Left), 2, 1, 1), Cons(hint(1, 2, Some(Up), 3, 1, 2), Nil<Hint>)))), Nil<List<Hint>>))));
+const smallBegins : Id<Bool>[allPass<L>(fits(begins, bn(3)), labelGrid<Plant, Hint>(smallRows, smallSides)), true] = Refl;
+const smallPlaced2 : Id<Bool>[gridIx<L>(placedAt, labelGrid<Plant, Hint>(smallRows, smallSides)), true] = Refl;
+const smallPrice : Id<Int>[sumOfAcc<Pos>(priceOf(labelGrid<Plant, Hint>(smallRows, smallSides)), plots(smallRows), 0), 80] = Refl;
+erased function smallDiscount(n : Int, t : Total(Sections, smallRows)[plots(smallRows), n]) -> Id<Int>[n, 80] =
+  trans(oneTotal(Sections, smallRows, plots(smallRows), n, sumOfAcc<Pos>(priceOf(labelGrid<Plant, Hint>(smallRows, smallSides)), plots(smallRows), 0), t,
+      totalIs(Sections, smallRows, smallSides, begins, bn(3), idIsTrue(allPass<L>(fits(begins, bn(3)), labelGrid<Plant, Hint>(smallRows, smallSides)), smallBegins), sectionsIs,
+        idIsTrue(gridIx<L>(placedAt, labelGrid<Plant, Hint>(smallRows, smallSides)), smallPlaced2))),
+    smallPrice)
+
+// Challenge: "the fence does not connect across the middle of the region". The heart of the puzzle's
+// last map, a ring of A round two B's that touch at a corner. The A region has 12 sides, 4 outside and
+// 8 inside; a fence that ran on past the corner would leave 10, and a total of 148.
+const cornerRows : Garden =
+  Cons(Cons(Z, Cons(Z, Cons(Z, Cons(Z, Nil<Plant>)))),
+  Cons(Cons(Z, Cons(S(Z), Cons(Z, Cons(Z, Nil<Plant>)))),
+  Cons(Cons(Z, Cons(Z, Cons(S(Z), Cons(Z, Nil<Plant>)))),
+  Cons(Cons(Z, Cons(Z, Cons(Z, Cons(Z, Nil<Plant>)))), Nil<List<Plant>>))));
+const cornerSides : List<List<Hint>> =
+  Cons(Cons(hint(0, 0, None<Dir>, 0, 14, 12), Cons(hint(0, 0, Some(Left), 1, 7, 5), Cons(hint(0, 0, Some(Left), 2, 6, 4), Cons(hint(0, 0, Some(Left), 3, 4, 2), Nil<Hint>)))),
+  Cons(Cons(hint(0, 0, Some(Up), 1, 6, 5), Cons(hint(1, 1, None<Dir>, 0, 1, 4), Cons(hint(0, 0, Some(Up), 3, 1, 2), Cons(hint(0, 0, Some(Up), 4, 3, 1), Nil<Hint>)))),
+  Cons(Cons(hint(0, 0, Some(Up), 2, 5, 4), Cons(hint(0, 0, Some(Left), 3, 3, 3), Cons(hint(2, 2, None<Dir>, 0, 1, 4), Cons(hint(0, 0, Some(Up), 5, 2, 1), Nil<Hint>)))),
+  Cons(Cons(hint(0, 0, Some(Up), 3, 1, 1), Cons(hint(0, 0, Some(Up), 4, 2, 1), Cons(hint(0, 0, Some(Left), 5, 1, 1), Cons(hint(0, 0, Some(Up), 6, 1, 0), Nil<Hint>)))), Nil<List<Hint>>))));
+const cornerBegins : Id<Bool>[allPass<L>(fits(begins, bn(6)), labelGrid<Plant, Hint>(cornerRows, cornerSides)), true] = Refl;
+const cornerPlaced2 : Id<Bool>[gridIx<L>(placedAt, labelGrid<Plant, Hint>(cornerRows, cornerSides)), true] = Refl;
+const cornerPrice : Id<Int>[sumOfAcc<Pos>(priceOf(labelGrid<Plant, Hint>(cornerRows, cornerSides)), plots(cornerRows), 0), 176] = Refl;
+erased function cornerDiscount(n : Int, t : Total(Sections, cornerRows)[plots(cornerRows), n]) -> Id<Int>[n, 176] =
+  trans(oneTotal(Sections, cornerRows, plots(cornerRows), n, sumOfAcc<Pos>(priceOf(labelGrid<Plant, Hint>(cornerRows, cornerSides)), plots(cornerRows), 0), t,
+      totalIs(Sections, cornerRows, cornerSides, begins, bn(6), idIsTrue(allPass<L>(fits(begins, bn(6)), labelGrid<Plant, Hint>(cornerRows, cornerSides)), cornerBegins), sectionsIs,
+        idIsTrue(gridIx<L>(placedAt, labelGrid<Plant, Hint>(cornerRows, cornerSides)), cornerPlaced2))),
+    cornerPrice)

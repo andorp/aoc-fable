@@ -1,6 +1,7 @@
 // lib/linked.fab: things joined by a chain of edges, either way round: the equivalence closure of a relation.
 //
 //     import { Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, linkedRoot, linkedIn, edgeOf, linkedMap } from "../../lib/linked.fab"
+//     import { Behind, AtFirst, OneBack, firstOne } from "../../lib/linked.fab"
 //
 // Written here (2025 Day 8). `Linked<A>(edge)[a, b]`: a and b are joined, by a chain of edges `edge : (A, A) -> Prop`,
 // each of which may be crossed either way. The smallest relation that holds along the edges and is reflexive (`Same`),
@@ -15,7 +16,10 @@
 //     (`Parent`), every marked thing is linked to r. So the marks are inside one class: nothing is made up.
 //     Induction on a bound of the rank, as `reachAll` (lib/reach.fab) does; without the rank, two marked things could
 //     be each other's parent. `linkedIn`: two marked things are linked to each other.
-// Both hypotheses are local, so a program can test them in one pass over the edges and one over the things.
+//   - `firstOne` (2024 Day 12 part 2): if at most one edge leads into each thing, two linked things that no edge leads into
+//     are one. So such a class (a chain, or a tree) has at most one first element, and counting first elements never counts a
+//     class twice. The invariant is `Behind(edge)[b, s]`: b reaches s by steps back along the edges.
+// Both hypotheses of the first two are local, so a program can test them in one pass over the edges and one over the things.
 //
 // A function hypothesis may be applied in an arm of a `switch` on a proof only under a lambda (release 0.48.0), so
 // the inductions return lambdas; `thenOf` and `backOf` are `Then` and `Back` as lemmas, for arguments that apply one.
@@ -23,8 +27,7 @@
 import { Nat, Z, S, natLeq, natLt } from "fable:nat"
 import { IsTrue, Absurd } from "fable:prop"
 import { Or, orCase } from "./prop.fab"
-import { leqSelf } from "./natprops.fab"
-import { ltDown } from "./reach.fab"
+import { leqSelf, ltDown } from "./natprops.fab"
 
 // ---------------------------------------------------------------------------
 // K1. The specification
@@ -114,4 +117,36 @@ erased function linkedMap<A>(edge : (A, A) -> Prop, edge2 : (A, A) -> Prop, f : 
     (x : A, y : A, e : edge(x, y), m : Linked<A>(edge2)[a, y]) => thenOf<A>(edge2, a, y, x, m, backOf<A>(edge2, x, y, edgeOf<A>(edge2, x, y, f(x, y, e)))),
     a, b, l)(Same)
 
-export { Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, rootBelow, fromUp, noneUp, linkedRoot, linkedIn, edgeOf, linkedMap }
+// ---------------------------------------------------------------------------
+// K5. One first element per class, if at most one edge leads into each thing (2024 Day 12 part 2)
+// ---------------------------------------------------------------------------
+
+// s is b, or behind it: some steps back along the edges lead from b to s
+prop Behind<A>(edge : (A, A) -> Prop)[b : A, s : A] {
+    AtFirst<s : A>() -> Behind<A>(edge)[s, s]
+  | OneBack<a : A, b : A, s : A>(e : edge(a, b), rest : Behind<A>(edge)[a, s]) -> Behind<A>(edge)[b, s]
+}
+erased function oneBackOf<A>(edge : (A, A) -> Prop, a : A, b : A, s : A, e : edge(a, b), rest : Behind<A>(edge)[a, s]) -> Behind<A>(edge)[b, s] = OneBack(e, rest)
+
+// if s is behind b, it is behind the thing before b, unless b is s and has something before it
+erased function behindBefore<A>(edge : (A, A) -> Prop, oneInto : (a : A, c : A, b : A, e : edge(a, b), e2 : edge(c, b), P : (A) -> Prop, h : P(c)) -> P(a),
+    b : A, s : A, m : Behind<A>(edge)[b, s]) -> (a : A) -> (e : edge(a, b)) -> (first : (z : A, k : edge(z, s)) -> Absurd) -> Behind<A>(edge)[a, s] = switch m {
+  AtFirst<x> => (a) => (e) => (first) => switch first(a, e) { };
+  OneBack<c, y, x>(e2, rest) => (a) => (e) => (first) => oneInto(a, c, y, e, e2, (z : A) => Behind<A>(edge)[z, x], rest);
+}
+// something that nothing leads into has only itself behind it
+erased function behindSelf<A>(edge : (A, A) -> Prop, t : A, s : A, m : Behind<A>(edge)[t, s])
+    -> (first : (z : A, k : edge(z, t)) -> Absurd) -> (P : (A) -> Prop) -> (h : P(t)) -> P(s) = switch m {
+  AtFirst<x> => (first) => (P) => (h) => h;
+  OneBack<a, y, x>(e, rest) => (first) => (P) => (h) => switch first(a, e) { };
+}
+// THE LEMMA, in Leibniz's form: what holds of one first element of a class holds of the other
+erased function firstOne<A>(edge : (A, A) -> Prop, oneInto : (a : A, c : A, b : A, e : edge(a, b), e2 : edge(c, b), P : (A) -> Prop, h : P(c)) -> P(a),
+    s : A, t : A, firstS : (z : A, k : edge(z, s)) -> Absurd, firstT : (z : A, k : edge(z, t)) -> Absurd, l : Linked<A>(edge)[s, t],
+    P : (A) -> Prop, h : P(t)) -> P(s) =
+  behindSelf<A>(edge, t, s, keepTo<A>(edge, (x : A) => Behind<A>(edge)[x, s],
+      (a : A, b : A, e : edge(a, b), m : Behind<A>(edge)[a, s]) => oneBackOf<A>(edge, a, b, s, e, m),
+      (a : A, b : A, e : edge(a, b), m : Behind<A>(edge)[b, s]) => behindBefore<A>(edge, oneInto, b, s, m)(a)(e)(firstS),
+      s, t, l)(AtFirst))(firstT)(P)(h)
+
+export { Behind, AtFirst, OneBack, oneBackOf, behindBefore, behindSelf, firstOne, Linked, Same, Edge, Back, Then, thenOf, backOf, keepTo, keepFrom, Parent, MkParent, rootBelow, fromUp, noneUp, linkedRoot, linkedIn, edgeOf, linkedMap }

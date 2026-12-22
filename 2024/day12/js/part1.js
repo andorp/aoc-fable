@@ -151,21 +151,16 @@ const AddKey = (here, rest) => ({ tag: "AddKey", here, rest });
 const Summed = (f, g, xs) => "Summed";
 const MkSummed = (total) => ({ tag: "MkSummed", total });
 
-const Reach = (start, step, x) => "Reach";
-
-const Before = (step, M, rank, x) => "Before";
-
-const Path = (step, a, b) => "Path";
-
-const Path1 = (step, a, b) => "Path1";
-
-const Goes = (step, x) => "Goes";
-
-const PathTo = (goal, step, a) => "PathTo";
+const Bin = "Bin";
+const BZ = { tag: "BZ" };
+const B0 = (h) => ({ tag: "B0", h });
+const B1 = (h) => ({ tag: "B1", h });
 
 const Linked = (edge, a, b) => "Linked";
 
 const Parent = (edge, M, rank, x) => "Parent";
+
+const Behind = (edge, b, s) => "Behind";
 
 const Under = (up, x, y) => "Under";
 
@@ -181,11 +176,6 @@ const NoKid = (none, ev) => ({ tag: "NoKid", none, ev });
 
 const SlotOf = (at, slots, p, c) => "SlotOf";
 
-const Bin = "Bin";
-const BZ = { tag: "BZ" };
-const B0 = (h) => ({ tag: "B0", h });
-const B1 = (h) => ({ tag: "B1", h });
-
 const Read = (render, text) => "Read";
 const MkRead = (items) => ({ tag: "MkRead", items });
 
@@ -199,15 +189,15 @@ const MkFence = (plot, way) => ({ tag: "MkFence", plot, way });
 
 const Bound = (g, p, b) => "Bound";
 
-const Price = (g, p, k) => "Price";
+const Price = (W, g, p, k) => "Price";
 const part1$m$Counted = (a, f, first, area, per, ek) => ({ tag: "part1.Counted", a, f, first, area, per, ek });
 const Skipped = (q, l, earlier, ek) => ({ tag: "Skipped", q, l, earlier, ek });
 
-const Total = (g, ps, n) => "Total";
+const Total = (W, g, ps, n) => "Total";
 const TNil = { tag: "TNil" };
 const TCons = (price, rest) => ({ tag: "TCons", price, rest });
 
-const Answer = (text) => "Answer";
+const Answer = (W, text) => "Answer";
 const MkAnswer = (read, n) => ({ tag: "MkAnswer", read, n });
 
 const Hint = "Hint";
@@ -215,9 +205,11 @@ const MkHint = (root, parent, rank, area, fence) => ({ tag: "MkHint", root, pare
 
 const PlotAt = (g, x, b) => "PlotAt";
 
-const FenceAt = (g, x, d, b) => "FenceAt";
+const FenceAt = (t, x, d, b) => "FenceAt";
 
-const part1$m$Verdict = (text) => "part1.Verdict";
+const SideOf = (g, t, r, b) => "SideOf";
+
+const part1$m$Verdict = (W, text) => "part1.Verdict";
 const part1$m$Certified = (answer) => ({ tag: "part1.Certified", answer });
 const Refused = (why) => ({ tag: "Refused", why });
 
@@ -4723,339 +4715,6 @@ function sumTried(w, decide, xs) {
   return sumTriedWalk(w, decide, xs, 0n);
 }
 
-function andThen(o, d) {
-  {
-    const $sw = o;
-    switch ($sw.tag) {
-      case "None": { return None; }
-      default: { let p = $sw.value; return nbP(p, d); }
-    }
-  }
-}
-
-function eight(p) {
-  return Cons(andThen(nbP(p, Up), Left), Cons(nbP(p, Up), Cons(andThen(nbP(p, Up), Right), Cons(nbP(p, Left), Cons(nbP(p, Right), Cons(andThen(nbP(p, Down), Left), Cons(nbP(p, Down), Cons(andThen(nbP(p, Down), Right), Nil))))))));
-}
-
-function around(g, p) {
-  return map((o) => nbAt(g, o), eight(p));
-}
-
-function passAt(t, x, ns) {
-  {
-    const $sw = x;
-    switch ($sw.tag) {
-      case "None": { return false; }
-      default: { let a = $sw.value; return t(a, ns); }
-    }
-  }
-}
-
-function passes(t, g, p) {
-  return passAt(t, atPos(g, p), around(g, p));
-}
-
-function ring(a, b, c, d, e, f, g, h) {
-  return Cons(a, Cons(b, Cons(c, Cons(d, Cons(e, Cons(f, Cons(g, Cons(h, Nil))))))));
-}
-
-function addIf(b, n) {
-  return b ? n + 1n : n;
-}
-
-function lineCount($p0, $p1, $p2, $p3, $p4, $p5, $p6, $p7) {
-  while (true) {
-    let t = $p0;
-    let a = $p1;
-    let b = $p2;
-    let d = $p3;
-    let us = $p4;
-    let ms = $p5;
-    let ds = $p6;
-    let acc = $p7;
-    let $v = ms;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let x = $v.head; let rest = $v.tail; let $v1 = us; switch ($v1.tag) {
-  case "Nil": { let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { $p0 = t; $p1 = None; $p2 = Some(x); $p3 = None; $p4 = Nil; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
-  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = None; $p2 = Some(x); $p3 = Some(v); $p4 = Nil; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
-} }
-  default: { let u = $v1.head; let ut = $v1.tail; let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = None; $p4 = ut; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
-  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = Some(v); $p4 = ut; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
-} }
-} }
-    }
-  }
-}
-
-function gridCount($p0, $p1, $p2, $p3) {
-  while (true) {
-    let t = $p0;
-    let up = $p1;
-    let rows = $p2;
-    let acc = $p3;
-    let $v = rows;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let m = $v.head; let rest = $v.tail; let $v1 = rest; switch ($v1.tag) {
-  case "Nil": { return lineCount(t, None, None, None, up, m, Nil, acc); }
-  default: { let n = $v1.head; $p0 = t; $p1 = m; $p2 = rest; $p3 = lineCount(t, None, None, None, up, m, n, acc); continue; }
-} }
-    }
-  }
-}
-
-function countPasses(t, g) {
-  return gridCount(t, Nil, g, 0n);
-}
-
-function keepIf(b, x, xs) {
-  return b ? Cons(x, xs) : xs;
-}
-
-function scanLine(f, r, c, ms, tail) {
-  {
-    const $sw = ms;
-    switch ($sw.tag) {
-      case "Nil": { return tail; }
-      default: { let rest = $sw.tail; return keepIf(f(MkPos(r, c)), MkPos(r, c), scanLine(f, r, S(c), rest, tail)); }
-    }
-  }
-}
-
-function scanGrid(f, r, g) {
-  {
-    const $sw = g;
-    switch ($sw.tag) {
-      case "Nil": { return Nil; }
-      default: { let m = $sw.head; let rest = $sw.tail; return scanLine(f, r, Z, m, scanGrid(f, S(r), rest)); }
-    }
-  }
-}
-
-function before(a, xs, j) {
-  {
-    const $sw = j;
-    switch ($sw.tag) {
-      case "Z": { return a; }
-      default: { let i = $sw.pred; return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(xs, i); }
-    }
-  }
-}
-
-function window(a, b, d, us, ms, ds, j) {
-  return ring(before(a, us, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(us, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(us, S(j)), before(b, ms, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ms, S(j)), before(d, ds, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ds, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ds, S(j)));
-}
-
-function winPass(t, a, b, d, us, ms, ds, j) {
-  return passAt(t, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ms, j), window(a, b, d, us, ms, ds, j));
-}
-
-function rowAt(g, i) {
-  return orNil($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, i));
-}
-
-function above(up, rows, i) {
-  {
-    const $sw = i;
-    switch ($sw.tag) {
-      case "Z": { return up; }
-      default: { let k = $sw.pred; return rowAt(rows, k); }
-    }
-  }
-}
-
-function gridPass(t, up, rows, i, j) {
-  return winPass(t, None, None, None, above(up, rows, i), rowAt(rows, i), rowAt(rows, S(i)), j);
-}
-
-function $n$d$n$d$d$n$d$n$d$dlib$daround$m$rowOf(p) {
-  {
-    const $sw = p;
-    return $sw.r;
-  }
-}
-
-function $n$d$n$d$d$n$d$n$d$dlib$daround$m$colOf(p) {
-  {
-    const $sw = p;
-    return $sw.c;
-  }
-}
-
-function beyond(r, c, q) {
-  return either(natLeq(S(r), $n$d$n$d$d$n$d$n$d$dlib$daround$m$rowOf(q)), natLeq(c, $n$d$n$d$d$n$d$n$d$dlib$daround$m$colOf(q)));
-}
-
-function lineAll($p0, $p1, $p2, $p3, $p4, $p5, $p6) {
-  while (true) {
-    let t = $p0;
-    let a = $p1;
-    let b = $p2;
-    let d = $p3;
-    let us = $p4;
-    let ms = $p5;
-    let ds = $p6;
-    let $v = ms;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let x = $v.head; let rest = $v.tail; let $v1 = us; switch ($v1.tag) {
-  case "Nil": { let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { if (t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
-  $p0 = t;
-  $p1 = None;
-  $p2 = Some(x);
-  $p3 = None;
-  $p4 = Nil;
-  $p5 = rest;
-  $p6 = Nil;
-  continue;
-} else {
-  return false;
-} }
-  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z)))) {
-  $p0 = t;
-  $p1 = None;
-  $p2 = Some(x);
-  $p3 = Some(v);
-  $p4 = Nil;
-  $p5 = rest;
-  $p6 = dt;
-  continue;
-} else {
-  return false;
-} }
-} }
-  default: { let u = $v1.head; let ut = $v1.tail; let $v2 = ds; switch ($v2.tag) {
-  case "Nil": { if (t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
-  $p0 = t;
-  $p1 = Some(u);
-  $p2 = Some(x);
-  $p3 = None;
-  $p4 = ut;
-  $p5 = rest;
-  $p6 = Nil;
-  continue;
-} else {
-  return false;
-} }
-  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z)))) {
-  $p0 = t;
-  $p1 = Some(u);
-  $p2 = Some(x);
-  $p3 = Some(v);
-  $p4 = ut;
-  $p5 = rest;
-  $p6 = dt;
-  continue;
-} else {
-  return false;
-} }
-} }
-} }
-    }
-  }
-}
-
-function gridAll($p0, $p1, $p2) {
-  while (true) {
-    let t = $p0;
-    let up = $p1;
-    let rows = $p2;
-    let $v = rows;
-    switch ($v.tag) {
-      case "Nil": { return true; }
-      default: { let m = $v.head; let rest = $v.tail; let $v1 = rest; switch ($v1.tag) {
-  case "Nil": { return lineAll(t, None, None, None, up, m, Nil); }
-  default: { let n = $v1.head; if (lineAll(t, None, None, None, up, m, n)) {
-  $p0 = t;
-  $p1 = m;
-  $p2 = rest;
-  continue;
-} else {
-  return false;
-} }
-} }
-    }
-  }
-}
-
-function allPass(t, g) {
-  return gridAll(t, Nil, g);
-}
-
-function sides(ns) {
-  {
-    const $sw = ns;
-    switch ($sw.tag) {
-      case "Nil": { return MkFour(None, None, None, None); }
-      default: { let t1 = $sw.tail; {
-  const $sw = t1;
-  switch ($sw.tag) {
-    case "Nil": { return MkFour(None, None, None, None); }
-    default: { let u = $sw.head; let t2 = $sw.tail; {
-  const $sw = t2;
-  switch ($sw.tag) {
-    case "Nil": { return MkFour(u, None, None, None); }
-    default: { let t3 = $sw.tail; {
-  const $sw = t3;
-  switch ($sw.tag) {
-    case "Nil": { return MkFour(u, None, None, None); }
-    default: { let l = $sw.head; let t4 = $sw.tail; {
-  const $sw = t4;
-  switch ($sw.tag) {
-    case "Nil": { return MkFour(u, None, None, l); }
-    default: { let rt = $sw.head; let t5 = $sw.tail; {
-  const $sw = t5;
-  switch ($sw.tag) {
-    case "Nil": { return MkFour(u, rt, None, l); }
-    default: { let t6 = $sw.tail; {
-  const $sw = t6;
-  switch ($sw.tag) {
-    case "Nil": { return MkFour(u, rt, None, l); }
-    default: { let dn = $sw.head; return MkFour(u, rt, dn, l); }
-  }
-} }
-  }
-} }
-  }
-} }
-  }
-} }
-  }
-} }
-  }
-} }
-    }
-  }
-}
-
-function Functional(step) {
-  return "(y : A, t : A, z : A, step(y, t), step(y, z), P : (A) -> Prop, P(t)) -> P(z)";
-}
-
-function Reversed(step) {
-  return (y, x) => step(x, y);
-}
-
-function Owns(up, W, p) {
-  return (b) => Owned(up, W, p, b);
-}
-
-function KidsOwn(up, W, at, p) {
-  return (k) => (b) => KidOwns(up, W, at, p, k, b);
-}
-
-function Subtree(up, W, s, rank, top, f) {
-  return "(p : A, IsTrue(natLeq(top, natAdd(f, rank(p))))) -> HowMany<B>(Owns<A, B>(up, W, p), s(p))";
-}
-
-function SlotAt(at, p, j, q, P, k) {
-  return "(Id<Option<A>>(at(p, j), Some<?A<A, K, at, p, j, q, P, k>>(q))) -> P(k)";
-}
-
 function natBinOnto($p0, $p1) {
   while (true) {
     let n = $p0;
@@ -5656,6 +5315,383 @@ function add4(F, a, b, c, d) {
   return add(F(a), add(F(b), add(F(c), add(F(d), BZ))));
 }
 
+function andThen(o, d) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return None; }
+      default: { let p = $sw.value; return nbP(p, d); }
+    }
+  }
+}
+
+function eight(p) {
+  return Cons(andThen(nbP(p, Up), Left), Cons(nbP(p, Up), Cons(andThen(nbP(p, Up), Right), Cons(nbP(p, Left), Cons(nbP(p, Right), Cons(andThen(nbP(p, Down), Left), Cons(nbP(p, Down), Cons(andThen(nbP(p, Down), Right), Nil))))))));
+}
+
+function around(g, p) {
+  return map((o) => nbAt(g, o), eight(p));
+}
+
+function passAt(t, x, ns) {
+  {
+    const $sw = x;
+    switch ($sw.tag) {
+      case "None": { return false; }
+      default: { let a = $sw.value; return t(a, ns); }
+    }
+  }
+}
+
+function passes(t, g, p) {
+  return passAt(t, atPos(g, p), around(g, p));
+}
+
+function ring(a, b, c, d, e, f, g, h) {
+  return Cons(a, Cons(b, Cons(c, Cons(d, Cons(e, Cons(f, Cons(g, Cons(h, Nil))))))));
+}
+
+function addIf(b, n) {
+  return b ? n + 1n : n;
+}
+
+function lineCount($p0, $p1, $p2, $p3, $p4, $p5, $p6, $p7) {
+  while (true) {
+    let t = $p0;
+    let a = $p1;
+    let b = $p2;
+    let d = $p3;
+    let us = $p4;
+    let ms = $p5;
+    let ds = $p6;
+    let acc = $p7;
+    let $v = ms;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let x = $v.head; let rest = $v.tail; let $v1 = us; switch ($v1.tag) {
+  case "Nil": { let $v2 = ds; switch ($v2.tag) {
+  case "Nil": { $p0 = t; $p1 = None; $p2 = Some(x); $p3 = None; $p4 = Nil; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
+  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = None; $p2 = Some(x); $p3 = Some(v); $p4 = Nil; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
+} }
+  default: { let u = $v1.head; let ut = $v1.tail; let $v2 = ds; switch ($v2.tag) {
+  case "Nil": { $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = None; $p4 = ut; $p5 = rest; $p6 = Nil; $p7 = addIf(t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None)), acc); continue; }
+  default: { let v = $v2.head; let dt = $v2.tail; $p0 = t; $p1 = Some(u); $p2 = Some(x); $p3 = Some(v); $p4 = ut; $p5 = rest; $p6 = dt; $p7 = addIf(t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z))), acc); continue; }
+} }
+} }
+    }
+  }
+}
+
+function gridCount($p0, $p1, $p2, $p3) {
+  while (true) {
+    let t = $p0;
+    let up = $p1;
+    let rows = $p2;
+    let acc = $p3;
+    let $v = rows;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let m = $v.head; let rest = $v.tail; let $v1 = rest; switch ($v1.tag) {
+  case "Nil": { return lineCount(t, None, None, None, up, m, Nil, acc); }
+  default: { let n = $v1.head; $p0 = t; $p1 = m; $p2 = rest; $p3 = lineCount(t, None, None, None, up, m, n, acc); continue; }
+} }
+    }
+  }
+}
+
+function countPasses(t, g) {
+  return gridCount(t, Nil, g, 0n);
+}
+
+function keepIf(b, x, xs) {
+  return b ? Cons(x, xs) : xs;
+}
+
+function scanLine(f, r, c, ms, tail) {
+  {
+    const $sw = ms;
+    switch ($sw.tag) {
+      case "Nil": { return tail; }
+      default: { let rest = $sw.tail; return keepIf(f(MkPos(r, c)), MkPos(r, c), scanLine(f, r, S(c), rest, tail)); }
+    }
+  }
+}
+
+function scanGrid(f, r, g) {
+  {
+    const $sw = g;
+    switch ($sw.tag) {
+      case "Nil": { return Nil; }
+      default: { let m = $sw.head; let rest = $sw.tail; return scanLine(f, r, Z, m, scanGrid(f, S(r), rest)); }
+    }
+  }
+}
+
+function before(a, xs, j) {
+  {
+    const $sw = j;
+    switch ($sw.tag) {
+      case "Z": { return a; }
+      default: { let i = $sw.pred; return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(xs, i); }
+    }
+  }
+}
+
+function window(a, b, d, us, ms, ds, j) {
+  return ring(before(a, us, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(us, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(us, S(j)), before(b, ms, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ms, S(j)), before(d, ds, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ds, j), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ds, S(j)));
+}
+
+function winPass(t, a, b, d, us, ms, ds, j) {
+  return passAt(t, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ms, j), window(a, b, d, us, ms, ds, j));
+}
+
+function rowAt(g, i) {
+  return orNil($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, i));
+}
+
+function above(up, rows, i) {
+  {
+    const $sw = i;
+    switch ($sw.tag) {
+      case "Z": { return up; }
+      default: { let k = $sw.pred; return rowAt(rows, k); }
+    }
+  }
+}
+
+function gridPass(t, up, rows, i, j) {
+  return winPass(t, None, None, None, above(up, rows, i), rowAt(rows, i), rowAt(rows, S(i)), j);
+}
+
+function $n$d$n$d$d$n$d$n$d$dlib$daround$m$rowOf(p) {
+  {
+    const $sw = p;
+    return $sw.r;
+  }
+}
+
+function $n$d$n$d$d$n$d$n$d$dlib$daround$m$colOf(p) {
+  {
+    const $sw = p;
+    return $sw.c;
+  }
+}
+
+function beyond(r, c, q) {
+  return either(natLeq(S(r), $n$d$n$d$d$n$d$n$d$dlib$daround$m$rowOf(q)), natLeq(c, $n$d$n$d$d$n$d$n$d$dlib$daround$m$colOf(q)));
+}
+
+function lineAll($p0, $p1, $p2, $p3, $p4, $p5, $p6) {
+  while (true) {
+    let t = $p0;
+    let a = $p1;
+    let b = $p2;
+    let d = $p3;
+    let us = $p4;
+    let ms = $p5;
+    let ds = $p6;
+    let $v = ms;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let x = $v.head; let rest = $v.tail; let $v1 = us; switch ($v1.tag) {
+  case "Nil": { let $v2 = ds; switch ($v2.tag) {
+  case "Nil": { if (t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
+  $p0 = t;
+  $p1 = None;
+  $p2 = Some(x);
+  $p3 = None;
+  $p4 = Nil;
+  $p5 = rest;
+  $p6 = Nil;
+  continue;
+} else {
+  return false;
+} }
+  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, None, None, b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z)))) {
+  $p0 = t;
+  $p1 = None;
+  $p2 = Some(x);
+  $p3 = Some(v);
+  $p4 = Nil;
+  $p5 = rest;
+  $p6 = dt;
+  continue;
+} else {
+  return false;
+} }
+} }
+  default: { let u = $v1.head; let ut = $v1.tail; let $v2 = ds; switch ($v2.tag) {
+  case "Nil": { if (t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, None, None))) {
+  $p0 = t;
+  $p1 = Some(u);
+  $p2 = Some(x);
+  $p3 = None;
+  $p4 = ut;
+  $p5 = rest;
+  $p6 = Nil;
+  continue;
+} else {
+  return false;
+} }
+  default: { let v = $v2.head; let dt = $v2.tail; if (t(x, ring(a, Some(u), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(ut, Z), b, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(rest, Z), d, Some(v), $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(dt, Z)))) {
+  $p0 = t;
+  $p1 = Some(u);
+  $p2 = Some(x);
+  $p3 = Some(v);
+  $p4 = ut;
+  $p5 = rest;
+  $p6 = dt;
+  continue;
+} else {
+  return false;
+} }
+} }
+} }
+    }
+  }
+}
+
+function gridAll($p0, $p1, $p2) {
+  while (true) {
+    let t = $p0;
+    let up = $p1;
+    let rows = $p2;
+    let $v = rows;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let m = $v.head; let rest = $v.tail; let $v1 = rest; switch ($v1.tag) {
+  case "Nil": { return lineAll(t, None, None, None, up, m, Nil); }
+  default: { let n = $v1.head; if (lineAll(t, None, None, None, up, m, n)) {
+  $p0 = t;
+  $p1 = m;
+  $p2 = rest;
+  continue;
+} else {
+  return false;
+} }
+} }
+    }
+  }
+}
+
+function allPass(t, g) {
+  return gridAll(t, Nil, g);
+}
+
+function sides(ns) {
+  {
+    const $sw = ns;
+    switch ($sw.tag) {
+      case "Nil": { return MkFour(None, None, None, None); }
+      default: { let t1 = $sw.tail; {
+  const $sw = t1;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let u = $sw.head; let t2 = $sw.tail; {
+  const $sw = t2;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(u, None, None, None); }
+    default: { let t3 = $sw.tail; {
+  const $sw = t3;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(u, None, None, None); }
+    default: { let l = $sw.head; let t4 = $sw.tail; {
+  const $sw = t4;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(u, None, None, l); }
+    default: { let rt = $sw.head; let t5 = $sw.tail; {
+  const $sw = t5;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(u, rt, None, l); }
+    default: { let t6 = $sw.tail; {
+  const $sw = t6;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(u, rt, None, l); }
+    default: { let dn = $sw.head; return MkFour(u, rt, dn, l); }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function diagonals(ns) {
+  {
+    const $sw = ns;
+    switch ($sw.tag) {
+      case "Nil": { return MkFour(None, None, None, None); }
+      default: { let ul = $sw.head; let t1 = $sw.tail; {
+  const $sw = t1;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let t2 = $sw.tail; {
+  const $sw = t2;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let ur = $sw.head; let t3 = $sw.tail; {
+  const $sw = t3;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let t4 = $sw.tail; {
+  const $sw = t4;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let t5 = $sw.tail; {
+  const $sw = t5;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let dl = $sw.head; let t6 = $sw.tail; {
+  const $sw = t6;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let t7 = $sw.tail; {
+  const $sw = t7;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let dr = $sw.head; return MkFour(ur, dr, dl, ul); }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
+function Owns(up, W, p) {
+  return (b) => Owned(up, W, p, b);
+}
+
+function KidsOwn(up, W, at, p) {
+  return (k) => (b) => KidOwns(up, W, at, p, k, b);
+}
+
+function Subtree(up, W, s, rank, top, f) {
+  return "(p : A, IsTrue(natLeq(top, natAdd(f, rank(p))))) -> HowMany<B>(Owns<A, B>(up, W, p), s(p))";
+}
+
+function SlotAt(at, p, j, q, P, k) {
+  return "(Id<Option<A>>(at(p, j), Some<?A<A, K, at, p, j, q, P, k>>(q))) -> P(k)";
+}
+
 function printsAs($p0, $p1, $p2) {
   while (true) {
     let render = $p0;
@@ -5886,6 +5922,8 @@ function First(g, p) {
   return "(q : Pos, Linked<Pos>(Touches(g), p, q), IsTrue(posBefore(q, p))) -> Absurd";
 }
 
+const Counting = "(Garden, Pos) -> (Fence) -> Prop";
+
 function always(l) {
   return true;
 }
@@ -6088,20 +6126,29 @@ function kids(val, f) {
   return sumOf((d) => kidVal(val, d, pick(d, f)), dirList);
 }
 
-function fenceBit(l, n) {
-  return differs(l, n) ? 1n : 0n;
+const Rule = "(Plant, List<Option<L>>) -> Four<Bool>";
+
+function fenced(l, ns) {
+  {
+    const $sw = sides(ns);
+    let u = $sw.up;
+    let r = $sw.right;
+    let dn = $sw.down;
+    let lf = $sw.left;
+    return MkFour(differs(l, itemOf(u)), differs(l, itemOf(r)), differs(l, itemOf(dn)), differs(l, itemOf(lf)));
+  }
 }
 
 function bitB(c) {
   return c ? B1(BZ) : BZ;
 }
 
-function ownB(l, f) {
-  return add4((d) => bitB(differs(l, itemOf(pick(d, f)))), Up, Right, Down, Left);
+function ownB(fs) {
+  return add4((d) => bitB(pick(d, fs)), Up, Right, Down, Left);
 }
 
-function ownFence(l, f) {
-  return sumOf((d) => fenceBit(l, itemOf(pick(d, f))), dirList);
+function ownFence(fs) {
+  return sumOf((d) => pick(d, fs) ? 1n : 0n, dirList);
 }
 
 function closedAll(l, hn, f) {
@@ -6112,27 +6159,27 @@ function areaOk(hn, f) {
   return binEq(hArea(hn), add(B1(BZ), kidsB(areaOf, f)));
 }
 
-function fenceOk(l, hn, f) {
-  return binEq(hFence(hn), add(ownB(l, f), kidsB(fenceOf, f)));
+function fenceOk(hn, f, fs) {
+  return binEq(hFence(hn), add(ownB(fs), kidsB(fenceOf, f)));
 }
 
-function sizesOk(l, hn, f) {
-  return both(areaOk(hn, f), fenceOk(l, hn, f));
+function sizesOk(hn, f, fs) {
+  return both(areaOk(hn, f), fenceOk(hn, f, fs));
 }
 
-function rankOk(top, l, hn, f) {
-  return both(binLeq(hRank(hn), top), sizesOk(l, hn, f));
+function rankOk(top, hn, f, fs) {
+  return both(binLeq(hRank(hn), top), sizesOk(hn, f, fs));
 }
 
-function treeOk(top, l, hn, f) {
-  return both(parentOk(l, hRank(hn), hPar(hn), f), rankOk(top, l, hn, f));
+function treeOk(top, l, hn, f, fs) {
+  return both(parentOk(l, hRank(hn), hPar(hn), f), rankOk(top, hn, f, fs));
 }
 
-function cellOk(top, l, hn, f) {
-  return both(closedAll(l, hn, f), treeOk(top, l, hn, f));
+function cellOk(top, l, hn, f, fs) {
+  return both(closedAll(l, hn, f), treeOk(top, l, hn, f, fs));
 }
 
-function fitsAt(top, y, ns) {
+function fitsAt(rule, top, y, ns) {
   {
     const $sw = y;
     let l = $sw.item;
@@ -6147,15 +6194,15 @@ function fitsAt(top, y, ns) {
   let r = $sw.right;
   let dn = $sw.down;
   let lf = $sw.left;
-  return cellOk(top, l, hn, MkFour(u, r, dn, lf));
+  return cellOk(top, l, hn, MkFour(u, r, dn, lf), rule(l, ns));
 } }
       }
     }
   }
 }
 
-function part1$m$fits(top) {
-  return (y, ns) => fitsAt(top, y, ns);
+function part1$m$fits(rule, top) {
+  return (y, ns) => fitsAt(rule, top, y, ns);
 }
 
 function rootHere(par, rt, p) {
@@ -6190,12 +6237,16 @@ function round(g, h, p) {
   return sides(around(labelGrid(g, h), p));
 }
 
-function OK(g, h, top) {
-  return IsTrue(allPass(part1$m$fits(top), labelGrid(g, h)));
+function OK(g, h, rule, top) {
+  return IsTrue(allPass(part1$m$fits(rule, top), labelGrid(g, h)));
 }
 
 function Placed(g, h) {
   return IsTrue(gridIx(placedAt, labelGrid(g, h)));
+}
+
+function counts(g, h, rule, p, l) {
+  return rule(l, around(labelGrid(g, h), p));
 }
 
 function upBy(p, par) {
@@ -6282,6 +6333,8 @@ function plotCount(g) {
   return (x) => countIn(atPos(g, x));
 }
 
+const Sides = "(Pos, :.:..:.:..lib.grid.Dir) -> Bool";
+
 function shut(o, n) {
   {
     const $sw = o;
@@ -6292,20 +6345,20 @@ function shut(o, n) {
   }
 }
 
-function fenceB(g, x, d) {
-  return shut(atPos(g, x), nbAt(g, nbP(x, d)));
+function fenceB(g) {
+  return (x, d) => shut(atPos(g, x), nbAt(g, nbP(x, d)));
 }
 
-function FenceWays(g, x) {
-  return (d) => (b) => FenceAt(g, x, d, b);
+function FenceWays(t, x) {
+  return (d) => (b) => FenceAt(t, x, d, b);
 }
 
-function Fences(g) {
-  return (x) => AnyOfs(FenceWays(g, x), dirList);
+function Fences(t) {
+  return (x) => AnyOfs(FenceWays(t, x), dirList);
 }
 
-function fenceCount(g) {
-  return (x) => sumOf((d) => fenceB(g, x, d) ? 1n : 0n, dirList);
+function fenceCount(t) {
+  return (x) => sumOf((d) => t(x, d) ? 1n : 0n, dirList);
 }
 
 function wayOf(b) {
@@ -6339,6 +6392,10 @@ function rootPlant(o) {
   }
 }
 
+function Law(W, rule) {
+  return "(g : Garden, h : List<List<Hint>>, top : Bin, OK(g, h, rule, top), Placed(g, h), r : Pos, IsTrue(rootIs(r, here(g, h, r)))) -> HowMany<Fence>(W(g, r), sv(g, h, fenceOf)(r))";
+}
+
 function priceIn(p, o) {
   {
     const $sw = o;
@@ -6363,20 +6420,20 @@ function priceOf(lg) {
   return (p) => priceIn(p, atPos(lg, p));
 }
 
-function part1$m$certify(text, read, hs) {
+function part1$m$certify(rule, text, read, hs) {
   {
     const $sw = hs;
     let h = $sw.hints;
     let top = $sw.top;
-    return certifyOn(text, read, h, top, labelGrid(rowsOf(read), h));
+    return certifyOn(rule, text, read, h, top, labelGrid(rowsOf(read), h));
   }
 }
 
-function certifyOn(text, read, h, top, lg) {
-  return whenTrue(allPass(part1$m$fits(top), lg), (ok) => placedOn(text, read, h, top, lg), Refused("refused: the hints don't fit the garden"));
+function certifyOn(rule, text, read, h, top, lg) {
+  return whenTrue(allPass(part1$m$fits(rule, top), lg), (ok) => placedOn(rule, text, read, h, top, lg), Refused("refused: the hints don't fit the garden"));
 }
 
-function placedOn(text, read, h, top, lg) {
+function placedOn(rule, text, read, h, top, lg) {
   return whenTrue(gridIx(placedAt, lg), (pl) => part1$m$Certified(MkAnswer(read, sumOfAcc(priceOf(lg), plots(rowsOf(read)), 0n))), Refused("refused: a region's first plot is not where the hints say"));
 }
 
@@ -6412,7 +6469,32 @@ function codeAt(code, lens, n, w, r, c) {
   return arrayGetOr(code, r * w + c, -1n);
 }
 
-function hintsOf(rows) {
+const Own = "(Array<Int>, Array<Int>, Int, Int, Int, Int) -{IO}-> Int";
+
+function openSides(code, lens, n, w, r, c) {
+  const l = codeAt(code, lens, n, w, r, c);
+  let k = 0n;
+  {
+    let $forcur = dirList;
+    while (true) {
+      if ($forcur.tag === "Nil") {
+        break;
+      } else {
+}
+      const d = $forcur.head;
+      $forcur = $forcur.tail;
+      {
+        if (codeAt(code, lens, n, w, r + stepR(d), c + stepC(d)) !== l) {
+          k = k + 1n;
+        } else {
+}
+      }
+    }
+  }
+  return k;
+}
+
+function hintsOf(own, rows) {
   let n = 0n;
   let w = 0n;
   const lens = arrayNew();
@@ -6522,15 +6604,15 @@ function hintsOf(rows) {
 }
       if (arrayGetOr(code, s, -1n) >= 0n && arrayGetOr(root, s, -1n) < 0n) {
         arraySet(root, s, s);
-        let $sh15_head = arrayLength(order);
+        let $sh16_head = arrayLength(order);
         arrayPush(order, s);
         while (true) {
-          if (!(($sh15_head < arrayLength(order)))) {
+          if (!(($sh16_head < arrayLength(order)))) {
             break;
           } else {
 }
-          const i = arrayGetOr(order, $sh15_head, 0n);
-          $sh15_head = $sh15_head + 1n;
+          const i = arrayGetOr(order, $sh16_head, 0n);
+          $sh16_head = $sh16_head + 1n;
           const r = ((($a, $b) => $b === 0n ? 0n : $a / $b))(i, w);
           const c = ((($a, $b) => $b === 0n ? 0n : $a % $b))(i, w);
           let di = 0n;
@@ -6589,26 +6671,8 @@ function hintsOf(rows) {
       const i = arrayGetOr(order, q, 0n);
       const r = ((($a, $b) => $b === 0n ? 0n : $a / $b))(i, w);
       const c = ((($a, $b) => $b === 0n ? 0n : $a % $b))(i, w);
-      let own = 0n;
-      {
-        let $forcur = dirList;
-        while (true) {
-          if ($forcur.tag === "Nil") {
-            break;
-          } else {
-}
-          const d = $forcur.head;
-          $forcur = $forcur.tail;
-          {
-            if (codeAt(code, lens, n, w, r + stepR(d), c + stepC(d)) !== arrayGetOr(code, i, -1n)) {
-              own = own + 1n;
-            } else {
-}
-          }
-        }
-      }
       const a = arrayGetOr(area, i, 0n) + 1n;
-      const f = arrayGetOr(fence, i, 0n) + own;
+      const f = arrayGetOr(fence, i, 0n) + own(code, lens, n, w, r, c);
       arraySet(area, i, a);
       arraySet(fence, i, f);
       const p = arrayGetOr(par, i, -1n);
@@ -6666,19 +6730,19 @@ function dirAt(k) {
   return k === 0n ? Up : k === 1n ? Right : k === 2n ? Down : Left;
 }
 
-function report(text) {
+function report(rule, own, text) {
   {
     const $sw = readBack(render, guess, text);
     switch ($sw.tag) {
       case "None": { return "refused: not a map of capital letters"; }
-      default: { let read = $sw.value; return reportOn(text, read, hintsOf(rowsOf(read))); }
+      default: { let read = $sw.value; return reportOn(rule, text, read, hintsOf(own, rowsOf(read))); }
     }
   }
 }
 
-function reportOn(text, read, hs) {
+function reportOn(rule, text, read, hs) {
   {
-    const $sw = part1$m$certify(text, read, hs);
+    const $sw = part1$m$certify(rule, text, read, hs);
     switch ($sw.tag) {
       case "Refused": { return $sw.why; }
       default: { let answer = $sw.answer; return shown(answer); }
@@ -6686,7 +6750,7 @@ function reportOn(text, read, hs) {
   }
 }
 
-function main() {
+function runWith(rule, own) {
   const path = ((($sw) => {
   switch ($sw.tag) {
     case "Cons": { return $sw.head; }
@@ -6699,7 +6763,11 @@ function main() {
     default: return "";
   }
 }))(readText(path));
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(exactLines(txt)));
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(rule, own, exactLines(txt)));
+}
+
+function main() {
+  return runWith(fenced, openSides);
 }
 
 const capitalsPrint = Refl;

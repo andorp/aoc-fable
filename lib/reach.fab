@@ -32,7 +32,7 @@ import { Nat, Z, S, natLeq, natLt } from "fable:nat"
 import { IsTrue, Absurd } from "fable:prop"
 import { Id, Refl, sym } from "fable:id"
 import { Or, InL, InR, orCase, isTrueId, idIsTrue } from "./prop.fab"
-import { natLeqTrans, leqSelf } from "./natprops.fab"
+import { natLeqTrans, leqSelf, ltDown } from "./natprops.fab"
 
 // ---------------------------------------------------------------------------
 // H1. The specification
@@ -73,10 +73,6 @@ prop Before<A>(step : (A, A) -> Prop, M : (A) -> Prop, rank : (A) -> Nat, x : A)
 // `Next` as a lemma: an argument of a `prop`'s constructor may not apply a parameter (`rank`), one of a lemma may (release 0.48.0)
 erased function nextOf<A>(start : (A) -> Prop, step : (A, A) -> Prop, y : A, x : A, from : Reach<A>(start, step)[y], st : step(y, x)) -> Reach<A>(start, step)[x] =
   Next(from, st)
-
-// a < b <= k gives a + 1 <= k
-erased function ltDown(a : Nat, b : Nat, k : Nat, less : IsTrue(natLt(a, b)), bound : IsTrue(natLeq(b, k))) -> IsTrue(natLeq(S(a), k)) =
-  idIsTrue(natLeq(S(a), k), natLeqTrans(S(a), b, k, isTrueId(natLt(a, b), less), isTrueId(natLeq(b, k), bound)))
 
 // by induction on a bound n of the rank. The arms of a `switch` on the reason apply `rank` under a lambda only, which the
 // release accepts (not directly in such an arm, nor in an argument of a `prop`'s constructor)

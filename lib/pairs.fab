@@ -901,19 +901,6 @@ erased function allWithImp<A>(f : (A) -> Bool, g : (A) -> Bool, imp : (x : A) ->
                                 allWithImp<A>(f, g, imp, rest)(andR(f(x), allWith<A>(f, rest), h)));
 }
 
-// ---------------------------------------------------------------------------
-// P15. A sum over four written-out keys, term by term (2024 Day 12)
-// ---------------------------------------------------------------------------
-
-// equal terms, equal sums. Over a list variable the release refuses this statement (P14); over a list of
-// four written out (lib/grid.fab's `dirList`) the sums unfold, and it is four rewrites
-erased function sumOf4<K>(F : (K) -> Int, G : (K) -> Int, a : K, b : K, c : K, d : K, e : (k : K) -> Id<Int>[F(k), G(k)])
-    -> Id<Int>[sumOf<K>(F, Cons(a, Cons(b, Cons(c, Cons(d, Nil<K>))))), sumOf<K>(G, Cons(a, Cons(b, Cons(c, Cons(d, Nil<K>)))))] =
-  trans(cong((z : Int) => z + (F(b) + (F(c) + (F(d) + 0))), e(a)),
-    trans(cong((z : Int) => G(a) + (z + (F(c) + (F(d) + 0))), e(b)),
-      trans(cong((z : Int) => G(a) + (G(b) + (z + (F(d) + 0))), e(c)),
-        cong((z : Int) => G(a) + (G(b) + (G(c) + (z + 0))), e(d)))))
-
 export {
   allWithOf, allSwap, allBoth, allBothL, allBothR, pairsAllOut, pairsAllIn, allYes, allNo, decideAllWith, decideAllFrom,
   pairsYes, pairsNo, decideAllPairs, decidePairsFrom, sumWhere, Summed, MkSummed, sumPass, sumFail, sumWalk, sumDecided, sumTriedWalk, sumTried,
@@ -922,7 +909,7 @@ export {
   distinctOf, notSame, AnyOf, MkAnyOf, AnyOfs, sumOf, sumOfAcc, sumOfAccIs, Counts, NoKeys, AddKey, countsOf, oneCounts, unionHowMany, noneOf, apartOf, anyThere, anySplit, splitAt,
   hintedWith, hintedPairs, Hinted, MkHinted, hintedOf, hintedHere, hintedWithElem, hintedSub,
   allHead, allRest, allWithElem, allPairsSub, crossAll, crossHead, crossRest, crossAt, anyWith, Found, MkFound, foundHere, foundLater, anyFound, anyCons,
-  noneHowMany, noneElem, howManyIs, sumOf4,
+  noneHowMany, noneElem, howManyIs,
   passesOpt, atPasses, passing, firstIf, laterAt, firstHowMany, tallyIs, tallyAcc, tallyAccIs,
   pairOpt, pairAt, pairsOf, countPairs, headPair, tailPair, headOf, onward, countPairsIs, countPairsAcc, countPairsAccIs,
   okOpt, pairOk, allWith, allPairs, allWithAt, allPairsAt,

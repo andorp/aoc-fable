@@ -3,6 +3,7 @@
 //
 //     import { eight, around, passes, countPasses, countIs } from "../../lib/around.fab"
 //     import { sides, sidesIs } from "../../lib/around.fab"
+//     import { diagonals, diagonalsIs, diagonalSwap } from "../../lib/around.fab"
 //
 // Written here (2025 Day 4). A grid is a `List<List<A>>` read by position, as in lib/grid.fab (ragged rows are fine).
 //
@@ -17,6 +18,9 @@
 //     every grid.
 //   - `sides(ns)` (2024 Day 6): the four neighbours across the sides, as a `Four`; `sidesIs`: around p, side d is what is at
 //     `nbP(p, d)`.
+//   - `diagonals(ns)` (2024 Day 12 part 2): the four diagonal neighbours, as a `Four`, each named by the side it follows clockwise (`Up`:
+//     up right, `Right`: down right, …); `diagonalsIs`: it is what is one step d and one step `turnRight(d)` away. `diagonalSwap`: the
+//     order of the two steps doesn't matter.
 //   - `allPass(t, g)` (part 2): does every element pass? The same walk, which stops at the first that doesn't. `allPassAt` reads it
 //     back: at every position, t holds of the element and what is around it.
 //
@@ -35,7 +39,7 @@ import { transport } from "./id.fab"
 import { shift } from "./nat.fab"
 import { shiftZ, natLtIrr, natLeqTrans, leqSucc, leqSelf } from "./natprops.fab"
 import { nth, headOf, tailOf } from "./list.fab"
-import { Dir, Up, Right, Down, Left, Pos, MkPos, nb, nbP, orNil, nth2, nbAt, atPos, Four, MkFour, pick } from "./grid.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, nb, nbP, orNil, nth2, nbAt, atPos, Four, MkFour, pick, turnRight } from "./grid.fab"
 import { Elem, Here, There, elemCase, Distinct, DNil, DCons } from "./elem.fab"
 import { HowMany, MkHowMany } from "./howmany.fab"
 
@@ -395,4 +399,40 @@ erased function sidesIs<A>(g : List<List<A>>, p : Pos, d : Dir) -> Id<Option<A>>
   Up | Right | Down | Left => Refl;
 }
 
-export { sides, sidesIs, lineAll, gridAll, allPass, allPassAt, andThen, eight, around, passAt, passes, ring, lineCount, gridCount, countPasses, scanLine, scanGrid, windowIs, gridIs, gridOnly, gridEvery, gridOnce, countIs }
+// ---------------------------------------------------------------------------
+// A7. The four corners of the ring (2024 Day 12 part 2)
+// ---------------------------------------------------------------------------
+
+// the neighbours up right, down right, down left and up left of an `around` list (`None` all four if the list is too short)
+function diagonals<A>(ns : List<Option<A>>) -> Four<Option<A>> = switch ns {
+  Nil => MkFour(None, None, None, None);
+  Cons(ul, t1) => switch t1 { Nil => MkFour(None, None, None, None); Cons(u, t2) => switch t2 { Nil => MkFour(None, None, None, None); Cons(ur, t3) => switch t3 {
+    Nil => MkFour(None, None, None, None);
+    Cons(l, t4) => switch t4 { Nil => MkFour(None, None, None, None); Cons(rt, t5) => switch t5 {
+      Nil => MkFour(None, None, None, None);
+      Cons(dl, t6) => switch t6 { Nil => MkFour(None, None, None, None); Cons(dn, t7) => switch t7 {
+        Nil => MkFour(None, None, None, None);
+        Cons(dr, t8) => MkFour(ur, dr, dl, ul);
+      }; };
+    }; };
+  }; }; };
+}
+
+// THE LEMMA: the corner after side d is what is one step d, then one step to its right, away
+erased function diagonalsIs<A>(g : List<List<A>>, p : Pos, d : Dir)
+    -> Id<Option<A>>[pick<Option<A>>(d, diagonals<A>(around<A>(g, p))), nbAt<A>(g, andThen(nbP(p, d), turnRight(d)))] = switch d {
+  Up | Down => Refl;
+  Right => cong((o : Option<Pos>) => nbAt<A>(g, o), sym(diagonalSwap(p, Right)));
+  Left => cong((o : Option<Pos>) => nbAt<A>(g, o), sym(diagonalSwap(p, Left)));
+}
+// the two steps to a corner, in either order
+erased function diagonalSwap(p : Pos, d : Dir) -> Id<Option<Pos>>[andThen(nbP(p, d), turnRight(d)), andThen(nbP(p, turnRight(d)), d)] = switch p {
+  MkPos(r, c) => switch d {
+    Up => switch r { Z => Refl; S(k) => Refl; };
+    Right => Refl;
+    Down => switch c { Z => Refl; S(j) => Refl; };
+    Left => switch c { Z => switch r { Z => Refl; S(k) => Refl; }; S(j) => switch r { Z => Refl; S(k) => Refl; }; };
+  };
+}
+
+export { diagonals, diagonalsIs, diagonalSwap, sides, sidesIs, lineAll, gridAll, allPass, allPassAt, andThen, eight, around, passAt, passes, ring, lineCount, gridCount, countPasses, scanLine, scanGrid, windowIs, gridIs, gridOnly, gridEvery, gridOnce, countIs }

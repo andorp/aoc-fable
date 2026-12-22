@@ -39,12 +39,11 @@ import { Id, Refl, cong, trans, sym } from "fable:id"
 import { Or, InL, InR, orCase, isTrueId, idIsTrue } from "./prop.fab"
 import { transport, transportT } from "./id.fab"
 import { someInj } from "./option.fab"
-import { natLeqTrans, natLeqRefl, natLtLeq, leqLtAbsurd, plusSucc, leqPlusL, leqSelf, leqPlusSelf } from "./natprops.fab"
+import { natLeqTrans, natLeqRefl, natLtLeq, leqLtAbsurd, plusSucc, leqPlusL, leqSelf, leqPlusSelf, ltDown } from "./natprops.fab"
 import { Elem, Here, There, Distinct } from "./elem.fab"
 import { HowMany, sameHowMany, addHowMany } from "./howmany.fab"
 import { noneHowMany, AnyOf, MkAnyOf, AnyOfs, sumOf, unionHowMany } from "./pairs.fab"
 import { Linked, Same, thenOf, edgeOf } from "./linked.fab"
-import { ltDown } from "./reach.fab"
 
 // ---------------------------------------------------------------------------
 // T1. Under: a node, or its chain of parents
@@ -102,7 +101,7 @@ erased function oneKid<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
     e1 : Id<Option<A>>[up(c1), Some(p)], e2 : Id<Option<A>>[up(c2), Some(p)], P : (A) -> Prop, h : P(c2)) -> P(c1) =
   orCase<Under<A>(up)[c1, c2], Under<A>(up)[c2, c1], P(c1)>(o)
     ((u) => kidAbove<A>(up, rank, falls, c1, c2, u)(p)(e1)(e2)(P)(h))
-    ((u) => kidBelow<A>(up, rank, falls, c2, c1, u)(p)(e2)(e1)(P)(h))
+    ((u) => kidAbove<A>(up, rank, falls, c2, c1, u)(p)(e2)(e1)((q : A) => (hq : P(q)) -> P(c1))((h1) => h1)(h))
 erased function kidAbove<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
     falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
     c1 : A, c2 : A, u : Under<A>(up)[c1, c2])
@@ -110,14 +109,6 @@ erased function kidAbove<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
   Itself<y> => (p) => (e1) => (e2) => (P) => (h) => h;
   Upward<y, z, w>(e, rest) => (p) => (e1) => (e2) => (P) => (h) =>
     switch notUnderKid<A>(up, rank, falls, w, p, e2, transport((q : A) => Under<A>(up)[q, w], someInj<A>(z, p, trans(sym(e), e1)))(rest)) { };
-}
-erased function kidBelow<A>(up : (A) -> Option<A>, rank : (A) -> Nat,
-    falls : (x : A, z : A, e : Id<Option<A>>[up(x), Some(z)]) -> IsTrue(natLt(rank(z), rank(x))),
-    c2 : A, c1 : A, u : Under<A>(up)[c2, c1])
-    -> (p : A) -> (e2 : Id<Option<A>>[up(c2), Some(p)]) -> (e1 : Id<Option<A>>[up(c1), Some(p)]) -> (P : (A) -> Prop) -> (h : P(c2)) -> P(c1) = switch u {
-  Itself<y> => (p) => (e2) => (e1) => (P) => (h) => h;
-  Upward<y, z, w>(e, rest) => (p) => (e2) => (e1) => (P) => (h) =>
-    switch notUnderKid<A>(up, rank, falls, w, p, e1, transport((q : A) => Under<A>(up)[q, w], someInj<A>(z, p, trans(sym(e), e2)))(rest)) { };
 }
 
 // ---------------------------------------------------------------------------
@@ -357,7 +348,7 @@ erased function leqPlusSelfL(a : Nat, b : Nat) -> Id<Bool>[natLeq(a, natAdd(a, b
 }
 
 export {
-  Under, Itself, Upward, upwardOf, itselfOf, underSnoc, underRank, rankStep, notUnderKid, underLinear, linearStep, oneKid, kidAbove, kidBelow,
+  Under, Itself, Upward, upwardOf, itselfOf, underSnoc, underRank, rankStep, notUnderKid, underLinear, linearStep, oneKid, kidAbove,
   Descent, IsTop, ViaKid, viaKidOf, descent, descentStep, underRoot, rootUnder, rootBy, underLinked, linkedStep,
   Owned, MkOwned, Owns, KidOwns, MkKidOwns, KidsOwn, Slot, Kid, NoKid, SlotOf, MkSlotOf, Subtree, kidCloser, kidBeyond,
   slotPart, kidOwnsOf, kidOwnsIs, kidNone, oneSlot, SlotAt, ownApart, fromKid, splitOwned, splitBy, kidSlot, subtreeAt, subtreeFrom, subtreeHowMany, leqPlusSelfL

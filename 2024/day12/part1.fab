@@ -59,15 +59,17 @@ import { both, not, andL, andR, idIsTrue, isTrueId, pickTrue, pickFalse, condThe
 import { transport, transportT } from "../../lib/id.fab"
 import { someInj } from "../../lib/option.fab"
 import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nbP, nbAt, atPos, Labelled, MkLabelled, labelGrid, itemOf, labelAt,
-  Four, MkFour, pick, allDirs, dirIn, posEq, posSound, posRefl, where, holdsAt, whereOnly, gridIx, gridIxAt,
-  dirList, dirListIn, dirsDistinct, nbInj, nbBack, posBefore, posUpTo, upToNot, upToBefore, dirSound, dirRefl, setAt } from "../../lib/grid.fab"
+  Four, MkFour, pick, allDirs, dirIn, posEq, posSound, posRefl, where, holdsAt, gridIx, gridIxAt,
+  dirList, dirListIn, dirsDistinct, nbInj, dirSound, dirRefl, setAt } from "../../lib/grid.fab"
+import { posBefore, posUpTo, upToNot, upToBefore, nbBack, whereOnly } from "../../lib/readorder.fab"
 import { Elem, Here, There } from "../../lib/elem.fab"
 import { HowMany, oneHowMany, sameHowMany, singleHowMany } from "../../lib/howmany.fab"
-import { AnyOf, MkAnyOf, AnyOfs, sumOf, sumOfAcc, sumOfAccIs, unionHowMany, noneHowMany, sumOf4 } from "../../lib/pairs.fab"
+import { AnyOf, MkAnyOf, AnyOfs, sumOf, sumOfAcc, sumOfAccIs, unionHowMany, noneHowMany } from "../../lib/pairs.fab"
+import { addInt, binEqInt, add4, add4Int, sumOf4 } from "../../lib/sum4.fab"
 import { around, allPass, allPassAt, sides, sidesIs } from "../../lib/around.fab"
 import { Linked, keepTo, thenOf, backOf, edgeOf } from "../../lib/linked.fab"
 import { Under, itselfOf, underRoot, underLinked, Owned, MkOwned, Owns, Slot, Kid, NoKid, SlotOf, MkSlotOf, subtreeHowMany } from "../../lib/forest.fab"
-import { Bin, BZ, B1, toNat, inc, add, natBin, binEq, binLt, binLeq, binLtIs, binLeqIs, binInt, binOfFuel, addInt, binEqInt, add4, add4Int } from "../../lib/bin.fab"
+import { Bin, BZ, B1, toNat, inc, add, natBin, binEq, binLt, binLeq, binLtIs, binLeqIs, binInt, binOfFuel } from "../../lib/bin.fab"
 import { natEq } from "../../lib/nat.fab"
 import { natSound, natEqRefl } from "../../lib/natprops.fab"
 import { Read, readBack, exactLines, charsOf } from "../../lib/reading.fab"
@@ -136,21 +138,25 @@ function Perimeter(g : Garden, p : Pos) -> (Fence) -> Prop = (b : Fence) => Boun
 // at its first plot in reading order, the plot that no plot of the region comes before.
 function First(g : Garden, p : Pos) -> Prop = (q : Pos, l : Linked<Pos>(Touches(g))[p, q], k : IsTrue(posBefore(q, p))) -> Absurd
 
+// What is counted around a region: its fences here, its straight sections in part 2. The price, the
+// total and the answer take it as a parameter.
+const Counting : Type 1 = (Garden, Pos) -> (Fence) -> Prop;
+
 // Challenge: "The area of a region is simply the number of garden plots the region contains",
 // and "the price of fence required for a region is found by multiplying that region's area by its
 // perimeter". What plot p adds to the total, k: at the first plot of a region, the region's area
 // times its perimeter; at any other, nothing, since a plot of its region comes before it.
-data Price(g : Garden, p : Pos, k : Int) {
+data Price(W : Counting, g : Garden, p : Pos, k : Int) {
     Counted(a : Int, f : Int, first : First(g, p), area : HowMany<Pos>(Region(g, p), a),
-      per : HowMany<Fence>(Perimeter(g, p), f), ek : Id<Int>[k, a * f])
+      per : HowMany<Fence>(W(g, p), f), ek : Id<Int>[k, a * f])
   | Skipped(q : Pos, l : Linked<Pos>(Touches(g))[p, q], earlier : IsTrue(posBefore(q, p)), ek : Id<Int>[k, 0])
 }
 
 // Challenge: "What is the total price of fencing all regions on your map?" n is the sum of what
 // the plots ps add.
-data Total(g : Garden)[ps : List<Pos>, n : Int] {
-    TNil -> Total(g)[Nil<Pos>, 0]
-  | TCons<p : Pos, ps : List<Pos>, k : Int, m : Int>(price : Price(g, p, k), rest : Total(g)[ps, m]) -> Total(g)[Cons<Pos>(p, ps), k + m]
+data Total(W : Counting, g : Garden)[ps : List<Pos>, n : Int] {
+    TNil -> Total(W, g)[Nil<Pos>, 0]
+  | TCons<p : Pos, ps : List<Pos>, k : Int, m : Int>(price : Price(W, g, p, k), rest : Total(W, g)[ps, m]) -> Total(W, g)[Cons<Pos>(p, ps), k + m]
 }
 // Helper: every plot of the garden, in reading order (`where`, lib/grid.fab).
 function always(l : Plant) -> Bool = true
@@ -158,11 +164,11 @@ function plots(g : Garden) -> List<Pos> = where<Plant>(always, g)
 
 // THE SPECIFICATION ALLOWS ONE TOTAL: a first plot can't be skipped (a plot of its region would
 // come before it), and an area and a perimeter are unique (`oneHowMany`)
-erased function onePrice(g : Garden, p : Pos, k : Int, k2 : Int, a : Price(g, p, k), b : Price(g, p, k2)) -> Id<Int>[k, k2] = switch a {
+erased function onePrice(W : Counting, g : Garden, p : Pos, k : Int, k2 : Int, a : Price(W, g, p, k), b : Price(W, g, p, k2)) -> Id<Int>[k, k2] = switch a {
   Counted(a1, f1, first1, area1, per1, ek1) => switch b {
     Counted(a2, f2, first2, area2, per2, ek2) =>
       trans(ek1, trans(cong((z : Int) => z * f1, oneHowMany<Pos>(Region(g, p), a1, a2, area1, area2)),
-        trans(cong((z : Int) => a2 * z, oneHowMany<Fence>(Perimeter(g, p), f1, f2, per1, per2)), sym(ek2))));
+        trans(cong((z : Int) => a2 * z, oneHowMany<Fence>(W(g, p), f1, f2, per1, per2)), sym(ek2))));
     Skipped(q, l, earlier, ek2) => switch first1(q, l, earlier) { };
   };
   Skipped(q, l, earlier, ek1) => switch b {
@@ -170,11 +176,11 @@ erased function onePrice(g : Garden, p : Pos, k : Int, k2 : Int, a : Price(g, p,
     Skipped(q2, l2, earlier2, ek2) => trans(ek1, sym(ek2));
   };
 }
-erased function oneTotal(g : Garden, ps : List<Pos>, n : Int, m : Int, a : Total(g)[ps, n], b : Total(g)[ps, m]) -> Id<Int>[n, m] = switch a {
+erased function oneTotal(W : Counting, g : Garden, ps : List<Pos>, n : Int, m : Int, a : Total(W, g)[ps, n], b : Total(W, g)[ps, m]) -> Id<Int>[n, m] = switch a {
   TNil => switch b { TNil => Refl; };
   TCons<p, rest, k, t>(pa, ra) => switch b {
     TCons<p2, rest2, k2, t2>(pb, rb) =>
-      trans(cong((z : Int) => z + t, onePrice(g, p, k, k2, pa, pb)), cong((z : Int) => k2 + z, oneTotal(g, rest, t, t2, ra, rb)));
+      trans(cong((z : Int) => z + t, onePrice(W, g, p, k, k2, pa, pb)), cong((z : Int) => k2 + z, oneTotal(W, g, rest, t, t2, ra, rb)));
   };
 }
 
@@ -184,15 +190,15 @@ erased function oneTotal(g : Garden, ps : List<Pos>, n : Int, m : Int, a : Total
 
 // Challenge: "What is the total price of fencing all regions on your map?" The garden, and the
 // number with the proof that it is that total.
-data Answer(text : List<String>) {
-  MkAnswer(read : Read<List<Plant>>(render, text), n : Int, erased ok : Total(rowsOf(text, read))[plots(rowsOf(text, read)), n])
+data Answer(W : Counting, text : List<String>) {
+  MkAnswer(read : Read<List<Plant>>(render, text), n : Int, erased ok : Total(W, rowsOf(text, read))[plots(rowsOf(text, read)), n])
 }
 
 // Helper: the number, as text. Whatever total the specification allows, that is what gets printed.
-function shown(erased text : List<String>, answer : Answer(text)) -> String = showInt(answer.n)
-erased function printed(text : List<String>, answer : Answer(text), n : Int, spec : Total(rowsOf(text, answer.read))[plots(rowsOf(text, answer.read)), n])
-    -> Id<String>[shown(text, answer), showInt(n)] =
-  cong((z : Int) => showInt(z), oneTotal(rowsOf(text, answer.read), plots(rowsOf(text, answer.read)), answer.n, n, answer.ok, spec))
+function shown(erased W : Counting, erased text : List<String>, answer : Answer(W, text)) -> String = showInt(answer.n)
+erased function printed(W : Counting, text : List<String>, answer : Answer(W, text), n : Int, spec : Total(W, rowsOf(text, answer.read))[plots(rowsOf(text, answer.read)), n])
+    -> Id<String>[shown(W, text, answer), showInt(n)] =
+  cong((z : Int) => showInt(z), oneTotal(W, rowsOf(text, answer.read), plots(rowsOf(text, answer.read)), answer.n, n, answer.ok, spec))
 
 // ---------------------------------------------------------------------------
 // 4. The certificate: a hint at every plot, and two tests
@@ -249,32 +255,38 @@ function kidVal(val : (Hint) -> Bin, d : Dir, o : Option<L>) -> Int = binInt(kid
 // the children's sum, as the test computes it (in binary) and as the proof reads it (`Int`s)
 function kidsB(val : (Hint) -> Bin, f : Four<Option<L>>) -> Bin = add4<Dir>((d : Dir) => kidBin(val, d, pick<Option<L>>(d, f)), Up, Right, Down, Left)
 function kids(val : (Hint) -> Bin, f : Four<Option<L>>) -> Int = sumOf<Dir>((d : Dir) => kidVal(val, d, pick<Option<L>>(d, f)), dirList)
+// Which of a plot's four sides count, as the test sees it: from its plant and its eight neighbours.
+// Part 2 passes another rule.
+const Rule : Type = (Plant, List<Option<L>>) -> Four<Bool>;
 // Challenge: "sides of garden plots in the region that do not touch another garden plot in the
-// same region". A plot's own sides that need a fence: off the map, or another plant.
-function fenceBit(l : Plant, n : Option<Plant>) -> Int = differs(l, n) ? 1 : 0
+// same region". Part 1's rule: a side counts if it needs a fence, off the map or another plant.
+function fenced(l : Plant, ns : List<Option<L>>) -> Four<Bool> = switch sides<L>(ns) {
+  MkFour(u, r, dn, lf) => MkFour(differs(l, itemOf<Plant, Hint>(u)), differs(l, itemOf<Plant, Hint>(r)), differs(l, itemOf<Plant, Hint>(dn)), differs(l, itemOf<Plant, Hint>(lf)));
+}
+// the sides that count, added up: as the test computes it, and as the proof reads it
 function bitB(c : Bool) -> Bin = c ? B1(BZ) : BZ
-function ownB(l : Plant, f : Four<Option<L>>) -> Bin = add4<Dir>((d : Dir) => bitB(differs(l, itemOf<Plant, Hint>(pick<Option<L>>(d, f)))), Up, Right, Down, Left)
-function ownFence(l : Plant, f : Four<Option<L>>) -> Int = sumOf<Dir>((d : Dir) => fenceBit(l, itemOf<Plant, Hint>(pick<Option<L>>(d, f))), dirList)
+function ownB(fs : Four<Bool>) -> Bin = add4<Dir>((d : Dir) => bitB(pick<Bool>(d, fs)), Up, Right, Down, Left)
+function ownFence(fs : Four<Bool>) -> Int = sumOf<Dir>((d : Dir) => pick<Bool>(d, fs) ? 1 : 0, dirList)
 
 // Helper: the test of a plot with plant l and hint hn, whose neighbours are f (up, right, down,
-// left). Every neighbour of the same plant has the same root; the parent is a plot of the same
+// left) and whose sides fs count. Every neighbour of the same plant has the same root; the parent is a plot of the same
 // plant with a lower rank, no higher than top; the area is the plot and its children's areas, the
-// fence its own sides and its children's.
+// fence its own sides that count and its children's.
 function closedAll(l : Plant, hn : Hint, f : Four<Option<L>>) -> Bool = allDirs((d : Dir) => closed(l, hRoot(hn), pick<Option<L>>(d, f)))
 function areaOk(hn : Hint, f : Four<Option<L>>) -> Bool = binEq(hArea(hn), add(B1(BZ), kidsB(areaOf, f)))
-function fenceOk(l : Plant, hn : Hint, f : Four<Option<L>>) -> Bool = binEq(hFence(hn), add(ownB(l, f), kidsB(fenceOf, f)))
-function sizesOk(l : Plant, hn : Hint, f : Four<Option<L>>) -> Bool = both(areaOk(hn, f), fenceOk(l, hn, f))
-function rankOk(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>) -> Bool = both(binLeq(hRank(hn), top), sizesOk(l, hn, f))
-function treeOk(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>) -> Bool = both(parentOk(l, hRank(hn), hPar(hn), f), rankOk(top, l, hn, f))
-function cellOk(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>) -> Bool = both(closedAll(l, hn, f), treeOk(top, l, hn, f))
+function fenceOk(hn : Hint, f : Four<Option<L>>, fs : Four<Bool>) -> Bool = binEq(hFence(hn), add(ownB(fs), kidsB(fenceOf, f)))
+function sizesOk(hn : Hint, f : Four<Option<L>>, fs : Four<Bool>) -> Bool = both(areaOk(hn, f), fenceOk(hn, f, fs))
+function rankOk(top : Bin, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>) -> Bool = both(binLeq(hRank(hn), top), sizesOk(hn, f, fs))
+function treeOk(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>) -> Bool = both(parentOk(l, hRank(hn), hPar(hn), f), rankOk(top, hn, f, fs))
+function cellOk(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>) -> Bool = both(closedAll(l, hn, f), treeOk(top, l, hn, f, fs))
 // A plot without a hint fails. The neighbours are taken apart once.
-function fitsAt(top : Bin, y : L, ns : List<Option<L>>) -> Bool = switch y {
+function fitsAt(rule : Rule, top : Bin, y : L, ns : List<Option<L>>) -> Bool = switch y {
   MkLabelled(l, lab) => switch lab {
     None => false;
-    Some(hn) => switch sides<L>(ns) { MkFour(u, r, dn, lf) => cellOk(top, l, hn, MkFour(u, r, dn, lf)); };
+    Some(hn) => switch sides<L>(ns) { MkFour(u, r, dn, lf) => cellOk(top, l, hn, MkFour(u, r, dn, lf), rule(l, ns)); };
   };
 }
-function fits(top : Bin) -> (L, List<Option<L>>) -> Bool = (y : L, ns : List<Option<L>>) => fitsAt(top, y, ns)
+function fits(rule : Rule, top : Bin) -> (L, List<Option<L>>) -> Bool = (y : L, ns : List<Option<L>>) => fitsAt(rule, top, y, ns)
 
 // Helper: the test of a position (r, c): a plot without a parent is its own root, and no plot
 // comes before its root.
@@ -293,8 +305,10 @@ function placedAt(r : Nat, c : Nat, y : L) -> Bool = switch y {
 // The garden with the hints laid over it, read by position.
 function here(g : Garden, h : List<List<Hint>>, p : Pos) -> Option<L> = atPos<L>(labelGrid<Plant, Hint>(g, h), p)
 function round(g : Garden, h : List<List<Hint>>, p : Pos) -> Four<Option<L>> = sides<L>(around<L>(labelGrid<Plant, Hint>(g, h), p))
-function OK(g : Garden, h : List<List<Hint>>, top : Bin) -> Prop = IsTrue(allPass<L>(fits(top), labelGrid<Plant, Hint>(g, h)))
+function OK(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin) -> Prop = IsTrue(allPass<L>(fits(rule, top), labelGrid<Plant, Hint>(g, h)))
 function Placed(g : Garden, h : List<List<Hint>>) -> Prop = IsTrue(gridIx<L>(placedAt, labelGrid<Plant, Hint>(g, h)))
+
+function counts(g : Garden, h : List<List<Hint>>, rule : Rule, p : Pos, l : Plant) -> Four<Bool> = rule(l, around<L>(labelGrid<Plant, Hint>(g, h), p))
 
 // The forest that the hints describe (lib/forest.fab): a plot's parent, its rank, its subtree's
 // measure, and what a child adds.
@@ -323,37 +337,36 @@ erased function sideIs(g : Garden, h : List<List<Hint>>, p : Pos, d : Dir) -> Id
   sidesIs<L>(labelGrid<Plant, Hint>(g, h), p, d)
 
 // the test at a plot, and its parts
-erased function testAt(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), p : Pos, l : Plant, hn : Hint,
-    at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))]) -> IsTrue(cellOk(top, l, hn, round(g, h, p))) =
-  allPassAt<L>(fits(top), labelGrid<Plant, Hint>(g, h), ok, p, MkLabelled<Plant, Hint>(l, Some(hn)))(at)
-erased function closedAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, okv : IsTrue(cellOk(top, l, hn, f)), d : Dir) -> IsTrue(closed(l, hRoot(hn), pick<Option<L>>(d, f))) =
-  dirIn((z : Dir) => closed(l, hRoot(hn), pick<Option<L>>(z, f)), d)(andL(closedAll(l, hn, f), treeOk(top, l, hn, f), okv))
-erased function treeAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, okv : IsTrue(cellOk(top, l, hn, f))) -> IsTrue(treeOk(top, l, hn, f)) =
-  andR(closedAll(l, hn, f), treeOk(top, l, hn, f), okv)
-erased function parentAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, okv : IsTrue(cellOk(top, l, hn, f))) -> IsTrue(parentOk(l, hRank(hn), hPar(hn), f)) =
-  andL(parentOk(l, hRank(hn), hPar(hn), f), rankOk(top, l, hn, f), treeAt(top, l, hn, f, okv))
-erased function rankAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, okv : IsTrue(cellOk(top, l, hn, f))) -> IsTrue(rankOk(top, l, hn, f)) =
-  andR(parentOk(l, hRank(hn), hPar(hn), f), rankOk(top, l, hn, f), treeAt(top, l, hn, f, okv))
-erased function boundAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, okv : IsTrue(cellOk(top, l, hn, f))) -> IsTrue(binLeq(hRank(hn), top)) =
-  andL(binLeq(hRank(hn), top), sizesOk(l, hn, f), rankAt(top, l, hn, f, okv))
-erased function areaAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, okv : IsTrue(cellOk(top, l, hn, f))) -> Id<Int>[binInt(hArea(hn)), 1 + kids(areaOf, f)] =
+erased function testAt(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), p : Pos, l : Plant, hn : Hint,
+    at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))]) -> IsTrue(cellOk(top, l, hn, round(g, h, p), counts(g, h, rule, p, l))) =
+  allPassAt<L>(fits(rule, top), labelGrid<Plant, Hint>(g, h), ok, p, MkLabelled<Plant, Hint>(l, Some(hn)))(at)
+erased function closedAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>, okv : IsTrue(cellOk(top, l, hn, f, fs)), d : Dir) -> IsTrue(closed(l, hRoot(hn), pick<Option<L>>(d, f))) =
+  dirIn((z : Dir) => closed(l, hRoot(hn), pick<Option<L>>(z, f)), d)(andL(closedAll(l, hn, f), treeOk(top, l, hn, f, fs), okv))
+erased function treeAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>, okv : IsTrue(cellOk(top, l, hn, f, fs))) -> IsTrue(treeOk(top, l, hn, f, fs)) =
+  andR(closedAll(l, hn, f), treeOk(top, l, hn, f, fs), okv)
+erased function parentAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>, okv : IsTrue(cellOk(top, l, hn, f, fs))) -> IsTrue(parentOk(l, hRank(hn), hPar(hn), f)) =
+  andL(parentOk(l, hRank(hn), hPar(hn), f), rankOk(top, hn, f, fs), treeAt(top, l, hn, f, fs, okv))
+erased function rankAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>, okv : IsTrue(cellOk(top, l, hn, f, fs))) -> IsTrue(rankOk(top, hn, f, fs)) =
+  andR(parentOk(l, hRank(hn), hPar(hn), f), rankOk(top, hn, f, fs), treeAt(top, l, hn, f, fs, okv))
+erased function boundAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>, okv : IsTrue(cellOk(top, l, hn, f, fs))) -> IsTrue(binLeq(hRank(hn), top)) =
+  andL(binLeq(hRank(hn), top), sizesOk(hn, f, fs), rankAt(top, l, hn, f, fs, okv))
+erased function areaAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>, okv : IsTrue(cellOk(top, l, hn, f, fs))) -> Id<Int>[binInt(hArea(hn)), 1 + kids(areaOf, f)] =
   trans(binEqInt(hArea(hn), add(B1(BZ), kidsB(areaOf, f)),
-      andL(areaOk(hn, f), fenceOk(l, hn, f), andR(binLeq(hRank(hn), top), sizesOk(l, hn, f), rankAt(top, l, hn, f, okv)))),
+      andL(areaOk(hn, f), fenceOk(hn, f, fs), andR(binLeq(hRank(hn), top), sizesOk(hn, f, fs), rankAt(top, l, hn, f, fs, okv)))),
     trans(addInt(B1(BZ), kidsB(areaOf, f)), cong((z : Int) => 1 + z, add4Int<Dir>((d : Dir) => kidBin(areaOf, d, pick<Option<L>>(d, f)), Up, Right, Down, Left))))
 // a bit, as an `Int`
 erased function bitInt(c : Bool) -> Id<Int>[binInt(bitB(c)), c ? 1 : 0] {
   if (c) { return Refl; }
   return Refl;
 }
-erased function fenceAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, okv : IsTrue(cellOk(top, l, hn, f))) -> Id<Int>[binInt(hFence(hn)), ownFence(l, f) + kids(fenceOf, f)] =
-  trans(binEqInt(hFence(hn), add(ownB(l, f), kidsB(fenceOf, f)),
-      andR(areaOk(hn, f), fenceOk(l, hn, f), andR(binLeq(hRank(hn), top), sizesOk(l, hn, f), rankAt(top, l, hn, f, okv)))),
-    trans(addInt(ownB(l, f), kidsB(fenceOf, f)),
+erased function fenceAt(top : Bin, l : Plant, hn : Hint, f : Four<Option<L>>, fs : Four<Bool>, okv : IsTrue(cellOk(top, l, hn, f, fs))) -> Id<Int>[binInt(hFence(hn)), ownFence(fs) + kids(fenceOf, f)] =
+  trans(binEqInt(hFence(hn), add(ownB(fs), kidsB(fenceOf, f)),
+      andR(areaOk(hn, f), fenceOk(hn, f, fs), andR(binLeq(hRank(hn), top), sizesOk(hn, f, fs), rankAt(top, l, hn, f, fs, okv)))),
+    trans(addInt(ownB(fs), kidsB(fenceOf, f)),
       trans(cong((z : Int) => z + binInt(kidsB(fenceOf, f)),
-          trans(add4Int<Dir>((d : Dir) => bitB(differs(l, itemOf<Plant, Hint>(pick<Option<L>>(d, f)))), Up, Right, Down, Left),
-            sumOf4<Dir>((d : Dir) => binInt(bitB(differs(l, itemOf<Plant, Hint>(pick<Option<L>>(d, f))))), (d : Dir) => fenceBit(l, itemOf<Plant, Hint>(pick<Option<L>>(d, f))),
-              Up, Right, Down, Left, (d : Dir) => bitInt(differs(l, itemOf<Plant, Hint>(pick<Option<L>>(d, f))))))),
-        cong((z : Int) => ownFence(l, f) + z, add4Int<Dir>((d : Dir) => kidBin(fenceOf, d, pick<Option<L>>(d, f)), Up, Right, Down, Left)))))
+          trans(add4Int<Dir>((d : Dir) => bitB(pick<Bool>(d, fs)), Up, Right, Down, Left),
+            sumOf4<Dir>((d : Dir) => binInt(bitB(pick<Bool>(d, fs))), (d : Dir) => pick<Bool>(d, fs) ? 1 : 0, Up, Right, Down, Left, (d : Dir) => bitInt(pick<Bool>(d, fs))))),
+        cong((z : Int) => ownFence(fs) + z, add4Int<Dir>((d : Dir) => kidBin(fenceOf, d, pick<Option<L>>(d, f)), Up, Right, Down, Left)))))
 
 // the test of a position, at a plot
 erased function placedHere(g : Garden, h : List<List<Hint>>, pl : Placed(g, h), p : Pos, l : Plant, hn : Hint)
@@ -384,10 +397,10 @@ erased function sameIs(l : Plant, n : Option<Plant>, s : IsTrue(sameAs(l, n))) -
 }
 
 // FALLING RANKS: a parent has a lower rank than its child, and no rank is above top
-erased function falls(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), x : Pos, z : Pos,
+erased function falls(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), x : Pos, z : Pos,
     e : Id<Option<Pos>>[up(g, h)(x), Some(z)]) -> IsTrue(natLt(rank(g, h)(z), rank(g, h)(x))) =
-  fallsBy(g, h, top, ok, x, z, here(g, h, x), Refl, e)
-erased function fallsBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), x : Pos, z : Pos, o : Option<L>,
+  fallsBy(g, h, rule, top, ok, x, z, here(g, h, x), Refl, e)
+erased function fallsBy(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), x : Pos, z : Pos, o : Option<L>,
     eo : Id<Option<L>>[here(g, h, x), o], e : Id<Option<Pos>>[upIn(x, o), Some(z)]) -> IsTrue(natLt(rankIn(here(g, h, z)), rankIn(o))) = switch o {
   None => impossible "no hint, no parent";
   Some(y) => switch y {
@@ -399,23 +412,23 @@ erased function fallsBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, 
           Some(d) => upRank(l, rk, here(g, h, z),
             transport((w : Option<Pos>) => IsTrue(upOk(l, rk, nbAt<L>(labelGrid<Plant, Hint>(g, h), w))), e)(
               transport((w : Option<L>) => IsTrue(upOk(l, rk, w)), sideIs(g, h, x, d))(
-                parentAt(top, l, MkHint(rt, Some(d), rk, a, f), round(g, h, x), testAt(g, h, top, ok, x, l, MkHint(rt, Some(d), rk, a, f), eo)))));
+                parentAt(top, l, MkHint(rt, Some(d), rk, a, f), round(g, h, x), counts(g, h, rule, x, l), testAt(g, h, rule, top, ok, x, l, MkHint(rt, Some(d), rk, a, f), eo)))));
         };
       };
     };
   };
 }
-erased function bounded(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), x : Pos, z : Pos,
+erased function bounded(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), x : Pos, z : Pos,
     e : Id<Option<Pos>>[up(g, h)(x), Some(z)]) -> IsTrue(natLeq(rank(g, h)(x), toNat(top))) =
-  boundedBy(g, h, top, ok, x, z, here(g, h, x), Refl, e)
-erased function boundedBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), x : Pos, z : Pos, o : Option<L>,
+  boundedBy(g, h, rule, top, ok, x, z, here(g, h, x), Refl, e)
+erased function boundedBy(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), x : Pos, z : Pos, o : Option<L>,
     eo : Id<Option<L>>[here(g, h, x), o], e : Id<Option<Pos>>[upIn(x, o), Some(z)]) -> IsTrue(natLeq(rankIn(o), toNat(top))) = switch o {
   None => impossible "no hint, no parent";
   Some(y) => switch y {
     MkLabelled(l, lab) => switch lab {
       None => impossible "no hint, no parent";
       Some(hn) => idIsTrue(natLeq(toNat(hRank(hn)), toNat(top)),
-        trans(sym(binLeqIs(hRank(hn), top)), isTrueId(binLeq(hRank(hn), top), boundAt(top, l, hn, round(g, h, x), testAt(g, h, top, ok, x, l, hn, eo)))));
+        trans(sym(binLeqIs(hRank(hn), top)), isTrueId(binLeq(hRank(hn), top), boundAt(top, l, hn, round(g, h, x), counts(g, h, rule, x, l), testAt(g, h, rule, top, ok, x, l, hn, eo)))));
     };
   };
 }
@@ -491,16 +504,16 @@ erased function slotTo(g : Garden, h : List<List<Hint>>, val : (Hint) -> Bin, p 
 }
 
 // OFF THE MAP: no child, since a child's parent is a plot
-erased function kidOff(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), val : (Hint) -> Bin, p : Pos,
+erased function kidOff(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), val : (Hint) -> Bin, p : Pos,
     ep : Id<Option<L>>[here(g, h, p), None<L>], d : Dir) -> Id<Int>[kidVal(val, d, pick<Option<L>>(d, round(g, h, p))), 0] =
-  transportT<Option<L>>((z : Option<L>) => Id<Int>[kidVal(val, d, z), 0], sym(sideIs(g, h, p, d)))(kidOffBy(g, h, top, ok, val, p, ep, d, nbP(p, d), Refl))
-erased function kidOffBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), val : (Hint) -> Bin, p : Pos,
+  transportT<Option<L>>((z : Option<L>) => Id<Int>[kidVal(val, d, z), 0], sym(sideIs(g, h, p, d)))(kidOffBy(g, h, rule, top, ok, val, p, ep, d, nbP(p, d), Refl))
+erased function kidOffBy(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), val : (Hint) -> Bin, p : Pos,
     ep : Id<Option<L>>[here(g, h, p), None<L>], d : Dir, o : Option<Pos>, eo : Id<Option<Pos>>[nbP(p, d), o])
     -> Id<Int>[kidVal(val, d, nbAt<L>(labelGrid<Plant, Hint>(g, h), o)), 0] = switch o {
   None => Refl;
-  Some(c) => kidOffAt(g, h, top, ok, val, p, ep, d, c, eo, here(g, h, c), Refl);
+  Some(c) => kidOffAt(g, h, rule, top, ok, val, p, ep, d, c, eo, here(g, h, c), Refl);
 }
-erased function kidOffAt(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), val : (Hint) -> Bin, p : Pos,
+erased function kidOffAt(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), val : (Hint) -> Bin, p : Pos,
     ep : Id<Option<L>>[here(g, h, p), None<L>], d : Dir, c : Pos, eo : Id<Option<Pos>>[nbP(p, d), Some(c)], o : Option<L>, ec : Id<Option<L>>[here(g, h, c), o])
     -> Id<Int>[kidVal(val, d, o), 0] = switch o {
   None => Refl;
@@ -510,13 +523,13 @@ erased function kidOffAt(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g,
       Some(hn) => switch hn {
         MkHint(rt, par, rk, a, f) => switch par {
           None => Refl;
-          Some(e) => kidOffDir(g, h, top, ok, val, p, ep, d, c, eo, l, rt, e, rk, a, f, ec, eq(e, opp(d)), Refl);
+          Some(e) => kidOffDir(g, h, rule, top, ok, val, p, ep, d, c, eo, l, rt, e, rk, a, f, ec, eq(e, opp(d)), Refl);
         };
       };
     };
   };
 }
-erased function kidOffDir(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), val : (Hint) -> Bin, p : Pos,
+erased function kidOffDir(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), val : (Hint) -> Bin, p : Pos,
     ep : Id<Option<L>>[here(g, h, p), None<L>], d : Dir, c : Pos, eo : Id<Option<Pos>>[nbP(p, d), Some(c)],
     l : Plant, rt : Pos, e : Dir, rk : Bin, a : Bin, f : Bin, ec : Id<Option<L>>[here(g, h, c), Some(MkLabelled<Plant, Hint>(l, Some(MkHint(rt, Some(e), rk, a, f))))],
     s : Bool, es : Id<Bool>[eq(e, opp(d)), s]) -> Id<Int>[binInt(s ? val(MkHint(rt, Some(e), rk, a, f)) : BZ), 0] {
@@ -525,45 +538,45 @@ erased function kidOffDir(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g
       transport((w : Option<Pos>) => IsTrue(upOk(l, rk, nbAt<L>(labelGrid<Plant, Hint>(g, h), w))), nbBack(p, d, c, eo))(
         transport((w : Dir) => IsTrue(upOk(l, rk, nbAt<L>(labelGrid<Plant, Hint>(g, h), nbP(c, w)))), dirSound(e, opp(d))(idIsTrue(eq(e, opp(d)), es)))(
           transport((w : Option<L>) => IsTrue(upOk(l, rk, w)), sideIs(g, h, c, e))(
-            parentAt(top, l, MkHint(rt, Some(e), rk, a, f), round(g, h, c), testAt(g, h, top, ok, c, l, MkHint(rt, Some(e), rk, a, f), ec)))))) { };
+            parentAt(top, l, MkHint(rt, Some(e), rk, a, f), round(g, h, c), counts(g, h, rule, c, l), testAt(g, h, rule, top, ok, c, l, MkHint(rt, Some(e), rk, a, f), ec)))))) { };
   }
   return Refl;
 }
 
 // THE SUM AT EVERY POSITION: a plot's measure is its own and its children's; off the map, 0
-erased function sumAt(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), val : (Hint) -> Bin, w : (Pos) -> Int,
+erased function sumAt(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), val : (Hint) -> Bin, w : (Pos) -> Int,
     atPlot : (p : Pos, l : Plant, hn : Hint, at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))]) -> Id<Int>[binInt(val(hn)), w(p) + sumOf<Dir>(kc(g, h, val)(p), dirList)],
     off : (p : Pos, at : Id<Option<L>>[here(g, h, p), None<L>]) -> Id<Int>[w(p), 0], p : Pos)
     -> Id<Int>[sv(g, h, val)(p), w(p) + sumOf<Dir>(kc(g, h, val)(p), dirList)] =
-  sumBy(g, h, top, ok, val, w, atPlot, off, p, here(g, h, p), Refl)
-erased function sumBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), val : (Hint) -> Bin, w : (Pos) -> Int,
+  sumBy(g, h, rule, top, ok, val, w, atPlot, off, p, here(g, h, p), Refl)
+erased function sumBy(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), val : (Hint) -> Bin, w : (Pos) -> Int,
     atPlot : (p : Pos, l : Plant, hn : Hint, at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))]) -> Id<Int>[binInt(val(hn)), w(p) + sumOf<Dir>(kc(g, h, val)(p), dirList)],
     off : (p : Pos, at : Id<Option<L>>[here(g, h, p), None<L>]) -> Id<Int>[w(p), 0], p : Pos, o : Option<L>, eo : Id<Option<L>>[here(g, h, p), o])
     -> Id<Int>[valOf(val, o), w(p) + sumOf<Dir>(kc(g, h, val)(p), dirList)] = switch o {
   None => trans(sym(cong((z : Int) => z + 0, off(p, eo))),
-    cong((z : Int) => w(p) + z, sym(sumOf4<Dir>(kc(g, h, val)(p), (d : Dir) => 0, Up, Right, Down, Left, (d : Dir) => kidOff(g, h, top, ok, val, p, eo, d)))));
+    cong((z : Int) => w(p) + z, sym(sumOf4<Dir>(kc(g, h, val)(p), (d : Dir) => 0, Up, Right, Down, Left, (d : Dir) => kidOff(g, h, rule, top, ok, val, p, eo, d)))));
   Some(y) => switch y {
     MkLabelled(l, lab) => switch lab {
-      None => switch allPassAt<L>(fits(top), labelGrid<Plant, Hint>(g, h), ok, p, MkLabelled<Plant, Hint>(l, None<Hint>))(eo) { };
+      None => switch allPassAt<L>(fits(rule, top), labelGrid<Plant, Hint>(g, h), ok, p, MkLabelled<Plant, Hint>(l, None<Hint>))(eo) { };
       Some(hn) => atPlot(p, l, hn, eo);
     };
   };
 }
 
 // THE MEASURES BY THE FOREST'S THEOREM: under every plot, its subtree's measure (lib/forest.fab)
-erased function measured<B>(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), val : (Hint) -> Bin,
+erased function measured<B>(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), val : (Hint) -> Bin,
     W : (Pos) -> (B) -> Prop, w : (Pos) -> Int, own : (x : Pos) -> HowMany<B>(W(x), w(x)),
     ownOne : (x : Pos, y : Pos, b : B, wx : W(x)(b), wy : W(y)(b), P : (Pos) -> Prop, py : P(y)) -> P(x),
     atPlot : (p : Pos, l : Plant, hn : Hint, at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))]) -> Id<Int>[binInt(val(hn)), w(p) + sumOf<Dir>(kc(g, h, val)(p), dirList)],
     off : (p : Pos, at : Id<Option<L>>[here(g, h, p), None<L>]) -> Id<Int>[w(p), 0], p : Pos) -> HowMany<B>(Owns<Pos, B>(up(g, h), W, p), sv(g, h, val)(p)) =
   subtreeHowMany<Pos, Dir, B>(up(g, h), W, nbP, dirList, sv(g, h, val), rank(g, h), toNat(top),
-    (x, z, e) => falls(g, h, top, ok, x, z, e),
-    (x, z, e) => bounded(g, h, top, ok, x, z, e),
+    (x, z, e) => falls(g, h, rule, top, ok, x, z, e),
+    (x, z, e) => bounded(g, h, rule, top, ok, x, z, e),
     dirsDistinct(),
     (q, k, j, c, ek, ej) => nbInj(q, k, j, c, ek, ej),
     (q, c, e) => every(g, h, q, c, e),
     ownOne, w, own, kc(g, h, val), (q, k) => slot(g, h, val, q, k),
-    (q) => sumAt(g, h, top, ok, val, w, atPlot, off, q), p)
+    (q) => sumAt(g, h, rule, top, ok, val, w, atPlot, off, q), p)
 
 // AREA: each plot owns itself
 prop PlotAt(g : Garden, x : Pos, b : Pos) { MkPlotAt(e : Id<Pos>[b, x], l : Plant, at : Id<Option<Plant>>[atPos<Plant>(g, x), Some(l)]) }
@@ -584,9 +597,9 @@ erased function onlyPlot(g : Garden, x : Pos, b : Pos, w : PlotAt(g, x, b)) -> E
 erased function plotOne(g : Garden, x : Pos, y : Pos, b : Pos, wx : PlotAt(g, x, b), wy : PlotAt(g, y, b), P : (Pos) -> Prop, py : P(y)) -> P(x) = switch wx {
   MkPlotAt(ex, lx, atx) => switch wy { MkPlotAt(ey, ly, aty) => transport(P, trans(sym(ey), ex))(py); };
 }
-erased function plotsAt(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), p : Pos, l : Plant, hn : Hint,
+erased function plotsAt(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), p : Pos, l : Plant, hn : Hint,
     at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))]) -> Id<Int>[binInt(areaOf(hn)), plotCount(g)(p) + sumOf<Dir>(kc(g, h, areaOf)(p), dirList)] =
-  trans(areaAt(top, l, hn, round(g, h, p), testAt(g, h, top, ok, p, l, hn, at)),
+  trans(areaAt(top, l, hn, round(g, h, p), counts(g, h, rule, p, l), testAt(g, h, rule, top, ok, p, l, hn, at)),
     cong((z : Int) => z + kids(areaOf, round(g, h, p)), sym(cong((o : Option<Plant>) => countIn(o), plantAt(g, h, p, l, hn, at)))))
 erased function plantAt(g : Garden, h : List<List<Hint>>, p : Pos, l : Plant, hn : Hint,
     at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))]) -> Id<Option<Plant>>[atPos<Plant>(g, p), Some(l)] =
@@ -594,37 +607,39 @@ erased function plantAt(g : Garden, h : List<List<Hint>>, p : Pos, l : Plant, hn
 erased function offPlot(g : Garden, h : List<List<Hint>>, p : Pos, at : Id<Option<L>>[here(g, h, p), None<L>]) -> Id<Int>[plotCount(g)(p), 0] =
   cong((o : Option<Plant>) => countIn(o), trans(sym(itemIs(g, h, p)), cong((o : Option<L>) => itemOf<Plant, Hint>(o), at)))
 
-// FENCE: each plot owns the sides that need a fence
+// FENCE: each plot owns its sides that count, those a test t of a plot and a side accepts. In part 1, t is
+// `fenceB(g)`, "needs a fence"; the lemmas hold for any t.
+const Sides : Type = (Pos, Dir) -> Bool;
 function shut(o : Option<Plant>, n : Option<Plant>) -> Bool = switch o { None => false; Some(l) => differs(l, n); }
-function fenceB(g : Garden, x : Pos, d : Dir) -> Bool = shut(atPos<Plant>(g, x), nbAt<Plant>(g, nbP(x, d)))
-prop FenceAt(g : Garden, x : Pos, d : Dir, b : Fence) { MkFenceAt(e : Id<Fence>[b, MkFence(x, d)], open : IsTrue(fenceB(g, x, d))) }
-function FenceWays(g : Garden, x : Pos) -> (Dir) -> (Fence) -> Prop = (d : Dir) => (b : Fence) => FenceAt(g, x, d, b)
-function Fences(g : Garden) -> (Pos) -> (Fence) -> Prop = (x : Pos) => AnyOfs<Fence, Dir>(FenceWays(g, x), dirList)
-function fenceCount(g : Garden) -> (Pos) -> Int = (x : Pos) => sumOf<Dir>((d : Dir) => fenceB(g, x, d) ? 1 : 0, dirList)
+function fenceB(g : Garden) -> Sides = (x : Pos, d : Dir) => shut(atPos<Plant>(g, x), nbAt<Plant>(g, nbP(x, d)))
+prop FenceAt(t : Sides, x : Pos, d : Dir, b : Fence) { MkFenceAt(e : Id<Fence>[b, MkFence(x, d)], open : IsTrue(t(x, d))) }
+function FenceWays(t : Sides, x : Pos) -> (Dir) -> (Fence) -> Prop = (d : Dir) => (b : Fence) => FenceAt(t, x, d, b)
+function Fences(t : Sides) -> (Pos) -> (Fence) -> Prop = (x : Pos) => AnyOfs<Fence, Dir>(FenceWays(t, x), dirList)
+function fenceCount(t : Sides) -> (Pos) -> Int = (x : Pos) => sumOf<Dir>((d : Dir) => t(x, d) ? 1 : 0, dirList)
 function wayOf(b : Fence) -> Dir = switch b { MkFence(q, d) => d; }
 function plotOf(b : Fence) -> Pos = switch b { MkFence(q, d) => q; }
-erased function ownFences(g : Garden, x : Pos) -> HowMany<Fence>(Fences(g)(x), fenceCount(g)(x)) =
-  unionHowMany<Fence, Dir>(FenceWays(g, x), (d : Dir) => fenceB(g, x, d) ? 1 : 0, dirList, dirsDistinct(),
-    (d, m) => fenceWay(g, x, d, fenceB(g, x, d), Refl),
-    (k, j, b, hk, hj, P, pj) => oneWay(g, x, k, j, b, hk, hj, P, pj))
-erased function fenceWay(g : Garden, x : Pos, d : Dir, s : Bool, es : Id<Bool>[fenceB(g, x, d), s]) -> HowMany<Fence>(FenceWays(g, x)(d), fenceB(g, x, d) ? 1 : 0) {
+erased function ownFences(t : Sides, x : Pos) -> HowMany<Fence>(Fences(t)(x), fenceCount(t)(x)) =
+  unionHowMany<Fence, Dir>(FenceWays(t, x), (d : Dir) => t(x, d) ? 1 : 0, dirList, dirsDistinct(),
+    (d, m) => fenceWay(t, x, d, t(x, d), Refl),
+    (k, j, b, hk, hj, P, pj) => oneWay(t, x, k, j, b, hk, hj, P, pj))
+erased function fenceWay(t : Sides, x : Pos, d : Dir, s : Bool, es : Id<Bool>[t(x, d), s]) -> HowMany<Fence>(FenceWays(t, x)(d), t(x, d) ? 1 : 0) {
   if (s) {
-    return transportT<Int>((z : Int) => HowMany<Fence>(FenceWays(g, x)(d), z), sym(pickTrue<Int>(fenceB(g, x, d), 1, 0, es)))(
-      singleHowMany<Fence>(FenceWays(g, x)(d), MkFence(x, d), MkFenceAt(Refl, idIsTrue(fenceB(g, x, d), es)), (b, fa) => onlyFence(g, x, d, b, fa)));
+    return transportT<Int>((z : Int) => HowMany<Fence>(FenceWays(t, x)(d), z), sym(pickTrue<Int>(t(x, d), 1, 0, es)))(
+      singleHowMany<Fence>(FenceWays(t, x)(d), MkFence(x, d), MkFenceAt(Refl, idIsTrue(t(x, d), es)), (b, fa) => onlyFence(t, x, d, b, fa)));
   }
-  return transportT<Int>((z : Int) => HowMany<Fence>(FenceWays(g, x)(d), z), sym(pickFalse<Int>(fenceB(g, x, d), 1, 0, es)))(
-    noneHowMany<Fence>(FenceWays(g, x)(d), (b, fa) => noFence(g, x, d, b, es, fa)));
+  return transportT<Int>((z : Int) => HowMany<Fence>(FenceWays(t, x)(d), z), sym(pickFalse<Int>(t(x, d), 1, 0, es)))(
+    noneHowMany<Fence>(FenceWays(t, x)(d), (b, fa) => noFence(t, x, d, b, es, fa)));
 }
-erased function onlyFence(g : Garden, x : Pos, d : Dir, b : Fence, fa : FenceAt(g, x, d, b)) -> Elem<Fence>[b, Cons<Fence>(MkFence(x, d), Nil<Fence>)] = switch fa {
+erased function onlyFence(t : Sides, x : Pos, d : Dir, b : Fence, fa : FenceAt(t, x, d, b)) -> Elem<Fence>[b, Cons<Fence>(MkFence(x, d), Nil<Fence>)] = switch fa {
   MkFenceAt(e, open) => transport((z : Fence) => Elem<Fence>[z, Cons<Fence>(MkFence(x, d), Nil<Fence>)], sym(e))(Here);
 }
-erased function noFence(g : Garden, x : Pos, d : Dir, b : Fence, es : Id<Bool>[fenceB(g, x, d), false], fa : FenceAt(g, x, d, b)) -> Absurd = switch fa {
+erased function noFence(t : Sides, x : Pos, d : Dir, b : Fence, es : Id<Bool>[t(x, d), false], fa : FenceAt(t, x, d, b)) -> Absurd = switch fa {
   MkFenceAt(e, open) => switch transport((z : Bool) => IsTrue(z), es)(open) { };
 }
-erased function oneWay(g : Garden, x : Pos, k : Dir, j : Dir, b : Fence, hk : FenceAt(g, x, k, b), hj : FenceAt(g, x, j, b), P : (Dir) -> Prop, pj : P(j)) -> P(k) = switch hk {
+erased function oneWay(t : Sides, x : Pos, k : Dir, j : Dir, b : Fence, hk : FenceAt(t, x, k, b), hj : FenceAt(t, x, j, b), P : (Dir) -> Prop, pj : P(j)) -> P(k) = switch hk {
   MkFenceAt(ek, ok) => switch hj { MkFenceAt(ej, oj) => transport(P, cong((z : Fence) => wayOf(z), trans(sym(ej), ek)))(pj); };
 }
-erased function fenceOne(g : Garden, x : Pos, y : Pos, b : Fence, wx : AnyOf<Fence, Dir>(FenceWays(g, x), dirList, b), wy : AnyOf<Fence, Dir>(FenceWays(g, y), dirList, b),
+erased function fenceOne(t : Sides, x : Pos, y : Pos, b : Fence, wx : AnyOf<Fence, Dir>(FenceWays(t, x), dirList, b), wy : AnyOf<Fence, Dir>(FenceWays(t, y), dirList, b),
     P : (Pos) -> Prop, py : P(y)) -> P(x) = switch wx {
   MkAnyOf(k, mk, fk) => switch wy {
     MkAnyOf(j, mj, fj) => switch fk {
@@ -632,33 +647,30 @@ erased function fenceOne(g : Garden, x : Pos, y : Pos, b : Fence, wx : AnyOf<Fen
     };
   };
 }
-// the test's own sides are the specification's
-erased function fenceSide(g : Garden, h : List<List<Hint>>, p : Pos, l : Plant, ep : Id<Option<Plant>>[atPos<Plant>(g, p), Some(l)], d : Dir)
-    -> Id<Int>[fenceBit(l, itemOf<Plant, Hint>(pick<Option<L>>(d, round(g, h, p)))), fenceB(g, p, d) ? 1 : 0] =
-  trans(cong((o : Option<L>) => fenceBit(l, itemOf<Plant, Hint>(o)), sideIs(g, h, p, d)),
-    trans(cong((n : Option<Plant>) => fenceBit(l, n), itemNb(g, h, nbP(p, d))),
-      sym(cong((o : Option<Plant>) => shut(o, nbAt<Plant>(g, nbP(p, d))) ? 1 : 0, ep))))
-erased function fencesAt(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), p : Pos, l : Plant, hn : Hint,
-    at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))]) -> Id<Int>[binInt(fenceOf(hn)), fenceCount(g)(p) + sumOf<Dir>(kc(g, h, fenceOf)(p), dirList)] =
-  trans(fenceAt(top, l, hn, round(g, h, p), testAt(g, h, top, ok, p, l, hn, at)),
+// the sides that the rule counts are the ones t accepts
+erased function fencesAt(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), t : Sides,
+    same : (p : Pos, l : Plant, d : Dir, ep : Id<Option<Plant>>[atPos<Plant>(g, p), Some(l)]) -> Id<Bool>[pick<Bool>(d, counts(g, h, rule, p, l)), t(p, d)],
+    p : Pos, l : Plant, hn : Hint, at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))])
+    -> Id<Int>[binInt(fenceOf(hn)), fenceCount(t)(p) + sumOf<Dir>(kc(g, h, fenceOf)(p), dirList)] =
+  trans(fenceAt(top, l, hn, round(g, h, p), counts(g, h, rule, p, l), testAt(g, h, rule, top, ok, p, l, hn, at)),
     cong((z : Int) => z + kids(fenceOf, round(g, h, p)),
-      sumOf4<Dir>((d : Dir) => fenceBit(l, itemOf<Plant, Hint>(pick<Option<L>>(d, round(g, h, p)))), (d : Dir) => fenceB(g, p, d) ? 1 : 0, Up, Right, Down, Left,
-        (d : Dir) => fenceSide(g, h, p, l, plantAt(g, h, p, l, hn, at), d))))
-erased function offFence(g : Garden, h : List<List<Hint>>, p : Pos, at : Id<Option<L>>[here(g, h, p), None<L>]) -> Id<Int>[fenceCount(g)(p), 0] =
-  offFenceBy(g, p, trans(sym(itemIs(g, h, p)), cong((o : Option<L>) => itemOf<Plant, Hint>(o), at)))
-erased function offFenceBy(g : Garden, p : Pos, eo : Id<Option<Plant>>[atPos<Plant>(g, p), None<Plant>])
-    -> Id<Int>[sumOf<Dir>((d : Dir) => shut(atPos<Plant>(g, p), nbAt<Plant>(g, nbP(p, d))) ? 1 : 0, dirList), 0] =
-  transportT<Option<Plant>>((z : Option<Plant>) => Id<Int>[sumOf<Dir>((d : Dir) => shut(z, nbAt<Plant>(g, nbP(p, d))) ? 1 : 0, dirList), 0], sym(eo))(Refl)
+      sumOf4<Dir>((d : Dir) => pick<Bool>(d, counts(g, h, rule, p, l)) ? 1 : 0, (d : Dir) => t(p, d) ? 1 : 0, Up, Right, Down, Left,
+        (d : Dir) => cong((c : Bool) => c ? 1 : 0, same(p, l, d, plantAt(g, h, p, l, hn, at))))))
+// no side off the map
+erased function offFence(g : Garden, h : List<List<Hint>>, t : Sides, off : (p : Pos, d : Dir, ep : Id<Option<Plant>>[atPos<Plant>(g, p), None<Plant>]) -> Id<Bool>[t(p, d), false],
+    p : Pos, at : Id<Option<L>>[here(g, h, p), None<L>]) -> Id<Int>[fenceCount(t)(p), 0] =
+  sumOf4<Dir>((d : Dir) => t(p, d) ? 1 : 0, (d : Dir) => 0, Up, Right, Down, Left,
+    (d : Dir) => cong((c : Bool) => c ? 1 : 0, off(p, d, trans(sym(itemIs(g, h, p)), cong((o : Option<L>) => itemOf<Plant, Hint>(o), at)))))
 
 // MARKS: the root of a plot's hint. They spread along touching plots (the closure test), and
 // along a parent step
 function Marked(g : Garden, h : List<List<Hint>>, r : Pos) -> (Pos) -> Prop = (x : Pos) => IsTrue(rootIs(r, here(g, h, x)))
-erased function markStep(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, a : Pos, b : Pos, d : Dir,
+erased function markStep(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, a : Pos, b : Pos, d : Dir,
     e : Id<Option<Pos>>[nbP(a, d), Some(b)], same : IsTrue(sameAs(rootPlant(here(g, h, a)), itemOf<Plant, Hint>(here(g, h, b)))),
     m : IsTrue(rootIs(r, here(g, h, a)))) -> IsTrue(rootIs(r, here(g, h, b))) =
-  markBy(g, h, top, ok, r, a, b, d, e, here(g, h, a), Refl, same, m)
+  markBy(g, h, rule, top, ok, r, a, b, d, e, here(g, h, a), Refl, same, m)
 function rootPlant(o : Option<L>) -> Plant = switch o { None => Z; Some(y) => switch y { MkLabelled(l, lab) => l; }; }
-erased function markBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, a : Pos, b : Pos, d : Dir,
+erased function markBy(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, a : Pos, b : Pos, d : Dir,
     e : Id<Option<Pos>>[nbP(a, d), Some(b)], o : Option<L>, eo : Id<Option<L>>[here(g, h, a), o],
     same : IsTrue(sameAs(rootPlant(o), itemOf<Plant, Hint>(here(g, h, b)))), m : IsTrue(rootIs(r, o))) -> IsTrue(rootIs(r, here(g, h, b))) = switch o {
   None => switch m { };
@@ -669,7 +681,7 @@ erased function markBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h
         condThen(sameAs(l, itemOf<Plant, Hint>(here(g, h, b))), rootIs(hRoot(hn), here(g, h, b)), true,
           transport((w : Option<Pos>) => IsTrue(closed(l, hRoot(hn), nbAt<L>(labelGrid<Plant, Hint>(g, h), w))), e)(
             transport((w : Option<L>) => IsTrue(closed(l, hRoot(hn), w)), sideIs(g, h, a, d))(
-              closedAt(top, l, hn, round(g, h, a), testAt(g, h, top, ok, a, l, hn, eo), d))),
+              closedAt(top, l, hn, round(g, h, a), counts(g, h, rule, a, l), testAt(g, h, rule, top, ok, a, l, hn, eo), d))),
           same));
     };
   };
@@ -683,23 +695,23 @@ erased function plantBy(x : Pos, o : Option<L>, l : Plant, ei : Id<Option<Plant>
   Some(y) => switch y { MkLabelled(l2, lab) => someInj<Plant>(l2, l, ei); };
 }
 // along a touch, both ways
-erased function markFwd(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, a : Pos, b : Pos, t : Touch(g, a, b),
+erased function markFwd(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, a : Pos, b : Pos, t : Touch(g, a, b),
     m : IsTrue(rootIs(r, here(g, h, a)))) -> IsTrue(rootIs(r, here(g, h, b))) = switch t {
-  MkTouch(d, e, l, at, same) => markStep(g, h, top, ok, r, a, b, d, e,
+  MkTouch(d, e, l, at, same) => markStep(g, h, rule, top, ok, r, a, b, d, e,
     transport((z : Plant) => IsTrue(sameAs(z, itemOf<Plant, Hint>(here(g, h, b)))), sym(plantHere(g, h, a, l, at)))(
       transport((n : Option<Plant>) => IsTrue(sameAs(l, n)), sym(trans(itemIs(g, h, b), same)))(natEqRefl(l))), m);
 }
 erased function touchBack(g : Garden, a : Pos, b : Pos, t : Touch(g, a, b)) -> Touch(g, b, a) = switch t {
   MkTouch(d, e, l, at, same) => MkTouch(opp(d), nbBack(a, d, b, e), l, same, at);
 }
-erased function markBwd(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, a : Pos, b : Pos, t : Touch(g, a, b),
+erased function markBwd(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, a : Pos, b : Pos, t : Touch(g, a, b),
     m : IsTrue(rootIs(r, here(g, h, b)))) -> IsTrue(rootIs(r, here(g, h, a))) =
-  markFwd(g, h, top, ok, r, b, a, touchBack(g, a, b, t), m)
+  markFwd(g, h, rule, top, ok, r, b, a, touchBack(g, a, b, t), m)
 // along a parent step
-erased function markUp(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, x : Pos, z : Pos,
+erased function markUp(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, x : Pos, z : Pos,
     m : IsTrue(rootIs(r, here(g, h, x))), e : Id<Option<Pos>>[up(g, h)(x), Some(z)]) -> IsTrue(rootIs(r, here(g, h, z))) =
-  markUpBy(g, h, top, ok, r, x, z, here(g, h, x), Refl, m, e)
-erased function markUpBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, x : Pos, z : Pos, o : Option<L>, eo : Id<Option<L>>[here(g, h, x), o],
+  markUpBy(g, h, rule, top, ok, r, x, z, here(g, h, x), Refl, m, e)
+erased function markUpBy(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, x : Pos, z : Pos, o : Option<L>, eo : Id<Option<L>>[here(g, h, x), o],
     m : IsTrue(rootIs(r, o)), e : Id<Option<Pos>>[upIn(x, o), Some(z)]) -> IsTrue(rootIs(r, here(g, h, z))) = switch o {
   None => impossible "no hint, no parent";
   Some(y) => switch y {
@@ -708,20 +720,20 @@ erased function markUpBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g,
       Some(hn) => switch hn {
         MkHint(rt, par, rk, a, f) => switch par {
           None => impossible "a root has no parent";
-          Some(d) => markBy(g, h, top, ok, r, x, z, d, e, Some(MkLabelled<Plant, Hint>(l, Some(MkHint(rt, Some(d), rk, a, f)))), eo,
+          Some(d) => markBy(g, h, rule, top, ok, r, x, z, d, e, Some(MkLabelled<Plant, Hint>(l, Some(MkHint(rt, Some(d), rk, a, f)))), eo,
             upSame(l, rk, here(g, h, z), transport((w : Option<Pos>) => IsTrue(upOk(l, rk, nbAt<L>(labelGrid<Plant, Hint>(g, h), w))), e)(
               transport((w : Option<L>) => IsTrue(upOk(l, rk, w)), sideIs(g, h, x, d))(
-                parentAt(top, l, MkHint(rt, Some(d), rk, a, f), round(g, h, x), testAt(g, h, top, ok, x, l, MkHint(rt, Some(d), rk, a, f), eo))))), m);
+                parentAt(top, l, MkHint(rt, Some(d), rk, a, f), round(g, h, x), counts(g, h, rule, x, l), testAt(g, h, rule, top, ok, x, l, MkHint(rt, Some(d), rk, a, f), eo))))), m);
         };
       };
     };
   };
 }
 // a marked plot without a parent is the root itself
-erased function markTop(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), r : Pos, x : Pos,
+erased function markTop(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), pl : Placed(g, h), r : Pos, x : Pos,
     m : IsTrue(rootIs(r, here(g, h, x))), e : Id<Option<Pos>>[up(g, h)(x), None<Pos>]) -> Under<Pos>(up(g, h))[x, r] =
-  markTopBy(g, h, top, ok, pl, r, x, here(g, h, x), Refl, m, e)
-erased function markTopBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), r : Pos, x : Pos, o : Option<L>, eo : Id<Option<L>>[here(g, h, x), o],
+  markTopBy(g, h, rule, top, ok, pl, r, x, here(g, h, x), Refl, m, e)
+erased function markTopBy(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), pl : Placed(g, h), r : Pos, x : Pos, o : Option<L>, eo : Id<Option<L>>[here(g, h, x), o],
     m : IsTrue(rootIs(r, o)), e : Id<Option<Pos>>[upIn(x, o), None<Pos>]) -> Under<Pos>(up(g, h))[x, r] = switch o {
   None => switch m { };
   Some(y) => switch y {
@@ -732,7 +744,7 @@ erased function markTopBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g
           None => transport((z : Pos) => Under<Pos>(up(g, h))[x, z], trans(sym(posSound(rt, x)(andL(posEq(rt, x), posUpTo(rt, x),
               placedHere(g, h, pl, x, l, MkHint(rt, None<Dir>, rk, a, f))(eo)))), posSound(rt, r)(m)))(itselfOf<Pos>(up(g, h), x));
           Some(d) => switch transport((w : Option<L>) => IsTrue(upOk(l, rk, w)), trans(sideIs(g, h, x, d), cong((w : Option<Pos>) => nbAt<L>(labelGrid<Plant, Hint>(g, h), w), e)))(
-              parentAt(top, l, MkHint(rt, Some(d), rk, a, f), round(g, h, x), testAt(g, h, top, ok, x, l, MkHint(rt, Some(d), rk, a, f), eo))) { };
+              parentAt(top, l, MkHint(rt, Some(d), rk, a, f), round(g, h, x), counts(g, h, rule, x, l), testAt(g, h, rule, top, ok, x, l, MkHint(rt, Some(d), rk, a, f), eo))) { };
         };
       };
     };
@@ -740,15 +752,15 @@ erased function markTopBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g
 }
 
 // A MARKED PLOT IS UNDER ITS ROOT (lib/forest.fab's `underRoot`), AND LINKED TO IT
-erased function underOf(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), r : Pos, x : Pos,
+erased function underOf(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), pl : Placed(g, h), r : Pos, x : Pos,
     m : IsTrue(rootIs(r, here(g, h, x)))) -> Under<Pos>(up(g, h))[x, r] =
   underRoot<Pos>(up(g, h), Marked(g, h, r), rank(g, h), r,
-    (a, z, e) => falls(g, h, top, ok, a, z, e),
-    (a, z, ma, e) => markUp(g, h, top, ok, r, a, z, ma, e),
-    (a, ma, e) => markTop(g, h, top, ok, pl, r, a, ma, e), x, m)
-erased function touchUp(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), x : Pos, z : Pos, e : Id<Option<Pos>>[up(g, h)(x), Some(z)]) -> Touch(g, x, z) =
-  touchUpBy(g, h, top, ok, x, z, here(g, h, x), Refl, e)
-erased function touchUpBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), x : Pos, z : Pos, o : Option<L>, eo : Id<Option<L>>[here(g, h, x), o],
+    (a, z, e) => falls(g, h, rule, top, ok, a, z, e),
+    (a, z, ma, e) => markUp(g, h, rule, top, ok, r, a, z, ma, e),
+    (a, ma, e) => markTop(g, h, rule, top, ok, pl, r, a, ma, e), x, m)
+erased function touchUp(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), x : Pos, z : Pos, e : Id<Option<Pos>>[up(g, h)(x), Some(z)]) -> Touch(g, x, z) =
+  touchUpBy(g, h, rule, top, ok, x, z, here(g, h, x), Refl, e)
+erased function touchUpBy(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), x : Pos, z : Pos, o : Option<L>, eo : Id<Option<L>>[here(g, h, x), o],
     e : Id<Option<Pos>>[upIn(x, o), Some(z)]) -> Touch(g, x, z) = switch o {
   None => impossible "no hint, no parent";
   Some(y) => switch y {
@@ -761,52 +773,69 @@ erased function touchUpBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g
             trans(sym(itemIs(g, h, z)), sameIs(l, itemOf<Plant, Hint>(here(g, h, z)),
               upSame(l, rk, here(g, h, z), transport((w : Option<Pos>) => IsTrue(upOk(l, rk, nbAt<L>(labelGrid<Plant, Hint>(g, h), w))), e)(
                 transport((w : Option<L>) => IsTrue(upOk(l, rk, w)), sideIs(g, h, x, d))(
-                  parentAt(top, l, MkHint(rt, Some(d), rk, a, f), round(g, h, x), testAt(g, h, top, ok, x, l, MkHint(rt, Some(d), rk, a, f), eo))))))));
+                  parentAt(top, l, MkHint(rt, Some(d), rk, a, f), round(g, h, x), counts(g, h, rule, x, l), testAt(g, h, rule, top, ok, x, l, MkHint(rt, Some(d), rk, a, f), eo))))))));
         };
       };
     };
   };
 }
-erased function linkedUp(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), x : Pos, r : Pos, u : Under<Pos>(up(g, h))[x, r]) -> Linked<Pos>(Touches(g))[x, r] =
-  underLinked<Pos>(up(g, h), Touches(g), (a, z, e) => touchUp(g, h, top, ok, a, z, e), x, r, u)((t) => t)
+erased function linkedUp(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), x : Pos, r : Pos, u : Under<Pos>(up(g, h))[x, r]) -> Linked<Pos>(Touches(g))[x, r] =
+  underLinked<Pos>(up(g, h), Touches(g), (a, z, e) => touchUp(g, h, rule, top, ok, a, z, e), x, r, u)((t) => t)
 // a plot linked to a marked one is marked the same
-erased function markLinked(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, a : Pos, b : Pos, l : Linked<Pos>(Touches(g))[a, b],
+erased function markLinked(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, a : Pos, b : Pos, l : Linked<Pos>(Touches(g))[a, b],
     m : IsTrue(rootIs(r, here(g, h, a)))) -> IsTrue(rootIs(r, here(g, h, b))) =
-  keepTo<Pos>(Touches(g), Marked(g, h, r), (x, y, t, mx) => markFwd(g, h, top, ok, r, x, y, t, mx), (x, y, t, my) => markBwd(g, h, top, ok, r, x, y, t, my), a, b, l)(m)
+  keepTo<Pos>(Touches(g), Marked(g, h, r), (x, y, t, mx) => markFwd(g, h, rule, top, ok, r, x, y, t, mx), (x, y, t, my) => markBwd(g, h, rule, top, ok, r, x, y, t, my), a, b, l)(m)
 
 // THE REGION OF A ROOT is what its subtree owns
-erased function regionOwned(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))),
+erased function regionOwned(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))),
     b : Pos, l : Linked<Pos>(Touches(g))[r, b]) -> Owned<Pos, Pos>(up(g, h), Plots(g), r, b) =
-  MkOwned(b, underOf(g, h, top, ok, pl, r, b, markLinked(g, h, top, ok, r, r, b, l, mr)), markedPlot(g, h, r, b, here(g, h, b), itemIs(g, h, b), markLinked(g, h, top, ok, r, r, b, l, mr)))
+  MkOwned(b, underOf(g, h, rule, top, ok, pl, r, b, markLinked(g, h, rule, top, ok, r, r, b, l, mr)), markedPlot(g, h, r, b, here(g, h, b), itemIs(g, h, b), markLinked(g, h, rule, top, ok, r, r, b, l, mr)))
 erased function markedPlot(g : Garden, h : List<List<Hint>>, r : Pos, x : Pos, o : Option<L>, ei : Id<Option<Plant>>[itemOf<Plant, Hint>(o), atPos<Plant>(g, x)],
     m : IsTrue(rootIs(r, o))) -> PlotAt(g, x, x) = switch o {
   None => switch m { };
   Some(y) => switch y { MkLabelled(l, lab) => MkPlotAt(Refl, l, sym(ei)); };
 }
-erased function ownedRegion(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, b : Pos, o : Owned<Pos, Pos>(up(g, h), Plots(g), r, b))
+erased function ownedRegion(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, b : Pos, o : Owned<Pos, Pos>(up(g, h), Plots(g), r, b))
     -> Linked<Pos>(Touches(g))[r, b] = switch o {
-  MkOwned(x, u, w) => ownedAt(g, h, top, ok, r, b, x, u, w);
+  MkOwned(x, u, w) => ownedAt(g, h, rule, top, ok, r, b, x, u, w);
 }
-erased function ownedAt(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, b : Pos, x : Pos, u : Under<Pos>(up(g, h))[x, r], w : PlotAt(g, x, b))
+erased function ownedAt(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, b : Pos, x : Pos, u : Under<Pos>(up(g, h))[x, r], w : PlotAt(g, x, b))
     -> Linked<Pos>(Touches(g))[r, b] = switch w {
-  MkPlotAt(e, l, at) => transport((z : Pos) => Linked<Pos>(Touches(g))[r, z], sym(e))(backOf<Pos>(Touches(g), x, r, linkedUp(g, h, top, ok, x, r, u)));
+  MkPlotAt(e, l, at) => transport((z : Pos) => Linked<Pos>(Touches(g))[r, z], sym(e))(backOf<Pos>(Touches(g), x, r, linkedUp(g, h, rule, top, ok, x, r, u)));
 }
 
-// ITS PERIMETER is what its subtree owns of the fences
-erased function boundOwned(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))),
-    b : Fence, o : Bound(g, r, b)) -> Owned<Pos, Fence>(up(g, h), Fences(g), r, b) = switch o {
-  MkBound(q, d, is, inside, open) => fenceOwned(g, h, top, ok, pl, r, mr, b, q, d, is, inside, open,
-    markedPlot(g, h, r, q, here(g, h, q), itemIs(g, h, q), markLinked(g, h, top, ok, r, r, q, inside, mr)));
+// WHAT IS COUNTED AROUND IT is what its subtree owns of the sides that count
+prop SideOf(g : Garden, t : Sides, r : Pos, b : Fence) {
+  MkSideOf(q : Pos, d : Dir, is : Id<Fence>[b, MkFence(q, d)], inside : Linked<Pos>(Touches(g))[r, q], open : IsTrue(t(q, d)))
 }
-erased function fenceOwned(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))),
-    b : Fence, q : Pos, d : Dir, is : Id<Fence>[b, MkFence(q, d)], inside : Linked<Pos>(Touches(g))[r, q],
-    open : (q2 : Pos, e : Id<Option<Pos>>[nbP(q, d), Some(q2)], l : Linked<Pos>(Touches(g))[r, q2]) -> Absurd, pq : PlotAt(g, q, q))
-    -> Owned<Pos, Fence>(up(g, h), Fences(g), r, b) = switch pq {
-  MkPlotAt(e, l, at) => MkOwned(q, underOf(g, h, top, ok, pl, r, q, markLinked(g, h, top, ok, r, r, q, inside, mr)),
-    MkAnyOf<Fence, Dir, FenceWays(g, q), dirList, b>(d, dirListIn(d),
-      MkFenceAt(is, transport((n : Option<Plant>) => IsTrue(shut(n, nbAt<Plant>(g, nbP(q, d)))), sym(at))(
-        differsBy(l, nbAt<Plant>(g, nbP(q, d)), noTouch(g, r, q, d, l, at, inside, open, nbP(q, d), Refl))))));
+erased function sideOwned(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))),
+    t : Sides, b : Fence, o : SideOf(g, t, r, b)) -> Owned<Pos, Fence>(up(g, h), Fences(t), r, b) = switch o {
+  MkSideOf(q, d, is, inside, open) => MkOwned(q, underOf(g, h, rule, top, ok, pl, r, q, markLinked(g, h, rule, top, ok, r, r, q, inside, mr)),
+    MkAnyOf<Fence, Dir, FenceWays(t, q), dirList, b>(d, dirListIn(d), MkFenceAt(is, open)));
 }
+erased function ownedSide(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), r : Pos, t : Sides, b : Fence,
+    o : Owned<Pos, Fence>(up(g, h), Fences(t), r, b)) -> SideOf(g, t, r, b) = switch o {
+  MkOwned(x, u, w) => sideFrom(g, t, r, b, x, backOf<Pos>(Touches(g), x, r, linkedUp(g, h, rule, top, ok, x, r, u)), w);
+}
+erased function sideFrom(g : Garden, t : Sides, r : Pos, b : Fence, x : Pos, lx : Linked<Pos>(Touches(g))[r, x], w : AnyOf<Fence, Dir>(FenceWays(t, x), dirList, b)) -> SideOf(g, t, r, b) = switch w {
+  MkAnyOf(d, m, fa) => switch fa { MkFenceAt(e, open) => MkSideOf(x, d, e, lx, open); };
+}
+
+// PART 1'S RULE: a fence of the region is a side that needs a fence, of a plot linked to r (p is a plot)
+erased function boundSide(g : Garden, r : Pos, pr : PlotAt(g, r, r), b : Fence, o : Bound(g, r, b)) -> SideOf(g, fenceB(g), r, b) = switch pr {
+  MkPlotAt(e, l, at) => switch o {
+    MkBound(q, d, is, inside, open) => MkSideOf(q, d, is, inside, openAt(g, r, q, d, l, plantOn(g, r, q, l, at, inside), inside, open));
+  };
+}
+// the plant is the same all over a region
+erased function plantOn(g : Garden, r : Pos, q : Pos, l : Plant, at : Id<Option<Plant>>[atPos<Plant>(g, r), Some(l)], k : Linked<Pos>(Touches(g))[r, q])
+    -> Id<Option<Plant>>[atPos<Plant>(g, q), Some(l)] =
+  sameIs(l, atPos<Plant>(g, q), keepTo<Pos>(Touches(g), (z : Pos) => IsTrue(sameAs(l, atPos<Plant>(g, z))), (a, b, t, m) => plantFwd(g, l, a, b, t, m),
+    (a, b, t, m) => plantBwd(g, l, a, b, t, m), r, q, k)(transport((n : Option<Plant>) => IsTrue(sameAs(l, n)), sym(at))(natEqRefl(l))))
+erased function openAt(g : Garden, r : Pos, q : Pos, d : Dir, l : Plant, at : Id<Option<Plant>>[atPos<Plant>(g, q), Some(l)], inside : Linked<Pos>(Touches(g))[r, q],
+    open : (q2 : Pos, e : Id<Option<Pos>>[nbP(q, d), Some(q2)], l : Linked<Pos>(Touches(g))[r, q2]) -> Absurd) -> IsTrue(fenceB(g)(q, d)) =
+  transport((n : Option<Plant>) => IsTrue(shut(n, nbAt<Plant>(g, nbP(q, d)))), sym(at))(
+    differsBy(l, nbAt<Plant>(g, nbP(q, d)), noTouch(g, r, q, d, l, at, inside, open, nbP(q, d), Refl)))
 erased function differsBy(l : Plant, n : Option<Plant>, no : (e : Id<Option<Plant>>[n, Some(l)]) -> Absurd) -> IsTrue(differs(l, n)) = switch n {
   None => trivial;
   Some(l2) => differsAt(l, l2, natEq(l, l2), Refl, no);
@@ -823,14 +852,8 @@ erased function noTouch(g : Garden, r : Pos, q : Pos, d : Dir, l : Plant, at : I
   None => (e) => switch e { };
   Some(q2) => (e) => open(q2, eo, thenOf<Pos>(Touches(g), r, q, q2, inside, edgeOf<Pos>(Touches(g), q, q2, MkTouch(d, eo, l, at, e))));
 }
-erased function ownedBound(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), r : Pos, b : Fence, o : Owned<Pos, Fence>(up(g, h), Fences(g), r, b))
-    -> Bound(g, r, b) = switch o {
-  MkOwned(x, u, w) => ownedFence(g, r, b, x, backOf<Pos>(Touches(g), x, r, linkedUp(g, h, top, ok, x, r, u)), w);
-}
-erased function ownedFence(g : Garden, r : Pos, b : Fence, x : Pos, lx : Linked<Pos>(Touches(g))[r, x], w : AnyOf<Fence, Dir>(FenceWays(g, x), dirList, b)) -> Bound(g, r, b) = switch w {
-  MkAnyOf(d, m, fa) => switch fa {
-    MkFenceAt(e, open) => MkBound(x, d, e, lx, (q2, e2, l2) => shutOpen(g, r, x, d, q2, lx, l2, e2, atPos<Plant>(g, x), Refl, open));
-  };
+erased function sideBound(g : Garden, r : Pos, b : Fence, o : SideOf(g, fenceB(g), r, b)) -> Bound(g, r, b) = switch o {
+  MkSideOf(x, d, e, lx, open) => MkBound(x, d, e, lx, (q2, e2, l2) => shutOpen(g, r, x, d, q2, lx, l2, e2, atPos<Plant>(g, x), Refl, open));
 }
 // a side that needs a fence has no plot of the region across it: the plant is the same all over a region
 erased function shutOpen(g : Garden, r : Pos, x : Pos, d : Dir, q2 : Pos, lx : Linked<Pos>(Touches(g))[r, x], l2 : Linked<Pos>(Touches(g))[r, q2],
@@ -853,24 +876,55 @@ erased function plantBwd(g : Garden, l : Plant, a : Pos, b : Pos, t : Touch(g, a
 }
 
 // THE AREA AND THE PERIMETER OF A ROOT'S REGION are its hint's
-erased function areaIs(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))))
+erased function areaIs(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))))
     -> HowMany<Pos>(Region(g, r), sv(g, h, areaOf)(r)) =
   sameHowMany<Pos>(Owns<Pos, Pos>(up(g, h), Plots(g), r), Region(g, r), sv(g, h, areaOf)(r),
-    measured<Pos>(g, h, top, ok, areaOf, Plots(g), plotCount(g), (x) => ownPlot(g, x), (x, y, b, wx, wy, P, py) => plotOne(g, x, y, b, wx, wy, P, py),
-      (p, l, hn, at) => plotsAt(g, h, top, ok, p, l, hn, at), (p, at) => offPlot(g, h, p, at), r),
-    (b, o) => ownedRegion(g, h, top, ok, r, b, o),
-    (b, l) => regionOwned(g, h, top, ok, pl, r, mr, b, l))
-erased function perimeterIs(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))))
+    measured<Pos>(g, h, rule, top, ok, areaOf, Plots(g), plotCount(g), (x) => ownPlot(g, x), (x, y, b, wx, wy, P, py) => plotOne(g, x, y, b, wx, wy, P, py),
+      (p, l, hn, at) => plotsAt(g, h, rule, top, ok, p, l, hn, at), (p, at) => offPlot(g, h, p, at), r),
+    (b, o) => ownedRegion(g, h, rule, top, ok, r, b, o),
+    (b, l) => regionOwned(g, h, rule, top, ok, pl, r, mr, b, l))
+// THE LAW OF A RULE: at a root, the hint's fence is how many fences the specification counts
+function Law(W : Counting, rule : Rule) -> Type =
+  (g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, rule, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))))
+    -> HowMany<Fence>(W(g, r), sv(g, h, fenceOf)(r))
+// ... holds for any rule that counts the sides a test t accepts, if t's sides around a region are what W counts
+erased function countedIs(W : Counting, g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))), t : Sides,
+    same : (p : Pos, l : Plant, d : Dir, ep : Id<Option<Plant>>[atPos<Plant>(g, p), Some(l)]) -> Id<Bool>[pick<Bool>(d, counts(g, h, rule, p, l)), t(p, d)],
+    off : (p : Pos, d : Dir, ep : Id<Option<Plant>>[atPos<Plant>(g, p), None<Plant>]) -> Id<Bool>[t(p, d), false],
+    into : (b : Fence, o : SideOf(g, t, r, b)) -> W(g, r)(b), from : (b : Fence, w : W(g, r)(b)) -> SideOf(g, t, r, b)) -> HowMany<Fence>(W(g, r), sv(g, h, fenceOf)(r)) =
+  sameHowMany<Fence>(Owns<Pos, Fence>(up(g, h), Fences(t), r), W(g, r), sv(g, h, fenceOf)(r),
+    measured<Fence>(g, h, rule, top, ok, fenceOf, Fences(t), fenceCount(t), (x) => ownFences(t, x), (x, y, b, wx, wy, P, py) => fenceOne(t, x, y, b, wx, wy, P, py),
+      (p, l, hn, at) => fencesAt(g, h, rule, top, ok, t, same, p, l, hn, at), (p, at) => offFence(g, h, t, off, p, at), r),
+    (b, o) => into(b, ownedSide(g, h, rule, top, ok, r, t, b, o)),
+    (b, w) => sideOwned(g, h, rule, top, ok, pl, r, mr, t, b, from(b, w)))
+
+// Part 1's: `fenced` counts the sides that need a fence, and these are the perimeter
+erased function fencedIs(g : Garden, h : List<List<Hint>>, p : Pos, l : Plant, d : Dir, ep : Id<Option<Plant>>[atPos<Plant>(g, p), Some(l)])
+    -> Id<Bool>[pick<Bool>(d, counts(g, h, fenced, p, l)), fenceB(g)(p, d)] =
+  trans(fencedAt(l, around<L>(labelGrid<Plant, Hint>(g, h), p), d),
+    trans(cong((o : Option<L>) => differs(l, itemOf<Plant, Hint>(o)), sideIs(g, h, p, d)),
+      trans(cong((n : Option<Plant>) => differs(l, n), itemNb(g, h, nbP(p, d))),
+        sym(cong((o : Option<Plant>) => shut(o, nbAt<Plant>(g, nbP(p, d))), ep)))))
+erased function fencedAt(l : Plant, ns : List<Option<L>>, d : Dir) -> Id<Bool>[pick<Bool>(d, fenced(l, ns)), differs(l, itemOf<Plant, Hint>(pick<Option<L>>(d, sides<L>(ns))))] =
+  fencedBy(l, sides<L>(ns), d)
+erased function fencedBy(l : Plant, f : Four<Option<L>>, d : Dir)
+    -> Id<Bool>[pick<Bool>(d, switch f { MkFour(u, r, dn, lf) => MkFour(differs(l, itemOf<Plant, Hint>(u)), differs(l, itemOf<Plant, Hint>(r)), differs(l, itemOf<Plant, Hint>(dn)), differs(l, itemOf<Plant, Hint>(lf))); }),
+      differs(l, itemOf<Plant, Hint>(pick<Option<L>>(d, f)))] = switch f {
+  MkFour(u, r, dn, lf) => switch d { Up | Right | Down | Left => Refl; };
+}
+erased function fencedOff(g : Garden, p : Pos, d : Dir, ep : Id<Option<Plant>>[atPos<Plant>(g, p), None<Plant>]) -> Id<Bool>[fenceB(g)(p, d), false] =
+  cong((o : Option<Plant>) => shut(o, nbAt<Plant>(g, nbP(p, d))), ep)
+erased function plotHere(g : Garden, h : List<List<Hint>>, r : Pos, mr : IsTrue(rootIs(r, here(g, h, r)))) -> PlotAt(g, r, r) =
+  markedPlot(g, h, r, r, here(g, h, r), itemIs(g, h, r), mr)
+erased function perimeterIs(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, fenced, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r))))
     -> HowMany<Fence>(Perimeter(g, r), sv(g, h, fenceOf)(r)) =
-  sameHowMany<Fence>(Owns<Pos, Fence>(up(g, h), Fences(g), r), Perimeter(g, r), sv(g, h, fenceOf)(r),
-    measured<Fence>(g, h, top, ok, fenceOf, Fences(g), fenceCount(g), (x) => ownFences(g, x), (x, y, b, wx, wy, P, py) => fenceOne(g, x, y, b, wx, wy, P, py),
-      (p, l, hn, at) => fencesAt(g, h, top, ok, p, l, hn, at), (p, at) => offFence(g, h, p, at), r),
-    (b, o) => ownedBound(g, h, top, ok, r, b, o),
-    (b, o) => boundOwned(g, h, top, ok, pl, r, mr, b, o))
+  countedIs(Perimeter, g, h, fenced, top, ok, pl, r, mr, fenceB(g),
+    (p, l, d, ep) => fencedIs(g, h, p, l, d, ep), (p, d, ep) => fencedOff(g, p, d, ep),
+    (b, o) => sideBound(g, r, b, o), (b, o) => boundSide(g, r, plotHere(g, h, r, mr), b, o))
 
 // A ROOT IS ITS REGION'S FIRST PLOT: every plot of the region has it as its root, and comes at or after it
-erased function firstOf(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r)))) -> First(g, r) =
-  (q, l, k) => notBefore(g, h, pl, r, q, here(g, h, q), Refl, markLinked(g, h, top, ok, r, r, q, l, mr), k)
+erased function firstOf(g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), pl : Placed(g, h), r : Pos, mr : IsTrue(rootIs(r, here(g, h, r)))) -> First(g, r) =
+  (q, l, k) => notBefore(g, h, pl, r, q, here(g, h, q), Refl, markLinked(g, h, rule, top, ok, r, r, q, l, mr), k)
 erased function notBefore(g : Garden, h : List<List<Hint>>, pl : Placed(g, h), r : Pos, q : Pos, o : Option<L>, eo : Id<Option<L>>[here(g, h, q), o],
     m : IsTrue(rootIs(r, o)), k : IsTrue(posBefore(q, r))) -> Absurd = switch o {
   None => switch m { };
@@ -889,50 +943,57 @@ function priceIn(p : Pos, o : Option<L>) -> Int = switch o {
   Some(y) => switch y { MkLabelled(l, lab) => switch lab { None => 0; Some(hn) => posEq(hRoot(hn), p) ? binInt(hArea(hn)) * binInt(hFence(hn)) : 0; }; };
 }
 function priceOf(lg : List<List<L>>) -> (Pos) -> Int = (p : Pos) => priceIn(p, atPos<L>(lg, p))
-erased function priceAt(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), p : Pos, there : IsTrue(holdsAt<Plant>(always, atPos<Plant>(g, p))))
-    -> Price(g, p, priceOf(labelGrid<Plant, Hint>(g, h))(p)) =
-  priceBy(g, h, top, ok, pl, p, transport((n : Option<Plant>) => IsTrue(holdsAt<Plant>(always, n)), sym(itemIs(g, h, p)))(there), here(g, h, p), Refl)
-erased function priceBy(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), p : Pos,
-    there : IsTrue(holdsAt<Plant>(always, itemOf<Plant, Hint>(here(g, h, p)))), o : Option<L>, eo : Id<Option<L>>[here(g, h, p), o]) -> Price(g, p, priceIn(p, o)) = switch o {
+erased function priceAt(W : Counting, g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), law : Law(W, rule), pl : Placed(g, h), p : Pos, there : IsTrue(holdsAt<Plant>(always, atPos<Plant>(g, p))))
+    -> Price(W, g, p, priceOf(labelGrid<Plant, Hint>(g, h))(p)) =
+  priceBy(W, g, h, rule, top, ok, law, pl, p, transport((n : Option<Plant>) => IsTrue(holdsAt<Plant>(always, n)), sym(itemIs(g, h, p)))(there), here(g, h, p), Refl)
+erased function priceBy(W : Counting, g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), law : Law(W, rule), pl : Placed(g, h), p : Pos,
+    there : IsTrue(holdsAt<Plant>(always, itemOf<Plant, Hint>(here(g, h, p)))), o : Option<L>, eo : Id<Option<L>>[here(g, h, p), o]) -> Price(W, g, p, priceIn(p, o)) = switch o {
   None => switch transport((w : Option<L>) => IsTrue(holdsAt<Plant>(always, itemOf<Plant, Hint>(w))), eo)(there) { };
   Some(y) => switch y {
     MkLabelled(l, lab) => switch lab {
-      None => switch allPassAt<L>(fits(top), labelGrid<Plant, Hint>(g, h), ok, p, MkLabelled<Plant, Hint>(l, None<Hint>))(eo) { };
-      Some(hn) => priceCell(g, h, top, ok, pl, p, l, hn, eo, posEq(hRoot(hn), p), Refl);
+      None => switch allPassAt<L>(fits(rule, top), labelGrid<Plant, Hint>(g, h), ok, p, MkLabelled<Plant, Hint>(l, None<Hint>))(eo) { };
+      Some(hn) => priceCell(W, g, h, rule, top, ok, law, pl, p, l, hn, eo, posEq(hRoot(hn), p), Refl);
     };
   };
 }
-erased function priceCell(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), p : Pos, l : Plant, hn : Hint,
+// the two constructors with their implicits written out (W is only ever applied, so it isn't inferred)
+erased function skippedOf(W : Counting, g : Garden, p : Pos, k : Int, q : Pos, l : Linked<Pos>(Touches(g))[p, q], earlier : IsTrue(posBefore(q, p)), ek : Id<Int>[k, 0]) -> Price(W, g, p, k) =
+  Skipped<W, g, p, k>(q, l, earlier, ek)
+erased function countedOf(W : Counting, g : Garden, p : Pos, k : Int, a : Int, f : Int, first : First(g, p), area : HowMany<Pos>(Region(g, p), a), per : HowMany<Fence>(W(g, p), f),
+    ek : Id<Int>[k, a * f]) -> Price(W, g, p, k) =
+  Counted<W, g, p, k>(a, f, first, area, per, ek)
+erased function priceCell(W : Counting, g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), law : Law(W, rule), pl : Placed(g, h), p : Pos, l : Plant, hn : Hint,
     at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))], s : Bool, es : Id<Bool>[posEq(hRoot(hn), p), s])
-    -> Price(g, p, posEq(hRoot(hn), p) ? binInt(hArea(hn)) * binInt(hFence(hn)) : 0) {
+    -> Price(W, g, p, posEq(hRoot(hn), p) ? binInt(hArea(hn)) * binInt(hFence(hn)) : 0) {
   if (s) {
-    return countedAt(g, h, top, ok, pl, p, l, hn, at, transport((w : Option<L>) => IsTrue(rootIs(p, w)), sym(at))(idIsTrue(posEq(hRoot(hn), p), es)),
+    return countedAt(W, g, h, rule, top, ok, law, pl, p, l, hn, at, transport((w : Option<L>) => IsTrue(rootIs(p, w)), sym(at))(idIsTrue(posEq(hRoot(hn), p), es)),
       pickTrue<Int>(posEq(hRoot(hn), p), binInt(hArea(hn)) * binInt(hFence(hn)), 0, es));
   }
-  return Skipped(hRoot(hn), linkedUp(g, h, top, ok, p, hRoot(hn),
-      underOf(g, h, top, ok, pl, hRoot(hn), p, transport((w : Option<L>) => IsTrue(rootIs(hRoot(hn), w)), sym(at))(posRefl(hRoot(hn))))),
+  return skippedOf(W, g, p, posEq(hRoot(hn), p) ? binInt(hArea(hn)) * binInt(hFence(hn)) : 0, hRoot(hn), linkedUp(g, h, rule, top, ok, p, hRoot(hn),
+      underOf(g, h, rule, top, ok, pl, hRoot(hn), p, transport((w : Option<L>) => IsTrue(rootIs(hRoot(hn), w)), sym(at))(posRefl(hRoot(hn))))),
     upToBefore(hRoot(hn), p, andR(rootHere(hPar(hn), hRoot(hn), p), posUpTo(hRoot(hn), p), placedHere(g, h, pl, p, l, hn)(at)), es),
     pickFalse<Int>(posEq(hRoot(hn), p), binInt(hArea(hn)) * binInt(hFence(hn)), 0, es));
 }
-erased function countedAt(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), p : Pos, l : Plant, hn : Hint,
+erased function countedAt(W : Counting, g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), law : Law(W, rule), pl : Placed(g, h), p : Pos, l : Plant, hn : Hint,
     at : Id<Option<L>>[here(g, h, p), Some(MkLabelled<Plant, Hint>(l, Some(hn)))], mp : IsTrue(rootIs(p, here(g, h, p))), ek : Id<Int>[posEq(hRoot(hn), p) ? binInt(hArea(hn)) * binInt(hFence(hn)) : 0, binInt(hArea(hn)) * binInt(hFence(hn))])
-    -> Price(g, p, posEq(hRoot(hn), p) ? binInt(hArea(hn)) * binInt(hFence(hn)) : 0) =
-  Counted(binInt(hArea(hn)), binInt(hFence(hn)), firstOf(g, h, top, ok, pl, p, mp),
-    transportT<Option<L>>((w : Option<L>) => HowMany<Pos>(Region(g, p), valOf(areaOf, w)), at)(areaIs(g, h, top, ok, pl, p, mp)),
-    transportT<Option<L>>((w : Option<L>) => HowMany<Fence>(Perimeter(g, p), valOf(fenceOf, w)), at)(perimeterIs(g, h, top, ok, pl, p, mp)),
+    -> Price(W, g, p, posEq(hRoot(hn), p) ? binInt(hArea(hn)) * binInt(hFence(hn)) : 0) =
+  countedOf(W, g, p, posEq(hRoot(hn), p) ? binInt(hArea(hn)) * binInt(hFence(hn)) : 0, binInt(hArea(hn)), binInt(hFence(hn)), firstOf(g, h, rule, top, ok, pl, p, mp),
+    transportT<Option<L>>((w : Option<L>) => HowMany<Pos>(Region(g, p), valOf(areaOf, w)), at)(areaIs(g, h, rule, top, ok, pl, p, mp)),
+    transportT<Option<L>>((w : Option<L>) => HowMany<Fence>(W(g, p), valOf(fenceOf, w)), at)(law(g, h, top, ok, pl, p, mp)),
     ek)
 
 // THE TOTAL: what the plots add, in reading order
-erased function totalOf(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h), ps : List<Pos>,
+erased function totalOf(W : Counting, g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), law : Law(W, rule), pl : Placed(g, h), ps : List<Pos>,
     each : (p : Pos, m : Elem<Pos>[p, ps]) -> IsTrue(holdsAt<Plant>(always, atPos<Plant>(g, p))))
-    -> Total(g)[ps, sumOf<Pos>(priceOf(labelGrid<Plant, Hint>(g, h)), ps)] = switch ps {
-  Nil => TNil<g>;
-  Cons(p, rest) => TCons(priceAt(g, h, top, ok, pl, p, each(p, Here)), totalOf(g, h, top, ok, pl, rest, (q, m) => each(q, There(m))));
+    -> Total(W, g)[ps, sumOf<Pos>(priceOf(labelGrid<Plant, Hint>(g, h)), ps)] = switch ps {
+  Nil => TNil<W, g>;
+  Cons(p, rest) => TCons<W, g, p, rest, priceOf(labelGrid<Plant, Hint>(g, h))(p), sumOf<Pos>(priceOf(labelGrid<Plant, Hint>(g, h)), rest)>(
+    priceAt(W, g, h, rule, top, ok, law, pl, p, each(p, Here)), totalOf(W, g, h, rule, top, ok, law, pl, rest, (q, m) => each(q, There(m))));
 }
-erased function totalIs(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, h, top), pl : Placed(g, h))
-    -> Total(g)[plots(g), sumOfAcc<Pos>(priceOf(labelGrid<Plant, Hint>(g, h)), plots(g), 0)] =
-  transportT<Int>((k : Int) => Total(g)[plots(g), k], sym(sumOfAccIs<Pos>(priceOf(labelGrid<Plant, Hint>(g, h)), plots(g), 0)))(
-    totalOf(g, h, top, ok, pl, plots(g), (p, m) => whereOnly<Plant>(always, g, p, m)))
+erased function totalIs(W : Counting, g : Garden, h : List<List<Hint>>, rule : Rule, top : Bin, ok : OK(g, h, rule, top), law : Law(W, rule), pl : Placed(g, h))
+    -> Total(W, g)[plots(g), sumOfAcc<Pos>(priceOf(labelGrid<Plant, Hint>(g, h)), plots(g), 0)] =
+  transportT<Int>((k : Int) => Total(W, g)[plots(g), k], sym(sumOfAccIs<Pos>(priceOf(labelGrid<Plant, Hint>(g, h)), plots(g), 0)))(
+    totalOf(W, g, h, rule, top, ok, law, pl, plots(g), (p, m) => whereOnly<Plant>(always, g, p, m)))
 
 // ---------------------------------------------------------------------------
 // 6. Certified, or refused
@@ -941,26 +1002,26 @@ erased function totalIs(g : Garden, h : List<List<Hint>>, top : Bin, ok : OK(g, 
 // Challenge: "What is the total price of fencing all regions on your map?" The certified answer, if
 // the hints pass both tests. The labelled garden is built once and handed on with the equation that
 // says what it is.
-data Verdict(text : List<String>) { Certified(answer : Answer(text)) | Refused(why : String) }
+data Verdict(W : Counting, text : List<String>) { Certified(answer : Answer(W, text)) | Refused(why : String) }
 data Hints { MkHints(hints : List<List<Hint>>, top : Bin) }
 
-function certify(text : List<String>, read : Read<List<Plant>>(render, text), hs : Hints) -> Verdict(text) = switch hs {
-  MkHints(h, top) => certifyOn(text, read, h, top, labelGrid<Plant, Hint>(rowsOf(text, read), h), Refl);
+function certify(erased W : Counting, rule : Rule, erased law : Law(W, rule), text : List<String>, read : Read<List<Plant>>(render, text), hs : Hints) -> Verdict(W, text) = switch hs {
+  MkHints(h, top) => certifyOn(W, rule, law, text, read, h, top, labelGrid<Plant, Hint>(rowsOf(text, read), h), Refl);
 }
-function certifyOn(text : List<String>, read : Read<List<Plant>>(render, text), h : List<List<Hint>>, top : Bin, lg : List<List<L>>,
-    erased e : Id<List<List<L>>>[labelGrid<Plant, Hint>(rowsOf(text, read), h), lg]) -> Verdict(text) =
-  whenTrue(allPass<L>(fits(top), lg),
-    (ok) => placedOn(text, read, h, top, lg, e, ok),
-    Refused("refused: the hints don't fit the garden"))
-function placedOn(text : List<String>, read : Read<List<Plant>>(render, text), h : List<List<Hint>>, top : Bin, lg : List<List<L>>,
-    erased e : Id<List<List<L>>>[labelGrid<Plant, Hint>(rowsOf(text, read), h), lg], erased ok : IsTrue(allPass<L>(fits(top), lg))) -> Verdict(text) =
+function certifyOn(erased W : Counting, rule : Rule, erased law : Law(W, rule), text : List<String>, read : Read<List<Plant>>(render, text), h : List<List<Hint>>, top : Bin, lg : List<List<L>>,
+    erased e : Id<List<List<L>>>[labelGrid<Plant, Hint>(rowsOf(text, read), h), lg]) -> Verdict(W, text) =
+  whenTrue(allPass<L>(fits(rule, top), lg),
+    (ok) => placedOn(W, rule, law, text, read, h, top, lg, e, ok),
+    Refused<W, text>("refused: the hints don't fit the garden"))
+function placedOn(erased W : Counting, rule : Rule, erased law : Law(W, rule), text : List<String>, read : Read<List<Plant>>(render, text), h : List<List<Hint>>, top : Bin, lg : List<List<L>>,
+    erased e : Id<List<List<L>>>[labelGrid<Plant, Hint>(rowsOf(text, read), h), lg], erased ok : IsTrue(allPass<L>(fits(rule, top), lg))) -> Verdict(W, text) =
   whenTrue(gridIx<L>(placedAt, lg),
-    (pl) => Certified(MkAnswer(read, sumOfAcc<Pos>(priceOf(lg), plots(rowsOf(text, read)), 0), totalOn(rowsOf(text, read), h, top, lg, e, ok, pl))),
-    Refused("refused: a region's first plot is not where the hints say"))
-erased function totalOn(g : Garden, h : List<List<Hint>>, top : Bin, lg : List<List<L>>, e : Id<List<List<L>>>[labelGrid<Plant, Hint>(g, h), lg],
-    ok : IsTrue(allPass<L>(fits(top), lg)), pl : IsTrue(gridIx<L>(placedAt, lg))) -> Total(g)[plots(g), sumOfAcc<Pos>(priceOf(lg), plots(g), 0)] =
-  transportT<List<List<L>>>((z : List<List<L>>) => Total(g)[plots(g), sumOfAcc<Pos>(priceOf(z), plots(g), 0)], e)(
-    totalIs(g, h, top, transport<List<List<L>>>((z : List<List<L>>) => IsTrue(allPass<L>(fits(top), z)), sym(e))(ok),
+    (pl) => Certified<W, text>(MkAnswer<W, text>(read, sumOfAcc<Pos>(priceOf(lg), plots(rowsOf(text, read)), 0), totalOn(W, rule, law, rowsOf(text, read), h, top, lg, e, ok, pl))),
+    Refused<W, text>("refused: a region's first plot is not where the hints say"))
+erased function totalOn(W : Counting, rule : Rule, law : Law(W, rule), g : Garden, h : List<List<Hint>>, top : Bin, lg : List<List<L>>, e : Id<List<List<L>>>[labelGrid<Plant, Hint>(g, h), lg],
+    ok : IsTrue(allPass<L>(fits(rule, top), lg)), pl : IsTrue(gridIx<L>(placedAt, lg))) -> Total(W, g)[plots(g), sumOfAcc<Pos>(priceOf(lg), plots(g), 0)] =
+  transportT<List<List<L>>>((z : List<List<L>>) => Total(W, g)[plots(g), sumOfAcc<Pos>(priceOf(z), plots(g), 0)], e)(
+    totalIs(W, g, h, rule, top, transport<List<List<L>>>((z : List<List<L>>) => IsTrue(allPass<L>(fits(rule, top), z)), sym(e))(ok), law,
       transport<List<List<L>>>((z : List<List<L>>) => IsTrue(gridIx<L>(placedAt, z)), sym(e))(pl)))
 
 // ---------------------------------------------------------------------------
@@ -979,7 +1040,17 @@ effect function codeAt(code : Array<Int>, lens : Array<Int>, n : Int, w : Int, r
   if (r < 0 || r >= n || c < 0 || c >= arrayGetOr(lens, r, 0)!) { return -1; }
   return arrayGetOr(code, r * w + c, -1)!;
 }
-effect function hintsOf(rows : Garden) -{IO}-> Hints {
+// Which of a plot's sides count is the parameter `own`, how many of them the plot has.
+const Own : Type = (Array<Int>, Array<Int>, Int, Int, Int, Int) -{IO}-> Int;
+effect function openSides(code : Array<Int>, lens : Array<Int>, n : Int, w : Int, r : Int, c : Int) -{IO}-> Int {
+  const l = codeAt(code, lens, n, w, r, c)!;
+  let k = 0;
+  for (d of dirList) {
+    if (codeAt(code, lens, n, w, r + stepR(d), c + stepC(d))! !== l) { k = k + 1; }
+  }
+  return k;
+}
+effect function hintsOf(own : Own, rows : Garden) -{IO}-> Hints {
   let n = 0;
   let w = 0;
   const lens = arrayNew()!;
@@ -1043,12 +1114,8 @@ effect function hintsOf(rows : Garden) -{IO}-> Hints {
     const i = arrayGetOr(order, q, 0)!;
     const r = i / w;
     const c = i % w;
-    let own = 0;
-    for (d of dirList) {
-      if (codeAt(code, lens, n, w, r + stepR(d), c + stepC(d))! !== arrayGetOr(code, i, -1)!) { own = own + 1; }
-    }
     const a = arrayGetOr(area, i, 0)! + 1;
-    const f = arrayGetOr(fence, i, 0)! + own;
+    const f = arrayGetOr(fence, i, 0)! + own(code, lens, n, w, r, c)!;
     arraySet(area, i, a)!;
     arraySet(fence, i, f)!;
     const p = arrayGetOr(par, i, -1)!;
@@ -1077,20 +1144,21 @@ effect function hintsOf(rows : Garden) -{IO}-> Hints {
 // Helper: the direction numbered k in `dirList`'s order
 function dirAt(k : Int) -> Dir = k === 0 ? Up : (k === 1 ? Right : (k === 2 ? Down : Left))
 
-effect function report(text : List<String>) -{IO}-> String = switch readBack<List<Plant>>(render, guess, text) {
+effect function report(erased W : Counting, rule : Rule, erased law : Law(W, rule), own : Own, text : List<String>) -{IO}-> String = switch readBack<List<Plant>>(render, guess, text) {
   None => "refused: not a map of capital letters";
-  Some(read) => reportOn(text, read, hintsOf(rowsOf(text, read))!);
+  Some(read) => reportOn(W, rule, law, text, read, hintsOf(own, rowsOf(text, read))!);
 }
-function reportOn(text : List<String>, read : Read<List<Plant>>(render, text), hs : Hints) -> String = switch certify(text, read, hs) {
+function reportOn(erased W : Counting, rule : Rule, erased law : Law(W, rule), text : List<String>, read : Read<List<Plant>>(render, text), hs : Hints) -> String = switch certify(W, rule, law, text, read, hs) {
   Refused(why) => why;
-  Certified(answer) => shown(text, answer);
+  Certified(answer) => shown(W, text, answer);
 }
 
-effect function main() -{IO}-> Unit {
+effect function runWith(erased W : Counting, rule : Rule, erased law : Law(W, rule), own : Own) -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day12/input"; };
   const txt = switch readText(path)! { Some(t) => t; None => ""; };
-  print(report(exactLines(txt))!);
+  print(report(W, rule, law, own, exactLines(txt))!);
 }
+effect function main() -{IO}-> Unit = runWith(Perimeter, fenced, perimeterIs, openSides)!
 
 // ---------------------------------------------------------------------------
 // 8. Pinned at compile time
@@ -1124,17 +1192,24 @@ const smallHints : List<List<Hint>> =
   Cons(Cons(hint(1, 0, None<Dir>, 0, 4, 8), Cons(hint(1, 0, Some(Left), 1, 2, 4), Cons(hint(1, 2, None<Dir>, 0, 4, 10), Cons(hint(1, 3, None<Dir>, 0, 1, 4), Nil<Hint>)))),
   Cons(Cons(hint(1, 0, Some(Up), 1, 1, 2), Cons(hint(1, 0, Some(Up), 2, 1, 2), Cons(hint(1, 2, Some(Up), 1, 3, 7), Cons(hint(1, 2, Some(Left), 2, 2, 5), Nil<Hint>)))),
   Cons(Cons(hint(3, 0, None<Dir>, 0, 3, 8), Cons(hint(3, 0, Some(Left), 1, 2, 5), Cons(hint(3, 0, Some(Left), 2, 1, 3), Cons(hint(1, 2, Some(Up), 3, 1, 3), Nil<Hint>)))), Nil<List<Hint>>))));
-const smallFits : Id<Bool>[allPass<L>(fits(bn(3)), labelGrid<Plant, Hint>(smallRows, smallHints)), true] = Refl;
+const smallFits : Id<Bool>[allPass<L>(fits(fenced, bn(3)), labelGrid<Plant, Hint>(smallRows, smallHints)), true] = Refl;
 const smallPlaced : Id<Bool>[gridIx<L>(placedAt, labelGrid<Plant, Hint>(smallRows, smallHints)), true] = Refl;
 const smallSum : Id<Int>[sumOfAcc<Pos>(priceOf(labelGrid<Plant, Hint>(smallRows, smallHints)), plots(smallRows), 0), 140] = Refl;
 // So every total the specification allows for the map is 140.
-erased function smallTotal(n : Int, t : Total(smallRows)[plots(smallRows), n]) -> Id<Int>[n, 140] =
-  trans(oneTotal(smallRows, plots(smallRows), n, sumOfAcc<Pos>(priceOf(labelGrid<Plant, Hint>(smallRows, smallHints)), plots(smallRows), 0), t,
-      totalIs(smallRows, smallHints, bn(3), idIsTrue(allPass<L>(fits(bn(3)), labelGrid<Plant, Hint>(smallRows, smallHints)), smallFits),
+erased function smallTotal(n : Int, t : Total(Perimeter, smallRows)[plots(smallRows), n]) -> Id<Int>[n, 140] =
+  trans(oneTotal(Perimeter, smallRows, plots(smallRows), n, sumOfAcc<Pos>(priceOf(labelGrid<Plant, Hint>(smallRows, smallHints)), plots(smallRows), 0), t,
+      totalIs(Perimeter, smallRows, smallHints, fenced, bn(3), idIsTrue(allPass<L>(fits(fenced, bn(3)), labelGrid<Plant, Hint>(smallRows, smallHints)), smallFits), perimeterIs,
         idIsTrue(gridIx<L>(placedAt, labelGrid<Plant, Hint>(smallRows, smallHints)), smallPlaced))),
     smallSum)
 
 // The tests refuse a fence that forgets a side (the C region's root with 9), and a parent of another
 // plant (the D plot hung under the C next to it).
-const sideForgotten : Id<Bool>[allPass<L>(fits(bn(3)), labelGrid<Plant, Hint>(smallRows, setAt<Hint>(smallHints, pt(1, 2), hint(1, 2, None<Dir>, 0, 4, 9)))), false] = Refl;
-const otherPlant : Id<Bool>[allPass<L>(fits(bn(3)), labelGrid<Plant, Hint>(smallRows, setAt<Hint>(smallHints, pt(1, 3), hint(1, 2, Some(Left), 1, 1, 4)))), false] = Refl;
+const sideForgotten : Id<Bool>[allPass<L>(fits(fenced, bn(3)), labelGrid<Plant, Hint>(smallRows, setAt<Hint>(smallHints, pt(1, 2), hint(1, 2, None<Dir>, 0, 4, 9)))), false] = Refl;
+const otherPlant : Id<Bool>[allPass<L>(fits(fenced, bn(3)), labelGrid<Plant, Hint>(smallRows, setAt<Hint>(smallHints, pt(1, 3), hint(1, 2, Some(Left), 1, 1, 4)))), false] = Refl;
+
+// Part 2 counts other fences with the same certificate.
+export {
+  Plant, Garden, render, Touches, MkTouch, Region, Fence, MkFence, Bound, MkBound, Counting, Total, Answer, plots, oneTotal,
+  Hint, L, sameAs, differs, Rule, fits, placedAt, here, round, OK, Placed, itemNb, sideIs, rootIs, PlotAt, MkPlotAt, Sides, shut, fenceB, wayOf, plotOf,
+  SideOf, MkSideOf, boundSide, sideBound, plantOn, plotHere, counts, countedIs, priceOf, totalIs, always, sv, fenceOf, sameIs, codeAt, stepR, stepC, Own, runWith, bn, hint, smallRows
+}

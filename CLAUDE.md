@@ -224,9 +224,11 @@ element evolves on its own, and the recurrence `countCons`/`countOne`; `Levels<A
 `iterFixed` (`iter.fab`; an iterate of a homomorphism is one, a fixed point stays).
 From 2024 Day 12: `forest.fab` (`Under<A>(up)[x, y]`, a forest given by parent pointers, never run; `underRoot`, `underLinked`: a chain of parents
 ends at a marked root and is a `Linked` chain; `subtreeHowMany`: sizes that are a node's own count plus its children's, found in slots, are `HowMany`s
-of what lies under each node, for any measure), `grid.fab` G13 (`posBefore`/`posUpTo`, the reading order, with `beforeIrr`, `upToBefore`; `nbBack`;
-`whereOnly`: what `where` lists passes), `sumOf4` (`pairs.fab`; `sumOf` congruence over the four directions), and `addInt`, `binEqInt`, `add4`, `add4Int`
-(`bin.fab`; `Int` sums proven through binary, without `fable:intprops`).
+of what lies under each node, for any measure), `readorder.fab` (`posBefore`/`posUpTo`, the reading order, with `beforeIrr`, `upToBefore`; `nbBack`;
+`whereOnly`: what `where` lists passes), and `sum4.fab` (`addInt`, `binEqInt`, `add4`, `add4Int`: `Int` sums proven through binary, without
+`fable:intprops`; `sumOf4`: `sumOf` congruence over the four directions).
+From its part 2: `diagonals` with `diagonalsIs`, `diagonalSwap` (`around.fab`; the four diagonal neighbours out of the eight), and `linked.fab` K5
+(`firstOne`: if at most one edge leads into each thing, a class of `Linked` has at most one first element).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -242,7 +244,9 @@ that use it.
 **Which earlier days to rebuild.** An *addition* to `lib/` (a new function, lemma, section or module,
 and the import, export and header lines that come with it) changes nothing an earlier day uses: don't
 rebuild or re-run those days. Check the new code with `fable check lib/x.fab` and the day that uses
-it. Their committed plain bundles (`js/partN.js`) then lack the new definitions, since the plain
+it. **One exception: an addition to a shared module takes stack in the checker from every day that loads the
+module** (2024 Day 12 part 2). After one, also `fable check` the days closest to the limit, 2024 Day 9 part 2
+and 2024 Day 10 part 2, and put lemmas that few days need in a module of their own. The earlier days' committed plain bundles (`js/partN.js`) then lack the new definitions, since the plain
 bundle copies each imported module whole. That is harmless: nothing calls them. `scripts/run.sh` rebuilds a day's
 bundles whenever any `lib/*.fab` is newer, so running an earlier day rewrites its `js/`: `git checkout` those files, don't commit them. Only a *change* to
 an existing definition (its signature, its body, a lemma's statement or proof) needs the days that
@@ -465,7 +469,9 @@ level below and read back by an induction on the levels (2024 Day 11), and a par
 was a parameter of the specification, the answer's type, the certificate's index and the program from the start, with the specification a list of
 2 · 10¹⁴ stones that only types name (2024 Day 11 part 2), and connected components with their sizes from one breadth-first
 search: the spanning forest's parent pointers prove the labels exactly the regions, and sizes tested as "mine plus my children's" are proven
-to count what lies under each root by a theorem about subtrees, one forest for two measures (the plots and the fenced sides) (2024 Day 12).
+to count what lies under each root by a theorem about subtrees, one forest for two measures (the plots and the fenced sides) (2024 Day 12), and
+what is counted as a parameter of the whole certificate (a specification `W`, a rule of the test and a law between them), so that part 2 is a
+new rule and its law, with straight sections counted by their first fences and a theorem that every section has exactly one (2024 Day 12 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2125,7 +2131,7 @@ effect function main() -{IO}-> Unit {
 - **`eqSound` can't be copied out of `fable:intprops`**: it rests on host primitives, and in a non-`fable:` module naming one is
   ``scope error: `hostIntLtShift` is a host primitive of the standard library: only a `fable:` module names it — prove the law from `ltShift`,
   exported by `fable:intprops` ``. Every standard module with a sound `Int` equality goes through `fable:intprops`. For sums, compute in `Bin`
-  and carry the result to `Int` with `binEqInt` and `addInt` (`lib/bin.fab`).
+  and carry the result to `Int` with `binEqInt` and `addInt` (`lib/sum4.fab`).
 - **A projection `hn.parent` of a variable that a proof later splits doesn't reduce in hypotheses.** A lemma that switches `o : Option<L>` to
   `Some(y)`, then `y`, then its label `Some(hn)`, is refused with ``impossible arm … is reachable`` or a mismatch at `upIn(c, o)` when the
   test read `hn.parent`. In a control, `switch o { …; Some(h) => h.par; }` fails where `switch h { MkH(x, p) => p; }` checks. Read the fields of
@@ -2145,6 +2151,26 @@ effect function main() -{IO}-> Unit {
   with a loop. A one-row input of 20,000 is the stress test that finds it; squares and columns don't.
 - **Positions in reading order cost their size twice at scale**: the read-out `sumOfAcc(priceOf(lg), plots(g), 0)` looks each plot up with `atPos`
   (a walk over the rows), and roots are compared as unary positions, so the input ×10 took 7.6 s against 0.4 s for the input. Fine at puzzle size.
+
+### The release, 0.48.1 (2024 Day 12 part 2)
+
+- **What fills the checker's stack: one frame per recorded argument, over every module loaded.** After type checking, the release walks a list
+  of recorded arguments with a function that isn't a loop (`ok(rest) && ok(head)`). It records an argument whose type it can't see to be inhabited: an
+  element of an abstract type `A`, an `Id`, an `IsTrue`, a function hypothesis. node's default stack holds about 7,000 of them. So generic lemmas
+  with long parameter lists are what costs (`lib/pairs.fab` 1,120, `lib/howmany.fab` 776), and a flat module of 10,000 functions costs nothing.
+  Splitting a file doesn't help; *loading less* does. Counted with an instrumented scratch copy of the compiler.
+- **A one-line import can cost hundreds of them**: `lib/linked.fab` took `ltDown` from `lib/reach.fab` and loaded all of it (269); 2024 Day 10 part 2
+  took `consHead` from `lib/cut.fab` (125). Move such a lemma to a module that is loaded anyway. A module may re-export a name it imports, so the
+  old import path keeps working.
+- **An addition to `lib/` broke an earlier day.** 2024 Day 12 part 1's additions to `grid.fab`, `bin.fab` and `pairs.fab` pushed 2024 Day 10 part 2
+  to 7,169 recorded arguments: it no longer checked, and nothing told us, since additions weren't re-checked. They are modules of their own now.
+- **A part 2 that counts something else: make what is counted a parameter.** `W : Counting` (`(Garden, Pos) -> (Fence) -> Prop`) in the
+  specification, a `rule` in the test, and `Law(W, rule)` between them as an erased argument of the program; part 2 is one rule and one law.
+- **Count runs by their first element.** "Each straight section counts once" is the count of the fences that continue no other, a local
+  property. That this counts sections is a theorem in two halves: from any fence back to a first one (induction on the coordinate, `sectionStart`),
+  and no section has two (`firstOne`, `lib/linked.fab`).
+- **An instrumented compiler lies about its own limits**: a counter inside the overflowing function made its frame bigger, and days that
+  check with `fable` failed with the copy. Take counts from the copy, and pass or fail from the real one.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

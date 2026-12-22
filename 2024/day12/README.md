@@ -94,15 +94,16 @@ function First(g : Garden, p : Pos) -> Prop = (q : Pos, l : Linked<Pos>(Touches(
 ```
 
 ```fable
-data Price(g : Garden, p : Pos, k : Int) {
+data Price(W : Counting, g : Garden, p : Pos, k : Int) {
     Counted(a : Int, f : Int, first : First(g, p), area : HowMany<Pos>(Region(g, p), a),
-      per : HowMany<Fence>(Perimeter(g, p), f), ek : Id<Int>[k, a * f])
+      per : HowMany<Fence>(W(g, p), f), ek : Id<Int>[k, a * f])
   | Skipped(q : Pos, l : Linked<Pos>(Touches(g))[p, q], earlier : IsTrue(posBefore(q, p)), ek : Id<Int>[k, 0])
 }
 ```
 
-`posBefore` is new in `lib/grid.fab` (G13): the reading order on positions, row first. `Total(g)[ps, n]` adds the prices of the plots
-`ps`, the answer's type holds `Total(g)[plots(g), n]` for every plot, and `oneTotal` proves that this allows one n: a first plot can't be
+`W` is what is counted around a region: here `Perimeter`, every fenced side. It is a parameter because part 2 counts something else.
+`posBefore` is new, in [`lib/readorder.fab`](../../lib/readorder.fab): the reading order on positions, row first. `Total(W, g)[ps, n]` adds the prices of the plots
+`ps`, the answer's type holds `Total(W, g)[plots(g), n]` for every plot, and `oneTotal` proves that this allows one n: a first plot can't be
 `Skipped` (a region's plot would come before it), and areas and perimeters are unique (`oneHowMany`). So "the total price" is a number, and
 `printed` shows that the printed text is that number's.
 
@@ -117,7 +118,7 @@ each plot's subtree area is 1 plus its children's, and its subtree fence is its 
 are the region's area and perimeter. Every plot is queued once and reads its four neighbours twice: O(plots).
 
 ```fable
-effect function hintsOf(rows : Garden) -{IO}-> Hints {
+effect function hintsOf(own : Own, rows : Garden) -{IO}-> Hints {
 ```
 
 The program numbers plots r · w + c in `Array`s (w is the longest row; a shorter row's missing places have no plant), floods in reading
@@ -136,7 +137,7 @@ function closed(l : Plant, rt : Pos, o : Option<L>) -> Bool = sameAs(l, itemOf<P
 
 ```fable
 function areaOk(hn : Hint, f : Four<Option<L>>) -> Bool = binEq(hArea(hn), add(B1(BZ), kidsB(areaOf, f)))
-function fenceOk(l : Plant, hn : Hint, f : Four<Option<L>>) -> Bool = binEq(hFence(hn), add(ownB(l, f), kidsB(fenceOf, f)))
+function fenceOk(hn : Hint, f : Four<Option<L>>, fs : Four<Bool>) -> Bool = binEq(hFence(hn), add(ownB(fs), kidsB(fenceOf, f)))
 ```
 
 Every plot, with its four neighbours (`sides` of 2024 Day 6), passes:
@@ -146,11 +147,11 @@ Every plot, with its four neighbours (`sides` of 2024 Day 6), passes:
   rules out circles of reasons (2025 Day 7).
 - `binLeq(rank, top)`: no rank is above `top`, the deepest level of the search. The induction on subtrees needs a bound.
 - `areaOk`, `fenceOk`: the sizes are the plot's own plus its children's. A child is a neighbour whose parent points back (`kidOf`);
-  `ownB` counts the sides that face another plant or nothing.
+  `ownB` counts the sides `fs` that a *rule* picks. Part 1's rule, `fenced`, picks those that face another plant or nothing.
 
 A second walk (`gridIx`, which knows the position) tests each plot against its place: a plot without a parent is its own root, and no plot
 comes before its root (`posUpTo`). The first test is `allPass` over [`lib/around.fab`](../../lib/around.fab)'s neighbourhoods, with
-`fits(top)`; both are one pass over the map.
+`fits(rule, top)`; both are one pass over the map.
 
 ## 5. The proof
 
@@ -173,7 +174,7 @@ and p is not under its children, by the rank. So [`lib/howmany.fab`](../../lib/h
 [`lib/pairs.fab`](../../lib/pairs.fab)'s `unionHowMany` add the parts up. It is an induction on how far the rank still is from `top`.
 
 The day uses it twice (`measured<B>`): with W the plot itself (`PlotAt`, one each) the root's `area` counts the plots under it, and
-with W the plot's fenced sides (`FenceAt`, summed over the four directions with `sumOf4`, new in `lib/pairs.fab`) its `fence` counts
+with W the plot's fenced sides (`FenceAt`, summed over the four directions with `sumOf4`, new in [`lib/sum4.fab`](../../lib/sum4.fab)) its `fence` counts
 the sides. Then `areaIs` and `perimeterIs` move these counts to `Region` and `Perimeter` with `sameHowMany`: the plots under r are
 exactly r's region (above), and a side owned by a plot of the region whose neighbour is another plant, or nothing, is exactly a `Bound`
 (`ownedBound`, `boundOwned`: a neighbour of the same plant would be in the region).
@@ -182,14 +183,14 @@ exactly r's region (above), and a side owned by a plot of the region whose neigh
 `posUpTo`). At any other plot, its root comes before it, and it is `Skipped`. `totalIs` walks `plots(g)` and assembles the `Total`.
 
 **Sums in binary.** The test computes `add(B1(BZ), kidsB(areaOf, f))` in `Bin`; the theorem wants `Int`s. `binEqInt` turns a passing
-`binEq` into an `Id<Int>` between the `binInt`s, and `addInt` and `add4Int` (new in `lib/bin.fab`) say that `binInt` of a sum is the
+`binEq` into an `Id<Int>` between the `binInt`s, and `addInt` and `add4Int` (new in `lib/sum4.fab`) say that `binInt` of a sum is the
 sum of the `binInt`s. Each one is a chain of `binIntOk`, `addSound` and `plusInt`, all proven earlier. No `Int` equation is ever
 decided at run time.
 
 ## 6. The program
 
 ```fable
-function placedOn(text : List<String>, read : Read<List<Plant>>(render, text), h : List<List<Hint>>, top : Bin, lg : List<List<L>>,
+function placedOn(erased W : Counting, rule : Rule, erased law : Law(W, rule), text : List<String>, read : Read<List<Plant>>(render, text), h : List<List<Hint>>, top : Bin, lg : List<List<L>>,
 ```
 
 `certifyOn` runs the first test, `placedOn` the second, and only then builds the `Answer`. The number is `sumOfAcc` of each plot's price
@@ -198,8 +199,8 @@ as the hints give it (`priceIn`: area × fence at a root, 0 elsewhere). In the `
 
 ```
 const MkAnswer = (read, n) => ({ tag: "MkAnswer", read, n });
-function certifyOn(text, read, h, top, lg) {
-  return whenTrue(gridAll(part1$m$fits(top), Nil, lg), (ok) => placedOn(text, read, h, top, lg), Refused("refused: the hints don't fit the garden"));
+function certifyOn(rule, text, read, h, top, lg) {
+  return whenTrue(gridAll(part1$m$fits(rule, top), Nil, lg), (ok) => placedOn(rule, text, read, h, top, lg), Refused("refused: the hints don't fit the garden"));
 }
 ```
 
@@ -234,13 +235,13 @@ only uses that the two agree. With the pins removed the file checks; with them i
 at `smallSum`.
 
 `guess` has no pin: `stringCodeAt` doesn't compute in types (`Id<Option<Int>>[stringCodeAt("C", 0), Some(67)] = Refl` is refused), and
-printing back checks every line it reads anyway. `fable check` takes 36 s, of which the pins take about 10 s.
+printing back checks every line it reads anyway. `fable check` took 71 s on a loaded machine, and 56 s without the pins.
 
 ## 8. Try breaking it
 
 Each test the proof uses, deleted, is a type error. The first error appears where a proof spells the test out (2024 Day 10 part 2):
 
-- without `closedAll`: `closedAt` (``cannot unify IsTrue(cellOk(top, l, hn, f)) with IsTrue(both(closedAll(l, hn, f), treeOk(top, l, hn, f)))``);
+- without `closedAll`: `closedAt` (``cannot unify IsTrue(cellOk(top, l, hn, f, fs)) with IsTrue(both(closedAll(l, hn, f), treeOk(top, l, hn, f, fs)))``);
 - without the rank comparison in `upOk`, or without the same plant: `upRank`. With `upRank`'s restatement changed too, the plant's error
   moves to `upSame`, the lemma that needs "the parent has the same plant";
 - without `posUpTo` in `placedAt`: `placedHere`; with `rootHere` always true: `markTopBy`, which needs "a plot without a parent is the root";
@@ -271,9 +272,9 @@ cut short to find the cause checks: the overflow comes after everything has been
 $(readlink -f $(which fable)) check …` passed. node's default stack is about 984 KB. Measured by bisecting `--stack-size` on the import block alone:
 it needed 1,093 KB with `fable:intprops`, and 918 KB without it. `lib/letters.fab` was worth about 90 KB. The day's own declarations add to the
 same total: the first 757 lines needed 987 KB checked directly, and 990 KB checked through an import. So splitting the file into modules
-doesn't help, since the cost follows everything loaded. A flat module of 10,000 one-line functions checks,
-so the number of declarations alone doesn't decide it; we don't know what does. Without both modules the day needs between 900 and 940 KB, about 5% below the default. `scripts/` runs plain
-`fable`, so a day that needs a larger stack can't be built there.
+doesn't help, since the cost follows everything loaded. A flat module of 10,000 one-line functions checks, so the number of declarations
+doesn't decide it. Section 16 has what does, which we found only in part 2. `scripts/` runs plain `fable`, so a day that needs a larger stack
+can't be built there.
 
 **`eqSound` can't be copied out of `fable:intprops`.** It rests on host primitives, and outside a `fable:` module naming one is
 ``scope error: `hostIntLtShift` is a host primitive of the standard library: only a `fable:` module names it — prove the law from `ltShift`,
@@ -299,7 +300,7 @@ line, regions of one letter that don't touch (`same-letter-apart`), two regions 
 checkerboard, a 100 × 100 single region, one row of 12,000 plots (`long-row`), an empty input, and a lowercase letter (refused). [`results.md`](results.md) has every case under
 `fable run` and both bundles.
 
-## What is *not* proven
+## What is *not* proven (part 1)
 
 - **The specification**: `Plant` and `render`, `Touch` (with `nbP`), `Region`, `Fence`, `Bound`, `First` (with `posBefore`), `Price`, `Total`, and
   `plots`. In particular, that `where` lists each plot once is part of the specification's reading of "every region": `whereOnly` proves that
@@ -309,3 +310,210 @@ checkerboard, a 100 × 100 single region, one row of 12,000 plots (`long-row`), 
 - **Completeness of the certificate.** The proofs make every answer right, not every right answer printed: nothing proves that the hints the
   search builds pass the tests. The evidence is the cases, the input, the generated maps and the sweep, where no valid map was refused.
 - **The compiler** and the release's checker.
+
+# Part 2: sides instead of fences, one rule and one law
+
+**Puzzle.** The price of a region is now its area times its number of **sides**: "Each straight section of fence counts as a side,
+regardless of how long it is." The first map costs **80**, the O's with four X's **436**, an E-shaped region **236**, and the 10 × 10 example **1206**.
+One warning comes with it: two regions B that touch at a corner inside a region A don't let A's fence run on across the corner. That map costs **368**.
+
+The reference ([`reference/part2.py`](reference/part2.py)) counts sides by joining neighbouring fences, and checks itself with the corners (a region has
+as many sides as corners): **869070**.
+
+**Plan.**
+
+1. Part 1's certificate counts fenced sides of plots. Make *what it counts* a parameter: `W` in the specification, a rule in the test, and
+   a law between them.
+2. Count each straight section once, at its first fence: a fence that continues no other. That is a property of one side of one plot, so
+   part 1's forest adds it up as it is.
+3. Prove that this counts sections: every fence is on a section with a first fence, and no section has two.
+
+Today's ideas:
+
+- **A certificate with its measure as a parameter.** Part 2 adds a specification, a test and the proof that they agree at a root. The forest, the regions,
+  the total and the program are part 1's.
+- **Count a class by its first element.** "How many runs" is not a local question. "How many things start a run" is, and it needs a theorem to be the same number.
+
+## 11. What changes: the counting
+
+```fable
+const Counting : Type 1 = (Garden, Pos) -> (Fence) -> Prop;
+```
+
+```fable
+const Rule : Type = (Plant, List<Option<L>>) -> Four<Bool>;
+```
+
+```fable
+function Law(W : Counting, rule : Rule) -> Type =
+```
+
+`W(g, p)` is a property of fences: part 1's `Perimeter` says "a fence of p's region". `Counting` lives in `Type 1`, since it is a type of
+predicates (§9: universes). A rule looks at a plot and its ring of eight neighbours, and says which of the four sides count. `Law(W, rule)`
+says that at a region's root the hint's last number is a `HowMany` of `W`. Part 1's file is now about any `W` and `rule` with a `Law`, and its `main`
+is one line:
+
+```fable
+effect function main() -{IO}-> Unit = runWith(Perimeter, fenced, perimeterIs, openSides)!
+```
+
+Part 2's `main` has the same form:
+
+```fable
+effect function main() -{IO}-> Unit = runWith(Sections, begins, sectionsIs, startSides)!
+```
+
+The law is an `erased` argument: a program can't be built without it, and it isn't in the JavaScript. The last argument is the hint's
+plain code, how many sides of a plot count, and it is not trusted.
+
+`countedIs` gives a `Law` from a test by position, `t : (Pos, Dir) -> Bool`: the rule agrees with t at every plot, and the sides of the region that t accepts
+are exactly what `W` counts. So each part proves two things about its test, and nothing about trees.
+
+## 12. The specification: a side is a first fence
+
+```fable
+function back(d : Dir) -> Dir = switch d { Up | Down => Left; Right | Left => Up; }
+```
+
+```fable
+prop GoesOn(g : Garden, p : Pos, a : Fence, b : Fence) {
+  MkGoesOn(q1 : Pos, q : Pos, d : Dir, ea : Id<Fence>[a, MkFence(q1, d)], eb : Id<Fence>[b, MkFence(q, d)],
+    e : Id<Option<Pos>>[nbP(q, back(d)), Some(q1)], pa : Bound(g, p, a), pb : Bound(g, p, b))
+}
+```
+
+Fence b goes on where fence a ends: both are fences of p's region, a's plot is one step back from b's, and both are on the **same side d** of
+their plots. That one d is the puzzle's warning. Where two B's touch at a corner, A's fences on the line between them face down on one half and up on the
+other, so the ways differ and nothing goes on.
+
+```fable
+prop Side(g : Garden, p : Pos, b : Fence) {
+  MkSide(piece : Bound(g, p, b), first : (a : Fence, k : GoesOn(g, p, a, b)) -> Absurd)
+}
+```
+
+"The number of sides" is then `HowMany<Fence>(Sections(g, p), n)`: exactly n fences of the region continue no other.
+
+**Is that the number of straight sections?** The puzzle's section is a maximal run of fences, which is a class of `Linked` over `GoesOn`. Counting classes by
+their first elements is right if each class has exactly one, and that is a claim to prove, not a remark. Two theorems do it:
+
+```fable
+erased function sectionStart(g : Garden, r : Pos, pr : PlotAt(g, r, r), b : Fence, piece : Bound(g, r, b)) -> StartOf(g, r, b) = startFrom(g, r, pr, before(b), b, Refl, piece)
+```
+
+*At least one*: from any fence of the region, go back along its section until nothing goes on into it. It ends, since each step back lowers the column (or the
+row) by one: an induction on `before(b)`, how many plots are before it.
+
+```fable
+erased function oneSide(g : Garden, r : Pos, s : Fence, t : Fence, a : Side(g, r, s), b : Side(g, r, t), l : Linked<Fence>(Runs(g, r))[s, t], P : (Fence) -> Prop, h : P(t)) -> P(s) = switch a {
+```
+
+*At most one*: two first fences on one section are the same fence. It is stated in Leibniz's form ("whatever holds of t holds of s"), as on 2025 Day 11, because the
+proof takes a `prop` apart and so may only conclude a `Prop`. The general part is new in [`lib/linked.fab`](../../lib/linked.fab) (K5):
+
+```fable
+erased function firstOne<A>(edge : (A, A) -> Prop, oneInto : (a : A, c : A, b : A, e : edge(a, b), e2 : edge(c, b), P : (A) -> Prop, h : P(c)) -> P(a),
+```
+
+If at most one edge leads into each thing (`oneInto`), two linked things that no edge leads into are one. `Linked` chains go back and forth, so the proof can't
+follow one direction. It shows that every edge keeps "leads back to s" both ways (`Behind`), and 2025 Day 8's `keepTo` carries it along the chain. Then t leads back
+to s, and since nothing leads into t, t is s.
+
+The program doesn't use these two theorems. They are there for the specification: they say that `Side` means what the puzzle calls a side.
+
+## 13. The test, and its proof
+
+```fable
+function comes(l : Plant, b : Option<Plant>, c : Option<Plant>) -> Bool = both(sameAs(l, b), differs(l, c))
+function starts(l : Plant, n : Option<Plant>, b : Option<Plant>, c : Option<Plant>) -> Bool = both(differs(l, n), not(comes(l, b, c)))
+```
+
+A side starts a section if it needs a fence (the neighbour n across it is another plant or nothing), and the plot b one step back doesn't bring one: b is another
+plant, or the plot c across from b is the same plant. n and b are neighbours, and c is a diagonal one. All are in the ring of eight that
+[`lib/around.fab`](../../lib/around.fab)'s walk hands to the test, so the test stays one pass. The ring's diagonals are read by the new `diagonals`, with
+`diagonalsIs` for where they are.
+
+```fable
+function beginsBy(l : Plant, f : Four<Option<L>>, k : Four<Option<L>>) -> Four<Bool> = switch f {
+  MkFour(u, r, dn, lf) => switch k {
+    MkFour(ur, dr, dl, ul) => MkFour(startL(l, u, lf, ul), startL(l, r, u, ur), startL(l, dn, lf, dl), startL(l, lf, u, ul));
+  };
+}
+```
+
+`beginsIs` proves this table equal to the test by position (`startB`), one direction at a time, so a wrong diagonal in it is a type error. `sideInto` and `sideOut` relate the test to
+`Side`: a passing test leaves no fence that could go on into this one (`comesFrom`), and if the test found one, it would *be* a fence of the region
+that goes on (`beforeAt`: b is the same plant next to a plot of the region, so it is in the region, and its side is open). `sectionsIs` gives these to `countedIs`.
+
+## 14. Pins
+
+- `smallDiscount`: every total the specification allows for the first map is 80. The hints are part 1's with other last numbers.
+- `cornerDiscount`: the heart of the puzzle's last map, `AAAA / ABAA / AABA / AAAA`, costs 176: 14 plots with 12 sides, and two B's with 4 sides each.
+
+The second is there for the warning. A fence that ran on past the corner would leave the A region 10 sides, and a total of 148. That is what the
+reference gives with `--blind`, which joins fences on one line whatever side they are on. On our input the blind reading gives 861040 instead of
+869070.
+
+`fable check` of `part2.fab` checks part 1 again, with its pins. On the same loaded machine it took 73–75 s without part 2's
+own pins, and 100–135 s with them; the two tests on the two maps are what costs, not the two theorems applied to them.
+
+## 15. Try breaking it
+
+Weaken the specification or the test, and the proof no longer fits:
+
+- a test that counts every fence (`comes` ignored): ``cannot unify Id<Bool>[startAt(g, p, d, Some<Plant>(l)), startAt(g, p, d, atPos<Plant>(g, p))] with …`` in `beginsIs`,
+  which spells the test out;
+- `comes` without the plot across from b, so that any plant of the region behind it continues the side:
+  ``cannot unify IsTrue(comesTo(g, l, d, o)) with IsTrue(both(sameAs(l, atPos<Plant>(g, q1)), differs(l, nbAt<Plant>(g, nbP(q1, d)))))`` in `beforeOf`'s call of `boundOf`;
+- the wrong diagonal for the top side in `beginsBy`, or `back` turned round for `Up` and `Down`: `beginsPick`;
+- `GoesOn` between opposite sides (`MkFence(q, opp(d))`): ``cannot unify Id<Fence>[b, MkFence(x, d)] with Id<Fence>[b, MkFence(x, opp(d))]``.
+
+Bugs in the hints are refusals. A `startSides` that forgets the diagonal, or counts every fence, prints `refused: the hints don't fit the garden` on the example,
+the input and the small maps.
+
+[`reference/sweep.py`](reference/sweep.py) now runs both parts, and checks on each map that sides and corners agree.
+With seeds 1 and 2, 600 maps gave no differences, and only the maps with stray characters were refused.
+
+## 16. FableScript: what fills the checker's stack
+
+Part 1 ran into ``the compiler ran out of JavaScript stack`` and avoided two large modules without knowing why that helped. Part 2 needed more
+lemmas, so we counted what the compiler does, in a scratch copy of it.
+
+After type checking, the release goes over a list of arguments it has recorded and checks each. The function that does so calls itself on the rest of the list
+*before* it checks the head, so it isn't a loop: one stack frame per entry. An argument is recorded if the checker can't see that its type is inhabited: an element of
+an abstract type `A`, an `Id<…>`, an `IsTrue<…>`, a function that is a hypothesis. The list spans **every module loaded**, and node's default stack holds
+about 7,000 entries. This explains what we had measured: a flat module of 10,000 functions records nothing, and generic lemmas with long
+parameter lists record a lot (`lib/pairs.fab` 1,120, `lib/howmany.fab` 776).
+
+Two things follow:
+
+- **Load less.** `lib/linked.fab` imported one lemma, `ltDown`, from `lib/reach.fab`, and so every user of `linked.fab` loaded all of `reach.fab` (269
+  entries). `ltDown` is a fact about `Nat` and is in `lib/natprops.fab` now.
+- **An addition to a shared module can break another day.** Part 1 of this day had added lemmas to `lib/grid.fab`, `lib/bin.fab` and `lib/pairs.fab`. We
+  re-checked no earlier day, since additions change nothing an earlier day uses. But 2024 Day 10 part 2 was close to the limit, and those
+  additions pushed it to 7,169 entries: it no longer checked. The additions are now two modules of their own, `lib/readorder.fab` and `lib/sum4.fab`,
+  and Day 10 is back to 6,913.
+
+This part records 6,700. It checks with a stack of 945 KB, and not with 920 KB; the default is about 984 KB.
+
+## 17. Running it
+
+```
+fable run 2024/day12/part2.fab 2024/day12/example      # 1206
+fable run 2024/day12/part2.fab 2024/day12/input
+scripts/run.sh 2024 12 2                                # both bundles, with timings
+python3 2024/day12/reference/part2.py 2024/day12/input --blind   # what joining across a corner would give
+```
+
+On the input both bundles take 0.4–0.5 s, as part 1's do: the rule reads three plots per side instead of one, in the ring the test already has. The input ×3 takes
+1.2 s and ×10 7.6 s, for the reasons in section 6. In the JavaScript, `sectionsIs`, `sectionStart` and `oneSide` are gone, and `certifyOn(rule, text, …)` has no `W` and no law.
+
+New cases: the E shape (`e-shape`), the puzzle's last map and its heart (`diagonal`, `diagonal-small`), and a corner where the two inner regions touch the map's
+edge (`diagonal-edge`).
+
+## What is *not* proven (part 2)
+
+Part 1's list, with `Perimeter` replaced by `back`, `GoesOn`, `Side` and `Sections` in the specification. That a section has exactly one first fence *is* proven
+(`sectionStart`, `oneSide`). What stays a reading of the puzzle is that a "straight section of fence" is a run of `GoesOn` steps. That a region has as many sides as
+corners is only checked, by the reference and the sweep. Nothing proves that the hints `startSides` builds pass the test; the
+cases, the input and the sweep are the evidence.

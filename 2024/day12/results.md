@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 6736 lines, `js/part1.opt.js`: 1650 lines.
+`js/part1.js`: 6804 lines, `js/part1.opt.js`: 1814 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -15,6 +15,10 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `input` | `1431440` | same | same |
 | `cases/blank-line` | `24` | same | same |
 | `cases/checker` | `3600` | same | same |
+| `cases/diagonal` | `1184` | same | same |
+| `cases/diagonal-edge` | `120` | same | same |
+| `cases/diagonal-small` | `344` | same | same |
+| `cases/e-shape` | `692` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/four-by-four` | `140` | same | same |
 | `cases/inside` | `772` | same | same |
@@ -28,5 +32,33 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/rings` | `644` | same | same |
 | `cases/same-letter-apart` | `76` | same | same |
 | `cases/snake` | `6913860` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6967 lines, `js/part2.opt.js`: 1737 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `1206` | same | same |
+| `input` | `869070` | same | same |
+| `cases/blank-line` | `16` | same | same |
+| `cases/checker` | `3600` | same | same |
+| `cases/diagonal` | `368` | same | same |
+| `cases/diagonal-edge` | `78` | same | same |
+| `cases/diagonal-small` | `176` | same | same |
+| `cases/e-shape` | `236` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/four-by-four` | `80` | same | same |
+| `cases/inside` | `436` | same | same |
+| `cases/interlocked` | `36` | same | same |
+| `cases/long-row` | `48000` | same | same |
+| `cases/lowercase` | `refused: not a map of capital letters` | same | same |
+| `cases/one-plot` | `4` | same | same |
+| `cases/one-region` | `40000` | same | same |
+| `cases/one-row` | `24` | same | same |
+| `cases/ragged` | `56` | same | same |
+| `cases/rings` | `196` | same | same |
+| `cases/same-letter-apart` | `76` | same | same |
+| `cases/snake` | `230340` | same | same |
 
 **All builds agree with `fable run`.**

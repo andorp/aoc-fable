@@ -44,7 +44,7 @@ import { Id, Refl, cong, trans, sym } from "fable:id"
 import { transportT } from "./id.fab"
 import { natLeq, natToInt } from "fable:nat"
 import { natEq, dbl, succIf, apart } from "./nat.fab"
-import { plusZero, plusSucc, dblAdd, mulDbl, dblInj, predEq, natLeqTrans, leqSucc, dblMono, apartSym, apartPlus, halfLeq, halfLt, natSound, natEqOf, plusInt } from "./natprops.fab"
+import { plusZero, plusSucc, dblAdd, mulDbl, dblInj, predEq, natLeqTrans, leqSucc, dblMono, apartSym, apartPlus, halfLeq, halfLt, natSound, natEqOf } from "./natprops.fab"
 
 // `binEq` is complete too (2025 Day 8): numbers with the same value are equal by it, so it is an equivalence
 // (`binEqSym`, `binEqTrans`), which a proof about marks that a program compares with `binEq` needs.
@@ -489,27 +489,8 @@ erased function binEqIs(a : Bin, b : Bin) -> Id<Bool>[binEq(a, b), natEq(toNat(a
   sameBy(binEq(a, b), natEq(toNat(a), toNat(b)), (h) => isTrueId(natEq(toNat(a), toNat(b)), natEqOf(toNat(a), toNat(b), binSound(a, b, h))),
     (e) => binComplete(a, b)(natSound(toNat(a), toNat(b), idIsTrue(natEq(toNat(a), toNat(b)), e))))
 
-// AS AN `Int` (2024 Day 12): a sum and an equality of binary numbers are those of their `Int`s, from
-// `addSound`, `binSound` and lib/natprops.fab's `plusInt`. A count kept in binary is then tested with
-// `binEq` and `add`, and the proof reaches `Int` equations with no `fable:intprops` (whose `eqSound`
-// would read the same test on `Int`s with `===`).
-erased function addInt(a : Bin, b : Bin) -> Id<Int>[binInt(add(a, b)), binInt(a) + binInt(b)] =
-  trans(binIntOk(add(a, b)), trans(cong((n : Nat) => natToInt(n), addSound(a, b)), trans(plusInt(toNat(a), toNat(b)),
-    trans(cong((z : Int) => z + natToInt(toNat(b)), sym(binIntOk(a))), cong((z : Int) => binInt(a) + z, sym(binIntOk(b)))))))
-erased function binEqInt(a : Bin, b : Bin, h : IsTrue(binEq(a, b))) -> Id<Int>[binInt(a), binInt(b)] =
-  trans(binIntOk(a), trans(cong((n : Nat) => natToInt(n), binSound(a, b, h)), sym(binIntOk(b))))
-
-// four numbers added, and as `Int`s: the right side is what `sumOf` over a list of four (lib/pairs.fab) unfolds to
-function add4<K>(F : (K) -> Bin, a : K, b : K, c : K, d : K) -> Bin = add(F(a), add(F(b), add(F(c), add(F(d), BZ))))
-erased function add4Int<K>(F : (K) -> Bin, a : K, b : K, c : K, d : K)
-    -> Id<Int>[binInt(add4<K>(F, a, b, c, d)), binInt(F(a)) + (binInt(F(b)) + (binInt(F(c)) + (binInt(F(d)) + 0)))] =
-  trans(addInt(F(a), add(F(b), add(F(c), add(F(d), BZ)))),
-    cong((z : Int) => binInt(F(a)) + z, trans(addInt(F(b), add(F(c), add(F(d), BZ))),
-      cong((z : Int) => binInt(F(b)) + z, trans(addInt(F(c), add(F(d), BZ)),
-        cong((z : Int) => binInt(F(c)) + z, addInt(F(d), BZ)))))))
-
 export { binLeByComplete, binLeqIs, binLtIs, binEqIs, natLeqZero, subBy, sub, apartBin, apartIs, apartIsBy, apartIsSound,
          Bin, BZ, B0, B1, toNat, inc, add, mul, isZero, binEq, incSound, addSound, mulSound, zeroSound, binSound, lenBin, lenBinSound, binOfFuel,
          binLeBy, binLeq, posSound, binLeBySound, binLeqSound, binLt, binLtSound,
          natBinOnto, natBin, natBinOntoSound, natBinSound, dblZero, zeroOf, evenOdd2, binComplete, binEqSym, binEqTrans,
-         lowBit, highBits, sumIsBy, sumIs, sumIsBySound, sumIsSound, binInt, dblInt, binIntOk, addInt, binEqInt, add4, add4Int }
+         lowBit, highBits, sumIsBy, sumIs, sumIsBySound, sumIsSound, binInt, dblInt, binIntOk }

@@ -4860,6 +4860,58 @@ function sides(ns) {
   }
 }
 
+function diagonals(ns) {
+  {
+    const $sw = ns;
+    switch ($sw.tag) {
+      case "Nil": { return MkFour(None, None, None, None); }
+      default: { let ul = $sw.head; let t1 = $sw.tail; {
+  const $sw = t1;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let t2 = $sw.tail; {
+  const $sw = t2;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let ur = $sw.head; let t3 = $sw.tail; {
+  const $sw = t3;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let t4 = $sw.tail; {
+  const $sw = t4;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let t5 = $sw.tail; {
+  const $sw = t5;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let dl = $sw.head; let t6 = $sw.tail; {
+  const $sw = t6;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let t7 = $sw.tail; {
+  const $sw = t7;
+  switch ($sw.tag) {
+    case "Nil": { return MkFour(None, None, None, None); }
+    default: { let dr = $sw.head; return MkFour(ur, dr, dl, ul); }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+  }
+} }
+    }
+  }
+}
+
 function Functional(step) {
   return "(y : A, t : A, z : A, step(y, t), step(y, z), P : (A) -> Prop, P(t)) -> P(z)";
 }

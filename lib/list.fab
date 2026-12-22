@@ -15,6 +15,7 @@
 //   - `tally` (how many elements pass a test) and `tallyLeq` (when f of one reading of a list implies g of another): 2025 Day 4 part 2;
 //     `tallyMap` (a test of the images is a test of the elements): 2024 Day 1; `sumCong` (functions equal at every element sum alike): its part 2;
 //     `tallyCong` (tests equal at every element count alike): 2024 Day 2;
+//   - `consHead`, `consTail` (one cell of a list taken apart, for any element type): 2024 Day 9, in lib/cut.fab until Day 12 part 2;
 //   - `appendAssoc` and `foldlAppend` (a left fold over two lists is a fold over the first, then the second): 2025 Day 6;
 //   - `foldlPush` (pushing every element onto a stack is reversing: the newest on top) and `mapCong` (functions
 //     equal at every element map a list alike): 2025 Day 6 part 2;
@@ -36,7 +37,7 @@ import { IsTrue } from "fable:prop"
 import { natEq, minN, shift, succIf } from "./nat.fab"
 import { predEq, succIfMono, plusZero, plusSucc, leqPlusL, leqPlusR, shiftS } from "./natprops.fab"
 import { transportT } from "./id.fab"
-import { Settles, refill } from "./option.fab"
+import { Settles, refill, someInj } from "./option.fab"
 import { andL, andR } from "./prop.fab"
 
 // ---------------------------------------------------------------------------
@@ -483,6 +484,15 @@ erased function nthLt<A>(xs : List<A>, c : Nat, x : A) -> (e : Id<Option<A>>[nth
   Cons(y, rest) => switch c { Z => (e) => Refl; S(k) => (e) => nthLt(rest, k, x)(e); };
 }
 
+// ---------------------------------------------------------------------------
+// L13. One cell of a list, for any element type (2024 Day 9, moved here from cut.fab)
+// ---------------------------------------------------------------------------
+
+erased function consHead<A>(x : A, r : List<A>, y : A, s : List<A>, e : Id<List<A>>[Cons(x, r), Cons(y, s)]) -> Id<A>[x, y] =
+  someInj<A>(x, y, cong((w : List<A>) => headOf<A>(w), e))
+erased function consTail<A>(x : A, r : List<A>, y : A, s : List<A>, e : Id<List<A>>[Cons(x, r), Cons(y, s)]) -> Id<List<A>>[r, s] =
+  cong((w : List<A>) => tailOf<A>(w), e)
+
 export {
   nth, headOf, tailOf, allSome, takeNat, dropNat,
   nthAppL, nthAppR, revOntoAt, nthRevOnto, nthTake, nthDrop,
@@ -494,5 +504,6 @@ export {
   setNth, nthSet, nilSet, sumNat, sumCong, sumSet, tally, tallyLeq, tallyMap, tallyCong,
   appendAssoc, foldlAppend, foldlPush, mapCong, lenMap, nthPast,
   numberFrom, tagOpt, numberAt,
-  removals, removalsLength, revOntoAppend, nthLt
+  removals, removalsLength, revOntoAppend, nthLt,
+  consHead, consTail
 }

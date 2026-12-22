@@ -49,7 +49,7 @@ import { Dir, Up, Right, Down, Left, Pos, MkPos, nbP, nbAt, atPos, Labelled, MkL
 import { Elem, Here } from "../../lib/elem.fab"
 import { HowMany, singleHowMany, sameHowMany, mapHowMany, Preimage, MkPreimage } from "../../lib/howmany.fab"
 import { noneHowMany, AnyOf, AnyOfs, MkAnyOf, sumOf, unionHowMany, sumOfAcc, sumOfAccIs, Counts, countsOf, oneCounts } from "../../lib/pairs.fab"
-import { consHead, consTail } from "../../lib/cut.fab"
+import { consHead, consTail } from "../../lib/list.fab"
 import { around, allPass, allPassAt, sides, sidesIs } from "../../lib/around.fab"
 import { Read, printsAs, readBack, exactLines } from "../../lib/reading.fab"
 import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9 } from "../../lib/decimal.fab"
