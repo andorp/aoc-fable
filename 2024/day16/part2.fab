@@ -1,0 +1,479 @@
+// 2024 Day 16, part 2: how many tiles are on at least one of the best paths through the maze.
+//
+//   fable run 2024/day16/part2.fab 2024/day16/example          # 45
+//   fable run 2024/day16/part2.fab 2024/day16/cases/example2   # 64
+//   fable run 2024/day16/part2.fab 2024/day16/input
+//
+// The tutorial is 2024/day16/README.md, "Part 2". Each definition below has a "Challenge:" note quoting the sentence of the
+// puzzle that makes it necessary. The maze, the rules and the table of lowest scores are part 1's.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day16/part2.md)
+// ===========================================================================
+//
+//   (a) "Every non-wall tile (S, ., or E) is equipped with places to sit"
+//                              -> nothing to do: no path passes a wall
+//   (b) "whether the tile is on one of the best paths through the maze"
+//                              -> `Through` (lib/shortest.fab): a path from S to E with a score of n that passes a stand;
+//                                 `OnBest`: n is the lowest score, and the stand is on this tile, facing any way (section 1)
+//   (c) "which tiles are part of any best path through the maze, including the S and E tiles"
+//                              -> a path passes the stands it starts and ends at, too (`Upto`, lib/shortest.fab)
+//   (d) "How many tiles are part of at least one of the best paths through the maze?"
+//                              -> `HowMany` (lib/howmany.fab): exactly n places, however many paths there are       (section 1)
+//
+// If there is no way through the maze, there is no best path either. The program says so, with part 1's proof.
+//
+// Part 1's table holds the lowest score of every stand. Going back from E over the moves that lead from one lowest score to
+// another marks the stands on the best paths. As before, nothing about this search is trusted: a second walk over the maze tests
+// the marks. A marked stand has a move to a marked stand whose score is exactly its own plus the cost, or it is on E with the
+// lowest score. A stand without a mark has no such move. Two theorems of lib/shortest.fab turn that into "exactly the stands on
+// the best paths".
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S, natAdd, natLt, natLeq } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayPush, arrayGetOr, arraySet, arrayFill, arrayLength } from "fable:array"
+import { both, not, andL, andR, isTrueId, idIsTrue, condThen, notBoth, oneOf2, Or, InL, InR, orCase } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, nbP, nbAt, atPos, Labelled, labelGrid, itemOf, labelOf, Four, MkFour, pick, opp, allDirs, dirIn, anyDirs, SomeDir, MkSomeDir, anyDirIs, anyDirOf, turnRight, turnLeft } from "../../lib/grid.fab"
+import { Bin, BZ, B0, B1, toNat, inc, add, incSound, addSound, sumIs, sumIsSound, binLeq, binLeqSound, binLt, binLtSound, binEq, binSound, binInt } from "../../lib/bin.fab"
+import { natToIntAcc } from "../../lib/nat.fab"
+import { leqLtAbsurd } from "../../lib/natprops.fab"
+import { Least, oneLeast } from "../../lib/largest.fab"
+import { HowMany, oneHowMany, sameHowMany } from "../../lib/howmany.fab"
+import { allPass, countPasses, countIs, passes, passAt, around } from "../../lib/around.fab"
+import { here, round, fitsFour, itemHere, sideIs, sideHere, fitsHere } from "../../lib/laid.fab"
+import { labelUnder, costReal, Through, MkThrough, viaCosts, labelOver, tight, viaMarkedBy, AtGoal, MkAtGoal, GoesOn, MkGoesOn, markReal } from "../../lib/shortest.fab"
+import { readBack, exactLines } from "../../lib/reading.fab"
+import { Tile, Wall, Floor, StartTile, EndTile, render, guess, isOpen, endAt, Maze, rowsOf, mazeOf, Stand, At, Starts, Move, Forward, Clockwise, Counter, Moves,
+  Finish, Finishes, thousand, Scores, L, scoreAt, tileAt, tileOk, endsWith, OK, seen, table, toTile, fromTile, scoreThere, reasonEnd, reason, notBelow, beside, lowMove,
+  noneLower, whyScore, endUnder, lowestIs, noneIs, Found, MkFound, search, five, noScores } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification and the answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "the best paths through the maze" end on E, facing any way.
+function endsAt(g : List<List<Tile>>, s : Stand) -> Bool = switch s { At(p, d) => endAt(atPos<Tile>(g, p)); }
+function Ends(g : List<List<Tile>>) -> (Stand) -> Prop = (s : Stand) => IsTrue(endsAt(g, s))
+
+// Challenge: "whether the tile is on one of the best paths through the maze". n is the lowest score of all, and some path from S to
+// E with a score of n passes the tile, facing some way.
+prop OnBest(g : List<List<Tile>>, turn : Bin, p : Pos) {
+  MkOnBest(n : Nat, low : Least(Finishes(g, turn), n), d : Dir, way : Through<Stand>(Starts(g), Moves(g, turn), Ends(g), n, At(p, d)))
+}
+function BestTile(g : List<List<Tile>>, turn : Bin) -> (Pos) -> Prop = (p : Pos) => OnBest(g, turn, p)
+
+// Challenge: "How many tiles are part of at least one of the best paths through the maze?" The maze, and the number with the proof
+// that exactly so many tiles are. Or the proof that there is no way through.
+data Seats(text : List<String>) {
+    Tiles(maze : Maze(text), n : Int, erased ok : HowMany<Pos>(BestTile(rowsOf(text, maze), thousand), n))
+  | NoPath(maze : Maze(text), erased none : (n : Nat, f : Finish(rowsOf(text, maze), thousand, n)) -> Absurd)
+}
+
+// Helper: the answer, as text. For a number: whatever count the specification allows, that is what gets printed.
+function told(erased text : List<String>, answer : Seats(text)) -> String = switch answer { Tiles(maze, n, ok) => showInt(n); NoPath(maze, none) => "no way"; }
+erased function toldIs(text : List<String>, maze : Maze(text), n : Int, ok : HowMany<Pos>(BestTile(rowsOf(text, maze), thousand), n),
+    m : Int, spec : HowMany<Pos>(BestTile(rowsOf(text, maze), thousand), m)) -> Id<String>[told(text, Tiles(maze, n, ok)), showInt(m)] =
+  cong((z : Int) => showInt(z), oneHowMany<Pos>(BestTile(rowsOf(text, maze), thousand), n, m, ok, spec))
+
+// ---------------------------------------------------------------------------
+// 2. The certificate: marks laid over part 1's table
+// ---------------------------------------------------------------------------
+
+// Helper: what the search says about a tile: for each way to face, is it on a best path? The marks are laid over the maze
+// with its scores, so a tile now carries both.
+const Marks : Type = Four<Bool>;
+const LL : Type = Labelled<L, Marks>;
+const noMarks : Marks = MkFour(false, false, false, false);
+function marksOf(o : Option<LL>) -> Marks = switch labelOf<L, Marks>(o) { None => noMarks; Some(m) => m; }
+function markAt(o : Option<LL>, d : Dir) -> Bool = pick<Bool>(d, marksOf(o))
+function scored(o : Option<LL>) -> Option<L> = itemOf<L, Marks>(o)
+
+// Helper: a move of cost k from a stand with score t, to one with the score o and the mark m.
+// It goes on along a best path: the other has a mark, its score is exactly t + k, and not above the answer.
+function goesTo(best : Bin, t : Bin, k : Bin, o : Option<Bin>, m : Bool) -> Bool = switch o { None => false; Some(b) => m ? both(sumIs(b, k, t), binLeq(b, best)) : false; }
+// It doesn't: the other has no mark, or there is a better way to it than from here (s is t + k).
+function spare(s : Bin, o : Option<Bin>, m : Bool) -> Bool = m ? (switch o { None => true; Some(b) => binLt(b, s); }) : true
+
+// The tests of a tile x with score t, facing d; `a` is the tile ahead, and xm, am are the two with their marks.
+// What a mark needs: the end with the lowest score, or a move that goes on.
+function onPath(turn : Bin, best : Bin, x : Option<L>, xm : Option<LL>, a : Option<L>, am : Option<LL>, d : Dir, t : Bin) -> Bool =
+  both(endAt(tileAt(x)), binEq(t, best)) ? true
+    : (both(isOpen(tileAt(a)), goesTo(best, t, B1(BZ), scoreAt(a, d), markAt(am, d))) ? true
+    : (goesTo(best, t, turn, scoreAt(x, turnRight(d)), markAt(xm, turnRight(d))) ? true : goesTo(best, t, turn, scoreAt(x, turnLeft(d)), markAt(xm, turnLeft(d)))))
+// What a missing mark needs: neither of them.
+function offPath(turn : Bin, best : Bin, x : Option<L>, xm : Option<LL>, a : Option<L>, am : Option<LL>, d : Dir, t : Bin) -> Bool =
+  both(endAt(tileAt(x)) ? binLt(best, t) : true, both(isOpen(tileAt(a)) ? spare(inc(t), scoreAt(a, d), markAt(am, d)) : true,
+    both(spare(add(turn, t), scoreAt(x, turnRight(d)), markAt(xm, turnRight(d))), spare(add(turn, t), scoreAt(x, turnLeft(d)), markAt(xm, turnLeft(d))))))
+
+// The test of one way to face: m is its mark, o its score. Where a reindeer can't be, there is no mark.
+function markBy(turn : Bin, best : Bin, m : Bool, o : Option<Bin>, x : Option<L>, xm : Option<LL>, a : Option<L>, am : Option<LL>, d : Dir) -> Bool = switch o {
+  None => not(m);
+  Some(t) => m ? onPath(turn, best, x, xm, a, am, d, t) : offPath(turn, best, x, xm, a, am, d, t);
+}
+function markOk(turn : Bin, best : Bin, xm : Option<LL>, am : Option<LL>, d : Dir) -> Bool =
+  markBy(turn, best, markAt(xm, d), scoreAt(scored(xm), d), scored(xm), xm, scored(am), am, d)
+// The test of a tile: every way to face.
+function marksOk(turn : Bin, best : Bin) -> (Option<LL>, Four<Option<LL>>) -> Bool =
+  (xm : Option<LL>, f : Four<Option<LL>>) => allDirs((d : Dir) => markOk(turn, best, xm, pick<Option<LL>>(d, f), d))
+
+// Challenge: "How many tiles". A tile counts once, whichever way the paths pass it.
+function sits(o : Option<LL>) -> Bool = anyDirs((d : Dir) => markAt(o, d))
+function seat(y : LL, ns : List<Option<LL>>) -> Bool = sits(Some(y))
+
+// ---------------------------------------------------------------------------
+// 3. The proof: the marks are the stands on the best paths
+// ---------------------------------------------------------------------------
+
+function scoredGrid(g : List<List<Tile>>, h : List<List<Scores>>) -> List<List<L>> = labelGrid<Tile, Scores>(g, h)
+function MarksFit(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin) -> Prop =
+  IsTrue(allPass<LL>(fitsFour<LL>(marksOk(turn, best)), labelGrid<L, Marks>(scoredGrid(g, h), ms)))
+function spot(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, p : Pos) -> Option<LL> = here<L, Marks>(scoredGrid(g, h), ms, p)
+function side(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, p : Pos, d : Dir) -> Option<LL> = pick<Option<LL>>(d, round<L, Marks>(scoredGrid(g, h), ms, p))
+// the marks, as a function
+function markOf(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, s : Stand) -> Bool = switch s { At(p, d) => markAt(spot(g, h, ms, p), d); }
+function Marked(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>) -> (Stand) -> Prop = (s : Stand) => IsTrue(markOf(g, h, ms, s))
+
+// a tile is on the map with its marks exactly when it is there without them
+erased function itemThere(o : Option<LL>, i : IsTrue(isSome(scored(o)))) -> IsTrue(isSome(o)) = switch o { None => i; Some(y) => trivial; }
+erased function markThere(o : Option<LL>, d : Dir) -> (m : IsTrue(markAt(o, d))) -> IsTrue(isSome(o)) = switch o {
+  None => switch d { Up | Right | Down | Left => (m) => m; };
+  Some(y) => (m) => trivial;
+}
+
+// the test at a tile on the map, for one way to face, with part 1's tile in it
+erased function fitAt(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, fit : MarksFit(g, h, ms, turn, best), p : Pos, d : Dir, there : IsTrue(isSome(spot(g, h, ms, p))))
+    -> IsTrue(markBy(turn, best, markAt(spot(g, h, ms, p), d), scoreAt(seen(g, h, p), d), seen(g, h, p), spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d)) =
+  transport<Option<L>>((z : Option<L>) => IsTrue(markBy(turn, best, markAt(spot(g, h, ms, p), d), scoreAt(z, d), z, spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d)),
+      itemHere<L, Marks>(scoredGrid(g, h), ms, p))(
+    dirIn((c : Dir) => markOk(turn, best, spot(g, h, ms, p), side(g, h, ms, p, c), c), d)(
+      fitsHere<L, Marks>(marksOk(turn, best), scoredGrid(g, h), ms, fit, p, there)))
+// and where there is a score t
+erased function fitOf(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, fit : MarksFit(g, h, ms, turn, best), p : Pos, d : Dir, t : Bin,
+    e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), Some(t)])
+    -> IsTrue(markBy(turn, best, markAt(spot(g, h, ms, p), d), Some(t), seen(g, h, p), spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d)) =
+  transport<Option<Bin>>((o : Option<Bin>) => IsTrue(markBy(turn, best, markAt(spot(g, h, ms, p), d), o, seen(g, h, p), spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d)), e)(
+    fitAt(g, h, ms, turn, best, fit, p, d, itemThere(spot(g, h, ms, p),
+      transport<Option<L>>((z : Option<L>) => IsTrue(isSome(z)), sym(itemHere<L, Marks>(scoredGrid(g, h), ms, p)))(scoreThere(seen(g, h, p), d, t, e)))))
+
+// a claim about the tile ahead, carried to the tile at q
+erased function aheadIs(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, p : Pos, d : Dir, q : Pos, next : Id<Option<Pos>>[nbP(p, d), Some(q)],
+    t : (Option<L>, Option<LL>) -> Bool, w : IsTrue(t(scored(side(g, h, ms, p, d)), side(g, h, ms, p, d)))) -> IsTrue(t(seen(g, h, q), spot(g, h, ms, q))) =
+  transport<Option<L>>((z : Option<L>) => IsTrue(t(z, spot(g, h, ms, q))), itemHere<L, Marks>(scoredGrid(g, h), ms, q))(
+    transport<Option<LL>>((z : Option<LL>) => IsTrue(t(scored(z), z)), sideHere<L, Marks>(scoredGrid(g, h), ms, p, d, q, next))(w))
+
+// EVERY STAND ON A BEST PATH HAS A MARK
+
+// a stand is marked, if it can't be that the test of a missing mark passed there
+erased function markedElse(m : Bool, u : Bool, v : Bool, w : IsTrue(m ? u : v), no : (z : IsTrue(v)) -> Absurd) -> IsTrue(m) {
+  if (m) { return trivial; }
+  return switch no(w) { };
+}
+// a move that would go on is not spare: the other's score b is below s = k + t, and at least k + t
+erased function notSpare(s : Bin, o : Option<Bin>, m : Bool, k : Nat, t : Nat, e : Id<Nat>[toNat(s), natAdd(k, t)], on : IsTrue(m), w : IsTrue(spare(s, o, m)), h : IsTrue(labelOver(o, natAdd(k, t)))) -> Absurd {
+  if (m) { return notLess(s, o, k, t, e, w, h); }
+  return switch on { };
+}
+erased function notLess(s : Bin, o : Option<Bin>, k : Nat, t : Nat, e : Id<Nat>[toNat(s), natAdd(k, t)], w : IsTrue(spare(s, o, true)), h : IsTrue(labelOver(o, natAdd(k, t)))) -> Absurd = switch o {
+  None => switch h { };
+  Some(b) => leqLtAbsurd(natAdd(k, t), toNat(b), isTrueId(natLeq(natAdd(k, t), toNat(b)), h), trans(cong((z : Nat) => natLeq(S(toNat(b)), z), sym(e)), binLtSound(b, s, w)));
+}
+
+// the marks go back over every tight move
+erased function backMove(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, fit : MarksFit(g, h, ms, turn, best), y : Stand, x : Stand, k : Nat, st : Move(g, turn)[y, x, k])
+    -> (on : IsTrue(markOf(g, h, ms, x)), w : IsTrue(tight(table(g, h)(y), k, table(g, h)(x)))) -> IsTrue(markOf(g, h, ms, y)) = switch st {
+  Forward<p, d, q>(next, open) => (on, w) => backBy(g, h, ms, turn, best, fit, p, d, S(Z), scoreAt(seen(g, h, q), d), scoreAt(seen(g, h, p), d), Refl, (t, off, l) =>
+    notSpare(inc(t), scoreAt(seen(g, h, q), d), markAt(spot(g, h, ms, q), d), S(Z), toNat(t), incSound(t), on, spareAhead(g, h, ms, turn, best, p, d, q, next, open, t, off), l))(w);
+  Clockwise<p, d> => (on, w) => backBy(g, h, ms, turn, best, fit, p, d, toNat(turn), scoreAt(seen(g, h, p), turnRight(d)), scoreAt(seen(g, h, p), d), Refl, (t, off, l) =>
+    notSpare(add(turn, t), scoreAt(seen(g, h, p), turnRight(d)), markAt(spot(g, h, ms, p), turnRight(d)), toNat(turn), toNat(t), addSound(turn, t), on,
+      andL(spareTo(g, h, ms, turn, p, turnRight(d), t), spareTo(g, h, ms, turn, p, turnLeft(d), t), spareTurns(g, h, ms, turn, best, p, d, t, off)), l))(w);
+  Counter<p, d> => (on, w) => backBy(g, h, ms, turn, best, fit, p, d, toNat(turn), scoreAt(seen(g, h, p), turnLeft(d)), scoreAt(seen(g, h, p), d), Refl, (t, off, l) =>
+    notSpare(add(turn, t), scoreAt(seen(g, h, p), turnLeft(d)), markAt(spot(g, h, ms, p), turnLeft(d)), toNat(turn), toNat(t), addSound(turn, t), on,
+      andR(spareTo(g, h, ms, turn, p, turnRight(d), t), spareTo(g, h, ms, turn, p, turnLeft(d), t), spareTurns(g, h, ms, turn, best, p, d, t, off)), l))(w);
+}
+// the test of a missing mark, at p facing d with score t, and its parts
+function offAt(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, p : Pos, d : Dir, t : Bin) -> Bool =
+  offPath(turn, best, seen(g, h, p), spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d, t)
+function spareStep(d : Dir, t : Bin, a : Option<L>, am : Option<LL>) -> Bool = isOpen(tileAt(a)) ? spare(inc(t), scoreAt(a, d), markAt(am, d)) : true
+function spareTo(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, p : Pos, c : Dir, t : Bin) -> Bool =
+  spare(add(turn, t), scoreAt(seen(g, h, p), c), markAt(spot(g, h, ms, p), c))
+erased function spareMoves(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, p : Pos, d : Dir, t : Bin, off : IsTrue(offAt(g, h, ms, turn, best, p, d, t)))
+    -> IsTrue(both(spareStep(d, t, scored(side(g, h, ms, p, d)), side(g, h, ms, p, d)), both(spareTo(g, h, ms, turn, p, turnRight(d), t), spareTo(g, h, ms, turn, p, turnLeft(d), t)))) =
+  andR(endAt(tileAt(seen(g, h, p))) ? binLt(best, t) : true,
+    both(spareStep(d, t, scored(side(g, h, ms, p, d)), side(g, h, ms, p, d)), both(spareTo(g, h, ms, turn, p, turnRight(d), t), spareTo(g, h, ms, turn, p, turnLeft(d), t))), off)
+erased function spareTurns(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, p : Pos, d : Dir, t : Bin, off : IsTrue(offAt(g, h, ms, turn, best, p, d, t)))
+    -> IsTrue(both(spareTo(g, h, ms, turn, p, turnRight(d), t), spareTo(g, h, ms, turn, p, turnLeft(d), t))) =
+  andR(spareStep(d, t, scored(side(g, h, ms, p, d)), side(g, h, ms, p, d)), both(spareTo(g, h, ms, turn, p, turnRight(d), t), spareTo(g, h, ms, turn, p, turnLeft(d), t)),
+    spareMoves(g, h, ms, turn, best, p, d, t, off))
+erased function spareAhead(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, p : Pos, d : Dir, q : Pos, next : Id<Option<Pos>>[nbP(p, d), Some(q)],
+    open : IsTrue(isOpen(atPos<Tile>(g, q))), t : Bin, off : IsTrue(offAt(g, h, ms, turn, best, p, d, t))) -> IsTrue(spare(inc(t), scoreAt(seen(g, h, q), d), markAt(spot(g, h, ms, q), d))) =
+  condThen(isOpen(tileAt(seen(g, h, q))), spare(inc(t), scoreAt(seen(g, h, q), d), markAt(spot(g, h, ms, q), d)), true,
+    aheadIs(g, h, ms, p, d, q, next, (z : Option<L>, zm : Option<LL>) => spareStep(d, t, z, zm),
+      andL(spareStep(d, t, scored(side(g, h, ms, p, d)), side(g, h, ms, p, d)), both(spareTo(g, h, ms, turn, p, turnRight(d), t), spareTo(g, h, ms, turn, p, turnLeft(d), t)),
+        spareMoves(g, h, ms, turn, best, p, d, t, off))),
+    fromTile(g, h, q, isOpen, open))
+// the mover is at p, facing d, with score o; `no`: a missing mark contradicts the tight move
+erased function backBy(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, fit : MarksFit(g, h, ms, turn, best), p : Pos, d : Dir, k : Nat, to : Option<Bin>,
+    o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), o],
+    no : (t : Bin, off : IsTrue(offAt(g, h, ms, turn, best, p, d, t)), l : IsTrue(labelOver(to, natAdd(k, toNat(t))))) -> Absurd)
+    -> (w : IsTrue(tight(o, k, to))) -> IsTrue(markAt(spot(g, h, ms, p), d)) = switch o {
+  None => (w) => switch w { };
+  Some(t) => (w) => markedElse(markAt(spot(g, h, ms, p), d), onPath(turn, best, seen(g, h, p), spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d, t),
+    offAt(g, h, ms, turn, best, p, d, t), fitOf(g, h, ms, turn, best, fit, p, d, t, e), (off) => no(t, off, w));
+}
+
+// the end of a best path: its score t is the lowest one, so it has a mark, and the path's score is not above t
+erased function endMarked(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, fit : MarksFit(g, h, ms, turn, best), p : Pos, d : Dir,
+    end : IsTrue(endAt(atPos<Tile>(g, p))), o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), o]) -> (u : IsTrue(labelUnder(o, toNat(best)))) -> IsTrue(markAt(spot(g, h, ms, p), d)) = switch o {
+  None => (u) => switch u { };
+  Some(t) => (u) => markedElse(markAt(spot(g, h, ms, p), d), onPath(turn, best, seen(g, h, p), spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d, t),
+    offAt(g, h, ms, turn, best, p, d, t), fitOf(g, h, ms, turn, best, fit, p, d, t, e), (off) => leqLtAbsurd(toNat(t), toNat(best), isTrueId(natLeq(toNat(t), toNat(best)), u),
+      binLtSound(best, t, condThen(endAt(tileAt(seen(g, h, p))), binLt(best, t), true,
+        andL(endAt(tileAt(seen(g, h, p))) ? binLt(best, t) : true,
+          both(spareStep(d, t, scored(side(g, h, ms, p, d)), side(g, h, ms, p, d)), both(spareTo(g, h, ms, turn, p, turnRight(d), t), spareTo(g, h, ms, turn, p, turnLeft(d), t))), off),
+        fromTile(g, h, p, endAt, end)))));
+}
+erased function endOver(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Bin, ok : OK(g, h, turn, Some(best)), p : Pos, d : Dir, end : IsTrue(endAt(atPos<Tile>(g, p))),
+    o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), o]) -> (u : IsTrue(labelUnder(o, toNat(best)))) -> IsTrue(labelOver(o, toNat(best))) = switch o {
+  None => (u) => u;
+  Some(t) => (u) => endUnder(Some(best), seen(g, h, p), t, fromTile(g, h, p, endAt, end),
+    andR(reason(turn, seen(g, h, p), d, t, beside(g, h, p, opp(d))), notBelow(Some(best), seen(g, h, p), t), reasonEnd(g, h, turn, Some(best), ok, p, d, t, e)));
+}
+
+erased function bestMarked(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, ok : OK(g, h, turn, Some(best)), fit : MarksFit(g, h, ms, turn, best), s : Stand,
+    way : Through<Stand>(Starts(g), Moves(g, turn), Ends(g), toNat(best), s)) -> IsTrue(markOf(g, h, ms, s)) = switch way {
+  MkThrough(x, end, v) => viaMarkedBy<Stand>(Starts(g), Moves(g, turn), table(g, h), Marked(g, h, ms), s, x, toNat(best), v)(
+    (z, n, c) => noneLower(g, h, turn, Some(best), ok, z, n, c),
+    (y, z, n, k, l, st) => lowMove(g, h, turn, Some(best), ok, y, z, n, k, st)(l),
+    (y, z, k, st, on, w) => backMove(g, h, ms, turn, best, fit, y, z, k, st)(on, w))(
+    lastMarked(g, h, ms, turn, best, fit, x)(end, noneLower(g, h, turn, Some(best), ok, x, toNat(best), viaCosts<Stand>(Starts(g), Moves(g, turn), s, x, toNat(best), v))),
+    lastOver(g, h, turn, best, ok, x)(end, noneLower(g, h, turn, Some(best), ok, x, toNat(best), viaCosts<Stand>(Starts(g), Moves(g, turn), s, x, toNat(best), v))));
+}
+erased function lastMarked(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, fit : MarksFit(g, h, ms, turn, best), x : Stand)
+    -> (end : IsTrue(endsAt(g, x)), u : IsTrue(labelUnder(table(g, h)(x), toNat(best)))) -> IsTrue(markOf(g, h, ms, x)) = switch x {
+  At(p, d) => (end, u) => endMarked(g, h, ms, turn, best, fit, p, d, end, scoreAt(seen(g, h, p), d), Refl)(u);
+}
+erased function lastOver(g : List<List<Tile>>, h : List<List<Scores>>, turn : Bin, best : Bin, ok : OK(g, h, turn, Some(best)), x : Stand)
+    -> (end : IsTrue(endsAt(g, x)), u : IsTrue(labelUnder(table(g, h)(x), toNat(best)))) -> IsTrue(labelOver(table(g, h)(x), toNat(best))) = switch x {
+  At(p, d) => (end, u) => endOver(g, h, turn, best, ok, p, d, end, scoreAt(seen(g, h, p), d), Refl)(u);
+}
+
+// EVERY MARK IS A STAND ON A BEST PATH
+
+function Next(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, x : Stand, t : Bin) -> Prop =
+  Or(AtGoal<Stand>(Ends(g), x, t, toNat(best)), GoesOn<Stand>(Moves(g, turn), table(g, h), Marked(g, h, ms), x, t, toNat(best)))
+
+// a move that passed the test, to a stand y with score o and mark m
+erased function goesOf(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, x : Stand, t : Bin, y : Stand, k : Bin, st : Move(g, turn)[x, y, toNat(k)], pos : IsTrue(natLt(Z, toNat(k))),
+    o : Option<Bin>, e : Id<Option<Bin>>[table(g, h)(y), o], m : Bool, on : (i : IsTrue(m)) -> IsTrue(markOf(g, h, ms, y)))
+    -> (w : IsTrue(goesTo(best, t, k, o, m))) -> GoesOn<Stand>(Moves(g, turn), table(g, h), Marked(g, h, ms), x, t, toNat(best)) = switch o {
+  None => (w) => switch w { };
+  Some(b) => (w) => goesWith(g, h, ms, turn, best, x, t, y, k, st, pos, b, e, on(andL(m, both(sumIs(b, k, t), binLeq(b, best)), w)), andR(m, both(sumIs(b, k, t), binLeq(b, best)), w));
+}
+erased function goesWith(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, x : Stand, t : Bin, y : Stand, k : Bin, st : Move(g, turn)[x, y, toNat(k)], pos : IsTrue(natLt(Z, toNat(k))),
+    b : Bin, e : Id<Option<Bin>>[table(g, h)(y), Some(b)], on : IsTrue(markOf(g, h, ms, y)), w : IsTrue(both(sumIs(b, k, t), binLeq(b, best))))
+    -> GoesOn<Stand>(Moves(g, turn), table(g, h), Marked(g, h, ms), x, t, toNat(best)) =
+  MkGoesOn(y, b, toNat(k), e, on, st, sumIsSound(b, k, t, andL(sumIs(b, k, t), binLeq(b, best), w)), pos, idIsTrue(natLeq(toNat(b), toNat(best)), binLeqSound(b, best, andR(sumIs(b, k, t), binLeq(b, best), w))))
+
+erased function whyMark(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, some : IsTrue(natLt(Z, toNat(turn))), best : Bin, fit : MarksFit(g, h, ms, turn, best), x : Stand, t : Bin)
+    -> (e : Id<Option<Bin>>[table(g, h)(x), Some(t)], on : IsTrue(markOf(g, h, ms, x))) -> Next(g, h, ms, turn, best, x, t) = switch x {
+  At(p, d) => (e, on) => whyMarkAt(g, h, ms, turn, some, best, p, d, t,
+    condThen(markAt(spot(g, h, ms, p), d), onPath(turn, best, seen(g, h, p), spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d, t), offAt(g, h, ms, turn, best, p, d, t),
+      fitOf(g, h, ms, turn, best, fit, p, d, t, e), on));
+}
+function stepOn(best : Bin, d : Dir, t : Bin, a : Option<L>, am : Option<LL>) -> Bool = both(isOpen(tileAt(a)), goesTo(best, t, B1(BZ), scoreAt(a, d), markAt(am, d)))
+function turnOn(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, p : Pos, c : Dir, t : Bin) -> Bool =
+  goesTo(best, t, turn, scoreAt(seen(g, h, p), c), markAt(spot(g, h, ms, p), c))
+erased function whyMarkAt(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, some : IsTrue(natLt(Z, toNat(turn))), best : Bin, p : Pos, d : Dir, t : Bin,
+    r : IsTrue(onPath(turn, best, seen(g, h, p), spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d, t))) -> Next(g, h, ms, turn, best, At(p, d), t) =
+  orCase(oneOf2(both(endAt(tileAt(seen(g, h, p))), binEq(t, best)), stepOn(best, d, t, scored(side(g, h, ms, p, d)), side(g, h, ms, p, d)) ? true
+      : (turnOn(g, h, ms, turn, best, p, turnRight(d), t) ? true : turnOn(g, h, ms, turn, best, p, turnLeft(d), t)), r))
+    ((b) => InL(MkAtGoal(toTile(g, h, p, endAt, andL(endAt(tileAt(seen(g, h, p))), binEq(t, best), b)), binSound(t, best, andR(endAt(tileAt(seen(g, h, p))), binEq(t, best), b)))))
+    ((r1) => orCase(oneOf2(stepOn(best, d, t, scored(side(g, h, ms, p, d)), side(g, h, ms, p, d)), turnOn(g, h, ms, turn, best, p, turnRight(d), t) ? true : turnOn(g, h, ms, turn, best, p, turnLeft(d), t), r1))
+      ((b) => InR(whyAhead(g, h, ms, turn, best, p, d, t, nbP(p, d), Refl)(b)))
+      ((r2) => orCase(oneOf2(turnOn(g, h, ms, turn, best, p, turnRight(d), t), turnOn(g, h, ms, turn, best, p, turnLeft(d), t), r2))
+        ((b) => InR(goesOf(g, h, ms, turn, best, At(p, d), t, At(p, turnRight(d)), turn, Clockwise, some, scoreAt(seen(g, h, p), turnRight(d)), Refl, markAt(spot(g, h, ms, p), turnRight(d)), (i) => i)(b)))
+        ((b) => InR(goesOf(g, h, ms, turn, best, At(p, d), t, At(p, turnLeft(d)), turn, Counter, some, scoreAt(seen(g, h, p), turnLeft(d)), Refl, markAt(spot(g, h, ms, p), turnLeft(d)), (i) => i)(b)))))
+// a step forward: the tile ahead is on the map, since it is open
+erased function whyAhead(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, p : Pos, d : Dir, t : Bin, o : Option<Pos>, e : Id<Option<Pos>>[nbP(p, d), o])
+    -> (b : IsTrue(stepOn(best, d, t, scored(side(g, h, ms, p, d)), side(g, h, ms, p, d)))) -> GoesOn<Stand>(Moves(g, turn), table(g, h), Marked(g, h, ms), At(p, d), t, toNat(best)) = switch o {
+  None => (b) => switch transport<Option<LL>>((z : Option<LL>) => IsTrue(stepOn(best, d, t, scored(z), z)),
+    trans(sideIs<L, Marks>(scoredGrid(g, h), ms, p, d), cong((z : Option<Pos>) => nbAt<LL>(labelGrid<L, Marks>(scoredGrid(g, h), ms), z), e)))(b) { };
+  Some(q) => (b) => whyStepTo(g, h, ms, turn, best, p, d, t, q, e, aheadIs(g, h, ms, p, d, q, e, (z : Option<L>, zm : Option<LL>) => stepOn(best, d, t, z, zm), b));
+}
+erased function whyStepTo(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, p : Pos, d : Dir, t : Bin, q : Pos, next : Id<Option<Pos>>[nbP(p, d), Some(q)],
+    b : IsTrue(stepOn(best, d, t, seen(g, h, q), spot(g, h, ms, q)))) -> GoesOn<Stand>(Moves(g, turn), table(g, h), Marked(g, h, ms), At(p, d), t, toNat(best)) =
+  goesOf(g, h, ms, turn, best, At(p, d), t, At(q, d), B1(BZ),
+    Forward(next, toTile(g, h, q, isOpen, andL(isOpen(tileAt(seen(g, h, q))), goesTo(best, t, B1(BZ), scoreAt(seen(g, h, q), d), markAt(spot(g, h, ms, q), d)), b))), trivial,
+    scoreAt(seen(g, h, q), d), Refl, markAt(spot(g, h, ms, q), d), (i) => i)(andR(isOpen(tileAt(seen(g, h, q))), goesTo(best, t, B1(BZ), scoreAt(seen(g, h, q), d), markAt(spot(g, h, ms, q), d)), b))
+
+// a marked stand has a score, and is on a path to the end with the lowest score
+erased function markedBest(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, some : IsTrue(natLt(Z, toNat(turn))), best : Bin, ok : OK(g, h, turn, Some(best)), fit : MarksFit(g, h, ms, turn, best),
+    p : Pos, d : Dir, on : IsTrue(markAt(spot(g, h, ms, p), d)), o : Option<Bin>, e : Id<Option<Bin>>[scoreAt(seen(g, h, p), d), o])
+    -> (w : IsTrue(markBy(turn, best, markAt(spot(g, h, ms, p), d), o, seen(g, h, p), spot(g, h, ms, p), scored(side(g, h, ms, p, d)), side(g, h, ms, p, d), d)))
+    -> Through<Stand>(Starts(g), Moves(g, turn), Ends(g), toNat(best), At(p, d)) = switch o {
+  None => (w) => switch notBoth(markAt(spot(g, h, ms, p), d), on, w) { };
+  Some(t) => (w) => markReal<Stand>(Starts(g), Moves(g, turn), Ends(g), table(g, h), Marked(g, h, ms), toNat(best),
+    (x, b, ex) => costReal<Stand>(Starts(g), Moves(g, turn), table(g, h), (y, a, ey) => whyScore(g, h, turn, Some(best), ok, some, y, a)(ey), x, b, ex),
+    (x, a, ex, ox) => whyMark(g, h, ms, turn, some, best, fit, x, a)(ex, ox), At(p, d), t, e, on);
+}
+
+// THE COUNT: the tiles with a mark are the tiles on the best paths
+
+function HasMark(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>) -> (Pos) -> Prop = (p : Pos) => IsTrue(passes<LL>(seat, labelGrid<L, Marks>(scoredGrid(g, h), ms), p))
+
+erased function sitsHere(o : Option<LL>, ns : List<Option<LL>>) -> (s : IsTrue(sits(o))) -> IsTrue(passAt<LL>(seat, o, ns)) = switch o { None => (s) => s; Some(y) => (s) => s; }
+erased function hereSits(o : Option<LL>, ns : List<Option<LL>>) -> (s : IsTrue(passAt<LL>(seat, o, ns))) -> IsTrue(sits(o)) = switch o { None => (s) => s; Some(y) => (s) => s; }
+
+erased function seatOfBest(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, best : Bin, ok : OK(g, h, turn, Some(best)), fit : MarksFit(g, h, ms, turn, best),
+    lowest : Least(Finishes(g, turn), toNat(best)), p : Pos, b : OnBest(g, turn, p)) -> HasMark(g, h, ms)(p) = switch b {
+  MkOnBest(n, low, d, way) => sitsHere(spot(g, h, ms, p), around<LL>(labelGrid<L, Marks>(scoredGrid(g, h), ms), p))(
+    anyDirOf((c : Dir) => markAt(spot(g, h, ms, p), c), d)(bestMarked(g, h, ms, turn, best, ok, fit, At(p, d),
+      transport<Nat>((z : Nat) => Through<Stand>(Starts(g), Moves(g, turn), Ends(g), z, At(p, d)), oneLeast(Finishes(g, turn), n, toNat(best), low, lowest))(way))));
+}
+erased function bestOfSeat(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, some : IsTrue(natLt(Z, toNat(turn))), best : Bin, ok : OK(g, h, turn, Some(best)), fit : MarksFit(g, h, ms, turn, best),
+    lowest : Least(Finishes(g, turn), toNat(best)), p : Pos, c : HasMark(g, h, ms)(p)) -> OnBest(g, turn, p) =
+  bestOfDir(g, h, ms, turn, some, best, ok, fit, lowest, p,
+    anyDirIs((d : Dir) => markAt(spot(g, h, ms, p), d), hereSits(spot(g, h, ms, p), around<LL>(labelGrid<L, Marks>(scoredGrid(g, h), ms), p))(c)))
+erased function bestOfDir(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, some : IsTrue(natLt(Z, toNat(turn))), best : Bin, ok : OK(g, h, turn, Some(best)), fit : MarksFit(g, h, ms, turn, best),
+    lowest : Least(Finishes(g, turn), toNat(best)), p : Pos, s : SomeDir((d : Dir) => markAt(spot(g, h, ms, p), d))) -> OnBest(g, turn, p) = switch s {
+  MkSomeDir(d, on) => MkOnBest(toNat(best), lowest, d, markedBest(g, h, ms, turn, some, best, ok, fit, p, d, on, scoreAt(seen(g, h, p), d), Refl)(
+    fitAt(g, h, ms, turn, best, fit, p, d, markThere(spot(g, h, ms, p), d)(on))));
+}
+
+erased function seatsAre(g : List<List<Tile>>, h : List<List<Scores>>, ms : List<List<Marks>>, turn : Bin, some : IsTrue(natLt(Z, toNat(turn))), best : Bin, ok : OK(g, h, turn, Some(best)), fit : MarksFit(g, h, ms, turn, best),
+    s : Stand, w : IsTrue(endsWith(scoredGrid(g, h), best, s))) -> HowMany<Pos>(BestTile(g, turn), countPasses<LL>(seat, labelGrid<L, Marks>(scoredGrid(g, h), ms))) =
+  sameHowMany<Pos>(HasMark(g, h, ms), BestTile(g, turn), countPasses<LL>(seat, labelGrid<L, Marks>(scoredGrid(g, h), ms)), countIs<LL>(seat, labelGrid<L, Marks>(scoredGrid(g, h), ms)),
+    (p, c) => bestOfSeat(g, h, ms, turn, some, best, ok, fit, lowestIs(g, h, turn, some, best, ok, s, w), p, c),
+    (p, b) => seatOfBest(g, h, ms, turn, best, ok, fit, lowestIs(g, h, turn, some, best, ok, s, w), p, b))
+
+// ---------------------------------------------------------------------------
+// 4. The program
+// ---------------------------------------------------------------------------
+
+// Helper: a stand by its number, and the score it needs for the move from it to be part of a best path.
+data From { MkFrom(s : Int, score : Int) }
+// Helper: a facing as the search numbers it (part 1's order).
+function codeOf(d : Dir) -> Int = switch d { Up => 0; Right => 1; Down => 2; Left => 3; }
+// Helper (the algorithm, not trusted): from the best scores on the end tile, back over every move that leads from one lowest
+// score to another. Each stand is marked once: O(s), with no heap.
+effect function marksBack(h : List<List<Scores>>, best : Bin, end : Stand) -{IO}-> List<List<Marks>> {
+  let n = 0;
+  let w = 0;
+  for (row of h) {
+    let len = 0;
+    for (f of row) { len = len + 1; }
+    if (len > w) { w = len; }
+    n = n + 1;
+  }
+  const score = arrayFill(4 * n * w, -1)!;
+  const on = arrayFill(4 * n * w, false)!;
+  let r = 0;
+  for (row of h) {
+    let i = r * w;
+    for (f of row) {
+      for (d of Cons(Up, Cons(Right, Cons(Down, Cons(Left, Nil))))) {
+        arraySet(score, 4 * i + codeOf(d), switch pick<Option<Bin>>(d, f) { None => -1; Some(b) => binInt(b); })!;
+      }
+      i = i + 1;
+    }
+    r = r + 1;
+  }
+  const todo = arrayNew<Int>()!;
+  const goal = switch end { At(p, d) => switch p { MkPos(a, b) => natToIntAcc(a, 0) * w + natToIntAcc(b, 0); }; };
+  const low = binInt(best);
+  for (let d = 0; d < 4; d = d + 1) {
+    if (arrayGetOr(score, 4 * goal + d, -1)! === low) { arraySet(on, 4 * goal + d, true)!; arrayPush(todo, 4 * goal + d)!; }
+  }
+  for (let j = 0; j < arrayLength(todo)!; j = j + 1) {
+    const s = arrayGetOr(todo, j, 0)!;
+    const t = arrayGetOr(score, s, -1)!;
+    const d = s % 4;
+    const i = s / 4;
+    const c = i % w;
+    const behind = d === 0 ? i + w : (d === 1 ? (c > 0 ? i - 1 : -1) : (d === 2 ? i - w : (c < w - 1 ? i + 1 : -1)));
+    for (m of Cons(MkFrom(4 * behind + d, t - 1), Cons(MkFrom(4 * i + (d + 1) % 4, t - 1000), Cons(MkFrom(4 * i + (d + 3) % 4, t - 1000), Nil)))) {
+      if (m.s >= 0 && m.score >= 0) {
+        if (arrayGetOr(score, m.s, -1)! === m.score && !arrayGetOr(on, m.s, true)!) { arraySet(on, m.s, true)!; arrayPush(todo, m.s)!; }
+      }
+    }
+  }
+  let out : List<List<Marks>> = Nil;
+  for (let q = n - 1; q >= 0; q = q - 1) {
+    let line : List<Marks> = Nil;
+    for (let c = w - 1; c >= 0; c = c - 1) {
+      const k = 4 * (q * w + c);
+      line = Cons(MkFour(arrayGetOr(on, k, false)!, arrayGetOr(on, k + 1, false)!, arrayGetOr(on, k + 2, false)!, arrayGetOr(on, k + 3, false)!), line);
+    }
+    out = Cons(line, out);
+  }
+  return out;
+}
+// Challenge: "How many tiles are part of at least one of the best paths through the maze?" The certified answer, if the table and the
+// marks pass their tests.
+data Judged(text : List<String>) { Certain(answer : Seats(text)) | Unsure(why : String) }
+
+function judge(text : List<String>, maze : Maze(text), h : List<List<Scores>>, best : Bin, s : Stand, ms : List<List<Marks>>) -> Judged(text) =
+  whenTrue(allPass<L>(fitsFour<L>(tileOk(thousand, Some(best))), scoredGrid(rowsOf(text, maze), h)),
+    (ok) => whenTrue(endsWith(scoredGrid(rowsOf(text, maze), h), best, s),
+      (w) => whenTrue(allPass<LL>(fitsFour<LL>(marksOk(thousand, best)), labelGrid<L, Marks>(scoredGrid(rowsOf(text, maze), h), ms)),
+        (fit) => Certain(Tiles(maze, countPasses<LL>(seat, labelGrid<L, Marks>(scoredGrid(rowsOf(text, maze), h), ms)), seatsAre(rowsOf(text, maze), h, ms, thousand, trivial, best, ok, fit, s, w))),
+        Unsure("refused: the marks don't fit the table of scores")),
+      Unsure("refused: the end tile doesn't have the score")),
+    Unsure("refused: the table of scores doesn't fit the maze"))
+function judgeNone(text : List<String>, maze : Maze(text), h : List<List<Scores>>) -> Judged(text) =
+  whenTrue(allPass<L>(fitsFour<L>(tileOk(thousand, None<Bin>)), scoredGrid(rowsOf(text, maze), h)),
+    (ok) => Certain(NoPath(maze, (n, f) => noneIs(rowsOf(text, maze), h, thousand, ok, n, f))),
+    Unsure("refused: the table of scores doesn't fit the maze"))
+
+effect function judged(text : List<String>, maze : Maze(text), found : Found) -{IO}-> Judged(text) = switch found {
+  MkFound(h, best, s) => switch best { None => judgeNone(text, maze, h); Some(b) => judge(text, maze, h, b, s, marksBack(h, b, s)!); };
+}
+
+effect function reportSeats(text : List<String>) -{IO}-> String = switch readBack<List<Tile>>(render, guess, text) {
+  None => "refused: not a maze of #, ., S and E";
+  Some(read) => switch mazeOf(text, read) {
+    None => "refused: not one S and one E";
+    Some(maze) => switch judged(text, maze, search(rowsOf(text, maze))!)! { Unsure(why) => why; Certain(answer) => told(text, answer); };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 5. Compile-time examples
+// ---------------------------------------------------------------------------
+
+// The theorem applied to two small mazes, with 5 for a turn as in part 1. The tables and the marks are written out (up, right,
+// down, left at every tile).
+
+// Challenge: "the best paths". `.S` over `E.`: down and then left, two turns and two steps, 12, on 3 tiles. The other way, left and
+// then down, also gets to E, but it costs 17, so the first tile is not one of them. Four tiles are open.
+const corner : List<List<Tile>> = Cons(Cons(Floor, Cons(StartTile, Nil)), Cons(Cons(EndTile, Cons(Floor, Nil)), Nil));
+const cornerTable : List<List<Scores>> = Cons(Cons(MkFour(Some(B0(B0(B0(B0(B1(BZ)))))), Some(B1(B0(B1(B0(B1(BZ)))))), Some(B0(B0(B0(B0(B1(BZ)))))), Some(B1(B1(B0(B1(BZ)))))), Cons(MkFour(Some(B1(B0(B1(BZ)))), Some(BZ), Some(B1(B0(B1(BZ)))), Some(B0(B1(B0(B1(BZ)))))), Nil)), Cons(Cons(MkFour(Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B1(B1(B0(B1(BZ)))))), Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B0(B1(B1(BZ)))))), Cons(MkFour(Some(B0(B0(B0(B0(B1(BZ)))))), Some(B1(B1(B0(B1(BZ))))), Some(B0(B1(B1(BZ)))), Some(B1(B1(B0(B1(BZ)))))), Nil)), Nil));
+const cornerMarks : List<List<Marks>> = Cons(Cons(noMarks, Cons(MkFour(false, true, true, false), Nil)), Cons(Cons(MkFour(false, false, false, true), Cons(MkFour(false, false, true, true), Nil)), Nil));
+erased function cornerSeats() -> HowMany<Pos>(BestTile(corner, five), 3) =
+  seatsAre(corner, cornerTable, cornerMarks, five, trivial, B0(B0(B1(B1(BZ)))), trivial, trivial, At(MkPos(S(Z), Z), Left), trivial)
+
+// Challenge: "at least one of the best paths". `...` over `E#S` over `....`: up and round, or down and round, both 19. The two
+// arrive at E facing different ways. All the 8 tiles of the ring count, each once, and the last tile of the last row doesn't.
+const ring : List<List<Tile>> = Cons(Cons(Floor, Cons(Floor, Cons(Floor, Nil))), Cons(Cons(EndTile, Cons(Wall, Cons(StartTile, Nil))), Cons(Cons(Floor, Cons(Floor, Cons(Floor, Cons(Floor, Nil)))), Nil)));
+const ringTable : List<List<Scores>> = Cons(Cons(MkFour(Some(B0(B1(B0(B0(B1(BZ)))))), Some(B1(B1(B1(B0(B1(BZ)))))), Some(B0(B1(B0(B0(B1(BZ)))))), Some(B1(B0(B1(B1(BZ)))))), Cons(MkFour(Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B1(B1(B0(B1(BZ)))))), Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B0(B1(B1(BZ)))))), Cons(MkFour(Some(B0(B1(B1(BZ)))), Some(B1(B1(B0(B1(BZ))))), Some(B0(B0(B0(B0(B1(BZ)))))), Some(B1(B1(B0(B1(BZ)))))), Nil))), Cons(Cons(MkFour(Some(B1(B1(B0(B0(B1(BZ)))))), Some(B0(B0(B0(B1(B1(BZ)))))), Some(B1(B1(B0(B0(B1(BZ)))))), Some(B0(B0(B0(B1(B1(BZ))))))), Cons(noScores, Cons(MkFour(Some(B1(B0(B1(BZ)))), Some(BZ), Some(B1(B0(B1(BZ)))), Some(B0(B1(B0(B1(BZ)))))), Nil))), Cons(Cons(MkFour(Some(B0(B1(B0(B0(B1(BZ)))))), Some(B1(B1(B1(B0(B1(BZ)))))), Some(B0(B1(B0(B0(B1(BZ)))))), Some(B1(B0(B1(B1(BZ)))))), Cons(MkFour(Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B1(B1(B0(B1(BZ)))))), Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B0(B1(B1(BZ)))))), Cons(MkFour(Some(B0(B0(B0(B0(B1(BZ)))))), Some(B1(B1(B0(B1(BZ))))), Some(B0(B1(B1(BZ)))), Some(B1(B1(B0(B1(BZ)))))), Cons(MkFour(Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B0(B1(B1(BZ))))), Some(B1(B0(B0(B0(B1(BZ)))))), Some(B0(B1(B1(B0(B1(BZ))))))), Nil)))), Nil)));
+const ringMarks : List<List<Marks>> = Cons(Cons(MkFour(false, false, true, true), Cons(MkFour(false, false, false, true), Cons(MkFour(true, false, false, true), Nil))), Cons(Cons(MkFour(true, false, true, false), Cons(noMarks, Cons(MkFour(true, true, true, false), Nil))), Cons(Cons(MkFour(true, false, false, true), Cons(MkFour(false, false, false, true), Cons(MkFour(false, false, true, true), Cons(noMarks, Nil)))), Nil)));
+erased function ringSeats() -> HowMany<Pos>(BestTile(ring, five), 8) =
+  seatsAre(ring, ringTable, ringMarks, five, trivial, B1(B1(B0(B0(B1(BZ))))), trivial, trivial, At(MkPos(S(Z), Z), Up), trivial)
+
+// The test says no to marks that are wrong: none at all (the end has the lowest score), and all of them.
+const everyMark : Marks = MkFour(true, true, true, true);
+const noneFail : Id<Bool>[allPass<LL>(fitsFour<LL>(marksOk(five, B0(B0(B1(B1(BZ)))))), labelGrid<L, Marks>(scoredGrid(corner, cornerTable), Nil)), false] = Refl;
+const allFail : Id<Bool>[allPass<LL>(fitsFour<LL>(marksOk(five, B0(B0(B1(B1(BZ)))))), labelGrid<L, Marks>(scoredGrid(corner, cornerTable), Cons(Cons(everyMark, Cons(everyMark, Nil)), Cons(Cons(everyMark, Cons(everyMark, Nil)), Nil)))), false] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day16/input"; };
+  const txt = switch readText(path)! { Some(t) => t; None => ""; };
+  print(reportSeats(exactLines(txt))!);
+}

@@ -56,7 +56,7 @@
 // (`holdsAt`) is listed. A test over the list then holds at every such position, by induction on the `Elem`.
 //
 // From 2024 Day 10 (with G6): `anyDirs` (a test of some of the four), read back with `anyDirIs` into `SomeDir`, the direction
-// with its proof.
+// with its proof, and `anyDirOf` the other way round (2024 Day 16 part 2).
 //
 // G12 (2024 Day 10 part 2): `dirList`, the four directions in a list, with `dirListIn` and `dirsDistinct` (each once), for
 // a count over the directions (lib/pairs.fab's `unionHowMany`); `nbInj`: two directions with the same neighbour of p are
@@ -71,7 +71,7 @@ import { Nat, Z, S, natAdd, natMul, natLt, natLeq } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { IsTrue, Absurd, trivial } from "fable:prop"
 import { Elem, Here, There, Distinct, DNil, elemFst, elemSnd, elemSplit, hereIf, thereIf } from "./elem.fab"
-import { both, andL, andR, andI, andLI, andRI, idIsTrueI, orCase, refute, isTrueId, pickTrue, pickFalse } from "./prop.fab"
+import { both, andL, andR, andI, andLI, andRI, idIsTrueI, orCase, refute, isTrueId, pickTrue, pickFalse, firstTrue, laterTrue } from "./prop.fab"
 import { distinctAppend, dconsOf } from "./howmany.fab"
 import { transport, transportT } from "./id.fab"
 import { natEq, shift, maxN } from "./nat.fab"
@@ -428,6 +428,13 @@ erased function anyDirBy(g : (Dir) -> Bool, a : Bool, b : Bool, c : Bool, d : Bo
 }
 erased function anyDirIs(g : (Dir) -> Bool, h : IsTrue(anyDirs(g))) -> SomeDir(g) =
   anyDirBy(g, g(Up), g(Right), g(Down), g(Left), Refl, Refl, Refl, Refl, h)
+// and the other way round (2024 Day 16 part 2)
+erased function anyDirOf(g : (Dir) -> Bool, d : Dir) -> (h : IsTrue(g(d))) -> IsTrue(anyDirs(g)) = switch d {
+  Up => (h) => firstTrue(g(Up), g(Right) ? true : (g(Down) ? true : g(Left)), h);
+  Right => (h) => laterTrue(g(Up), g(Right) ? true : (g(Down) ? true : g(Left)), firstTrue(g(Right), g(Down) ? true : g(Left), h));
+  Down => (h) => laterTrue(g(Up), g(Right) ? true : (g(Down) ? true : g(Left)), laterTrue(g(Right), g(Down) ? true : g(Left), firstTrue(g(Down), g(Left), h)));
+  Left => (h) => laterTrue(g(Up), g(Right) ? true : (g(Down) ? true : g(Left)), laterTrue(g(Right), g(Down) ? true : g(Left), laterTrue(g(Down), g(Left), h)));
+}
 
 // ---------------------------------------------------------------------------
 // G7. The positions of a rectangle (2025 Day 12)
@@ -711,7 +718,7 @@ export {
   hPair, vPair, hTest, vTest, lineOk, lineTest, rowsTest, gridOk, lineAt, cellOf, rightOf, leftEdgeOf, belowOf, topEdgeOf, facingOf,
   allIx, allIxAt, atSome, colTest, rowTest, gridIx, gridIxFrom, gridIxAt,
   posEq, posSound, posListEq, posListSound, atPos, Labelled, MkLabelled, labelRow, labelGrid, itemOf, labelOf, labelRowAt, labelAt, allIxSomeFrom, allIxSome, rowWhere, whereFrom, where,
-  nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn, anyDirs, SomeDir, MkSomeDir, someDirOf, anyDirBy, anyDirIs,
+  nbP, sidePos, dirSound, dirRefl, posRefl, posIn, posInElem, elemPosIn, Four, MkFour, pick, allDirs, dirIn, anyDirs, SomeDir, MkSomeDir, someDirOf, anyDirBy, anyDirIs, anyDirOf,
   rowPos, rect, inRect, onRow, rowLength, rectLength, rowIn, rectIn, rowInside, rectInside, rowDistinct, rectDistinct,
   turnRight, turnLeft, rightLeft, leftRight, nbReturns, nbReturnsAt, nbReturnsTo,
   setRow, setAt, atSetIs, setRowIs, nth2Nil, nilAt, atSetSame, atSetApart, atSetHere,

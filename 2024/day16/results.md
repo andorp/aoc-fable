@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 6054 lines, `js/part1.opt.js`: 1676 lines.
+`js/part1.js`: 6082 lines, `js/part1.opt.js`: 1795 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -16,6 +16,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/bad-tile` | `refused: not a maze of #, ., S and E` | same | same |
 | `cases/behind` | `2002` | same | same |
 | `cases/blank-line` | `no way` | same | same |
+| `cases/dearer-arrival` | `2002` | same | same |
 | `cases/empty` | `refused: not one S and one E` | same | same |
 | `cases/example2` | `11048` | same | same |
 | `cases/fewer-turns` | `1012` | same | same |
@@ -26,8 +27,43 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/no-way` | `no way` | same | same |
 | `cases/open-edge` | `2008` | same | same |
 | `cases/ragged-rows` | `2007` | same | same |
+| `cases/room` | `4` | same | same |
+| `cases/side-by-side` | `7014` | same | same |
 | `cases/staircase` | `14014` | same | same |
+| `cases/straight-down` | `1001` | same | same |
 | `cases/tie` | `3006` | same | same |
+| `cases/two-arrivals` | `3004` | same | same |
+| `cases/two-ends` | `refused: not one S and one E` | same | same |
+| `cases/two-starts` | `refused: not one S and one E` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6545 lines, `js/part2.opt.js`: 2065 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `45` | same | same |
+| `input` | `426` | same | same |
+| `cases/bad-tile` | `refused: not a maze of #, ., S and E` | same | same |
+| `cases/behind` | `3` | same | same |
+| `cases/blank-line` | `no way` | same | same |
+| `cases/dearer-arrival` | `3` | same | same |
+| `cases/empty` | `refused: not one S and one E` | same | same |
+| `cases/example2` | `64` | same | same |
+| `cases/fewer-turns` | `13` | same | same |
+| `cases/first-turn` | `3` | same | same |
+| `cases/next-to-it` | `2` | same | same |
+| `cases/no-end` | `refused: not one S and one E` | same | same |
+| `cases/no-start` | `refused: not one S and one E` | same | same |
+| `cases/no-way` | `no way` | same | same |
+| `cases/open-edge` | `9` | same | same |
+| `cases/ragged-rows` | `11` | same | same |
+| `cases/room` | `5` | same | same |
+| `cases/side-by-side` | `25` | same | same |
+| `cases/staircase` | `15` | same | same |
+| `cases/straight-down` | `2` | same | same |
+| `cases/tie` | `12` | same | same |
+| `cases/two-arrivals` | `8` | same | same |
 | `cases/two-ends` | `refused: not one S and one E` | same | same |
 | `cases/two-starts` | `refused: not one S and one E` | same | same |
 

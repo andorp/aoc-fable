@@ -22,6 +22,10 @@ const S = (pred) => ({ tag: "S", pred });
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
+const Absurd = "Absurd";
+
+const Truth = "Truth";
+
 const MkHeap = (items, ord) => ({ tag: "MkHeap", items, ord });
 
 const Up = { tag: "Up" };
@@ -31,8 +35,10 @@ const Left = { tag: "Left" };
 
 const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
+const Labelled = () => "Labelled";
 const MkLabelled = (item, label) => ({ tag: "MkLabelled", item, label });
 
+const Four = () => "Four";
 const MkFour = (up, right, down, left) => ({ tag: "MkFour", up, right, down, left });
 
 const BZ = { tag: "BZ" };
@@ -41,18 +47,26 @@ const B1 = (h) => ({ tag: "B1", h });
 
 const MkRead = (items) => ({ tag: "MkRead", items });
 
+const Tile = "Tile";
 const Wall = { tag: "Wall" };
 const Floor = { tag: "Floor" };
 const StartTile = { tag: "StartTile" };
 const EndTile = { tag: "EndTile" };
 
+const Maze = (text) => "Maze";
 const MkMaze = (read) => ({ tag: "MkMaze", read });
 
+const Stand = "Stand";
 const At = (p, d) => ({ tag: "At", p, d });
+
+const Move = (g, turn, from, to, cost) => "Move";
+
+const Finish = (g, turn, n) => "Finish";
 
 const Lowest = (maze, n) => ({ tag: "Lowest", maze, n });
 const NoWay = (maze) => ({ tag: "NoWay", maze });
 
+const Found = "Found";
 const MkFound = (h, best, end) => ({ tag: "MkFound", h, best, end });
 
 const MkEntry = (score, s) => ({ tag: "MkEntry", score, s });
@@ -445,6 +459,22 @@ function opp(d) {
   }
 }
 
+function nb(r, c, d) {
+  const $s = d;
+  switch ($s.tag) {
+    case "Up": { const $s$1 = r; switch ($s$1.tag) {
+  case "Z": { return None; }
+  default: return Some(MkPos($s$1.pred, c));
+} }
+    case "Right": { return Some(MkPos(r, S(c))); }
+    case "Down": { return Some(MkPos(S(r), c)); }
+    default: { const $s$1 = c; switch ($s$1.tag) {
+  case "Z": { return None; }
+  default: return Some(MkPos(r, $s$1.pred));
+} }
+  }
+}
+
 function nth2(g, r, c) {
   return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth((((o) => ((($sw) => {
   switch ($sw.tag) {
@@ -452,6 +482,14 @@ function nth2(g, r, c) {
     default: return $sw.value;
   }
 }))(o)))($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, r)), c);
+}
+
+function nbAt(g, o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: { let q = $s.value; return nth2(g, q.r, q.c); }
+  }
 }
 
 function atPos(g, p) {
@@ -605,6 +643,10 @@ function whereFrom($p0, $p1, $p2) {
 } $p0 = f; $p1 = S(r); $p2 = rest; continue; }
     }
   }
+}
+
+function nbP(p, d) {
+  return nb(p.r, p.c, d);
 }
 
 function pick(d, f) {
@@ -986,6 +1028,24 @@ function binOfFuel($p0, $p1) {
   }
 }
 
+function andThen(o, d) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: return nbP($s.value, d);
+  }
+}
+
+function eight(p) {
+  const $cse1 = nbP(p, Down);
+  const $cse0 = nbP(p, Up);
+  return Cons(andThen($cse0, Left), Cons($cse0, Cons(andThen($cse0, Right), Cons(nbP(p, Left), Cons(nbP(p, Right), Cons(andThen($cse1, Left), Cons($cse1, Cons(andThen($cse1, Right), Nil))))))));
+}
+
+function around(g, p) {
+  return map((o) => nbAt(g, o), eight(p));
+}
+
 function ring(a, b, c, d, e, f, g, h) {
   return Cons(a, Cons(b, Cons(c, Cons(d, Cons(e, Cons(f, Cons(g, Cons(h, Nil))))))));
 }
@@ -1107,6 +1167,14 @@ function sides(ns) {
 } }
 } }
   }
+}
+
+function here(g, h, p) {
+  return atPos(labelGrid(g, h), p);
+}
+
+function round(g, h, p) {
+  return sides(around(labelGrid(g, h), p));
 }
 
 function fitsFour(t) {
@@ -1304,6 +1372,28 @@ function oneEach(g) {
   return a ? b : false;
 }
 
+function rowsOf(maze) {
+  return maze.read.items;
+}
+
+function startsAt(g, s) {
+  const a = startAt(atPos(g, s.p));
+  const b = $n$d$n$d$d$n$d$n$d$dlib$dgrid$dDir$whas$wEq$m$eq(s.d, Right);
+  return a ? b : false;
+}
+
+function Starts(g) {
+  return (s) => startsAt(g, s) ? Truth : Absurd;
+}
+
+function Moves(g, turn) {
+  return (s, t, k) => Move(g, turn, s, t, k);
+}
+
+function Finishes(g, turn) {
+  return (n) => Finish(g, turn, n);
+}
+
 const thousand = B0(B0(B0(B1(B0(B1(B1(B1(B1(B1(BZ))))))))));
 
 function shown(answer) {
@@ -1314,6 +1404,10 @@ function shown(answer) {
   }
 }
 
+const Scores = Four;
+
+const L = Labelled;
+
 const noScores = MkFour(None, None, None, None);
 
 function scoresOf(o) {
@@ -1322,6 +1416,14 @@ function scoresOf(o) {
     case "None": { return noScores; }
     default: return $s.value;
   }
+}
+
+function scoreAt(o, d) {
+  return pick(d, scoresOf(o));
+}
+
+function tileAt(o) {
+  return itemOf(o);
 }
 
 function onward(turn, x, d, t, a) {
@@ -1387,6 +1489,23 @@ function part1$m$endsWith(lg, b, s) {
   const a = endAt(itemOf(atPos(lg, p)));
   const b$1 = isScore((((o) => pick(s.d, scoresOf(o))))(atPos(lg, p)), b);
   return a ? b$1 : false;
+}
+
+function OK(g, h, turn, best) {
+  const b = gridAll(fitsFour(tileOk(turn, best)), Nil, labelGrid(g, h));
+  return b ? Truth : Absurd;
+}
+
+function seen(g, h, p) {
+  return here(g, h, p);
+}
+
+function beside(g, h, p, d) {
+  return pick(d, round(g, h, p));
+}
+
+function table(g, h) {
+  return (s) => (((o) => pick(s.d, scoresOf(o))))(here(g, h, s.p));
 }
 
 function dirOf(i) {

@@ -1,6 +1,7 @@
 // lib/shortest.fab: the least cost of getting to a thing, as a specification, and what a table of distances must pass to hold it.
 //
 //     import { Costs, Free, Pay, costsIn, underBy, atMost, AtStart, MkAtStart, Paid, MkPaid, costReal } from "../../lib/shortest.fab"
+//     import { Via, Through, MkThrough, viaMarkedBy, markReal, AtGoal, MkAtGoal, GoesOn, MkGoesOn } from "../../lib/shortest.fab"
 //
 // Written here (2024 Day 16). lib/reach.fab says what can be reached; here every step has a cost, and the costs add up.
 // `Costs<A>(start, step)[x, n]`: x can be reached from a start by steps that cost n together. `step(y, x, k)`: there is a
@@ -19,6 +20,12 @@
 // The two are the halves of a `Least`: `costReal` its `can`, `costsIn` its `least` (2024 Day 16's `lowestIs` puts them together, over
 // several things that count as the end). `labelUnder(None, n)` is false, so a thing without a label has no cost.
 //
+// D4 (part 2) is about what lies on the lowest ways to a goal. `Via(m)[x, n]`: a way to x that costs n and passes m. Marks, one for
+// each thing, are exactly the things on the lowest ways if
+//   - they go back over every tight step (label + cost = label) from the marked goals: none is missing (`viaMarkedBy`);
+//   - each has a reason: a goal with the lowest cost, or a tight step to a marked thing whose label is no more than that: none is
+//     made up (`markReal`). The labels go up along the reasons, and the lowest cost is where they have to stop.
+//
 // The conditions are about one thing and the steps at it, so a program tests them in one pass over the steps, O(steps), with no
 // queue and no order. Everything here but `atMost` is in types and `erased` lemmas.
 
@@ -28,7 +35,7 @@ import { IsTrue, Absurd } from "fable:prop"
 import { Id, sym, trans, cong } from "fable:id"
 import { Or, orCase, isTrueId, idIsTrue } from "./prop.fab"
 import { transport } from "./id.fab"
-import { natLeqTrans, leqSelf, leqPlusL, leqPlusR, ltDown } from "./natprops.fab"
+import { natLeqTrans, leqSelf, leqPlusL, leqPlusR, ltDown, leqAdd, leqNotLt, leqPlusSelf, plusZero, plusSucc } from "./natprops.fab"
 import { Bin, toNat, binLeq, binLeqSound } from "./bin.fab"
 
 // ---------------------------------------------------------------------------
@@ -116,5 +123,108 @@ erased function costReal<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, D :
     x : A, b : Bin, e : Id<Option<Bin>>[D(x), Some(b)]) -> Costs<A>(start, step)[x, toNat(b)] =
   realBelow<A>(start, step, D, why, toNat(b), x, b, e, leqSelf(toNat(b)))
 
+// ---------------------------------------------------------------------------
+// D4. What lies on a lowest way (2024 Day 16 part 2)
+// ---------------------------------------------------------------------------
+
+// there is a way to x that costs n and passes m: it ends at m, or it is one step longer than such a way
+prop Via<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, m : A)[x : A, n : Nat] {
+    Upto<n : Nat>(way : Costs<A>(start, step)[m, n]) -> Via<A>(start, step, m)[m, n]
+  | Past<y : A, x : A, n : Nat, k : Nat>(from : Via<A>(start, step, m)[y, n], st : step(y, x, k)) -> Via<A>(start, step, m)[x, natAdd(k, n)]
+}
+// a way that costs n, ends at a goal and passes m
+prop Through<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, goal : (A) -> Prop, n : Nat, m : A) {
+  MkThrough(x : A, end : goal(x), way : Via<A>(start, step, m)[x, n])
+}
+erased function pastOf<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, m : A, y : A, x : A, n : Nat, k : Nat, from : Via<A>(start, step, m)[y, n], st : step(y, x, k))
+    -> Via<A>(start, step, m)[x, natAdd(k, n)] = Past(from, st)
+// it is a way to x, whatever it passes
+erased function viaCosts<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, m : A, x : A, n : Nat, v : Via<A>(start, step, m)[x, n]) -> Costs<A>(start, step)[x, n] = switch v {
+  Upto<l>(way) => way;
+  Past<y, z, l, k>(from, st) => Pay(viaCosts<A>(start, step, m, y, l, from), st);
+}
+
+// ALL MARKED. n is at most the label; the step of cost k from a thing labelled a to one labelled b is tight: b is no less than k + a
+function labelOver(o : Option<Bin>, n : Nat) -> Bool = switch o { None => false; Some(b) => natLeq(n, toNat(b)); }
+function tight(from : Option<Bin>, k : Nat, to : Option<Bin>) -> Bool = switch from { None => false; Some(a) => labelOver(to, natAdd(k, toNat(a))); }
+
+// a way over y to x costs k + n, and x's label is no less. Then the step is tight, and n is no more than y's label either
+erased function tightOf(oy : Option<Bin>, ox : Option<Bin>, k : Nat, n : Nat, u : IsTrue(labelUnder(oy, n)), v : IsTrue(labelOver(ox, natAdd(k, n)))) -> IsTrue(tight(oy, k, ox)) = switch oy {
+  None => u;
+  Some(a) => switch ox {
+    None => v;
+    Some(b) => idIsTrue(natLeq(natAdd(k, toNat(a)), toNat(b)), natLeqTrans(natAdd(k, toNat(a)), natAdd(k, n), toNat(b),
+      leqPlusL(k, toNat(a), n, isTrueId(natLeq(toNat(a), n), u)), isTrueId(natLeq(natAdd(k, n), toNat(b)), v)));
+  };
+}
+erased function overBack(oy : Option<Bin>, ox : Option<Bin>, k : Nat, n : Nat, u : IsTrue(labelUnder(oy, n)), v : IsTrue(labelOver(ox, natAdd(k, n))),
+    t : (j : Nat, l : IsTrue(labelUnder(oy, j))) -> IsTrue(labelUnder(ox, natAdd(k, j)))) -> IsTrue(labelOver(oy, n)) = switch oy {
+  None => u;
+  Some(a) => overBackBy(toNat(a), ox, k, n, v, t(toNat(a), leqSelf(toNat(a))));
+}
+erased function overBackBy(a : Nat, ox : Option<Bin>, k : Nat, n : Nat, v : IsTrue(labelOver(ox, natAdd(k, n))), w : IsTrue(labelUnder(ox, natAdd(k, a)))) -> IsTrue(natLeq(n, a)) = switch ox {
+  None => switch v { };
+  Some(b) => idIsTrue(natLeq(n, a), trans(sym(leqAdd(k, n, a)), natLeqTrans(natAdd(k, n), toNat(b), natAdd(k, a), isTrueId(natLeq(natAdd(k, n), toNat(b)), v), isTrueId(natLeq(toNat(b), natAdd(k, a)), w))));
+}
+
+// marks that go back over every tight step: a way that costs no more than the label of its marked end passes marked things only
+erased function viaMarkedBy<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, D : (A) -> Option<Bin>, M : (A) -> Prop, m : A, x : A, n : Nat, v : Via<A>(start, step, m)[x, n])
+    -> (low : (x : A, n : Nat, c : Costs<A>(start, step)[x, n]) -> IsTrue(labelUnder(D(x), n)),
+        t : (y : A, x : A, n : Nat, k : Nat, l : IsTrue(labelUnder(D(y), n)), st : step(y, x, k)) -> IsTrue(labelUnder(D(x), natAdd(k, n))),
+        back : (y : A, x : A, k : Nat, st : step(y, x, k), on : M(x), h : IsTrue(tight(D(y), k, D(x)))) -> M(y))
+    -> (on : M(x), o : IsTrue(labelOver(D(x), n))) -> M(m) = switch v {
+  Upto<l>(way) => (low, t, back) => (on, o) => on;
+  Past<y, z, l, k>(from, st) => (low, t, back) => (on, o) => viaMarkedBy<A>(start, step, D, M, m, y, l, from)(low, t, back)(
+    back(y, z, k, st, on, tightOf(D(y), D(z), k, l, low(y, l, viaCosts<A>(start, step, m, y, l, from)), o)),
+    overBack(D(y), D(z), k, l, low(y, l, viaCosts<A>(start, step, m, y, l, from)), o, (j, u) => t(y, z, j, k, u, st)));
+}
+
+// ONLY THOSE. The reasons for a mark at x, labelled a, when the lowest way to a goal costs n: x is a goal and a is n, or a step of
+// cost k > 0 leads from x to a marked thing labelled k + a, which is at most n
+prop AtGoal<A>(goal : (A) -> Prop, x : A, a : Bin, n : Nat) { MkAtGoal(end : goal(x), sum : Id<Nat>[toNat(a), n]) }
+prop GoesOn<A>(step : (A, A, Nat) -> Prop, D : (A) -> Option<Bin>, M : (A) -> Prop, x : A, a : Bin, n : Nat) {
+  MkGoesOn(y : A, b : Bin, k : Nat, at : Id<Option<Bin>>[D(y), Some(b)], on : M(y), st : step(x, y, k), sum : Id<Nat>[toNat(b), natAdd(k, toNat(a))],
+    pos : IsTrue(natLt(Z, k)), within : IsTrue(natLeq(toNat(b), n)))
+}
+// each step uses up some of what is left to n, so a bound f of what is left does for the induction
+erased function onwardBy<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, goal : (A) -> Prop, D : (A) -> Option<Bin>, M : (A) -> Prop, n : Nat,
+    why : (x : A, a : Bin, e : Id<Option<Bin>>[D(x), Some(a)], on : M(x)) -> Or(AtGoal<A>(goal, x, a, n), GoesOn<A>(step, D, M, x, a, n)),
+    m : A, f : Nat, x : A, a : Bin, e : Id<Option<Bin>>[D(x), Some(a)], on : M(x), v : Via<A>(start, step, m)[x, toNat(a)], left : IsTrue(natLeq(n, natAdd(toNat(a), f))))
+    -> Through<A>(start, step, goal, n, m) = switch f {
+  Z => orCase<AtGoal<A>(goal, x, a, n), GoesOn<A>(step, D, M, x, a, n), Through<A>(start, step, goal, n, m)>(why(x, a, e, on))((g) => goalHere<A>(start, step, goal, n, m, x, a, g)(v))
+    ((g) => switch noneLeft<A>(step, D, M, n, x, a, g)(left) { });
+  S(j) => orCase<AtGoal<A>(goal, x, a, n), GoesOn<A>(step, D, M, x, a, n), Through<A>(start, step, goal, n, m)>(why(x, a, e, on))((g) => goalHere<A>(start, step, goal, n, m, x, a, g)(v))
+    ((g) => goOn<A>(start, step, goal, D, M, n, why, m, j, x, a, g)(v, left));
+}
+erased function goalHere<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, goal : (A) -> Prop, n : Nat, m : A, x : A, a : Bin, g : AtGoal<A>(goal, x, a, n))
+    -> (v : Via<A>(start, step, m)[x, toNat(a)]) -> Through<A>(start, step, goal, n, m) = switch g {
+  MkAtGoal(end, sum) => (v) => MkThrough(x, end, transport<Nat>((z : Nat) => Via<A>(start, step, m)[x, z], sum)(v));
+}
+erased function noneLeft<A>(step : (A, A, Nat) -> Prop, D : (A) -> Option<Bin>, M : (A) -> Prop, n : Nat, x : A, a : Bin, g : GoesOn<A>(step, D, M, x, a, n))
+    -> (left : IsTrue(natLeq(n, natAdd(toNat(a), Z)))) -> Absurd = switch g {
+  MkGoesOn(y, b, k, at, on, st, sum, pos, within) => (left) => leqNotLt(n, toNat(a), transport<Nat>((z : Nat) => IsTrue(natLeq(n, z)), plusZero(toNat(a)))(left),
+    ltDown(toNat(a), toNat(b), n, paidLess(toNat(b), k, toNat(a), sum, pos), within));
+}
+erased function goOn<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, goal : (A) -> Prop, D : (A) -> Option<Bin>, M : (A) -> Prop, n : Nat,
+    why : (x : A, a : Bin, e : Id<Option<Bin>>[D(x), Some(a)], on : M(x)) -> Or(AtGoal<A>(goal, x, a, n), GoesOn<A>(step, D, M, x, a, n)),
+    m : A, j : Nat, x : A, a : Bin, g : GoesOn<A>(step, D, M, x, a, n))
+    -> (v : Via<A>(start, step, m)[x, toNat(a)], left : IsTrue(natLeq(n, natAdd(toNat(a), S(j))))) -> Through<A>(start, step, goal, n, m) = switch g {
+  MkGoesOn(y, b, k, at, on, st, sum, pos, within) => (v, left) => onwardBy<A>(start, step, goal, D, M, n, why, m, j, y, b, at, on,
+    transport<Nat>((z : Nat) => Via<A>(start, step, m)[y, z], sym(sum))(pastOf<A>(start, step, m, x, y, toNat(a), k, v, st)),
+    lessLeft(n, toNat(a), toNat(b), j, paidLess(toNat(b), k, toNat(a), sum, pos), left));
+}
+erased function lessLeft(n : Nat, a : Nat, b : Nat, j : Nat, less : IsTrue(natLt(a, b)), left : IsTrue(natLeq(n, natAdd(a, S(j))))) -> IsTrue(natLeq(n, natAdd(b, j))) =
+  idIsTrue(natLeq(n, natAdd(b, j)), natLeqTrans(n, S(natAdd(a, j)), natAdd(b, j),
+    trans(cong((z : Nat) => natLeq(n, z), sym(plusSucc(a, j))), isTrueId(natLeq(n, natAdd(a, S(j))), left)), leqPlusR(S(a), b, j, isTrueId(natLeq(S(a), b), less))))
+
+// a marked thing is on a way to a goal that costs n
+erased function markReal<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, goal : (A) -> Prop, D : (A) -> Option<Bin>, M : (A) -> Prop, n : Nat,
+    real : (x : A, b : Bin, e : Id<Option<Bin>>[D(x), Some(b)]) -> Costs<A>(start, step)[x, toNat(b)],
+    why : (x : A, a : Bin, e : Id<Option<Bin>>[D(x), Some(a)], on : M(x)) -> Or(AtGoal<A>(goal, x, a, n), GoesOn<A>(step, D, M, x, a, n)),
+    m : A, a : Bin, e : Id<Option<Bin>>[D(m), Some(a)], on : M(m)) -> Through<A>(start, step, goal, n, m) =
+  onwardBy<A>(start, step, goal, D, M, n, why, m, n, m, a, e, on, uptoOf<A>(start, step, m, toNat(a), real(m, a, e)), idIsTrue(natLeq(n, natAdd(toNat(a), n)), leqPlusSelf(toNat(a), n)))
+erased function uptoOf<A>(start : (A) -> Prop, step : (A, A, Nat) -> Prop, m : A, n : Nat, way : Costs<A>(start, step)[m, n]) -> Via<A>(start, step, m)[m, n] = Upto(way)
+
 export { Costs, Free, Pay, payOf, costsInBy, costsIn, labelUnder, atMost, underBy, AtStart, MkAtStart, Paid, MkPaid, paidLess, realBelow, realStart, realPaid, noPaid,
-  costReal }
+  costReal,
+  Via, Upto, Past, Through, MkThrough, viaCosts, labelOver, tight, tightOf, overBack, viaMarkedBy, AtGoal, MkAtGoal, GoesOn, MkGoesOn, onwardBy, markReal }

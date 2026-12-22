@@ -150,6 +150,14 @@ const AtStart = (start, x, b) => "AtStart";
 
 const Paid = (step, D, x, b) => "Paid";
 
+const Via = (start, step, m, x, n) => "Via";
+
+const Through = (start, step, goal, n, m) => "Through";
+
+const AtGoal = (goal, x, a, n) => "AtGoal";
+
+const GoesOn = (step, D, M, x, a, n) => "GoesOn";
+
 const Read = (render, text) => "Read";
 const MkRead = (items) => ({ tag: "MkRead", items });
 
@@ -5183,6 +5191,26 @@ function atMost(o, b) {
     switch ($sw.tag) {
       case "None": { return false; }
       default: { let a = $sw.value; return binLeq(a, b); }
+    }
+  }
+}
+
+function labelOver(o, n) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return false; }
+      default: { let b = $sw.value; return natLeq(n, toNat(b)); }
+    }
+  }
+}
+
+function tight(from, k, to) {
+  {
+    const $sw = from;
+    switch ($sw.tag) {
+      case "None": { return false; }
+      default: { let a = $sw.value; return labelOver(to, natAdd(k, toNat(a))); }
     }
   }
 }

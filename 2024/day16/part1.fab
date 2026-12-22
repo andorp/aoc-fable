@@ -536,3 +536,8 @@ effect function main() -{IO}-> Unit {
   const txt = switch readText(path)! { Some(t) => t; None => ""; };
   print(report(exactLines(txt))!);
 }
+
+// For part 2: the maze, the rules, the table with its tests and theorems, and the search.
+export { Tile, Wall, Floor, StartTile, EndTile, render, guess, isOpen, endAt, Maze, rowsOf, mazeOf, Stand, At, Starts, Move, Forward, Clockwise, Counter, Moves,
+  Finish, Finishes, thousand, Scores, L, scoreAt, tileAt, tileOk, endsWith, OK, seen, table, toTile, fromTile, scoreThere, reasonEnd, reason, notBelow, beside, lowMove,
+  noneLower, whyScore, endUnder, lowestIs, noneIs, Found, MkFound, search, five, noScores }

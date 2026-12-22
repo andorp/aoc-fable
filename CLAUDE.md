@@ -247,6 +247,8 @@ there are, its fuel shown to suffice by the pigeonhole principle; `Same`, `isIn`
 From 2024 Day 16: `shortest.fab` (`Costs<A>(start, step)[x, n]`, the costs at which a thing can be reached, never run; a table of distances tested at each step: no way costs less than the label, `costsIn` with
 `labelUnder`, `atMost`, `underBy`, and some way costs it, `costReal` with the reasons `AtStart`/`Paid`, which need every cost above zero), `laid.fab` (a hint grid laid over a grid and tested with `allPass`, read back at a position: `here`, `round`,
 `itemHere`, `sideHere`, `fitsFour`, `fitsHere`; what 2024 Days 6, 10 and 12 each wrote for themselves).
+From its part 2: `shortest.fab` D4 (`Via`: a way to x that passes m; `Through`: such a way to a goal; `viaMarkedBy` + `markReal`: marks tested along the tight steps of a table of distances are exactly the things on the
+lowest ways), `anyDirOf` (`grid.fab`; a direction that passes makes `anyDirs` true).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -499,7 +501,8 @@ jump to its end a tested division, and walking back as the same theorem with sta
 proven with no run-time check at all: "everything that is pushed" as a least set, what is where afterwards as a rule per place, a walk proven to find exactly that set, and one outcome per step as the theorem that keeps "nothing moves"
 from being allowed too often (2024 Day 15), and a worklist search proven, not tested: its invariant an erased argument (what is done leads to what is done or still to do, all of it reachable, nothing twice), its fuel a count of
 all there is, so that running out is a contradiction by the pigeonhole principle, and a part 2 that only adds a rule to a least set because the specification never said "line" (2024 Day 15 part 2), and the lowest cost over every way as a `Least` from an untrusted Dijkstra's table, by
-two local conditions: no step leads to more than the label plus its cost, and every label is a lower one plus a cost above zero, so that the labels are their own rank; the same test with no answer proves that there is no way (2024 Day 16).
+two local conditions: no step leads to more than the label plus its cost, and every label is a lower one plus a cost above zero, so that the labels are their own rank; the same test with no answer proves that there is no way (2024 Day 16), and "on at least one of the best paths" as a relation that remembers one place of the way, with marks laid over the tested table and
+asked from both sides: a mark has a reason (a tight step to a mark, below a ceiling that stops the walk), a gap has slack (a strict inequality), so that both sides need only sound tests (2024 Day 16 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2283,6 +2286,17 @@ effect function main() -{IO}-> Unit {
   says that there is exactly one `S` (and `arraySet` out of range changes nothing).
 - **The best arrival may hide a bug in the examples**: both arrive at the end facing up, so a search that reads only that facing prints both right and is refused on the input.
 - **A maze can't be stacked to make it larger**: three copies have three starts. Generate the large inputs (a serpentine, an empty room, one long row), each of which stresses something else.
+
+### The release, 0.48.1 (2024 Day 16 part 2)
+
+- **Turn "not equal" into "less".** A mark that must be there *if and only if* a sum fits needs the sum test to be right when it says no. When the numbers are known to lie on one side (a label is at most the mover's plus the cost), ask the gaps for a strict `binLt`
+  instead: a yes on both sides, and `sumIsSound` and `binLtSound` are enough.
+- **Lay a second hint over the first.** `labelGrid(labelGrid(g, h), ms)` is a grid whose items are the tiles with their scores; `lib/laid.fab`'s `itemHere` gives back part 1's labelled tile, so part 1's test and theorems are used unchanged.
+- **Reasons that go up need a ceiling, reasons that go down have 0.** An induction along marks with growing labels takes "what is left up to n" as its measure, and the test has to ask that each label is at most n.
+- **A pair has no `.0`**: `m.0` on a `[Int, Int]` is ``type error: a pair has no field 0``. Give the two a small `data`.
+- **`natToInt` of a position again** (2024 Day 12): the column of the end tile, converted once, overflowed node's stack on a row of 20,000 tiles. Use `natToIntAcc` (`lib/nat.fab`), and keep the one-row input among the large ones.
+- **Look for the smallest input on which each plausible mistake shows**, with a script that runs the mistakes in Python on random tiny inputs: it found a 2 × 2 and a 3 × 3 maze here, small enough to be pins, where both examples and the input can't tell one of the
+  mistakes from the right program.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
