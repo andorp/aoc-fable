@@ -41,6 +41,10 @@ const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
 
 const MkDoc = (doc) => ({ tag: "MkDoc", doc });
 
+const Emits = (step, done, s, os, e) => "Emits";
+
+
+const Three = "Three";
 const T0 = { tag: "T0" };
 const T1 = { tag: "T1" };
 const T2 = { tag: "T2" };
@@ -50,14 +54,34 @@ const T5 = { tag: "T5" };
 const T6 = { tag: "T6" };
 const T7 = { tag: "T7" };
 
+const State = "State";
+const MkState = (ip, a, b, c) => ({ tag: "MkState", ip, a, b, c });
+
+const Does = (op, x, s, e) => "Does";
+const Adv = (val, div) => ({ tag: "Adv", val, div });
+const Bxl = (xored) => ({ tag: "Bxl", xored });
+const Bst = (val, mod) => ({ tag: "Bst", val, mod });
+const Stay = { tag: "Stay" };
+const Jump = { tag: "Jump" };
+const Bxc = (xored) => ({ tag: "Bxc", xored });
+const Out = (val, mod) => ({ tag: "Out", val, mod });
+const Bdv = (val, div) => ({ tag: "Bdv", val, div });
+const Cdv = (val, div) => ({ tag: "Cdv", val, div });
+
+const Step = (prog, s, e) => "Step";
+const Exec = (op, x, opAt, xAt, does) => ({ tag: "Exec", op, x, opAt, xAt, does });
+
+const Setup = "Setup";
 const MkSetup = (a, b, c, prog) => ({ tag: "MkSetup", a, b, c, prog });
 
+const Answer = (prog, start) => "Answer";
 const MkAnswer = (outs) => ({ tag: "MkAnswer", outs });
 
 const Over = { tag: "Over" };
 const Moved = (o, jp, a2, b2, c2) => ({ tag: "Moved", o, jp, a2, b2, c2 });
 const NoRule = (why) => ({ tag: "NoRule", why });
 
+const Outcome = (prog, start) => "Outcome";
 const Halted = (answer) => ({ tag: "Halted", answer });
 const Refused = (why) => ({ tag: "Refused", why });
 
@@ -221,6 +245,14 @@ function endsWith(s, p) {
   return BigInt(s.length) >= BigInt(p.length) && s.slice(Number(BigInt(s.length) - BigInt(p.length)), Number(BigInt(s.length))) === p;
 }
 
+function dbl(n) {
+  const $s = n;
+  switch ($s.tag) {
+    case "Z": { return Z; }
+    default: return S(S(dbl($s.pred)));
+  }
+}
+
 function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   while (true) {
     let xs = $p0;
@@ -233,6 +265,15 @@ function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   default: { let q = $v1.pred; $p0 = t; $p1 = q; continue; }
 } }
     }
+  }
+}
+
+function toNat(b) {
+  const $s = b;
+  switch ($s.tag) {
+    case "BZ": { return Z; }
+    case "B0": { return dbl(toNat($s.h)); }
+    default: return S(dbl(toNat($s.h)));
   }
 }
 
@@ -687,6 +728,41 @@ function literal(x) {
 
 const eight = S(S(S(S(S(S(S(S(Z))))))));
 
+function ipOf(s) {
+  return s.ip;
+}
+
+function combo(x, a, b, c) {
+  const $s = x;
+  switch ($s.tag) {
+    case "T0":
+    case "T1":
+    case "T2":
+    case "T3": { return Some(literal(x)); }
+    case "T4": { return Some(a); }
+    case "T5": { return Some(b); }
+    case "T6": { return Some(c); }
+    default: return None;
+  }
+}
+
+function stepOf(prog) {
+  return (s) => (e) => Step(prog, s, e);
+}
+
+function halted(prog) {
+  return (s) => (((o) => ((($sw) => {
+  switch ($sw.tag) {
+    case "None": { return true; }
+    default: return false;
+  }
+}))(o)))($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(prog, s.ip));
+}
+
+function Prints(prog, s, os, e) {
+  return Emits(stepOf(prog), halted(prog), s, os, e);
+}
+
 function digit3(x) {
   const $s = x;
   switch ($s.tag) {
@@ -703,6 +779,36 @@ function digit3(x) {
 
 function joined(xs) {
   return joinWith(",", map(digit3, xs));
+}
+
+function three(n) {
+  const $s = n;
+  switch ($s.tag) {
+    case "Z": { return T0; }
+    default: { const $s$1 = $s.pred; switch ($s$1.tag) {
+  case "Z": { return T1; }
+  default: { const $s$2 = $s$1.pred; switch ($s$2.tag) {
+  case "Z": { return T2; }
+  default: { const $s$3 = $s$2.pred; switch ($s$3.tag) {
+  case "Z": { return T3; }
+  default: { const $s$4 = $s$3.pred; switch ($s$4.tag) {
+  case "Z": { return T4; }
+  default: { const $s$5 = $s$4.pred; switch ($s$5.tag) {
+  case "Z": { return T5; }
+  default: { const $s$6 = $s$5.pred; switch ($s$6.tag) {
+  case "Z": { return T6; }
+  default: return T7;
+} }
+} }
+} }
+} }
+} }
+} }
+  }
+}
+
+function at(ip, a, b, c) {
+  return MkState(ip, toNat(a), toNat(b), toNat(c));
 }
 
 function literalBin(x) {

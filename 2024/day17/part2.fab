@@ -1,0 +1,612 @@
+// 2024 Day 17, part 2: the lowest positive A with which the program prints a copy of itself.
+//
+//   fable run 2024/day17/part2.fab 2024/day17/cases/copy   # 117440
+//   fable run 2024/day17/part2.fab 2024/day17/input
+//
+// The tutorial is 2024/day17/README.md, "Part 2".
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day17/part2.md)
+// ===========================================================================
+//
+//   (a) "this program is supposed to output another copy of the program"
+//                              -> `Copies(prog, b, c)[n]`: with n in register A, part 1's rules let the computer print `prog` and halt   (section 1)
+//   (b) "(The original initial value of register A, 2024, is ignored.)"
+//                              -> only A is replaced: B and C are the ones displayed                                                    (sections 1, 6)
+//   (c) "What is the lowest positive initial value for register A"
+//                              -> `Least(Copies(prog, b, c), n)`, "positive" a field of `Copies`                                        (section 1)
+//
+// What the puzzle leaves open: there may be no such value. That is an answer too, `NoneHas`, with a proof.
+//
+// The answer on our input has 48 bits, so nobody tries every A. The program is a loop that prints once and divides A by 8 per round. The
+// program checks that shape, and refuses any other. A is then found from its highest octal digit, the last number printed first, and
+// the values that can still work are proven to be all of them (sections 3 to 5).
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natMul, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { andL, andR, idIsTrue, isTrueId } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natEq, dbl } from "../../lib/nat.fab"
+import { natSound, natEqRefl, plusComm, natLeqTrans, leqPlusFst } from "../../lib/natprops.fab"
+import { dropNat, nth, headOf, tailOf, dropNth, dropStep } from "../../lib/list.fab"
+import { Elem, Here, There, elemStep, elemHead, elemCase } from "../../lib/elem.fab"
+import { someInj } from "../../lib/option.fab"
+import { Bin, BZ, B0, B1, toNat, isZero, zeroSound, posSound, binInt, natBin, natBinSound } from "../../lib/bin.fab"
+import { Num, numValue, numBinIs } from "../../lib/decimal.fab"
+import { readDoc, exactLines } from "../../lib/reading.fab"
+import { Quot, MkQuot, MkRem, pow2, oneQuot, oneRem, IsXor, oneXor, bxor, bxorSound, shr, shrSound, Rem } from "../../lib/bitwise.fab"
+import { Event, MkEvent, Quit, Speak, Silent, say } from "../../lib/emit.fab"
+import { Least } from "../../lib/largest.fab"
+import { ValueIn, Tried, Works, Fails, Unsure, LeastOf, LeastIs, NoneHas, Undecided, leastOf } from "../../lib/leastof.fab"
+import { Three, T0, T1, T2, T3, T4, T5, T6, T7, literal, eight, State, MkState, ipOf, combo, Does, Adv, Bxl, Bst, Stay, Jump, Bxc, Out, Bdv, Cdv, Step, Exec, Prints, Setup, MkSetup, Answer, MkAnswer, three, literalInj, noStep, oneOutput, at, literalBin, literalIs, lowThree, lowThreeSound, eightTimes, underEight, Outcome, Halted, Refused, run, jumped, write, guess } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The challenge as types
+// ---------------------------------------------------------------------------
+
+// Challenge: "a new value to which you can initialize register A so that the program's output instructions produce an exact copy of the
+// program itself", "positive"
+prop Copies(prog : List<Three>, b : Nat, c : Nat)[n : Nat] {
+  MkCopies<n : Nat>(positive : Id<Bool>[natLeq(S(Z), n), true], last : State, prints : Prints(prog, MkState(Z, n, b, c), prog, last)) -> Copies(prog, b, c)[n]
+}
+function copies(prog : List<Three>, b : Nat, c : Nat) -> (Nat) -> Prop = (n) => Copies(prog, b, c)[n]
+
+// Challenge: "What is the lowest positive initial value for register A": lib/leastof.fab's `LeastOf(copies(prog, b, c))` is that value, with a
+// proof of `Least`; or a proof that no value works; or no answer
+
+// ---------------------------------------------------------------------------
+// 2. One loop
+// ---------------------------------------------------------------------------
+
+// Helper: an instruction, and the program that a list of them and `3,0` spell
+data Instr { I(op : Three, x : Three) }
+function flat(body : List<Instr>) -> List<Three> = switch body {
+  Nil => Cons(T3, Cons(T0, Nil));
+  Cons(i, rest) => switch i { I(op, x) => Cons(op, Cons(x, flat(rest))); };
+}
+
+// Has it happened in this round?
+data Flag { Yet | Already }
+function isThree(x : Three) -> Bool = switch x { T3 => true; T0 | T1 | T2 | T4 | T5 | T6 | T7 => false; }
+
+// Helper: the shape we can solve. Before the jump at the end there is no other jump, one `0,3` ("divide A by 8") and one output.
+function shaped(body : List<Instr>, cut : Flag, said : Flag) -> Bool = switch body {
+  Nil => switch cut { Yet => false; Already => switch said { Yet => false; Already => true; }; };
+  Cons(i, rest) => switch i { I(op, x) => switch op {
+    T0 => switch cut { Yet => isThree(x) ? shaped(rest, Already, said) : false; Already => false; };
+    T3 => false;
+    T5 => switch said { Yet => shaped(rest, cut, Already); Already => false; };
+    T1 | T2 | T4 | T6 | T7 => shaped(rest, cut, said);
+  }; };
+}
+
+// ---------------------------------------------------------------------------
+// 3. A round in which B and C may be unknown
+// ---------------------------------------------------------------------------
+
+// Helper: a register that may be unknown. It agrees with n if it is n whenever it is known.
+function Knows(r : Option<Bin>, n : Nat) -> Type = (v : Bin, e : Id<Option<Bin>>[r, Some(v)]) -> Id<Nat>[toNat(v), n]
+function on1(f : (Bin) -> Bin, r : Option<Bin>) -> Option<Bin> = switch r { None => None; Some(v) => Some(f(v)); }
+function xorOpt(r : Option<Bin>, s : Option<Bin>) -> Option<Bin> = switch r { None => None; Some(v) => switch s { None => None; Some(w) => Some(bxor(v, w)); }; }
+function shrOpt(r : Option<Bin>, a : Bin) -> Option<Bin> = switch r { None => None; Some(v) => Some(shr(v, a)); }
+function lowOpt(r : Option<Bin>) -> Option<Three> = switch r { None => None; Some(v) => Some(lowThree(v)); }
+function lowBin(r : Option<Bin>) -> Option<Bin> = switch r { None => None; Some(v) => Some(literalBin(lowThree(v))); }
+function comboOpt(x : Three, a : Bin, b : Option<Bin>, c : Option<Bin>) -> Option<Bin> = switch x {
+  T0 | T1 | T2 | T3 => Some(literalBin(x)); T4 => Some(a); T5 => b; T6 => c; T7 => None; }
+
+// Helper: the number that a round prints, as far as A alone decides it: `None` if it depends on what B or C held before the round
+function glimpse(body : List<Instr>, a : Bin, b : Option<Bin>, c : Option<Bin>) -> Option<Three> = switch body {
+  Nil => None;
+  Cons(i, rest) => switch i { I(op, x) => switch op {
+    T0 => glimpse(rest, shr(literalBin(T3), a), b, c);
+    T1 => glimpse(rest, a, xorOpt(b, Some(literalBin(x))), c);
+    T2 => glimpse(rest, a, lowBin(comboOpt(x, a, b, c)), c);
+    T3 => None;
+    T4 => glimpse(rest, a, xorOpt(b, c), c);
+    T5 => lowOpt(comboOpt(x, a, b, c));
+    T6 => glimpse(rest, a, shrOpt(comboOpt(x, a, b, c), a), c);
+    T7 => glimpse(rest, a, b, shrOpt(comboOpt(x, a, b, c), a));
+  }; };
+}
+
+// each of these agrees with what the rule of the instruction allows
+erased function sure(n : Nat, v : Bin, h : Id<Nat>[toNat(v), n]) -> Knows(Some(v), n) = (w, e) => trans(cong((z : Bin) => toNat(z), sym(someInj<Bin>(v, w, e))), h)
+erased function unsure(n : Nat) -> Knows(None, n) = (w, e) => switch e { }
+erased function comboAgrees(x : Three, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, v : Nat, ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc),
+    val : Id<Option<Nat>>[combo(x, n, nb, nc), Some(v)]) -> Knows(comboOpt(x, a, b, c), v) = switch x {
+  T0 | T1 | T2 | T3 => sure(v, literalBin(x), trans(literalIs(x), someInj<Nat>(literal(x), v, val)));
+  T4 => sure(v, a, trans(ea, someInj<Nat>(n, v, val)));
+  T5 => (w, e) => trans(kb(w, e), someInj<Nat>(nb, v, val));
+  T6 => (w, e) => trans(kc(w, e), someInj<Nat>(nc, v, val));
+  T7 => impossible "operand 7 has no value";
+}
+erased function xorAgrees(r : Option<Bin>, s : Option<Bin>, m : Nat, n : Nat, x : Nat, kr : Knows(r, m), ks : Knows(s, n), h : IsXor(m, n, x)) -> Knows(xorOpt(r, s), x) = switch r {
+  None => unsure(x);
+  Some(v) => switch s {
+    None => unsure(x);
+    Some(w) => sure(x, bxor(v, w), oneXor(m, n, toNat(bxor(v, w)), x,
+      transportT<Nat>((z : Nat) => IsXor(z, n, toNat(bxor(v, w))), kr(v, Refl))(transportT<Nat>((z : Nat) => IsXor(toNat(v), z, toNat(bxor(v, w))), ks(w, Refl))(bxorSound(v, w))), h));
+  };
+}
+erased function shrAgrees(r : Option<Bin>, a : Bin, v : Nat, n : Nat, q : Nat, kr : Knows(r, v), ea : Id<Nat>[toNat(a), n], h : Quot(n, pow2(v), q)) -> Knows(shrOpt(r, a), q) = switch r {
+  None => unsure(q);
+  Some(w) => sure(q, shr(w, a), oneQuot(n, pow2(v), toNat(shr(w, a)), q,
+    transportT<Nat>((z : Nat) => Quot(z, pow2(v), toNat(shr(w, a))), ea)(transportT<Nat>((z : Nat) => Quot(toNat(a), pow2(z), toNat(shr(w, a))), kr(w, Refl))(shrSound(w, a))), h));
+}
+erased function lowRem(w : Bin, v : Nat, e : Id<Nat>[toNat(w), v]) -> Rem(v, eight, literal(lowThree(w))) = transportT<Nat>((z : Nat) => Rem(z, eight, literal(lowThree(w))), e)(lowThreeSound(w))
+erased function lowAgrees(r : Option<Bin>, v : Nat, m : Nat, kr : Knows(r, v), h : Rem(v, eight, m)) -> Knows(lowBin(r), m) = switch r {
+  None => unsure(m);
+  Some(w) => sure(m, literalBin(lowThree(w)), trans(literalIs(lowThree(w)), oneRem(v, eight, literal(lowThree(w)), m, lowRem(w, v, kr(w, Refl)), h)));
+}
+
+// ---------------------------------------------------------------------------
+// 4. What every round does
+// ---------------------------------------------------------------------------
+
+// A at the end of the round, against A now
+data Cut[f : Flag, n : Nat, q : Nat] { CutBefore<n : Nat>() -> Cut[Already, n, n] | CutLater<n : Nat, q : Nat>(div : Quot(n, eight, q)) -> Cut[Yet, n, q] }
+// the glimpse, if there is one, is o
+function Agrees(g : Option<Three>, o : Three) -> Type = (t : Three, e : Id<Option<Three>>[g, Some(t)]) -> Id<Three>[t, o]
+// what is printed from here on, against what is printed after the round
+data Heard(g : Option<Three>)[f : Flag, os : List<Three>, later : List<Three>] {
+    HeardBefore<l : List<Three>>() -> Heard(g)[Already, l, l]
+  | HeardOne<o : Three, l : List<Three>>(ok : Agrees(g, o)) -> Heard(g)[Yet, Cons(o, l), l]
+}
+// after the round: nothing more, or another round with an A that isn't 0
+data Next(prog : List<Three>, q : Nat, os : List<Three>) {
+    Stops(zero : Id<Nat>[q, Z], silent : Id<List<Three>>[os, Nil])
+  | Again(positive : Id<Bool>[natLeq(S(Z), q), true], b : Nat, c : Nat, e : State, more : Prints(prog, MkState(Z, q, b, c), os, e))
+}
+data Rest(prog : List<Three>, g : Option<Three>, cut : Flag, said : Flag, n : Nat, os : List<Three>) {
+  MkRest(q : Nat, later : List<Three>, div : Cut[cut, n, q], heard : Heard(g)[said, os, later], next : Next(prog, q, later))
+}
+
+// what we say about a run from the middle of a round, with `body` still to do
+function Follows(prog : List<Three>, body : List<Instr>) -> Type =
+  (ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag, here : Id<List<Three>>[dropNat<Three>(ip, prog), flat(body)],
+   ok : IsTrue(shaped(body, cut, said)), ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc), os : List<Three>, e : State, r : Prints(prog, MkState(ip, n, nb, nc), os, e))
+    -> Rest(prog, glimpse(body, a, b, c), cut, said, n, os)
+
+// the instruction at ip is the one the list of instructions says
+erased function opHere(prog : List<Three>, ip : Nat, op : Three, x : Three, rest : List<Three>, here : Id<List<Three>>[dropNat<Three>(ip, prog), Cons(op, Cons(x, rest))]) -> Id<Option<Three>>[nth<Three>(prog, ip), Some(op)] =
+  dropNth<Three>(ip, prog, Cons(op, Cons(x, rest)), here)
+erased function xHere(prog : List<Three>, ip : Nat, op : Three, x : Three, rest : List<Three>, here : Id<List<Three>>[dropNat<Three>(ip, prog), Cons(op, Cons(x, rest))]) -> Id<Option<Three>>[nth<Three>(prog, S(ip)), Some(x)] =
+  dropNth<Three>(S(ip), prog, Cons(x, rest), dropStep<Three>(ip, prog, Cons(op, Cons(x, rest)), here))
+erased function onHere(prog : List<Three>, ip : Nat, op : Three, x : Three, rest : List<Three>, here : Id<List<Three>>[dropNat<Three>(ip, prog), Cons(op, Cons(x, rest))]) -> Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), rest] =
+  dropStep<Three>(S(ip), prog, Cons(x, rest), dropStep<Three>(ip, prog, Cons(op, Cons(x, rest)), here))
+
+// the first instruction of a run, when we know what stands at ip
+data Began(prog : List<Three>, op : Three, x : Three, s : State, os : List<Three>, e : State) {
+  MkBegan(o : Option<Three>, t : State, os1 : List<Three>, does : Does[op, x, s, MkEvent(o, t)], shape : Id<List<Three>>[os, say<Three>(o, os1)], more : Prints(prog, t, os1, e))
+}
+erased function sameOp(prog : List<Three>, s : State, op : Three, x : Three, ev : Event<State, Three>, opAt : Id<Option<Three>>[nth<Three>(prog, ipOf(s)), Some(op)],
+    xAt : Id<Option<Three>>[nth<Three>(prog, S(ipOf(s))), Some(x)], p : Step(prog, s, ev)) -> Does[op, x, s, ev] = switch p {
+  Exec(op2, x2, opAt2, xAt2, does) => transportT<Three>((z : Three) => Does[op, z, s, ev], someInj<Three>(x2, x, trans(sym(xAt2), xAt)))(
+    transportT<Three>((z : Three) => Does[z, x2, s, ev], someInj<Three>(op2, op, trans(sym(opAt2), opAt)))(does));
+}
+erased function began(prog : List<Three>, s : State, op : Three, x : Three, os : List<Three>, e : State, opAt : Id<Option<Three>>[nth<Three>(prog, ipOf(s)), Some(op)],
+    xAt : Id<Option<Three>>[nth<Three>(prog, S(ipOf(s))), Some(x)], r : Prints(prog, s, os, e)) -> Began(prog, op, x, s, os, e) = switch r {
+  Quit<s1>(fin) => switch transport<Option<Three>>((o : Option<Three>) => IsTrue(isNone<Three>(o)), opAt)(fin) { };
+  Speak<s1, o, t, os1, e1>(first, more) => MkBegan(o, t, os1, sameOp(prog, s, op, x, MkEvent(o, t), opAt, xAt, first), Refl, more);
+}
+// past the end of the program nothing is printed
+erased function ended(prog : List<Three>, s : State, os : List<Three>, e : State, end : Id<Option<Three>>[nth<Three>(prog, ipOf(s)), None], r : Prints(prog, s, os, e)) -> Id<List<Three>>[os, Nil] = switch r {
+  Quit<s1>(fin) => Refl;
+  Speak<s1, o, t, os1, e1>(first, more) => switch noStep(prog, s, MkEvent(o, t), transport<Option<Three>>((z : Option<Three>) => IsTrue(isNone<Three>(z)), sym(end))(trivial), first) { };
+}
+
+// Challenge: "adv": 3 is the operand, so A becomes its quotient by 8
+erased function onAdv(prog : List<Three>, rest : List<Instr>, ih : Follows(prog, rest), ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, said : Flag,
+    on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), flat(rest)], ok : IsTrue(shaped(rest, Already, said)), ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc),
+    o : Option<Three>, t : State, os : List<Three>, e : State, d : Does[T0, T3, MkState(ip, n, nb, nc), MkEvent(o, t)])
+    -> (more : Prints(prog, t, os, e)) -> Rest(prog, glimpse(rest, shr(literalBin(T3), a), b, c), Yet, said, n, say<Three>(o, os)) = switch d {
+  Adv<x1, ip1, a1, b1, c1, v, q>(val, div) => (more) => cutNow(prog, glimpse(rest, shr(literalBin(T3), a), b, c), said, n, q, os,
+    transportT<Nat>((z : Nat) => Quot(n, pow2(z), q), sym(someInj<Nat>(literal(T3), v, val)))(div),
+    ih(S(S(ip)), shr(literalBin(T3), a), b, c, q, nb, nc, Already, said, on, ok,
+      oneQuot(n, eight, toNat(shr(literalBin(T3), a)), q, transportT<Nat>((z : Nat) => Quot(z, eight, toNat(shr(literalBin(T3), a))), ea)(shrSound(literalBin(T3), a)),
+        transportT<Nat>((z : Nat) => Quot(n, pow2(z), q), sym(someInj<Nat>(literal(T3), v, val)))(div)),
+      kb, kc, os, e, more));
+}
+erased function cutNow(prog : List<Three>, g : Option<Three>, said : Flag, n : Nat, q : Nat, os : List<Three>, div : Quot(n, eight, q), r : Rest(prog, g, Already, said, q, os)) -> Rest(prog, g, Yet, said, n, os) = switch r {
+  MkRest(p, later, cut, heard, next) => MkRest(p, later, cutAt(n, q, p, div, cut), heard, next);
+}
+erased function cutAt(n : Nat, q : Nat, p : Nat, div : Quot(n, eight, q), c : Cut[Already, q, p]) -> Cut[Yet, n, p] = switch c { CutBefore<m> => CutLater(div); }
+
+// Challenge: "out": the one number of this round
+erased function onOut(prog : List<Three>, x : Three, rest : List<Instr>, ih : Follows(prog, rest), ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, cut : Flag,
+    on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), flat(rest)], ok : IsTrue(shaped(rest, cut, Already)), ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc),
+    o : Option<Three>, t : State, os : List<Three>, e : State, d : Does[T5, x, MkState(ip, n, nb, nc), MkEvent(o, t)])
+    -> (more : Prints(prog, t, os, e)) -> Rest(prog, lowOpt(comboOpt(x, a, b, c)), cut, Yet, n, say<Three>(o, os)) = switch d {
+  Out<x1, ip1, a1, b1, c1, v, u>(val, mod) => (more) => saidNow(prog, glimpse(rest, a, b, c), lowOpt(comboOpt(x, a, b, c)), cut, n, u, os,
+    printed(comboOpt(x, a, b, c), v, u, comboAgrees(x, a, b, c, n, nb, nc, v, ea, kb, kc, val), mod),
+    ih(S(S(ip)), a, b, c, n, nb, nc, cut, Already, on, ok, ea, kb, kc, os, e, more));
+}
+erased function printed(r : Option<Bin>, v : Nat, u : Three, kr : Knows(r, v), h : Rem(v, eight, literal(u))) -> Agrees(lowOpt(r), u) = switch r {
+  None => (t, e) => switch e { };
+  Some(w) => (t, e) => trans(sym(someInj<Three>(lowThree(w), t, e)), literalInj(lowThree(w), u, oneRem(v, eight, literal(lowThree(w)), literal(u), lowRem(w, v, kr(w, Refl)), h)));
+}
+erased function saidNow(prog : List<Three>, g : Option<Three>, h : Option<Three>, cut : Flag, n : Nat, u : Three, os : List<Three>, ok : Agrees(h, u), r : Rest(prog, g, cut, Already, n, os))
+    -> Rest(prog, h, cut, Yet, n, Cons(u, os)) = switch r {
+  MkRest(p, later, div, heard, next) => MkRest(p, later, div, saidAt(g, h, u, os, later, ok, heard), next);
+}
+erased function saidAt(g : Option<Three>, h : Option<Three>, u : Three, os : List<Three>, later : List<Three>, ok : Agrees(h, u), x : Heard(g)[Already, os, later]) -> Heard(h)[Yet, Cons(u, os), later] = switch x {
+  HeardBefore<l> => HeardOne(ok);
+}
+
+// Challenge: the five instructions that only write to B or C: the rest of the round goes on with the new value
+erased function onBxl(prog : List<Three>, x : Three, rest : List<Instr>, ih : Follows(prog, rest), ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag,
+    on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), flat(rest)], ok : IsTrue(shaped(rest, cut, said)), ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc),
+    o : Option<Three>, t : State, os : List<Three>, e : State, d : Does[T1, x, MkState(ip, n, nb, nc), MkEvent(o, t)])
+    -> (more : Prints(prog, t, os, e)) -> Rest(prog, glimpse(rest, a, xorOpt(b, Some(literalBin(x))), c), cut, said, n, say<Three>(o, os)) = switch d {
+  Bxl<x1, ip1, a1, b1, c1, r>(h) => (more) => ih(S(S(ip)), a, xorOpt(b, Some(literalBin(x))), c, n, r, nc, cut, said, on, ok, ea,
+    xorAgrees(b, Some(literalBin(x)), nb, literal(x), r, kb, sure(literal(x), literalBin(x), literalIs(x)), h), kc, os, e, more);
+}
+erased function onBst(prog : List<Three>, x : Three, rest : List<Instr>, ih : Follows(prog, rest), ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag,
+    on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), flat(rest)], ok : IsTrue(shaped(rest, cut, said)), ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc),
+    o : Option<Three>, t : State, os : List<Three>, e : State, d : Does[T2, x, MkState(ip, n, nb, nc), MkEvent(o, t)])
+    -> (more : Prints(prog, t, os, e)) -> Rest(prog, glimpse(rest, a, lowBin(comboOpt(x, a, b, c)), c), cut, said, n, say<Three>(o, os)) = switch d {
+  Bst<x1, ip1, a1, b1, c1, v, r>(val, mod) => (more) => ih(S(S(ip)), a, lowBin(comboOpt(x, a, b, c)), c, n, r, nc, cut, said, on, ok, ea,
+    lowAgrees(comboOpt(x, a, b, c), v, r, comboAgrees(x, a, b, c, n, nb, nc, v, ea, kb, kc, val), mod), kc, os, e, more);
+}
+erased function onBxc(prog : List<Three>, x : Three, rest : List<Instr>, ih : Follows(prog, rest), ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag,
+    on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), flat(rest)], ok : IsTrue(shaped(rest, cut, said)), ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc),
+    o : Option<Three>, t : State, os : List<Three>, e : State, d : Does[T4, x, MkState(ip, n, nb, nc), MkEvent(o, t)])
+    -> (more : Prints(prog, t, os, e)) -> Rest(prog, glimpse(rest, a, xorOpt(b, c), c), cut, said, n, say<Three>(o, os)) = switch d {
+  Bxc<x1, ip1, a1, b1, c1, r>(h) => (more) => ih(S(S(ip)), a, xorOpt(b, c), c, n, r, nc, cut, said, on, ok, ea, xorAgrees(b, c, nb, nc, r, kb, kc, h), kc, os, e, more);
+}
+erased function onBdv(prog : List<Three>, x : Three, rest : List<Instr>, ih : Follows(prog, rest), ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag,
+    on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), flat(rest)], ok : IsTrue(shaped(rest, cut, said)), ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc),
+    o : Option<Three>, t : State, os : List<Three>, e : State, d : Does[T6, x, MkState(ip, n, nb, nc), MkEvent(o, t)])
+    -> (more : Prints(prog, t, os, e)) -> Rest(prog, glimpse(rest, a, shrOpt(comboOpt(x, a, b, c), a), c), cut, said, n, say<Three>(o, os)) = switch d {
+  Bdv<x1, ip1, a1, b1, c1, v, q>(val, div) => (more) => ih(S(S(ip)), a, shrOpt(comboOpt(x, a, b, c), a), c, n, q, nc, cut, said, on, ok, ea,
+    shrAgrees(comboOpt(x, a, b, c), a, v, n, q, comboAgrees(x, a, b, c, n, nb, nc, v, ea, kb, kc, val), ea, div), kc, os, e, more);
+}
+erased function onCdv(prog : List<Three>, x : Three, rest : List<Instr>, ih : Follows(prog, rest), ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag,
+    on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), flat(rest)], ok : IsTrue(shaped(rest, cut, said)), ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc),
+    o : Option<Three>, t : State, os : List<Three>, e : State, d : Does[T7, x, MkState(ip, n, nb, nc), MkEvent(o, t)])
+    -> (more : Prints(prog, t, os, e)) -> Rest(prog, glimpse(rest, a, b, shrOpt(comboOpt(x, a, b, c), a)), cut, said, n, say<Three>(o, os)) = switch d {
+  Cdv<x1, ip1, a1, b1, c1, v, q>(val, div) => (more) => ih(S(S(ip)), a, b, shrOpt(comboOpt(x, a, b, c), a), n, nb, q, cut, said, on, ok, ea, kb,
+    shrAgrees(comboOpt(x, a, b, c), a, v, n, q, comboAgrees(x, a, b, c, n, nb, nc, v, ea, kb, kc, val), ea, div), os, e, more);
+}
+
+// one instruction of the round, whichever it is; `shaped` rules out a second output, a second division and a jump
+erased function onInstr(prog : List<Three>, op : Three, x : Three, rest : List<Instr>, ih : Follows(prog, rest), ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag,
+    on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), flat(rest)], ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc), o : Option<Three>, t : State, os : List<Three>, e : State)
+    -> (ok : IsTrue(shaped(Cons(I(op, x), rest), cut, said))) -> (d : Does[op, x, MkState(ip, n, nb, nc), MkEvent(o, t)]) -> (more : Prints(prog, t, os, e))
+    -> Rest(prog, glimpse(Cons(I(op, x), rest), a, b, c), cut, said, n, say<Three>(o, os)) = switch op {
+  T0 => switch cut {
+    Yet => switch x {
+      T3 => (ok) => (d) => onAdv(prog, rest, ih, ip, a, b, c, n, nb, nc, said, on, ok, ea, kb, kc, o, t, os, e, d);
+      T0 | T1 | T2 | T4 | T5 | T6 | T7 => (ok) => switch ok { };
+    };
+    Already => (ok) => switch ok { };
+  };
+  T1 => (ok) => (d) => onBxl(prog, x, rest, ih, ip, a, b, c, n, nb, nc, cut, said, on, ok, ea, kb, kc, o, t, os, e, d);
+  T2 => (ok) => (d) => onBst(prog, x, rest, ih, ip, a, b, c, n, nb, nc, cut, said, on, ok, ea, kb, kc, o, t, os, e, d);
+  T3 => (ok) => switch ok { };
+  T4 => (ok) => (d) => onBxc(prog, x, rest, ih, ip, a, b, c, n, nb, nc, cut, said, on, ok, ea, kb, kc, o, t, os, e, d);
+  T5 => switch said {
+    Yet => (ok) => (d) => onOut(prog, x, rest, ih, ip, a, b, c, n, nb, nc, cut, on, ok, ea, kb, kc, o, t, os, e, d);
+    Already => (ok) => switch ok { };
+  };
+  T6 => (ok) => (d) => onBdv(prog, x, rest, ih, ip, a, b, c, n, nb, nc, cut, said, on, ok, ea, kb, kc, o, t, os, e, d);
+  T7 => (ok) => (d) => onCdv(prog, x, rest, ih, ip, a, b, c, n, nb, nc, cut, said, on, ok, ea, kb, kc, o, t, os, e, d);
+}
+
+// Challenge: "jnz" with operand 0, at the end: the program halts, or the next round begins
+erased function onJump(prog : List<Three>, g : Option<Three>, ip : Nat, n : Nat, nb : Nat, nc : Nat, on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), Nil],
+    o : Option<Three>, t : State, os : List<Three>, e : State, d : Does[T3, T0, MkState(ip, n, nb, nc), MkEvent(o, t)])
+    -> (more : Prints(prog, t, os, e)) -> Rest(prog, g, Already, Already, n, say<Three>(o, os)) = switch d {
+  Stay<x1, ip1, b1, c1> => (more) => MkRest(Z, os, CutBefore, HeardBefore, Stops(Refl, ended(prog, MkState(S(S(ip)), Z, nb, nc), os, e, dropNth<Three>(S(S(ip)), prog, Nil, on), more)));
+  Jump<x1, ip1, a1, b1, c1> => (more) => MkRest(S(a1), os, CutBefore, HeardBefore, Again(Refl, nb, nc, e, more));
+}
+erased function closing(prog : List<Three>, ip : Nat, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag, on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), Nil],
+    o : Option<Three>, t : State, os : List<Three>, e : State, d : Does[T3, T0, MkState(ip, n, nb, nc), MkEvent(o, t)], more : Prints(prog, t, os, e))
+    -> (ok : IsTrue(shaped(Nil, cut, said))) -> Rest(prog, None, cut, said, n, say<Three>(o, os)) = switch cut {
+  Yet => (ok) => switch ok { };
+  Already => switch said { Yet => (ok) => switch ok { }; Already => (ok) => onJump(prog, None, ip, n, nb, nc, on, o, t, os, e, d)(more); };
+}
+
+// every run from the middle of a round finishes the round as `body` says
+erased function follow(prog : List<Three>, body : List<Instr>) -> Follows(prog, body) = switch body {
+  Nil => (ip, a, b, c, n, nb, nc, cut, said, here, ok, ea, kb, kc, os, e, r) =>
+    lastOf(prog, ip, n, nb, nc, cut, said, onHere(prog, ip, T3, T0, Nil, here), ok, os, e,
+      began(prog, MkState(ip, n, nb, nc), T3, T0, os, e, opHere(prog, ip, T3, T0, Nil, here), xHere(prog, ip, T3, T0, Nil, here), r));
+  Cons(i, rest) => switch i { I(op, x) => (ip, a, b, c, n, nb, nc, cut, said, here, ok, ea, kb, kc, os, e, r) =>
+    oneOf(prog, op, x, rest, follow(prog, rest), ip, a, b, c, n, nb, nc, cut, said, onHere(prog, ip, op, x, flat(rest), here), ok, ea, kb, kc, os, e,
+      began(prog, MkState(ip, n, nb, nc), op, x, os, e, opHere(prog, ip, op, x, flat(rest), here), xHere(prog, ip, op, x, flat(rest), here), r)); };
+}
+erased function lastOf(prog : List<Three>, ip : Nat, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag, on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), Nil], ok : IsTrue(shaped(Nil, cut, said)),
+    os : List<Three>, e : State, w : Began(prog, T3, T0, MkState(ip, n, nb, nc), os, e)) -> Rest(prog, None, cut, said, n, os) = switch w {
+  MkBegan(o, t, os1, does, shape, more) => transportT<List<Three>>((z : List<Three>) => Rest(prog, None, cut, said, n, z), sym(shape))(closing(prog, ip, n, nb, nc, cut, said, on, o, t, os1, e, does, more)(ok));
+}
+erased function oneOf(prog : List<Three>, op : Three, x : Three, rest : List<Instr>, ih : Follows(prog, rest), ip : Nat, a : Bin, b : Option<Bin>, c : Option<Bin>, n : Nat, nb : Nat, nc : Nat, cut : Flag, said : Flag,
+    on : Id<List<Three>>[dropNat<Three>(S(S(ip)), prog), flat(rest)], ok : IsTrue(shaped(Cons(I(op, x), rest), cut, said)), ea : Id<Nat>[toNat(a), n], kb : Knows(b, nb), kc : Knows(c, nc),
+    os : List<Three>, e : State, w : Began(prog, op, x, MkState(ip, n, nb, nc), os, e)) -> Rest(prog, glimpse(Cons(I(op, x), rest), a, b, c), cut, said, n, os) = switch w {
+  MkBegan(o, t, os1, does, shape, more) => transportT<List<Three>>((z : List<Three>) => Rest(prog, glimpse(Cons(I(op, x), rest), a, b, c), cut, said, n, z), sym(shape))(
+    onInstr(prog, op, x, rest, ih, ip, a, b, c, n, nb, nc, cut, said, on, ea, kb, kc, o, t, os1, e)(ok)(does)(more));
+}
+
+// Challenge: "to output another copy of the program": a whole round, from any B and C. It prints one number o, which A alone decides if
+// the glimpse says so; and A divided by 8 is what is left for the numbers after it.
+data Round(prog : List<Three>, body : List<Instr>, n : Nat, os : List<Three>) {
+  MkRound(o : Three, later : List<Three>, shape : Id<List<Three>>[os, Cons(o, later)], q : Nat, div : Quot(n, eight, q), next : Next(prog, q, later),
+    seen : (a : Bin, ea : Id<Nat>[toNat(a), n]) -> Agrees(glimpse(body, a, None, None), o))
+}
+erased function wholeRound(prog : List<Three>, body : List<Instr>, whole : Id<List<Three>>[prog, flat(body)], ok : IsTrue(shaped(body, Yet, Yet)), n : Nat, nb : Nat, nc : Nat, os : List<Three>, e : State,
+    r : Prints(prog, MkState(Z, n, nb, nc), os, e)) -> Round(prog, body, n, os) =
+  firstLook(prog, body, whole, ok, n, nb, nc, os, e, r, follow(prog, body)(Z, natBin(n), None, None, n, nb, nc, Yet, Yet, whole, ok, natBinSound(n), unsure(nb), unsure(nc), os, e, r))
+erased function firstLook(prog : List<Three>, body : List<Instr>, whole : Id<List<Three>>[prog, flat(body)], ok : IsTrue(shaped(body, Yet, Yet)), n : Nat, nb : Nat, nc : Nat, os : List<Three>, e : State,
+    r : Prints(prog, MkState(Z, n, nb, nc), os, e), w : Rest(prog, glimpse(body, natBin(n), None, None), Yet, Yet, n, os)) -> Round(prog, body, n, os) = switch w {
+  MkRest(q, later, cut, heard, next) => aRound(prog, body, n, q, os, later, glimpse(body, natBin(n), None, None), quotOf(n, q, cut), next,
+    (a, ea) => secondLook(os, follow(prog, body)(Z, a, None, None, n, nb, nc, Yet, Yet, whole, ok, ea, unsure(nb), unsure(nc), os, e, r)), heard);
+}
+erased function quotOf(n : Nat, q : Nat, c : Cut[Yet, n, q]) -> Quot(n, eight, q) = switch c { CutLater<m, p>(div) => div; }
+// what a glimpse says about the first number of os, whatever the number is
+function FirstIs(g : Option<Three>, os : List<Three>) -> Type = (o : Three, l : List<Three>, s : Id<List<Three>>[os, Cons(o, l)]) -> Agrees(g, o)
+erased function secondLook<g : Option<Three>, prog : List<Three>, n : Nat>(os : List<Three>, w : Rest(prog, g, Yet, Yet, n, os)) -> FirstIs(g, os) = switch w {
+  MkRest(q, later, cut, heard, next) => firstIs(g, os, later, heard);
+}
+erased function firstIs(g : Option<Three>, os : List<Three>, later : List<Three>, x : Heard(g)[Yet, os, later]) -> FirstIs(g, os) = switch x {
+  HeardOne<u, l>(ok) => (o, k, s) => (t, e) => trans(ok(t, e), someInj<Three>(u, o, cong((z : List<Three>) => headOf<Three>(z), s)));
+}
+erased function aRound(prog : List<Three>, body : List<Instr>, n : Nat, q : Nat, os : List<Three>, later : List<Three>, g : Option<Three>, div : Quot(n, eight, q), next : Next(prog, q, later),
+    looks : (a : Bin, ea : Id<Nat>[toNat(a), n]) -> FirstIs(glimpse(body, a, None, None), os), x : Heard(g)[Yet, os, later]) -> Round(prog, body, n, os) =
+  heardRound(prog, body, n, q, os, later, g, div, x)(next)(looks)
+erased function heardRound(prog : List<Three>, body : List<Instr>, n : Nat, q : Nat, os : List<Three>, later : List<Three>, g : Option<Three>, div : Quot(n, eight, q), x : Heard(g)[Yet, os, later])
+    -> (next : Next(prog, q, later)) -> (looks : (a : Bin, ea : Id<Nat>[toNat(a), n]) -> FirstIs(glimpse(body, a, None, None), os)) -> Round(prog, body, n, os) = switch x {
+  HeardOne<o, l>(ok) => (next) => (looks) => MkRound(o, l, Refl, q, div, next, (a, ea) => looks(a, ea)(o, l, Refl));
+}
+
+// ---------------------------------------------------------------------------
+// 5. From the last number to the first
+// ---------------------------------------------------------------------------
+
+// Helper: A with an octal digit d below it, 8 * p + d
+function child(d : Three, p : Bin) -> Bin = switch d {
+  T0 => B0(B0(B0(p))); T1 => B1(B0(B0(p))); T2 => B0(B1(B0(p))); T3 => B1(B1(B0(p))); T4 => B0(B0(B1(p))); T5 => B1(B0(B1(p))); T6 => B0(B1(B1(p))); T7 => B1(B1(B1(p))); }
+erased function childIs(d : Three, p : Bin) -> Id<Nat>[toNat(child(d, p)), natAdd(literal(d), dbl(dbl(dbl(toNat(p)))))] = switch d { T0 | T1 | T2 | T3 | T4 | T5 | T6 | T7 => Refl; }
+// a number below 8 is one of the digits
+erased function digitOf(r : Nat, h : Id<Bool>[natLeq(S(r), eight), true]) -> Id<Nat>[literal(three(r)), r] = switch r { Z => Refl; S(a) => switch a { Z => Refl; S(b) => switch b { Z => Refl; S(c) => switch c { Z => Refl;
+  S(d) => switch d { Z => Refl; S(f) => switch f { Z => Refl; S(g) => switch g { Z => Refl; S(k) => switch k { Z => Refl; S(j) => impossible "8 is not below 8"; }; }; }; }; }; }; }; }
+// n is the child of its quotient by 8
+data ChildOf(n : Nat, p : Bin) { MkChildOf(d : Three, e : Id<Nat>[toNat(child(d, p)), n]) }
+erased function childOf(n : Nat, q : Nat, p : Bin, ep : Id<Nat>[toNat(p), q], h : Quot(n, eight, q)) -> ChildOf(n, p) = switch h {
+  MkQuot(r, e, below) => MkChildOf(three(r), trans(childIs(three(r), p), trans(cong((z : Nat) => natAdd(z, dbl(dbl(dbl(toNat(p))))), digitOf(r, below)),
+    trans(plusComm(r, dbl(dbl(dbl(toNat(p))))), trans(cong((z : Nat) => natAdd(z, r), trans(cong((z : Nat) => dbl(dbl(dbl(z))), ep), sym(eightTimes(q)))), sym(e))))));
+}
+
+// Helper: can a round that starts with A = a print o? "Yes" if the glimpse can't tell. An A of 0 starts no round after the first, and
+// "positive" rules it out for the first.
+function sameThree(x : Three, y : Three) -> Bool = natEq(literal(x), literal(y))
+function suits(g : Option<Three>, o : Three) -> Bool = switch g { None => true; Some(t) => sameThree(t, o); }
+function fits(body : List<Instr>, o : Three, a : Bin) -> Bool = isZero(a) ? false : suits(glimpse(body, a, None, None), o)
+function keep(body : List<Instr>, o : Three, a : Bin, acc : List<Bin>) -> List<Bin> = fits(body, o, a) ? Cons(a, acc) : acc
+function keepAll(body : List<Instr>, o : Three, ds : List<Three>, p : Bin, acc : List<Bin>) -> List<Bin> = switch ds { Nil => acc; Cons(d, more) => keepAll(body, o, more, p, keep(body, o, child(d, p), acc)); }
+const digits8 : List<Three> = Cons(T0, Cons(T1, Cons(T2, Cons(T3, Cons(T4, Cons(T5, Cons(T6, Cons(T7, Nil))))))));
+function grow(body : List<Instr>, o : Three, ps : List<Bin>, acc : List<Bin>) -> List<Bin> = switch ps { Nil => acc; Cons(p, more) => grow(body, o, more, keepAll(body, o, digits8, p, acc)); }
+
+erased function keepOld(body : List<Instr>, o : Three, a : Bin, acc : List<Bin>, n : Nat, m : ValueIn(n, acc)) -> ValueIn(n, keep(body, o, a, acc)) = keepOldBy(a, acc, n, m, fits(body, o, a))
+erased function keepOldBy(a : Bin, acc : List<Bin>, n : Nat, m : ValueIn(n, acc), s : Bool) -> ValueIn(n, s ? Cons(a, acc) : acc) { if (s) { return elemStep<Nat>(n, toNat(a), map<Bin, Nat>(toNat, acc), m); } return m; }
+erased function keepNew(a : Bin, acc : List<Bin>, n : Nat, e : Id<Nat>[n, toNat(a)], s : Bool) -> (h : IsTrue(s)) -> ValueIn(n, s ? Cons(a, acc) : acc) {
+  if (s) { return (h) => elemHead<Nat>(n, toNat(a), map<Bin, Nat>(toNat, acc), e); }
+  return (h) => switch h { };
+}
+erased function keepAllOld(body : List<Instr>, o : Three, ds : List<Three>, p : Bin, acc : List<Bin>, n : Nat, m : ValueIn(n, acc)) -> ValueIn(n, keepAll(body, o, ds, p, acc)) = switch ds {
+  Nil => m;
+  Cons(d, more) => keepAllOld(body, o, more, p, keep(body, o, child(d, p), acc), n, keepOld(body, o, child(d, p), acc, n, m));
+}
+erased function keepAllNew(body : List<Instr>, o : Three, ds : List<Three>, p : Bin, acc : List<Bin>, n : Nat, d : Three, m : Elem<Three>[d, ds], e : Id<Nat>[n, toNat(child(d, p))], h : IsTrue(fits(body, o, child(d, p))))
+    -> ValueIn(n, keepAll(body, o, ds, p, acc)) = switch m {
+  Here<z, more> => keepAllOld(body, o, more, p, keep(body, o, child(d, p), acc), n, keepNew(child(d, p), acc, n, e, fits(body, o, child(d, p)))(h));
+  There<z, w, more>(later) => keepAllNew(body, o, more, p, keep(body, o, child(w, p), acc), n, d, later, e, h);
+}
+erased function isDigit(d : Three) -> Elem<Three>[d, digits8] = switch d {
+  T0 => Here; T1 => There(Here); T2 => There(There(Here)); T3 => There(There(There(Here))); T4 => There(There(There(There(Here)))); T5 => There(There(There(There(There(Here)))));
+  T6 => There(There(There(There(There(There(Here)))))); T7 => There(There(There(There(There(There(There(Here))))))); }
+erased function growOld(body : List<Instr>, o : Three, ps : List<Bin>, acc : List<Bin>, n : Nat, m : ValueIn(n, acc)) -> ValueIn(n, grow(body, o, ps, acc)) = switch ps {
+  Nil => m;
+  Cons(p, more) => growOld(body, o, more, keepAll(body, o, digits8, p, acc), n, keepAllOld(body, o, digits8, p, acc, n, m));
+}
+// n's quotient by 8 is among ps, and every child of it that is n fits: then n is kept
+erased function growNew(body : List<Instr>, o : Three, ps : List<Bin>, acc : List<Bin>, n : Nat, q : Nat, div : Quot(n, eight, q), good : (a : Bin, ea : Id<Nat>[toNat(a), n]) -> IsTrue(fits(body, o, a)), m : ValueIn(q, ps))
+    -> ValueIn(n, grow(body, o, ps, acc)) = switch ps {
+  Nil => impossible "nothing is among no values";
+  Cons(p, more) => elemCase<Nat, ValueIn(n, grow(body, o, Cons(p, more), acc))>(q, toNat(p), map<Bin, Nat>(toNat, more), m)
+    ((e) => growOld(body, o, more, keepAll(body, o, digits8, p, acc), n, bornNow(body, o, p, acc, n, good, childOf(n, q, p, sym(e), div))))
+    ((later) => growNew(body, o, more, keepAll(body, o, digits8, p, acc), n, q, div, good, later));
+}
+erased function bornNow(body : List<Instr>, o : Three, p : Bin, acc : List<Bin>, n : Nat, good : (a : Bin, ea : Id<Nat>[toNat(a), n]) -> IsTrue(fits(body, o, a)), c : ChildOf(n, p)) -> ValueIn(n, keepAll(body, o, digits8, p, acc)) = switch c {
+  MkChildOf(d, e) => keepAllNew(body, o, digits8, p, acc, n, d, isDigit(d), sym(e), good(child(d, p), e));
+}
+
+// Challenge: "an exact copy": the values that may still be in A when `ws` is what is left to print. Every A that can is among them.
+function Holds(prog : List<Three>, ws : List<Three>, xs : List<Bin>) -> Prop = (q : Nat, h : Next(prog, q, ws)) -> ValueIn(q, xs)
+data Level(prog : List<Three>, ws : List<Three>) { MkLevel(xs : List<Bin>, erased holds : Holds(prog, ws, xs)) }
+
+// nothing left to print: A is 0
+erased function endHolds(prog : List<Three>, body : List<Instr>, whole : Id<List<Three>>[prog, flat(body)], ok : IsTrue(shaped(body, Yet, Yet))) -> Holds(prog, Nil, Cons(BZ, Nil)) = (q, h) => atEnd(prog, body, whole, ok, q, h)
+erased function atEnd(prog : List<Three>, body : List<Instr>, whole : Id<List<Three>>[prog, flat(body)], ok : IsTrue(shaped(body, Yet, Yet)), q : Nat, h : Next(prog, q, Nil)) -> ValueIn(q, Cons(BZ, Nil)) = switch h {
+  Stops(zero, silent) => elemHead<Nat>(q, Z, Nil, zero);
+  Again(positive, b, c, e, more) => switch wholeRound(prog, body, whole, ok, q, b, c, Nil, e, more) { MkRound(o, later, shape, p, div, next, seen) => impossible "a round prints a number"; };
+}
+// one more number before the others
+erased function growHolds(prog : List<Three>, body : List<Instr>, whole : Id<List<Three>>[prog, flat(body)], ok : IsTrue(shaped(body, Yet, Yet)), w : Three, ws : List<Three>, ps : List<Bin>, holds : Holds(prog, ws, ps))
+    -> Holds(prog, Cons(w, ws), grow(body, w, ps, Nil)) = (n, h) => grown(prog, body, whole, ok, w, ws, ps, holds, n, h)
+erased function grown(prog : List<Three>, body : List<Instr>, whole : Id<List<Three>>[prog, flat(body)], ok : IsTrue(shaped(body, Yet, Yet)), w : Three, ws : List<Three>, ps : List<Bin>, holds : Holds(prog, ws, ps),
+    n : Nat, h : Next(prog, n, Cons(w, ws))) -> ValueIn(n, grow(body, w, ps, Nil)) = switch h {
+  Stops(zero, silent) => impossible "a number is left to print";
+  Again(positive, b, c, e, more) => byRound(prog, body, w, ws, ps, holds, n, positive, wholeRound(prog, body, whole, ok, n, b, c, Cons(w, ws), e, more));
+}
+erased function byRound(prog : List<Three>, body : List<Instr>, w : Three, ws : List<Three>, ps : List<Bin>, holds : Holds(prog, ws, ps), n : Nat, positive : Id<Bool>[natLeq(S(Z), n), true], r : Round(prog, body, n, Cons(w, ws)))
+    -> ValueIn(n, grow(body, w, ps, Nil)) = switch r {
+  MkRound(o, later, shape, q, div, next, seen) => growNew(body, w, ps, Nil, n, q, div,
+    (a, ea) => fitsNow(body, w, o, a, n, ea, positive, someInj<Three>(w, o, cong((z : List<Three>) => headOf<Three>(z), shape)), seen(a, ea)),
+    holds(q, transportT<List<Three>>((z : List<Three>) => Next(prog, q, z), sym(cong((z : List<Three>) => tailOf<Three>(z), shape)))(next)));
+}
+erased function fitsNow(body : List<Instr>, w : Three, o : Three, a : Bin, n : Nat, ea : Id<Nat>[toNat(a), n], positive : Id<Bool>[natLeq(S(Z), n), true], same : Id<Three>[w, o], agrees : Agrees(glimpse(body, a, None, None), o)) -> IsTrue(fits(body, w, a)) =
+  fitsBy(a, isZero(a), Refl, n, ea, positive, suitsNow(glimpse(body, a, None, None), w, o, same, agrees))
+erased function fitsBy<t : Bool>(a : Bin, z : Bool, ez : Id<Bool>[isZero(a), z], n : Nat, ea : Id<Nat>[toNat(a), n], positive : Id<Bool>[natLeq(S(Z), n), true], h : IsTrue(t)) -> IsTrue(z ? false : t) {
+  if (z) { return notNone(n, trans(sym(ea), zeroSound(a, idIsTrue(isZero(a), ez))), positive); }
+  return h;
+}
+erased function notNone(n : Nat, e : Id<Nat>[n, Z], positive : Id<Bool>[natLeq(S(Z), n), true]) -> IsTrue(false) = switch n { Z => impossible "0 is not positive"; S(p) => impossible "p + 1 is not 0"; }
+erased function suitsNow(g : Option<Three>, w : Three, o : Three, same : Id<Three>[w, o], agrees : Agrees(g, o)) -> IsTrue(suits(g, w)) = switch g {
+  None => trivial;
+  Some(t) => transport<Nat>((z : Nat) => IsTrue(natEq(literal(t), z)), cong((z : Three) => literal(z), trans(agrees(t, Refl), sym(same))))(natEqRefl(literal(t)));
+}
+
+// Helper: the list of values gets this long at most
+const widest : Nat = intToNat(5000);
+function longer<A>(n : Nat, xs : List<A>) -> Bool = switch xs { Nil => false; Cons(x, more) => switch n { Z => true; S(k) => longer<A>(k, more); }; }
+function level(prog : List<Three>, body : List<Instr>, erased whole : Id<List<Three>>[prog, flat(body)], erased ok : IsTrue(shaped(body, Yet, Yet)), ws : List<Three>) -> Option<Level(prog, ws)> = switch ws {
+  Nil => Some(MkLevel(Cons(BZ, Nil), endHolds(prog, body, whole, ok)));
+  Cons(w, more) => switch level(prog, body, whole, ok, more) {
+    None => None;
+    Some(l) => switch l { MkLevel(ps, holds) => narrow(prog, Cons(w, more), grow(body, w, ps, Nil), growHolds(prog, body, whole, ok, w, more, ps, holds)); };
+  };
+}
+function narrow(erased prog : List<Three>, erased ws : List<Three>, xs : List<Bin>, erased holds : Holds(prog, ws, xs)) -> Option<Level(prog, ws)> = longer<Bin>(widest, xs) ? None : Some(MkLevel(xs, holds))
+
+// ---------------------------------------------------------------------------
+// 6. The lowest value that works
+// ---------------------------------------------------------------------------
+
+// Helper: two lists of 3-bit numbers, compared
+function sameList(xs : List<Three>, ys : List<Three>) -> Bool = switch xs {
+  Nil => switch ys { Nil => true; Cons(y, yt) => false; };
+  Cons(x, xt) => switch ys { Nil => false; Cons(y, yt) => sameThree(x, y) ? sameList(xt, yt) : false; };
+}
+erased function sameListSound(xs : List<Three>, ys : List<Three>) -> (h : IsTrue(sameList(xs, ys))) -> Id<List<Three>>[xs, ys] = switch xs {
+  Nil => switch ys { Nil => (h) => Refl; Cons(y, yt) => (h) => switch h { }; };
+  Cons(x, xt) => switch ys { Nil => (h) => switch h { }; Cons(y, yt) => (h) =>
+    trans(cong((z : Three) => Cons(z, xt), literalInj(x, y, natSound(literal(x), literal(y), andL(sameThree(x, y), sameList(xt, yt), h)))),
+      cong((z : List<Three>) => Cons(y, z), sameListSound(xt, yt)(andR(sameThree(x, y), sameList(xt, yt), h)))); };
+}
+erased function sameListRefl(xs : List<Three>) -> IsTrue(sameList(xs, xs)) = switch xs { Nil => trivial; Cons(x, xt) => switch x { T0 | T1 | T2 | T3 | T4 | T5 | T6 | T7 => sameListRefl(xt); }; }
+
+// Challenge: "causes the program to output a copy of itself": part 1's computer runs with x in register A, and its output is compared
+// with the program. A different output refutes x, since the rules allow one output only.
+function try1(prog : List<Three>, b : Bin, c : Bin, fuel : Nat, x : Bin) -> Tried(copies(prog, toNat(b), toNat(c)), x) = positiveOnly(prog, b, c, fuel, x, isZero(x), Refl)
+function positiveOnly(prog : List<Three>, b : Bin, c : Bin, fuel : Nat, x : Bin, z : Bool, erased ez : Id<Bool>[isZero(x), z]) -> Tried(copies(prog, toNat(b), toNat(c)), x) {
+  if (z) { return Fails((h) => zeroFails(prog, toNat(b), toNat(c), toNat(x), zeroSound(x, idIsTrue(isZero(x), ez)), h)); }
+  return judged(prog, b, c, x, posSound(x, notZeroOf(isZero(x), ez)), run(fuel, prog, at(Z, x, b, c), Z, x, b, c, Nil, Silent));
+}
+erased function notZeroOf(z : Bool, e : Id<Bool>[z, false]) -> IsTrue(z ? false : true) { if (z) { return switch e { }; } return trivial; }
+erased function zeroFails(prog : List<Three>, b : Nat, c : Nat, n : Nat, e : Id<Nat>[n, Z], h : Copies(prog, b, c)[n]) -> Absurd = switch h { MkCopies<m>(positive, last, prints) => switch notNone(m, e, positive) { }; }
+function judged(prog : List<Three>, erased b : Bin, erased c : Bin, erased x : Bin, erased positive : Id<Bool>[natLeq(S(Z), toNat(x)), true], r : Outcome(prog, at(Z, x, b, c))) -> Tried(copies(prog, toNat(b), toNat(c)), x) = switch r {
+  Refused(why) => Unsure(why);
+  Halted(answer) => compared(prog, b, c, x, positive, answer, sameList(answer.outs, prog), Refl);
+}
+function compared(erased prog : List<Three>, erased b : Bin, erased c : Bin, erased x : Bin, erased positive : Id<Bool>[natLeq(S(Z), toNat(x)), true], erased answer : Answer(prog, at(Z, x, b, c)),
+    s : Bool, erased e : Id<Bool>[sameList(answer.outs, prog), s]) -> Tried(copies(prog, toNat(b), toNat(c)), x) {
+  if (s) { return Works(MkCopies(positive, answer.last, transportT<List<Three>>((z : List<Three>) => Prints(prog, at(Z, x, b, c), z, answer.last),
+    sameListSound(answer.outs, prog)(idIsTrue(sameList(answer.outs, prog), e)))(answer.run))); }
+  return Fails((h) => otherOutput(prog, toNat(b), toNat(c), toNat(x), answer, e, h));
+}
+erased function otherOutput(prog : List<Three>, b : Nat, c : Nat, n : Nat, answer : Answer(prog, MkState(Z, n, b, c)), e : Id<Bool>[sameList(answer.outs, prog), false], h : Copies(prog, b, c)[n]) -> Absurd = switch h {
+  MkCopies<m>(positive, last, prints) => switch trans(sym(e), trans(cong((z : List<Three>) => sameList(z, prog), oneOutput(prog, MkState(Z, n, b, c), answer, MkAnswer(prog, last, prints))),
+    isTrueId(sameList(prog, prog), sameListRefl(prog)))) { };
+}
+
+// Challenge: "the lowest": every value that copies is in the last list, and each value in it is tried
+erased function copyIsNext(prog : List<Three>, b : Nat, c : Nat, n : Nat, h : Copies(prog, b, c)[n], xs : List<Bin>, holds : Holds(prog, prog, xs)) -> ValueIn(n, xs) = switch h {
+  MkCopies<m>(positive, last, prints) => holds(m, Again(positive, b, c, last, prints));
+}
+function lowest(prog : List<Three>, b : Bin, c : Bin) -> LeastOf(copies(prog, toNat(b), toNat(c))) = ofLoop(prog, b, c, bodyOf(prog), sameList(prog, flat(bodyOf(prog))), Refl, shaped(bodyOf(prog), Yet, Yet), Refl)
+// Helper (not trusted): the instructions before the last one
+function bodyOf(prog : List<Three>) -> List<Instr> = switch prog { Nil => Nil; Cons(op, r) => switch r { Nil => Nil; Cons(x, more) => switch more { Nil => Nil; Cons(y, yt) => Cons(I(op, x), bodyOf(more)); }; }; }
+function ofLoop(prog : List<Three>, b : Bin, c : Bin, body : List<Instr>, s : Bool, erased es : Id<Bool>[sameList(prog, flat(body)), s], t : Bool, erased et : Id<Bool>[shaped(body, Yet, Yet), t])
+    -> LeastOf(copies(prog, toNat(b), toNat(c))) {
+  if (s) {
+    if (t) {
+      // whether the glimpse knows the number doesn't depend on A; if it doesn't, every value would stay on the list
+      if (isNone<Three>(glimpse(body, BZ, None, None))) { return Undecided("what a round prints depends on the B or C before it"); }
+      return searched(prog, b, c, S(natMul(lengthNat(prog), lengthNat(prog))), level(prog, body, sameListSound(prog, flat(body))(idIsTrue(sameList(prog, flat(body)), es)), idIsTrue(shaped(body, Yet, Yet), et), prog));
+    }
+    return Undecided("not a loop that prints once and divides A by 8 in each round");
+  }
+  return Undecided("not a loop that ends with 3,0");
+}
+// Helper: `fuel` bounds the instructions of one run. A copy takes a round per number, of half as many instructions as there are numbers; if that
+// were wrong, the computer would say "still running" and the answer be refused.
+function searched(prog : List<Three>, b : Bin, c : Bin, fuel : Nat, o : Option<Level(prog, prog)>) -> LeastOf(copies(prog, toNat(b), toNat(c))) = switch o {
+  None => Undecided("too many values of A to try");
+  Some(l) => switch l { MkLevel(xs, holds) => leastOf(copies(prog, toNat(b), toNat(c)), (x : Bin) => try1(prog, b, c, fuel, x), xs,
+    (n, h) => copyIsNext(prog, toNat(b), toNat(c), n, h, xs, holds)); };
+}
+
+// Helper: the registers in binary are the numbers displayed
+function displayed(erased prog : List<Three>, erased b : Num, erased c : Num, r : LeastOf(copies(prog, toNat(b.bin), toNat(c.bin)))) -> LeastOf(copies(prog, numValue(b), numValue(c))) = switch r {
+  LeastIs(a, ok) => LeastIs(a, transportT<Nat>((z : Nat) => Least(copies(prog, numValue(b), z), toNat(a)), numBinIs(c))(transportT<Nat>((z : Nat) => Least(copies(prog, z, toNat(c.bin)), toNat(a)), numBinIs(b))(ok)));
+  NoneHas(none) => NoneHas((n, h) => none(n, asBin(prog, b, c, n, h)));
+  Undecided(why) => Undecided(why);
+}
+erased function asBin(prog : List<Three>, b : Num, c : Num, n : Nat, h : Copies(prog, numValue(b), numValue(c))[n]) -> Copies(prog, toNat(b.bin), toNat(c.bin))[n] =
+  transport<Nat>((z : Nat) => Copies(prog, toNat(b.bin), z)[n], sym(numBinIs(c)))(transport<Nat>((z : Nat) => Copies(prog, z, numValue(c))[n], sym(numBinIs(b)))(h))
+
+// Challenge: "What is the lowest positive initial value for register A": the answer for the lines of the input
+function report(text : List<String>) -> String = switch readDoc<Setup>(write, guess, text) {
+  None => "refused: not three registers and a program of numbers from 0 to 7";
+  Some(read) => switch read.doc { MkSetup(a, b, c, prog) => shown(prog, numValue(b), numValue(c), displayed(prog, b, c, lowest(prog, b.bin, c.bin))); };
+}
+function shown(erased prog : List<Three>, erased b : Nat, erased c : Nat, r : LeastOf(copies(prog, b, c))) -> String = switch r {
+  LeastIs(a, ok) => showInt(binInt(a));
+  NoneHas(none) => "no value of A works";
+  Undecided(why) => strcat("refused: ", why);
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// New in what we trust: `Copies`, and how the answer is printed. Everything in sections 2 to 5 is proven to lose no value.
+
+// "Program: 0,3,5,4,3,0", "This program outputs a copy of itself if register A is instead initialized to 117440". A run on such a number is
+// out of the checker's reach, so we prove what this program prints for every A: the octal digits of A from the second lowest on, and then a 0.
+const copyProg : List<Three> = Cons(T0, Cons(T3, Cons(T5, Cons(T4, Cons(T3, Cons(T0, Nil))))));
+// a number by its octal digits, the lowest first
+function octal(ds : List<Three>) -> Nat = switch ds { Nil => Z; Cons(d, more) => natAdd(natMul(eight, octal(more)), literal(d)); }
+function octalInt(ds : List<Three>) -> Int = switch ds { Nil => 0; Cons(d, more) => 8 * octalInt(more) + natToInt(literal(d)); }
+function thenZero(ds : List<Three>) -> List<Three> = switch ds { Nil => Cons(T0, Nil); Cons(d, more) => Cons(d, thenZero(more)); }
+// the highest digit isn't 0, so the number isn't, nor is any that a round leaves
+function topDigit(ds : List<Three>) -> Bool = switch ds { Nil => true; Cons(d, more) => switch more { Nil => natLeq(S(Z), literal(d)); Cons(x, rest) => topDigit(more); }; }
+erased function octalPos(d : Three, ds : List<Three>) -> (h : IsTrue(topDigit(Cons(d, ds)))) -> Id<Bool>[natLeq(S(Z), octal(Cons(d, ds))), true] = switch ds {
+  Nil => (h) => isTrueId(natLeq(S(Z), literal(d)), h);
+  Cons(x, rest) => (h) => natLeqTrans(S(Z), octal(Cons(x, rest)), octal(Cons(d, Cons(x, rest))), octalPos(x, rest)(h),
+    natLeqTrans(octal(Cons(x, rest)), natMul(eight, octal(Cons(x, rest))), octal(Cons(d, Cons(x, rest))), leqPlusFst(octal(Cons(x, rest)), natMul(seven, octal(Cons(x, rest)))),
+      leqPlusFst(natMul(eight, octal(Cons(x, rest))), literal(d))));
+}
+const seven : Nat = S(S(S(S(S(S(S(Z)))))));
+const atEnd6 : State = MkState(S(S(S(S(S(S(Z)))))), Z, Z, Z);
+erased function aLap(d : Three, q : Nat, o : Three, r : Nat, os : List<Three>, t : State, rest : Id<Nat>[q, natAdd(natMul(eight, r), literal(o))], end : Does[T3, T0, MkState(S(S(S(S(Z)))), q, Z, Z), MkEvent(None, t)],
+    more : Prints(copyProg, t, os, atEnd6)) -> Prints(copyProg, MkState(Z, natAdd(natMul(eight, q), literal(d)), Z, Z), Cons(o, os), atEnd6) =
+  Speak(Exec(T0, T3, Refl, Refl, Adv(Refl, MkQuot(literal(d), Refl, underEight(d)))), Speak(Exec(T5, T4, Refl, Refl, Out(Refl, MkRem(r, rest, underEight(o)))), Speak(Exec(T3, T0, Refl, Refl, end), more)))
+erased function allLaps(d : Three, ds : List<Three>) -> (h : IsTrue(topDigit(Cons(d, ds)))) -> Prints(copyProg, MkState(Z, octal(Cons(d, ds)), Z, Z), thenZero(ds), atEnd6) = switch ds {
+  Nil => (h) => aLap(d, Z, T0, Z, Nil, atEnd6, Refl, Stay, Quit(trivial));
+  Cons(x, rest) => (h) => aLap(d, octal(Cons(x, rest)), x, octal(rest), thenZero(rest), MkState(Z, octal(Cons(x, rest)), Z, Z), Refl, jumped(T0, S(S(S(S(Z)))), octal(Cons(x, rest)), Z, Z, octalPos(x, rest)(h)), allLaps(x, rest)(h));
+}
+// 117440 is 345300 in octal, and its digits from the second lowest on, with a 0 after them, are the program
+const digits117440 : List<Three> = Cons(T0, Cons(T3, Cons(T5, Cons(T4, Cons(T3, Nil)))));
+const isExample : Id<Int>[octalInt(Cons(T0, digits117440)), 117440] = Refl;
+erased function exampleCopies() -> Copies(copyProg, Z, Z)[octal(Cons(T0, digits117440))] = MkCopies(octalPos(T0, digits117440)(trivial), atEnd6, allLaps(T0, digits117440)(trivial))
+
+// how the answer is printed
+const a117440 : Bin = B0(B0(B0(B0(B0(B0(B1(B1(B0(B1(B0(B1(B0(B0(B1(B1(B1(BZ)))))))))))))))));
+erased function exampleShown(ok : Least(copies(copyProg, Z, Z), toNat(a117440))) -> Id<String>[shown(copyProg, Z, Z, LeastIs(a117440, ok)), "117440"] = Refl
+// "positive": 0 never counts, whatever the program
+erased function zeroNever(prog : List<Three>, b : Nat, c : Nat, h : Copies(prog, b, c)[Z]) -> Absurd = zeroFails(prog, b, c, Z, Refl, h)
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day17/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

@@ -252,6 +252,8 @@ lowest ways), `anyDirOf` (`grid.fab`; a direction that passes makes `anyDirs` tr
 From 2024 Day 17: `bitwise.fab` (`pow2`; `Quot`, `Rem`, `IsXor`: a quotient, a remainder and a bitwise exclusive or as types that say what the result is, each with a theorem that one number fits, `oneQuot`, `oneRem`, `oneXor`;
 `sameBits`; on `Bin`, `bxor` + `bxorSound` and `shr` + `shrSound`, a shift right whose count may be huge), `emit.fab` (`Emits<S, O>(step, done)[s, os, e]`: a process that says things while it runs, the step a relation to an `Event`;
 `Spoken` + `spokenEmits`, the run so far as a loop keeps it, newest first; `emitsOuts`, `emitsLast`: one event per state gives one output and one end).
+From its part 2: `leastof.fab` (`leastOf`: the least number with a property, from a list of candidates that holds every number with it and a test that settles each with evidence; `LeastOf`: `LeastIs` with a `Least`,
+`NoneHas` with a refutation, or `Undecided`; `ValueIn`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -507,7 +509,8 @@ all there is, so that running out is a contradiction by the pigeonhole principle
 two local conditions: no step leads to more than the label plus its cost, and every label is a lower one plus a cost above zero, so that the labels are their own rank; the same test with no answer proves that there is no way (2024 Day 16), and "on at least one of the best paths" as a relation that remembers one place of the way, with marks laid over the tested table and
 asked from both sides: a mark has a reason (a tight step to a mark, below a ceiling that stops the walk), a gap has slack (a strict inequality), so that both sides need only sound tests (2024 Day 16 part 2), and a machine's manual as an
 operational semantics (a rule per instruction over naturals, its arithmetic as sentences: a quotient, a remainder, an exclusive or), an interpreter in binary whose every step returns its proof, one output per start as the test of the rules, and a run too
-long for the checker replaced by a theorem about what that program prints for every input (2024 Day 17).
+long for the checker replaced by a theorem about what that program prints for every input (2024 Day 17), and an input found backwards from the output it must give: a theorem that takes apart *any* run the rules allow through one round of a loop, a list per output that is proven to miss no input, narrowed with an interpreter
+whose registers may be unknown (`Knows`: if it is known, it is right), and the least of the last list, each candidate run for real and refuted by the uniqueness of the output (2024 Day 17 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2318,6 +2321,19 @@ effect function main() -{IO}-> Unit {
 - `argAt` is a reserved builtin name (``type error: `argAt` is a reserved builtin name and cannot be redefined``).
 - **Run the joint mistakes against the examples, not only against the proofs.** Of ten mistakes made in both the rules and the program, the first pins let four through: operand 3, `bxc` with the wrong register, `adv` with a literal operand, B and C swapped in the display.
 - **A fuel of a million in unary costs 0.09 s and 75 MB**, more than the whole run on this input (0.02 s, node included). Measure `node -e 0` before writing "that is node starting up".
+
+### The release, 0.48.1 (2024 Day 17 part 2)
+
+- **Prove a search complete by inverting the specification, not by reasoning about the program.** "Every value that works is in the list" needs a theorem about any derivation of the rules (`follow`). State it for the middle of a round, for every
+  register and output, with the code still to do as the induction variable (`dropNat(ip, prog)` is `flat(body)`), one lemma per opcode, and the induction hypothesis as a parameter `ih : Follows(prog, rest)`. It checked at the first try, in about 4 s.
+- **Unknown is a value.** A backward search assumes that a step doesn't depend on what it can't know yet. Run it with `Option` registers and let the test accept `None`: the list then provably misses nothing. If `None` can't depend on the value tried, it means that no candidate is ever
+  ruled out, so ask once at the start and refuse with that reason (ours first said "too many values").
+- **Pin a run on a large number by its digits.** Six rounds on 117440 in binary, one written derivation per round, ran out of the checker's stack; a `Bool` test of the same rounds on its 17 bits, read several times per round, didn't finish in 55 s.
+  (Cause not isolated: a type that only names `toNat` of that number checks.) Prove a theorem over a list of digits (`octal(ds)`), instantiate it at the list, and pin the list's value as an `Int`: no measurable cost.
+- `lap` is a reserved builtin name (``type error: `lap` is a reserved builtin name and cannot be redefined``).
+- **An arm of a nested `switch` whose binder has an empty type** must be `impossible` as well: `InR(m) => switch m { };` with `m : Elem[n, Nil]` is ``coverage error: arm InR can never match: its binder `m` has type … mark the arm `impossible` ``.
+- **A test about the input's shape is a precondition of a theorem**, so weakening it is refused where the theorem uses it. Ask for the shape that the proof needs, and refuse the rest by name.
+- **Sweep with an oracle that doesn't share the idea.** Trying every A below 8⁸ with numpy, dropping each A at its first wrong output, takes well under a second per program, and needs neither the digit search nor the assumption about B and C.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

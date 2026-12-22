@@ -474,3 +474,6 @@ effect function main() -{IO}-> Unit {
   print(report(intToNat(1000000), exactLines(switch read { Some(t) => t; None => ""; })));
   return {};
 }
+
+// Part 2 asks the same rules another question
+export { Three, T0, T1, T2, T3, T4, T5, T6, T7, literal, eight, State, MkState, ipOf, combo, Does, Adv, Bxl, Bst, Stay, Jump, Bxc, Out, Bdv, Cdv, Step, Exec, Prints, Setup, MkSetup, Answer, MkAnswer, three, literalInj, noStep, oneOutput, at, literalBin, literalIs, lowThree, lowThreeSound, eightTimes, underEight, Outcome, Halted, Refused, run, jumped, write, guess }

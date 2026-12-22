@@ -1,0 +1,93 @@
+// lib/leastof.fab: the least number with a property, from a list of candidates that holds every number with it.
+//
+//     import { ValueIn, Tried, Works, Fails, Unsure, LeastOf, LeastIs, NoneHas, Undecided, leastOf } from "../../lib/leastof.fab"
+//
+// Written here (2024 Day 17 part 2, "the lowest positive initial value"). A search often gives a short list that is
+// proven to miss nothing (`cover`), but may hold numbers without the property. `leastOf` tries each candidate with a `test`
+// that brings its evidence, `Works` or `Fails`, and returns the least that works with a proof of `Least(P, …)`
+// (lib/largest.fab), or a proof that no number at all has P. One `Unsure`, and the whole answer is `Undecided`, with
+// its reason: a candidate that can't be settled might be the least.
+//
+// The candidates are `Bin`s, in any order, repeats allowed; P speaks of their values in `Nat`, which nobody computes. One
+// pass, a loop, with a binary comparison per candidate that works.
+
+import { List, Cons, Nil, map } from "fable:list"
+import { Nat, natLeq } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, trans, sym } from "fable:id"
+import { Or, InL, InR, orCase, idIsTrue, isTrueId } from "./prop.fab"
+import { natLeqTrans, leqOfEq, otherWay } from "./natprops.fab"
+import { Elem, elemCase } from "./elem.fab"
+import { Bin, toNat, binLeq, binLeqIs } from "./bin.fab"
+import { Least, MkLeast } from "./largest.fab"
+
+// n is the value of one of xs
+function ValueIn(n : Nat, xs : List<Bin>) -> Prop = Elem<Nat>[n, map<Bin, Nat>(toNat, xs)]
+
+// a candidate settled, with its evidence, or not
+data Tried(P : (Nat) -> Prop, x : Bin) { Works(erased yes : P(toNat(x))) | Fails(erased no : (h : P(toNat(x))) -> Absurd) | Unsure(why : String) }
+// the least number with P, or none has it, or a candidate that couldn't be settled
+data LeastOf(P : (Nat) -> Prop) { LeastIs(a : Bin, erased ok : Least(P, toNat(a))) | NoneHas(erased none : (n : Nat, h : P(n)) -> Absurd) | Undecided(why : String) }
+
+// what a number with P is while the walk is on: at least the best so far, or still to come
+function StillIn(P : (Nat) -> Prop, rest : List<Bin>) -> Prop = (n : Nat, h : P(n)) -> ValueIn(n, rest)
+function BestOr(P : (Nat) -> Prop, a : Bin, rest : List<Bin>) -> Prop = (n : Nat, h : P(n)) -> Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, rest))
+data Best(P : (Nat) -> Prop, rest : List<Bin>) { NoBest(erased all : StillIn(P, rest)) | BestSoFar(a : Bin, erased can : P(toNat(a)), erased others : BestOr(P, a, rest)) }
+
+function leastOf(erased P : (Nat) -> Prop, test : (x : Bin) -> Tried(P, x), xs : List<Bin>, erased cover : StillIn(P, xs)) -> LeastOf(P) = leastWalk(P, test, xs, NoBest(cover))
+function leastWalk(erased P : (Nat) -> Prop, test : (x : Bin) -> Tried(P, x), rest : List<Bin>, best : Best(P, rest)) -> LeastOf(P) = switch rest {
+  Nil => ending(P, best);
+  Cons(x, more) => switch test(x) {
+    Works(yes) => leastWalk(P, test, more, better(P, x, more, yes, best));
+    Fails(no) => leastWalk(P, test, more, passed(P, x, more, no, best));
+    Unsure(why) => Undecided(why);
+  };
+}
+function ending(erased P : (Nat) -> Prop, best : Best(P, Nil)) -> LeastOf(P) = switch best {
+  NoBest(all) => NoneHas((n, h) => notInNil(n, all(n, h)));
+  BestSoFar(a, can, others) => LeastIs(a, MkLeast(can, (n, h) => bestOfAll(a, n, others(n, h))));
+}
+erased function notInNil(n : Nat, m : ValueIn(n, Nil)) -> Absurd = switch m { }
+erased function bestOfAll(a : Bin, n : Nat, o : Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, Nil))) -> IsTrue(natLeq(toNat(a), n)) = switch o { InL(p) => p; InR(m) => impossible "nothing is in an empty list"; }
+
+// x has P: the smaller of x and the best so far
+function better(erased P : (Nat) -> Prop, x : Bin, erased more : List<Bin>, erased yes : P(toNat(x)), best : Best(P, Cons(x, more))) -> Best(P, more) = switch best {
+  NoBest(all) => BestSoFar(x, yes, (n, h) => firstBest(x, more, n, all(n, h)));
+  BestSoFar(a, can, others) => smaller(P, x, more, yes, a, can, others, binLeq(a, x), Refl);
+}
+function smaller(erased P : (Nat) -> Prop, x : Bin, erased more : List<Bin>, erased yes : P(toNat(x)), a : Bin, erased can : P(toNat(a)), erased others : BestOr(P, a, Cons(x, more)),
+    s : Bool, erased e : Id<Bool>[binLeq(a, x), s]) -> Best(P, more) {
+  if (s) { return BestSoFar(a, can, (n, h) => keepsBest(a, x, more, n, trans(sym(binLeqIs(a, x)), e), others(n, h))); }
+  return BestSoFar(x, yes, (n, h) => newBest(a, x, more, n, otherWay(toNat(a), toNat(x), trans(sym(binLeqIs(a, x)), e)), others(n, h)));
+}
+erased function firstBest(x : Bin, more : List<Bin>, n : Nat, m : ValueIn(n, Cons(x, more))) -> Or(IsTrue(natLeq(toNat(x), n)), ValueIn(n, more)) =
+  elemCase<Nat, Or(IsTrue(natLeq(toNat(x), n)), ValueIn(n, more))>(n, toNat(x), map<Bin, Nat>(toNat, more), m)((e) => InL(idIsTrue(natLeq(toNat(x), n), leqOfEq(toNat(x), n, sym(e)))))((later) => InR(later))
+erased function keepsBest(a : Bin, x : Bin, more : List<Bin>, n : Nat, le : Id<Bool>[natLeq(toNat(a), toNat(x)), true], o : Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, Cons(x, more))))
+    -> Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, more)) = switch o {
+  InL(p) => InL(p);
+  InR(m) => under(a, x, more, n, le, firstBest(x, more, n, m));
+}
+erased function under(a : Bin, x : Bin, more : List<Bin>, n : Nat, le : Id<Bool>[natLeq(toNat(a), toNat(x)), true], o : Or(IsTrue(natLeq(toNat(x), n)), ValueIn(n, more))) -> Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, more)) = switch o {
+  InL(p) => InL(idIsTrue(natLeq(toNat(a), n), natLeqTrans(toNat(a), toNat(x), n, le, isTrueId(natLeq(toNat(x), n), p))));
+  InR(m) => InR(m);
+}
+erased function newBest(a : Bin, x : Bin, more : List<Bin>, n : Nat, le : Id<Bool>[natLeq(toNat(x), toNat(a)), true], o : Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, Cons(x, more))))
+    -> Or(IsTrue(natLeq(toNat(x), n)), ValueIn(n, more)) = switch o {
+  InL(p) => InL(idIsTrue(natLeq(toNat(x), n), natLeqTrans(toNat(x), toNat(a), n, le, isTrueId(natLeq(toNat(a), n), p))));
+  InR(m) => firstBest(x, more, n, m);
+}
+
+// x doesn't have P: whatever has it is not x
+function passed(erased P : (Nat) -> Prop, erased x : Bin, erased more : List<Bin>, erased no : (h : P(toNat(x))) -> Absurd, best : Best(P, Cons(x, more))) -> Best(P, more) = switch best {
+  NoBest(all) => NoBest((n, h) => notThis(P, x, more, no, n, h, all(n, h)));
+  BestSoFar(a, can, others) => BestSoFar(a, can, (n, h) => orNotThis(P, x, more, no, a, n, h, others(n, h)));
+}
+erased function notThis(P : (Nat) -> Prop, x : Bin, more : List<Bin>, no : (h : P(toNat(x))) -> Absurd, n : Nat, h : P(n), m : ValueIn(n, Cons(x, more))) -> ValueIn(n, more) =
+  elemCase<Nat, ValueIn(n, more)>(n, toNat(x), map<Bin, Nat>(toNat, more), m)((e) => wasThis(P, x, more, no, n, e)(h))((later) => later)
+erased function wasThis(P : (Nat) -> Prop, x : Bin, more : List<Bin>, no : (h : P(toNat(x))) -> Absurd, n : Nat, e : Id<Nat>[n, toNat(x)]) -> (h : P(n)) -> ValueIn(n, more) =
+  (h) => switch no(moved(P, n, toNat(x), e)(h)) { }
+erased function moved(P : (Nat) -> Prop, m : Nat, n : Nat, e : Id<Nat>[m, n]) -> (h : P(m)) -> P(n) = switch e { Refl => (h) => h; }
+erased function orNotThis(P : (Nat) -> Prop, x : Bin, more : List<Bin>, no : (h : P(toNat(x))) -> Absurd, a : Bin, n : Nat, h : P(n), o : Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, Cons(x, more))))
+    -> Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, more)) = orCase(o)((p) => InL(p))((m) => InR(notThis(P, x, more, no, n, h, m)))
+
+export { ValueIn, Tried, Works, Fails, Unsure, LeastOf, LeastIs, NoneHas, Undecided, leastOf }

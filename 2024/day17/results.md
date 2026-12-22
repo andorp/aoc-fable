@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4888 lines, `js/part1.opt.js`: 937 lines.
+`js/part1.js`: 4888 lines, `js/part1.opt.js`: 1043 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -15,6 +15,15 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `input` | `1,3,5,1,7,2,5,1,6` | same | same |
 | `cases/a-zero-above` | `0` | same | same |
 | `cases/bdv-cdv` | `6,3` | same | same |
+| `cases/copy` | `5,7,3,0` | same | same |
+| `cases/copy-by-four` | `2,6,7,7,1,0` | same | same |
+| `cases/copy-divides-twice` | `7,0` | same | same |
+| `cases/copy-jumps-to-two` | `refused: still running` | same | same |
+| `cases/copy-long` | `3` | same | same |
+| `cases/copy-none` | `1` | same | same |
+| `cases/copy-old-b` | `0` | same | same |
+| `cases/copy-prints-first` | `0` | same | same |
+| `cases/copy-reads-c` | `1,1` | same | same |
 | `cases/empty-program` | *(no output)* | same | same |
 | `cases/for-ever` | `refused: still running` | same | same |
 | `cases/huge-register` | `2,3,5,0,6,7,1,6,1,1,7,6,1,0,7,3,6,5,1,4,5,5,7,7,1,4,4,6,5,3,4,1,0` | same | same |
@@ -39,5 +48,49 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/xor-literal` | `2` | same | same |
 | `cases/xor-register` | `2,2` | same | same |
 | `cases/xor-to-zero` | `0` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5657 lines, `js/part2.opt.js`: 1502 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `refused: not a loop that prints once and divides A by 8 in each round` | same | same |
+| `input` | `236555997372013` | same | same |
+| `cases/a-zero-above` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/bdv-cdv` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/copy` | `117440` | same | same |
+| `cases/copy-by-four` | `refused: not a loop that prints once and divides A by 8 in each round` | same | same |
+| `cases/copy-divides-twice` | `refused: not a loop that prints once and divides A by 8 in each round` | same | same |
+| `cases/copy-jumps-to-two` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/copy-long` | `517303241866989450599591872794479929` | same | same |
+| `cases/copy-none` | `no value of A works` | same | same |
+| `cases/copy-old-b` | `6441664` | same | same |
+| `cases/copy-prints-first` | `7516232` | same | same |
+| `cases/copy-reads-c` | `refused: what a round prints depends on the B or C before it` | same | same |
+| `cases/empty-program` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/for-ever` | `refused: not a loop that prints once and divides A by 8 in each round` | same | same |
+| `cases/huge-register` | `117440` | same | same |
+| `cases/huge-shift` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/leading-zero` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/literal-seven` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/long-2024` | `refused: not a loop that prints once and divides A by 8 in each round` | same | same |
+| `cases/negative` | `refused: not three registers and a program of numbers from 0 to 7` | same | same |
+| `cases/no-newline` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/no-operand` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/no-output` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/no-register-c` | `refused: not three registers and a program of numbers from 0 to 7` | same | same |
+| `cases/odd-jump` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/opcode-eight` | `refused: not three registers and a program of numbers from 0 to 7` | same | same |
+| `cases/plus-sign` | `refused: not three registers and a program of numbers from 0 to 7` | same | same |
+| `cases/reserved` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/reserved-unused` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/sets-b` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/shift-by-xor` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/three-outs` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/windows-lines` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/xor-literal` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/xor-register` | `refused: not a loop that ends with 3,0` | same | same |
+| `cases/xor-to-zero` | `refused: not a loop that ends with 3,0` | same | same |
 
 **All builds agree with `fable run`.**
