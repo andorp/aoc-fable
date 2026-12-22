@@ -242,6 +242,8 @@ From its part 2: `crowd.fab` (`most`, `inSpan`, `coverOk` + `coverSound`: no win
 `roundUp`, `roundDown` (`wrap.fab`; size · k steps end where they began).
 From 2024 Day 15: `drive.fab` (`Runs<S, I>(step)[s, is, t]`: a list of inputs, one step of a relation for each; `Obeyed` + `heardRuns`, the run so far as a loop keeps it, with no cast at the end; `OneWay` + `runsOne`: one outcome per step gives one end),
 `shove.fab` (`Shoved`: a set of places of a grid moved one step together, a rule per place; `shoved` + `shovedOk`, computed from a list; `oneShoved`; `shape` + `gridExt`: grids of one shape with the same at every place are equal).
+From its part 2: `explore.fab` (`explore`: a worklist search proven to return exactly the things in a `Reach`, `Explored` with `into` and `outOf`, from a `Graph` (a function that lists the steps) and a bound on how many things
+there are, its fuel shown to suffice by the pigeonhole principle; `Same`, `isIn`; `checkAll`: every element passes, with proofs, or one fails).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -492,7 +494,8 @@ runs on it, the change a function of the specification (numerals added digit by 
 jump to its end a tested division, and walking back as the same theorem with start and end exchanged (2024 Day 14), and a question the puzzle leaves open made a specification with the evidence for the choice beside it,
 "the first second" searched with a verdict per second from two short calendars (one coordinate each, their periods proven), a claim about every window from a chain of wider ones, and "never" as a theorem from the period (2024 Day 14 part 2), and a simulation
 proven with no run-time check at all: "everything that is pushed" as a least set, what is where afterwards as a rule per place, a walk proven to find exactly that set, and one outcome per step as the theorem that keeps "nothing moves"
-from being allowed too often (2024 Day 15).
+from being allowed too often (2024 Day 15), and a worklist search proven, not tested: its invariant an erased argument (what is done leads to what is done or still to do, all of it reachable, nothing twice), its fuel a count of
+all there is, so that running out is a contradiction by the pigeonhole principle, and a part 2 that only adds a rule to a least set because the specification never said "line" (2024 Day 15 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2254,6 +2257,18 @@ effect function main() -{IO}-> Unit {
   The arm where the fuel is used up then has an `IsTrue(false)`, and no refusal is needed.
 - **A run in one pin can be out of reach where a pin per step is cheap** (cause not isolated). On an 8 × 8 map six moves in one `Refl` added a few seconds, seven about 25, and fifteen hadn't checked after 170 s; the same 15 moves as 15 pins, each from a written map to a written map, took about 6 s together. `Obey(goes(…, move1), …)`
   joins them into a run of the specification, and uniqueness makes it a theorem about any answer (`smallAnswer`).
+
+### The release, 0.48.1 (2024 Day 15 part 2)
+
+- **In a pin that runs a function with erased proof arguments, make the proof a variable.** `const m : Id<Room>[attempt(at7, Left, size, trivial, Refl).t, at8] = Refl;` cost 6 s; as `erased function m(f : Fits(at7, size)) -> … = Refl`, with f in
+  place of the `Refl`, it cost nothing measurable. The checker computes with an erased argument too. (2025 Day 1 part 2 saw the same.)
+- **Pin a step as the proof itself**: `erased function move1(f : …) -> Attempt[at0, Left, at1] = attempt(at0, Left, size, trivial, f).ok` checks only if the computed scene is `at1`, with no `Id` and no cast. Part 1's form (an `Id` pin, then `transportT`)
+  cost about 4 s more per attempt when the run was put together (we think it evaluates the attempt again to compare): `fable check` took 78 s with it, 31 s with this form.
+- **A size computed from the example is computed again at every step**: with fuel `cells(shape(…))` one attempt took 10 s longer to check than with `intToNat(98)`. Write the number, and let the proof that it is the size be a parameter.
+- **State a bound that needs no side condition.** "Everything reached is on the map" needs the robot on the map, a hypothesis that `runsOne`'s step has no room for. "Everything reached is the robot's place or on the map"
+  (`Cons(p, places(g))`, one more unit of fuel) needs none, so the uniqueness proof can call the search on any scene.
+- **A specification that names a least set outlives its algorithm.** Part 1's proofs about a line were all replaced. `Attempt` was copied word for word over the new tiles, and `Shoved`, `Runs` and their uniqueness theorems were used unchanged.
+- **Measure whether a sweep reaches what is new.** Part 1's generator made one or two trees in 200 files. Count the new kind of event in the oracle, and shape the generator until it is common.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

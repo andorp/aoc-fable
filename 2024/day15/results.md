@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4871 lines, `js/part1.opt.js`: 993 lines.
+`js/part1.js`: 4871 lines, `js/part1.opt.js`: 1020 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -24,10 +24,43 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/no-blank-line` | `refused: not a map (#, O, . and one @), an empty line, and moves (^, v, <, >)` | same | same |
 | `cases/no-moves` | `102` | same | same |
 | `cases/no-robot` | `refused: there is no robot (@) on the map` | same | same |
+| `cases/one-side-blocked` | `612` | same | same |
 | `cases/open-edge` | `107` | same | same |
 | `cases/ragged-rows` | `708` | same | same |
 | `cases/small` | `2028` | same | same |
+| `cases/stacked` | `606` | same | same |
+| `cases/two-at-once` | `512` | same | same |
 | `cases/two-robots` | `refused: not a map (#, O, . and one @), an empty line, and moves (^, v, <, >)` | same | same |
 | `cases/wall-behind-box` | `103` | same | same |
+| `cases/wide-small` | `908` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5401 lines, `js/part2.opt.js`: 1262 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `9021` | same | same |
+| `input` | `1512860` | same | same |
+| `cases/bad-move` | `refused: not a map (#, O, . and one @), an empty line, and moves (^, v, <, >)` | same | same |
+| `cases/bad-tile` | `refused: not a map (#, O, . and one @), an empty line, and moves (^, v, <, >)` | same | same |
+| `cases/blank-in-moves` | `105` | same | same |
+| `cases/empty` | `refused: there is no robot (@) on the map` | same | same |
+| `cases/enclosed` | `816` | same | same |
+| `cases/gap-in-chain` | `444` | same | same |
+| `cases/long-chain` | `666` | same | same |
+| `cases/moves-on-two-lines` | `105` | same | same |
+| `cases/no-blank-line` | `refused: not a map (#, O, . and one @), an empty line, and moves (^, v, <, >)` | same | same |
+| `cases/no-moves` | `104` | same | same |
+| `cases/no-robot` | `refused: there is no robot (@) on the map` | same | same |
+| `cases/one-side-blocked` | `721` | same | same |
+| `cases/open-edge` | `115` | same | same |
+| `cases/ragged-rows` | `715` | same | same |
+| `cases/small` | `1751` | same | same |
+| `cases/stacked` | `612` | same | same |
+| `cases/two-at-once` | `421` | same | same |
+| `cases/two-robots` | `refused: not a map (#, O, . and one @), an empty line, and moves (^, v, <, >)` | same | same |
+| `cases/wall-behind-box` | `106` | same | same |
+| `cases/wide-small` | `618` | same | same |
 
 **All builds agree with `fable run`.**

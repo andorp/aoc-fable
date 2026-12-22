@@ -1,0 +1,409 @@
+// 2024 Day 15, part 2: the same moves in a warehouse twice as wide, where a box takes two places.
+//
+//   fable run 2024/day15/part2.fab 2024/day15/example            # 9021
+//   fable run 2024/day15/part2.fab 2024/day15/cases/wide-small   # 618 (by our count: the puzzle gives no number for it)
+//   fable run 2024/day15/part2.fab 2024/day15/input
+//
+// The tutorial is 2024/day15/README.md ("Part 2"). Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day15/part2.md)
+// ===========================================================================
+//
+//   (a) "everything except the robot is twice as wide", "If the tile is #, the new map contains ##
+//        instead", ...           -> `Wide`, `leftOf`, `rightOf`, `widen`            (section 1)
+//   (b) "wide boxes that are represented by []"
+//                              -> `BoxL` and `BoxR`, and the two pushes of `Pushes` that keep a
+//                                 box in one piece                                  (section 2)
+//   (c) "boxes can be aligned such that they directly push two other boxes at once"
+//                              -> nothing of its own: the least set closed under `Pushes` branches (section 2)
+//   (d) "The robot's list of movements doesn't change"
+//                              -> part 1's sheet, `allMoves`                        (sections 2 and 6)
+//   (e) "distances are measured from the edge of the map to the closest edge of the box in question"
+//                              -> `total`: part 1's `sumGps` over the left halves        (section 1)
+//
+// Part 1 walked along a line of boxes. Now a push is a tree, so the walk is a search (lib/explore.fab), proven to find
+// exactly what is pushed. The rest is part 1's, over the new tiles: no run-time certificate, one outcome per attempt.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, appendList, reverseOnto, lengthNat } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, intToNat } from "fable:nat"
+import { IsTrue, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { orCase, idIsTrue } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { dbl } from "../../lib/nat.fab"
+import { leqSelf } from "../../lib/natprops.fab"
+import { nth } from "../../lib/list.fab"
+import { someInj } from "../../lib/option.fab"
+import { Elem, Here, There, elemCase, elemFst, elemSnd, elemSplit, hereIf } from "../../lib/elem.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, nbP, nbAt, atPos, posEq, posSound, posRefl, posInElem, elemPosIn, where, whereFrom, rowWhere, holdsAt, whereIn } from "../../lib/grid.fab"
+import { Reach, Begin, Next, reachIn } from "../../lib/reach.fab"
+import { Same, MkSame, Graph, MkGraph, Explored, MkExplored, explore, Checked, AllPass, OneFails, checkAll } from "../../lib/explore.fab"
+import { shape, Shoved, shoved, shovedOk, oneShoved, Lists, MkLists } from "../../lib/shove.fab"
+import { Runs, Rest, Obey, Obeyed, Fresh, Heard, heardRuns, runsOne } from "../../lib/drive.fab"
+import { Doc, readDoc, exactLines, charsOf } from "../../lib/reading.fab"
+import { Tile, Wall, Crate, Floor, Layout, Scene, MkScene, mapOf, robotOf, isFloor, Stands, sumGps, Sheet, allMoves, write, guess, robotIn, sceneOf, clash } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The wide warehouse
+// ---------------------------------------------------------------------------
+
+// Challenge: "wide boxes that are represented by []". What is at a place: a wall, floor, the left half of a box or the right one.
+data Wide { Brick | Bare | BoxL | BoxR }
+const Hall : Type = List<List<Wide>>;
+data Room { MkRoom(g : Hall, p : Pos) }
+function hallOf(s : Room) -> Hall = switch s { MkRoom(g, p) => g; }
+function placeOf(s : Room) -> Pos = switch s { MkRoom(g, p) => p; }
+
+// Challenge: "If the tile is #, the new map contains ## instead. If the tile is O, the new map contains [] instead. If the tile
+// is ., the new map contains .. instead."
+function leftOf(x : Tile) -> Wide = switch x { Wall => Brick; Crate => BoxL; Floor => Bare; }
+function rightOf(x : Tile) -> Wide = switch x { Wall => Brick; Crate => BoxR; Floor => Bare; }
+function widenRow(row : List<Tile>) -> List<Wide> = switch row { Nil => Nil; Cons(x, rest) => Cons(leftOf(x), Cons(rightOf(x), widenRow(rest))); }
+// Challenge: "If the tile is @, the new map contains @. instead." The robot is on the left one of its two places.
+function widen(s : Scene) -> Room = switch s { MkScene(g, p) => switch p { MkPos(r, c) => MkRoom(map<List<Tile>, List<Wide>>(widenRow, g), MkPos(r, dbl(c))); }; }
+
+// Helper: tests of a place. `None` is off the map.
+function isBare(o : Option<Wide>) -> Bool = switch o { None => false; Some(x) => switch x { Brick => false; Bare => true; BoxL => false; BoxR => false; }; }
+function isL(o : Option<Wide>) -> Bool = switch o { None => false; Some(x) => switch x { Brick => false; Bare => false; BoxL => true; BoxR => false; }; }
+function isR(o : Option<Wide>) -> Bool = switch o { None => false; Some(x) => switch x { Brick => false; Bare => false; BoxL => false; BoxR => true; }; }
+function isHalf(o : Option<Wide>) -> Bool = switch o { None => false; Some(x) => switch x { Brick => false; Bare => false; BoxL => true; BoxR => true; }; }
+
+// Challenge: "distances are measured from the edge of the map to the closest edge of the box in question": from the left edge to
+// the box's left half. "What is the sum of all boxes' final GPS coordinates?"
+function boxAt(x : Wide) -> Bool = switch x { Brick => false; Bare => false; BoxL => true; BoxR => false; }
+function total(s : Room) -> Int = sumGps(where<Wide>(boxAt, hallOf(s)), 0)
+
+// ---------------------------------------------------------------------------
+// 2. The specification: one attempt, and all of them
+// ---------------------------------------------------------------------------
+
+// Challenge: "the robot would push around these boxes as follows". What moves at x moves what is at y with it: y is the place ahead
+// and has a half of a box, or x and y are the two halves of one box.
+prop Pushes(g : Hall, d : Dir)[x : Pos, y : Pos] {
+    Push<x : Pos, y : Pos>(ahead : Id<Option<Pos>>[nbP(x, d), Some(y)], half : IsTrue(isHalf(atPos<Wide>(g, y)))) -> Pushes(g, d)[x, y]
+  | WithRight<x : Pos, y : Pos>(beside : Id<Option<Pos>>[nbP(x, Right), Some(y)], l : IsTrue(isL(atPos<Wide>(g, x))), r : IsTrue(isR(atPos<Wide>(g, y)))) -> Pushes(g, d)[x, y]
+  | WithLeft<x : Pos, y : Pos>(beside : Id<Option<Pos>>[nbP(x, Left), Some(y)], r : IsTrue(isR(atPos<Wide>(g, x))), l : IsTrue(isL(atPos<Wide>(g, y)))) -> Pushes(g, d)[x, y]
+}
+function PushesTo(g : Hall, d : Dir) -> (Pos, Pos) -> Prop = (x : Pos, y : Pos) => Pushes(g, d)[x, y]
+function IsAt(p : Pos) -> (Pos) -> Prop = (x : Pos) => IsTrue(posEq(x, p))
+// Challenge: "directly push two other boxes at once". The least set with the robot's place that is closed under `Pushes`, as in part 1.
+function Moving(g : Hall, p : Pos, d : Dir) -> (Pos) -> Prop = (x : Pos) => Reach<Pos>(IsAt(p), PushesTo(g, d))[x]
+
+// Challenge (part 1): "move into a wall (#)"
+function canEnter(o : Option<Wide>) -> Bool = switch o { None => false; Some(x) => switch x { Brick => false; Bare => true; BoxL => true; BoxR => true; }; }
+function aheadOf(g : Hall, d : Dir, x : Pos) -> Option<Wide> = nbAt<Wide>(g, nbP(x, d))
+
+// Challenge (part 1): "if this action would cause the robot or a box to move into a wall (#), nothing moves instead, including the
+// robot". Part 1's two outcomes, word for word, over the wide tiles.
+data Attempt[s : Room, d : Dir, t : Room] {
+    Went<g : Hall, p : Pos, d : Dir, h : Hall, q : Pos>(
+      clear : (x : Pos, m : Moving(g, p, d)(x)) -> IsTrue(canEnter(aheadOf(g, d, x))),
+      robot : Id<Option<Pos>>[nbP(p, d), Some(q)],
+      all : Shoved<Wide>(Bare, Moving(g, p, d), d, g, h)) -> Attempt[MkRoom(g, p), d, MkRoom(h, q)]
+  | Halted<g : Hall, p : Pos, d : Dir>(x : Pos, m : Moving(g, p, d)(x), wall : Id<Bool>[canEnter(aheadOf(g, d, x)), false])
+      -> Attempt[MkRoom(g, p), d, MkRoom(g, p)]
+}
+function Attempts(s : Room, d : Dir) -> (Room) -> Type = (t : Room) => Attempt[s, d, t]
+
+// Challenge: "The robot's list of movements doesn't change." From s, the moves ds end in t.
+function EndsIn(s : Room, ds : List<Dir>, t : Room) -> Type = Runs<Room, Dir>(Attempts)[s, ds, t]
+
+// ---------------------------------------------------------------------------
+// 3. The program: what is pushed from a place, as a list
+// ---------------------------------------------------------------------------
+
+// Helper: the place o if it passes the test t
+function onlyIf(t : (Option<Wide>) -> Bool, g : Hall, o : Option<Pos>) -> List<Pos> = switch o { None => Nil; Some(y) => t(atPos<Wide>(g, y)) ? Cons(y, Nil) : Nil; }
+
+// Helper: the places that x pushes: the one ahead, and the other half of a box
+function nexts(g : Hall, d : Dir) -> (Pos) -> List<Pos> = (x : Pos) => pushedBy(g, d, x, atPos<Wide>(g, x))
+function pushedBy(g : Hall, d : Dir, x : Pos, here : Option<Wide>) -> List<Pos> = appendList(onlyIf(isHalf, g, nbP(x, d)), otherHalf(g, x, here))
+function otherHalf(g : Hall, x : Pos, here : Option<Wide>) -> List<Pos> = switch here {
+  None => Nil;
+  Some(w) => switch w { Brick => Nil; Bare => Nil; BoxL => onlyIf(isR, g, nbP(x, Right)); BoxR => onlyIf(isL, g, nbP(x, Left)); };
+}
+
+// and the proof that the list is what `Pushes` says
+erased function onlyIn(t : (Option<Wide>) -> Bool, g : Hall, o : Option<Pos>, y : Pos, e : Id<Option<Pos>>[o, Some(y)], h : IsTrue(t(atPos<Wide>(g, y)))) -> Elem<Pos>[y, onlyIf(t, g, o)] =
+  transport<Option<Pos>>((z : Option<Pos>) => Elem<Pos>[y, onlyIf(t, g, z)], sym(e))(hereIf<Pos>(t(atPos<Wide>(g, y)), h, y, Nil, Nil))
+prop Only(t : (Option<Wide>) -> Bool, g : Hall, o : Option<Pos>, y : Pos) { MkOnly(e : Id<Option<Pos>>[o, Some(y)], h : IsTrue(t(atPos<Wide>(g, y)))) }
+erased function onlyOf(t : (Option<Wide>) -> Bool, g : Hall, y : Pos, h : IsTrue(t(atPos<Wide>(g, y)))) -> Only(t, g, Some(y), y) = MkOnly(Refl, h)
+erased function onlyOut(t : (Option<Wide>) -> Bool, g : Hall, o : Option<Pos>, y : Pos) -> (m : Elem<Pos>[y, onlyIf(t, g, o)]) -> Only(t, g, o, y) = switch o {
+  None => (m) => switch m { };
+  Some(q) => (m) => onlyBy(t, g, q, y, t(atPos<Wide>(g, q)), Refl, m);
+}
+erased function onlyBy(t : (Option<Wide>) -> Bool, g : Hall, q : Pos, y : Pos, s : Bool, es : Id<Bool>[t(atPos<Wide>(g, q)), s], m : Elem<Pos>[y, s ? Cons(q, Nil) : Nil]) -> Only(t, g, Some(q), y) {
+  if (s) {
+    return elemCase<Pos, Only(t, g, Some(q), y)>(y, q, Nil, m)(
+      (same) => transport<Pos>((z : Pos) => Only(t, g, Some(q), z), sym(same))(onlyOf(t, g, q, idIsTrue(t(atPos<Wide>(g, q)), es))))((later) => switch later { });
+  }
+  return switch m { };
+}
+// the other half, with what is at x as a variable
+erased function rightIn(g : Hall, x : Pos, y : Pos, here : Option<Wide>, e : Id<Option<Pos>>[nbP(x, Right), Some(y)], r : IsTrue(isR(atPos<Wide>(g, y))))
+    -> (l : IsTrue(isL(here))) -> Elem<Pos>[y, otherHalf(g, x, here)] = switch here {
+  None => (l) => switch l { };
+  Some(w) => switch w { Brick => (l) => switch l { }; Bare => (l) => switch l { }; BoxL => (l) => onlyIn(isR, g, nbP(x, Right), y, e, r); BoxR => (l) => switch l { }; };
+}
+erased function leftIn(g : Hall, x : Pos, y : Pos, here : Option<Wide>, e : Id<Option<Pos>>[nbP(x, Left), Some(y)], l : IsTrue(isL(atPos<Wide>(g, y))))
+    -> (r : IsTrue(isR(here))) -> Elem<Pos>[y, otherHalf(g, x, here)] = switch here {
+  None => (r) => switch r { };
+  Some(w) => switch w { Brick => (r) => switch r { }; Bare => (r) => switch r { }; BoxL => (r) => switch r { }; BoxR => (r) => onlyIn(isL, g, nbP(x, Left), y, e, l); };
+}
+erased function halfOut(g : Hall, d : Dir, x : Pos, y : Pos, here : Option<Wide>, e : Id<Option<Wide>>[atPos<Wide>(g, x), here]) -> (m : Elem<Pos>[y, otherHalf(g, x, here)]) -> Pushes(g, d)[x, y] = switch here {
+  None => (m) => switch m { };
+  Some(w) => switch w {
+    Brick => (m) => switch m { };
+    Bare => (m) => switch m { };
+    BoxL => (m) => toRight(g, d, x, y, e, onlyOut(isR, g, nbP(x, Right), y)(m));
+    BoxR => (m) => toLeft(g, d, x, y, e, onlyOut(isL, g, nbP(x, Left), y)(m));
+  };
+}
+erased function toRight(g : Hall, d : Dir, x : Pos, y : Pos, e : Id<Option<Wide>>[atPos<Wide>(g, x), Some(BoxL)], o : Only(isR, g, nbP(x, Right), y)) -> Pushes(g, d)[x, y] = switch o {
+  MkOnly(beside, r) => WithRight(beside, transport<Option<Wide>>((z : Option<Wide>) => IsTrue(isL(z)), sym(e))(trivial), r);
+}
+erased function toLeft(g : Hall, d : Dir, x : Pos, y : Pos, e : Id<Option<Wide>>[atPos<Wide>(g, x), Some(BoxR)], o : Only(isL, g, nbP(x, Left), y)) -> Pushes(g, d)[x, y] = switch o {
+  MkOnly(beside, l) => WithLeft(beside, transport<Option<Wide>>((z : Option<Wide>) => IsTrue(isR(z)), sym(e))(trivial), l);
+}
+erased function pushOut(g : Hall, d : Dir, x : Pos, y : Pos, o : Only(isHalf, g, nbP(x, d), y)) -> Pushes(g, d)[x, y] = switch o { MkOnly(ahead, half) => Push(ahead, half); }
+
+erased function nextIn(g : Hall, d : Dir, x : Pos, y : Pos, st : Pushes(g, d)[x, y]) -> Elem<Pos>[y, nexts(g, d)(x)] = switch st {
+  Push<x1, y1>(ahead, half) => elemFst<Pos>(y, onlyIf(isHalf, g, nbP(x, d)), otherHalf(g, x, atPos<Wide>(g, x)), onlyIn(isHalf, g, nbP(x, d), y, ahead, half));
+  WithRight<x1, y1>(beside, l, r) => elemSnd<Pos>(y, onlyIf(isHalf, g, nbP(x, d)), otherHalf(g, x, atPos<Wide>(g, x)), rightIn(g, x, y, atPos<Wide>(g, x), beside, r)(l));
+  WithLeft<x1, y1>(beside, r, l) => elemSnd<Pos>(y, onlyIf(isHalf, g, nbP(x, d)), otherHalf(g, x, atPos<Wide>(g, x)), leftIn(g, x, y, atPos<Wide>(g, x), beside, l)(r));
+}
+erased function nextOut(g : Hall, d : Dir, x : Pos, y : Pos, m : Elem<Pos>[y, nexts(g, d)(x)]) -> Pushes(g, d)[x, y] =
+  orCase(elemSplit<Pos>(y, onlyIf(isHalf, g, nbP(x, d)), otherHalf(g, x, atPos<Wide>(g, x)), m))(
+    (a) => pushOut(g, d, x, y, onlyOut(isHalf, g, nbP(x, d), y)(a)))((b) => halfOut(g, d, x, y, atPos<Wide>(g, x), Refl)(b))
+
+erased function startsHere(p : Pos, x : Pos, ys : List<Pos>, s : IsTrue(posEq(x, p))) -> Elem<Pos>[x, Cons(p, ys)] = transport<Pos>((z : Pos) => Elem<Pos>[z, Cons(p, ys)], sym(posSound(x, p)(s)))(Here)
+erased function startOut(p : Pos, x : Pos, m : Elem<Pos>[x, Cons(p, Nil)]) -> IsTrue(posEq(x, p)) =
+  elemCase<Pos, IsTrue(posEq(x, p))>(x, p, Nil, m)((s) => transport<Pos>((z : Pos) => IsTrue(posEq(z, p)), sym(s))(posRefl(p)))((later) => switch later { })
+erased function pushGraph(g : Hall, p : Pos, d : Dir) -> Graph<Pos>(IsAt(p), PushesTo(g, d), Cons(p, Nil), nexts(g, d)) =
+  MkGraph((x, s) => startsHere(p, x, Nil, s), (x, m) => startOut(p, x, m), (x, y, st) => nextIn(g, d, x, y, st), (x, y, m) => nextOut(g, d, x, y, m))
+erased function samePos() -> Same<Pos>(posEq) = MkSame((x, y, h) => posSound(x, y)(h), (x) => posRefl(x))
+
+// ---------------------------------------------------------------------------
+// 4. The search has enough fuel: one unit for the robot, and one for each place of the map
+// ---------------------------------------------------------------------------
+
+function anyTile(x : Wide) -> Bool = true
+function places(g : Hall) -> List<Pos> = where<Wide>(anyTile, g)
+function cells(ns : List<Nat>) -> Nat = switch ns { Nil => Z; Cons(n, rest) => natAdd(n, cells(rest)); }
+
+// how many places there are depends on the rows' lengths only, and no attempt changes those
+erased function rowPlaces(r : Nat, c : Nat, row : List<Wide>, more : List<Pos>) -> Id<Nat>[lengthNat<Pos>(appendList(rowWhere<Wide>(anyTile, r, c, row), more)), natAdd(lengthNat<Wide>(row), lengthNat<Pos>(more))] = switch row {
+  Nil => Refl;
+  Cons(x, rest) => cong((n : Nat) => S(n), rowPlaces(r, S(c), rest, more));
+}
+erased function placesFrom(r : Nat, g : Hall) -> Id<Nat>[lengthNat<Pos>(whereFrom<Wide>(anyTile, r, g)), cells(shape<Wide>(g))] = switch g {
+  Nil => Refl;
+  Cons(row, rest) => trans(rowPlaces(r, Z, row, whereFrom<Wide>(anyTile, S(r), rest)), cong((n : Nat) => natAdd(lengthNat<Wide>(row), n), placesFrom(S(r), rest)));
+}
+function Fits(s : Room, n : Nat) -> Type = Id<Nat>[cells(shape<Wide>(hallOf(s))), n]
+erased function fitsIs(g : Hall, n : Nat, e : Id<Nat>[cells(shape<Wide>(g)), n]) -> IsTrue(natLeq(lengthNat<Pos>(places(g)), n)) =
+  transport<Nat>((z : Nat) => IsTrue(natLeq(lengthNat<Pos>(places(g)), z)), trans(placesFrom(Z, g), e))(leqSelf(lengthNat<Pos>(places(g))))
+
+// what moves is on the map: the robot is (that is asked), and what is pushed is a half of a box
+function StandsAt(g : Hall, p : Pos) -> Prop = IsTrue(isBare(atPos<Wide>(g, p)))
+erased function bareThere(o : Option<Wide>, h : IsTrue(isBare(o))) -> IsTrue(isSome(o)) = switch o { None => h; Some(x) => trivial; }
+erased function halfThere(o : Option<Wide>, h : IsTrue(isHalf(o))) -> IsTrue(isSome(o)) = switch o { None => h; Some(x) => trivial; }
+erased function leftThere(o : Option<Wide>, h : IsTrue(isL(o))) -> IsTrue(isSome(o)) = switch o { None => h; Some(x) => trivial; }
+erased function rightThere(o : Option<Wide>, h : IsTrue(isR(o))) -> IsTrue(isSome(o)) = switch o { None => h; Some(x) => trivial; }
+erased function enterThere(o : Option<Wide>, h : IsTrue(canEnter(o))) -> IsTrue(isSome(o)) = switch o { None => h; Some(x) => trivial; }
+erased function pushThere(g : Hall, d : Dir, x : Pos, y : Pos, st : Pushes(g, d)[x, y]) -> IsTrue(isSome(atPos<Wide>(g, y))) = switch st {
+  Push<x1, y1>(ahead, half) => halfThere(atPos<Wide>(g, y), half);
+  WithRight<x1, y1>(beside, l, r) => rightThere(atPos<Wide>(g, y), r);
+  WithLeft<x1, y1>(beside, r, l) => leftThere(atPos<Wide>(g, y), l);
+}
+erased function onMap(g : Hall, d : Dir, p : Pos, on : StandsAt(g, p), x : Pos, m : Moving(g, p, d)(x)) -> IsTrue(isSome(atPos<Wide>(g, x))) =
+  reachIn<Pos>(IsAt(p), PushesTo(g, d), (z : Pos) => IsTrue(isSome(atPos<Wide>(g, z))),
+    (z, s) => transport<Pos>((w : Pos) => IsTrue(isSome(atPos<Wide>(g, w))), sym(posSound(z, p)(s)))(bareThere(atPos<Wide>(g, p), on)),
+    (y, z, n, st) => pushThere(g, d, y, z, st), x, m)
+erased function anyHolds(o : Option<Wide>, h : IsTrue(isSome(o))) -> IsTrue(holdsAt<Wide>(anyTile, o)) = switch o { None => h; Some(x) => trivial; }
+erased function onPlaces(g : Hall, d : Dir, p : Pos, x : Pos, m : Moving(g, p, d)(x)) -> Elem<Pos>[x, Cons(p, places(g))] = switch m {
+  Begin<z>(s) => startsHere(p, x, places(g), s);
+  Next<y, z>(from, st) => There(whereIn<Wide>(anyTile, g, x)(anyHolds(atPos<Wide>(g, x), pushThere(g, d, y, x, st))));
+}
+
+// Challenge: "directly push two other boxes at once": everything that moves with the robot, found by lib/explore.fab's search
+function pushed(g : Hall, p : Pos, d : Dir, n : Nat, erased e : Id<Nat>[cells(shape<Wide>(g)), n]) -> Explored<Pos>(IsAt(p), PushesTo(g, d)) =
+  explore<Pos>(posEq, nexts(g, d), IsAt(p), PushesTo(g, d), Cons(p, Nil), samePos(), pushGraph(g, p, d), S(n), Cons(p, places(g)), (x, m) => onPlaces(g, d, p, x, m), fitsIs(g, n, e))
+
+// ---------------------------------------------------------------------------
+// 5. One attempt, with its proof, and why it has one outcome
+// ---------------------------------------------------------------------------
+
+erased function moves0(g : Hall, p : Pos, d : Dir) -> Moving(g, p, d)(p) = Begin(posRefl(p))
+erased function listed(g : Hall, d : Dir, p : Pos, ms : List<Pos>, into : (x : Pos, m : Moving(g, p, d)(x)) -> Elem<Pos>[x, ms], outOf : (x : Pos, e : Elem<Pos>[x, ms]) -> Moving(g, p, d)(x))
+    -> Lists(Moving(g, p, d), ms) = MkLists((x, m) => elemPosIn(x, ms, into(x, m)), (x, h) => outOf(x, posInElem(x, ms)(h)))
+erased function ontoMap(g : Hall, d : Dir, x : Pos, y : Pos, e : Id<Option<Pos>>[nbP(x, d), Some(y)], c : IsTrue(canEnter(aheadOf(g, d, x)))) -> IsTrue(isSome(atPos<Wide>(g, y))) =
+  enterThere(atPos<Wide>(g, y), transport<Option<Pos>>((o : Option<Pos>) => IsTrue(canEnter(nbAt<Wide>(g, o))), e)(c))
+
+// THE END IS ONE: both outcomes speak of the same set, and the list of the search decides what is in it
+erased function oneWent(g : Hall, p : Pos, d : Dir, h : Hall, q : Pos, k : Hall, r : Pos, ex : Explored<Pos>(IsAt(p), PushesTo(g, d)),
+    eq1 : Id<Option<Pos>>[nbP(p, d), Some(q)], eq2 : Id<Option<Pos>>[nbP(p, d), Some(r)],
+    a : Shoved<Wide>(Bare, Moving(g, p, d), d, g, h), b : Shoved<Wide>(Bare, Moving(g, p, d), d, g, k)) -> Id<Room>[MkRoom(h, q), MkRoom(k, r)] = switch ex {
+  MkExplored(ms, into, outOf) => trans(cong((z : Hall) => MkRoom(z, q), oneShoved<Wide>(Bare, Moving(g, p, d), d, g, ms, listed(g, d, p, ms, into, outOf), h, k, a, b)),
+    cong((z : Pos) => MkRoom(k, z), someInj<Pos>(q, r, trans(sym(eq1), eq2))));
+}
+erased function oneAttempt(s : Room, d : Dir, a : Room, b : Room, u : Attempt[s, d, a], v : Attempt[s, d, b]) -> Id<Room>[a, b] = switch u {
+  Went<g, p, d1, h, q>(clear, robot, all) => switch v {
+    Went<g2, p2, d2, k, r>(clear2, robot2, all2) => oneWent(g, p, d, h, q, k, r, pushed(g, p, d, cells(shape<Wide>(g)), Refl), robot, robot2, all, all2);
+    Halted<g2, p2, d2>(x, m, wall) => switch clash(canEnter(aheadOf(g, d, x)), clear(x, m), wall) { };
+  };
+  Halted<g, p, d1>(x, m, wall) => switch v {
+    Went<g2, p2, d2, k, r>(clear2, robot2, all2) => switch clash(canEnter(aheadOf(g, d, x)), clear2(x, m), wall) { };
+    Halted<g2, p2, d2>(x2, m2, wall2) => Refl;
+  };
+}
+erased function oneEnd(s : Room, ds : List<Dir>, t : Room, u : Room, a : EndsIn(s, ds, t), b : EndsIn(s, ds, u)) -> Id<Room>[t, u] =
+  runsOne<Room, Dir>(Attempts, oneAttempt, s, ds, t, u, a, b)
+
+// Helper: the robot stands on floor. Kept by every attempt, as in part 1.
+function StandsIn(s : Room) -> Prop = StandsAt(hallOf(s), placeOf(s))
+
+// Challenge (part 1): the room after one attempt, with the proof that the specification allows it, that the robot stands on
+// floor, and that the map has as many places as before
+data Tried(s : Room, d : Dir) { MkTried(t : Room, erased ok : Attempt[s, d, t], erased on : StandsIn(t), erased rows : Id<List<Nat>>[shape<Wide>(hallOf(t)), shape<Wide>(hallOf(s))]) }
+function canGo(g : Hall, d : Dir) -> (Pos) -> Bool = (x : Pos) => canEnter(aheadOf(g, d, x))
+function attempt(s : Room, d : Dir, n : Nat, erased on : StandsIn(s), erased e : Fits(s, n)) -> Tried(s, d) = switch s { MkRoom(g, p) => tryAll(g, p, d, on, pushed(g, p, d, n, e)); }
+function tryAll(g : Hall, p : Pos, d : Dir, erased on : StandsAt(g, p), ex : Explored<Pos>(IsAt(p), PushesTo(g, d))) -> Tried(MkRoom(g, p), d) = switch ex {
+  MkExplored(ms, into, outOf) => settle(g, p, d, on, ms, listed(g, d, p, ms, into, outOf), into, outOf, checkAll<Pos>(canGo(g, d), ms));
+}
+function settle(g : Hall, p : Pos, d : Dir, erased on : StandsAt(g, p), ms : List<Pos>, erased l : Lists(Moving(g, p, d), ms), erased into : (x : Pos, m : Moving(g, p, d)(x)) -> Elem<Pos>[x, ms],
+    erased outOf : (x : Pos, e : Elem<Pos>[x, ms]) -> Moving(g, p, d)(x), ck : Checked<Pos>(canGo(g, d), ms)) -> Tried(MkRoom(g, p), d) = switch ck {
+  OneFails(x, e, no) => MkTried(MkRoom(g, p), Halted(x, outOf(x, e), no), on, Refl);
+  AllPass(pass) => advance(g, p, d, on, ms, l, (x, m) => pass(x, into(x, m)), nbP(p, d), Refl);
+}
+erased function edgeAhead(g : Hall, p : Pos, d : Dir, eo : Id<Option<Pos>>[nbP(p, d), None]) -> Id<Bool>[canEnter(aheadOf(g, d, p)), false] = cong((o : Option<Pos>) => canEnter(nbAt<Wide>(g, o)), eo)
+erased function shovedIs(g : Hall, p : Pos, d : Dir, on : StandsAt(g, p), ms : List<Pos>, l : Lists(Moving(g, p, d), ms), clear : (x : Pos, m : Moving(g, p, d)(x)) -> IsTrue(canEnter(aheadOf(g, d, x))))
+    -> Shoved<Wide>(Bare, Moving(g, p, d), d, g, shoved<Wide>(Bare, g, d, ms)) =
+  shovedOk<Wide>(Bare, Moving(g, p, d), d, g, ms, l, (x, m) => onMap(g, d, p, on, x, m), (x, y, m, e) => ontoMap(g, d, x, y, e, clear(x, m)))
+function advance(g : Hall, p : Pos, d : Dir, erased on : StandsAt(g, p), ms : List<Pos>, erased l : Lists(Moving(g, p, d), ms), erased clear : (x : Pos, m : Moving(g, p, d)(x)) -> IsTrue(canEnter(aheadOf(g, d, x))),
+    o : Option<Pos>, erased eo : Id<Option<Pos>>[nbP(p, d), o]) -> Tried(MkRoom(g, p), d) = switch o {
+  None => MkTried(MkRoom(g, p), Halted(p, moves0(g, p, d), edgeAhead(g, p, d, eo)), on, Refl);
+  Some(q) => MkTried(MkRoom(shoved<Wide>(Bare, g, d, ms), q), Went(clear, eo, shovedIs(g, p, d, on, ms, l, clear)),
+    transport<Option<Wide>>((z : Option<Wide>) => IsTrue(isBare(z)), sym(shovedIs(g, p, d, on, ms, l, clear).came(p, q, moves0(g, p, d), eo)))(on),
+    shovedIs(g, p, d, on, ms, l, clear).rows);
+}
+
+// Challenge (part 1): "After the robot is finished moving". A loop: the attempts so far are an erased argument.
+data End(s : Room, ds : List<Dir>) { MkEnd(t : Room, erased ok : EndsIn(s, ds, t)) }
+function obey(erased start : Room, erased back : List<Dir>, ds : List<Dir>, s : Room, n : Nat, erased sofar : Obeyed<Room, Dir>(Attempts, start)[back, s], erased on : StandsIn(s), erased e : Fits(s, n))
+    -> End(start, reverseOnto<Dir>(back, ds)) = switch ds {
+  Nil => MkEnd(s, heardRuns<Room, Dir>(Attempts, start, back, s, Nil, s, sofar, Rest));
+  Cons(d, rest) => switch attempt(s, d, n, on, e) {
+    MkTried(t, ok, on2, rows) => obey(start, Cons(d, back), rest, t, n, Heard(sofar, ok), on2, trans(cong((ns : List<Nat>) => cells(ns), rows), e));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 6. The answer
+// ---------------------------------------------------------------------------
+
+// the widened robot stands on floor, since the robot does
+erased function rowWide(row : List<Tile>, c : Nat) -> (on : IsTrue(isFloor(nth<Tile>(row, c)))) -> IsTrue(isBare(nth<Wide>(widenRow(row), dbl(c)))) = switch row {
+  Nil => (on) => switch on { };
+  Cons(x, rest) => switch c {
+    Z => switch x { Wall => (on) => switch on { }; Crate => (on) => switch on { }; Floor => (on) => trivial; };
+    S(k) => (on) => rowWide(rest, k)(on);
+  };
+}
+erased function mapWide(g : Layout, r : Nat, c : Nat) -> (on : IsTrue(isFloor(atPos<Tile>(g, MkPos(r, c))))) -> IsTrue(isBare(atPos<Wide>(map<List<Tile>, List<Wide>>(widenRow, g), MkPos(r, dbl(c))))) = switch g {
+  Nil => (on) => switch on { };
+  Cons(row, rest) => switch r { Z => (on) => rowWide(row, c)(on); S(k) => (on) => mapWide(rest, k, c)(on); };
+}
+erased function wideStands(s : Scene) -> (on : Stands(s)) -> StandsIn(widen(s)) = switch s { MkScene(g, p) => switch p { MkPos(r, c) => (on) => mapWide(g, r, c)(on); }; }
+
+// Challenge: "Predict the motion of the robot and boxes in this new, scaled-up warehouse." Part 1's sheet, and the room that its moves
+// end in, from the widened map.
+data Answer(text : List<String>) {
+  MkAnswer(read : Doc<Sheet>(write, text), last : Room, erased ok : EndsIn(widen(read.doc.start), allMoves(read.doc), last))
+}
+function shown(erased text : List<String>, a : Answer(text)) -> String = showInt(total(a.last))
+// whatever room the specification allows at the end, its sum is what gets printed
+erased function printed(text : List<String>, a : Answer(text), t : Room, spec : EndsIn(widen(a.read.doc.start), allMoves(a.read.doc), t)) -> Id<String>[shown(text, a), showInt(total(t))] =
+  cong((z : Room) => showInt(total(z)), oneEnd(widen(a.read.doc.start), allMoves(a.read.doc), a.last, t, a.ok, spec))
+
+function finish(erased text : List<String>, read : Doc<Sheet>(write, text), e : End(widen(read.doc.start), allMoves(read.doc))) -> Answer(text) = switch e { MkEnd(t, ok) => MkAnswer(read, t, ok); }
+function solve(erased text : List<String>, read : Doc<Sheet>(write, text), wide : Room, erased on : StandsIn(wide)) -> End(wide, allMoves(read.doc)) =
+  obey(wide, Nil, allMoves(read.doc), wide, cells(shape<Wide>(hallOf(wide))), Fresh, on, Refl)
+
+// Helper: the answer for the lines of the input, or why there is none
+function report(text : List<String>) -> String = switch readDoc<Sheet>(write, guess, text) {
+  None => "refused: not a map (#, O, . and one @), an empty line, and moves (^, v, <, >)";
+  Some(read) => whenTrue<String>(isFloor(atPos<Tile>(mapOf(read.doc.start), robotOf(read.doc.start))),
+    (on) => shown(text, finish(text, read, solve(text, read, widen(read.doc.start), wideStands(read.doc.start)(on)))), "refused: there is no robot (@) on the map");
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is sections 1 and 2, `Shoved` in lib/shove.fab, and part 1's `write`. What it shares with the program (`total`,
+// `canEnter`, `widen`, the directions) no proof can question: the puzzle's own pictures do.
+
+// Helper: the room of a drawing
+function wideOf(s : String) -> Wide = eq(s, "#") ? Brick : (eq(s, "[") ? BoxL : (eq(s, "]") ? BoxR : Bare))
+function roomOf(rows : List<String>) -> Room = MkRoom(map((row : String) => map(wideOf, charsOf(row)), rows), robotIn(map(charsOf, rows), Z))
+
+// Challenge: "the box shown below has ... a GPS coordinate of 100 * 1 + 5 = 105"
+const gpsExample : Id<Int>[total(roomOf(Cons("##########", Cons("##...[]...", Cons("##........", Nil))))), 105] = Refl;
+// Challenge: "the warehouse would look like this" and "The sum of these boxes' GPS coordinates is 9021": the larger example's end
+const largerEnd : Id<Int>[total(roomOf(Cons("####################", Cons("##[].......[].[][]##", Cons("##[]...........[].##", Cons("##[]........[][][]##", Cons("##[]......[]....[]##", Cons("##..##......[]....##", Cons("##..[]............##", Cons("##..@......[].[][]##", Cons("##......[][]..[]..##", Cons("####################", Nil)))))))))))), 9021] = Refl;
+// Challenge: "The larger example from before would now look like this"
+const largerWide : Id<Room>[widen(sceneOf(Cons("##########", Cons("#..O..O.O#", Cons("#......O.#", Cons("#.OO..O.O#", Cons("#..O@..O.#", Cons("#O#..O...#", Cons("#O..O..O.#", Cons("#.OO.O.OO#", Cons("#....O...#", Cons("##########", Nil)))))))))))),
+  roomOf(Cons("####################", Cons("##....[]....[]..[]##", Cons("##............[]..##", Cons("##..[][]....[]..[]##", Cons("##....[]@.....[]..##", Cons("##[]##....[]......##", Cons("##[]....[]....[]..##", Cons("##..[][]..[]..[][]##", Cons("##........[]......##", Cons("####################", Nil)))))))))))] = Refl;
+
+// Challenge: "Initial state:", "Move <:", ...: the puzzle's twelve pictures
+const at0 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##..........##", Cons("##....[][]@.##", Cons("##....[]....##", Cons("##..........##", Cons("##############", Nil))))))));
+const at1 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##..........##", Cons("##...[][]@..##", Cons("##....[]....##", Cons("##..........##", Cons("##############", Nil))))))));
+const at2 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##..........##", Cons("##...[][]...##", Cons("##....[].@..##", Cons("##..........##", Cons("##############", Nil))))))));
+const at3 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##..........##", Cons("##...[][]...##", Cons("##....[]....##", Cons("##.......@..##", Cons("##############", Nil))))))));
+const at4 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##..........##", Cons("##...[][]...##", Cons("##....[]....##", Cons("##......@...##", Cons("##############", Nil))))))));
+const at5 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##..........##", Cons("##...[][]...##", Cons("##....[]....##", Cons("##.....@....##", Cons("##############", Nil))))))));
+const at6 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##...[][]...##", Cons("##....[]....##", Cons("##.....@....##", Cons("##..........##", Cons("##############", Nil))))))));
+const at7 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##...[][]...##", Cons("##....[]....##", Cons("##.....@....##", Cons("##..........##", Cons("##############", Nil))))))));
+const at8 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##...[][]...##", Cons("##....[]....##", Cons("##....@.....##", Cons("##..........##", Cons("##############", Nil))))))));
+const at9 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##...[][]...##", Cons("##....[]....##", Cons("##...@......##", Cons("##..........##", Cons("##############", Nil))))))));
+const at10 : Room = roomOf(Cons("##############", Cons("##......##..##", Cons("##...[][]...##", Cons("##...@[]....##", Cons("##..........##", Cons("##..........##", Cons("##############", Nil))))))));
+const at11 : Room = roomOf(Cons("##############", Cons("##...[].##..##", Cons("##...@.[]...##", Cons("##....[]....##", Cons("##..........##", Cons("##..........##", Cons("##############", Nil))))))));
+const smallWide : Id<Room>[widen(sceneOf(Cons("#######", Cons("#...#.#", Cons("#.....#", Cons("#..OO@#", Cons("#..O..#", Cons("#.....#", Cons("#######", Nil))))))))), at0] = Refl;
+// and the attempt that leads from each to the next: it has this type only if the room it computes is the next picture. The fuel for the
+// 98 places is written as a number (`cells(…)` would be computed again at every step), and the proof f that it is enough is a
+// variable (with `Refl` in its place the checker computes with the proof too, which takes seconds for each of these)
+const size : Nat = intToNat(98);
+erased function move1(f : Fits(at0, size)) -> Attempt[at0, Left, at1] = attempt(at0, Left, size, trivial, f).ok
+erased function move2(f : Fits(at1, size)) -> Attempt[at1, Down, at2] = attempt(at1, Down, size, trivial, f).ok
+erased function move3(f : Fits(at2, size)) -> Attempt[at2, Down, at3] = attempt(at2, Down, size, trivial, f).ok
+erased function move4(f : Fits(at3, size)) -> Attempt[at3, Left, at4] = attempt(at3, Left, size, trivial, f).ok
+erased function move5(f : Fits(at4, size)) -> Attempt[at4, Left, at5] = attempt(at4, Left, size, trivial, f).ok
+erased function move6(f : Fits(at5, size)) -> Attempt[at5, Up, at6] = attempt(at5, Up, size, trivial, f).ok
+erased function move7(f : Fits(at6, size)) -> Attempt[at6, Up, at7] = attempt(at6, Up, size, trivial, f).ok
+erased function move8(f : Fits(at7, size)) -> Attempt[at7, Left, at8] = attempt(at7, Left, size, trivial, f).ok
+erased function move9(f : Fits(at8, size)) -> Attempt[at8, Left, at9] = attempt(at8, Left, size, trivial, f).ok
+erased function move10(f : Fits(at9, size)) -> Attempt[at9, Up, at10] = attempt(at9, Up, size, trivial, f).ok
+erased function move11(f : Fits(at10, size)) -> Attempt[at10, Up, at11] = attempt(at10, Up, size, trivial, f).ok
+
+// ANY ANSWER FOR THE SMALLER EXAMPLE IS 618, and ends in the last picture: the pictures are a run that the specification allows, and it
+// allows one end
+const smallMoves : List<Dir> = Cons(Left, Cons(Down, Cons(Down, Cons(Left, Cons(Left, Cons(Up, Cons(Up, Cons(Left, Cons(Left, Cons(Up, Cons(Up, Nil)))))))))));
+erased function smallRun() -> EndsIn(at0, smallMoves, at11) =
+  Obey(move1(Refl), Obey(move2(Refl), Obey(move3(Refl),
+  Obey(move4(Refl), Obey(move5(Refl), Obey(move6(Refl),
+  Obey(move7(Refl), Obey(move8(Refl), Obey(move9(Refl),
+  Obey(move10(Refl), Obey(move11(Refl), Rest)))))))))))
+erased function smallAnswer(t : Room, spec : EndsIn(at0, smallMoves, t)) -> Id<Int>[total(t), 618] =
+  cong((z : Room) => total(z), oneEnd(at0, smallMoves, t, at11, spec, smallRun()))
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day15/input"; };
+  print(switch readText(path)! { None => strcat("refused: cannot read ", path); Some(txt) => report(exactLines(txt)); });
+}

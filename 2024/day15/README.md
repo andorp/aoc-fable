@@ -213,3 +213,148 @@ add a few seconds to the check, seven about 25, and fifteen were still running w
 - **The grammar**, `write`. A blank line at the end of a map could be an empty row or an empty line of moves. Neither changes the sum.
 - **How long a row of boxes may be.** The walk is a plain recursion, one box deep per call: 1,500 boxes in a row work, 2,000 overflow node's stack.
 - **The compiler**, and `showInt`.
+
+# Part 2
+
+**Puzzle.** Everything but the robot is twice as wide. A box is `[]`, two places, and the moves are the same. A box pushed up or down can stand under two others and
+push both. The GPS coordinate of a box is that of its left half. The larger example gives **9021**.
+
+Our input gives **1512860** ([`reference/part2.py`](reference/part2.py)). 1,803 of the 20,000 attempts are stuck, and the largest push moves ten boxes. 63 attempts
+push two boxes of the same row at once.
+
+**What didn't carry over.** Part 1's walk goes along a line, and its proof is an induction along that line. Now a push is a tree, whose branches can meet again.
+What did carry over is the specification: it said "the least set closed under one push" and never "line". So today's new idea is small in the types and large in the
+program: **a search proven to find exactly a least set**, with nothing to test at run time.
+
+## 8. The wide map is part of the specification
+
+```fable
+function widenRow(row : List<Tile>) -> List<Wide> = switch row { Nil => Nil; Cons(x, rest) => Cons(leftOf(x), Cons(rightOf(x), widenRow(rest))); }
+```
+
+The input is read as in part 1, with the same `Sheet` and the same printer, and `widen` makes the room from it. The answer's type names it, so running on any
+other map is a type error:
+
+```fable
+  MkAnswer(read : Doc<Sheet>(write, text), last : Room, erased ok : EndsIn(widen(read.doc.start), allMoves(read.doc), last))
+```
+
+The tiles are `Brick`, `Bare`, `BoxL` and `BoxR`. A box could also be one thing with one position (the Python reference does that). We kept places, because then `Shoved` from
+part 1 applies as it is: a set of places moves one step.
+
+## 9. One more way to push
+
+```fable
+prop Pushes(g : Hall, d : Dir)[x : Pos, y : Pos] {
+    Push<x : Pos, y : Pos>(ahead : Id<Option<Pos>>[nbP(x, d), Some(y)], half : IsTrue(isHalf(atPos<Wide>(g, y)))) -> Pushes(g, d)[x, y]
+  | WithRight<x : Pos, y : Pos>(beside : Id<Option<Pos>>[nbP(x, Right), Some(y)], l : IsTrue(isL(atPos<Wide>(g, x))), r : IsTrue(isR(atPos<Wide>(g, y)))) -> Pushes(g, d)[x, y]
+  | WithLeft<x : Pos, y : Pos>(beside : Id<Option<Pos>>[nbP(x, Left), Some(y)], r : IsTrue(isR(atPos<Wide>(g, x))), l : IsTrue(isL(atPos<Wide>(g, y)))) -> Pushes(g, d)[x, y]
+}
+```
+
+`Push` is part 1's rule. The other two say that a box stays in one piece: a half that moves takes its other half with it. That is all. "Two boxes at once"
+needs no rule of its own: each half has something ahead of it, and the least set takes both. The rule asks for *both* halves, so it means something on every
+map, and no proof has to show that halves always come in pairs.
+
+`Attempt` is part 1's, word for word, over the new tiles. We copied those lines and the loop. Making part 1 generic in its tiles would have saved about
+60 lines and cost it a type parameter in every lemma about its walk.
+
+## 10. A search that is proven
+
+`lib/explore.fab` ([source](../../lib/explore.fab)) is new. It is a plain worklist: take a thing from `todo`; if it is in `done`, drop it; else put it in `done` and what it leads to in `todo`.
+
+```fable
+data Explored<A>(start : (A) -> Prop, step : (A, A) -> Prop) {
+  MkExplored(ms : List<A>, erased into : (x : A, r : Reach<A>(start, step)[x]) -> Elem<A>[x, ms], erased outOf : (x : A, e : Elem<A>[x, ms]) -> Reach<A>(start, step)[x])
+}
+```
+
+The result has both halves of "exactly": all that can be reached is on the list, and all that is on the list can be reached. On earlier days such marks were tested after an untrusted
+search (2025 Day 7). Here the loop carries an invariant, `Seen`, as an erased argument:
+
+- what starts, and what a done thing leads to, is in `todo` or in `done`;
+- everything in either list can be reached;
+- `done` has no repetition.
+
+When `todo` is empty, the first line says that `done` is closed, and `reachIn` does the rest.
+
+**Why does it stop?** The list `todo` grows and shrinks, so nothing gets structurally smaller. The search has fuel, one unit for each *new* thing. Part 1 proved that its budget of steps
+suffices by walking off the map. That works for a line. For a search the argument is a count: the things in `done` are all different and all on the map, so there can't be more of them than
+the map has places. That is the pigeonhole principle, `fits` in [`lib/howmany.fab`](../../lib/howmany.fab):
+
+```fable
+    Fails(no) => switch fuel {
+      Z => MkExplored(done, (z, r) => switch tooMany<A>(start, step, all, n, within, size, x, rest, done, (e) => notIn<A>(same, eqv, x, done, no, e), inv) { }, (z, e) => inv.madeD(z, e));
+```
+
+In the arm without fuel, `tooMany` proves a contradiction. The caller gives the number and, in types only, a list `all` that holds everything there is.
+
+**What the day adds** is a function that lists what a place pushes, and the proof that it says what `Pushes` says (`nextIn`, `nextOut`):
+
+```fable
+function pushedBy(g : Hall, d : Dir, x : Pos, here : Option<Wide>) -> List<Pos> = appendList(onlyIf(isHalf, g, nbP(x, d)), otherHalf(g, x, here))
+```
+
+The fuel is the number of places plus one for the robot. It is counted once. No attempt changes the lengths of the rows (`rows`, a field of `Shoved`), so the count stays right, and the loop carries that as one more
+erased equation (`Fits`).
+
+With the list, one test decides the attempt. `checkAll` gives either a proof that every place can go on, or one that can't, and these are the two constructors of `Attempt`:
+
+```fable
+  OneFails(x, e, no) => MkTried(MkRoom(g, p), Halted(x, outOf(x, e), no), on, Refl);
+  AllPass(pass) => advance(g, p, d, on, ms, l, (x, m) => pass(x, into(x, m)), nbP(p, d), Refl);
+```
+
+**Uniqueness** is shorter than in part 1. `oneAttempt` calls the search in its proof, as part 1 called the walk, and `oneShoved` applies unchanged.
+
+**Cost.** Looking things up in the list `done` makes a push of m places cost about m² comparisons, and a comparison of two positions in a long row walks along their unary numbers. With at most 23 places
+a push that is nothing: 0.14 s for the input, in both bundles, 0.3 s with the moves three times and 0.7 s ten times over. A 200 × 200 map with 20,000 moves takes 1 s. The
+bad case is one long row: five moves against 500 boxes take 7 s, against 700 boxes 17 s. A search tree for `done` would mend that. A puzzle of this size doesn't ask for it.
+
+## Running part 2
+
+```
+fable run 2024/day15/part2.fab 2024/day15/example    # 9021
+fable run 2024/day15/part2.fab 2024/day15/input
+scripts/run.sh 2024 15 2
+python3 2024/day15/reference/sweep2.py               # random warehouses, and a second simulation in Python
+```
+
+The sweep compares the bundles with two Python programs. One keeps a set of boxes, the other moves characters in the drawing by recursion. Our first generator hardly ever made a tree
+(one or two pushes in 200 files), so it tested part 1 once more. With wider rooms and moves in runs there are about 30 such pushes in 300 files, and hundreds that are stuck although
+some box could have moved. No run differed.
+
+## Try breaking part 2
+
+Type errors (again with the pins removed):
+
+- **Forget the other half** of a box pushed at its left half: `cannot unify Elem<Pos>[y, onlyIf(isR, g, nbP(x, Right))] with Elem<Pos>[y, otherHalf(g, x, Some<Wide>(BoxL))]`.
+- **Forget what is ahead**: `cannot unify Elem<Pos>[y, appendList<Pos>(onlyIf(isHalf, g, nbP(x, d)), …)] with Elem<Pos>[y, nexts(g, d)(x)]`.
+- **Test only the robot** for a wall: `cannot unify Checked<Pos>(canGo(g, d), Cons<Pos>(p, Nil<Pos>)) with Checked<Pos>(canGo(g, d), ms)`.
+- **Move only the robot**: `cannot unify Shoved<Wide>(…, shoved<Wide>(Bare, g, d, ms)) with Shoved<Wide>(…, shoved<Wide>(Bare, g, d, Cons<Pos>(p, Nil<Pos>)))`.
+- **One unit of fuel less**: `cannot unify IsTrue(natLeq(lengthNat<Pos>(places(g)), n)) with IsTrue(natLeq(lengthNat<Pos>(Cons<Pos>(p, places(g))), n))`.
+- **Start the robot at column c** instead of 2c: `cannot unify StandsIn(widen(read.doc.start)) with StandsIn(MkRoom(…, robotOf(read.doc.start)))`.
+
+**Caught only by a pin.** Two mistakes made in the specification and the program alike pass every proof:
+
+- the other half looked for on the wrong side, which tears boxes apart and glues neighbours together: 8805 for the example, 1510964 for the input;
+- the right half counted: 9042 and 1513447.
+
+The first is refused at the sixth move of the puzzle's smaller example, the first that pushes a tree, and the second by the box at 105. The robot on the right one of its two places (with the proof changed to match) is
+refused by the puzzle's widened map. The twelve pictures are pinned as eleven attempts:
+
+```fable
+erased function move6(f : Fits(at5, size)) -> Attempt[at5, Up, at6] = attempt(at5, Up, size, trivial, f).ok
+```
+
+This checks only if the room that `attempt` computes *is* the next picture. Part 1 compared the rooms first (`move1` …) and then built the `Attempt` with a cast (`goes`). Here that cast cost
+about four seconds for each attempt (we think that the checker computes it again to compare). The parameter f matters too. It is the proof that the fuel suffices, and with `Refl` in its place the checker computes with the proof as well: one attempt that pushes
+nothing took 6 s more, and nothing measurable with f a variable.
+
+As in part 1 the pictures give a theorem, `smallAnswer`: whatever room the specification allows at the end of that example, its sum is 618. (The puzzle gives no number for it. 618 is the sum over its last picture.)
+
+## What is *not* proven in part 2
+
+- **The specification**: sections 1 and 2 of [`part2.fab`](part2.fab), with `widen`, and `Shoved` and `Runs` in the library. The pins are evidence for them.
+- What part 1 lists: the edge of the map as a wall, the grammar, the compiler, `showInt`.
+- **How long a push may be.** The search is a loop, but writing the new map recurses once for each place that moves. A column of 2,000 boxes in one push works; we didn't look for the limit, since the time grows first.

@@ -494,3 +494,6 @@ effect function main() -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day15/input"; };
   print(switch readText(path)! { None => strcat("refused: cannot read ", path); Some(txt) => report(exactLines(txt)); });
 }
+
+// for part 2
+export { Tile, Wall, Crate, Floor, Layout, Scene, MkScene, mapOf, robotOf, isFloor, Stands, sumGps, Sheet, allMoves, write, guess, robotIn, sceneOf, clash }

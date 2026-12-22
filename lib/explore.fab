@@ -1,0 +1,192 @@
+// lib/explore.fab: a search that finds everything that can be reached, with the proof that it is exactly that.
+//
+//     import { Same, MkSame, isIn, Graph, MkGraph, Explored, MkExplored, explore, Checked, AllPass, OneFails, checkAll } from "../../lib/explore.fab"
+//
+// Written here (2024 Day 15 part 2). lib/reach.fab says what can be reached (`Reach<A>(start, step)[x]`) and how marks that something
+// else computed can be tested. Here the search itself is proven, so there is nothing to test at run time:
+//
+//   - `explore`: a worklist. From the list `starts` and a function `next` that lists the steps from a thing (`Graph`: they list
+//     exactly what `start` and `step` say), it returns a list `ms` with both halves: everything that can be reached is on it
+//     (`into`), and everything on it can be reached (`outOf`).
+//   - It is total. Its fuel is a bound n on how many things there are: a list `all` holds everything that can be reached, and has at
+//     most n elements. One unit is spent per new thing, the things found are distinct, and a list of distinct things from `all` is no
+//     longer than `all` (lib/howmany.fab's `fits`, the pigeonhole principle), so the fuel can't run out while something new is left.
+//     The caller only gives the number; `all` is in types.
+//   - `Same`: the equality test used to skip what was found before, sound and reflexive.
+//   - `checkAll(f, xs)`: every element passes f, with the proof for each, or one fails, and which.
+//
+// Cost: each thing found is looked up in the list of those before it, so m things with d steps each take O(d m^2) tests. That is right
+// for small sets; for large ones the list `done` should be a search tree.
+//
+// It is generic in what is searched, and it recurses in tail position only: a loop in the JavaScript, which keeps no proof.
+
+import { List, Cons, Nil, appendList, lengthNat } from "fable:list"
+import { Nat, Z, S, natAdd, natLeq } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, trans, sym } from "fable:id"
+import { Or, InL, InR, orCase, idIsTrue, isTrueId, Passes, Fails, decideBool, firstTrue, laterTrue } from "./prop.fab"
+import { transport } from "./id.fab"
+import { natLeqTrans, plusSucc, plusZero } from "./natprops.fab"
+import { Elem, Here, There, elemCase, elemFst, elemSnd, elemSplit, Distinct, DNil, DCons } from "./elem.fab"
+import { Reach, Begin, reachIn, nextOf } from "./reach.fab"
+import { fits } from "./howmany.fab"
+
+// ---------------------------------------------------------------------------
+// X1. What is given
+// ---------------------------------------------------------------------------
+
+// an equality test that is right both ways
+data Same<A>(same : (A, A) -> Bool) { MkSame(sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y], refl : (x : A) -> IsTrue(same(x, x))) }
+
+function isIn<A>(same : (A, A) -> Bool, x : A, xs : List<A>) -> Bool = switch xs { Nil => false; Cons(y, rest) => same(x, y) ? true : isIn(same, x, rest); }
+
+// the lists hold exactly what the relations say
+data Graph<A>(start : (A) -> Prop, step : (A, A) -> Prop, starts : List<A>, next : (A) -> List<A>) {
+  MkGraph(startIn : (x : A, s : start(x)) -> Elem<A>[x, starts], startOut : (x : A, e : Elem<A>[x, starts]) -> start(x),
+    stepIn : (y : A, x : A, st : step(y, x)) -> Elem<A>[x, next(y)], stepOut : (y : A, x : A, e : Elem<A>[x, next(y)]) -> step(y, x))
+}
+
+// what the search returns: a list of exactly what can be reached
+data Explored<A>(start : (A) -> Prop, step : (A, A) -> Prop) {
+  MkExplored(ms : List<A>, erased into : (x : A, r : Reach<A>(start, step)[x]) -> Elem<A>[x, ms], erased outOf : (x : A, e : Elem<A>[x, ms]) -> Reach<A>(start, step)[x])
+}
+
+// ---------------------------------------------------------------------------
+// X2. The equality test on a list
+// ---------------------------------------------------------------------------
+
+erased function isInElem<A>(same : (A, A) -> Bool, eqv : Same<A>(same), x : A, xs : List<A>) -> (h : IsTrue(isIn<A>(same, x, xs))) -> Elem<A>[x, xs] = switch xs {
+  Nil => (h) => switch h { };
+  Cons(y, rest) => isInBy<A>(same, eqv, x, y, rest, same(x, y), Refl, (h) => isInElem<A>(same, eqv, x, rest)(h));
+}
+erased function isInBy<A>(same : (A, A) -> Bool, eqv : Same<A>(same), x : A, y : A, rest : List<A>, s : Bool, es : Id<Bool>[same(x, y), s],
+    ih : (h : IsTrue(isIn<A>(same, x, rest))) -> Elem<A>[x, rest]) -> (h : IsTrue(s ? true : isIn<A>(same, x, rest))) -> Elem<A>[x, Cons(y, rest)] {
+  if (s) { return (h) => headOf2<A>(x, y, rest, eqv.sound(x, y, idIsTrue(same(x, y), es))); }
+  return (h) => stepOf<A>(x, y, rest, ih(h));
+}
+erased function headOf2<A>(x : A, y : A, t : List<A>, s : Id<A>[x, y]) -> Elem<A>[x, Cons(y, t)] = switch s { Refl => Here; }
+erased function stepOf<A>(x : A, y : A, t : List<A>, m : Elem<A>[x, t]) -> Elem<A>[x, Cons(y, t)] = There(m)
+
+erased function elemIsIn<A>(same : (A, A) -> Bool, eqv : Same<A>(same), x : A, xs : List<A>, m : Elem<A>[x, xs]) -> IsTrue(isIn<A>(same, x, xs)) = switch xs {
+  Nil => impossible "in an empty list";
+  Cons(y, rest) => elemCase<A, IsTrue(isIn<A>(same, x, Cons(y, rest)))>(x, y, rest, m)(
+    (s) => firstTrue(same(x, y), isIn<A>(same, x, rest), transport<A>((z : A) => IsTrue(same(x, z)), s)(eqv.refl(x))))(
+    (later) => laterTrue(same(x, y), isIn<A>(same, x, rest), elemIsIn<A>(same, eqv, x, rest, later)));
+}
+erased function notIn<A>(same : (A, A) -> Bool, eqv : Same<A>(same), x : A, xs : List<A>, no : Id<Bool>[isIn<A>(same, x, xs), false], m : Elem<A>[x, xs]) -> Absurd =
+  switch transport<Bool>((b : Bool) => IsTrue(b), no)(elemIsIn<A>(same, eqv, x, xs, m)) { }
+
+// ---------------------------------------------------------------------------
+// X3. The invariant of the search
+// ---------------------------------------------------------------------------
+
+// `todo` is still to be looked at, `done` was: what starts is on one of them, what a done thing leads to is on one of them, all of it can
+// be reached, `done` has no repetition, and the fuel left and the length of `done` make n
+data Seen<A>(start : (A) -> Prop, step : (A, A) -> Prop, n : Nat, fuel : Nat, todo : List<A>, done : List<A>) {
+  MkSeen(begun : (x : A, s : start(x)) -> Or(Elem<A>[x, todo], Elem<A>[x, done]),
+    closed : (y : A, x : A, e : Elem<A>[y, done], st : step(y, x)) -> Or(Elem<A>[x, todo], Elem<A>[x, done]),
+    madeT : (x : A, e : Elem<A>[x, todo]) -> Reach<A>(start, step)[x],
+    madeD : (x : A, e : Elem<A>[x, done]) -> Reach<A>(start, step)[x],
+    once : Distinct<A>[done],
+    room : Id<Nat>[natAdd(fuel, lengthNat(done)), n])
+}
+
+erased function atFirst<A>(start : (A) -> Prop, step : (A, A) -> Prop, starts : List<A>, next : (A) -> List<A>, gr : Graph<A>(start, step, starts, next), n : Nat)
+    -> Seen<A>(start, step, n, n, starts, Nil) =
+  MkSeen((x, s) => InL(gr.startIn(x, s)), (y, x, e, st) => switch e { }, (x, e) => beginOf<A>(start, step, x, gr.startOut(x, e)), (x, e) => switch e { }, DNil, plusZero(n))
+erased function beginOf<A>(start : (A) -> Prop, step : (A, A) -> Prop, x : A, s : start(x)) -> Reach<A>(start, step)[x] = Begin(s)
+
+// x was there already: on one of the lists before, on one of them after
+erased function dropped<A>(x : A, rest : List<A>, done : List<A>, was : Elem<A>[x, done], z : A, o : Or(Elem<A>[z, Cons(x, rest)], Elem<A>[z, done])) -> Or(Elem<A>[z, rest], Elem<A>[z, done]) =
+  orCase(o)((e) => elemCase<A, Or(Elem<A>[z, rest], Elem<A>[z, done])>(z, x, rest, e)((s) => InR(transport<A>((w : A) => Elem<A>[w, done], sym(s))(was)))((later) => InL(later)))((d) => InR(d))
+erased function skip<A>(start : (A) -> Prop, step : (A, A) -> Prop, n : Nat, fuel : Nat, x : A, rest : List<A>, done : List<A>, was : Elem<A>[x, done],
+    inv : Seen<A>(start, step, n, fuel, Cons(x, rest), done)) -> Seen<A>(start, step, n, fuel, rest, done) =
+  MkSeen((z, s) => dropped<A>(x, rest, done, was, z, inv.begun(z, s)), (y, z, e, st) => dropped<A>(x, rest, done, was, z, inv.closed(y, z, e, st)),
+    (z, e) => inv.madeT(z, stepOf<A>(z, x, rest, e)), (z, e) => inv.madeD(z, e), inv.once, inv.room)
+
+// x is new: it is done, and what it leads to is to be looked at
+erased function moved<A>(x : A, more : List<A>, rest : List<A>, done : List<A>, z : A, o : Or(Elem<A>[z, Cons(x, rest)], Elem<A>[z, done]))
+    -> Or(Elem<A>[z, appendList(more, rest)], Elem<A>[z, Cons(x, done)]) =
+  orCase(o)((e) => elemCase<A, Or(Elem<A>[z, appendList(more, rest)], Elem<A>[z, Cons(x, done)])>(z, x, rest, e)(
+      (s) => InR(headOf2<A>(z, x, done, s)))((later) => InL(elemSnd<A>(z, more, rest, later))))((d) => InR(stepOf<A>(z, x, done, d)))
+erased function leadsOn<A>(start : (A) -> Prop, step : (A, A) -> Prop, starts : List<A>, next : (A) -> List<A>, gr : Graph<A>(start, step, starts, next), n : Nat, fuel : Nat, x : A,
+    rest : List<A>, done : List<A>, inv : Seen<A>(start, step, n, fuel, Cons(x, rest), done), y : A, z : A, e : Elem<A>[y, Cons(x, done)], st : step(y, z))
+    -> Or(Elem<A>[z, appendList(next(x), rest)], Elem<A>[z, Cons(x, done)]) =
+  elemCase<A, Or(Elem<A>[z, appendList(next(x), rest)], Elem<A>[z, Cons(x, done)])>(y, x, done, e)(
+    (s) => InL(elemFst<A>(z, next(x), rest, transport<A>((w : A) => Elem<A>[z, next(w)], s)(gr.stepIn(y, z, st)))))(
+    (later) => moved<A>(x, next(x), rest, done, z, inv.closed(y, z, later, st)))
+erased function madeOn<A>(start : (A) -> Prop, step : (A, A) -> Prop, starts : List<A>, next : (A) -> List<A>, gr : Graph<A>(start, step, starts, next), n : Nat, fuel : Nat, x : A,
+    rest : List<A>, done : List<A>, inv : Seen<A>(start, step, n, fuel, Cons(x, rest), done), z : A, e : Elem<A>[z, appendList(next(x), rest)]) -> Reach<A>(start, step)[z] =
+  orCase(elemSplit<A>(z, next(x), rest, e))((a) => nextOf<A>(start, step, x, z, inv.madeT(x, Here), gr.stepOut(x, z, a)))((b) => inv.madeT(z, stepOf<A>(z, x, rest, b)))
+erased function madeNow<A>(start : (A) -> Prop, step : (A, A) -> Prop, n : Nat, fuel : Nat, x : A, rest : List<A>, done : List<A>,
+    inv : Seen<A>(start, step, n, fuel, Cons(x, rest), done), z : A, e : Elem<A>[z, Cons(x, done)]) -> Reach<A>(start, step)[z] =
+  elemCase<A, Reach<A>(start, step)[z]>(z, x, done, e)((s) => transport<A>((w : A) => Reach<A>(start, step)[w], sym(s))(inv.madeT(x, Here)))((later) => inv.madeD(z, later))
+erased function take<A>(start : (A) -> Prop, step : (A, A) -> Prop, starts : List<A>, next : (A) -> List<A>, gr : Graph<A>(start, step, starts, next), n : Nat, k : Nat, x : A,
+    rest : List<A>, done : List<A>, fresh : (e : Elem<A>[x, done]) -> Absurd, inv : Seen<A>(start, step, n, S(k), Cons(x, rest), done))
+    -> Seen<A>(start, step, n, k, appendList(next(x), rest), Cons(x, done)) =
+  MkSeen((z, s) => moved<A>(x, next(x), rest, done, z, inv.begun(z, s)), (y, z, e, st) => leadsOn<A>(start, step, starts, next, gr, n, S(k), x, rest, done, inv, y, z, e, st),
+    (z, e) => madeOn<A>(start, step, starts, next, gr, n, S(k), x, rest, done, inv, z, e), (z, e) => madeNow<A>(start, step, n, S(k), x, rest, done, inv, z, e),
+    DCons(fresh, inv.once), trans(plusSucc(k, lengthNat(done)), inv.room))
+
+// nothing is left to look at: `done` is closed, so it holds everything
+erased function finished<A>(start : (A) -> Prop, step : (A, A) -> Prop, n : Nat, fuel : Nat, done : List<A>, inv : Seen<A>(start, step, n, fuel, Nil, done), x : A, r : Reach<A>(start, step)[x])
+    -> Elem<A>[x, done] =
+  reachIn<A>(start, step, (z : A) => Elem<A>[z, done], (z, s) => onlyDone<A>(z, done, inv.begun(z, s)), (y, z, m, st) => onlyDone<A>(z, done, inv.closed(y, z, m, st)), x, r)
+erased function onlyDone<A>(x : A, done : List<A>, o : Or(Elem<A>[x, Nil], Elem<A>[x, done])) -> Elem<A>[x, done] = orCase(o)((e) => switch e { })((d) => d)
+
+// something new with no fuel left: more distinct things than there are
+erased function tooMany<A>(start : (A) -> Prop, step : (A, A) -> Prop, all : List<A>, n : Nat, within : (x : A, r : Reach<A>(start, step)[x]) -> Elem<A>[x, all],
+    size : IsTrue(natLeq(lengthNat(all), n)), x : A, rest : List<A>, done : List<A>, fresh : (e : Elem<A>[x, done]) -> Absurd, inv : Seen<A>(start, step, n, Z, Cons(x, rest), done)) -> Absurd =
+  over(lengthNat(done), lengthNat(all), n, fits<A>(Cons(x, done), all, DCons(fresh, inv.once), (z, e) => within(z, madeNow<A>(start, step, n, Z, x, rest, done, inv, z, e))), size, inv.room)
+erased function over(d : Nat, a : Nat, n : Nat, more : IsTrue(natLeq(S(d), a)), size : IsTrue(natLeq(a, n)), e : Id<Nat>[d, n]) -> Absurd =
+  overBy(n, transport<Nat>((z : Nat) => IsTrue(natLeq(S(z), n)), e)(idIsTrue(natLeq(S(d), n), natLeqTrans(S(d), a, n, isTrueId(natLeq(S(d), a), more), isTrueId(natLeq(a, n), size)))))
+erased function overBy(n : Nat, h : IsTrue(natLeq(S(n), n))) -> Absurd = switch transport<Bool>((b : Bool) => IsTrue(b), leqSelfNot(n))(h) { }
+erased function leqSelfNot(n : Nat) -> Id<Bool>[natLeq(S(n), n), false] = switch n { Z => Refl; S(k) => leqSelfNot(k); }
+
+// ---------------------------------------------------------------------------
+// X4. The search
+// ---------------------------------------------------------------------------
+
+function search<A>(same : (A, A) -> Bool, next : (A) -> List<A>, erased start : (A) -> Prop, erased step : (A, A) -> Prop, erased starts : List<A>, erased eqv : Same<A>(same),
+    erased gr : Graph<A>(start, step, starts, next), erased all : List<A>, erased n : Nat, erased within : (x : A, r : Reach<A>(start, step)[x]) -> Elem<A>[x, all],
+    erased size : IsTrue(natLeq(lengthNat(all), n)), fuel : Nat, todo : List<A>, done : List<A>, erased inv : Seen<A>(start, step, n, fuel, todo, done)) -> Explored<A>(start, step) = switch todo {
+  Nil => MkExplored(done, (x, r) => finished<A>(start, step, n, fuel, done, inv, x, r), (x, e) => inv.madeD(x, e));
+  Cons(x, rest) => switch decideBool(isIn<A>(same, x, done)) {
+    Passes(yes) => search<A>(same, next, start, step, starts, eqv, gr, all, n, within, size, fuel, rest, done,
+      skip<A>(start, step, n, fuel, x, rest, done, isInElem<A>(same, eqv, x, done)(idIsTrue(isIn<A>(same, x, done), yes)), inv));
+    Fails(no) => switch fuel {
+      Z => MkExplored(done, (z, r) => switch tooMany<A>(start, step, all, n, within, size, x, rest, done, (e) => notIn<A>(same, eqv, x, done, no, e), inv) { }, (z, e) => inv.madeD(z, e));
+      S(k) => search<A>(same, next, start, step, starts, eqv, gr, all, n, within, size, k, appendList(next(x), rest), Cons(x, done),
+        take<A>(start, step, starts, next, gr, n, k, x, rest, done, (e) => notIn<A>(same, eqv, x, done, no, e), inv));
+    };
+  };
+}
+
+// EVERYTHING THAT CAN BE REACHED, AND NOTHING ELSE. n bounds how many things there are (`all`)
+function explore<A>(same : (A, A) -> Bool, next : (A) -> List<A>, erased start : (A) -> Prop, erased step : (A, A) -> Prop, starts : List<A>, erased eqv : Same<A>(same),
+    erased gr : Graph<A>(start, step, starts, next), n : Nat, erased all : List<A>, erased within : (x : A, r : Reach<A>(start, step)[x]) -> Elem<A>[x, all],
+    erased size : IsTrue(natLeq(lengthNat(all), n))) -> Explored<A>(start, step) =
+  search<A>(same, next, start, step, starts, eqv, gr, all, n, within, size, n, starts, Nil, atFirst<A>(start, step, starts, next, gr, n))
+
+// ---------------------------------------------------------------------------
+// X5. A test of every element, with its evidence
+// ---------------------------------------------------------------------------
+
+data Checked<A>(f : (A) -> Bool, xs : List<A>) {
+    AllPass(erased pass : (x : A, e : Elem<A>[x, xs]) -> IsTrue(f(x)))
+  | OneFails(x : A, erased e : Elem<A>[x, xs], erased no : Id<Bool>[f(x), false])
+}
+// a loop over the part `xs` of the list that is still to be tested
+function checkFrom<A>(f : (A) -> Bool, erased all : List<A>, xs : List<A>, erased sub : (x : A, e : Elem<A>[x, xs]) -> Elem<A>[x, all],
+    erased back : (x : A, e : Elem<A>[x, all]) -> Or(Elem<A>[x, xs], IsTrue(f(x)))) -> Checked<A>(f, all) = switch xs {
+  Nil => AllPass((x, e) => orCase(back(x, e))((n) => switch n { })((h) => h));
+  Cons(y, rest) => switch decideBool(f(y)) {
+    Fails(no) => OneFails(y, sub(y, Here), no);
+    Passes(yes) => checkFrom<A>(f, all, rest, (x, e) => sub(x, stepOf<A>(x, y, rest, e)),
+      (x, e) => orCase(back(x, e))((m) => elemCase<A, Or(Elem<A>[x, rest], IsTrue(f(x)))>(x, y, rest, m)(
+        (s) => InR(transport<A>((z : A) => IsTrue(f(z)), sym(s))(idIsTrue(f(y), yes))))((later) => InL(later)))((h) => InR(h)));
+  };
+}
+function checkAll<A>(f : (A) -> Bool, xs : List<A>) -> Checked<A>(f, xs) = checkFrom<A>(f, xs, xs, (x, e) => e, (x, e) => InL(e))
+
+export { Same, MkSame, isIn, isInElem, elemIsIn, Graph, MkGraph, Explored, MkExplored, explore, Checked, AllPass, OneFails, checkAll }

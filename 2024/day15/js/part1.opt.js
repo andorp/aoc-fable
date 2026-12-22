@@ -19,8 +19,13 @@ const Some = (value) => ({ tag: "Some", value });
 const Z = { tag: "Z" };
 const S = (pred) => ({ tag: "S", pred });
 
+const List = () => "List";
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
+
+const Absurd = "Absurd";
+
+const Truth = "Truth";
 
 const Up = { tag: "Up" };
 const Right = { tag: "Right" };
@@ -31,10 +36,12 @@ const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
 const MkDoc = (doc) => ({ tag: "MkDoc", doc });
 
+const Tile = "Tile";
 const Wall = { tag: "Wall" };
 const Crate = { tag: "Crate" };
 const Floor = { tag: "Floor" };
 
+const Scene = "Scene";
 const MkScene = (g, p) => ({ tag: "MkScene", g, p });
 
 const Free = (ms) => ({ tag: "Free", ms });
@@ -44,6 +51,7 @@ const MkTried = (t) => ({ tag: "MkTried", t });
 
 const MkEnd = (t) => ({ tag: "MkEnd", t });
 
+const Sheet = "Sheet";
 const MkSheet = (start, moves) => ({ tag: "MkSheet", start, moves });
 
 const MkAnswer = (read, last) => ({ tag: "MkAnswer", read, last });
@@ -609,6 +617,16 @@ function afterBlank($p0) {
   }
 }
 
+const Layout = List;
+
+function mapOf(s) {
+  return s.g;
+}
+
+function robotOf(s) {
+  return s.p;
+}
+
 function isCrate(x) {
   const $s = x;
   switch ($s.tag) {
@@ -701,6 +719,11 @@ function pushOn(x, fd) {
   }
 }
 
+function Stands(s) {
+  const b = isFloor(atPos(s.g, s.p));
+  return b ? Truth : Absurd;
+}
+
 function attempt(s, d) {
   const g = s.g;
   const p = s.p;
@@ -769,6 +792,10 @@ function joined($p0) {
 } $p0 = rest; continue; }
     }
   }
+}
+
+function allMoves(sh) {
+  return joined(sh.moves);
 }
 
 function tileText(x) {
