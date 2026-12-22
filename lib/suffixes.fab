@@ -1,0 +1,31 @@
+// lib/suffixes.fab: a value for every suffix of a list, the table of a dynamic program from the right.
+//
+//     import { Suffixes, SEnd, SAt, firstOf, suffixesOf } from "../../lib/suffixes.fab"
+//
+// Written here (2024 Day 19). `Suffixes<A>(V)[xs]` holds a value of type `V(ys)` for every suffix ys of xs, xs itself and `Nil`
+// included. V is a family over the list, so the value at a suffix is ABOUT that suffix, and no index can be off by one. The
+// letters are in the table too: a walk along the list and its table needs only the table.
+//
+// `suffixesOf` builds it from the last element to the first with a `step` that sees the table of everything to the right. A loop.
+
+import { List, Cons, Nil, reverse, reverseOnto } from "fable:list"
+
+data Suffixes<A>(V : (List<A>) -> Type)[xs : List<A>] {
+    SEnd(v : V(Nil<A>)) -> Suffixes<A>(V)[Nil<A>]
+  | SAt<xs : List<A>>(x : A, v : V(Cons<A>(x, xs)), rest : Suffixes<A>(V)[xs]) -> Suffixes<A>(V)[Cons<A>(x, xs)]
+}
+
+// the value of the whole list
+function firstOf<A, V : (List<A>) -> Type, xs : List<A>>(t : Suffixes<A>(V)[xs]) -> V(xs) = switch t { SEnd(v) => v; SAt(x, v, rest) => v; }
+
+// the table of `back` reversed onto the list that has one already
+function suffixesOnto<A>(erased V : (List<A>) -> Type, step : (x : A, erased xs : List<A>, t : Suffixes<A>(V)[xs]) -> V(Cons<A>(x, xs)),
+    back : List<A>, erased done : List<A>, t : Suffixes<A>(V)[done]) -> Suffixes<A>(V)[reverseOnto(back, done)] = switch back {
+  Nil => t;
+  Cons(x, more) => suffixesOnto<A>(V, step, more, Cons<A>(x, done), SAt<A, V, done>(x, step(x, done, t), t));
+}
+// THE TABLE of the reversed list. It is `Suffixes(V)[reverse(back)]`; for a list xs, call it with `reverse(xs)` and use lib/list.fab's `reverseReverse`
+function suffixesOf<A>(erased V : (List<A>) -> Type, step : (x : A, erased xs : List<A>, t : Suffixes<A>(V)[xs]) -> V(Cons<A>(x, xs)), atEnd : V(Nil<A>), back : List<A>)
+    -> Suffixes<A>(V)[reverse(back)] = suffixesOnto<A>(V, step, back, Nil<A>, SEnd<A, V>(atEnd))
+
+export { Suffixes, SEnd, SAt, firstOf, suffixesOnto, suffixesOf }

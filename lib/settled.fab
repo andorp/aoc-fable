@@ -1,0 +1,75 @@
+// lib/settled.fab: a proposition decided with its evidence, and a count of the things that have it.
+//
+//     import { Settled, Proved, Refuted, settledBy, Tallies, NoneLeft, OneMore, NotThis, oneTallies, CountIn, MkCountIn, countSettled } from "../../lib/settled.fab"
+//
+// Written here (2024 Day 19). `Settled(P)`: P holds, with a proof, or it doesn't, with a refutation. `Decided(b)` (lib/prop.fab) is the
+// same for a `Bool`, and `Verdict` (lib/howmany.fab) has a third answer, "open". `fable:decidable`'s `Decision` is over a `Type` and
+// keeps its evidence at run time; here it is erased, so only the constructor reaches the JavaScript.
+//
+// `Tallies(P)[xs, n]`: n of the elements of xs have the property P : (A) -> Prop. An element that is in xs twice counts twice (`HowMany`
+// counts things, not places in a list). A relation, never run, and `oneTallies`: it allows one n. `countSettled` counts with a decision per
+// element, in a loop.
+
+import { List, Cons, Nil, reverseOnto } from "fable:list"
+import { Absurd } from "fable:prop"
+import { Id, Refl, cong } from "fable:id"
+
+// ---------------------------------------------------------------------------
+// D1. A proposition, decided
+// ---------------------------------------------------------------------------
+
+data Settled(P : Prop) { Proved(erased yes : P) | Refuted(erased no : (h : P) -> Absurd) }
+
+// the same answer for a proposition that says the same
+function settledBy<P : Prop, Q : Prop>(s : Settled(P), erased to : (h : P) -> Q, erased from : (h : Q) -> P) -> Settled(Q) = switch s {
+  Proved(yes) => Proved(applied<P, Q>(to, yes));
+  Refuted(no) => Refuted((h) => no(from(h)));
+}
+erased function applied<P : Prop, Q : Prop>(f : (h : P) -> Q, h : P) -> Q = f(h)
+
+// ---------------------------------------------------------------------------
+// D2. How many elements of a list have the property
+// ---------------------------------------------------------------------------
+
+data Tallies<A>(P : (A) -> Prop)[xs : List<A>, n : Int] {
+    NoneLeft -> Tallies<A>(P)[Nil<A>, 0]
+  | OneMore<x : A, xs : List<A>, n : Int>(yes : P(x), rest : Tallies<A>(P)[xs, n]) -> Tallies<A>(P)[Cons<A>(x, xs), n + 1]
+  | NotThis<x : A, xs : List<A>, n : Int>(no : (h : P(x)) -> Absurd, rest : Tallies<A>(P)[xs, n]) -> Tallies<A>(P)[Cons<A>(x, xs), n]
+}
+
+// one list, one number
+erased function oneTallies<A>(P : (A) -> Prop, xs : List<A>, n : Int, m : Int, a : Tallies<A>(P)[xs, n]) -> (b : Tallies<A>(P)[xs, m]) -> Id<Int>[n, m] = switch a {
+  NoneLeft => (b) => switch b { NoneLeft => Refl; };
+  OneMore<x, t, k>(yes, rest) => (b) => switch b {
+    OneMore<x2, t2, j>(yes2, rest2) => cong((z : Int) => z + 1, oneTallies<A>(P, t, k, j, rest)(rest2));
+    NotThis<x2, t2, j>(no2, rest2) => switch no2(yes) { };
+  };
+  NotThis<x, t, k>(no, rest) => (b) => switch b {
+    OneMore<x2, t2, j>(yes2, rest2) => switch no(yes2) { };
+    NotThis<x2, t2, j>(no2, rest2) => oneTallies<A>(P, t, k, j, rest)(rest2);
+  };
+}
+
+// the elements seen (newest first) and those to come
+erased function talliesOnto<A>(P : (A) -> Prop, seen : List<A>, xs : List<A>, n : Int, m : Int, a : Tallies<A>(P)[seen, n]) -> (b : Tallies<A>(P)[xs, m])
+    -> Tallies<A>(P)[reverseOnto(seen, xs), n + m] = switch a {
+  NoneLeft => (b) => b;
+  OneMore<x, t, k>(yes, rest) => (b) => talliesOnto<A>(P, t, Cons<A>(x, xs), k, m + 1, rest)(OneMore<A, P, x, xs, m>(yes, b));
+  NotThis<x, t, k>(no, rest) => (b) => talliesOnto<A>(P, t, Cons<A>(x, xs), k, m, rest)(NotThis<A, P, x, xs, m>(no, b));
+}
+
+data CountIn<A>(P : (A) -> Prop, xs : List<A>) { MkCountIn(n : Int, erased ok : Tallies<A>(P)[xs, n]) }
+
+// THE COUNT: decide each element. A loop
+function countSettled<A>(erased P : (A) -> Prop, decide : (x : A) -> Settled(P(x)), xs : List<A>) -> CountIn<A>(P, xs) =
+  countOnto<A>(P, decide, Nil<A>, xs, 0, NoneLeft<A, P>)
+function countOnto<A>(erased P : (A) -> Prop, decide : (x : A) -> Settled(P(x)), erased seen : List<A>, rest : List<A>, n : Int, erased sofar : Tallies<A>(P)[seen, n])
+    -> CountIn<A>(P, reverseOnto(seen, rest)) = switch rest {
+  Nil => MkCountIn<A, P, reverseOnto(seen, Nil<A>)>(n, talliesOnto<A>(P, seen, Nil<A>, n, 0, sofar)(NoneLeft<A, P>));
+  Cons(x, more) => switch decide(x) {
+    Proved(yes) => countOnto<A>(P, decide, Cons<A>(x, seen), more, n + 1, OneMore<A, P, x, seen, n>(yes, sofar));
+    Refuted(no) => countOnto<A>(P, decide, Cons<A>(x, seen), more, n, NotThis<A, P, x, seen, n>(no, sofar));
+  };
+}
+
+export { Settled, Proved, Refuted, settledBy, applied, Tallies, NoneLeft, OneMore, NotThis, oneTallies, talliesOnto, CountIn, MkCountIn, countSettled, countOnto }

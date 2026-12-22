@@ -258,6 +258,9 @@ From 2024 Day 18: `marked.fab` (`blank` + `blankIs`, `markAll` + `markAllIs`: a 
 up, right, down or left at a time; `walkFrom`: breadth-first search and its tests, giving a `Trip`: `Fewest` with a `Least`, `NoWalk` with a refutation, or `Unproven`; labels bound every walk from below, `walkLow`, and a path is the witness, `walkReal`).
 From its part 2: `threshold.fab` (`Upward(P)`: a property of numbers that stays once it holds; `leastNext`: it fails at j and holds at j + 1, so j + 1 is the `Least`; `leastZero`; `bisect`, an untrusted binary search for that place),
 `walkMore` (`walk.fab`; where more is free, a walk is still a walk), `firstMore` and `firstAll` (`marked.fab`; a place among the first m of a list is among the first n ≥ m, and among all).
+From 2024 Day 19: `settled.fab` (`Settled(P)`: a proposition with a proof or a refutation, erased, carried over by `settledBy`; `Tallies<A>(P)[xs, n]`: how many elements of a list have P, repeats included, with `oneTallies`,
+and `countSettled`, the count as a loop), `suffixes.fab` (`Suffixes<A>(V)[xs]`: a value about every suffix of a list, the table of a dynamic program from the right, filled in a loop by `suffixesOf`), `trie.fab` (`NonEmpty`, `Compared`, `Trie` with its
+meaning `Word`; `trieHas`, `trieOnly`: exactly the words of a list; `front`: does a word stand at the front of a list, with a rest that a `Suffixes` table approves of, decided both ways).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -516,7 +519,8 @@ operational semantics (a rule per instruction over naturals, its arithmetic as s
 long for the checker replaced by a theorem about what that program prints for every input (2024 Day 17), and an input found backwards from the output it must give: a theorem that takes apart *any* run the rules allow through one round of a loop, a list per output that is proven to miss no input, narrowed with an interpreter
 whose registers may be unknown (`Knows`: if it is known, it is right), and the least of the last list, each candidate run for real and refuted by the uniqueness of the output (2024 Day 17 part 2), and the fewest steps to one place from two hints with separate jobs, labels that
 only bound from below and one path that is walked, so that no reasons for the labels are needed, with a specification by places and a program on a grid joined by one equation per place (2024 Day 18), and "the first time at which" from two neighbours, by a theorem that the property stays once it holds (a walk past more
-obstacles is one past fewer), so that part 1's program, asked twice, settles a claim about every earlier time, at a place that an untrusted binary search found (2024 Day 18 part 2).
+obstacles is one past fewer), so that part 1's program, asked twice, settles a claim about every earlier time, at a place that an untrusted binary search found (2024 Day 18 part 2), and
+a dynamic program that is total and proven, its table a family over the suffixes whose entries are proofs or refutations, so that a count needs no test at the end, with a trie that three theorems reduce to the list of its words (2024 Day 19).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -1324,7 +1328,7 @@ effect function main() -{IO}-> Unit {
 
 - **A hypothesis can't be applied directly in an arm of a `switch` on a `prop`**, not even as the result: with `f : (x : Nat) -> IsTrue(natLeq(x, Z))` and `p` a proof of a `prop`,
   `switch p { MkP<k>(q) => f(n); }` is ``totality error: `f` is applied in an `erased` argument but is not a named definition …``, though there is no erased
-  argument. On a `data` family or a `Nat` the same arm checks, and so it does under a lambda (`MkP<k>(q) => (u) => f(n)`, so the goal-lambda form is fine). Or move the application into an
+  argument. (0.48.1 accepts this: 2024 Day 19.) On a `data` family or a `Nat` the same arm checks, and so it does under a lambda (`MkP<k>(q) => (u) => f(n)`, so the goal-lambda form is fine). Or move the application into an
   `erased function` that takes `f` as a parameter, and call that from the arm (`oldPair`).
 - **Take a loop's state apart before passing it to two functions.** `run(rest, nextTop(d, t), nextPair(d, t, p))` reads `t` twice per step: a pin with 5 batteries
   took 11 s, and one with 8 more than a minute. `switch t { MkTop(…) => … MkTop(…) … }` first, and 15 batteries take a second. The same for the two values that
@@ -2361,6 +2365,20 @@ effect function main() -{IO}-> Unit {
 - **A reserved type name as a constructor (`Never`, `Later`, `Box`) used in an `effect function`** is reported as ``scope error: ambiguous name `Never` — qualify it; candidates: Never, part2.Never (…)``, which hides that the name is
   reserved. The same use in a plain function gives the right message, at the `data` (``type error: `Never` is a reserved builtin name and cannot be redefined``). Rename it (ours is `StaysOpen`).
 - **An `else { }` outside a loop** is refused like a missing one: ``type error: each branch of an `if`/`else` statement must end in `return` on every path …``. Turn the test round and return early.
+
+### The release, 0.48.1 (2024 Day 19)
+
+- **When every loop is structural, prove the program and drop the certificate.** A dynamic program over a list and a trie has no search order to distrust. `Settled` entries cost nothing at run time (two constants), and the only refusals left are the reading's.
+- **Put the table's index in its type** (`V(Cons(x, xs))` for the entry in front of `xs`): asking about the wrong place is `cannot unify Suffixes<A>(…)[xs] with Suffixes<A>(…)[ys]`.
+- **An optimization can need an invariant that the type doesn't state.** "The letter fits, so don't look at its siblings" is right for the tries we build and refused by the checker. Doing the extra look-up was cheaper than carrying the invariant.
+- **A hypothesis whose index mentions a list that an outer `switch` takes apart isn't refined** (`w : Word<A>[trieOnto<A>(same, ws, t), x, xs]` in the `Cons` arm of `switch ws`, `cannot unify Word<A>[trieOnto<A>(same, ws, t), x, xs] with Word<A>[trieOnto<A>(same, more, …), x, xs]`):
+  the goal lambda again.
+- **0.48.1 lets a hypothesis be applied in an arm of a `switch` on a `prop`**: `switch p { MkP<k>(q) => f(k); }`, which 0.48.0 refused (2025 Day 3), checks when `f(k)` is the arm's result. Try the direct form before a goal lambda or a helper.
+  We didn't test the other positions of 2026 Day 12 and 2025 Day 4 part 2 again (a `prop` constructor's argument, a lemma's argument).
+- **A call under a constructor becomes a loop only in the constructor's LAST field.** `Trie`'s fields are letter, flag, `down`, `next`: `insert` loops along `next`, and `spine`, which recurses into `down`, takes a frame per letter (10,000 overflow node's
+  stack). Put the field that gets deep last.
+- **Check whether the input needs the algorithm.** Plain backtracking takes 7,194 calls on ours, since 131 of the 133 impossible designs have no towel that fits at their front. The exponential case is only in `cases/many-dead-ends`.
+- **`HowMany` counts things, a puzzle may count lines.** A design listed twice counts twice; `Distinct` would have refused such an input, `Tallies` doesn't.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -36,7 +36,7 @@ Each year has its own page, with a table of its days and the ideas each one teac
 
 | Year | Days | |
 |---|---|---|
-| [2024](2024/README.md) | 18 so far | in progress |
+| [2024](2024/README.md) | 19 so far | in progress |
 | [2025](2025/README.md) | 12 so far | in progress |
 | [2026](2026/README.md) | 12 of 12 | the first year written here, and the one the library (`lib/`) grew from |
 

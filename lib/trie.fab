@@ -1,0 +1,277 @@
+// lib/trie.fab: a trie, a set of words that share their beginnings, with its meaning proven.
+//
+//     import { NonEmpty, MkNonEmpty, lettersOf, Compared, Equal, Apart, Trie, TNil, TNode, Word, trieOf, trieHas, trieOnly, Front, front, frontOf, Fits, MkFits, frontFits } from "../../lib/trie.fab"
+//
+// Written here (2024 Day 19). The words are `NonEmpty<A>`: a first letter and the others. A node has a letter, a flag "a word ends here",
+// the words that go on from it (`down`), and the next letter that can stand in its place (`next`). So it works for any alphabet with
+// an equality `same`, which has to give evidence (`Compared`), and costs one comparison per sibling.
+//
+// `Word<A>[t, x, xs]`: the word x, xs can be read in t. An inductive relation with no equality test in it. `trieHas` and `trieOnly`: what can
+// be read in `trieOf(same, ws)` is exactly the words ws. Nothing says that siblings have different letters. `trieOf` makes them so, which makes
+// it fast, but no theorem needs it, since `front` tries the siblings to the right of a letter that led nowhere.
+//
+// `Front<A>(Q)[t, x, xs]`: some word of t stands at the front of x, xs, and what remains has the property Q : (List<A>) -> Prop.
+// `front` decides it, if Q is decided for every suffix of xs (a `Suffixes` table, lib/suffixes.fab): it goes down the trie and along the
+// table together, so it looks at no more letters than the longest word has, however many words there are. `frontOf` and `frontFits` translate: a word of t
+// followed by a rest with Q makes a `Front`, and a `Front` gives such a word (`Fits`).
+//
+// `insert`, `spine` and `front` recurse once per letter of a word (and `front` once per sibling): a word of 5,000 letters is fine in node, one of 10,000 overflows its stack.
+
+import { List, Cons, Nil, appendList } from "fable:list"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong } from "fable:id"
+import { Or, InL, InR, orCase } from "./prop.fab"
+import { Elem, Here, There, elemCase, elemHead, elemMap } from "./elem.fab"
+import { Settled, Proved, Refuted } from "./settled.fab"
+import { Suffixes, SEnd, SAt, firstOf } from "./suffixes.fab"
+
+// ---------------------------------------------------------------------------
+// T1. Words, and the trie
+// ---------------------------------------------------------------------------
+
+// a list with at least one element
+data NonEmpty<A> { MkNonEmpty(first : A, more : List<A>) }
+function lettersOf<A>(w : NonEmpty<A>) -> List<A> = switch w { MkNonEmpty(x, xs) => Cons<A>(x, xs); }
+// a letter in front of a word
+function before<A>(y : A) -> (NonEmpty<A>) -> NonEmpty<A> = (w : NonEmpty<A>) => MkNonEmpty<A>(y, lettersOf<A>(w))
+
+// two letters compared, with the evidence
+data Compared<A>(x : A, y : A) { Equal(erased e : Id<A>[x, y]) | Apart(erased no : (e : Id<A>[x, y]) -> Absurd) }
+
+data Trie<A> { TNil | TNode(letter : A, ends : Bool, down : Trie<A>, next : Trie<A>) }
+
+// the word x, xs can be read in the trie
+prop Word<A>[t : Trie<A>, x : A, xs : List<A>] {
+    WEnd<x : A, ends : Bool, down : Trie<A>, next : Trie<A>>(e : IsTrue(ends)) -> Word<A>[TNode<A>(x, ends, down, next), x, Nil<A>]
+  | WDown<x : A, ends : Bool, down : Trie<A>, next : Trie<A>, y : A, ys : List<A>>(w : Word<A>[down, y, ys]) -> Word<A>[TNode<A>(x, ends, down, next), x, Cons<A>(y, ys)]
+  | WNext<z : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>>(w : Word<A>[next, x, xs]) -> Word<A>[TNode<A>(z, ends, down, next), x, xs]
+}
+
+// ---------------------------------------------------------------------------
+// T2. One more word
+// ---------------------------------------------------------------------------
+
+// a trie with one word
+function spine<A>(x : A, xs : List<A>) -> Trie<A> = switch xs { Nil => TNode<A>(x, true, TNil<A>, TNil<A>); Cons(y, ys) => TNode<A>(x, false, spine<A>(y, ys), TNil<A>); }
+
+function insert<A>(same : (x : A, y : A) -> Compared<A>(x, y), t : Trie<A>, x : A, xs : List<A>) -> Trie<A> = switch t {
+  TNil => spine<A>(x, xs);
+  TNode(y, ends, down, next) => switch same(x, y) {
+    Equal(e) => switch xs { Nil => TNode<A>(y, true, down, next); Cons(z, zs) => TNode<A>(y, ends, insert<A>(same, down, z, zs), next); };
+    Apart(no) => TNode<A>(y, ends, down, insert<A>(same, next, x, xs));
+  };
+}
+// the same step with the comparison as a parameter, for the proofs
+function insertAt<A>(same : (x : A, y : A) -> Compared<A>(x, y), y : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, c : Compared<A>(x, y)) -> Trie<A> = switch c {
+  Equal(e) => switch xs { Nil => TNode<A>(y, true, down, next); Cons(z, zs) => TNode<A>(y, ends, insert<A>(same, down, z, zs), next); };
+  Apart(no) => TNode<A>(y, ends, down, insert<A>(same, next, x, xs));
+}
+
+// the new word is there
+erased function spineHas<A>(x : A, xs : List<A>) -> Word<A>[spine<A>(x, xs), x, xs] = switch xs { Nil => WEnd(trivial); Cons(y, ys) => WDown(spineHas<A>(y, ys)); }
+erased function insertHas<A>(same : (x : A, y : A) -> Compared<A>(x, y), t : Trie<A>, x : A, xs : List<A>) -> Word<A>[insert<A>(same, t, x, xs), x, xs] = switch t {
+  TNil => spineHas<A>(x, xs);
+  TNode(y, ends, down, next) => hasAt<A>(same, y, ends, down, next, x, xs, same(x, y));
+}
+erased function hasAt<A>(same : (x : A, y : A) -> Compared<A>(x, y), y : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, c : Compared<A>(x, y))
+    -> Word<A>[insertAt<A>(same, y, ends, down, next, x, xs, c), x, xs] = switch c {
+  Equal(e) => switch xs {
+    Nil => endHere<A>(x, y, down, next, e);
+    Cons(z, zs) => downHere<A>(x, y, ends, insert<A>(same, down, z, zs), next, z, zs, e, insertHas<A>(same, down, z, zs));
+  };
+  Apart(no) => WNext(insertHas<A>(same, next, x, xs));
+}
+erased function endHere<A>(x : A, y : A, down : Trie<A>, next : Trie<A>, e : Id<A>[x, y]) -> Word<A>[TNode<A>(y, true, down, next), x, Nil<A>] = switch e { Refl => WEnd(trivial); }
+erased function downHere<A>(x : A, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, z : A, zs : List<A>, e : Id<A>[x, y], w : Word<A>[down, z, zs])
+    -> Word<A>[TNode<A>(y, ends, down, next), x, Cons<A>(z, zs)] = switch e { Refl => WDown(w); }
+
+// the words that were there still are
+erased function insertKeeps<A>(same : (x : A, y : A) -> Compared<A>(x, y), t : Trie<A>, x : A, xs : List<A>, v : A, vs : List<A>, w : Word<A>[t, v, vs])
+    -> Word<A>[insert<A>(same, t, x, xs), v, vs] = switch t {
+  TNil => impossible "an empty trie has no word";
+  TNode(y, ends, down, next) => keepsAt<A>(same, y, ends, down, next, x, xs, v, vs, w, same(x, y));
+}
+erased function keepsAt<A>(same : (x : A, y : A) -> Compared<A>(x, y), y : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, v : A, vs : List<A>,
+    w : Word<A>[TNode<A>(y, ends, down, next), v, vs], c : Compared<A>(x, y)) -> Word<A>[insertAt<A>(same, y, ends, down, next, x, xs, c), v, vs] = switch c {
+  Equal(e) => switch xs {
+    Nil => switch w { WEnd(h) => WEnd(trivial); WDown(d) => WDown(d); WNext(n) => WNext(n); };
+    Cons(z, zs) => switch w { WEnd(h) => WEnd(h); WDown<x1, e1, d1, n1, u, us>(d) => WDown(insertKeeps<A>(same, down, z, zs, u, us, d)); WNext(n) => WNext(n); };
+  };
+  Apart(no) => switch w { WEnd(h) => WEnd(h); WDown(d) => WDown(d); WNext(n) => WNext(insertKeeps<A>(same, next, x, xs, v, vs, n)); };
+}
+
+// and nothing else is: a word of the new trie is the new word, or was there
+function OneOf<A>(x : A, xs : List<A>, t : Trie<A>, v : A, vs : List<A>) -> Prop = Or(Elem<NonEmpty<A>>[MkNonEmpty<A>(v, vs), Cons<NonEmpty<A>>(MkNonEmpty<A>(x, xs), Nil<NonEmpty<A>>)], Word<A>[t, v, vs])
+
+erased function spineOnly<A>(x : A, xs : List<A>, v : A, vs : List<A>, w : Word<A>[spine<A>(x, xs), v, vs]) -> OneOf<A>(x, xs, TNil<A>, v, vs) = switch xs {
+  Nil => switch w { WEnd(h) => InL(Here); WDown(d) => impossible "nothing goes on"; WNext(n) => impossible "nothing is beside it"; };
+  Cons(y, ys) => switch w {
+    WEnd(h) => impossible "the word is longer";
+    WDown<x1, e1, d1, n1, u, us>(d) => deeper<A>(x, y, ys, false, TNil<A>, TNil<A>, u, us, spineOnly<A>(y, ys, u, us, d), (n) => switch n { });
+    WNext(n) => impossible "nothing is beside it";
+  };
+}
+// one letter further up: the words below are those of a trie `down`, with x in front
+erased function deeper<A>(x : A, y : A, ys : List<A>, ends : Bool, down : Trie<A>, next : Trie<A>, u : A, us : List<A>, o : OneOf<A>(y, ys, down, u, us),
+    up : (n : Word<A>[down, u, us]) -> Word<A>[next, x, Cons<A>(u, us)]) -> OneOf<A>(x, Cons<A>(y, ys), next, x, Cons<A>(u, us)) =
+  orCase<Elem<NonEmpty<A>>[MkNonEmpty<A>(u, us), Cons<NonEmpty<A>>(MkNonEmpty<A>(y, ys), Nil<NonEmpty<A>>)], Word<A>[down, u, us], OneOf<A>(x, Cons<A>(y, ys), next, x, Cons<A>(u, us))>(o)(
+    (m) => InL(elemMap<NonEmpty<A>, NonEmpty<A>>(before<A>(x), MkNonEmpty<A>(u, us), Cons<NonEmpty<A>>(MkNonEmpty<A>(y, ys), Nil<NonEmpty<A>>), m)))(
+    (n) => InR(up(n)))
+erased function insertOnly<A>(same : (x : A, y : A) -> Compared<A>(x, y), t : Trie<A>, x : A, xs : List<A>, v : A, vs : List<A>, w : Word<A>[insert<A>(same, t, x, xs), v, vs])
+    -> OneOf<A>(x, xs, t, v, vs) = switch t {
+  TNil => spineOnly<A>(x, xs, v, vs, w);
+  TNode(y, ends, down, next) => onlyAt<A>(same, y, ends, down, next, x, xs, v, vs, same(x, y), w);
+}
+erased function onlyAt<A>(same : (x : A, y : A) -> Compared<A>(x, y), y : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, v : A, vs : List<A>, c : Compared<A>(x, y),
+    w : Word<A>[insertAt<A>(same, y, ends, down, next, x, xs, c), v, vs]) -> OneOf<A>(x, xs, TNode<A>(y, ends, down, next), v, vs) = switch c {
+  Equal(e) => switch e { Refl => switch xs {
+    Nil => switch w { WEnd(h) => InL(Here); WDown(d) => InR(WDown(d)); WNext(n) => InR(WNext(n)); };
+    Cons(z, zs) => switch w {
+      WEnd(h) => InR(WEnd(h));
+      WDown<x1, e1, d1, n1, u, us>(d) => deeper<A>(y, z, zs, ends, down, TNode<A>(y, ends, down, next), u, us, insertOnly<A>(same, down, z, zs, u, us, d), (n) => WDown(n));
+      WNext(n) => InR(WNext(n));
+    };
+  }; };
+  Apart(no) => switch w {
+    WEnd(h) => InR(WEnd(h));
+    WDown(d) => InR(WDown(d));
+    WNext(n) => besides<A>(y, ends, down, next, x, xs, v, vs, insertOnly<A>(same, next, x, xs, v, vs, n));
+  };
+}
+erased function besides<A>(y : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, v : A, vs : List<A>, o : OneOf<A>(x, xs, next, v, vs))
+    -> OneOf<A>(x, xs, TNode<A>(y, ends, down, next), v, vs) = switch o { InL(m) => InL(m); InR(n) => InR(WNext(n)); }
+
+// ---------------------------------------------------------------------------
+// T3. The trie of a list of words
+// ---------------------------------------------------------------------------
+
+function trieOnto<A>(same : (x : A, y : A) -> Compared<A>(x, y), ws : List<NonEmpty<A>>, t : Trie<A>) -> Trie<A> = switch ws {
+  Nil => t;
+  Cons(w, more) => trieOnto<A>(same, more, insert<A>(same, t, w.first, w.more));
+}
+function trieOf<A>(same : (x : A, y : A) -> Compared<A>(x, y), ws : List<NonEmpty<A>>) -> Trie<A> = trieOnto<A>(same, ws, TNil<A>)
+
+erased function ontoKeeps<A>(same : (x : A, y : A) -> Compared<A>(x, y), ws : List<NonEmpty<A>>, t : Trie<A>, v : A, vs : List<A>, w : Word<A>[t, v, vs]) -> Word<A>[trieOnto<A>(same, ws, t), v, vs] = switch ws {
+  Nil => w;
+  Cons(u, more) => ontoKeeps<A>(same, more, insert<A>(same, t, u.first, u.more), v, vs, insertKeeps<A>(same, t, u.first, u.more, v, vs, w));
+}
+// every word of the list can be read
+erased function trieHas<A>(same : (x : A, y : A) -> Compared<A>(x, y), ws : List<NonEmpty<A>>, x : A, xs : List<A>, m : Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), ws]) -> Word<A>[trieOf<A>(same, ws), x, xs] =
+  ontoHas<A>(same, ws, TNil<A>, MkNonEmpty<A>(x, xs), m)
+erased function ontoHas<A>(same : (x : A, y : A) -> Compared<A>(x, y), ws : List<NonEmpty<A>>, t : Trie<A>, w : NonEmpty<A>, m : Elem<NonEmpty<A>>[w, ws]) -> Word<A>[trieOnto<A>(same, ws, t), w.first, w.more] = switch m {
+  Here<u, more> => ontoKeeps<A>(same, more, insert<A>(same, t, u.first, u.more), u.first, u.more, insertHas<A>(same, t, u.first, u.more));
+  There<u, z, more>(later) => ontoHas<A>(same, more, insert<A>(same, t, z.first, z.more), u, later);
+}
+// and nothing else can
+erased function trieOnly<A>(same : (x : A, y : A) -> Compared<A>(x, y), ws : List<NonEmpty<A>>, x : A, xs : List<A>, w : Word<A>[trieOf<A>(same, ws), x, xs]) -> Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), ws] =
+  orCase<Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), ws], Word<A>[TNil<A>, x, xs], Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), ws]>(ontoOnly<A>(same, ws, TNil<A>, x, xs)(w))((m) => m)((n) => switch n { })
+erased function ontoOnly<A>(same : (x : A, y : A) -> Compared<A>(x, y), ws : List<NonEmpty<A>>, t : Trie<A>, x : A, xs : List<A>) -> (w : Word<A>[trieOnto<A>(same, ws, t), x, xs])
+    -> Or(Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), ws], Word<A>[t, x, xs]) = switch ws {
+  Nil => (w) => InR(w);
+  Cons(u, more) => switch u { MkNonEmpty(y, ys) => (w) => onlyStep<A>(t, insert<A>(same, t, y, ys), y, ys, more, x, xs, ontoOnly<A>(same, more, insert<A>(same, t, y, ys), x, xs)(w), (n) => insertOnly<A>(same, t, y, ys, x, xs, n)); };
+}
+erased function onlyStep<A>(t : Trie<A>, t1 : Trie<A>, y : A, ys : List<A>, more : List<NonEmpty<A>>, x : A, xs : List<A>, o : Or(Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), more], Word<A>[t1, x, xs]),
+    back : (n : Word<A>[t1, x, xs]) -> OneOf<A>(y, ys, t, x, xs)) -> Or(Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), Cons<NonEmpty<A>>(MkNonEmpty<A>(y, ys), more)], Word<A>[t, x, xs]) =
+  orCase<Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), more], Word<A>[t1, x, xs], Or(Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), Cons<NonEmpty<A>>(MkNonEmpty<A>(y, ys), more)], Word<A>[t, x, xs])>(o)(
+    (m) => InL(There(m)))((n) => firstOrOld<A>(t, y, ys, more, x, xs, back(n)))
+erased function firstOrOld<A>(t : Trie<A>, y : A, ys : List<A>, more : List<NonEmpty<A>>, x : A, xs : List<A>, o : OneOf<A>(y, ys, t, x, xs))
+    -> Or(Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), Cons<NonEmpty<A>>(MkNonEmpty<A>(y, ys), more)], Word<A>[t, x, xs]) = switch o {
+  InL(m) => InL(elemCase<NonEmpty<A>, Elem<NonEmpty<A>>[MkNonEmpty<A>(x, xs), Cons<NonEmpty<A>>(MkNonEmpty<A>(y, ys), more)]>(MkNonEmpty<A>(x, xs), MkNonEmpty<A>(y, ys), Nil<NonEmpty<A>>, m)(
+    (e) => elemHead<NonEmpty<A>>(MkNonEmpty<A>(x, xs), MkNonEmpty<A>(y, ys), more, e))((later) => switch later { }));
+  InR(n) => InR(n);
+}
+
+// ---------------------------------------------------------------------------
+// T4. A word at the front of a list
+// ---------------------------------------------------------------------------
+
+// some word of the trie stands at the front of x, xs, and Q holds of what remains
+prop Front<A>(Q : (List<A>) -> Prop)[t : Trie<A>, x : A, xs : List<A>] {
+    FEnd<x : A, ends : Bool, down : Trie<A>, next : Trie<A>, xs : List<A>>(e : IsTrue(ends), q : Q(xs)) -> Front<A>(Q)[TNode<A>(x, ends, down, next), x, xs]
+  | FDown<x : A, ends : Bool, down : Trie<A>, next : Trie<A>, y : A, ys : List<A>>(f : Front<A>(Q)[down, y, ys]) -> Front<A>(Q)[TNode<A>(x, ends, down, next), x, Cons<A>(y, ys)]
+  | FNext<z : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>>(f : Front<A>(Q)[next, x, xs]) -> Front<A>(Q)[TNode<A>(z, ends, down, next), x, xs]
+}
+
+// a word of the trie, then a rest with Q
+erased function frontOf<A>(Q : (List<A>) -> Prop, t : Trie<A>, x : A, xs : List<A>, rest : List<A>, w : Word<A>[t, x, xs]) -> (q : Q(rest)) -> Front<A>(Q)[t, x, appendList<A>(xs, rest)] = switch w {
+  WEnd<x1, e1, d1, n1>(e) => (q) => FEnd<A, Q, x1, e1, d1, n1, rest>(e, q);
+  WDown<x1, e1, d1, n1, y, ys>(d) => (q) => FDown<A, Q, x1, e1, d1, n1, y, appendList<A>(ys, rest)>(frontOf<A>(Q, d1, y, ys, rest, d)(q));
+  WNext<z, e1, d1, n1, x1, xs1>(n) => (q) => FNext<A, Q, z, e1, d1, n1, x1, appendList<A>(xs1, rest)>(frontOf<A>(Q, n1, x1, xs1, rest, n)(q));
+}
+// and back: which word, and which rest
+prop Fits<A>(Q : (List<A>) -> Prop, t : Trie<A>, x : A, xs : List<A>) { MkFits(ws : List<A>, rest : List<A>, w : Word<A>[t, x, ws], q : Q(rest), e : Id<List<A>>[appendList<A>(ws, rest), xs]) }
+erased function frontFits<A>(Q : (List<A>) -> Prop, t : Trie<A>, x : A, xs : List<A>, f : Front<A>(Q)[t, x, xs]) -> Fits<A>(Q, t, x, xs) = switch f {
+  FEnd<x1, e1, d1, n1, xs1>(e, q) => MkFits<A, Q, TNode<A>(x1, e1, d1, n1), x1, xs1>(Nil<A>, xs1, WEnd(e), q, Refl);
+  FDown<x1, e1, d1, n1, y, ys>(d) => fitsDown<A>(Q, x1, e1, d1, n1, y, ys, frontFits<A>(Q, d1, y, ys, d));
+  FNext<z, e1, d1, n1, x1, xs1>(n) => fitsNext<A>(Q, z, e1, d1, n1, x1, xs1, frontFits<A>(Q, n1, x1, xs1, n));
+}
+erased function fitsDown<A>(Q : (List<A>) -> Prop, x : A, ends : Bool, down : Trie<A>, next : Trie<A>, y : A, ys : List<A>, r : Fits<A>(Q, down, y, ys)) -> Fits<A>(Q, TNode<A>(x, ends, down, next), x, Cons<A>(y, ys)) = switch r {
+  MkFits(ws, rest, w, q, e) => MkFits<A, Q, TNode<A>(x, ends, down, next), x, Cons<A>(y, ys)>(Cons<A>(y, ws), rest, WDown(w), q, cong((z : List<A>) => Cons<A>(y, z), e));
+}
+erased function fitsNext<A>(Q : (List<A>) -> Prop, z : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, r : Fits<A>(Q, next, x, xs)) -> Fits<A>(Q, TNode<A>(z, ends, down, next), x, xs) = switch r {
+  MkFits(ws, rest, w, q, e) => MkFits<A, Q, TNode<A>(z, ends, down, next), x, xs>(ws, rest, WNext(w), q, e);
+}
+
+// Q, decided at a suffix
+function SettledAt<A>(Q : (List<A>) -> Prop) -> (List<A>) -> Type = (r : List<A>) => Settled(Q(r))
+
+// THE SEARCH. At a node with our letter: does a word end here with a good rest, or can we go down? If neither, or at another letter: the next one
+function front<A>(same : (x : A, y : A) -> Compared<A>(x, y), erased Q : (List<A>) -> Prop, t : Trie<A>, x : A, erased xs : List<A>, table : Suffixes<A>(SettledAt<A>(Q))[xs])
+    -> Settled(Front<A>(Q)[t, x, xs]) = switch t {
+  TNil => Refuted((f) => switch f { });
+  TNode(y, ends, down, next) => switch same(x, y) {
+    Apart(no) => switch front<A>(same, Q, next, x, xs, table) {
+      Proved(f) => Proved(FNext<A, Q, y, ends, down, next, x, xs>(f));
+      Refuted(n3) => Refuted((f) => notApart<A>(Q, y, ends, down, next, x, xs, f, no, n3));
+    };
+    Equal(e) => switch endsHere<A>(Q, ends, xs, firstOf<A, SettledAt<A>(Q), xs>(table)) {
+      Proved(q) => Proved(endFront<A>(Q, x, y, ends, down, next, xs, e, q));
+      Refuted(n1) => switch goesOn<A>(same, Q, down, xs, table) {
+        Proved(o) => Proved(downFront<A>(Q, x, y, ends, down, next, xs, e, o));
+        Refuted(n2) => switch front<A>(same, Q, next, x, xs, table) {
+          Proved(f) => Proved(FNext<A, Q, y, ends, down, next, x, xs>(f));
+          Refuted(n3) => Refuted((f) => notEqual<A>(Q, y, ends, down, next, x, xs, f, n1, n2, n3));
+        };
+      };
+    };
+  };
+}
+// a word ends here, and Q holds of the rest
+prop EndsWith<A>(Q : (List<A>) -> Prop, ends : Bool, xs : List<A>) { MkEndsWith(e : IsTrue(ends), q : Q(xs)) }
+function endsHere<A>(erased Q : (List<A>) -> Prop, ends : Bool, erased xs : List<A>, s : Settled(Q(xs))) -> Settled(EndsWith<A>(Q, ends, xs)) {
+  if (ends) { return switch s { Proved(q) => Proved(MkEndsWith<A, Q, true, xs>(trivial, q)); Refuted(no) => Refuted((h) => notEnding<A>(Q, true, xs, h, no)); }; }
+  return Refuted((h) => neverEnding<A>(Q, xs, h));
+}
+erased function notEnding<A>(Q : (List<A>) -> Prop, ends : Bool, xs : List<A>, h : EndsWith<A>(Q, ends, xs), no : (q : Q(xs)) -> Absurd) -> Absurd = switch h { MkEndsWith(e, q) => no(q); }
+erased function neverEnding<A>(Q : (List<A>) -> Prop, xs : List<A>, h : EndsWith<A>(Q, false, xs)) -> Absurd = switch h { MkEndsWith(e, q) => impossible "no word ends here"; }
+// the rest of a word of `down` comes next
+prop GoesOn<A>(Q : (List<A>) -> Prop)[down : Trie<A>, xs : List<A>] { MkGoesOn<down : Trie<A>, y : A, ys : List<A>>(f : Front<A>(Q)[down, y, ys]) -> GoesOn<A>(Q)[down, Cons<A>(y, ys)] }
+function goesOn<A>(same : (x : A, y : A) -> Compared<A>(x, y), erased Q : (List<A>) -> Prop, down : Trie<A>, erased xs : List<A>, table : Suffixes<A>(SettledAt<A>(Q))[xs]) -> Settled(GoesOn<A>(Q)[down, xs]) = switch table {
+  SEnd(v) => Refuted((h) => switch h { });
+  SAt<ys>(y, v, rest) => switch front<A>(same, Q, down, y, ys, rest) {
+    Proved(f) => Proved(MkGoesOn<A, Q, down, y, ys>(f));
+    Refuted(no) => Refuted((h) => notGoing<A>(Q, down, y, ys, h, no));
+  };
+}
+erased function notGoing<A>(Q : (List<A>) -> Prop, down : Trie<A>, y : A, ys : List<A>, h : GoesOn<A>(Q)[down, Cons<A>(y, ys)], no : (f : Front<A>(Q)[down, y, ys]) -> Absurd) -> Absurd = switch h { MkGoesOn(f) => no(f); }
+
+erased function endFront<A>(Q : (List<A>) -> Prop, x : A, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, xs : List<A>, e : Id<A>[x, y], h : EndsWith<A>(Q, ends, xs)) -> Front<A>(Q)[TNode<A>(y, ends, down, next), x, xs] =
+  switch e { Refl => switch h { MkEndsWith(t, q) => FEnd<A, Q, y, ends, down, next, xs>(t, q); }; }
+erased function downFront<A>(Q : (List<A>) -> Prop, x : A, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, xs : List<A>, e : Id<A>[x, y], h : GoesOn<A>(Q)[down, xs]) -> Front<A>(Q)[TNode<A>(y, ends, down, next), x, xs] =
+  switch e { Refl => switch h { MkGoesOn<d1, z, zs>(f) => FDown<A, Q, y, ends, down, next, z, zs>(f); }; }
+// no other way: the three rules of `Front`, each refuted
+erased function notEqual<A>(Q : (List<A>) -> Prop, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, f : Front<A>(Q)[TNode<A>(y, ends, down, next), x, xs],
+    n1 : (h : EndsWith<A>(Q, ends, xs)) -> Absurd, n2 : (h : GoesOn<A>(Q)[down, xs]) -> Absurd, n3 : (h : Front<A>(Q)[next, x, xs]) -> Absurd) -> Absurd = switch f {
+  FEnd(e, q) => n1(MkEndsWith<A, Q, ends, xs>(e, q));
+  FDown<x1, e1, d1, m1, z, zs>(d) => n2(MkGoesOn<A, Q, down, z, zs>(d));
+  FNext(n) => n3(n);
+}
+erased function notApart<A>(Q : (List<A>) -> Prop, y : A, ends : Bool, down : Trie<A>, next : Trie<A>, x : A, xs : List<A>, f : Front<A>(Q)[TNode<A>(y, ends, down, next), x, xs],
+    no : (e : Id<A>[x, y]) -> Absurd, n3 : (h : Front<A>(Q)[next, x, xs]) -> Absurd) -> Absurd = switch f {
+  FEnd(e, q) => no(Refl);
+  FDown(d) => no(Refl);
+  FNext(n) => n3(n);
+}
+
+export { NonEmpty, MkNonEmpty, lettersOf, before, Compared, Equal, Apart, Trie, TNil, TNode, Word, WEnd, WDown, WNext, spine, insert, insertAt, insertHas, insertKeeps, OneOf, insertOnly,
+  trieOnto, trieOf, trieHas, trieOnly, Front, FEnd, FDown, FNext, frontOf, Fits, MkFits, frontFits, SettledAt, front, EndsWith, MkEndsWith, endsHere, GoesOn, MkGoesOn, goesOn }

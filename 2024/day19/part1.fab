@@ -1,0 +1,209 @@
+// 2024 Day 19, part 1: how many designs can be laid out with the towels.
+//
+//   fable run 2024/day19/part1.fab 2024/day19/example    # 6
+//   fable run 2024/day19/part1.fab 2024/day19/input      # 267
+//
+// The tutorial is 2024/day19/README.md. Each definition below has a "Challenge:" note quoting the sentence of the
+// puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day19/part1.md)
+// ===========================================================================
+//
+//   (a) "Each stripe can be white (w), blue (u), black (b), red (r), or green (g)"
+//                              -> `Stripe`, five values                                     (section 1)
+//   (b) "The first line indicates the available towel patterns", "After the blank line, the remaining lines each describe a design"
+//                              -> `Onsen`, and `written`, which prints it as the puzzle does (section 1)
+//   (c) "all of the towels' stripes must exactly match the desired design"
+//                              -> `laid`: the stripes of a row of towels                    (section 2)
+//   (d) "the staff can get you as many towels with that pattern as you need"
+//                              -> `Possible`: each towel of the row has one of the patterns (section 2)
+//   (e) "How many designs are possible?"
+//                              -> `Tallies` (lib/settled.fab)                               (section 2)
+//
+// "You can't reverse a pattern by flipping a towel": a pattern is a list, read in one direction. The puzzle doesn't say that every pattern has a
+// stripe. We ask for one, and for one in each design (`NonEmpty`). A design that is listed twice counts twice.
+//
+// Nothing is tested at run time. For each design the program gives a row of towels in the proof, or a proof that there is none.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit, isEmptyStr } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, reverse, appendList, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Id, Refl, cong, sym } from "fable:id"
+import { transport } from "../../lib/id.fab"
+import { reverseReverse, consHead, consTail } from "../../lib/list.fab"
+import { Elem, Here, There, elemCase } from "../../lib/elem.fab"
+import { readDoc, exactLines, charsOf, afterBlank } from "../../lib/reading.fab"
+import { Settled, Proved, Refuted, settledBy, Tallies, oneTallies, CountIn, MkCountIn, countSettled } from "../../lib/settled.fab"
+import { Suffixes, firstOf, suffixesOf } from "../../lib/suffixes.fab"
+import { NonEmpty, MkNonEmpty, lettersOf, Compared, Equal, Apart, Trie, trieOf, trieHas, trieOnly, Front, front, frontOf, Fits, MkFits, frontFits, SettledAt } from "../../lib/trie.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The input
+// ---------------------------------------------------------------------------
+
+// Challenge: "Each stripe can be white (w), blue (u), black (b), red (r), or green (g)"
+data Stripe { White | Blue | Black | Red | Green }
+function letter(s : Stripe) -> String = switch s { White => "w"; Blue => "u"; Black => "b"; Red => "r"; Green => "g"; }
+
+// Challenge: "a towel with the pattern ggr would have a green stripe, a green stripe, and then a red stripe, in that order". Also "each a long
+// sequence of stripe colors": a design is the same kind of thing.
+const Pattern : Type = NonEmpty<Stripe>;
+function patternText(p : Pattern) -> String = joinWith("", map(letter, lettersOf<Stripe>(p)))
+
+// Challenge: "collect together all of the available towel patterns and the list of desired designs"
+data Onsen { MkOnsen(towels : List<Pattern>, designs : List<Pattern>) }
+
+// Challenge: "The first line indicates the available towel patterns", "After the blank line, the remaining lines each describe a design"
+function written(o : Onsen) -> List<String> = Cons(joinWith(", ", map(patternText, o.towels)), Cons("", map(patternText, o.designs)))
+
+// Helper: a guess, which need not be right. `readDoc` keeps it only if it prints back as the text. An unknown letter becomes white, and an empty
+// pattern one white stripe, so neither prints back.
+function stripeOf(c : String) -> Stripe = eq(c, "u") ? Blue : (eq(c, "b") ? Black : (eq(c, "r") ? Red : (eq(c, "g") ? Green : White)))
+function patternOf(s : String) -> Pattern = switch map(stripeOf, charsOf(s)) { Nil => MkNonEmpty(White, Nil); Cons(x, xs) => MkNonEmpty(x, xs); }
+function guess(text : List<String>) -> Onsen = switch text { Nil => MkOnsen(Nil, Nil); Cons(head, rest) => guessFrom(head, afterBlank(rest)); }
+function guessFrom(head : String, designs : List<String>) -> Onsen = MkOnsen(map(patternOf, isEmptyStr(head) ? Nil : stringSplit(head, ", ")), map(patternOf, designs))
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "all of the towels' stripes must exactly match the desired design". The stripes of a row of towels, one towel after the other
+function laid(row : List<Pattern>) -> List<Stripe> = switch row { Nil => Nil; Cons(t, more) => appendList(lettersOf<Stripe>(t), laid(more)); }
+
+// Challenge: "You can use any towels you want", "as many towels with that pattern as you need". Some row of towels, each with one of the
+// patterns, has the stripes of the design.
+prop Possible(towels : List<Pattern>, design : List<Stripe>) {
+  MkPossible(row : List<Pattern>, ours : (t : Pattern, e : Elem<Pattern>[t, row]) -> Elem<Pattern>[t, towels], match : Id<List<Stripe>>[laid(row), design])
+}
+
+// Challenge: "How many designs are possible?"
+function CanShow(towels : List<Pattern>) -> (Pattern) -> Prop = (d : Pattern) => Possible(towels, lettersOf<Stripe>(d))
+data Answer(o : Onsen) { MkAnswer(n : Int, erased ok : Tallies<Pattern>(CanShow(o.towels))[o.designs, n]) }
+
+// ---------------------------------------------------------------------------
+// 3. The first towel
+// ---------------------------------------------------------------------------
+
+// Helper: two stripes compared, with the evidence. Each alternative is checked on its own
+function same(x : Stripe, y : Stripe) -> Compared<Stripe>(x, y) = switch x {
+  White => switch y { White => Equal(Refl); Blue | Black | Red | Green => Apart((e) => switch e { }); };
+  Blue => switch y { Blue => Equal(Refl); White | Black | Red | Green => Apart((e) => switch e { }); };
+  Black => switch y { Black => Equal(Refl); White | Blue | Red | Green => Apart((e) => switch e { }); };
+  Red => switch y { Red => Equal(Refl); White | Blue | Black | Green => Apart((e) => switch e { }); };
+  Green => switch y { Green => Equal(Refl); White | Blue | Black | Red => Apart((e) => switch e { }); };
+}
+
+// Helper: what can remain to be laid
+function Rest(towels : List<Pattern>) -> (List<Stripe>) -> Prop = (design : List<Stripe>) => Possible(towels, design)
+
+// Helper: nothing remains, and no towels do it
+erased function nothingLeft(towels : List<Pattern>) -> Possible(towels, Nil) = MkPossible(Nil, (t, e) => switch e { }, Refl)
+
+// Helper: a towel, and then a possible rest
+erased function towelFirst(towels : List<Pattern>, t : Pattern, rest : List<Stripe>, m : Elem<Pattern>[t, towels], p : Possible(towels, rest))
+    -> Possible(towels, appendList(lettersOf<Stripe>(t), rest)) = switch p {
+  MkPossible(row, ours, match) => MkPossible(Cons(t, row), (u, e) => oursToo(towels, t, row, u, m, e)(ours), cong((z : List<Stripe>) => appendList(lettersOf<Stripe>(t), z), match));
+}
+erased function oursToo(towels : List<Pattern>, t : Pattern, row : List<Pattern>, u : Pattern, m : Elem<Pattern>[t, towels], e : Elem<Pattern>[u, Cons(t, row)])
+    -> (ours : (v : Pattern, e : Elem<Pattern>[v, row]) -> Elem<Pattern>[v, towels]) -> Elem<Pattern>[u, towels] =
+  (ours) => elemCase<Pattern, Elem<Pattern>[u, towels]>(u, t, row, e)((s) => transport((z : Pattern) => Elem<Pattern>[z, towels], sym(s))(m))((later) => ours(u, later))
+
+// Helper: "some towel stands at the front, and the rest is possible" is what `front` decides. It makes the design possible ...
+erased function fromFront(towels : List<Pattern>, x : Stripe, xs : List<Stripe>, f : Front<Stripe>(Rest(towels))[trieOf<Stripe>(same, towels), x, xs]) -> Possible(towels, Cons(x, xs)) =
+  fromFits(towels, x, xs, frontFits<Stripe>(Rest(towels), trieOf<Stripe>(same, towels), x, xs, f))
+erased function fromFits(towels : List<Pattern>, x : Stripe, xs : List<Stripe>, r : Fits<Stripe>(Rest(towels), trieOf<Stripe>(same, towels), x, xs)) -> Possible(towels, Cons(x, xs)) = switch r {
+  MkFits(ws, rest, w, q, e) => transport((z : List<Stripe>) => Possible(towels, Cons(x, z)), e)(
+    towelFirst(towels, MkNonEmpty(x, ws), rest, trieOnly<Stripe>(same, towels, x, ws, w), q));
+}
+
+// ... and if the design is possible, the first towel of the row stands there, and the others lay the rest
+erased function toFront(towels : List<Pattern>, x : Stripe, xs : List<Stripe>, p : Possible(towels, Cons(x, xs))) -> Front<Stripe>(Rest(towels))[trieOf<Stripe>(same, towels), x, xs] = switch p {
+  MkPossible(row, ours, match) => firstTowel(towels, x, xs, row)(ours)(match);
+}
+erased function firstTowel(towels : List<Pattern>, x : Stripe, xs : List<Stripe>, row : List<Pattern>) -> (ours : (t : Pattern, e : Elem<Pattern>[t, row]) -> Elem<Pattern>[t, towels])
+    -> (match : Id<List<Stripe>>[laid(row), Cons(x, xs)]) -> Front<Stripe>(Rest(towels))[trieOf<Stripe>(same, towels), x, xs] = switch row {
+  Nil => (ours) => (match) => switch match { };
+  Cons(t, more) => switch t { MkNonEmpty(y, ys) => (ours) => (match) => moved(trieOf<Stripe>(same, towels), Rest(towels), y, x, appendList(ys, laid(more)), xs,
+    consHead<Stripe>(y, appendList(ys, laid(more)), x, xs, match), consTail<Stripe>(y, appendList(ys, laid(more)), x, xs, match),
+    frontOf<Stripe>(Rest(towels), trieOf<Stripe>(same, towels), y, ys, laid(more), trieHas<Stripe>(same, towels, y, ys, ours(MkNonEmpty(y, ys), Here)))(
+      MkPossible(more, (u, e) => ours(u, There(e)), Refl))); };
+}
+erased function moved(t : Trie<Stripe>, Q : (List<Stripe>) -> Prop, y : Stripe, x : Stripe, ys : List<Stripe>, xs : List<Stripe>, e : Id<Stripe>[y, x], es : Id<List<Stripe>>[ys, xs],
+    f : Front<Stripe>(Q)[t, y, ys]) -> Front<Stripe>(Q)[t, x, xs] = switch e { Refl => switch es { Refl => f; }; }
+
+// ---------------------------------------------------------------------------
+// 4. The program
+// ---------------------------------------------------------------------------
+
+// Challenge: "brwrr can be made with a br towel, then a wr towel, and then finally an r towel". Is x, xs possible, when we know it for every shorter rest?
+function stepLeft(erased towels : List<Pattern>, trie : Trie<Stripe>, erased is : Id<Trie<Stripe>>[trieOf<Stripe>(same, towels), trie], x : Stripe, erased xs : List<Stripe>,
+    table : Suffixes<Stripe>(SettledAt<Stripe>(Rest(towels)))[xs]) -> Settled(Possible(towels, Cons(x, xs))) =
+  settledBy<Front<Stripe>(Rest(towels))[trie, x, xs], Possible(towels, Cons(x, xs))>(front<Stripe>(same, Rest(towels), trie, x, xs, table),
+    (f) => fromFront(towels, x, xs, transport((z : Trie<Stripe>) => Front<Stripe>(Rest(towels))[z, x, xs], sym(is))(f)),
+    (p) => transport((z : Trie<Stripe>) => Front<Stripe>(Rest(towels))[z, x, xs], is)(toFront(towels, x, xs, p)))
+
+// Challenge: "Not all designs will be possible with the available towels". One design, decided from its end to its beginning
+function decide(erased towels : List<Pattern>, trie : Trie<Stripe>, erased is : Id<Trie<Stripe>>[trieOf<Stripe>(same, towels), trie], design : List<Stripe>) -> Settled(Possible(towels, design)) =
+  settledBy<Possible(towels, reverse(reverse(design))), Possible(towels, design)>(
+    firstOf<Stripe, SettledAt<Stripe>(Rest(towels)), reverse(reverse(design))>(suffixesOf<Stripe>(SettledAt<Stripe>(Rest(towels)),
+      (x : Stripe, erased xs : List<Stripe>, table : Suffixes<Stripe>(SettledAt<Stripe>(Rest(towels)))[xs]) => stepLeft(towels, trie, is, x, xs, table),
+      Proved(nothingLeft(towels)), reverse(design))),
+    (p) => transport((z : List<Stripe>) => Possible(towels, z), reverseReverse<Stripe>(design))(p),
+    (p) => transport((z : List<Stripe>) => Possible(towels, z), sym(reverseReverse<Stripe>(design)))(p))
+
+// Challenge: "How many designs are possible?" The trie is built once, for all designs
+function solve(o : Onsen) -> Answer(o) = switch o { MkOnsen(towels, designs) => solveWith(towels, designs, trieOf<Stripe>(same, towels), Refl); }
+function solveWith(towels : List<Pattern>, designs : List<Pattern>, trie : Trie<Stripe>, erased is : Id<Trie<Stripe>>[trieOf<Stripe>(same, towels), trie]) -> Answer(MkOnsen(towels, designs)) =
+  answerOf(towels, designs, countSettled<Pattern>(CanShow(towels), (d : Pattern) => decide(towels, trie, is, lettersOf<Stripe>(d)), designs))
+function answerOf(erased towels : List<Pattern>, erased designs : List<Pattern>, c : CountIn<Pattern>(CanShow(towels), designs)) -> Answer(MkOnsen(towels, designs)) = switch c { MkCountIn(n, ok) => MkAnswer(n, ok); }
+
+function shown(erased o : Onsen, a : Answer(o)) -> String = showInt(a.n)
+// Helper: whatever number the specification allows is the number printed
+erased function printed(o : Onsen, a : Answer(o), m : Int, spec : Tallies<Pattern>(CanShow(o.towels))[o.designs, m]) -> Id<String>[shown(o, a), showInt(m)] =
+  cong((z : Int) => showInt(z), oneTallies<Pattern>(CanShow(o.towels), o.designs, a.n, m, a.ok)(spec))
+
+// ---------------------------------------------------------------------------
+// 5. Compile-time examples
+// ---------------------------------------------------------------------------
+
+// Challenge: the puzzle's example, read by the program's own guess, and printed back
+const exampleText : List<String> = Cons("r, wr, b, g, bwu, rb, gb, br", Cons("", Cons("brwrr", Cons("bggr", Cons("gbbr", Cons("rrbgbr", Cons("ubwu", Cons("bwurrg",
+  Cons("brgr", Cons("bbrgwb", Nil))))))))));
+const examplePatterns : List<Pattern> = map(patternOf, Cons("r", Cons("wr", Cons("b", Cons("g", Cons("bwu", Cons("rb", Cons("gb", Cons("br", Nil)))))))));
+const exampleDesigns : List<Pattern> = map(patternOf, afterBlank(exampleText));
+const exampleWritten : Id<List<String>>[written(MkOnsen(examplePatterns, exampleDesigns)), exampleText] = Refl;
+
+// Challenge: "brwrr can be made with a br towel, then a wr towel, and then finally an r towel", and the other five rows the puzzle gives
+function rowText(row : List<String>) -> String = joinWith("", map(letter, laid(map(patternOf, row))))
+const exampleRows : Id<List<String>>[map(rowText, Cons(Cons("br", Cons("wr", Cons("r", Nil))), Cons(Cons("b", Cons("g", Cons("g", Cons("r", Nil)))), Cons(Cons("gb", Cons("br", Nil)),
+  Cons(Cons("r", Cons("rb", Cons("g", Cons("br", Nil)))), Cons(Cons("bwu", Cons("r", Cons("r", Cons("g", Nil)))), Cons(Cons("br", Cons("g", Cons("r", Nil))), Nil))))))),
+  Cons("brwrr", Cons("bggr", Cons("gbbr", Cons("rrbgbr", Cons("bwurrg", Cons("brgr", Nil))))))] = Refl;
+
+// Challenge: "ubwu is impossible", "bbrgwb is impossible", the others are possible. The program's verdicts, each with its proof
+function verdict(p : Pattern) -> Bool = switch decide(examplePatterns, trieOf<Stripe>(same, examplePatterns), Refl, lettersOf<Stripe>(p)) { Proved(yes) => true; Refuted(no) => false; }
+const exampleVerdicts : Id<List<Bool>>[map(verdict, exampleDesigns), Cons(true, Cons(true, Cons(true, Cons(true, Cons(false, Cons(true, Cons(true, Cons(false, Nil))))))))] = Refl;
+
+// Challenge: "In this example, 6 of the eight designs are possible"
+const exampleCount : Id<Int>[solve(MkOnsen(examplePatterns, exampleDesigns)).n, 6] = Refl;
+
+// ---------------------------------------------------------------------------
+// 6. Input and output
+// ---------------------------------------------------------------------------
+
+// Helper: read, solve, print. The rest is the file
+function report(text : List<String>) -> String = switch readDoc<Onsen>(written, guess, text) {
+  None => "refused: not a line of towel patterns, an empty line, and designs";
+  Some(read) => shown(read.doc, solve(read.doc));
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day19/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
