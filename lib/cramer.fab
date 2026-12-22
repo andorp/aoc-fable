@@ -1,0 +1,174 @@
+// lib/cramer.fab: two linear equations in two unknowns, over the natural numbers.
+//
+//     import { elim, onlyOne, divides, dividesOnly, misses, missNever, quotHint, remHint, Goal, trade } from "../../lib/cramer.fab"
+//
+// Written here (2024 Day 13). x and y are unknown naturals with
+//
+//     x * ax + y * bx = px        x * ay + y * by = py
+//
+// C1. `elim`: with ax * by = ay * bx + d (the determinant d, turned so that nothing is subtracted), every
+//     solution has x * d + py * bx = px * by: Cramer's rule, one unknown left. The other unknown and the
+//     other sign of the determinant are the same lemma with the letters exchanged.
+// C2. One unknown: v * d + low = high. `onlyOne`: for d >= 1 it has at most one solution. `divides` tests one
+//     in binary, `misses` tests that there is none, for a quotient and a remainder that plain code computed
+//     and nobody trusts (`missNever`: the test is sound, for every v).
+// C3. Determinant 0, where a system can have many solutions: if c steps of one kind are worth e of the other
+//     (c * ax = e * bx, c * ay = e * by), a solution with x >= c can be traded for one with c fewer. So
+//     what holds of every solution with x < c, and is kept by undoing a trade, holds of every solution (`trade`).
+
+import { Nat, Z, S, natAdd, natMul, natLeq, natSub } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, not, andL, andR, idIsTrue, notBoth } from "./prop.fab"
+import { plusZero, plusAssoc, plusSwap, plusComm, plusCancel, plusMul, mulAssoc, mulComm, leqPlusSelf, leqPlusR, leqOfEq,
+  leqLtAbsurd, natLeqTrans, leqFalse, subBack, quotUnique, remZero } from "./natprops.fab"
+import { Bin, BZ, B0, B1, binInt, binOfFuel, toNat, add, mul, isZero, binEq, binLt, sumIs, addSound, mulSound, sumIsSound, binLtSound, zeroSound, zeroOf, binComplete } from "./bin.fab"
+
+// ---------------------------------------------------------------------------
+// C1. One unknown eliminated
+// ---------------------------------------------------------------------------
+
+// a(b + c) = ab + ac
+erased function mulPlus(a : Nat, b : Nat, c : Nat) -> Id<Nat>[natMul(a, natAdd(b, c)), natAdd(natMul(a, b), natMul(a, c))] =
+  trans(mulComm(a, natAdd(b, c)), trans(plusMul(b, c, a),
+    trans(cong((z : Nat) => natAdd(z, natMul(c, a)), mulComm(b, a)), cong((z : Nat) => natAdd(natMul(a, b), z), mulComm(c, a)))))
+
+// Helper: (xu + yv)w = x(uw) + y(vw)
+erased function sumTimes(x : Nat, u : Nat, y : Nat, v : Nat, w : Nat)
+    -> Id<Nat>[natMul(natAdd(natMul(x, u), natMul(y, v)), w), natAdd(natMul(x, natMul(u, w)), natMul(y, natMul(v, w)))] =
+  trans(plusMul(natMul(x, u), natMul(y, v), w),
+    trans(cong((z : Nat) => natAdd(z, natMul(natMul(y, v), w)), mulAssoc(x, u, w)), cong((z : Nat) => natAdd(natMul(x, natMul(u, w)), z), mulAssoc(y, v, w))))
+
+// every solution (x, y): x * d + py * bx = px * by
+erased function elim(ax : Nat, ay : Nat, bx : Nat, by : Nat, px : Nat, py : Nat, d : Nat, det : Id<Nat>[natMul(ax, by), natAdd(natMul(ay, bx), d)],
+    x : Nat, y : Nat, onX : Id<Nat>[natAdd(natMul(x, ax), natMul(y, bx)), px], onY : Id<Nat>[natAdd(natMul(x, ay), natMul(y, by)), py])
+    -> Id<Nat>[natAdd(natMul(x, d), natMul(py, bx)), natMul(px, by)] =
+  trans(cong((z : Nat) => natAdd(natMul(x, d), z), trans(cong((z : Nat) => natMul(z, bx), sym(onY)), sumTimes(x, ay, y, by, bx))),
+    trans(elimSum(natMul(x, d), natMul(x, natMul(ay, bx)), natMul(y, natMul(by, bx)), natMul(y, natMul(bx, by)), natMul(x, natMul(ax, by)),
+        cong((z : Nat) => natMul(y, z), mulComm(by, bx)),
+        trans(cong((z : Nat) => natMul(x, z), det), mulPlus(x, natMul(ay, bx), d))),
+      trans(sym(sumTimes(x, ax, y, bx, by)), cong((z : Nat) => natMul(z, by), onX))))
+// Helper: s + (p + q) = t + r, when q = r and t = p + s
+erased function elimSum(s : Nat, p : Nat, q : Nat, r : Nat, t : Nat, eq1 : Id<Nat>[q, r], et : Id<Nat>[t, natAdd(p, s)]) -> Id<Nat>[natAdd(s, natAdd(p, q)), natAdd(t, r)] =
+  trans(cong((z : Nat) => natAdd(s, natAdd(p, z)), eq1),
+    trans(sym(plusAssoc(s, p, r)), trans(cong((z : Nat) => natAdd(z, r), plusComm(s, p)), cong((z : Nat) => natAdd(z, r), sym(et)))))
+
+// ---------------------------------------------------------------------------
+// C2. One equation in one unknown: v * d + low = high
+// ---------------------------------------------------------------------------
+
+// two solutions are one, for d >= 1
+erased function onlyOne(v : Nat, w : Nat, d : Nat, low : Nat, high : Nat, pos : Id<Bool>[natLeq(S(Z), d), true],
+    ev : Id<Nat>[natAdd(natMul(v, d), low), high], ew : Id<Nat>[natAdd(natMul(w, d), low), high]) -> Id<Nat>[v, w] =
+  quotUnique(v, d, w, Z, trans(plusCancel(natMul(v, d), natMul(w, d), low, trans(ev, sym(ew))), sym(plusZero(natMul(w, d)))), pos)
+
+// q is a solution, and d >= 1, so it is the only one
+function divides(d : Bin, low : Bin, high : Bin, q : Bin) -> Bool = both(not(isZero(d)), sumIs(high, mul(q, d), low))
+// Helper: a test that isn't zero is at least one
+erased function posOf(d : Bin, h : IsTrue(not(isZero(d)))) -> Id<Bool>[natLeq(S(Z), toNat(d)), true] = posBy(d, toNat(d), Refl, h)
+erased function posBy(d : Bin, n : Nat, e : Id<Nat>[toNat(d), n], h : IsTrue(not(isZero(d)))) -> Id<Bool>[natLeq(S(Z), n), true] = switch n {
+  Z => switch notBoth(isZero(d), zeroOf(d)(e), h) { };
+  S(k) => Refl;
+}
+// Helper: a tested sum with a product in it, in numbers
+erased function timesPlus(c : Bin, q : Bin, d : Bin, low : Bin, h : IsTrue(sumIs(c, mul(q, d), low))) -> Id<Nat>[toNat(c), natAdd(natMul(toNat(q), toNat(d)), toNat(low))] =
+  trans(sumIsSound(c, mul(q, d), low, h), cong((z : Nat) => natAdd(z, toNat(low)), mulSound(q, d)))
+erased function dividesOnly(d : Bin, low : Bin, high : Bin, q : Bin, h : IsTrue(divides(d, low, high, q)), v : Nat,
+    e : Id<Nat>[natAdd(natMul(v, toNat(d)), toNat(low)), toNat(high)]) -> Id<Nat>[v, toNat(q)] =
+  onlyOne(v, toNat(q), toNat(d), toNat(low), toNat(high), posOf(d, andL(not(isZero(d)), sumIs(high, mul(q, d), low), h)), e,
+    sym(timesPlus(high, q, d, low, andR(not(isZero(d)), sumIs(high, mul(q, d), low), h))))
+
+// no v at all: high is below low; or d is 0 and they differ; or high - low = q * d + r with 0 < r < d
+function misses(d : Bin, low : Bin, high : Bin, q : Bin, r : Bin) -> Bool =
+  binLt(high, low) ? true : (isZero(d) ? not(binEq(low, high)) : both(not(isZero(r)), both(binLt(r, d), sumIs(high, mul(q, d), add(low, r)))))
+erased function missNever(d : Bin, low : Bin, high : Bin, q : Bin, r : Bin, v : Nat, e : Id<Nat>[natAdd(natMul(v, toNat(d)), toNat(low)), toNat(high)],
+    h : IsTrue(misses(d, low, high, q, r))) -> Absurd =
+  missBy(d, low, high, q, r, v, e, binLt(high, low), Refl, isZero(d), Refl, h)
+erased function missBy(d : Bin, low : Bin, high : Bin, q : Bin, r : Bin, v : Nat, e : Id<Nat>[natAdd(natMul(v, toNat(d)), toNat(low)), toNat(high)],
+    s : Bool, es : Id<Bool>[binLt(high, low), s], z0 : Bool, ez : Id<Bool>[isZero(d), z0],
+    h : IsTrue(s ? true : (z0 ? not(binEq(low, high)) : both(not(isZero(r)), both(binLt(r, d), sumIs(high, mul(q, d), add(low, r))))))) -> Absurd {
+  if (s) {
+    return leqLtAbsurd(toNat(low), toNat(high), natLeqTrans(toNat(low), natAdd(natMul(v, toNat(d)), toNat(low)), toNat(high),
+      leqPlusSelf(natMul(v, toNat(d)), toNat(low)), leqOfEq(natAdd(natMul(v, toNat(d)), toNat(low)), toNat(high), e)), binLtSound(high, low, idIsTrue(binLt(high, low), es)));
+  }
+  if (z0) {
+    return notBoth(binEq(low, high), binComplete(low, high)(trans(sym(timesZeroPlus(v, toNat(d), toNat(low), zeroSound(d, idIsTrue(isZero(d), ez)))), e)), h);
+  }
+  return remainder(d, low, high, q, r, v, e, andL(not(isZero(r)), both(binLt(r, d), sumIs(high, mul(q, d), add(low, r))), h),
+    andR(not(isZero(r)), both(binLt(r, d), sumIs(high, mul(q, d), add(low, r))), h));
+}
+// Helper: v * 0 + low = low
+erased function timesZeroPlus(v : Nat, d : Nat, low : Nat, e : Id<Nat>[d, Z]) -> Id<Nat>[natAdd(natMul(v, d), low), low] =
+  cong((z : Nat) => natAdd(z, low), trans(mulComm(v, d), cong((z : Nat) => natMul(z, v), e)))
+// Helper: a remainder that isn't 0 leaves no v
+erased function remainder(d : Bin, low : Bin, high : Bin, q : Bin, r : Bin, v : Nat, e : Id<Nat>[natAdd(natMul(v, toNat(d)), toNat(low)), toNat(high)],
+    hr : IsTrue(not(isZero(r))), h : IsTrue(both(binLt(r, d), sumIs(high, mul(q, d), add(low, r))))) -> Absurd =
+  notBoth(isZero(r), zeroOf(r)(remZero(v, toNat(d), toNat(q), toNat(r),
+      plusCancel(natMul(v, toNat(d)), natAdd(natMul(toNat(q), toNat(d)), toNat(r)), toNat(low),
+        trans(e, trans(timesPlus(high, q, d, add(low, r), andR(binLt(r, d), sumIs(high, mul(q, d), add(low, r)), h)),
+          trans(cong((z : Nat) => natAdd(natMul(toNat(q), toNat(d)), z), trans(addSound(low, r), plusComm(toNat(low), toNat(r)))),
+            sym(plusAssoc(natMul(toNat(q), toNat(d)), toNat(r), toNat(low))))))),
+      binLtSound(r, d, andL(binLt(r, d), sumIs(high, mul(q, d), add(low, r)), h)))), hr)
+
+// Hints for the two tests, from plain `Int` arithmetic, not trusted: (high - low) / d and what is left over. No wider
+// than `high`, so a wrong hint is a refusal, not a huge number. (On `Int`, x / 0 and x % 0 are 0.)
+function width(b : Bin) -> Nat = switch b { BZ => Z; B0(h) => S(width(h)); B1(h) => S(width(h)); }
+function quotHint(d : Bin, low : Bin, high : Bin) -> Bin = binOfFuel((binInt(high) - binInt(low)) / binInt(d), width(high))
+function remHint(d : Bin, low : Bin, high : Bin) -> Bin = binOfFuel((binInt(high) - binInt(low)) % binInt(d), width(high))
+
+// ---------------------------------------------------------------------------
+// C3. Determinant 0: trading c steps of one kind for e of the other
+// ---------------------------------------------------------------------------
+
+// Helper: c steps of a traded for e of b don't move the point: (c + x)a + yb = xa + (e + y)b
+erased function traded(c : Nat, e : Nat, a : Nat, b : Nat, x : Nat, y : Nat, same : Id<Nat>[natMul(c, a), natMul(e, b)])
+    -> Id<Nat>[natAdd(natMul(natAdd(c, x), a), natMul(y, b)), natAdd(natMul(x, a), natMul(natAdd(e, y), b))] =
+  trans(cong((z : Nat) => natAdd(z, natMul(y, b)), trans(plusMul(c, x, a), cong((z : Nat) => natAdd(z, natMul(x, a)), same))),
+    trans(plusAssoc(natMul(e, b), natMul(x, a), natMul(y, b)),
+      trans(plusSwap(natMul(x, a), natMul(e, b), natMul(y, b)), cong((z : Nat) => natAdd(natMul(x, a), z), sym(plusMul(e, y, b))))))
+
+// what is to be shown of every solution (x, y), as a test: a bound on its price, or `false` for "there is none"
+const Goal : Type = (Nat, Nat) -> Bool;
+
+// If the goal holds at every solution with x < c, and holds before a trade when it holds after it, it holds at
+// every solution. By induction on f, a bound on x: a solution with x >= c is a trade away from a smaller one.
+erased function trade(goal : Goal, ax : Nat, ay : Nat, bx : Nat, by : Nat, px : Nat, py : Nat, c : Nat, e : Nat, pos : Id<Bool>[natLeq(S(Z), c), true],
+    sameX : Id<Nat>[natMul(c, ax), natMul(e, bx)], sameY : Id<Nat>[natMul(c, ay), natMul(e, by)],
+    small : (x : Nat, y : Nat, lt : Id<Bool>[natLeq(S(x), c), true], onX : Id<Nat>[natAdd(natMul(x, ax), natMul(y, bx)), px],
+      onY : Id<Nat>[natAdd(natMul(x, ay), natMul(y, by)), py]) -> IsTrue(goal(x, y)),
+    back : (x : Nat, y : Nat, h : IsTrue(goal(x, natAdd(e, y)))) -> IsTrue(goal(natAdd(c, x), y)),
+    f : Nat, x : Nat, y : Nat, bound : Id<Bool>[natLeq(x, f), true], onX : Id<Nat>[natAdd(natMul(x, ax), natMul(y, bx)), px],
+    onY : Id<Nat>[natAdd(natMul(x, ay), natMul(y, by)), py]) -> IsTrue(goal(x, y)) = switch f {
+  Z => small(x, y, natLeqTrans(S(x), S(Z), c, bound, pos), onX, onY);
+  S(g) => tradeBy(goal, ax, ay, bx, by, px, py, c, e, pos, sameX, sameY, small, back, g,
+    (v : Nat, w : Nat, bv : Id<Bool>[natLeq(v, g), true], vX : Id<Nat>[natAdd(natMul(v, ax), natMul(w, bx)), px], vY : Id<Nat>[natAdd(natMul(v, ay), natMul(w, by)), py]) =>
+      trade(goal, ax, ay, bx, by, px, py, c, e, pos, sameX, sameY, small, back, g, v, w, bv, vX, vY),
+    x, y, bound, onX, onY, natLeq(S(x), c), Refl);
+}
+// Helper: one step of it: x < c is given, and otherwise x is c + v for a smaller v
+erased function tradeBy(goal : Goal, ax : Nat, ay : Nat, bx : Nat, by : Nat, px : Nat, py : Nat, c : Nat, e : Nat, pos : Id<Bool>[natLeq(S(Z), c), true],
+    sameX : Id<Nat>[natMul(c, ax), natMul(e, bx)], sameY : Id<Nat>[natMul(c, ay), natMul(e, by)],
+    small : (x : Nat, y : Nat, lt : Id<Bool>[natLeq(S(x), c), true], onX : Id<Nat>[natAdd(natMul(x, ax), natMul(y, bx)), px],
+      onY : Id<Nat>[natAdd(natMul(x, ay), natMul(y, by)), py]) -> IsTrue(goal(x, y)),
+    back : (x : Nat, y : Nat, h : IsTrue(goal(x, natAdd(e, y)))) -> IsTrue(goal(natAdd(c, x), y)), g : Nat,
+    ih : (v : Nat, w : Nat, bv : Id<Bool>[natLeq(v, g), true], vX : Id<Nat>[natAdd(natMul(v, ax), natMul(w, bx)), px],
+      vY : Id<Nat>[natAdd(natMul(v, ay), natMul(w, by)), py]) -> IsTrue(goal(v, w)),
+    x : Nat, y : Nat, bound : Id<Bool>[natLeq(x, S(g)), true], onX : Id<Nat>[natAdd(natMul(x, ax), natMul(y, bx)), px],
+    onY : Id<Nat>[natAdd(natMul(x, ay), natMul(y, by)), py], s : Bool, es : Id<Bool>[natLeq(S(x), c), s]) -> IsTrue(goal(x, y)) {
+  if (s) { return small(x, y, es, onX, onY); }
+  return tradeOne(goal, ax, ay, bx, by, px, py, c, e, pos, sameX, sameY, back, g, ih, natSub(x, c), y, x,
+    trans(plusComm(c, natSub(x, c)), subBack(c, x, leqFalse(S(x), c, es))), bound, onX, onY);
+}
+// Helper: the trade itself, for x = c + v
+erased function tradeOne(goal : Goal, ax : Nat, ay : Nat, bx : Nat, by : Nat, px : Nat, py : Nat, c : Nat, e : Nat, pos : Id<Bool>[natLeq(S(Z), c), true],
+    sameX : Id<Nat>[natMul(c, ax), natMul(e, bx)], sameY : Id<Nat>[natMul(c, ay), natMul(e, by)],
+    back : (x : Nat, y : Nat, h : IsTrue(goal(x, natAdd(e, y)))) -> IsTrue(goal(natAdd(c, x), y)), g : Nat,
+    ih : (v : Nat, w : Nat, bv : Id<Bool>[natLeq(v, g), true], vX : Id<Nat>[natAdd(natMul(v, ax), natMul(w, bx)), px],
+      vY : Id<Nat>[natAdd(natMul(v, ay), natMul(w, by)), py]) -> IsTrue(goal(v, w)),
+    v : Nat, y : Nat, x : Nat, ex : Id<Nat>[natAdd(c, v), x], bound : Id<Bool>[natLeq(x, S(g)), true],
+    onX : Id<Nat>[natAdd(natMul(x, ax), natMul(y, bx)), px], onY : Id<Nat>[natAdd(natMul(x, ay), natMul(y, by)), py]) -> IsTrue(goal(x, y)) =
+  switch ex { Refl => back(v, y, ih(v, natAdd(e, y),
+    natLeqTrans(S(v), natAdd(c, v), S(g), leqPlusR(S(Z), c, v, pos), bound),
+    trans(sym(traded(c, e, ax, bx, v, y, sameX)), onX), trans(sym(traded(c, e, ay, by, v, y, sameY)), onY))); }
+
+export { mulPlus, elim, onlyOne, divides, dividesOnly, misses, missNever, posOf, timesPlus, width, quotHint, remHint, Goal, traded, trade }

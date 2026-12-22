@@ -230,6 +230,9 @@ of what lies under each node, for any measure), `readorder.fab` (`posBefore`/`po
 From its part 2: `diagonals` with `diagonalsIs`, `diagonalSwap` (`around.fab`; the four diagonal neighbours out of the eight), and `linked.fab` K5
 (`firstOne`: if at most one edge leads into each thing, a class of `Linked` has at most one first element). Moved then: `ltDown` to `natprops.fab` (N26), `consHead`
 and `consTail` to `list.fab`.
+From 2024 Day 13: `cramer.fab` (two linear equations in two unknowns over `Nat`, with no subtraction: `elim`, Cramer's rule with the determinant d given by
+ax · by = ay · bx + d; `misses` + `missNever` and `divides` + `dividesOnly`: v · d + low = high has no solution, or only the quotient, tested in binary with hints from
+`quotHint`, `remHint`; `trade`: with parallel columns, c of one unknown are worth e of the other, so a goal that undoing a trade keeps holds everywhere once it holds below c).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -472,7 +475,10 @@ was a parameter of the specification, the answer's type, the certificate's index
 search: the spanning forest's parent pointers prove the labels exactly the regions, and sizes tested as "mine plus my children's" are proven
 to count what lies under each root by a theorem about subtrees, one forest for two measures (the plots and the fenced sides) (2024 Day 12), and
 what is counted as a parameter of the whole certificate (a specification `W`, a rule of the test and a law between them), so that part 2 is a
-new rule and its law, with straight sections counted by their first fences and a theorem that every section has exactly one (2024 Day 12 part 2).
+new rule and its law, with straight sections counted by their first fences and a theorem that every section has exactly one (2024 Day 12 part 2), and "as many prizes as possible for the fewest tokens" as two
+bounds over every plan of the whole arcade, with a uniqueness theorem for both numbers and two lemmas that carry a verdict per machine ("this way is the cheapest", or "there is
+none", each about every pair of presses) into them, Cramer's rule in naturals with every difference written as a sum and the other sign by exchanging the axes, and an exchange
+argument as an induction on the presses traded away, for the machines with many winning ways (2024 Day 13).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2172,6 +2178,20 @@ effect function main() -{IO}-> Unit {
   and no section has two (`firstOne`, `lib/linked.fab`).
 - **An instrumented compiler lies about its own limits**: a counter inside the overflowing function made its frame bigger, and days that
   check with `fable` failed with the copy. Take counts from the copy, and pass or fail from the real one.
+
+### The release, 0.48.1 (2024 Day 13)
+
+- **One argument too many for a constructor of a parameterized family gives a misleading message.** `data P(n : Int) { MkP(a : Int, b : Int) }` with `MkP(1, 2, 5)` is
+  ``a constructor's data parameter is not written among its arguments: `n` is implicit, … drop the argument `1` written for it``, though 1 is right and 5 is extra. Without the parameter
+  it says `applied to too many arguments`. We met it by deleting a field from `Best`: the message pointed at the first argument of a call that had lost its fourth.
+- **Write an algebraic identity as sums before proving it in `Nat`.** Cramer's a · det = px · by − py · bx needs subtraction and signs; `x·d + py·bx = px·by` with
+  `ax·by = ay·bx + d` needs neither. The other unknown and the other sign are the same lemma with the letters exchanged.
+- **A sweep must count refusals, and make the rare kind of input common.** A test per axis refused a collinear machine whose axes each divide exactly but not together
+  (`cases/collinear-two-quotients`). All proofs held, and the input and the example were right; 40% collinear machines in the sweep showed it in 10 s.
+- **A pin's numbers are walked in unary**: `80*34 + 40*67 = 5400` cost 10 s of `fable check`, and three such pins took the file from 9 s to 32 s. Pin the same rule on numbers below 10.
+- **Run a limit before you write it down.** A cap of 100,000 rows was meant as a refusal; just below it the program ran for over 50 s, since `natBin(i)` counts i in unary and
+  the rows cost c²/2. At 10,000 it takes a second. Keep a case on each side of a cap, and give the cap its own message.
+- **Weaken a test and its restatement in the proof together** (2024 Day 10 part 2) before saying which step needs it: the first error of four of our variants was only the restatement.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

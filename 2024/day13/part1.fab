@@ -1,0 +1,687 @@
+// 2024 Day 13, part 1: the fewest tokens that win as many prizes as possible.
+//
+//   fable run 2024/day13/part1.fab 2024/day13/example   # 480
+//   fable run 2024/day13/part1.fab 2024/day13/input
+//
+// The tutorial is 2024/day13/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day13/part1.md)
+// ===========================================================================
+//
+//   (a) "Button A: X+94, Y+34", "Button B: ...", "Prize: X=8400, Y=5400"
+//                              -> `Machine`: six numbers, read by printing the
+//                                 whole list back                    (sections 1, 6)
+//   (b) "to win the prize, the claw must be positioned exactly above the prize on
+//        both the X and Y axes"
+//                              -> `wins(m, a, b)`                    (section 1)
+//   (c) "it costs 3 tokens to push the A button and 1 token to push the B button"
+//                              -> `price(a, b)`                      (section 1)
+//   (d) "what is the smallest number of tokens you would have to spend to win as
+//        many prizes as possible?"
+//                              -> `Best(ms, k, n)`: some way to play the whole arcade
+//                                 wins k prizes with n tokens, no way wins more, and
+//                                 every way that wins k costs at least n (section 1)
+//   (e) "You estimate that each button would need to be pressed no more than 100
+//        times to win a prize."
+//                              -> an estimate, not a rule: `Best` allows any number of
+//                                 presses. The program checks the estimate: if a cheapest
+//                                 way needs more than 100 of one button, it says so next
+//                                 to the answer (section 5).
+//
+// Not assumed: that a machine has at most one winning way. With the two buttons pointing the same
+// way (determinant 0) it can have many, and "the cheapest way" is then a real choice. Section 4
+// settles those machines too; our input and the example have none.
+//
+// The method is Cramer's rule, a constant number of operations per machine. Plain `Int` arithmetic
+// proposes the numbers, tests in binary check them, and lib/cramer.fab turns the tests into theorems
+// about every (a, b). A failed test is a refusal, never a wrong number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, reverseOnto, isEmpty } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natMul, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, not, andL, andR, andLI, andRI, andI, isTrueId, idIsTrue, Or, orCase, oneOf3, Passes, Fails, decideBool } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { natEq, succIf, below } from "../../lib/nat.fab"
+import { natSound, natEqOf, natLeqRefl, natLeqTrans, natLeqAntisym, plusComm, plusAssoc, plusSwap, plusMul, mulComm, plusMono, leqPlusL, leqPlusR, leqPlusSelf, leqPlusFst,
+  leqSucc, leqOfEq, leqLtAbsurd, predEq, belowAt } from "../../lib/natprops.fab"
+import { reverseReverse } from "../../lib/list.fab"
+import { Bin, BZ, B1, toNat, inc, add, mul, isZero, binEq, binLeq, sumIs, binInt, binIntOk, binOfFuel, natBin, natBinSound, incSound, addSound, mulSound, binSound, sumIsSound,
+  binLeqSound } from "../../lib/bin.fab"
+import { Num, Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, numValue, numText, numGuess, numOfDigits, numBinIs } from "../../lib/decimal.fab"
+import { Doc, MkDoc, readDoc, exactLines, word } from "../../lib/reading.fab"
+import { elim, onlyOne, divides, dividesOnly, misses, missNever, posOf, quotHint, remHint, Goal, trade } from "../../lib/cramer.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The challenge as types
+// ---------------------------------------------------------------------------
+
+// Challenge: "a list of every machine's button behavior and prize location". What A and B add to X
+// and to Y, and where the prize is. Each number is kept as its digits, with its binary value (`Num`).
+data Machine { MkMachine(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num) }
+
+// Challenge: "This would line up the claw along the X axis (because 80*94 + 40*22 = 8400)": after a
+// presses of A and b of B, the claw is above the prize on one axis.
+function lands(a : Nat, b : Nat, stepA : Num, stepB : Num, prize : Num) -> Bool =
+  natEq(natAdd(natMul(a, numValue(stepA)), natMul(b, numValue(stepB))), numValue(prize))
+// Challenge: "to win the prize, the claw must be positioned exactly above the prize on both the X and Y axes"
+function above(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, a : Nat, b : Nat) -> Bool =
+  both(lands(a, b, ax, bx, px), lands(a, b, ay, by, py))
+function wins(m : Machine, a : Nat, b : Nat) -> Bool = switch m { MkMachine(ax, ay, bx, by, px, py) => above(ax, ay, bx, by, px, py, a, b); }
+
+// Challenge: "it costs 3 tokens to push the A button and 1 token to push the B button", "Doing this
+// would cost 80*3 tokens for the A presses and 40*1 for the B presses"
+function price(a : Nat, b : Nat) -> Nat = natAdd(natMul(a, S(S(S(Z)))), b)
+
+// Challenge: "you can't just put in a token and play": a way to play the arcade is, for every machine of
+// the list, how often each button is pressed. Not to play a machine is to press nothing.
+data Plan[ms : List<Machine>] {
+  Home -> Plan[Nil]
+  | Play<m : Machine, rest : List<Machine>>(a : Nat, b : Nat, more : Plan[rest]) -> Plan[Cons(m, rest)]
+}
+// Challenge: "to win as many prizes as possible": the machines whose prize it wins
+function prizes(ms : List<Machine>, plan : Plan[ms]) -> Nat = switch ms {
+  Nil => Z;
+  Cons(m, rest) => switch plan { Play(a, b, more) => succIf(wins(m, a, b), prizes(rest, more)); };
+}
+// Challenge: "the smallest number of tokens you would have to spend": every press is paid for
+function tokens(ms : List<Machine>, plan : Plan[ms]) -> Nat = switch ms {
+  Nil => Z;
+  Cons(m, rest) => switch plan { Play(a, b, more) => natAdd(price(a, b), tokens(rest, more)); };
+}
+
+// Challenge: "what is the smallest number of tokens you would have to spend to win as many prizes as
+// possible?" Some plan wins k prizes for n tokens; no plan wins more; none that wins k is cheaper. The
+// plans have no bound on the presses, so nobody could try them all: this is a type, and is never run.
+data Best(ms : List<Machine>, k : Nat, n : Nat) {
+  MkBest(plan : Plan[ms], won : Id<Nat>[prizes(ms, plan), k], spent : Id<Nat>[tokens(ms, plan), n],
+    most : (q : Plan[ms]) -> IsTrue(natLeq(prizes(ms, q), k)),
+    fewest : (q : Plan[ms], e : Id<Nat>[prizes(ms, q), k]) -> IsTrue(natLeq(n, tokens(ms, q))))
+}
+
+// Challenge: "the minimum tokens": the question has one answer. Two best results win the same number of
+// prizes, for the same number of tokens.
+erased function onePrizes(ms : List<Machine>, k : Nat, n : Nat, j : Nat, t : Nat, x : Best(ms, k, n), y : Best(ms, j, t)) -> Id<Nat>[k, j] =
+  natLeqAntisym(k, j,
+    trans(cong((z : Nat) => natLeq(z, j), sym(x.won)), isTrueId(natLeq(prizes(ms, x.plan), j), y.most(x.plan))),
+    trans(cong((z : Nat) => natLeq(z, k), sym(y.won)), isTrueId(natLeq(prizes(ms, y.plan), k), x.most(y.plan))))
+erased function oneTokens(ms : List<Machine>, k : Nat, n : Nat, j : Nat, t : Nat, x : Best(ms, k, n), y : Best(ms, j, t)) -> Id<Nat>[n, t] =
+  natLeqAntisym(n, t,
+    trans(cong((z : Nat) => natLeq(n, z), sym(y.spent)), isTrueId(natLeq(n, tokens(ms, y.plan)), x.fewest(y.plan, trans(y.won, sym(onePrizes(ms, k, n, j, t, x, y)))))),
+    trans(cong((z : Nat) => natLeq(t, z), sym(x.spent)), isTrueId(natLeq(t, tokens(ms, x.plan)), y.fewest(x.plan, trans(x.won, onePrizes(ms, k, n, j, t, x, y))))))
+
+// Challenge: "What is the fewest tokens you would have to spend to win all possible prizes?" The two numbers in
+// binary, with the proof that they are the best for these machines.
+data Answer(ms : List<Machine>) { MkAnswer(won : Bin, spent : Bin, erased best : Best(ms, toNat(won), toNat(spent))) }
+
+// ---------------------------------------------------------------------------
+// 2. One machine, and what a verdict on it does to the total
+// ---------------------------------------------------------------------------
+
+// Challenge: "The cheapest way to win the prize is by pushing the A button 80 times and the B button 40
+// times", "there is no combination of A and B presses that will ever win a prize". The two verdicts,
+// each a statement about every pair of numbers of presses.
+data Verdict(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num) {
+  Cheapest(a : Bin, b : Bin, erased won : IsTrue(above(ax, ay, bx, by, px, py, toNat(a), toNat(b))),
+    erased least : (x : Nat, y : Nat, h : IsTrue(above(ax, ay, bx, by, px, py, x, y))) -> IsTrue(natLeq(price(toNat(a), toNat(b)), price(x, y))))
+  | Lost(erased none : (x : Nat, y : Nat, h : IsTrue(above(ax, ay, bx, by, px, py, x, y))) -> Absurd)
+}
+
+// Helper: s is false if it can't be true
+erased function falseIf(s : Bool, no : (h : IsTrue(s)) -> Absurd) -> Id<Bool>[s, false] {
+  if (s) { return switch no(trivial) { }; }
+  return Refl;
+}
+
+// Challenge: "win as many prizes as possible": a machine nobody can win adds nothing. The best plan
+// presses nothing there; any plan that presses something only pays more.
+erased function skip(m : Machine, rest : List<Machine>, k : Nat, n : Nat, none : (x : Nat, y : Nat, h : IsTrue(wins(m, x, y))) -> Absurd, b : Best(rest, k, n))
+    -> Best(Cons(m, rest), k, n) =
+  MkBest(Play(Z, Z, b.plan), trans(cong((s : Bool) => succIf(s, prizes(rest, b.plan)), falseIf(wins(m, Z, Z), (h) => none(Z, Z, h))), b.won), b.spent,
+    (q : Plan[Cons(m, rest)]) => skipMost(m, rest, k, n, none, b, q), (q : Plan[Cons(m, rest)], e : Id<Nat>[prizes(Cons(m, rest), q), k]) => skipFewest(m, rest, k, n, none, b, q)(e))
+erased function skipMost(m : Machine, rest : List<Machine>, k : Nat, n : Nat, none : (x : Nat, y : Nat, h : IsTrue(wins(m, x, y))) -> Absurd, b : Best(rest, k, n),
+    q : Plan[Cons(m, rest)]) -> IsTrue(natLeq(prizes(Cons(m, rest), q), k)) = switch q {
+  Play(x, y, more) => idIsTrue(natLeq(succIf(wins(m, x, y), prizes(rest, more)), k),
+    trans(cong((s : Bool) => natLeq(succIf(s, prizes(rest, more)), k), falseIf(wins(m, x, y), (h) => none(x, y, h))), isTrueId(natLeq(prizes(rest, more), k), b.most(more))));
+}
+erased function skipFewest(m : Machine, rest : List<Machine>, k : Nat, n : Nat, none : (x : Nat, y : Nat, h : IsTrue(wins(m, x, y))) -> Absurd, b : Best(rest, k, n),
+    q : Plan[Cons(m, rest)]) -> (e : Id<Nat>[prizes(Cons(m, rest), q), k]) -> IsTrue(natLeq(n, tokens(Cons(m, rest), q))) = switch q {
+  Play(x, y, more) => (e) => idIsTrue(natLeq(n, natAdd(price(x, y), tokens(rest, more))),
+    natLeqTrans(n, tokens(rest, more), natAdd(price(x, y), tokens(rest, more)),
+      isTrueId(natLeq(n, tokens(rest, more)), b.fewest(more, trans(sym(cong((s : Bool) => succIf(s, prizes(rest, more)), falseIf(wins(m, x, y), (h) => none(x, y, h)))), e))),
+      leqPlusSelf(price(x, y), tokens(rest, more))));
+}
+
+// Challenge: "the minimum tokens you would have to spend to win all (two) prizes is 480": a machine that can
+// be won adds one prize and the price of its cheapest way.
+erased function win(m : Machine, rest : List<Machine>, k : Nat, n : Nat, a : Nat, c : Nat, won : IsTrue(wins(m, a, c)),
+    least : (x : Nat, y : Nat, h : IsTrue(wins(m, x, y))) -> IsTrue(natLeq(price(a, c), price(x, y))), b : Best(rest, k, n))
+    -> Best(Cons(m, rest), S(k), natAdd(price(a, c), n)) =
+  MkBest(Play(a, c, b.plan), trans(cong((s : Bool) => succIf(s, prizes(rest, b.plan)), isTrueId(wins(m, a, c), won)), cong((z : Nat) => S(z), b.won)),
+    cong((z : Nat) => natAdd(price(a, c), z), b.spent),
+    (q : Plan[Cons(m, rest)]) => winMost(m, rest, k, n, b, q),
+    (q : Plan[Cons(m, rest)], e : Id<Nat>[prizes(Cons(m, rest), q), S(k)]) => winFewest(m, rest, k, n, price(a, c), least, b, q)(e))
+erased function winMost(m : Machine, rest : List<Machine>, k : Nat, n : Nat, b : Best(rest, k, n), q : Plan[Cons(m, rest)])
+    -> IsTrue(natLeq(prizes(Cons(m, rest), q), S(k))) = switch q {
+  Play(x, y, more) => oneMore(wins(m, x, y), prizes(rest, more), k, b.most(more));
+}
+erased function oneMore(s : Bool, p : Nat, k : Nat, h : IsTrue(natLeq(p, k))) -> IsTrue(natLeq(succIf(s, p), S(k))) {
+  if (s) { return h; }
+  return idIsTrue(natLeq(p, S(k)), natLeqTrans(p, k, S(k), isTrueId(natLeq(p, k), h), leqSucc(k)));
+}
+erased function winFewest(m : Machine, rest : List<Machine>, k : Nat, n : Nat, c : Nat,
+    least : (x : Nat, y : Nat, h : IsTrue(wins(m, x, y))) -> IsTrue(natLeq(c, price(x, y))), b : Best(rest, k, n), q : Plan[Cons(m, rest)])
+    -> (e : Id<Nat>[prizes(Cons(m, rest), q), S(k)]) -> IsTrue(natLeq(natAdd(c, n), tokens(Cons(m, rest), q))) = switch q {
+  Play(x, y, more) => (e) => winBy(wins(m, x, y), prizes(rest, more), k, c, n, price(x, y), tokens(rest, more),
+    (h) => least(x, y, h), b.most(more), (h) => b.fewest(more, h), e);
+}
+// Helper: a plan with k + 1 prizes wins this machine too, since the rest has at most k
+erased function winBy(s : Bool, p : Nat, k : Nat, c : Nat, n : Nat, c2 : Nat, n2 : Nat, least : (h : IsTrue(s)) -> IsTrue(natLeq(c, c2)), most : IsTrue(natLeq(p, k)),
+    fewest : (e : Id<Nat>[p, k]) -> IsTrue(natLeq(n, n2)), e : Id<Nat>[succIf(s, p), S(k)]) -> IsTrue(natLeq(natAdd(c, n), natAdd(c2, n2))) {
+  if (s) {
+    return idIsTrue(natLeq(natAdd(c, n), natAdd(c2, n2)),
+      plusMono(c, c2, n, n2, isTrueId(natLeq(c, c2), least(trivial)), isTrueId(natLeq(n, n2), fewest(predEq(p, k, e)))));
+  }
+  return switch leqLtAbsurd(p, k, isTrueId(natLeq(p, k), most), leqOfEq(S(k), p, sym(e))) { };
+}
+
+// Helper: the price in binary, proven to be the price
+const three : Bin = B1(B1(BZ));
+function priceBin(a : Bin, b : Bin) -> Bin = add(mul(a, three), b)
+erased function priceIs(a : Bin, b : Bin) -> Id<Nat>[toNat(priceBin(a, b)), price(toNat(a), toNat(b))] =
+  trans(addSound(mul(a, three), b), cong((z : Nat) => natAdd(z, toNat(b)), mulSound(a, three)))
+
+// Challenge: "the minimum tokens you would have to spend to win all (two) prizes is 480": the total with one
+// more machine, from the verdict on it.
+function addOne(erased ax : Num, erased ay : Num, erased bx : Num, erased by : Num, erased px : Num, erased py : Num, erased rest : List<Machine>,
+    v : Verdict(ax, ay, bx, by, px, py), t : Answer(rest)) -> Answer(Cons(MkMachine(ax, ay, bx, by, px, py), rest)) = switch v {
+  Lost(none) => MkAnswer(t.won, t.spent, skip(MkMachine(ax, ay, bx, by, px, py), rest, toNat(t.won), toNat(t.spent), (x, y, h) => none(x, y, h), t.best));
+  Cheapest(a, b, won, least) => MkAnswer(inc(t.won), add(priceBin(a, b), t.spent),
+    bestAt(Cons(MkMachine(ax, ay, bx, by, px, py), rest), S(toNat(t.won)), toNat(inc(t.won)), natAdd(price(toNat(a), toNat(b)), toNat(t.spent)), toNat(add(priceBin(a, b), t.spent)),
+      sym(incSound(t.won)), sym(trans(addSound(priceBin(a, b), t.spent), cong((z : Nat) => natAdd(z, toNat(t.spent)), priceIs(a, b)))),
+      win(MkMachine(ax, ay, bx, by, px, py), rest, toNat(t.won), toNat(t.spent), toNat(a), toNat(b), won, (x, y, h) => least(x, y, h), t.best)));
+}
+// Helper: a best result at equal numbers
+erased function bestAt(ms : List<Machine>, k : Nat, j : Nat, n : Nat, t : Nat, ek : Id<Nat>[k, j], en : Id<Nat>[n, t], b : Best(ms, k, n)) -> Best(ms, j, t) =
+  switch ek { Refl => switch en { Refl => b; }; }
+
+// ---------------------------------------------------------------------------
+// 3. One unknown at a time: Cramer's rule
+// ---------------------------------------------------------------------------
+
+// Helper: a winning (x, y) as two equations, and back
+erased function onX(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, x : Nat, y : Nat, h : IsTrue(above(ax, ay, bx, by, px, py, x, y)))
+    -> Id<Nat>[natAdd(natMul(x, numValue(ax)), natMul(y, numValue(bx))), numValue(px)] =
+  natSound(natAdd(natMul(x, numValue(ax)), natMul(y, numValue(bx))), numValue(px), andL(lands(x, y, ax, bx, px), lands(x, y, ay, by, py), h))
+erased function onY(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, x : Nat, y : Nat, h : IsTrue(above(ax, ay, bx, by, px, py, x, y)))
+    -> Id<Nat>[natAdd(natMul(x, numValue(ay)), natMul(y, numValue(by))), numValue(py)] =
+  natSound(natAdd(natMul(x, numValue(ay)), natMul(y, numValue(by))), numValue(py), andR(lands(x, y, ax, bx, px), lands(x, y, ay, by, py), h))
+// Helper: a product of two numbers of the input, computed in binary, is their product
+erased function prodIs(x : Num, y : Num) -> Id<Nat>[toNat(mul(x.bin, y.bin)), natMul(numValue(x), numValue(y))] =
+  trans(mulSound(x.bin, y.bin), trans(cong((z : Nat) => natMul(z, toNat(y.bin)), numBinIs(x)), cong((z : Nat) => natMul(numValue(x), z), numBinIs(y))))
+
+// Helper: the determinant d, tested: ax * by = ay * bx + d. Written as a sum, since a difference of naturals would
+// be cut at 0; a machine where it is the other way round is turned (`turn`, below).
+function detIs(ax : Num, ay : Num, bx : Num, by : Num, d : Bin) -> Bool = sumIs(mul(ax.bin, by.bin), mul(ay.bin, bx.bin), d)
+erased function detNat(ax : Num, ay : Num, bx : Num, by : Num, d : Bin, h : IsTrue(detIs(ax, ay, bx, by, d)))
+    -> Id<Nat>[natMul(numValue(ax), numValue(by)), natAdd(natMul(numValue(ay), numValue(bx)), toNat(d))] =
+  trans(sym(prodIs(ax, by)), trans(sumIsSound(mul(ax.bin, by.bin), mul(ay.bin, bx.bin), d, h), cong((z : Nat) => natAdd(z, toNat(d)), prodIs(ay, bx))))
+
+// Challenge: "there is no combination of A and B presses": one equation for each unknown, which every winning (x, y)
+// satisfies (lib/cramer.fab's `elim`): x * d + py * bx = px * by, and y * d + px * ay = py * ax.
+erased function forA(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, d : Bin, det : IsTrue(detIs(ax, ay, bx, by, d)), x : Nat, y : Nat,
+    h : IsTrue(above(ax, ay, bx, by, px, py, x, y))) -> Id<Nat>[natAdd(natMul(x, toNat(d)), toNat(mul(py.bin, bx.bin))), toNat(mul(px.bin, by.bin))] =
+  trans(cong((z : Nat) => natAdd(natMul(x, toNat(d)), z), prodIs(py, bx)),
+    trans(elim(numValue(ax), numValue(ay), numValue(bx), numValue(by), numValue(px), numValue(py), toNat(d), detNat(ax, ay, bx, by, d, det), x, y,
+      onX(ax, ay, bx, by, px, py, x, y, h), onY(ax, ay, bx, by, px, py, x, y, h)), sym(prodIs(px, by))))
+erased function forB(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, d : Bin, det : IsTrue(detIs(ax, ay, bx, by, d)), x : Nat, y : Nat,
+    h : IsTrue(above(ax, ay, bx, by, px, py, x, y))) -> Id<Nat>[natAdd(natMul(y, toNat(d)), toNat(mul(px.bin, ay.bin))), toNat(mul(py.bin, ax.bin))] =
+  trans(cong((z : Nat) => natAdd(natMul(y, toNat(d)), z), prodIs(px, ay)),
+    trans(elim(numValue(by), numValue(bx), numValue(ay), numValue(ax), numValue(py), numValue(px), toNat(d),
+      trans(mulComm(numValue(by), numValue(ax)), trans(detNat(ax, ay, bx, by, d, det), cong((z : Nat) => natAdd(z, toNat(d)), mulComm(numValue(ay), numValue(bx))))), y, x,
+      trans(plusComm(natMul(y, numValue(by)), natMul(x, numValue(ay))), onY(ax, ay, bx, by, px, py, x, y, h)),
+      trans(plusComm(natMul(y, numValue(bx)), natMul(x, numValue(ax))), onX(ax, ay, bx, by, px, py, x, y, h))), sym(prodIs(py, ax))))
+
+// Challenge: "80*94 + 40*22 = 8400", "80*34 + 40*67 = 5400": the test of a proposed way, in binary
+function winTest(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, a : Bin, b : Bin) -> Bool =
+  both(sumIs(px.bin, mul(a, ax.bin), mul(b, bx.bin)), sumIs(py.bin, mul(a, ay.bin), mul(b, by.bin)))
+erased function landsBy(a : Bin, b : Bin, u : Num, v : Num, p : Num, h : IsTrue(sumIs(p.bin, mul(a, u.bin), mul(b, v.bin)))) -> IsTrue(lands(toNat(a), toNat(b), u, v, p)) =
+  natEqOf(natAdd(natMul(toNat(a), numValue(u)), natMul(toNat(b), numValue(v))), numValue(p),
+    trans(cong((z : Nat) => natAdd(natMul(toNat(a), z), natMul(toNat(b), numValue(v))), sym(numBinIs(u))),
+      trans(cong((z : Nat) => natAdd(natMul(toNat(a), toNat(u.bin)), natMul(toNat(b), z)), sym(numBinIs(v))),
+        trans(cong((z : Nat) => natAdd(z, natMul(toNat(b), toNat(v.bin))), sym(mulSound(a, u.bin))),
+          trans(cong((z : Nat) => natAdd(toNat(mul(a, u.bin)), z), sym(mulSound(b, v.bin))),
+            trans(sym(sumIsSound(p.bin, mul(a, u.bin), mul(b, v.bin), h)), numBinIs(p)))))))
+erased function winOf(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, a : Bin, b : Bin, h : IsTrue(winTest(ax, ay, bx, by, px, py, a, b)))
+    -> IsTrue(above(ax, ay, bx, by, px, py, toNat(a), toNat(b))) =
+  andI(lands(toNat(a), toNat(b), ax, bx, px), lands(toNat(a), toNat(b), ay, by, py),
+    landsBy(a, b, ax, bx, px, andL(sumIs(px.bin, mul(a, ax.bin), mul(b, bx.bin)), sumIs(py.bin, mul(a, ay.bin), mul(b, by.bin)), h)),
+    landsBy(a, b, ay, by, py, andR(sumIs(px.bin, mul(a, ax.bin), mul(b, bx.bin)), sumIs(py.bin, mul(a, ay.bin), mul(b, by.bin)), h)))
+
+// Challenge: "The cheapest way to win the prize": with a determinant of at least 1, two winning ways are the
+// same way, so the one found is the cheapest.
+erased function onlyWay(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, d : Bin, det : IsTrue(detIs(ax, ay, bx, by, d)), pos : IsTrue(not(isZero(d))),
+    a : Nat, b : Nat, won : IsTrue(above(ax, ay, bx, by, px, py, a, b)), x : Nat, y : Nat, h : IsTrue(above(ax, ay, bx, by, px, py, x, y)))
+    -> IsTrue(natLeq(price(a, b), price(x, y))) =
+  idIsTrue(natLeq(price(a, b), price(x, y)), leqOfEq(price(a, b), price(x, y), trans(
+    cong((z : Nat) => price(z, b), onlyOne(a, x, toNat(d), toNat(mul(py.bin, bx.bin)), toNat(mul(px.bin, by.bin)), posOf(d, pos),
+      forA(ax, ay, bx, by, px, py, d, det, a, b, won), forA(ax, ay, bx, by, px, py, d, det, x, y, h))),
+    cong((z : Nat) => price(x, z), onlyOne(b, y, toNat(d), toNat(mul(px.bin, ay.bin)), toNat(mul(py.bin, ax.bin)), posOf(d, pos),
+      forB(ax, ay, bx, by, px, py, d, det, a, b, won), forB(ax, ay, bx, by, px, py, d, det, x, y, h))))))
+
+// Challenge: "there is no combination of A and B presses that will ever win a prize": if no number of A presses, or no
+// number of B presses, satisfies its equation, nothing wins. This holds for determinant 0 too, where the equations say
+// that the prize isn't on the line of the buttons. Otherwise the two quotients are the way to win, or, with
+// determinant 0, the prize can have many (section 4). `None`: a proposal failed its test, which is a bug here,
+// not a verdict.
+function settle(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, d : Bin, erased det : IsTrue(detIs(ax, ay, bx, by, d))) -> Option<Verdict(ax, ay, bx, by, px, py)> =
+  settleBy(ax, ay, bx, by, px, py, d, det, mul(py.bin, bx.bin), mul(px.bin, by.bin), Refl, Refl, mul(px.bin, ay.bin), mul(py.bin, ax.bin), Refl, Refl)
+// Helper: the same with the four products computed once
+function settleBy(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, d : Bin, erased det : IsTrue(detIs(ax, ay, bx, by, d)),
+    lowA : Bin, highA : Bin, erased la : Id<Bin>[mul(py.bin, bx.bin), lowA], erased ha : Id<Bin>[mul(px.bin, by.bin), highA],
+    lowB : Bin, highB : Bin, erased lb : Id<Bin>[mul(px.bin, ay.bin), lowB], erased hb : Id<Bin>[mul(py.bin, ax.bin), highB]) -> Option<Verdict(ax, ay, bx, by, px, py)> {
+  const a = quotHint(d, lowA, highA);
+  const b = quotHint(d, lowB, highB);
+  return switch decideBool(misses(d, lowA, highA, a, remHint(d, lowA, highA))) {
+    Passes(noA) => Some(Lost((x, y, h) => missNever(d, lowA, highA, a, remHint(d, lowA, highA), x,
+      along(x, d, mul(py.bin, bx.bin), lowA, mul(px.bin, by.bin), highA, la, ha, forA(ax, ay, bx, by, px, py, d, det, x, y, h)), idIsTrue(misses(d, lowA, highA, a, remHint(d, lowA, highA)), noA))));
+    Fails(goA) => switch decideBool(misses(d, lowB, highB, b, remHint(d, lowB, highB))) {
+      Passes(noB) => Some(Lost((x, y, h) => missNever(d, lowB, highB, b, remHint(d, lowB, highB), y,
+        along(y, d, mul(px.bin, ay.bin), lowB, mul(py.bin, ax.bin), highB, lb, hb, forB(ax, ay, bx, by, px, py, d, det, x, y, h)), idIsTrue(misses(d, lowB, highB, b, remHint(d, lowB, highB)), noB))));
+      Fails(goB) => switch decideBool(not(isZero(d))) {
+        Fails(zero) => parallelOf(ax, ay, bx, by, px, py);
+        Passes(pos) => single(ax, ay, bx, by, px, py, d, det, idIsTrue(not(isZero(d)), pos), a, b);
+      };
+    };
+  };
+}
+// Helper: the one way there is, tested
+function single(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, erased d : Bin, erased det : IsTrue(detIs(ax, ay, bx, by, d)), erased pos : IsTrue(not(isZero(d))), a : Bin, b : Bin)
+    -> Option<Verdict(ax, ay, bx, by, px, py)> = switch decideBool(winTest(ax, ay, bx, by, px, py, a, b)) {
+  Passes(yes) => Some(Cheapest(a, b, winOf(ax, ay, bx, by, px, py, a, b, idIsTrue(winTest(ax, ay, bx, by, px, py, a, b), yes)),
+    (x, y, h) => onlyWay(ax, ay, bx, by, px, py, d, det, pos, toNat(a), toNat(b), winOf(ax, ay, bx, by, px, py, a, b, idIsTrue(winTest(ax, ay, bx, by, px, py, a, b), yes)), x, y, h)));
+  Fails(no) => None;
+}
+// Helper: an equation about the products, about the values they were computed to
+erased function along(v : Nat, d : Bin, l : Bin, low : Bin, t : Bin, high : Bin, el : Id<Bin>[l, low], et : Id<Bin>[t, high], e : Id<Nat>[natAdd(natMul(v, toNat(d)), toNat(l)), toNat(t)])
+    -> Id<Nat>[natAdd(natMul(v, toNat(d)), toNat(low)), toNat(high)] = switch el { Refl => switch et { Refl => e; }; }
+
+// Helper: X and Y exchanged. If ax * by is the smaller product, the machine is solved with the axes exchanged,
+// which changes neither the presses nor the price.
+erased function turnWin(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, x : Nat, y : Nat, h : IsTrue(above(ax, ay, bx, by, px, py, x, y)))
+    -> IsTrue(above(ay, ax, by, bx, py, px, x, y)) =
+  andI(lands(x, y, ay, by, py), lands(x, y, ax, bx, px), andR(lands(x, y, ax, bx, px), lands(x, y, ay, by, py), h), andL(lands(x, y, ax, bx, px), lands(x, y, ay, by, py), h))
+function turn(erased ax : Num, erased ay : Num, erased bx : Num, erased by : Num, erased px : Num, erased py : Num, v : Option<Verdict(ay, ax, by, bx, py, px)>)
+    -> Option<Verdict(ax, ay, bx, by, px, py)> = switch v {
+  None => None;
+  Some(w) => switch w {
+    Lost(none) => Some(Lost((x, y, h) => none(x, y, turnWin(ax, ay, bx, by, px, py, x, y, h))));
+    Cheapest(a, b, won, least) => Some(Cheapest(a, b, turnWin(ay, ax, by, bx, py, px, toNat(a), toNat(b), won), (x, y, h) => least(x, y, turnWin(ax, ay, bx, by, px, py, x, y, h))));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 4. Two buttons that point the same way: the cheapest of many
+// ---------------------------------------------------------------------------
+//
+// With determinant 0 a prize can have many winning ways ("The cheapest way to win the prize" is then a real choice).
+// Some c presses of one button move the claw exactly as e of the other. If the c cost no less than the e, trading them
+// never makes a way dearer, so some cheapest way has fewer than c presses of the first button, and those can all be
+// tried: c is at most a button's step, whatever the prize. lib/cramer.fab's `trade` is the induction.
+// Below, (ux, uy) is the button that is traded away and (vx, vy) the other; `aFirst` says that the first is A.
+
+// Helper: the statement about a winning way (x of the first button, y of the other): it costs at least n; or, when nothing
+// was found (`None`), it doesn't exist
+function noLess(aFirst : Bool, best : Option<Bin>) -> Goal = (x : Nat, y : Nat) => switch best {
+  None => false;
+  Some(n) => natLeq(toNat(n), aFirst ? price(x, y) : price(y, x));
+}
+// Helper: the same, tested in binary
+function dear(aFirst : Bool, best : Option<Bin>, x : Bin, y : Bin) -> Bool = switch best {
+  None => false;
+  Some(n) => binLeq(n, aFirst ? priceBin(x, y) : priceBin(y, x));
+}
+erased function dearIs(aFirst : Bool, best : Option<Bin>, x : Bin, y : Bin, h : IsTrue(dear(aFirst, best, x, y))) -> IsTrue(noLess(aFirst, best)(toNat(x), toNat(y))) = switch best {
+  None => switch h { };
+  Some(n) => dearBy(aFirst, n, x, y, h);
+}
+erased function dearBy(aFirst : Bool, n : Bin, x : Bin, y : Bin, h : IsTrue(binLeq(n, aFirst ? priceBin(x, y) : priceBin(y, x))))
+    -> IsTrue(natLeq(toNat(n), aFirst ? price(toNat(x), toNat(y)) : price(toNat(y), toNat(x)))) {
+  if (aFirst) { return idIsTrue(natLeq(toNat(n), price(toNat(x), toNat(y))), trans(cong((z : Nat) => natLeq(toNat(n), z), sym(priceIs(x, y))), binLeqSound(n, priceBin(x, y), h))); }
+  return idIsTrue(natLeq(toNat(n), price(toNat(y), toNat(x))), trans(cong((z : Nat) => natLeq(toNat(n), z), sym(priceIs(y, x))), binLeqSound(n, priceBin(y, x), h)));
+}
+// Helper: pressing the other button more doesn't make it cheaper
+erased function dearMore(aFirst : Bool, best : Option<Bin>, x : Nat, y : Nat, h : IsTrue(noLess(aFirst, best)(x, Z))) -> IsTrue(noLess(aFirst, best)(x, y)) = switch best {
+  None => switch h { };
+  Some(n) => moreBy(aFirst, toNat(n), x, y, h);
+}
+erased function moreBy(aFirst : Bool, n : Nat, x : Nat, y : Nat, h : IsTrue(natLeq(n, aFirst ? price(x, Z) : price(Z, x)))) -> IsTrue(natLeq(n, aFirst ? price(x, y) : price(y, x))) {
+  if (aFirst) { return idIsTrue(natLeq(n, price(x, y)), natLeqTrans(n, price(x, Z), price(x, y), isTrueId(natLeq(n, price(x, Z)), h), leqPlusL(natMul(x, S(S(S(Z)))), Z, y, Refl))); }
+  return idIsTrue(natLeq(n, price(y, x)), natLeqTrans(n, x, price(y, x), isTrueId(natLeq(n, x), h), leqPlusSelf(natMul(y, S(S(S(Z)))), x)));
+}
+
+// Helper: every winning way with x presses of the first button is settled by one axis (y * d + low = high): no y fits,
+// or one y fits and is dear enough
+function axisOk(aFirst : Bool, best : Option<Bin>, x : Bin, d : Bin, low : Bin, high : Bin) -> Bool = axisBy(aFirst, best, x, d, low, high, quotHint(d, low, high))
+function axisBy(aFirst : Bool, best : Option<Bin>, x : Bin, d : Bin, low : Bin, high : Bin, q : Bin) -> Bool =
+  misses(d, low, high, q, remHint(d, low, high)) ? true : (divides(d, low, high, q) ? dear(aFirst, best, x, q) : false)
+erased function axisSound(aFirst : Bool, best : Option<Bin>, x : Bin, d : Bin, low : Bin, high : Bin, q : Bin, y : Nat, e : Id<Nat>[natAdd(natMul(y, toNat(d)), toNat(low)), toNat(high)],
+    h : IsTrue(axisBy(aFirst, best, x, d, low, high, q))) -> IsTrue(noLess(aFirst, best)(toNat(x), y)) =
+  axisCase(aFirst, best, x, d, low, high, q, y, e, misses(d, low, high, q, remHint(d, low, high)), Refl, divides(d, low, high, q), Refl, h)
+erased function axisCase(aFirst : Bool, best : Option<Bin>, x : Bin, d : Bin, low : Bin, high : Bin, q : Bin, y : Nat, e : Id<Nat>[natAdd(natMul(y, toNat(d)), toNat(low)), toNat(high)],
+    s : Bool, es : Id<Bool>[misses(d, low, high, q, remHint(d, low, high)), s], t : Bool, et : Id<Bool>[divides(d, low, high, q), t],
+    h : IsTrue(s ? true : (t ? dear(aFirst, best, x, q) : false))) -> IsTrue(noLess(aFirst, best)(toNat(x), y)) {
+  if (s) { return switch missNever(d, low, high, q, remHint(d, low, high), y, e, idIsTrue(misses(d, low, high, q, remHint(d, low, high)), es)) { }; }
+  if (t) {
+    return transport((z : Nat) => IsTrue(noLess(aFirst, best)(toNat(x), z)), sym(dividesOnly(d, low, high, q, idIsTrue(divides(d, low, high, q), et), y, e)))(dearIs(aFirst, best, x, q, h));
+  }
+  return switch h { };
+}
+// Helper: every winning way with x presses of the first button, settled: x alone is dear enough, or one of the axes settles it
+function rowOk(aFirst : Bool, best : Option<Bin>, ux : Bin, uy : Bin, vx : Bin, vy : Bin, px : Bin, py : Bin, x : Bin) -> Bool =
+  dear(aFirst, best, x, BZ) ? true : (axisOk(aFirst, best, x, vx, mul(x, ux), px) ? true : axisOk(aFirst, best, x, vy, mul(x, uy), py))
+// Helper: one axis of a winning way, about the numbers the test computes
+erased function axisEq(x : Bin, y : Nat, u : Num, v : Num, p : Num, e : Id<Nat>[natAdd(natMul(toNat(x), numValue(u)), natMul(y, numValue(v))), numValue(p)])
+    -> Id<Nat>[natAdd(natMul(y, toNat(v.bin)), toNat(mul(x, u.bin))), toNat(p.bin)] =
+  trans(cong((z : Nat) => natAdd(natMul(y, z), toNat(mul(x, u.bin))), numBinIs(v)),
+    trans(cong((z : Nat) => natAdd(natMul(y, numValue(v)), z), trans(mulSound(x, u.bin), cong((z : Nat) => natMul(toNat(x), z), numBinIs(u)))),
+      trans(plusComm(natMul(y, numValue(v)), natMul(toNat(x), numValue(u))), trans(e, sym(numBinIs(p))))))
+erased function rowSound(aFirst : Bool, best : Option<Bin>, ux : Num, uy : Num, vx : Num, vy : Num, px : Num, py : Num, x : Bin, y : Nat,
+    eX : Id<Nat>[natAdd(natMul(toNat(x), numValue(ux)), natMul(y, numValue(vx))), numValue(px)], eY : Id<Nat>[natAdd(natMul(toNat(x), numValue(uy)), natMul(y, numValue(vy))), numValue(py)],
+    h : IsTrue(rowOk(aFirst, best, ux.bin, uy.bin, vx.bin, vy.bin, px.bin, py.bin, x))) -> IsTrue(noLess(aFirst, best)(toNat(x), y)) =
+  orCase<IsTrue(dear(aFirst, best, x, BZ)), Or(IsTrue(axisOk(aFirst, best, x, vx.bin, mul(x, ux.bin), px.bin)), IsTrue(axisOk(aFirst, best, x, vy.bin, mul(x, uy.bin), py.bin))), IsTrue(noLess(aFirst, best)(toNat(x), y))>(
+    oneOf3(dear(aFirst, best, x, BZ), axisOk(aFirst, best, x, vx.bin, mul(x, ux.bin), px.bin), axisOk(aFirst, best, x, vy.bin, mul(x, uy.bin), py.bin), h))(
+    (a) => dearMore(aFirst, best, toNat(x), y, dearIs(aFirst, best, x, BZ, a)))(
+    (o) => orCase<IsTrue(axisOk(aFirst, best, x, vx.bin, mul(x, ux.bin), px.bin)), IsTrue(axisOk(aFirst, best, x, vy.bin, mul(x, uy.bin), py.bin)), IsTrue(noLess(aFirst, best)(toNat(x), y))>(o)(
+      (a) => axisSound(aFirst, best, x, vx.bin, mul(x, ux.bin), px.bin, quotHint(vx.bin, mul(x, ux.bin), px.bin), y, axisEq(x, y, ux, vx, px, eX), a))(
+      (a) => axisSound(aFirst, best, x, vy.bin, mul(x, uy.bin), py.bin, quotHint(vy.bin, mul(x, uy.bin), py.bin), y, axisEq(x, y, uy, vy, py, eY), a)))
+
+// Helper: a row by its number
+function rowAt(aFirst : Bool, best : Option<Bin>, ux : Bin, uy : Bin, vx : Bin, vy : Bin, px : Bin, py : Bin) -> (Nat) -> Bool =
+  (i : Nat) => rowOk(aFirst, best, ux, uy, vx, vy, px, py, natBin(i))
+// Helper: c presses of the first button move the claw as e of the other, cost no less, and every number of presses below c is settled
+function tradeOk(aFirst : Bool, best : Option<Bin>, ux : Bin, uy : Bin, vx : Bin, vy : Bin, px : Bin, py : Bin, c : Nat, cb : Bin, e : Bin) -> Bool =
+  both(rateOk(aFirst, cb, e), both(moveOk(ux, uy, vx, vy, cb, e), below(rowAt(aFirst, best, ux, uy, vx, vy, px, py), c)))
+function rateOk(aFirst : Bool, cb : Bin, e : Bin) -> Bool = both(not(isZero(cb)), aFirst ? binLeq(e, mul(cb, three)) : binLeq(mul(e, three), cb))
+function moveOk(ux : Bin, uy : Bin, vx : Bin, vy : Bin, cb : Bin, e : Bin) -> Bool = both(binEq(mul(cb, ux), mul(e, vx)), binEq(mul(cb, uy), mul(e, vy)))
+
+// Challenge: "3 tokens to push the A button and 1 token to push the B button": a way before a trade costs no less than
+// after it
+erased function tradeBack(aFirst : Bool, best : Option<Bin>, c : Nat, e : Nat, rate : Id<Bool>[aFirst ? natLeq(e, natMul(c, S(S(S(Z))))) : natLeq(natMul(e, S(S(S(Z)))), c), true],
+    x : Nat, y : Nat, h : IsTrue(noLess(aFirst, best)(x, natAdd(e, y)))) -> IsTrue(noLess(aFirst, best)(natAdd(c, x), y)) = switch best {
+  None => switch h { };
+  Some(n) => backBy(aFirst, toNat(n), c, e, rate, x, y, h);
+}
+erased function backBy(aFirst : Bool, n : Nat, c : Nat, e : Nat, rate : Id<Bool>[aFirst ? natLeq(e, natMul(c, S(S(S(Z))))) : natLeq(natMul(e, S(S(S(Z)))), c), true],
+    x : Nat, y : Nat, h : IsTrue(natLeq(n, aFirst ? price(x, natAdd(e, y)) : price(natAdd(e, y), x)))) -> IsTrue(natLeq(n, aFirst ? price(natAdd(c, x), y) : price(y, natAdd(c, x)))) {
+  if (aFirst) {
+    return idIsTrue(natLeq(n, price(natAdd(c, x), y)), swapped(n, price(x, natAdd(e, y)), price(natAdd(c, x), y), e, natMul(c, S(S(S(Z)))), natAdd(natMul(x, S(S(S(Z)))), y),
+      isTrueId(natLeq(n, price(x, natAdd(e, y))), h), rate, plusSwap(e, natMul(x, S(S(S(Z)))), y),
+      trans(cong((z : Nat) => natAdd(z, y), plusMul(c, x, S(S(S(Z))))), plusAssoc(natMul(c, S(S(S(Z)))), natMul(x, S(S(S(Z)))), y))));
+  }
+  return idIsTrue(natLeq(n, price(y, natAdd(c, x))), swapped(n, price(natAdd(e, y), x), price(y, natAdd(c, x)), natMul(e, S(S(S(Z)))), c, natAdd(natMul(y, S(S(S(Z)))), x),
+    isTrueId(natLeq(n, price(natAdd(e, y), x)), h), rate,
+    trans(cong((z : Nat) => natAdd(z, x), plusMul(e, y, S(S(S(Z))))), plusAssoc(natMul(e, S(S(S(Z)))), natMul(y, S(S(S(Z)))), x)), plusSwap(c, natMul(y, S(S(S(Z)))), x)));
+}
+// Helper: n <= p = s + r <= t + r = q
+erased function swapped(n : Nat, p : Nat, q : Nat, s : Nat, t : Nat, r : Nat, np : Id<Bool>[natLeq(n, p), true], st : Id<Bool>[natLeq(s, t), true],
+    ep : Id<Nat>[p, natAdd(s, r)], eq2 : Id<Nat>[q, natAdd(t, r)]) -> Id<Bool>[natLeq(n, q), true] =
+  natLeqTrans(n, p, q, np, trans(cong((z : Nat) => natLeq(z, q), ep), trans(cong((z : Nat) => natLeq(natAdd(s, r), z), eq2), leqPlusR(s, t, r, st))))
+
+// Helper: the tested rate, in numbers
+erased function rateIs(aFirst : Bool, c : Nat, cb : Bin, ec : Id<Nat>[toNat(cb), c], e : Bin, h : IsTrue(aFirst ? binLeq(e, mul(cb, three)) : binLeq(mul(e, three), cb)))
+    -> Id<Bool>[aFirst ? natLeq(toNat(e), natMul(c, S(S(S(Z))))) : natLeq(natMul(toNat(e), S(S(S(Z)))), c), true] {
+  if (aFirst) {
+    return trans(cong((z : Nat) => natLeq(toNat(e), z), trans(cong((z : Nat) => natMul(z, S(S(S(Z)))), sym(ec)), sym(mulSound(cb, three)))), binLeqSound(e, mul(cb, three), h));
+  }
+  return trans(cong((z : Nat) => natLeq(z, c), sym(mulSound(e, three))), trans(cong((z : Nat) => natLeq(toNat(mul(e, three)), z), sym(ec)), binLeqSound(mul(e, three), cb, h)));
+}
+// Helper: the tested equal move on one axis, in numbers
+erased function moveIs(c : Nat, cb : Bin, ec : Id<Nat>[toNat(cb), c], e : Bin, u : Num, v : Num, h : IsTrue(binEq(mul(cb, u.bin), mul(e, v.bin))))
+    -> Id<Nat>[natMul(c, numValue(u)), natMul(toNat(e), numValue(v))] =
+  trans(cong((z : Nat) => natMul(z, numValue(u)), sym(ec)), trans(cong((z : Nat) => natMul(toNat(cb), z), sym(numBinIs(u))), trans(sym(mulSound(cb, u.bin)),
+    trans(binSound(mul(cb, u.bin), mul(e, v.bin), h), trans(mulSound(e, v.bin), cong((z : Nat) => natMul(toNat(e), z), numBinIs(v)))))))
+
+// Challenge: "The cheapest way to win the prize", "there is no combination of A and B presses": after the test, the
+// statement holds of every winning way.
+erased function tradeAll(aFirst : Bool, best : Option<Bin>, ux : Num, uy : Num, vx : Num, vy : Num, px : Num, py : Num, c : Nat, e : Bin,
+    h : IsTrue(tradeOk(aFirst, best, ux.bin, uy.bin, vx.bin, vy.bin, px.bin, py.bin, c, natBin(c), e)), x : Nat, y : Nat,
+    eX : Id<Nat>[natAdd(natMul(x, numValue(ux)), natMul(y, numValue(vx))), numValue(px)], eY : Id<Nat>[natAdd(natMul(x, numValue(uy)), natMul(y, numValue(vy))), numValue(py)])
+    -> IsTrue(noLess(aFirst, best)(x, y)) =
+  tradeFrom(aFirst, best, ux, uy, vx, vy, px, py, c, e, andL(rateOk(aFirst, natBin(c), e), both(moveOk(ux.bin, uy.bin, vx.bin, vy.bin, natBin(c), e), below(rowAt(aFirst, best, ux.bin, uy.bin, vx.bin, vy.bin, px.bin, py.bin), c)), h),
+    andL(moveOk(ux.bin, uy.bin, vx.bin, vy.bin, natBin(c), e), below(rowAt(aFirst, best, ux.bin, uy.bin, vx.bin, vy.bin, px.bin, py.bin), c), andR(rateOk(aFirst, natBin(c), e), both(moveOk(ux.bin, uy.bin, vx.bin, vy.bin, natBin(c), e), below(rowAt(aFirst, best, ux.bin, uy.bin, vx.bin, vy.bin, px.bin, py.bin), c)), h)),
+    andR(moveOk(ux.bin, uy.bin, vx.bin, vy.bin, natBin(c), e), below(rowAt(aFirst, best, ux.bin, uy.bin, vx.bin, vy.bin, px.bin, py.bin), c), andR(rateOk(aFirst, natBin(c), e), both(moveOk(ux.bin, uy.bin, vx.bin, vy.bin, natBin(c), e), below(rowAt(aFirst, best, ux.bin, uy.bin, vx.bin, vy.bin, px.bin, py.bin), c)), h)), x, y, eX, eY)
+// Helper: from the three parts of the test
+erased function tradeFrom(aFirst : Bool, best : Option<Bin>, ux : Num, uy : Num, vx : Num, vy : Num, px : Num, py : Num, c : Nat, e : Bin,
+    h1 : IsTrue(both(not(isZero(natBin(c))), aFirst ? binLeq(e, mul(natBin(c), three)) : binLeq(mul(e, three), natBin(c)))),
+    h2 : IsTrue(both(binEq(mul(natBin(c), ux.bin), mul(e, vx.bin)), binEq(mul(natBin(c), uy.bin), mul(e, vy.bin)))),
+    h3 : IsTrue(below(rowAt(aFirst, best, ux.bin, uy.bin, vx.bin, vy.bin, px.bin, py.bin), c)), x : Nat, y : Nat,
+    eX : Id<Nat>[natAdd(natMul(x, numValue(ux)), natMul(y, numValue(vx))), numValue(px)], eY : Id<Nat>[natAdd(natMul(x, numValue(uy)), natMul(y, numValue(vy))), numValue(py)])
+    -> IsTrue(noLess(aFirst, best)(x, y)) =
+  trade(noLess(aFirst, best), numValue(ux), numValue(uy), numValue(vx), numValue(vy), numValue(px), numValue(py), c, toNat(e),
+    trans(cong((z : Nat) => natLeq(S(Z), z), sym(natBinSound(c))), posOf(natBin(c), andLI(h1))),
+    moveIs(c, natBin(c), natBinSound(c), e, ux, vx, andLI(h2)), moveIs(c, natBin(c), natBinSound(c), e, uy, vy, andRI(h2)),
+    (i, j, lt, iX, iY) => transport((z : Nat) => IsTrue(noLess(aFirst, best)(z, j)), natBinSound(i))(rowSound(aFirst, best, ux, uy, vx, vy, px, py, natBin(i), j,
+      trans(cong((z : Nat) => natAdd(natMul(z, numValue(ux)), natMul(j, numValue(vx))), natBinSound(i)), iX), trans(cong((z : Nat) => natAdd(natMul(z, numValue(uy)), natMul(j, numValue(vy))), natBinSound(i)), iY),
+      belowAt(rowAt(aFirst, best, ux.bin, uy.bin, vx.bin, vy.bin, px.bin, py.bin), c, i)(idIsTrue(natLeq(S(i), c), lt))(h3))),
+    (i, j, h) => tradeBack(aFirst, best, c, toNat(e), rateIs(aFirst, c, natBin(c), natBinSound(c), e, andRI(h1)), i, j, h),
+    x, x, y, natLeqRefl(x), eX, eY)
+
+// Helper: the test for a machine, whichever button is traded away, and what it says about every winning way
+function coversTest(aFirst : Bool, ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, best : Option<Bin>, c : Nat, e : Bin) -> Bool =
+  aFirst ? tradeOk(true, best, ax.bin, ay.bin, bx.bin, by.bin, px.bin, py.bin, c, natBin(c), e) : tradeOk(false, best, bx.bin, by.bin, ax.bin, ay.bin, px.bin, py.bin, c, natBin(c), e)
+erased function covers(aFirst : Bool, ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, best : Option<Bin>, c : Nat, e : Bin,
+    h : IsTrue(coversTest(aFirst, ax, ay, bx, by, px, py, best, c, e)), x : Nat, y : Nat, w : IsTrue(above(ax, ay, bx, by, px, py, x, y))) -> IsTrue(noLess(true, best)(x, y)) {
+  if (aFirst) {
+    return tradeAll(true, best, ax, ay, bx, by, px, py, c, e, h, x, y, onX(ax, ay, bx, by, px, py, x, y, w), onY(ax, ay, bx, by, px, py, x, y, w));
+  }
+  return sameGoal(best, x, y, tradeAll(false, best, bx, by, ax, ay, px, py, c, e, h, y, x,
+    trans(plusComm(natMul(y, numValue(bx)), natMul(x, numValue(ax))), onX(ax, ay, bx, by, px, py, x, y, w)),
+    trans(plusComm(natMul(y, numValue(by)), natMul(x, numValue(ay))), onY(ax, ay, bx, by, px, py, x, y, w))));
+}
+erased function sameGoal(best : Option<Bin>, x : Nat, y : Nat, h : IsTrue(noLess(false, best)(y, x))) -> IsTrue(noLess(true, best)(x, y)) = switch best {
+  None => switch h { };
+  Some(n) => h;
+}
+
+// Helper: numbers of presses, a proposal
+data Way { MkWay(a : Bin, b : Bin) }
+// Challenge: the verdict on such a machine, from a proposed way (or none) and a proposed trade; `None` if a test fails
+function parallel(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, aFirst : Bool, c : Nat, e : Bin, found : Option<Way>) -> Option<Verdict(ax, ay, bx, by, px, py)> = switch found {
+  None => switch decideBool(coversTest(aFirst, ax, ay, bx, by, px, py, None, c, e)) {
+    Passes(yes) => Some(Lost((x, y, h) => switch covers(aFirst, ax, ay, bx, by, px, py, None, c, e, idIsTrue(coversTest(aFirst, ax, ay, bx, by, px, py, None, c, e), yes), x, y, h) { }));
+    Fails(no) => None;
+  };
+  Some(w) => switch w { MkWay(a, b) => switch decideBool(winTest(ax, ay, bx, by, px, py, a, b)) {
+    Passes(won) => switch decideBool(coversTest(aFirst, ax, ay, bx, by, px, py, Some(priceBin(a, b)), c, e)) {
+      Passes(yes) => Some(Cheapest(a, b, winOf(ax, ay, bx, by, px, py, a, b, idIsTrue(winTest(ax, ay, bx, by, px, py, a, b), won)),
+        (x, y, h) => transport((z : Nat) => IsTrue(natLeq(z, price(x, y))), priceIs(a, b))(
+          covers(aFirst, ax, ay, bx, by, px, py, Some(priceBin(a, b)), c, e, idIsTrue(coversTest(aFirst, ax, ay, bx, by, px, py, Some(priceBin(a, b)), c, e), yes), x, y, h))));
+      Fails(no) => None;
+    };
+    Fails(no) => None;
+  }; };
+}
+
+// ---------------------------------------------------------------------------
+// 5. The search, not trusted, and the answer
+// ---------------------------------------------------------------------------
+
+// Helper: the greatest common divisor
+function gcd(a : Int, b : Int) -> Int = b === 0 ? a : gcd(b, a % b)
+
+// Helper: the first i below c for which i presses of the first button leave a distance the other button covers
+function firstWay(i : Int, c : Int, ux : Int, uy : Int, vx : Int, vy : Int, px : Int, py : Int) -> Option<{ x : Int, y : Int }> =
+  i >= c ? None : (fitsAt(i, vx === 0 ? (py - i * uy) / vy : (px - i * ux) / vx, ux, uy, vx, vy, px, py)
+    ? Some({ x = i, y = vx === 0 ? (py - i * uy) / vy : (px - i * ux) / vx }) : firstWay(i + 1, c, ux, uy, vx, vy, px, py))
+function fitsAt(x : Int, y : Int, ux : Int, uy : Int, vx : Int, vy : Int, px : Int, py : Int) -> Bool =
+  y >= 0 && x * ux + y * vx === px && x * uy + y * vy === py
+
+// Helper: a proposal in binary
+function bin(n : Int) -> Bin = binOfFuel(n, intToNat(bitsOf(n, 0)))
+function bitsOf(n : Int, acc : Int) -> Int = n <= 0 ? acc : bitsOf(n / 2, acc + 1)
+function wayOf(aFirst : Bool, w : Option<{ x : Int, y : Int }>) -> Option<Way> = switch w {
+  None => None;
+  Some(r) => Some(aFirst ? MkWay(bin(r.x), bin(r.y)) : MkWay(bin(r.y), bin(r.x)));
+}
+
+// Helper: the most rows `parallel` is asked to try. A row's number is counted in unary, so c rows cost c * c / 2
+// steps: about a second for 10,000. The puzzle's steps have two digits, so there it is less than 200 rows.
+const maxRows : Int = 10000;
+// Helper: how many rows two parallel buttons need, a and b being how far they move (X and Y together)
+function rowsOf(a : Int, b : Int) -> Int = rowsFor(a, b, gcd(a, b))
+function rowsFor(a : Int, b : Int, g : Int) -> Int = g === 0 ? 1 : (a <= 3 * b ? b / g : a / g)
+
+// Challenge: "The cheapest way to win the prize": the verdict on two buttons that point the same way. c presses of A are
+// worth e of B, both as small as possible; the button that is dearer for its distance is traded away.
+function parallelOf(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num) -> Option<Verdict(ax, ay, bx, by, px, py)> =
+  parallelAt(ax, ay, bx, by, px, py, binInt(ax.bin), binInt(ay.bin), binInt(bx.bin), binInt(by.bin), binInt(px.bin), binInt(py.bin))
+function parallelAt(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, a1 : Int, a2 : Int, b1 : Int, b2 : Int, p1 : Int, p2 : Int) -> Option<Verdict(ax, ay, bx, by, px, py)> {
+  const g = gcd(a1 + a2, b1 + b2);
+  const c = g === 0 ? 1 : (b1 + b2) / g;
+  const e = g === 0 ? 0 : (a1 + a2) / g;
+  const aFirst = e <= 3 * c;
+  if (rowsOf(a1 + a2, b1 + b2) > maxRows) { return None; }
+  return aFirst ? parallel(ax, ay, bx, by, px, py, true, intToNat(c), bin(e), wayOf(true, firstWay(0, c, a1, a2, b1, b2, p1, p2)))
+    : parallel(ax, ay, bx, by, px, py, false, intToNat(e), bin(c), wayOf(false, firstWay(0, e, b1, b2, a1, a2, p1, p2)));
+}
+
+// Challenge: "to win as many prizes as possible": the verdict on one machine. The determinant is proposed and
+// tested; if ax * by is the smaller product, the axes are exchanged first.
+function judge(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num) -> Option<Verdict(ax, ay, bx, by, px, py)> {
+  const s = binInt(mul(ax.bin, by.bin)) - binInt(mul(ay.bin, bx.bin));
+  if (s >= 0) { return oriented(ax, ay, bx, by, px, py, bin(s)); }
+  return turn(ax, ay, bx, by, px, py, oriented(ay, ax, by, bx, py, px, bin(0 - s)));
+}
+function oriented(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, d : Bin) -> Option<Verdict(ax, ay, bx, by, px, py)> = switch decideBool(detIs(ax, ay, bx, by, d)) {
+  Fails(no) => None;
+  Passes(det) => settle(ax, ay, bx, by, px, py, d, idIsTrue(detIs(ax, ay, bx, by, d), det));
+}
+
+// Challenge: "You estimate that each button would need to be pressed no more than 100 times": does a cheapest way
+// need more? Only for a remark next to the answer.
+function isLong(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num, v : Verdict(ax, ay, bx, by, px, py)) -> Bool = switch v {
+  Lost(none) => false;
+  Cheapest(a, b, won, least) => binInt(a) > 100 ? true : binInt(b) > 100;
+}
+
+// Helper: why a machine has no verdict, for the message
+function whyNot(a1 : Int, a2 : Int, b1 : Int, b2 : Int) -> String =
+  a1 * b2 === a2 * b1 && rowsOf(a1 + a2, b1 + b2) > maxRows
+    ? strcat("two buttons that point the same way need ", strcat(showInt(rowsOf(a1 + a2, b1 + b2)), strcat(" rows, more than ", showInt(maxRows))))
+    : "a proposed number failed its test"
+
+// Challenge: "Figure out how to win as many prizes as possible": all machines, from the last, so that each step is a
+// tail call. The result is for `reverseOnto(back, done)`, by computation the type of the next step's.
+data Outcome(ms : List<Machine>) { Certified(answer : Answer(ms), long : Int) | Refused(why : String) }
+function playAll(back : List<Machine>, erased done : List<Machine>, t : Answer(done), long : Int) -> Outcome(reverseOnto(back, done)) = switch back {
+  Nil => Certified(t, long);
+  Cons(m, rest) => switch m { MkMachine(ax, ay, bx, by, px, py) => switch judge(ax, ay, bx, by, px, py) {
+    None => Refused(whyNot(binInt(ax.bin), binInt(ay.bin), binInt(bx.bin), binInt(by.bin)));
+    Some(v) => playAll(rest, Cons(MkMachine(ax, ay, bx, by, px, py), done), addOne(ax, ay, bx, by, px, py, done, v, t), isLong(ax, ay, bx, by, px, py, v) ? long + 1 : long);
+  }; };
+}
+// Helper: no machines, no prizes, no tokens
+const nothing : Answer(Nil) = MkAnswer(BZ, BZ, MkBest(Home, Refl, Refl, (q) => trivial, (q, e) => trivial));
+
+// Challenge: "What is the fewest tokens you would have to spend to win all possible prizes?"
+function certify(ms : List<Machine>) -> Outcome(ms) = switch playAll(reverse(ms), Nil, nothing, 0) {
+  Refused(why) => Refused(why);
+  Certified(t, long) => Certified(MkAnswer(t.won, t.spent, transportT((xs : List<Machine>) => Best(xs, toNat(t.won), toNat(t.spent)), reverseReverse<Machine>(ms))(t.best)), long);
+}
+
+// Helper: the number, as text. `shownIs` proves that it is the number of tokens, for every answer.
+function shown(erased ms : List<Machine>, t : Answer(ms)) -> String = showInt(binInt(t.spent))
+erased function shownIs(ms : List<Machine>, t : Answer(ms)) -> Id<String>[shown(ms, t), showInt(natToInt(toNat(t.spent)))] = cong((z : Int) => showInt(z), binIntOk(t.spent))
+
+// ---------------------------------------------------------------------------
+// 6. Reading the machines
+// ---------------------------------------------------------------------------
+
+// Challenge: "Button A: X+94, Y+34", "Button B: X+22, Y+67", "Prize: X=8400, Y=5400": how a line is written, the grammar
+// we trust, and the whole list, an empty line between two machines. From the last machine, so that it is a loop.
+function line(name : String, sign : String, x : Num, y : Num) -> String =
+  strcat(name, strcat(": X", strcat(sign, strcat(numText(x), strcat(", Y", strcat(sign, numText(y)))))))
+function writeOnto(back : List<Machine>, acc : List<String>) -> List<String> = switch back {
+  Nil => acc;
+  Cons(m, rest) => switch m { MkMachine(ax, ay, bx, by, px, py) =>
+    writeOnto(rest, Cons(line("Button A", "+", ax, ay), Cons(line("Button B", "+", bx, by), Cons(line("Prize", "=", px, py), isEmpty(acc) ? acc : Cons("", acc))))); };
+}
+function writeAll(ms : List<Machine>) -> List<String> = writeOnto(reverse(ms), Nil)
+
+// Helper (parsing, not trusted): the number after the n-th sign of a line. Whatever it gets wrong prints differently.
+function numAt(l : String, sign : String, n : Int) -> Num = switch stringSplit(word(stringSplit(l, sign), n), ",") {
+  Nil => numGuess("");
+  Cons(w, rest) => numGuess(w);
+}
+function guessOnto(ls : List<String>, acc : List<Machine>) -> List<Machine> = switch ls {
+  Nil => reverse(acc);
+  Cons(a, r1) => switch r1 {
+    Nil => reverse(acc);
+    Cons(b, r2) => switch r2 {
+      Nil => reverse(acc);
+      Cons(p, r3) => guessOnto(switch r3 { Nil => r3; Cons(blank, r4) => r4; },
+        Cons(MkMachine(numAt(a, "+", 1), numAt(a, "+", 2), numAt(b, "+", 1), numAt(b, "+", 2), numAt(p, "=", 1), numAt(p, "=", 2)), acc));
+    };
+  };
+}
+
+// Helper: the answer for the lines of the input, or why there is none
+function report(text : List<String>) -> String = switch readDoc<List<Machine>>(writeAll, (ls : List<String>) => guessOnto(ls, Nil), text) {
+  None => "refused: not a list of machines (three lines each, an empty line between two)";
+  Some(read) => switch certify(read.doc) {
+    Refused(why) => strcat("refused: ", why);
+    Certified(t, long) => strcat(shown(read.doc, t), long === 0 ? "" : strcat(" (over the estimate of 100 presses of a button: ", strcat(showInt(long), " of the cheapest ways)")));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The trusted part is `lands`, `above`, `wins`, `price`, `Plan`, `prizes`, `tokens`, `Best` and `line`, `writeOnto`.
+
+// Helper: a number of one digit or more, as written
+function n1(d : Digit) -> Num = numOfDigits(d, Nil)
+function n2(d : Digit, e : Digit) -> Num = numOfDigits(d, Cons(e, Nil))
+function n4(d : Digit, e : Digit, f : Digit, g : Digit) -> Num = numOfDigits(d, Cons(e, Cons(f, Cons(g, Nil))))
+
+// Challenge: the first and the third machine of the example, and how they are written
+const first : Machine = MkMachine(n2(D9, D4), n2(D3, D4), n2(D2, D2), n2(D6, D7), n4(D8, D4, D0, D0), n4(D5, D4, D0, D0));
+const third : Machine = MkMachine(n2(D1, D7), n2(D8, D6), n2(D8, D4), n2(D3, D7), n4(D7, D8, D7, D0), n4(D6, D4, D5, D0));
+const twoMachines : List<Machine> = Cons(first, Cons(third, Nil));
+const twoRead : Doc<List<Machine>>(writeAll, Cons("Button A: X+94, Y+34", Cons("Button B: X+22, Y+67", Cons("Prize: X=8400, Y=5400", Cons("",
+  Cons("Button A: X+17, Y+86", Cons("Button B: X+84, Y+37", Cons("Prize: X=7870, Y=6450", Nil)))))))) = MkDoc(twoMachines, trivial);
+
+// Challenge: "exactly above the prize on both the X and Y axes": 2 of A (3, 1) and 1 of B (1, 2) reach (7, 4). Not
+// one axis alone: (7, 5) has the same X, and (8, 4) the same Y.
+function small(px : Digit, py : Digit) -> Machine = MkMachine(n1(D3), n1(D1), n1(D1), n1(D2), n1(px), n1(py))
+const bothAxes : Id<Bool>[both(wins(small(D7, D4), S(S(Z)), S(Z)), both(not(wins(small(D7, D5), S(S(Z)), S(Z))), not(wins(small(D8, D4), S(S(Z)), S(Z))))), true] = Refl;
+// Challenge: "pushing the A button 80 times and the B button 40 times": the first number is A's. The other way round,
+// 1 of A and 2 of B, misses (7, 4). (The example's own prizes are too far for a pin: the checker walks them in unary, and
+// 80*34 + 40*67 = 5400 alone cost it 10 s.)
+const notExchanged : Id<Bool>[wins(small(D7, D4), S(Z), S(S(Z))), false] = Refl;
+// Challenge: "a total of 280 tokens" for 80 of A and 40 of B, "a total of 200 tokens" for 38 and 86
+const firstPrice : Id<Nat>[price(intToNat(80), intToNat(40)), intToNat(280)] = Refl;
+const thirdPrice : Id<Nat>[price(intToNat(38), intToNat(86)), intToNat(200)] = Refl;
+// Challenge: "the most prizes you could possibly win is two; the minimum tokens you would have to spend ... is 480": the
+// tokens of a plan add up, also of presses that win nothing, and the prizes are the machines won: here one of two.
+const pinPlan : Plan[Cons(small(D7, D4), Cons(small(D7, D5), Nil))] = Play(S(S(Z)), S(Z), Play(S(Z), S(Z), Home));
+const planCounts : Id<Nat>[prizes(Cons(small(D7, D4), Cons(small(D7, D5), Nil)), pinPlan), S(Z)] = Refl;
+const planPays : Id<Nat>[tokens(Cons(small(D7, D4), Cons(small(D7, D5), Nil)), pinPlan), intToNat(11)] = Refl;
+const examplePays : Id<Nat>[tokens(twoMachines, Play(intToNat(80), intToNat(40), Play(intToNat(38), intToNat(86), Home))), intToNat(480)] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day13/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
