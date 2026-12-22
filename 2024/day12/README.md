@@ -177,7 +177,7 @@ The day uses it twice (`measured<B>`): with W the plot itself (`PlotAt`, one eac
 with W the plot's fenced sides (`FenceAt`, summed over the four directions with `sumOf4`, new in [`lib/sum4.fab`](../../lib/sum4.fab)) its `fence` counts
 the sides. Then `areaIs` and `perimeterIs` move these counts to `Region` and `Perimeter` with `sameHowMany`: the plots under r are
 exactly r's region (above), and a side owned by a plot of the region whose neighbour is another plant, or nothing, is exactly a `Bound`
-(`ownedBound`, `boundOwned`: a neighbour of the same plant would be in the region).
+(`sideBound`, `boundSide`: a neighbour of the same plant would be in the region).
 
 **Each region once.** At a root, `First` holds: a plot linked to r is marked r, so no plot of the region comes before r (`notBefore`, from
 `posUpTo`). At any other plot, its root comes before it, and it is `Skipped`. `totalIs` walks `plots(g)` and assembles the `Total`.
@@ -235,7 +235,8 @@ only uses that the two agree. With the pins removed the file checks; with them i
 at `smallSum`.
 
 `guess` has no pin: `stringCodeAt` doesn't compute in types (`Id<Option<Int>>[stringCodeAt("C", 0), Some(67)] = Refl` is refused), and
-printing back checks every line it reads anyway. `fable check` took 71 s on a loaded machine, and 56 s without the pins.
+printing back checks every line it reads anyway. The pins cost about 15 s of `fable check` (71 s
+against 56 s, side by side on a loaded machine; alone it is faster).
 
 ## 8. Try breaking it
 
@@ -517,3 +518,6 @@ Part 1's list, with `Perimeter` replaced by `back`, `GoesOn`, `Side` and `Sectio
 (`sectionStart`, `oneSide`). What stays a reading of the puzzle is that a "straight section of fence" is a run of `GoesOn` steps. That a region has as many sides as
 corners is only checked, by the reference and the sweep. Nothing proves that the hints `startSides` builds pass the test; the
 cases, the input and the sweep are the evidence.
+
+One line of the program is trusted too, `main`: which `W` it runs is checked by nothing that prints. `runWith(Perimeter, fenced, perimeterIs, openSides)` in
+`part2.fab` would check, and print part 1's number, a right answer to the other question. The reference's numbers in `results.md` are what pins it.

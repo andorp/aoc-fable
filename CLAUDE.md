@@ -228,7 +228,8 @@ of what lies under each node, for any measure), `readorder.fab` (`posBefore`/`po
 `whereOnly`: what `where` lists passes), and `sum4.fab` (`addInt`, `binEqInt`, `add4`, `add4Int`: `Int` sums proven through binary, without
 `fable:intprops`; `sumOf4`: `sumOf` congruence over the four directions).
 From its part 2: `diagonals` with `diagonalsIs`, `diagonalSwap` (`around.fab`; the four diagonal neighbours out of the eight), and `linked.fab` K5
-(`firstOne`: if at most one edge leads into each thing, a class of `Linked` has at most one first element).
+(`firstOne`: if at most one edge leads into each thing, a class of `Linked` has at most one first element). Moved then: `ltDown` to `natprops.fab` (N26), `consHead`
+and `consTail` to `list.fab`.
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
