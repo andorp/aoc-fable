@@ -1,6 +1,6 @@
 // lib/marked.fab: a rectangle of equal elements in which some places are marked, one after the other.
 //
-//     import { blank, blankIs, markAll, markAllIs } from "../../lib/marked.fab"
+//     import { blank, blankIs, markAll, markAllIs, firstMore, firstAll } from "../../lib/marked.fab"
 //
 // Written here (2024 Day 18). A puzzle often gives a grid as a list of places ("these are blocked"). A search and a walk over
 // neighbours want the grid itself. `blank(w, h, x)` is a grid of w columns and h rows that holds x everywhere, and `markAll(g, ps, v)` puts
@@ -10,14 +10,18 @@
 // So a specification can speak of places and the list, and the program can use the grid. A place off the grid is ignored, and
 // a place may be listed twice.
 //
+// If the places come one after the other, `firstMore` says that those marked after m of them are marked after n >= m of them as well, and
+// `firstAll` that they are marked after all.
+//
 // O(w * h) for `blank`; a mark at (r, c) copies r + c cells, so `markAll` is O(length * (w + h)). For a few thousand marks on a
 // grid of a hundred by a hundred that is nothing. For many marks on a large grid, build the grid in an `Array` as a hint instead, and test it.
 
-import { List, Cons, Nil, replicate } from "fable:list"
+import { List, Cons, Nil, replicate, map } from "fable:list"
 import { Option, None, Some } from "fable:option"
-import { Nat, Z, S, natLt } from "fable:nat"
+import { Nat, Z, S, natLt, natLeq } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
 import { Id, Refl, cong, trans } from "fable:id"
-import { nth } from "./list.fab"
+import { nth, takeNat } from "./list.fab"
 import { refill } from "./option.fab"
 import { both } from "./prop.fab"
 import { Pos, MkPos, atPos, orNil, posEq, posIn, inRect, setAt, atSetIs } from "./grid.fab"
@@ -62,4 +66,34 @@ erased function markAllIs<A>(g : List<List<A>>, ps : List<Pos>, v : A, q : Pos)
     trans(cong((o : Option<A>) => posIn(q, rest) ? refill<A>(o, v) : o, atSetIs<A>(g, p, v, q)), markBy<A>(posEq(q, p), posIn(q, rest), atPos<A>(g, q), v)));
 }
 
-export { blank, blankIs, markAll, markAllIs }
+// ---------------------------------------------------------------------------
+// The first m places of a list, and more of them (2024 Day 18 part 2)
+// ---------------------------------------------------------------------------
+
+// the places come from a list xs by f. One among the first m is among the first n, for m <= n ...
+erased function firstMore<A>(f : (A) -> Pos, m : Nat, n : Nat, xs : List<A>, p : Pos, le : IsTrue(natLeq(m, n)))
+    -> (h : IsTrue(posIn(p, map<A, Pos>(f, takeNat<A>(m, xs))))) -> IsTrue(posIn(p, map<A, Pos>(f, takeNat<A>(n, xs)))) = switch m {
+  Z => (h) => switch h { };
+  S(j) => switch n {
+    Z => switch le { };
+    S(k) => switch xs {
+      Nil => (h) => h;
+      Cons(x, rest) => (h) => inMore(posEq(p, f(x)), posIn(p, map<A, Pos>(f, takeNat<A>(j, rest))), posIn(p, map<A, Pos>(f, takeNat<A>(k, rest))), firstMore<A>(f, j, k, rest, p, le), h);
+    };
+  };
+}
+// ... and among all of them
+erased function firstAll<A>(f : (A) -> Pos, m : Nat, xs : List<A>, p : Pos)
+    -> (h : IsTrue(posIn(p, map<A, Pos>(f, takeNat<A>(m, xs))))) -> IsTrue(posIn(p, map<A, Pos>(f, xs))) = switch m {
+  Z => (h) => switch h { };
+  S(j) => switch xs {
+    Nil => (h) => h;
+    Cons(x, rest) => (h) => inMore(posEq(p, f(x)), posIn(p, map<A, Pos>(f, takeNat<A>(j, rest))), posIn(p, map<A, Pos>(f, rest)), firstAll<A>(f, j, rest, p), h);
+  };
+}
+erased function inMore(a : Bool, b : Bool, c : Bool, more : (h : IsTrue(b)) -> IsTrue(c), h : IsTrue(a ? true : b)) -> IsTrue(a ? true : c) {
+  if (a) { return trivial; }
+  return more(h);
+}
+
+export { blank, blankIs, markAll, markAllIs, firstMore, firstAll }

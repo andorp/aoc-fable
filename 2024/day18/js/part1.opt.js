@@ -61,10 +61,12 @@ const Unproven = (why) => ({ tag: "Unproven", why });
 
 const MkHint = (labels, path) => ({ tag: "MkHint", labels, path });
 
+const Byte = "Byte";
 const MkByte = (x, y) => ({ tag: "MkByte", x, y });
 
 const MkSetup = (top, count, read) => ({ tag: "MkSetup", top, count, read });
 
+const Cell = "Cell";
 const Safe = { tag: "Safe" };
 const Corrupted = { tag: "Corrupted" };
 
@@ -143,6 +145,21 @@ function natMul($p0, $p1) {
   $t = $an;
   $ap = $ap.pred;
 } $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natLeq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return true; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
     }
   }
 }
@@ -537,6 +554,24 @@ function labelOf(o) {
 
 function nbP(p, d) {
   return nb(p.r, p.c, d);
+}
+
+function posIn($p0, $p1) {
+  while (true) {
+    let p = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { return false; }
+      default: { let q = $v.head; let rest = $v.tail; if (posEq(p, q)) {
+  return true;
+} else {
+  $p0 = p;
+  $p1 = rest;
+  continue;
+} }
+    }
+  }
 }
 
 function pick(d, f) {
@@ -1591,7 +1626,7 @@ function placeOf(b) {
 }
 
 function fallen(count, bytes) {
-  return map(placeOf, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(numFrom(Z, numDigits(count)), bytes));
+  return map(placeOf, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(count, bytes));
 }
 
 function allInside($p0, $p1) {
@@ -1617,7 +1652,21 @@ function enough(count, bytes) {
   return binLeBy(count.bin, b, false);
 }
 
+function inSpace(top, p) {
+  const a = natLeq(p.c, top);
+  const b = natLeq(p.r, top);
+  return a ? b : false;
+}
+
+function safe(top, hit) {
+  return (p) => (((a) => (((b) => a ? b : false))(posIn(p, hit) ? false : true)))(inSpace(top, p));
+}
+
 const corner = MkPos(Z, Z);
+
+function exit(top) {
+  return MkPos(top, top);
+}
 
 function isSafe(x) {
   const $s = x;
@@ -1633,7 +1682,7 @@ function memory(top, hit) {
 }
 
 function solve(top, count, bytes) {
-  return walkIn(numFrom(Z, numDigits(top)), fallen(count, bytes));
+  return walkIn(numFrom(Z, numDigits(top)), fallen(numFrom(Z, numDigits(count)), bytes));
 }
 
 function walkIn(top, hit) {
@@ -1670,7 +1719,7 @@ function byteOn(x, y) {
 
 const exampleBytes = Cons(byteOn(D5, D4), Cons(byteOn(D4, D2), Cons(byteOn(D4, D5), Cons(byteOn(D3, D0), Cons(byteOn(D2, D1), Cons(byteOn(D6, D3), Cons(byteOn(D2, D4), Cons(byteOn(D1, D5), Cons(byteOn(D0, D6), Cons(byteOn(D3, D3), Cons(byteOn(D2, D6), Cons(byteOn(D5, D1), Cons(byteOn(D1, D2), Nil)))))))))))));
 
-const twelve = numOfDigits(D1, Cons(D2, Nil));
+const twelve = intToNat(12n);
 
 const six = intToNat(6n);
 

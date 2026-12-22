@@ -1,0 +1,44 @@
+// lib/threshold.fab: the first number with a property that stays once it holds.
+//
+//     import { Upward, leastZero, leastNext, bisect } from "../../lib/threshold.fab"
+//
+// Written here (2024 Day 18 part 2). Some properties of a number never go away again: "with the first n walls built there is no way out", "n
+// workers are enough". `Upward(P)` says so for `P : (Nat) -> Prop`: if m has P, every larger number has it. Then the least number with P
+// (lib/largest.fab's `Least`) is known from two neighbours alone: P fails at j and holds at j + 1 (`leastNext`). Nobody has to look at
+// the numbers below j. If P holds at 0, there is nothing below (`leastZero`).
+//
+// `bisect(lo, hi, test)` finds such a place by binary search, in about log2(hi - lo) runs of the test. It is a hint: it proves nothing, and the caller
+// decides P at the place found and at the one before, with evidence. So `test` can be a fast version of P without any proof, and if P isn't upward
+// after all, the proof of `Upward` is what fails, not the search.
+
+import { Nat, Z, S, natLeq } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl } from "fable:id"
+import { idIsTrue } from "./prop.fab"
+import { leqFalse } from "./natprops.fab"
+import { Least, MkLeast } from "./largest.fab"
+
+function Upward(P : (Nat) -> Prop) -> Prop = (m : Nat, n : Nat, le : IsTrue(natLeq(m, n)), h : P(m)) -> P(n)
+
+erased function leastZero(P : (Nat) -> Prop, yes : P(Z)) -> Least(P, Z) = MkLeast(yes, (m, h) => trivial)
+
+// a number with P is above j: were it at most j, j would have P as well
+erased function aboveBy(P : (Nat) -> Prop, up : Upward(P), j : Nat, no : (h : P(j)) -> Absurd, m : Nat, h : P(m), s : Bool, e : Id<Bool>[natLeq(S(j), m), s]) -> IsTrue(s) {
+  if (s) { return trivial; }
+  return switch no(up(m, j, idIsTrue(natLeq(m, j), leqFalse(S(j), m, e)), h)) { };
+}
+erased function leastNext(P : (Nat) -> Prop, up : Upward(P), j : Nat, no : (h : P(j)) -> Absurd, yes : P(S(j))) -> Least(P, S(j)) =
+  MkLeast(yes, (m, h) => aboveBy(P, up, j, no, m, h, natLeq(S(j), m), Refl))
+
+// the first k with lo <= k < hi that passes, or hi if none does, for a test that goes on passing once it passes
+effect function bisect(lo : Int, hi : Int, test : (Int) -{IO}-> Bool) -{IO}-> Int {
+  let below = lo;
+  let at = hi;
+  while (below < at) {
+    const mid = (below + at) / 2;
+    if (test(mid)!) { at = mid; } else { below = mid + 1; }
+  }
+  return at;
+}
+
+export { Upward, leastZero, aboveBy, leastNext, bisect }

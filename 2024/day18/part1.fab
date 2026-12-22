@@ -72,7 +72,7 @@ function guessOf(ws : List<String>) -> Byte = MkByte(numGuess(word(ws, 0)), numG
 function placeOf(b : Byte) -> Pos = MkPos(numValue(b.y), numValue(b.x))
 
 // Challenge: "Simulate the first kilobyte (1024 bytes)". Where the first bytes have fallen.
-function fallen(count : Num, bytes : List<Byte>) -> List<Pos> = map(placeOf, takeNat(numValue(count), bytes))
+function fallen(count : Nat, bytes : List<Byte>) -> List<Pos> = map(placeOf, takeNat(count, bytes))
 
 // Challenge: "coordinates that range from 0 to 70", "fall into your memory space". The numbers are compared in binary, before
 // any of them is counted out.
@@ -104,11 +104,11 @@ const corner : Pos = MkPos(Z, Z);
 function exit(top : Nat) -> Pos = MkPos(top, top)
 
 // Challenge: "you need to reach the exit". So many steps lead from the corner to the exit, over safe places only.
-function Ways(top : Num, count : Num, bytes : List<Byte>) -> (Nat) -> Prop = Walks(safe(numValue(top), fallen(count, bytes)), corner, exit(numValue(top)))
+function Ways(top : Num, count : Num, bytes : List<Byte>) -> (Nat) -> Prop = Walks(safe(numValue(top), fallen(numValue(count), bytes)), corner, exit(numValue(top)))
 
 // Challenge: "what is the minimum number of steps needed to reach the exit?" A number with the proof that some walk over safe
 // places has this many steps and none has fewer, or the proof that there is no walk (`Trip`, lib/walk.fab).
-function Answer(top : Num, count : Num, bytes : List<Byte>) -> Type = Trip(safe(numValue(top), fallen(count, bytes)), corner, exit(numValue(top)))
+function Answer(top : Num, count : Num, bytes : List<Byte>) -> Type = Trip(safe(numValue(top), fallen(numValue(count), bytes)), corner, exit(numValue(top)))
 
 // ---------------------------------------------------------------------------
 // 3. The bytes fall
@@ -141,7 +141,7 @@ erased function memoryIs(top : Nat, hit : List<Pos>, p : Pos) -> Id<Bool>[holdsA
 
 // Challenge: "Afterward, what is the minimum number of steps". The bytes fall, then the search and its tests run (lib/walk.fab).
 effect function solve(top : Num, count : Num, bytes : List<Byte>) -{IO}-> Answer(top, count, bytes) =
-  walkIn(numValue(top), fallen(count, bytes))!
+  walkIn(numValue(top), fallen(numValue(count), bytes))!
 effect function walkIn(top : Nat, hit : List<Pos>) -{IO}-> Trip(safe(top, hit), corner, exit(top)) =
   walkFrom<Cell>(isSafe, memory(top, hit), safe(top, hit), (p : Pos) => memoryIs(top, hit, p), corner, exit(top))!
 
@@ -181,7 +181,7 @@ effect function report(top : Num, count : Num, text : List<String>) -{IO}-> Stri
 function byteOn(x : Digit, y : Digit) -> Byte = MkByte(numOfDigits(x, Nil), numOfDigits(y, Nil))
 const exampleBytes : List<Byte> = Cons(byteOn(D5, D4), Cons(byteOn(D4, D2), Cons(byteOn(D4, D5), Cons(byteOn(D3, D0), Cons(byteOn(D2, D1), Cons(byteOn(D6, D3),
   Cons(byteOn(D2, D4), Cons(byteOn(D1, D5), Cons(byteOn(D0, D6), Cons(byteOn(D3, D3), Cons(byteOn(D2, D6), Cons(byteOn(D5, D1), Cons(byteOn(D1, D2), Nil)))))))))))));
-const twelve : Num = numOfDigits(D1, Cons(D2, Nil));
+const twelve : Nat = intToNat(12);
 const six : Nat = intToNat(6);
 const byteWritten : Id<String>[byteText(MkByte(numOfDigits(D6, Cons(D7, Nil)), numOfDigits(D3, Nil))), "67,3"] = Refl;
 
@@ -236,3 +236,6 @@ effect function main() -{IO}-> Unit {
   });
   return {};
 }
+
+export { Byte, MkByte, byteText, guess, placeOf, fallen, allInside, inSpace, safe, corner, exit, Cell, Safe, Corrupted, isSafe, memory, memoryIs, walkIn,
+  byteOn, six, seventy, argument }

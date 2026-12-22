@@ -34,7 +34,7 @@ The lines are read by printing them back ([2026 Day 11](../../2026/day11/README.
 
 ```fable
 function placeOf(b : Byte) -> Pos = MkPos(numValue(b.y), numValue(b.x))
-function fallen(count : Num, bytes : List<Byte>) -> List<Pos> = map(placeOf, takeNat(numValue(count), bytes))
+function fallen(count : Nat, bytes : List<Byte>) -> List<Pos> = map(placeOf, takeNat(count, bytes))
 ```
 
 `Setup` holds what the puzzle promises: every byte falls into the space, and there are as many as we ask for. Both tests compare numbers in binary (`binLeq`), before anything counts them out. `numValue` is a unary
@@ -227,3 +227,189 @@ Some mistakes sit in the specification, and the program follows them faithfully.
 - **That the program always answers.** Nothing proves that the search's hints pass the tests; the sweep never saw a refusal.
 - **The refusals** of bad arguments or a missing file, and the words `no way`. That there is no way is proven.
 - **The compiler**, and `showInt`.
+
+# Part 2
+
+**Puzzle.** The bytes keep falling. Which is the first one that leaves no way to the exit? In the example it is number 21 of the list, **6,1**.
+
+Our input's answer is **46,23**, by the Python reference ([`reference/part2.py`](reference/part2.py)): byte 2,987 of 3,450. One byte earlier there is still a way, of 608 steps.
+
+**What carries over.** Everything. Part 1's program answers "is there a way after the first n bytes?" with a proof in both cases: a walk, or the refutation of every walk. `NoWalk` was a side case in part 1, and is now half of the answer.
+
+**What is new** is the word "first". It is a claim about *every* byte before 6,1.
+
+Today's new ideas:
+
+- **A property that stays once it holds.** For such a property, "the first" is settled by two neighbours.
+- **Binary search as a hint.** The reason why it works is a theorem, and the search itself isn't trusted.
+
+## 7. "The first byte" as a type
+
+```fable
+function NoWay(top : Nat, hit : List<Pos>) -> Prop = (n : Nat, w : Walks(safe(top, hit), corner, exit(top))(n)) -> Absurd
+function Blocked(top : Nat, bytes : List<Byte>) -> (Nat) -> Prop = (i : Nat) => NoWay(top, fallen(S(i), bytes))
+```
+
+`Blocked(top, bytes)` is a property of numbers. Number i has it if there is no way after byte i and all those before it have fallen. We count from 0, as `nth` does, so that makes `S(i)` bytes. The first byte is the one with the *least* such number, and
+`Least` has been in our library since [2025 Day 10](../../2025/day10/README.md):
+
+```fable
+data First(top : Nat, bytes : List<Byte>) {
+    Cuts(i : Nat, b : Byte, erased at : Id<Option<Byte>>[nth<Byte>(bytes, i), Some(b)], erased first : Least(Blocked(top, bytes), i))
+  | StaysOpen(erased none : (i : Nat, h : Blocked(top, bytes)(i)) -> Absurd)
+  | Unsure(why : String)
+}
+```
+
+As in part 1, a walk has to begin on a safe place, so a byte on the corner where we stand counts as cutting off the exit, like one on the exit itself ([`cases/on-the-start`](cases/on-the-start), [`cases/on-the-exit`](cases/on-the-exit)).
+
+The puzzle promises that such a byte exists. If it doesn't, the program prints `never`, and that is proven as well. (We wanted to call this constructor `Never`, but the name is reserved.)
+
+`printed` shows that this type allows one answer only: whatever byte the specification calls the first, its text is what the program prints. Two least numbers are equal (`oneLeast`), and `nth` has one element at a number.
+
+## 8. A way that is closed stays closed
+
+The naive way asks about every byte in turn, almost 3,000 runs of part 1. But bytes only ever take places away. So if there is no way after byte m, there is none after a later byte n. As a type, for any property of numbers:
+
+```fable
+function Upward(P : (Nat) -> Prop) -> Prop = (m : Nat, n : Nat, le : IsTrue(natLeq(m, n)), h : P(m)) -> P(n)
+```
+
+If `P` is upward, fails at j and holds at j + 1, then j + 1 is the least number with `P`. Any smaller number with `P` would be at most j, and hand `P` on to j. That is `leastNext`, in the new [`lib/threshold.fab`](../../lib/threshold.fab):
+
+```fable
+erased function leastNext(P : (Nat) -> Prop, up : Upward(P), j : Nat, no : (h : P(j)) -> Absurd, yes : P(S(j))) -> Least(P, S(j)) =
+```
+
+It remains to prove that `Blocked` is upward. Read it backwards: a walk past *more* bytes is also a walk past *fewer*. That takes two general lemmas and one of the day:
+
+1. A place among the first m of a list is among the first n, for m ≤ n (`firstMore`, [`lib/marked.fab`](../../lib/marked.fab)).
+2. So a place that is safe after more bytes was safe after fewer (`safeBefore`).
+3. If every free place of one space is free in another, every walk of the first is a walk of the second (`walkMore`, [`lib/walk.fab`](../../lib/walk.fab)). It rebuilds the walk step by step, with the same induction (`costsIn`) that bounded the walks in part 1.
+
+```fable
+erased function staysBlocked(top : Nat, bytes : List<Byte>) -> Upward(Blocked(top, bytes)) = (m, n, le, closed) => (k, w) =>
+```
+
+`closed` refutes every walk after byte m, and `w` is a walk after byte n. Turn `w` into a walk after byte m, and hand it to `closed`.
+
+[2025 Day 8 part 2](../../2025/day08/README.md) had the same shape, "true just above the threshold and false at it". There the uniqueness was proven for that one puzzle. `Upward` is the reusable form.
+
+## 9. The program
+
+Two runs of part 1's `walkIn`, one after byte i and one before it:
+
+```fable
+effect function cutAt(top : Nat, bytes : List<Byte>, i : Nat) -{IO}-> First(top, bytes) = switch walkIn(top, fallen(S(i), bytes))! {
+  Fewest(n, ok) => Unsure("the byte leaves a way");
+  NoWalk(closed) => switch i {
+    Z => cutsAt(top, bytes, Z, leastZero(Blocked(top, bytes), closed));
+    S(j) => afterOpen(top, bytes, j, closed, walkIn(top, fallen(S(j), bytes))!);
+  };
+  Unproven(why) => Unsure(why);
+}
+```
+
+If i is 0, one run is enough, since no number is smaller. If no byte closes the way, one run after all the bytes proves `StaysOpen`.
+
+Notice what `Fewest` is used for: only `ok.can`, the fact that *some* walk has this length. That it is the shortest doesn't matter here.
+
+## 10. The algorithm: binary search on the answer
+
+Which i should we ask about? "Is it closed after byte k?" goes from no to yes once along the list, so we can halve the range each time. If it is closed after the middle byte, the first closing byte is there or before it, otherwise it is after it:
+
+```fable
+  while (below < at) {
+    const mid = (below + at) / 2;
+    if (test(mid)!) { at = mid; } else { below = mid + 1; }
+  }
+```
+
+3,450 bytes take 12 questions. This is the standard technique for "the first time at which", whenever the property stays once it holds.
+
+Each question is a breadth-first search without labels or a path. It doesn't rebuild the space either. `lands` stores for each place the number of the first byte that falls on it, and after `count` bytes a place is open if that number is at least `count`:
+
+```fable
+      if (next >= 0 && arrayGetOr(lands, next, -1)! >= count) {
+```
+
+Pitfalls:
+
+- **Keep the first byte on a place, not the last.** A place can be hit twice ([`cases/cut-twice`](cases/cut-twice)).
+- **`k` is a number of a byte, `count` is how many have fallen.** After byte k that is `k + 1`.
+- **`at = mid`, but `below = mid + 1`.** A closed middle may be the answer, an open one can't be. With `below = mid` the loop would never end.
+
+None of this is trusted. A wrong hint fails one of the two questions, and the program refuses.
+
+**Cost.** O(places · log bytes) for the hint, and twice part 1. Both bundles take 0.16 to 0.18 s for our input, with 125 MB.
+
+| memory space | bytes | answer | time | memory |
+|---|---|---|---|---|
+| our input, 71 × 71 | 3,450 | 46,23 | 0.2 s | 125 MB |
+| our input listed ten times | 34,500 | 46,23 | 0.4 s | 192 MB |
+| random bytes, 301 × 301 | 59,794 | 0,1 (byte 24,859) | 3.3 s | 1.3 GB |
+| a serpentine, 201 × 201, closed by the last byte | 20,001 | 100,100 | 1.7 s | 0.8 GB |
+| a serpentine, 401 × 401, closed by the last byte | 80,001 | 400,400 | 11 s | 3.4 GB |
+
+The limit is still part 1's: `markAll` and the unary positions.
+
+The reference goes another way. It starts with all the bytes, takes them away from the last to the first, and joins neighbouring free places with union-find. The byte whose removal joins the two corners is the answer. That needs no binary search, but it
+gives no certificate either: union-find knows that the corners are joined, not by which path.
+
+## 11. Compile-time examples
+
+The puzzle draws the last way, after 1,1 has fallen, and the space after 6,1. Both are held against the specification: the O's are a walk over `safe` places (`stillOpen`), and the second drawing is `safe` at each of the 49 places (`closedDrawn`):
+
+```fable
+function sketched(free : (Pos) -> Bool) -> List<String> = map((r : Nat) => joinWith("", map((c : Nat) => free(MkPos(r, c)) ? "." : "#", upToSix)), upToSix)
+```
+
+Part 1's `drawn` draws the program's grid instead. After 12 bytes that costs 0.3 s of `fable check`, but after 21 bytes 33 s, where `sketched` costs about 1 s. `memoryIs` has already proven that the two agree.
+
+Neither of these mentions `Blocked`. A small space does: four places and two bytes, `1,0` and `0,1`. The first leaves the way down and right, the second closes it. `smallAnswer` asks both questions with written-out hints, and `smallCut` says that the
+printed answer is `0,1`.
+
+`fable check` takes 28 s, of which part 1, checked again as an import, is 23 s.
+
+## Running part 2
+
+```
+fable run 2024/day18/part2.fab -- 2024/day18/example 6      # 6,1
+fable run 2024/day18/part2.fab 2024/day18/input
+scripts/run.sh 2024 18 2
+python3 2024/day18/reference/part2.py 2024/day18/example 6
+python3 2024/day18/reference/sweep2.py                      # random spaces, against the Python reference
+```
+
+A third argument is part 1's number of bytes, and part 2 ignores it. In a sweep of 1,000 spaces (`sweep2.py 1000 7`), 415 were never cut off, 47 by the first byte and 123 by the last. No run differed, and nothing was refused. The sweep also holds
+the reference against the definition, one byte at a time with part 1's reference.
+
+## Try breaking part 2
+
+Skip a question, or use its answer wrongly, and it is a type error:
+
+- **Accept "no way" before the byte as well** (`none` as the evidence in `afterOpen`): `cannot unify (n : Nat, Walks(safe(top, fallen(S(j), bytes)), corner, exit(top))(n)) -> Absurd with (Blocked(top, bytes)(j)) -> Absurd`.
+- **Don't ask about the byte before** (`leastZero` for every i): `cannot unify (n : Nat, Walks(safe(top, fallen(S(i), bytes)), corner, exit(top))(n)) -> Absurd with Blocked(top, bytes)(Z)`.
+- **Claim that more bytes open ways** (m and n exchanged in `staysBlocked`): `cannot unify IsTrue(natLeq(m, n)) with IsTrue(natLeq(S(n), S(m)))`.
+- **Print the next byte** (`nth<Byte>(bytes, S(i))` in `cutsAt`): `cannot unify Id<Option<Byte>>[nth<Byte>(bytes, i), nth<Byte>(bytes, i)] with Id<Option<Byte>>[nth<Byte>(bytes, i), nth<Byte>(bytes, S(i))]`.
+
+Break the hint, and the program refuses or is still right:
+
+- **`k` for `k + 1`**: the example and the input are `refused: an earlier byte cuts off the exit`.
+- **The last byte on a place instead of the first**: our input hits no place twice, so it still prints 46,23. `cases/cut-twice` is refused.
+- **No test at the right edge** (the last place of a row is next to the first of the next one): also right on the example and the input. [`cases/wrap-around`](cases/wrap-around) is refused.
+
+And the mistakes made in the specification and the program together, without the examples:
+
+| mistake | prints for our input | refused by |
+|---|---|---|
+| `i` bytes have fallen after byte `i`, not `S(i)` | 28,28, the byte after the right one | `smallAnswer` |
+| X and Y exchanged | 46,23 | `stillOpen` |
+
+## What is *not* proven in part 2
+
+- **The specification**: `NoWay`, `Blocked` and `First`, on top of part 1's. The examples pin them.
+- **That the program always answers.** Nothing proves that the binary search finds the byte. A wrong one is refused, and the sweep saw no refusal.
+- **The refusals**, and the word `never`. That no byte cuts off the exit is proven.
+- **How the answer is written.** It is the byte's line in the input, so `5,04` would be printed as `5,04`.
+- **The compiler.**

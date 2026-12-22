@@ -21,6 +21,8 @@
 // `fewest(…)` runs the tests on the hints and gives a `Trip`: `Fewest` with the number, `NoWalk` with the proof that there is none, or
 // `Unproven`, if a hint failed. `walkFrom` is the search and the tests together. The search and the test of the
 // labels are O(places). The path test looks each place up in the grid's lists: O(path * (width + height)). No refusal is expected.
+//
+// `walkMore` (part 2 of the day) compares two sets of places: where more is free, every walk is still a walk.
 
 import { List, Cons, Nil, lengthNat } from "fable:list"
 import { Option, None, Some, isSome } from "fable:option"
@@ -209,7 +211,23 @@ function fewest<A>(open : (A) -> Bool, g : List<List<A>>, erased free : (Pos) ->
   }
 
 // ---------------------------------------------------------------------------
-// W5. The search
+// W5. More free places
+// ---------------------------------------------------------------------------
+
+// a walk stays a walk if every free place is still free (2024 Day 18 part 2). So closing places never opens a way
+erased function beginMore(free : (Pos) -> Bool, free2 : (Pos) -> Bool, more : (p : Pos, h : IsTrue(free(p))) -> IsTrue(free2(p)), from : Pos, p : Pos, s : IsTrue(both(posEq(p, from), free(p))))
+    -> Walks(free2, from, p)(Z) = Free(beginsAt(posEq(p, from), free2(p), andL(posEq(p, from), free(p), s), more(p, andR(posEq(p, from), free(p), s))))
+erased function stepMore(free : (Pos) -> Bool, free2 : (Pos) -> Bool, more : (p : Pos, h : IsTrue(free(p))) -> IsTrue(free2(p)), from : Pos, y : Pos, x : Pos, n : Nat, k : Nat,
+    st : Stride(free)[y, x, k]) -> (w : Walks(free2, from, y)(n)) -> Walks(free2, from, x)(natAdd(k, n)) = switch st {
+  Toward<p, d, q>(next, ok) => (w) => goOf(free2, from, p, d, q, n, w, next, more(q, ok));
+}
+erased function walkMore(free : (Pos) -> Bool, free2 : (Pos) -> Bool, more : (p : Pos, h : IsTrue(free(p))) -> IsTrue(free2(p)), from : Pos, to : Pos, n : Nat, w : Walks(free, from, to)(n))
+    -> Walks(free2, from, to)(n) =
+  costsIn<Pos>(Begins(free, from), Strides(free), (p : Pos, m : Nat) => Walks(free2, from, p)(m),
+    (p, s) => beginMore(free, free2, more, from, p, s), (y, x, m, k, u, st) => stepMore(free, free2, more, from, y, x, m, k, st)(u), to, n, w)
+
+// ---------------------------------------------------------------------------
+// W6. The search
 // ---------------------------------------------------------------------------
 
 // the place's number in the arrays, r * w + c. A column past the widest row has none
@@ -283,4 +301,4 @@ effect function walkFrom<A>(open : (A) -> Bool, g : List<List<A>>, erased free :
   fewest<A>(open, g, free, same, from, to, breadthFirst<A>(open, g, from, to)!)
 
 export { Stride, Toward, Strides, Begins, Walks, Agree, openAt, toFree, toOpen, labelIn, stepsTo, lowOk, allLow, label, isNought, walkLow, pathOk, followed, walkReal, notUnder,
-  Trip, Fewest, NoWalk, Unproven, Hint, MkHint, leastBy, notFree, fewest, labelFor, breadthFirst, walkFrom }
+  Trip, Fewest, NoWalk, Unproven, Hint, MkHint, leastBy, notFree, fewest, walkMore, labelFor, breadthFirst, walkFrom }

@@ -256,6 +256,8 @@ From its part 2: `leastof.fab` (`leastOf`: the least number with a property, fro
 `NoneHas` with a refutation, or `Undecided`; `ValueIn`).
 From 2024 Day 18: `marked.fab` (`blank` + `blankIs`, `markAll` + `markAllIs`: a rectangle with the places of a list marked, and what is at every place afterwards), `walk.fab` (`Walks(free, from, to)`, a step
 up, right, down or left at a time; `walkFrom`: breadth-first search and its tests, giving a `Trip`: `Fewest` with a `Least`, `NoWalk` with a refutation, or `Unproven`; labels bound every walk from below, `walkLow`, and a path is the witness, `walkReal`).
+From its part 2: `threshold.fab` (`Upward(P)`: a property of numbers that stays once it holds; `leastNext`: it fails at j and holds at j + 1, so j + 1 is the `Least`; `leastZero`; `bisect`, an untrusted binary search for that place),
+`walkMore` (`walk.fab`; where more is free, a walk is still a walk), `firstMore` and `firstAll` (`marked.fab`; a place among the first m of a list is among the first n ≥ m, and among all).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -513,7 +515,8 @@ asked from both sides: a mark has a reason (a tight step to a mark, below a ceil
 operational semantics (a rule per instruction over naturals, its arithmetic as sentences: a quotient, a remainder, an exclusive or), an interpreter in binary whose every step returns its proof, one output per start as the test of the rules, and a run too
 long for the checker replaced by a theorem about what that program prints for every input (2024 Day 17), and an input found backwards from the output it must give: a theorem that takes apart *any* run the rules allow through one round of a loop, a list per output that is proven to miss no input, narrowed with an interpreter
 whose registers may be unknown (`Knows`: if it is known, it is right), and the least of the last list, each candidate run for real and refuted by the uniqueness of the output (2024 Day 17 part 2), and the fewest steps to one place from two hints with separate jobs, labels that
-only bound from below and one path that is walked, so that no reasons for the labels are needed, with a specification by places and a program on a grid joined by one equation per place (2024 Day 18).
+only bound from below and one path that is walked, so that no reasons for the labels are needed, with a specification by places and a program on a grid joined by one equation per place (2024 Day 18), and "the first time at which" from two neighbours, by a theorem that the property stays once it holds (a walk past more
+obstacles is one past fewer), so that part 1's program, asked twice, settles a claim about every earlier time, at a place that an untrusted binary search found (2024 Day 18 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2347,6 +2350,17 @@ effect function main() -{IO}-> Unit {
   without `u`. So a weakened test whose lemma still checks may be harmless for a second reason. Look for the empty hypothesis before suspecting the checker.
 - **Refuse on numbers in binary before a type's `Nat` is ever built.** `99999999999999999999,0` prints back correctly; comparing its `Bin` with the largest coordinate refuses it at once, `numValue` would never end.
 - `byteAt` is a reserved builtin name (``type error: `byteAt` is a reserved builtin name and cannot be redefined``).
+
+### The release, 0.48.1 (2024 Day 18 part 2)
+
+- **A refutation in part 1's answer type pays off later.** `NoWalk` was a side case; part 2 is `Fewest` before the byte and `NoWalk` after it, with no new certificate. Give "there is none" its proof even when the input doesn't need it.
+- **State the direction of a monotone property as a type** (`Upward(Blocked)`), and prove it about the specification. A binary search needs that fact to be right, the certificate needs it to say "first", and neither has to be argued in prose.
+- **Off by one between "byte i" and "i bytes" is invisible to the proofs** when the specification and the program share it: it checks and prints the byte after the right one (28,28). Pins of the drawings name how many bytes have fallen, not the property, so
+  they pass as well. Pin the answer on a tiny instance through the answer's own type (`smallAnswer`, four places and two bytes).
+- **Draw the specification, not the program's grid, when many updates lie on it.** A drawing of `memory` after 12 marks cost 0.3 s of `fable check`, after 21 marks of the same list 33 s; the second one asked place by place from `safe` cost about 1 s, and a theorem already says that they agree.
+- **A reserved type name as a constructor (`Never`, `Later`, `Box`) used in an `effect function`** is reported as ``scope error: ambiguous name `Never` — qualify it; candidates: Never, part2.Never (…)``, which hides that the name is
+  reserved. The same use in a plain function gives the right message, at the `data` (``type error: `Never` is a reserved builtin name and cannot be redefined``). Rename it (ours is `StaysOpen`).
+- **An `else { }` outside a loop** is refused like a missing one: ``type error: each branch of an `if`/`else` statement must end in `return` on every path …``. Turn the test round and return early.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -1,0 +1,241 @@
+// 2024 Day 18, part 2: the first byte that leaves no way to the exit.
+//
+//   fable run 2024/day18/part2.fab -- 2024/day18/example 6    # 6,1 (coordinates 0 to 6)
+//   fable run 2024/day18/part2.fab 2024/day18/input           # coordinates 0 to 70
+//
+// Arguments: the input, then the largest coordinate, optional. A third argument is part 1's number of bytes, and is ignored here.
+//
+// The tutorial is 2024/day18/README.md, "Part 2". Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day18/part2.md)
+// ===========================================================================
+//
+//   (a) "Simulate more of the bytes that are about to corrupt your memory space"
+//                              -> `fallen` of part 1, for any number of bytes               (section 1)
+//   (b) "there is no longer a path to the exit"
+//                              -> `NoWay`: no number of steps leads there                   (section 1)
+//   (c) "the first byte that will prevent the exit from being reachable from your starting position"
+//                              -> `Blocked`, and `Least` (lib/largest.fab)                  (section 1)
+//   (d) "Provide the answer as two integers separated by a comma with no other characters"
+//                              -> `shown`: the byte as the input has it                     (section 4)
+//
+// The puzzle says that there is such a byte. If there is none, the program says "never", and that is proven too.
+//
+// "The first" is a claim about every byte before it. It takes two searches, not one for each byte: with one more byte, no place becomes safe
+// that wasn't, so a way that is closed stays closed (`staysBlocked`). Then it is enough that there is a way before the byte falls and none
+// afterwards. Part 1's program answers both questions, with proofs. Which byte to ask about comes from a binary search that proves nothing.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { List, Cons, Nil, map, joinWith, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natLeq, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayPush, arrayGetOr, arraySet, arrayFill } from "fable:array"
+import { both, not, andL, andR } from "../../lib/prop.fab"
+import { nth } from "../../lib/list.fab"
+import { someInj } from "../../lib/option.fab"
+import { natToIntAcc } from "../../lib/nat.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, posIn } from "../../lib/grid.fab"
+import { toNat, binInt } from "../../lib/bin.fab"
+import { Num, D0, D1, D2, D3, D4, D5, D6, numValue } from "../../lib/decimal.fab"
+import { Read, readBack, exactLines } from "../../lib/reading.fab"
+import { Least, oneLeast } from "../../lib/largest.fab"
+import { firstMore, firstAll } from "../../lib/marked.fab"
+import { Upward, leastZero, leastNext, bisect } from "../../lib/threshold.fab"
+import { Walks, Trip, Fewest, NoWalk, Unproven, Hint, MkHint, pathOk, fewest, labelFor, walkMore } from "../../lib/walk.fab"
+import { Byte, byteText, guess, placeOf, fallen, allInside, inSpace, safe, corner, exit, Cell, isSafe, memory, memoryIs, walkIn, byteOn, six, seventy, argument } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "there is no longer a path to the exit". No number of steps leads from the corner to the exit over safe places.
+function NoWay(top : Nat, hit : List<Pos>) -> Prop = (n : Nat, w : Walks(safe(top, hit), corner, exit(top))(n)) -> Absurd
+
+// Challenge: "after adding the very next byte". Byte number i (the first is number 0) and all those before it have fallen, and there is no way.
+function Blocked(top : Nat, bytes : List<Byte>) -> (Nat) -> Prop = (i : Nat) => NoWay(top, fallen(S(i), bytes))
+
+// Challenge: "What are the coordinates of the first byte that will prevent the exit from being reachable". The byte with the least number of
+// this kind, or the proof that there is no such number.
+data First(top : Nat, bytes : List<Byte>) {
+    Cuts(i : Nat, b : Byte, erased at : Id<Option<Byte>>[nth<Byte>(bytes, i), Some(b)], erased first : Least(Blocked(top, bytes), i))
+  | StaysOpen(erased none : (i : Nat, h : Blocked(top, bytes)(i)) -> Absurd)
+  | Unsure(why : String)
+}
+
+// ---------------------------------------------------------------------------
+// 2. A way that is closed stays closed
+// ---------------------------------------------------------------------------
+
+// Helper: a place that is safe among more bytes is safe among fewer
+erased function safeBefore(top : Nat, less : List<Pos>, more : List<Pos>, p : Pos, sub : (h : IsTrue(posIn(p, less))) -> IsTrue(posIn(p, more)), ok : IsTrue(safe(top, more)(p)))
+    -> IsTrue(safe(top, less)(p)) = safeBy(inSpace(top, p), posIn(p, less), posIn(p, more), sub, ok)
+erased function safeBy(a : Bool, l : Bool, m : Bool, sub : (h : IsTrue(l)) -> IsTrue(m), ok : IsTrue(both(a, not(m)))) -> IsTrue(both(a, not(l))) {
+  if (l) { if (m) { return ok; } return switch sub(trivial) { }; }
+  if (m) { return switch andR(a, false, ok) { }; }
+  return ok;
+}
+
+// Challenge: "the first byte". If there is no way after byte m, there is none after a later byte n: a walk past more bytes is a walk past fewer.
+erased function staysBlocked(top : Nat, bytes : List<Byte>) -> Upward(Blocked(top, bytes)) = (m, n, le, closed) => (k, w) =>
+  closed(k, walkMore(safe(top, fallen(S(n), bytes)), safe(top, fallen(S(m), bytes)),
+    (p, ok) => safeBefore(top, fallen(S(m), bytes), fallen(S(n), bytes), p, (h) => firstMore<Byte>(placeOf, S(m), S(n), bytes, p, le)(h), ok), corner, exit(top), k, w))
+
+// Helper: a way past all the bytes is a way past the first of them, so no byte cuts it off
+erased function neverBlocked(top : Nat, bytes : List<Byte>, k : Nat, w : Walks(safe(top, map(placeOf, bytes)), corner, exit(top))(k), i : Nat, closed : Blocked(top, bytes)(i)) -> Absurd =
+  closed(k, walkMore(safe(top, map(placeOf, bytes)), safe(top, fallen(S(i), bytes)),
+    (p, ok) => safeBefore(top, fallen(S(i), bytes), map(placeOf, bytes), p, (h) => firstAll<Byte>(placeOf, S(i), bytes, p)(h), ok), corner, exit(top), k, w))
+
+// ---------------------------------------------------------------------------
+// 3. The two questions
+// ---------------------------------------------------------------------------
+
+// Helper: byte i, if there is one, with what is known about it
+function cutsAt(erased top : Nat, bytes : List<Byte>, i : Nat, erased first : Least(Blocked(top, bytes), i)) -> First(top, bytes) = cutsBy(top, bytes, i, nth<Byte>(bytes, i), Refl, first)
+function cutsBy(erased top : Nat, erased bytes : List<Byte>, i : Nat, o : Option<Byte>, erased e : Id<Option<Byte>>[nth<Byte>(bytes, i), o], erased first : Least(Blocked(top, bytes), i))
+    -> First(top, bytes) = switch o { None => Unsure("there is no such byte"); Some(b) => Cuts(i, b, e, first); }
+
+// Challenge: "after the byte at 1,1 falls, there is still a path to the exit". The way before byte S(j) falls.
+function afterOpen(erased top : Nat, bytes : List<Byte>, j : Nat, erased closed : Blocked(top, bytes)(S(j)), before : Trip(safe(top, fallen(S(j), bytes)), corner, exit(top))) -> First(top, bytes) =
+  switch before {
+    Fewest(n, ok) => cutsAt(top, bytes, S(j), leastNext(Blocked(top, bytes), staysBlocked(top, bytes), j, (h) => h(toNat(n), ok.can), closed));
+    NoWalk(none) => Unsure("an earlier byte cuts off the exit");
+    Unproven(why) => Unsure(why);
+  }
+
+// Challenge: "after adding the very next byte (at 6,1), there is no longer a path to the exit". First the memory after byte i, then the one before it.
+effect function cutAt(top : Nat, bytes : List<Byte>, i : Nat) -{IO}-> First(top, bytes) = switch walkIn(top, fallen(S(i), bytes))! {
+  Fewest(n, ok) => Unsure("the byte leaves a way");
+  NoWalk(closed) => switch i {
+    Z => cutsAt(top, bytes, Z, leastZero(Blocked(top, bytes), closed));
+    S(j) => afterOpen(top, bytes, j, closed, walkIn(top, fallen(S(j), bytes))!);
+  };
+  Unproven(why) => Unsure(why);
+}
+
+// The puzzle says that some byte cuts off the exit. If none does, there is a way past all of them.
+effect function neverCut(top : Nat, bytes : List<Byte>) -{IO}-> First(top, bytes) = switch walkIn(top, map(placeOf, bytes))! {
+  Fewest(n, ok) => StaysOpen((i, h) => neverBlocked(top, bytes, toNat(n), ok.can, i, h));
+  NoWalk(none) => Unsure("some byte cuts off the exit");
+  Unproven(why) => Unsure(why);
+}
+
+// ---------------------------------------------------------------------------
+// 4. The program
+// ---------------------------------------------------------------------------
+
+// Helper (a hint, not trusted): is there a way after the first `count` bytes? `lands` holds the number of the first byte on each place. A place
+// is open as long as this number is at least `count`. O(places)
+effect function isOpen(lands : Array<Int>, side : Int, count : Int) -{IO}-> Bool {
+  if (arrayGetOr(lands, 0, 0)! < count) { return false; }
+  const seen = arrayFill(side * side, false)!;
+  const queue = arrayNew()!;
+  arraySet(seen, 0, true)!;
+  arrayPush(queue, 0)!;
+  let i = 0;
+  while (true) {
+    const at = arrayGetOr(queue, i, -1)!;
+    if (at < 0) { break; }
+    i = i + 1;
+    const c = at % side;
+    for (let d = 0; d < 4; d = d + 1) {
+      const next = d === 0 ? at - side : (d === 1 ? (c < side - 1 ? at + 1 : -1) : (d === 2 ? at + side : (c > 0 ? at - 1 : -1)));
+      if (next >= 0 && arrayGetOr(lands, next, -1)! >= count) {
+        if (!arrayGetOr(seen, next, true)!) { arraySet(seen, next, true)!; arrayPush(queue, next)!; }
+      }
+    }
+  }
+  return arrayGetOr(seen, side * side - 1, false)!;
+}
+
+// Helper (a hint, not trusted): the number of the first byte that cuts off the exit, or how many bytes there are if none does. O(places * log bytes)
+effect function firstCut(top : Num, bytes : List<Byte>, total : Int) -{IO}-> Int {
+  const side = binInt(top.bin) + 1;
+  const lands = arrayFill(side * side, total)!;
+  let i = 0;
+  for (b of bytes) {
+    const at = binInt(b.y.bin) * side + binInt(b.x.bin);
+    if (arrayGetOr(lands, at, 0)! === total) { arraySet(lands, at, i)!; }
+    i = i + 1;
+  }
+  const closed : (Int) -{IO}-> Bool = (k : Int) => !isOpen(lands, side, k + 1)!;
+  return bisect(0, total, closed)!;
+}
+
+// Challenge: "What are the coordinates of the first byte that will prevent the exit from being reachable"
+effect function solve(top : Num, bytes : List<Byte>) -{IO}-> First(numValue(top), bytes) = solveBy(top, bytes, natToIntAcc(lengthNat(bytes), 0))!
+effect function solveBy(top : Num, bytes : List<Byte>, total : Int) -{IO}-> First(numValue(top), bytes) = solveAt(numValue(top), bytes, total, firstCut(top, bytes, total)!)!
+effect function solveAt(top : Nat, bytes : List<Byte>, total : Int, i : Int) -{IO}-> First(top, bytes) =
+  i < total ? cutAt(top, bytes, intToNat(i))! : neverCut(top, bytes)!
+
+// Challenge: "Provide the answer as two integers separated by a comma with no other characters". That is how the input has it.
+function shown(erased top : Nat, erased bytes : List<Byte>, answer : First(top, bytes)) -> String = switch answer {
+  Cuts(i, b, at, first) => byteText(b);
+  StaysOpen(none) => "never";
+  Unsure(why) => strcat("refused: ", why);
+}
+
+// Challenge: "the first byte". If the specification says that byte m is the first, and it is c, then c is what gets printed.
+erased function printed(top : Nat, bytes : List<Byte>, i : Nat, b : Byte, at : Id<Option<Byte>>[nth<Byte>(bytes, i), Some(b)], first : Least(Blocked(top, bytes), i),
+    m : Nat, c : Byte, atC : Id<Option<Byte>>[nth<Byte>(bytes, m), Some(c)], spec : Least(Blocked(top, bytes), m)) -> Id<String>[shown(top, bytes, Cuts(i, b, at, first)), byteText(c)] =
+  cong((z : Byte) => byteText(z), someInj<Byte>(b, c, trans(sym(at), trans(cong((k : Nat) => nth<Byte>(bytes, k), oneLeast(Blocked(top, bytes), i, m, first, spec)), atC))))
+
+// Helper: the input, or why it is refused. Part 1 asks for enough bytes as well, which part 2 doesn't need.
+effect function report(top : Num, text : List<String>) -{IO}-> String = switch readBack<Byte>(byteText, guess, text) {
+  None => "refused: not a list of X,Y positions";
+  Some(read) => allInside(top, read.items) ? shown(numValue(top), read.items, solve(top, read.items)!) : "refused: a byte falls outside the memory space";
+}
+
+// ---------------------------------------------------------------------------
+// 5. Compile-time examples
+// ---------------------------------------------------------------------------
+
+// The puzzle's list, all 25 bytes
+const allBytes : List<Byte> = Cons(byteOn(D5, D4), Cons(byteOn(D4, D2), Cons(byteOn(D4, D5), Cons(byteOn(D3, D0), Cons(byteOn(D2, D1), Cons(byteOn(D6, D3),
+  Cons(byteOn(D2, D4), Cons(byteOn(D1, D5), Cons(byteOn(D0, D6), Cons(byteOn(D3, D3), Cons(byteOn(D2, D6), Cons(byteOn(D5, D1), Cons(byteOn(D1, D2),
+  Cons(byteOn(D5, D5), Cons(byteOn(D2, D5), Cons(byteOn(D6, D5), Cons(byteOn(D1, D4), Cons(byteOn(D0, D4), Cons(byteOn(D6, D4), Cons(byteOn(D1, D1),
+  Cons(byteOn(D6, D1), Cons(byteOn(D1, D0), Cons(byteOn(D0, D5), Cons(byteOn(D1, D6), Cons(byteOn(D2, D0), Nil)))))))))))))))))))))))));
+const twenty : Nat = intToNat(20);
+
+// Challenge: "after the byte at 1,1 falls, there is still a path to the exit". The O's of the drawing are a walk over safe places.
+const lastPath : List<Dir> = Cons(Down, Cons(Down, Cons(Down, Cons(Right, Cons(Right, Cons(Up, Cons(Right, Cons(Up, Cons(Right, Cons(Up, Cons(Right, Cons(Right,
+  Cons(Down, Cons(Down, Cons(Left, Cons(Down, Cons(Left, Cons(Down, Cons(Left, Cons(Down, Cons(Down, Cons(Right, Cons(Right, Cons(Right, Nil))))))))))))))))))))))));
+const stillOpen : Id<Bool>[pathOk(safe(six, fallen(twenty, allBytes)), corner, lastPath, exit(six)), true] = Refl;
+
+// Challenge: "after adding the very next byte (at 6,1)", and the drawing that follows: a `.` for each safe place of the specification
+const upToSix : List<Nat> = Cons(Z, Cons(S(Z), Cons(intToNat(2), Cons(intToNat(3), Cons(intToNat(4), Cons(intToNat(5), Cons(six, Nil)))))));
+function sketched(free : (Pos) -> Bool) -> List<String> = map((r : Nat) => joinWith("", map((c : Nat) => free(MkPos(r, c)) ? "." : "#", upToSix)), upToSix)
+const closedDrawn : Id<List<String>>[sketched(safe(six, fallen(S(twenty), allBytes))),
+  Cons("...#...", Cons(".##..##", Cons(".#..#..", Cons("...#..#", Cons("###..##", Cons(".##.###", Cons("#.#....", Nil)))))))] = Refl;
+
+const thatByte : Id<Option<String>>[switch nth<Byte>(allBytes, twenty) { None => None; Some(b) => Some(byteText(b)); }, Some("6,1")] = Refl;
+
+// Challenge: "the first byte that will prevent the exit from being reachable". Both questions and the answer on a space of four places: 1,0 leaves the way
+// down and right, then 0,1 closes it. The distances and the path are written out.
+const twoBytes : List<Byte> = Cons(byteOn(D1, D0), Cons(byteOn(D0, D1), Nil));
+function asked(hit : List<Pos>, distances : List<List<Int>>, path : List<Dir>) -> Trip(safe(S(Z), hit), corner, exit(S(Z))) =
+  fewest<Cell>(isSafe, memory(S(Z), hit), safe(S(Z), hit), (p : Pos) => memoryIs(S(Z), hit, p), corner, exit(S(Z)), MkHint(map((row : List<Int>) => map(labelFor, row), distances), path))
+function smallAnswer() -> First(S(Z), twoBytes) = switch asked(fallen(S(S(Z)), twoBytes), Cons(Cons(0, Cons(-1, Nil)), Cons(Cons(-1, Cons(-1, Nil)), Nil)), Nil) {
+  Fewest(n, ok) => Unsure("the byte leaves a way");
+  NoWalk(closed) => afterOpen(S(Z), twoBytes, Z, closed, asked(fallen(S(Z), twoBytes), Cons(Cons(0, Cons(-1, Nil)), Cons(Cons(1, Cons(2, Nil)), Nil)), Cons(Down, Cons(Right, Nil))));
+  Unproven(why) => Unsure(why);
+}
+const smallCut : Id<String>[shown(S(Z), twoBytes, smallAnswer()), "0,1"] = Refl;
+
+// ---------------------------------------------------------------------------
+// 6. Input and output
+// ---------------------------------------------------------------------------
+
+effect function main() -{IO}-> Unit {
+  const given = args()!;
+  const path = switch given { Cons(p, rest) => p; Nil => "2024/day18/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { Some(t) => t; None => ""; });
+  print(switch argument(given, 1, seventy) { None => "refused: the largest coordinate is not a number"; Some(top) => report(top, text)!; });
+  return {};
+}

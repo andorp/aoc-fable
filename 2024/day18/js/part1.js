@@ -6114,7 +6114,7 @@ function placeOf(b) {
 }
 
 function fallen(count, bytes) {
-  return map(placeOf, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(numValue(count), bytes));
+  return map(placeOf, $n$d$n$d$d$n$d$n$d$dlib$dlist$m$takeNat(count, bytes));
 }
 
 function allInside($p0, $p1) {
@@ -6159,11 +6159,11 @@ function exit(top) {
 }
 
 function Ways(top, count, bytes) {
-  return Walks(safe(numValue(top), fallen(count, bytes)), corner, exit(numValue(top)));
+  return Walks(safe(numValue(top), fallen(numValue(count), bytes)), corner, exit(numValue(top)));
 }
 
 function Answer(top, count, bytes) {
-  return Trip(safe(numValue(top), fallen(count, bytes)), corner, exit(numValue(top)));
+  return Trip(safe(numValue(top), fallen(numValue(count), bytes)), corner, exit(numValue(top)));
 }
 
 function isSafe(x) {
@@ -6181,7 +6181,7 @@ function memory(top, hit) {
 }
 
 function solve(top, count, bytes) {
-  return walkIn(numValue(top), fallen(count, bytes));
+  return walkIn(numValue(top), fallen(numValue(count), bytes));
 }
 
 function walkIn(top, hit) {
@@ -6236,7 +6236,7 @@ function byteOn(x, y) {
 
 const exampleBytes = Cons(byteOn(D5, D4), Cons(byteOn(D4, D2), Cons(byteOn(D4, D5), Cons(byteOn(D3, D0), Cons(byteOn(D2, D1), Cons(byteOn(D6, D3), Cons(byteOn(D2, D4), Cons(byteOn(D1, D5), Cons(byteOn(D0, D6), Cons(byteOn(D3, D3), Cons(byteOn(D2, D6), Cons(byteOn(D5, D1), Cons(byteOn(D1, D2), Nil)))))))))))));
 
-const twelve = numOfDigits(D1, Cons(D2, Nil));
+const twelve = intToNat(12n);
 
 const six = intToNat(6n);
 

@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 6314 lines, `js/part1.opt.js`: 1737 lines.
+`js/part1.js`: 6314 lines, `js/part1.opt.js`: 1786 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -16,12 +16,17 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/around-the-exit 3 2` | `no way` | same | same |
 | `cases/bad-size 6x 1` | `refused: the largest coordinate is not a number` | same | same |
 | `cases/blank-line 6 2` | `refused: not a list of X,Y positions` | same | same |
+| `cases/cut-by-the-last 2 1` | `4` | same | same |
 | `cases/cut-off 6 21` | `no way` | same | same |
+| `cases/cut-twice 2 2` | `4` | same | same |
 | `cases/default-size` | `refused: fewer bytes than asked for` | same | same |
+| `cases/diagonal-wall 3 3` | `6` | same | same |
+| `cases/hit-twice 2 3` | `4` | same | same |
 | `cases/huge 6 1` | `refused: a byte falls outside the memory space` | same | same |
 | `cases/last-open 6 20` | `24` | same | same |
 | `cases/leading-zero 6 1` | `12` | same | same |
 | `cases/negative 6 2` | `refused: not a list of X,Y positions` | same | same |
+| `cases/never-cut 3 4` | `6` | same | same |
 | `cases/no-bytes 4 0` | `8` | same | same |
 | `cases/not-yet-walled 3 2` | `6` | same | same |
 | `cases/on-the-exit 3 1` | `no way` | same | same |
@@ -35,6 +40,47 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/three-numbers 6 1` | `refused: not a list of X,Y positions` | same | same |
 | `cases/too-few 6 3` | `refused: fewer bytes than asked for` | same | same |
 | `cases/twice 2 3` | `4` | same | same |
+| `cases/two-walls 3 3` | `6` | same | same |
 | `cases/walled 3 3` | `no way` | same | same |
+| `cases/wrap-around 3 3` | `6` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6574 lines, `js/part2.opt.js`: 1907 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example 6 12` | `6,1` | same | same |
+| `input` | `46,23` | same | same |
+| `cases/around-the-exit 3 2` | `2,3` | same | same |
+| `cases/bad-size 6x 1` | `refused: the largest coordinate is not a number` | same | same |
+| `cases/blank-line 6 2` | `refused: not a list of X,Y positions` | same | same |
+| `cases/cut-by-the-last 2 1` | `0,2` | same | same |
+| `cases/cut-off 6 21` | `6,1` | same | same |
+| `cases/cut-twice 2 2` | `0,2` | same | same |
+| `cases/default-size` | `never` | same | same |
+| `cases/diagonal-wall 3 3` | `1,2` | same | same |
+| `cases/hit-twice 2 3` | `0,1` | same | same |
+| `cases/huge 6 1` | `refused: a byte falls outside the memory space` | same | same |
+| `cases/last-open 6 20` | `6,1` | same | same |
+| `cases/leading-zero 6 1` | `never` | same | same |
+| `cases/negative 6 2` | `refused: not a list of X,Y positions` | same | same |
+| `cases/never-cut 3 4` | `never` | same | same |
+| `cases/no-bytes 4 0` | `never` | same | same |
+| `cases/not-yet-walled 3 2` | `0,2` | same | same |
+| `cases/on-the-exit 3 1` | `3,3` | same | same |
+| `cases/on-the-start 3 1` | `0,0` | same | same |
+| `cases/only-place 0 0` | `never` | same | same |
+| `cases/only-place-hit 0 1` | `0,0` | same | same |
+| `cases/outside 6 1` | `refused: a byte falls outside the memory space` | same | same |
+| `cases/outside-below 6 1` | `refused: a byte falls outside the memory space` | same | same |
+| `cases/serpentine 4 8` | `never` | same | same |
+| `cases/space 6 1` | `refused: not a list of X,Y positions` | same | same |
+| `cases/three-numbers 6 1` | `refused: not a list of X,Y positions` | same | same |
+| `cases/too-few 6 3` | `never` | same | same |
+| `cases/twice 2 3` | `never` | same | same |
+| `cases/two-walls 3 3` | `3,3` | same | same |
+| `cases/walled 3 3` | `0,2` | same | same |
+| `cases/wrap-around 3 3` | `3,2` | same | same |
 
 **All builds agree with `fable run`.**
