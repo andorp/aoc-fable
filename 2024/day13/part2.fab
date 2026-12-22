@@ -1,0 +1,98 @@
+// 2024 Day 13, part 2: the fewest tokens that win as many prizes as possible, every prize 10000000000000 further.
+//
+//   fable run 2024/day13/part2.fab 2024/day13/example      # 875318608908
+//   fable run 2024/day13/part2.fab 2024/day13/input
+//   fable run 2024/day13/part2.fab 2024/day13/example 0    # 480, part 1's answer (an optional distance)
+//
+// The tutorial is 2024/day13/README.md (Part 2). The question (`Best`), the method and its proofs are part1.fab's.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day13/part2.md)
+// ===========================================================================
+//
+//   (a) "Add 10000000000000 to the X and Y position of every prize."
+//                              -> `corrected(far, m)`, and `correctedMeans`: a way wins the corrected
+//                                 machine exactly when it ends at far + X and far + Y (section 1)
+//   (b) "Using the corrected prize coordinates, figure out how to win as many prizes as possible. What
+//        is the fewest tokens you would have to spend to win all possible prizes?"
+//                              -> part 1's `Answer`, of the corrected list          (section 2)
+//   (c) "Unfortunately, it will take many more than 100 presses to do so."
+//                              -> the 100 of part 1 was an estimate, as its `Best` read it: nothing
+//                                 to change. Part 1's remark about it isn't printed here.
+//
+// What changes is the size. Trying the presses would take up to 10^12 steps per machine; Cramer's rule takes
+// the same few operations as before, on numbers of about 50 bits. No number of the specification is ever
+// built in unary: `Best` is only in types.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { List, Cons, Nil, map } from "fable:list"
+import { None, Some, isNone } from "fable:option"
+import { Nat, natAdd, natMul } from "fable:nat"
+import { Id, Refl, cong, trans } from "fable:id"
+import { both } from "../../lib/prop.fab"
+import { natEq } from "../../lib/nat.fab"
+import { Num, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, numValue, numText, numGuess, numOfDigits } from "../../lib/decimal.fab"
+import { plusNum, plusNumIs } from "../../lib/decadd.fab"
+import { readDoc, exactLines } from "../../lib/reading.fab"
+import { Machine, MkMachine, wins, Outcome, Certified, Refused, certify, shown, writeAll, guessOnto } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The corrected machines
+// ---------------------------------------------------------------------------
+
+// Challenge: "the position of every prize is actually 10000000000000 higher on both the X and Y axis"
+const further : Num = numOfDigits(D1, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Cons(D0, Nil))))))))))))));
+const furtherWritten : Id<String>[numText(further), "10000000000000"] = Refl;
+
+// Challenge: "Add 10000000000000 to the X and Y position of every prize": of the prize, not of a button
+function corrected(far : Num, m : Machine) -> Machine = switch m { MkMachine(ax, ay, bx, by, px, py) => MkMachine(ax, ay, bx, by, plusNum(far, px), plusNum(far, py)); }
+function correctedAll(far : Num, ms : List<Machine>) -> List<Machine> = map((m : Machine) => corrected(far, m), ms)
+
+// Helper: what the correction means. A way to play wins the corrected machine exactly when a * ax + b * bx is far + px,
+// and the same on Y. The sum is written digit by digit (lib/decadd.fab); this is the proof that no digit matters.
+function landsFurther(far : Num, m : Machine, a : Nat, b : Nat) -> Bool = switch m { MkMachine(ax, ay, bx, by, px, py) =>
+  both(natEq(natAdd(natMul(a, numValue(ax)), natMul(b, numValue(bx))), natAdd(numValue(far), numValue(px))),
+    natEq(natAdd(natMul(a, numValue(ay)), natMul(b, numValue(by))), natAdd(numValue(far), numValue(py)))); }
+erased function correctedMeans(far : Num, m : Machine, a : Nat, b : Nat) -> Id<Bool>[wins(corrected(far, m), a, b), landsFurther(far, m, a, b)] = switch m {
+  MkMachine(ax, ay, bx, by, px, py) =>
+    trans(cong((z : Nat) => both(natEq(natAdd(natMul(a, numValue(ax)), natMul(b, numValue(bx))), z), natEq(natAdd(natMul(a, numValue(ay)), natMul(b, numValue(by))), numValue(plusNum(far, py)))), plusNumIs(far, px)),
+      cong((z : Nat) => both(natEq(natAdd(natMul(a, numValue(ax)), natMul(b, numValue(bx))), natAdd(numValue(far), numValue(px))), natEq(natAdd(natMul(a, numValue(ay)), natMul(b, numValue(by))), z)), plusNumIs(far, py)));
+}
+
+// ---------------------------------------------------------------------------
+// 2. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "Using the corrected prize coordinates, figure out how to win as many prizes as possible": part 1's program and
+// certificate, on the corrected list. The type says which list the number is about.
+function fewestTokens(far : Num, ms : List<Machine>) -> Outcome(correctedAll(far, ms)) = certify(correctedAll(far, ms))
+
+// Helper: the answer for the lines of the input, or why there is none
+function report2(far : Num, text : List<String>) -> String = switch readDoc<List<Machine>>(writeAll, (ls : List<String>) => guessOnto(ls, Nil), text) {
+  None => "refused: not a list of machines (three lines each, an empty line between two)";
+  Some(read) => switch fewestTokens(far, read.doc) {
+    Refused(why) => strcat("refused: ", why);
+    Certified(t, long) => shown(correctedAll(far, read.doc), t);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+// Challenge: "Prize: X=10000000008400, Y=10000000005400": the first machine as the puzzle prints it after the change
+const firstMoved : Id<List<String>>[writeAll(correctedAll(further, Cons(MkMachine(numOfDigits(D9, Cons(D4, Nil)), numOfDigits(D3, Cons(D4, Nil)), numOfDigits(D2, Cons(D2, Nil)), numOfDigits(D6, Cons(D7, Nil)),
+    numOfDigits(D8, Cons(D4, Cons(D0, Cons(D0, Nil)))), numOfDigits(D5, Cons(D4, Cons(D0, Cons(D0, Nil))))), Nil))),
+  Cons("Button A: X+94, Y+34", Cons("Button B: X+22, Y+67", Cons("Prize: X=10000000008400, Y=10000000005400", Nil)))] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const given = args()!;
+  const path = switch given { Cons(p, rest) => p; Nil => "2024/day13/input"; };
+  const distance = switch given { Cons(p, rest) => switch rest { Cons(d, more) => d; Nil => numText(further); }; Nil => numText(further); };
+  if (!eq(numText(numGuess(distance)), distance)) { print(strcat("refused: not a distance: ", distance)); return {}; }
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report2(numGuess(distance), exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

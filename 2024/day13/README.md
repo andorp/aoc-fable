@@ -1,5 +1,7 @@
 # 2024 Day 13: Claw Contraption. Two equations, and every plan bounded at once
 
+[Part 1](#1-the-question-as-a-type) below, [Part 2](#part-2) after it.
+
 **Puzzle.** Each claw machine has two buttons, A (3 tokens) and B (1 token), that move the claw by fixed steps along X and Y, and one prize. The
 claw must stop exactly above it. What is the smallest number of tokens that wins as many prizes as possible? In the example two of four
 machines can be won, for 280 and 200 tokens: **480**.
@@ -85,7 +87,7 @@ data Verdict(ax : Num, ay : Num, bx : Num, by : Num, px : Num, py : Num) {
 its price more. The one step that needs care is in `win`: a plan with k + 1 prizes must win *this* machine, since the rest gives at most k. That is
 why `most` is needed to prove `fewest`, and why the question must be asked about both numbers together.
 
-`playAll` goes through the machines from the last to the first with a tail call, which the compiler emits as a `while (true)` loop. The proofs are erased: the optimized bundle contains no `Best`, and a `Lost` is a bare constant.
+`playAll` goes through the machines from the last to the first with a tail call, which the compiler emits as a `while (true)` loop. The proofs are erased: the bundles never build a `Best`, and a `Lost` is a bare constant. (Since part 2 the file exports its specification, and `--opt` keeps what is exported, called or not.)
 
 ## 3. Cramer's rule without subtraction
 
@@ -199,3 +201,81 @@ Refused when the program runs:
   their cost is quadratic: about a second at 10,000 rows, and at 100,000, our first limit, no answer after 50 s. The puzzle's two-digit steps need fewer than 200.
 - **Termination** of the plain helpers (`gcd`, `firstWay`), and the remark about more than 100 presses, which is plain code.
 - **The compiler**, and `showInt`. `shownIs` proves that the text printed is `showInt` of the proven number.
+
+# Part 2
+
+**Puzzle.** Every prize is really 10,000,000,000,000 further away on both axes. Same question. For the example the answer is **875318608908**, for our input
+**87550094242995**: 151 of the 320 machines can be won, with 10¹¹ to 4 · 10¹¹ presses of the more pressed button.
+
+This is where the naive way ends: trying the presses would take up to 10¹² steps for one machine. Part 1's program needs no change. Cramer's rule takes the same few
+multiplications, on numbers of about 50 bits instead of 21, and the 100 presses were never in the specification. What part 2 adds is one question: how do we
+say "the same machines, with corrected prizes", and be sure that the answer is about those?
+
+## 6. A number of the input, changed
+
+Part 1 keeps each number as its digits (`Num`), because a numeral is a specification: what it is worth is Horner's rule, and the binary value beside it is proven.
+A corrected prize has to be such a number too. We could compute it with `Int` and turn the text back into digits, but then the type would name whatever that
+code returned.
+
+So the digits are added as at school, column by column from the last with a carry. That is general, so it is in the library, [`lib/decadd.fab`](../../lib/decadd.fab):
+
+```fable
+function addLow(xs : List<Digit>, ys : List<Digit>, c : Bool) -> List<Digit> = switch xs {
+```
+
+`plusNum(x, y)` turns both numerals round, adds, and turns the result back. Its theorem is all that a user needs:
+
+```fable
+erased function plusNumIs(x : Num, y : Num) -> Id<Nat>[numValue(plusNum(x, y)), natAdd(numValue(x), numValue(y))] =
+```
+
+The proof has three parts. One column is a finite fact, 10 · 10 digits and two carries, so the checker evaluates all 200 cases (`columnIs`). A column in front of a sum is
+algebra on `Nat` (`columnStep`). The two reversals are accounted for by `low(ds)`, the number that ds writes last digit first: `lowReverse` and `reverseLow` are inductions whose
+every step is `Refl`, because `low` is written in the same shape as Horner's rule.
+
+## 7. The corrected machines, and the same answer type
+
+```fable
+function corrected(far : Num, m : Machine) -> Machine = switch m { MkMachine(ax, ay, bx, by, px, py) => MkMachine(ax, ay, bx, by, plusNum(far, px), plusNum(far, py)); }
+```
+
+`corrected` is part of the specification, and it calls a function with a carry in it, so it isn't obviously the puzzle's sentence. A theorem says what it means:
+
+```fable
+erased function correctedMeans(far : Num, m : Machine, a : Nat, b : Nat) -> Id<Bool>[wins(corrected(far, m), a, b), landsFurther(far, m, a, b)] = switch m {
+```
+
+`landsFurther` is the sentence itself: a·ax + b·bx is far + px, and the same on Y. Whoever trusts that needn't read the adder.
+
+The rest is part 1's `certify` on another list, and the type says on which:
+
+```fable
+function fewestTokens(far : Num, ms : List<Machine>) -> Outcome(correctedAll(far, ms)) = certify(correctedAll(far, ms))
+```
+
+The distance is a parameter. `main` takes it as an optional second argument, so part 2's code also answers part 1:
+
+```
+fable run 2024/day13/part2.fab 2024/day13/input       # 87550094242995
+fable run 2024/day13/part2.fab 2024/day13/input 0     # 37680
+scripts/run.sh 2024 13 2
+python3 2024/day13/reference/sweep.py 40 1 2          # 2,400 random machines, corrected by 10¹³ or by a small distance
+```
+
+**The size.** Both bundles take 0.08 s on the input and 0.4 s on ten times the input; `fable check` takes about 17 s, half of it part 1, whose pins it checks again. Parallel buttons are no harder either: the number of rows to try depends on the buttons and not on the prize
+([`cases/diagonal`](cases/diagonal)).
+The distance itself can be long: 10²⁴⁹⁹ (2,500 digits) gives the reference's answer in both bundles, and at 4,000 digits `binInt` overflows node's stack.
+
+## 8. Try breaking it
+
+- **Forget the correction** (`certify(ms)`): `cannot unify Outcome(ms) with Outcome(correctedAll(far, ms))`. Printing the answer as one about the uncorrected list
+  is refused in the same way, `cannot unify Answer(correctedAll(far, read.doc)) with Answer(read.doc)`.
+- **Correct X only**: `correctedMeans` no longer holds. With the pins in place the checker reports the pin `firstMoved` instead: a failing pin hides the failing proof.
+- **Lose a carry** in `addLow`: `addLowIs` fails at that column. A carry from 9 on (`>= 9` for `>= 10`): the case D0, D8 with a carry in `columnIs` fails, 19 against 9.
+- **One zero less in the distance**: only the pin `furtherWritten` fails. A constant copied from the puzzle has nothing else to be compared with.
+
+## What part 2 adds to the unproven
+
+- **The distance**: that `further` is the puzzle's number, pinned as its text.
+- **`landsFurther`**, the sentence that says what a corrected machine is.
+- That the program's optional second argument is used as given is plain code. Anything that isn't digits is refused.

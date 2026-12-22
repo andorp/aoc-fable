@@ -44,11 +44,17 @@ const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
 
 const MkDoc = (doc) => ({ tag: "MkDoc", doc });
 
+const Machine = "Machine";
 const MkMachine = (ax, ay, bx, by, px, py) => ({ tag: "MkMachine", ax, ay, bx, by, px, py });
 
+const Plan = (ms) => "Plan";
 const Home = { tag: "Home" };
 const Play = (a, b, more) => ({ tag: "Play", a, b, more });
 
+const Best = (ms, k, n) => "Best";
+const MkBest = (plan, won, spent, most, fewest) => ({ tag: "MkBest", plan, won, spent, most, fewest });
+
+const Answer = (ms) => "Answer";
 const MkAnswer = (won, spent) => ({ tag: "MkAnswer", won, spent });
 
 const Cheapest = (a, b) => ({ tag: "Cheapest", a, b });
@@ -56,6 +62,7 @@ const Lost = { tag: "Lost" };
 
 const MkWay = (a, b) => ({ tag: "MkWay", a, b });
 
+const Outcome = (ms) => "Outcome";
 const part1$m$Certified = (answer, long) => ({ tag: "part1.Certified", answer, long });
 const Refused = (why) => ({ tag: "Refused", why });
 
@@ -78,6 +85,61 @@ function idiv(n, d) {
 
 function digit(d) {
   return "0123456789".slice(Number(d), Number(d + 1n));
+}
+
+function natAdd($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natMul($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $ap = b; while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = p; $p1 = b; continue; }
+    }
+  }
 }
 
 function intToNat($p0) {
@@ -208,6 +270,28 @@ function decideBool(b) {
   } else {
 }
   return Fails;
+}
+
+function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $v1 = b; switch ($v1.tag) {
+  case "Z": { return true; }
+  default: return false;
+} }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function succIf(b, n) {
+  return b ? S(n) : n;
 }
 
 function below($p0, $p1) {
@@ -646,6 +730,18 @@ function digitBin(d) {
   }
 }
 
+function numFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), intToNat(digitInt(d))); $p1 = rest; continue; }
+    }
+  }
+}
+
 const tenBin = B0(B1(B0(B1(BZ))));
 
 function binFrom($p0, $p1) {
@@ -865,6 +961,71 @@ function quotHint(d, low, high) {
 
 function remHint(d, low, high) {
   return binOfFuel(((($a, $b) => $b === 0n ? 0n : $a % $b))(binInt(high) - binInt(low), binInt(d)), width(high));
+}
+
+function lands(a, b, stepA, stepB, prize) {
+  return $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq(natAdd(natMul(a, numFrom(Z, numDigits(stepA))), natMul(b, numFrom(Z, numDigits(stepB)))), numFrom(Z, numDigits(prize)));
+}
+
+function above(ax, ay, bx, by, px, py, a, b) {
+  return both(lands(a, b, ax, bx, px), lands(a, b, ay, by, py));
+}
+
+function wins(m, a, b) {
+  return above(m.ax, m.ay, m.bx, m.by, m.px, m.py, a, b);
+}
+
+function price(a, b) {
+  return natAdd(natMul(a, S(S(S(Z)))), b);
+}
+
+function prizes(ms, plan) {
+  const $s = ms;
+  switch ($s.tag) {
+    case "Nil": { return Z; }
+    default: return succIf(wins($s.head, plan.a, plan.b), prizes($s.tail, plan.more));
+  }
+}
+
+function tokens($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let ms = $p0;
+    let plan = $p1;
+    let $v = ms;
+    switch ($v.tag) {
+      case "Nil": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let rest = $v.tail; let $v1 = plan; {
+  let a = $v1.a;
+  let b = $v1.b;
+  let more = $v1.more;
+  let $ap = price(a, b);
+  while (true) {
+    if ($ap.tag !== "S") {
+      break;
+    } else {
+}
+    let $an = S(undefined);
+    if ($t === undefined) {
+      $h = $an;
+    } else {
+      $t.pred = $an;
+    }
+    $t = $an;
+    $ap = $ap.pred;
+  }
+  $p0 = rest;
+  $p1 = more;
+  continue;
+} }
+    }
+  }
 }
 
 const three = B1(B1(BZ));
@@ -1153,6 +1314,10 @@ function part1$m$certify(ms) {
     case "Refused": { return Refused($s.why); }
     default: { let t = $s.answer; return part1$m$Certified(MkAnswer(t.won, t.spent), $s.long); }
   }
+}
+
+function shown(t) {
+  return showInt(binInt(t.spent));
 }
 
 function line(name, sign, x, y) {

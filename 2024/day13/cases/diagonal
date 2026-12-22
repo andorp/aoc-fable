@@ -1,0 +1,11 @@
+Button A: X+40, Y+40
+Button B: X+10, Y+10
+Prize: X=20, Y=20
+
+Button A: X+30, Y+30
+Button B: X+20, Y+20
+Prize: X=10, Y=10
+
+Button A: X+7, Y+7
+Button B: X+3, Y+3
+Prize: X=1, Y=1

@@ -1,0 +1,101 @@
+// lib/decadd.fab: two decimal numerals added digit by digit with a carry, proven to be `natAdd` of their numbers.
+//
+//     import { plusNum, plusNumIs } from "../../lib/decadd.fab"
+//
+// Written here (2024 Day 13 part 2, whose prizes are "10000000000000 higher"). A specification that changes a number
+// of the input needs the changed number as a `Num` again (its digits, with their value in binary). `plusNum` writes
+// the sum, for any two numbers and any number of digits, and `plusNumIs` says what it is worth.
+//
+// The digits are added from the last, so the lists here are turned round: `low(ds)` is the number that ds writes
+// with its last digit first (`lowReverse`, `reverseLow`: what `reverse` does to it). A module of its own, since
+// lib/decimal.fab is loaded by days that are close to the checker's stack limit.
+
+import { List, Cons, Nil, reverse, reverseOnto } from "fable:list"
+import { Nat, Z, S, natAdd, natMul, intToNat } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, nextDigit, numeral, numFrom, Num, numDigits, numValue, numOfDigits } from "./decimal.fab"
+import { plusAssoc, plusSwap, plusComm, plusMul } from "./natprops.fab"
+
+// one column: x + y, and one more if there is a carry
+function carryOf(c : Bool) -> Nat = c ? S(Z) : Z
+function stepUp(n : Nat, d : Digit) -> Digit = switch n { Z => d; S(k) => stepUp(k, nextDigit(d)); }
+function sumDigit(x : Digit, y : Digit, c : Bool) -> Digit = stepUp(carryOf(c), stepUp(digitNat(y), x))
+function sumCarry(x : Digit, y : Digit, c : Bool) -> Bool = digitInt(x) + digitInt(y) + (c ? 1 : 0) >= 10
+
+// the digit written and the carry are the sum of the column: 200 cases, by computation
+erased function columnIs(x : Digit, y : Digit, c : Bool)
+    -> Id<Nat>[natAdd(natMul(carryOf(sumCarry(x, y, c)), intToNat(10)), digitNat(sumDigit(x, y, c))), natAdd(carryOf(c), natAdd(digitNat(x), digitNat(y)))] {
+  if (c) {
+    return switch x { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => switch y { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; };
+  }
+  return switch x { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => switch y { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; };
+}
+
+// the sum, last digit first; a number that has run out goes on with zeros
+function addLow(xs : List<Digit>, ys : List<Digit>, c : Bool) -> List<Digit> = switch xs {
+  Nil => switch ys {
+    Nil => c ? Cons(D1, Nil) : Nil;
+    Cons(y, yr) => Cons(sumDigit(D0, y, c), addLow(xs, yr, sumCarry(D0, y, c)));
+  };
+  Cons(x, xr) => switch ys {
+    Nil => Cons(sumDigit(x, D0, c), addLow(xr, ys, sumCarry(x, D0, c)));
+    Cons(y, yr) => Cons(sumDigit(x, y, c), addLow(xr, yr, sumCarry(x, y, c)));
+  };
+}
+
+// the number written last digit first
+function low(ds : List<Digit>) -> Nat = switch ds { Nil => Z; Cons(d, rest) => natAdd(natMul(low(rest), intToNat(10)), digitNat(d)); }
+
+// one column in front of a sum: (r + a + b) t + d is (a t + x) + (b t + y) and the carry that came in
+erased function columnStep(a : Nat, b : Nat, x : Nat, y : Nat, t : Nat, r : Nat, d : Nat, c : Nat, v : Nat, ih : Id<Nat>[v, natAdd(r, natAdd(a, b))],
+    col : Id<Nat>[natAdd(natMul(r, t), d), natAdd(c, natAdd(x, y))]) -> Id<Nat>[natAdd(natMul(v, t), d), natAdd(c, natAdd(natAdd(natMul(a, t), x), natAdd(natMul(b, t), y)))] =
+  trans(cong((z : Nat) => natAdd(natMul(z, t), d), ih),
+    trans(cong((z : Nat) => natAdd(z, d), trans(plusMul(r, natAdd(a, b), t), cong((z : Nat) => natAdd(natMul(r, t), z), plusMul(a, b, t)))),
+      gather(natMul(r, t), natMul(a, t), natMul(b, t), d, c, x, y, col)))
+// (r + (a + b)) + d with r + d = c + (x + y) is c + ((a + x) + (b + y))
+erased function gather(r : Nat, a : Nat, b : Nat, d : Nat, c : Nat, x : Nat, y : Nat, col : Id<Nat>[natAdd(r, d), natAdd(c, natAdd(x, y))])
+    -> Id<Nat>[natAdd(natAdd(r, natAdd(a, b)), d), natAdd(c, natAdd(natAdd(a, x), natAdd(b, y)))] =
+  trans(cong((z : Nat) => natAdd(z, d), plusComm(r, natAdd(a, b))), trans(plusAssoc(natAdd(a, b), r, d), trans(cong((z : Nat) => natAdd(natAdd(a, b), z), col),
+    trans(plusSwap(c, natAdd(a, b), natAdd(x, y)), cong((z : Nat) => natAdd(c, z), pairUp(a, b, x, y))))))
+erased function pairUp(a : Nat, b : Nat, x : Nat, y : Nat) -> Id<Nat>[natAdd(natAdd(a, b), natAdd(x, y)), natAdd(natAdd(a, x), natAdd(b, y))] =
+  trans(plusAssoc(a, b, natAdd(x, y)), trans(cong((z : Nat) => natAdd(a, z), plusSwap(x, b, y)), sym(plusAssoc(a, x, natAdd(b, y)))))
+
+erased function addLowIs(xs : List<Digit>, ys : List<Digit>, c : Bool) -> Id<Nat>[low(addLow(xs, ys, c)), natAdd(carryOf(c), natAdd(low(xs), low(ys)))] = switch xs {
+  Nil => switch ys {
+    Nil => lastCarry(c);
+    Cons(y, yr) => columnStep(Z, low(yr), Z, digitNat(y), intToNat(10), carryOf(sumCarry(D0, y, c)), digitNat(sumDigit(D0, y, c)), carryOf(c), low(addLow(xs, yr, sumCarry(D0, y, c))),
+      addLowIs(xs, yr, sumCarry(D0, y, c)), columnIs(D0, y, c));
+  };
+  Cons(x, xr) => switch ys {
+    Nil => columnStep(low(xr), Z, digitNat(x), Z, intToNat(10), carryOf(sumCarry(x, D0, c)), digitNat(sumDigit(x, D0, c)), carryOf(c), low(addLow(xr, ys, sumCarry(x, D0, c))),
+      addLowIs(xr, ys, sumCarry(x, D0, c)), columnIs(x, D0, c));
+    Cons(y, yr) => columnStep(low(xr), low(yr), digitNat(x), digitNat(y), intToNat(10), carryOf(sumCarry(x, y, c)), digitNat(sumDigit(x, y, c)), carryOf(c), low(addLow(xr, yr, sumCarry(x, y, c))),
+      addLowIs(xr, yr, sumCarry(x, y, c)), columnIs(x, y, c));
+  };
+}
+erased function lastCarry(c : Bool) -> Id<Nat>[low(c ? Cons(D1, Nil) : Nil), natAdd(carryOf(c), Z)] {
+  if (c) { return Refl; }
+  return Refl;
+}
+
+// turning a numeral round, from either side
+erased function lowReverse(ds : List<Digit>, acc : List<Digit>) -> Id<Nat>[low(reverseOnto(ds, acc)), numFrom(low(acc), ds)] = switch ds {
+  Nil => Refl;
+  Cons(d, rest) => lowReverse(rest, Cons(d, acc));
+}
+erased function reverseLow(ds : List<Digit>, acc : List<Digit>) -> Id<Nat>[numeral(reverseOnto(ds, acc)), numFrom(low(ds), acc)] = switch ds {
+  Nil => Refl;
+  Cons(d, rest) => reverseLow(rest, Cons(d, acc));
+}
+
+// the sum of two numbers, as a number with its digits. No digits at all are written 0.
+function plusNum(x : Num, y : Num) -> Num = numOf(reverse(addLow(reverse(numDigits(x)), reverse(numDigits(y)), false)))
+function numOf(ds : List<Digit>) -> Num = switch ds { Nil => numOfDigits(D0, Nil); Cons(d, rest) => numOfDigits(d, rest); }
+erased function numOfIs(ds : List<Digit>) -> Id<Nat>[numValue(numOf(ds)), numeral(ds)] = switch ds { Nil => Refl; Cons(d, rest) => Refl; }
+
+erased function plusNumIs(x : Num, y : Num) -> Id<Nat>[numValue(plusNum(x, y)), natAdd(numValue(x), numValue(y))] =
+  trans(numOfIs(reverse(addLow(reverse(numDigits(x)), reverse(numDigits(y)), false))), trans(reverseLow(addLow(reverse(numDigits(x)), reverse(numDigits(y)), false), Nil),
+    trans(addLowIs(reverse(numDigits(x)), reverse(numDigits(y)), false),
+      trans(cong((z : Nat) => natAdd(z, low(reverse(numDigits(y)))), lowReverse(numDigits(x), Nil)), cong((z : Nat) => natAdd(numValue(x), z), lowReverse(numDigits(y), Nil))))))
+
+export { plusNum, plusNumIs, addLow, addLowIs, low, lowReverse, reverseLow }

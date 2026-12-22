@@ -14,13 +14,14 @@ by whitespace) passed after the input path to every part (to `fable run` after
     scripts/build-js.py                # every day of every year
     scripts/build-js.py 2026           # every day of one year
     scripts/build-js.py 2026/day02     # one day
+    JOBS=9 scripts/build-js.py …       # more cases at a time (each `fable run` can take 1 GB)
 """
 import glob, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
-JOBS = 5      # cases run at the same time; a `fable run` can take 1 GB
+JOBS = int(os.environ.get("JOBS", "5"))      # cases run at the same time; a `fable run` can take 1 GB
 
 def sh(cmd):
     p = subprocess.run(cmd, capture_output=True, text=True)

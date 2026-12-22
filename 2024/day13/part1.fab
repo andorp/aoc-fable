@@ -685,3 +685,6 @@ effect function main() -{IO}-> Unit {
   print(report(exactLines(switch read { Some(t) => t; None => ""; })));
   return {};
 }
+
+export { Machine, MkMachine, lands, above, wins, price, Plan, Home, Play, prizes, tokens, Best, MkBest, Answer, MkAnswer, Outcome, Certified, Refused, certify, shown, shownIs,
+  writeAll, guessOnto }

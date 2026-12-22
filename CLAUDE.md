@@ -233,6 +233,8 @@ and `consTail` to `list.fab`.
 From 2024 Day 13: `cramer.fab` (two linear equations in two unknowns over `Nat`, with no subtraction: `elim`, Cramer's rule with the determinant d given by
 ax · by = ay · bx + d; `misses` + `missNever` and `divides` + `dividesOnly`: v · d + low = high has no solution, or only the quotient, tested in binary with hints from
 `quotHint`, `remHint`; `trade`: with parallel columns, c of one unknown are worth e of the other, so a goal that undoing a trade keeps holds everywhere once it holds below c).
+From its part 2: `decadd.fab` (`plusNum(x, y)`, the sum of two `Num`s written digit by digit with a carry, as a `Num`, with `plusNumIs`: its value is `natAdd` of theirs;
+`addLow` + `addLowIs`, the sum last digit first; `low` with `lowReverse`, `reverseLow`: a numeral read from its last digit).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -478,7 +480,8 @@ what is counted as a parameter of the whole certificate (a specification `W`, a 
 new rule and its law, with straight sections counted by their first fences and a theorem that every section has exactly one (2024 Day 12 part 2), and "as many prizes as possible for the fewest tokens" as two
 bounds over every plan of the whole arcade, with a uniqueness theorem for both numbers and two lemmas that carry a verdict per machine ("this way is the cheapest", or "there is
 none", each about every pair of presses) into them, Cramer's rule in naturals with every difference written as a sum and the other sign by exchanging the axes, and an exchange
-argument as an induction on the presses traded away, for the machines with many winning ways (2024 Day 13).
+argument as an induction on the presses traded away, for the machines with many winning ways (2024 Day 13), and an input changed before the same certified program
+runs on it, the change a function of the specification (numerals added digit by digit, proven), with a theorem that says in the puzzle's words what a changed machine means (2024 Day 13 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2192,6 +2195,16 @@ effect function main() -{IO}-> Unit {
 - **Run a limit before you write it down.** A cap of 100,000 rows was meant as a refusal; just below it the program ran for over 50 s, since `natBin(i)` counts i in unary and
   the rows cost c²/2. At 10,000 it takes a second. Keep a case on each side of a cap, and give the cap its own message.
 - **Weaken a test and its restatement in the proof together** (2024 Day 10 part 2) before saying which step needs it: the first error of four of our variants was only the restatement.
+
+### The release, 0.48.1 (2024 Day 13 part 2)
+
+- **Give a computed part of the specification its own theorem.** `corrected` calls a digit adder with a carry; `correctedMeans` restates "wins the corrected machine" as the puzzle's sum, so a
+  reader trusts that line and not the adder. The output type names the changed list (`Outcome(correctedAll(far, ms))`), so running on the unchanged one is a type error.
+- **Write a second reading of a list in the shape of the first.** `low` (last digit first) as `natAdd(natMul(low(rest), 10), d)`, the shape of `numFrom`'s accumulator, makes both reversal lemmas
+  `Refl` at every step. Written `d + 10 * low(rest)`, each step needs a `plusComm` under `cong((z : Nat) => numFrom(z, rest), …)`, which checks too: `numFrom` at two first
+  arguments is not the budget error of 2024 Day 3 part 2, whose recursive call was under a `+` (here it is a tail call).
+- **200 cases of a finite table are cheap** (`columnIs`, two or-patterns under an `if` on the carry): lib/decadd.fab checks in about 8 s, of which lib/decimal.fab, which it imports, takes 5.5 to 6.
+- **An answer that needs no change of method is what a specification without the estimate buys.** Part 1 left "no more than 100 times" out of `Best`; with it, part 2 would have been a new specification.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

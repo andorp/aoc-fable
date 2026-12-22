@@ -7,12 +7,13 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4875 lines, `js/part1.opt.js`: 1282 lines.
+`js/part1.js`: 4875 lines, `js/part1.opt.js`: 1447 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `480` | same | same |
 | `input` | `37680` | same | same |
+| `cases/carry 5` | `1132 (over the estimate of 100 presses of a button: 1 of the cheapest ways)` | same | same |
 | `cases/collinear-a-cheaper` | `8` | same | same |
 | `cases/collinear-b-cheaper` | `10` | same | same |
 | `cases/collinear-gap` | `4` | same | same |
@@ -20,6 +21,9 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/collinear-tie` | `7` | same | same |
 | `cases/collinear-two-quotients` | `0` | same | same |
 | `cases/cut-short` | `refused: not a list of machines (three lines each, an empty line between two)` | same | same |
+| `cases/diagonal` | `2` | same | same |
+| `cases/distance-bad 1e13` | `280` | same | same |
+| `cases/distance-zero 0` | `280` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/far-prize` | `459236326669 (over the estimate of 100 presses of a button: 1 of the cheapest ways)` | same | same |
 | `cases/leading-zero` | `7` | same | same |
@@ -32,7 +36,43 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/prize-at-start` | `0` | same | same |
 | `cases/too-many-rows` | `refused: two buttons that point the same way need 10007 rows, more than 10000` | same | same |
 | `cases/vertical` | `4` | same | same |
+| `cases/x-only 5` | `0` | same | same |
 | `cases/zero-button` | `40` | same | same |
+| `cases/zero-buttons` | `0` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5068 lines, `js/part2.opt.js`: 1414 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `875318608908` | same | same |
+| `input` | `87550094242995` | same | same |
+| `cases/carry 5` | `1144` | same | same |
+| `cases/collinear-a-cheaper` | `0` | same | same |
+| `cases/collinear-b-cheaper` | `0` | same | same |
+| `cases/collinear-gap` | `0` | same | same |
+| `cases/collinear-off-line` | `0` | same | same |
+| `cases/collinear-tie` | `1000000000007` | same | same |
+| `cases/collinear-two-quotients` | `0` | same | same |
+| `cases/cut-short` | `refused: not a list of machines (three lines each, an empty line between two)` | same | same |
+| `cases/diagonal` | `4583333333339` | same | same |
+| `cases/distance-bad 1e13` | `refused: not a distance: 1e13` | same | same |
+| `cases/distance-zero 0` | `280` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/far-prize` | `0` | same | same |
+| `cases/leading-zero` | `10000000000007` | same | same |
+| `cases/many-rows` | `1002729339` | same | same |
+| `cases/minus-step` | `refused: not a list of machines (three lines each, an empty line between two)` | same | same |
+| `cases/negative-solution` | `0` | same | same |
+| `cases/no-blank-line` | `refused: not a list of machines (three lines each, an empty line between two)` | same | same |
+| `cases/one-remainder` | `0` | same | same |
+| `cases/over-100` | `14000000000700` | same | same |
+| `cases/prize-at-start` | `0` | same | same |
+| `cases/too-many-rows` | `refused: two buttons that point the same way need 10007 rows, more than 10000` | same | same |
+| `cases/vertical` | `0` | same | same |
+| `cases/x-only 5` | `15` | same | same |
+| `cases/zero-button` | `0` | same | same |
 | `cases/zero-buttons` | `0` | same | same |
 
 **All builds agree with `fable run`.**

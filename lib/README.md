@@ -73,6 +73,7 @@ kept apart by the module's path.
 | [`readorder.fab`](readorder.fab) | positions in reading order: `posBefore` (an earlier row, or the same row and an earlier column), `posUpTo`, with `beforeIrr`, `beforeAsym`, `upToNot`, `upToBefore`; `nbBack` (a step there and back, from the neighbour's side); `whereOnly` (every position `where` lists has an element there that passes) | written here (2024 Day 12; its own module since part 2) |
 | [`sum4.fab`](sum4.fab) | `addInt`, `binEqInt` (`binInt` of a sum is the sum, a passing `binEq` is an `Id<Int>`: proofs about `Int` sums without `fable:intprops`), `add4`, `add4Int` (four numbers added in binary, and as `Int`s), `sumOf4` (`sumOf` over four written-out keys with equal summands) | written here (2024 Day 12; its own module since part 2) |
 | [`cramer.fab`](cramer.fab) | two linear equations in two unknowns over `Nat`, x · ax + y · bx = px and x · ay + y · by = py, with no subtraction: `elim` (Cramer's rule: x · d + py · bx = px · by when ax · by = ay · bx + d), one unknown v · d + low = high (`onlyOne`; `divides` + `dividesOnly`: only the quotient; `misses` + `missNever`: none; the hints `quotHint`, `remHint`, untrusted), `trade` (determinant 0: c of one unknown are worth e of the other, so a goal that undoing a trade keeps holds at every solution once it holds below c), `mulPlus` | written here (2024 Day 13) |
+| [`decadd.fab`](decadd.fab) | two numerals added digit by digit with a carry: `plusNum(x, y)`, the sum of two `Num`s as a `Num`, with `plusNumIs` (its value is `natAdd` of theirs, for any lengths); `addLow` + `addLowIs` (the same on lists of digits, last digit first), `low` with `lowReverse`, `reverseLow` (a numeral read from its last digit) | written here (2024 Day 13 part 2) |
 
 Every lemma is an `erased function`, so none of them reaches the JavaScript.
 
@@ -420,6 +421,8 @@ FableScript distribution later. What that will take, as far as we can see:
   Gaussian elimination. `misses`/`divides` are a decision of "v · d + low = high" that a library would return as one `Decided`-like value, with division itself proven in `Bin`
   in place of the hints. `trade` is an exchange argument for one pair of parallel columns; its general form is a well-founded induction on the traded unknown. `mulPlus` repeats
   `fable:natprops`' `mulDistL`.
+- **2024 Day 13 part 2's `decadd.fab`.** Belongs in `decimal.fab`, next to `nextNumeral` (which is `plusNum` with 1, written for lists read from the front); it is a module of its own only
+  because of the checker's stack (below). A library would add the product by a digit, and a numeral type whose list is kept last digit first, where no reversal is needed.
 - **Small modules.** The release's checker recurses once per recorded argument over every module a file loads, so a lemma costs every
   day that imports its module, needed or not. Put a lemma that few days need in a module of its own, and import a one-line lemma from the
   smallest module that can hold it (`ltDown` moved from `reach.fab` to `natprops.fab` for that reason, and `consHead`/`consTail` from `cut.fab` to `list.fab`).
