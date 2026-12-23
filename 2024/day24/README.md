@@ -107,8 +107,11 @@ A device breaks one of these: refused, with a message. Is refusing right? The pu
 The proof that `AllRead` asks for is what makes the answer unique. Without it, stopping early would be allowed, and `oneNumber` is refused at the case "one reading has ended, the other goes on":
 
 ```
-type error: cannot unify (w : Wire, Elem<Wire>[w, names …], OnDevice(d)[w]) -> IsTrue(true) with (w : Wire, Elem<Wire>[w, names …], OnDevice(d)[w]) -> Absurd
+  ThenBit<w, rest, v, more>(here, later) => switch none(w, Here, carriesOn(d, w, v, here)) { };
+type error: a proposition eliminates only into a proposition; the exception is an empty one (ex-falso)
 ```
+
+`none(…)` was a contradiction, and now it is a proof of nothing. (The helper `endsToo` spells the field's type out, and was changed with it.) The program's own certificate doesn't notice: with the uniqueness proof deleted as well, the file checks.
 
 ## 6. The answer
 
@@ -142,7 +145,7 @@ The table and the queue find a wire by a number, its name read in base 36. Our f
 Both examples and the input were right, because none of them has such a pair. Our random generator wouldn't have shown it either: all its names ended in a digit. A generated chain of 2,220 gates did: it was refused. The number is trusted for nothing, and the test of the table noticed that a signal was missing, so there was no wrong
 answer at any time. But it was a refusal of a good device, with a message that blamed the device ("a wire gets two different values").
 
-Three things changed. `lib/alnum.fab` has a pin that the 36 codes are 0 to 35 (`codesApart`), and the old numbering doesn't check. `cases/similar-names` and the sweep now have such names. And the message says what is known: `a wire gets two different values, or the search missed one`.
+Three things changed. `lib/alnum.fab` has a pin that the 36 codes are 0 to 35 (`codesApart`), and the old numbering doesn't check. `cases/similar-names` and the sweep now have such names: with the old codes, the case is refused and 9 of 400 random devices differ from the reference. And the message says what is known: `a wire gets two different values, or the search missed one`.
 
 *A certificate turns wrong answers into refusals. It doesn't tell you that a refusal is your own fault.*
 

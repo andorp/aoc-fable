@@ -227,7 +227,7 @@ FableScript distribution later. What that will take, as far as we can see:
   "group by a key, nothing lost", which a distribution would offer for any total map (and with its converse, that every element of a group
   has its key, which our proof didn't need). `odd`, `half` and the N19 laws belong in `fable:nat` and its properties; `halfFuel` is the
   measure lemma for any recursion that halves, and a `decreasing` that accepted `half` would make it unnecessary.
-- **2025 Day 11's pieces.** `letters.fab` exists because the release can't turn `eq` on `String`s into an `Id`: with a law `IsTrue(eq(a, b)) -> Id<String>[a, b]`
+- **2025 Day 11's pieces.** `letters.fab` exists because 0.48.0 couldn't turn `eq` on `String`s into an `Id` (0.48.1 can: `strEqSound` in `fable:stringprops`, which loads `fable:intprops`): with a law `IsTrue(eq(a, b)) -> Id<String>[a, b]`
   in `fable:string` (an axiom of the primitive), names could stay strings and the module could go. Until then it is a small alphabet type; a distribution
   version would derive the 676-case `letterSound` (a derived `Eq` on an enumeration could come with its soundness, as `has <LawfulEq>`), offer the other
   characters, and read a word with a proven parser instead of a guess. `wordCode` is base 27 and grows with the length of the word: a hash would route as

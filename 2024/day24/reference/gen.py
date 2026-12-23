@@ -2,7 +2,7 @@
 """2024 Day 24: make a device.
 
     python3 2024/day24/reference/gen.py random SEED     # a few gates, often with a broken promise
-    python3 2024/day24/reference/gen.py chain N         # x00 through N gates in a row into z00 (N <= 40000: names have three characters)
+    python3 2024/day24/reference/gen.py chain N         # x00 through N gates in a row into z00 (N <= 29808: names have three characters)
     python3 2024/day24/reference/gen.py wide N          # N gates that all read x00 and y00, in 46 z wires
 
 `random` keeps some z wires in order, and with small probabilities adds a gate that closes a loop, a second gate or start for a wire,
@@ -58,13 +58,20 @@ def names():
                 yield a + b + c
 
 
+def enough(n):
+    if n > 23 * 36 * 36:
+        sys.exit("gen.py: at most 29808 gates")
+
+
 def chain(n):
+    enough(n)
     seq = [w for w, _ in zip(names(), range(n - 1))]
     wires = ["x00"] + seq + ["z00"]
     return device([("x00", 1), ("y00", 0)], [(a, "XOR", "y00", b) for a, b in zip(wires, wires[1:])][::-1])
 
 
 def wide(n):
+    enough(n)
     zs = [(("x00", "OR", "y00", f"z{i:02}")) for i in range(46)]
     return device([("x00", 1), ("y00", 0)], [("x00", "AND", "y00", w) for w, _ in zip(names(), range(n))] + zs)
 
