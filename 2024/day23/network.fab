@@ -1,0 +1,314 @@
+// 2024 Day 23: the network, which both parts share. Names and their order, what "connected" means, a table that says so, and reading.
+//
+// Not a program: part1.fab and part2.fab import it. It is a file of its own so that part 2 doesn't load part 1's proofs about counting:
+// with them the release's checker runs out of stack (README, "Part 2").
+
+import { List, Cons, Nil } from "fable:list"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR, andI, Or, orCase, oneOf2, oneOf3, And, andOf, andFst, andSnd, refute } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { Letter, letterText, letterOf, letterEq, letterSound, letterRefl } from "../../lib/letters.fab"
+import { ByLetter, letterAt, letterTab, tabAt, letterPut, putAt, letters, lettersIn, letterLt, letterIrr, letterTrans, letterWhich } from "../../lib/byletter.fab"
+import { product, productIn } from "../../lib/product.fab"
+import { Elem, Here, There, elemCase, elemStep } from "../../lib/elem.fab"
+import { Ascending, NothingAfter, Smallest, sameMembers } from "../../lib/ascending.fab"
+
+// ---------------------------------------------------------------------------
+// 1. Computers and their names
+// ---------------------------------------------------------------------------
+
+// Challenge: "the computer named kh". Two lower-case letters: no other name can be written
+data Computer { MkComputer(first : Letter, second : Letter) }
+
+// Challenge: "Each line of text in the network map represents a single connection"
+data Link { MkLink(x : Computer, y : Computer) }
+const Network : Type = List<Link>;
+
+// Helper: how a name and a line are written
+function named(c : Computer) -> String = strcat(letterText(c.first), letterText(c.second))
+function lineOf(l : Link) -> String = strcat(named(l.x), strcat("-", named(l.y)))
+
+// Helper: the same name, letter by letter; a test that is right both ways
+function sameName(a : Computer, b : Computer) -> Bool = switch a { MkComputer(l, m) => switch b { MkComputer(p, q) => letterEq(l, p) ? letterEq(m, q) : false; }; }
+erased function nameSound(a : Computer, b : Computer) -> (h : IsTrue(sameName(a, b))) -> Id<Computer>[a, b] = switch a {
+  MkComputer(l, m) => switch b { MkComputer(p, q) => (h) => trans(cong((z : Letter) => MkComputer(z, m), letterSound(l, p, andL(letterEq(l, p), letterEq(m, q), h))),
+    cong((z : Letter) => MkComputer(p, z), letterSound(m, q, andR(letterEq(l, p), letterEq(m, q), h)))); };
+}
+erased function nameRefl(a : Computer) -> IsTrue(sameName(a, a)) = switch a { MkComputer(l, m) => andI(letterEq(l, l), letterEq(m, m), letterRefl(l), letterRefl(m)); }
+
+// Challenge: "aq,cg,yn", each set in alphabetical order: the first letter decides, and the second one if the first are the same
+function before(a : Computer, b : Computer) -> Bool = switch a { MkComputer(l, m) => switch b { MkComputer(p, q) => letterLt(l, p) ? true : (letterEq(l, p) ? letterLt(m, q) : false); }; }
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "Connections aren't directional"
+prop Connected(net : Network, a : Computer, b : Computer) { AsListed(e : Elem<Link>[MkLink(a, b), net]) | TurnedRound(e : Elem<Link>[MkLink(b, a), net]) }
+
+// Challenge: "sets of three computers". Any three names; `Party` says when they are the set, written in order
+data Trio { MkTrio(a : Computer, b : Computer, c : Computer) }
+
+// Challenge: "each computer in the set is connected to the other two computers"
+prop Party(net : Network, t : Trio) {
+  MkParty(ab : IsTrue(before(t.a, t.b)), bc : IsTrue(before(t.b, t.c)),
+    first : Connected(net, t.a, t.b), second : Connected(net, t.a, t.c), third : Connected(net, t.b, t.c))
+}
+// ---------------------------------------------------------------------------
+// 3. One set, one trio
+// ---------------------------------------------------------------------------
+
+// Helper: the laws of the alphabetical order
+erased function beforeIrr(a : Computer) -> Id<Bool>[before(a, a), false] = switch a { MkComputer(l, m) => irrBy(letterLt(l, l), letterEq(l, l), letterLt(m, m), letterIrr(l), letterIrr(m)); }
+erased function irrBy(u : Bool, s : Bool, v : Bool, eu : Id<Bool>[u, false], ev : Id<Bool>[v, false]) -> Id<Bool>[u ? true : (s ? v : false), false] {
+  if (u) { return eu; }
+  if (s) { return ev; }
+  return Refl;
+}
+erased function beforeTrans(a : Computer, b : Computer, c : Computer, ab : IsTrue(before(a, b)), bc : IsTrue(before(b, c))) -> IsTrue(before(a, c)) = transAt(a, b, c)(ab)(bc)
+erased function transAt(a : Computer, b : Computer, c : Computer) -> (ab : IsTrue(before(a, b))) -> (bc : IsTrue(before(b, c))) -> IsTrue(before(a, c)) = switch a {
+  MkComputer(l, m) => switch b { MkComputer(p, q) => switch c { MkComputer(u, v) => (ab) => (bc) =>
+    orCase<IsTrue(letterLt(l, p)), IsTrue(both(letterEq(l, p), letterLt(m, q))), IsTrue(before(MkComputer(l, m), MkComputer(u, v)))>(oneOf2(letterLt(l, p), both(letterEq(l, p), letterLt(m, q)), ab))(
+      (lp) => orCase<IsTrue(letterLt(p, u)), IsTrue(both(letterEq(p, u), letterLt(q, v))), IsTrue(before(MkComputer(l, m), MkComputer(u, v)))>(oneOf2(letterLt(p, u), both(letterEq(p, u), letterLt(q, v)), bc))(
+        (pu) => byFirst(l, m, u, v, letterTrans(l, p, u, lp, pu)))(
+        (pu) => byFirst(l, m, u, v, transport((z : Letter) => IsTrue(letterLt(l, z)), letterSound(p, u, andL(letterEq(p, u), letterLt(q, v), pu)))(lp))))(
+      (lp) => orCase<IsTrue(letterLt(p, u)), IsTrue(both(letterEq(p, u), letterLt(q, v))), IsTrue(before(MkComputer(l, m), MkComputer(u, v)))>(oneOf2(letterLt(p, u), both(letterEq(p, u), letterLt(q, v)), bc))(
+        (pu) => byFirst(l, m, u, v, transport((z : Letter) => IsTrue(letterLt(z, u)), sym(letterSound(l, p, andL(letterEq(l, p), letterLt(m, q), lp))))(pu)))(
+        (pu) => bySecond(l, m, u, v, trans(letterSound(l, p, andL(letterEq(l, p), letterLt(m, q), lp)), letterSound(p, u, andL(letterEq(p, u), letterLt(q, v), pu))),
+          letterTrans(m, q, v, andR(letterEq(l, p), letterLt(m, q), lp), andR(letterEq(p, u), letterLt(q, v), pu)))));
+  }; };
+}
+erased function byFirst(l : Letter, m : Letter, u : Letter, v : Letter, h : IsTrue(letterLt(l, u))) -> IsTrue(before(MkComputer(l, m), MkComputer(u, v))) = orFirst(letterLt(l, u), letterEq(l, u) ? letterLt(m, v) : false, h)
+erased function orFirst(x : Bool, y : Bool, h : IsTrue(x)) -> IsTrue(x ? true : y) {
+  if (x) { return trivial; }
+  return switch h { };
+}
+erased function bySecond(l : Letter, m : Letter, u : Letter, v : Letter, e : Id<Letter>[l, u], h : IsTrue(letterLt(m, v))) -> IsTrue(before(MkComputer(l, m), MkComputer(u, v))) =
+  transport((z : Letter) => IsTrue(before(MkComputer(l, m), MkComputer(z, v))), e)(orSecond(letterLt(l, l), letterEq(l, l), letterLt(m, v), letterRefl(l), h))
+erased function orSecond(x : Bool, s : Bool, y : Bool, hs : IsTrue(s), hy : IsTrue(y)) -> IsTrue(x ? true : (s ? y : false)) {
+  if (x) { return trivial; }
+  if (s) { return hy; }
+  return switch hs { };
+}
+// Helper: of two computers with different names, one is before the other
+erased function whichFirst(a : Computer, b : Computer) -> (no : Id<Bool>[sameName(a, b), false]) -> Or(IsTrue(before(a, b)), IsTrue(before(b, a))) = switch a {
+  MkComputer(l, m) => switch b { MkComputer(p, q) => (no) =>
+    orCase<IsTrue(letterEq(l, p)), Or(IsTrue(letterLt(l, p)), IsTrue(letterLt(p, l))), Or(IsTrue(before(MkComputer(l, m), MkComputer(p, q))), IsTrue(before(MkComputer(p, q), MkComputer(l, m))))>(oneOf3(letterEq(l, p), letterLt(l, p), letterLt(p, l), letterWhich(l, p)))(
+      (e) => orCase<IsTrue(letterEq(m, q)), Or(IsTrue(letterLt(m, q)), IsTrue(letterLt(q, m))), Or(IsTrue(before(MkComputer(l, m), MkComputer(p, q))), IsTrue(before(MkComputer(p, q), MkComputer(l, m))))>(oneOf3(letterEq(m, q), letterLt(m, q), letterLt(q, m), letterWhich(m, q)))(
+        (f) => switch refute(sameName(MkComputer(l, m), MkComputer(p, q)), no, andI(letterEq(l, p), letterEq(m, q), e, f)) { })(
+        (o) => orCase<IsTrue(letterLt(m, q)), IsTrue(letterLt(q, m)), Or(IsTrue(before(MkComputer(l, m), MkComputer(p, q))), IsTrue(before(MkComputer(p, q), MkComputer(l, m))))>(o)(
+          (h) => InL(bySecond(l, m, p, q, letterSound(l, p, e), h)))((h) => InR(bySecond(p, q, l, m, sym(letterSound(l, p, e)), h)))))(
+      (o) => orCase<IsTrue(letterLt(l, p)), IsTrue(letterLt(p, l)), Or(IsTrue(before(MkComputer(l, m), MkComputer(p, q))), IsTrue(before(MkComputer(p, q), MkComputer(l, m))))>(o)(
+        (h) => InL(byFirst(l, m, p, q, h)))((h) => InR(byFirst(p, q, l, m, h))));
+  };
+}
+
+// Helper: three computers as a list, and the members of a trio
+function three(x : Computer, y : Computer, z : Computer) -> List<Computer> = Cons(x, Cons(y, Cons(z, Nil)))
+function members(t : Trio) -> List<Computer> = three(t.a, t.b, t.c)
+erased function eachOf(P : (Computer) -> Prop, x : Computer, y : Computer, z : Computer, hx : P(x), hy : P(y), hz : P(z), u : Computer, e : Elem<Computer>[u, three(x, y, z)]) -> P(u) =
+  elemCase<Computer, P(u)>(u, x, Cons(y, Cons(z, Nil)), e)((s) => transport<Computer, x, u>(P, sym(s))(hx))((e2) =>
+    elemCase<Computer, P(u)>(u, y, Cons(z, Nil), e2)((s) => transport<Computer, y, u>(P, sym(s))(hy))((e3) =>
+      elemCase<Computer, P(u)>(u, z, Nil, e3)((s) => transport<Computer, z, u>(P, sym(s))(hz))((e4) => switch e4 { })))
+
+// Challenge: "sets of three". The computers of a party are in ascending order ...
+erased function partyUp(net : Network, t : Trio, p : Party(net, t)) -> Ascending<Computer>(before)[members(t)] =
+  Smallest<Computer, before, t.a, Cons(t.b, Cons(t.c, Nil))>((y, e) => eachAfter(net, t, p, y, e),
+    Smallest<Computer, before, t.b, Cons(t.c, Nil)>((y, e) => elemCase<Computer, IsTrue(before(t.b, y))>(y, t.c, Nil, e)((s) => transport((z : Computer) => IsTrue(before(t.b, z)), sym(s))(secondUp(net, t, p)))((l) => switch l { }),
+      Smallest<Computer, before, t.c, Nil>((y, e) => switch e { }, NothingAfter<Computer, before>)))
+erased function firstUp(net : Network, t : Trio, p : Party(net, t)) -> IsTrue(before(t.a, t.b)) = switch p { MkParty(ab, bc, f, s, d) => ab; }
+erased function secondUp(net : Network, t : Trio, p : Party(net, t)) -> IsTrue(before(t.b, t.c)) = switch p { MkParty(ab, bc, f, s, d) => bc; }
+erased function eachAfter(net : Network, t : Trio, p : Party(net, t), y : Computer, e : Elem<Computer>[y, Cons(t.b, Cons(t.c, Nil))]) -> IsTrue(before(t.a, y)) =
+  elemCase<Computer, IsTrue(before(t.a, y))>(y, t.b, Cons(t.c, Nil), e)((s) => transport((z : Computer) => IsTrue(before(t.a, z)), sym(s))(firstUp(net, t, p)))((l) =>
+    elemCase<Computer, IsTrue(before(t.a, y))>(y, t.c, Nil, l)((s) => transport((z : Computer) => IsTrue(before(t.a, z)), sym(s))(beforeTrans(t.a, t.b, t.c, firstUp(net, t, p), secondUp(net, t, p))))((m) => switch m { }))
+
+// ... so two parties with the same computers are the same trio: no set is counted twice
+erased function oneSpelling(net : Network, t : Trio, u : Trio, p : Party(net, t), q : Party(net, u),
+    to : (c : Computer, e : Elem<Computer>[c, members(t)]) -> Elem<Computer>[c, members(u)], from : (c : Computer, e : Elem<Computer>[c, members(u)]) -> Elem<Computer>[c, members(t)]) -> Id<List<Computer>>[members(t), members(u)] =
+  sameMembers<Computer>(before, beforeIrr, beforeTrans, sameName, nameRefl, (x, y, h) => nameSound(x, y)(h), members(t), members(u), partyUp(net, t, p))(partyUp(net, u, q))(to)(from)
+
+// Helper: a connection the other way round
+erased function turned(net : Network, a : Computer, b : Computer, h : Connected(net, a, b)) -> Connected(net, b, a) = switch h { AsListed(e) => TurnedRound(e); TurnedRound(e) => AsListed(e); }
+
+// and any three computers, all connected and with different names, are the computers of a party: no set is left out
+prop Spelled(net : Network, x : Computer, y : Computer, z : Computer) {
+  MkSpelled(t : Trio, p : Party(net, t), to : (c : Computer, e : Elem<Computer>[c, three(x, y, z)]) -> Elem<Computer>[c, members(t)], from : (c : Computer, e : Elem<Computer>[c, members(t)]) -> Elem<Computer>[c, three(x, y, z)])
+}
+// Helper: a, b, c in ascending order, and each of the two lists has the other's elements
+erased function inOrderIs(net : Network, x : Computer, y : Computer, z : Computer, a : Computer, b : Computer, c : Computer, p : Party(net, MkTrio(a, b, c)),
+    ex : Elem<Computer>[x, three(a, b, c)], ey : Elem<Computer>[y, three(a, b, c)], ez : Elem<Computer>[z, three(a, b, c)],
+    ea : Elem<Computer>[a, three(x, y, z)], eb : Elem<Computer>[b, three(x, y, z)], ec : Elem<Computer>[c, three(x, y, z)]) -> Spelled(net, x, y, z) =
+  MkSpelled(MkTrio(a, b, c), p, (u, e) => eachOf((v : Computer) => Elem<Computer>[v, three(a, b, c)], x, y, z, ex, ey, ez, u, e), (u, e) => eachOf((v : Computer) => Elem<Computer>[v, three(x, y, z)], a, b, c, ea, eb, ec, u, e))
+erased function spelled(net : Network, x : Computer, y : Computer, z : Computer, xy : Connected(net, x, y), xz : Connected(net, x, z), yz : Connected(net, y, z),
+    nxy : Id<Bool>[sameName(x, y), false], nxz : Id<Bool>[sameName(x, z), false], nyz : Id<Bool>[sameName(y, z), false]) -> Spelled(net, x, y, z) =
+  orCase<IsTrue(before(x, y)), IsTrue(before(y, x)), Spelled(net, x, y, z)>(whichFirst(x, y)(nxy))(
+    (a) => orCase<IsTrue(before(y, z)), IsTrue(before(z, y)), Spelled(net, x, y, z)>(whichFirst(y, z)(nyz))(
+      (b) => inOrderIs(net, x, y, z, x, y, z, MkParty(a, b, xy, xz, yz), Here, There(Here), There(There(Here)), Here, There(Here), There(There(Here))))(
+      (b) => orCase<IsTrue(before(x, z)), IsTrue(before(z, x)), Spelled(net, x, y, z)>(whichFirst(x, z)(nxz))(
+        (c) => inOrderIs(net, x, y, z, x, z, y, MkParty(c, b, xz, xy, turned(net, y, z, yz)), Here, There(There(Here)), There(Here), Here, There(There(Here)), There(Here)))(
+        (c) => inOrderIs(net, x, y, z, z, x, y, MkParty(c, a, turned(net, x, z, xz), turned(net, y, z, yz), xy), There(Here), There(There(Here)), Here, There(There(Here)), Here, There(Here)))))(
+    (a) => orCase<IsTrue(before(x, z)), IsTrue(before(z, x)), Spelled(net, x, y, z)>(whichFirst(x, z)(nxz))(
+      (b) => inOrderIs(net, x, y, z, y, x, z, MkParty(a, b, turned(net, x, y, xy), yz, xz), There(Here), Here, There(There(Here)), There(Here), Here, There(There(Here))))(
+      (b) => orCase<IsTrue(before(y, z)), IsTrue(before(z, y)), Spelled(net, x, y, z)>(whichFirst(y, z)(nyz))(
+        (c) => inOrderIs(net, x, y, z, y, z, x, MkParty(c, b, yz, turned(net, x, y, xy), turned(net, x, z, xz)), There(There(Here)), Here, There(Here), There(Here), There(There(Here)), Here))(
+        (c) => inOrderIs(net, x, y, z, z, y, x, MkParty(c, a, turned(net, y, z, yz), turned(net, x, z, xz), turned(net, x, y, xy)), There(There(Here)), There(Here), Here, There(There(Here)), There(Here), Here))))
+
+// ---------------------------------------------------------------------------
+// 4. A table with an entry for every name
+// ---------------------------------------------------------------------------
+
+// Helper: two letters, two steps, and there is always something there
+const Wired : Type = ByLetter<ByLetter<Bool>>;
+const Wires : Type = ByLetter<ByLetter<Wired>>;
+function nameAt<V>(t : ByLetter<ByLetter<V>>, c : Computer) -> V = switch c { MkComputer(l, m) => letterAt<V>(letterAt<ByLetter<V>>(t, l), m); }
+function nameTab<V>(f : (Computer) -> V) -> ByLetter<ByLetter<V>> = letterTab<ByLetter<V>>((l : Letter) => letterTab<V>((m : Letter) => f(MkComputer(l, m))))
+erased function nameTabAt<V>(f : (Computer) -> V, c : Computer) -> Id<V>[nameAt<V>(nameTab<V>(f), c), f(c)] = switch c {
+  MkComputer(l, m) => trans(cong((r : ByLetter<V>) => letterAt<V>(r, m), tabAt<ByLetter<V>>((k : Letter) => letterTab<V>((n : Letter) => f(MkComputer(k, n))), l)), tabAt<V>((n : Letter) => f(MkComputer(l, n)), m));
+}
+function namePut<V>(t : ByLetter<ByLetter<V>>, c : Computer, v : V) -> ByLetter<ByLetter<V>> = switch c { MkComputer(l, m) => letterPut<ByLetter<V>>(t, l, letterPut<V>(letterAt<ByLetter<V>>(t, l), m, v)); }
+// Helper: after a put, v at c and what was there at every other name
+erased function namePutAt<V>(t : ByLetter<ByLetter<V>>, c : Computer, v : V, d : Computer) -> Id<V>[nameAt<V>(namePut<V>(t, c, v), d), sameName(c, d) ? v : nameAt<V>(t, d)] = switch c {
+  MkComputer(l, m) => switch d { MkComputer(p, q) =>
+    trans(cong((r : ByLetter<V>) => letterAt<V>(r, q), putAt<ByLetter<V>>(t, l, letterPut<V>(letterAt<ByLetter<V>>(t, l), m, v), p)), putBy<V>(t, l, m, v, p, q, letterEq(l, p), (h) => letterSound(l, p, h))); };
+}
+erased function putBy<V>(t : ByLetter<ByLetter<V>>, l : Letter, m : Letter, v : V, p : Letter, q : Letter, s : Bool, sound : (h : IsTrue(s)) -> Id<Letter>[l, p])
+    -> Id<V>[letterAt<V>(s ? letterPut<V>(letterAt<ByLetter<V>>(t, l), m, v) : letterAt<ByLetter<V>>(t, p), q), (s ? letterEq(m, q) : false) ? v : letterAt<V>(letterAt<ByLetter<V>>(t, p), q)] {
+  if (s) { return trans(putAt<V>(letterAt<ByLetter<V>>(t, l), m, v, q), cong((z : Letter) => letterEq(m, q) ? v : letterAt<V>(letterAt<ByLetter<V>>(t, z), q), sound(trivial))); }
+  return Refl;
+}
+
+// Challenge: "a list of every connection between two computers". A yes or no for every two names: a row for a, and in it a cell for b.
+// The rows and cells are of any kinds T and R that can be read and written. The proofs know of them only the law of writing (`rowLaw`,
+// `cellLaw`: v at c, and what was there elsewhere), since a look-up in
+// a real table that is still a call, like `addAll(…)`, costs the checker about two seconds each time a type mentions it
+function has<T, R>(rowAt : (T, Computer) -> R, cellAt : (R, Computer) -> Bool, t : T, a : Computer, b : Computer) -> Bool = cellAt(rowAt(t, a), b)
+function put<T, R>(rowAt : (T, Computer) -> R, rowPut : (T, Computer, R) -> T, cellAt : (R, Computer) -> Bool, cellPut : (R, Computer, Bool) -> R, t : T, a : Computer, b : Computer) -> T = rowPut(t, a, cellPut(rowAt(t, a), b, true))
+// Challenge: "tc-kh would mean exactly the same thing". Each line, both ways round. A loop
+function addAll<T>(add : (T, Computer, Computer) -> T, links : Network, t : T) -> T = switch links { Nil => t; Cons(l, more) => switch l { MkLink(a, b) => addAll<T>(add, more, add(add(t, a, b), b, a)); }; }
+
+// Helper: a yes after a put is new, or it was there. s is `sameName(a, x)`, then `sameName(b, y)`
+erased function putOnly<T, R>(rowAt : (T, Computer) -> R, rowPut : (T, Computer, R) -> T, cellAt : (R, Computer) -> Bool, cellPut : (R, Computer, Bool) -> R,
+    rowLaw : (t : T, c : Computer, v : R, d : Computer) -> Id<R>[rowAt(rowPut(t, c, v), d), sameName(c, d) ? v : rowAt(t, d)],
+    cellLaw : (r : R, c : Computer, v : Bool, d : Computer) -> Id<Bool>[cellAt(cellPut(r, c, v), d), sameName(c, d) ? v : cellAt(r, d)],
+    net : Network, t : T, a : Computer, b : Computer, x : Computer, y : Computer, here : Connected(net, a, b), old : (h : IsTrue(has<T, R>(rowAt, cellAt, t, x, y))) -> Connected(net, x, y),
+    h : IsTrue(has<T, R>(rowAt, cellAt, put<T, R>(rowAt, rowPut, cellAt, cellPut, t, a, b), x, y))) -> Connected(net, x, y) =
+  onlyBy<T, R>(rowAt, rowPut, cellAt, cellPut, cellLaw, net, t, a, b, x, y, here, old, sameName(a, x), (s) => nameSound(a, x)(s),
+    transport((z : R) => IsTrue(cellAt(z, y)), rowLaw(t, a, cellPut(rowAt(t, a), b, true), x))(h))
+erased function onlyBy<T, R>(rowAt : (T, Computer) -> R, rowPut : (T, Computer, R) -> T, cellAt : (R, Computer) -> Bool, cellPut : (R, Computer, Bool) -> R,
+    cellLaw : (r : R, c : Computer, v : Bool, d : Computer) -> Id<Bool>[cellAt(cellPut(r, c, v), d), sameName(c, d) ? v : cellAt(r, d)],
+    net : Network, t : T, a : Computer, b : Computer, x : Computer, y : Computer, here : Connected(net, a, b), old : (h : IsTrue(has<T, R>(rowAt, cellAt, t, x, y))) -> Connected(net, x, y),
+    s : Bool, sound : (h : IsTrue(s)) -> Id<Computer>[a, x], h : IsTrue(cellAt(s ? cellPut(rowAt(t, a), b, true) : rowAt(t, x), y))) -> Connected(net, x, y) {
+  if (s) { return inRow(net, cellAt(rowAt(t, a), y), a, b, x, y, here, (k) => old(transport((z : Computer) => IsTrue(has<T, R>(rowAt, cellAt, t, z, y)), sound(trivial))(k)), sound(trivial), sameName(b, y), (k) => nameSound(b, y)(k),
+    transport((z : Bool) => IsTrue(z), cellLaw(rowAt(t, a), b, true, y))(h)); }
+  return old(h);
+}
+erased function inRow(net : Network, was : Bool, a : Computer, b : Computer, x : Computer, y : Computer, here : Connected(net, a, b), old : (h : IsTrue(was)) -> Connected(net, x, y),
+    e : Id<Computer>[a, x], s : Bool, sound : (h : IsTrue(s)) -> Id<Computer>[b, y], h : IsTrue(s ? true : was)) -> Connected(net, x, y) {
+  if (s) { return transport((z : Computer) => Connected(net, x, z), sound(trivial))(transport((z : Computer) => Connected(net, z, b), e)(here)); }
+  return old(h);
+}
+// Helper: the new yes is there, and the old ones stay
+erased function putHere<T, R>(rowAt : (T, Computer) -> R, rowPut : (T, Computer, R) -> T, cellAt : (R, Computer) -> Bool, cellPut : (R, Computer, Bool) -> R,
+    rowLaw : (t : T, c : Computer, v : R, d : Computer) -> Id<R>[rowAt(rowPut(t, c, v), d), sameName(c, d) ? v : rowAt(t, d)],
+    cellLaw : (r : R, c : Computer, v : Bool, d : Computer) -> Id<Bool>[cellAt(cellPut(r, c, v), d), sameName(c, d) ? v : cellAt(r, d)],
+    t : T, a : Computer, b : Computer) -> IsTrue(has<T, R>(rowAt, cellAt, put<T, R>(rowAt, rowPut, cellAt, cellPut, t, a, b), a, b)) =
+  transport((z : R) => IsTrue(cellAt(z, b)), sym(rowLaw(t, a, cellPut(rowAt(t, a), b, true), a)))(
+    transport((z : R) => IsTrue(cellAt(z, b)), sym(whenSame<R>(sameName(a, a), cellPut(rowAt(t, a), b, true), rowAt(t, a), nameRefl(a))))(
+      transport((z : Bool) => IsTrue(z), sym(cellLaw(rowAt(t, a), b, true, b)))(orFirst(sameName(b, b), cellAt(rowAt(t, a), b), nameRefl(b)))))
+erased function whenSame<R>(s : Bool, u : R, v : R, hs : IsTrue(s)) -> Id<R>[s ? u : v, u] {
+  if (s) { return Refl; }
+  return switch hs { };
+}
+erased function putStays<T, R>(rowAt : (T, Computer) -> R, rowPut : (T, Computer, R) -> T, cellAt : (R, Computer) -> Bool, cellPut : (R, Computer, Bool) -> R,
+    rowLaw : (t : T, c : Computer, v : R, d : Computer) -> Id<R>[rowAt(rowPut(t, c, v), d), sameName(c, d) ? v : rowAt(t, d)],
+    cellLaw : (r : R, c : Computer, v : Bool, d : Computer) -> Id<Bool>[cellAt(cellPut(r, c, v), d), sameName(c, d) ? v : cellAt(r, d)],
+    t : T, a : Computer, b : Computer, x : Computer, y : Computer, h : IsTrue(has<T, R>(rowAt, cellAt, t, x, y))) -> IsTrue(has<T, R>(rowAt, cellAt, put<T, R>(rowAt, rowPut, cellAt, cellPut, t, a, b), x, y)) =
+  transport((z : R) => IsTrue(cellAt(z, y)), sym(rowLaw(t, a, cellPut(rowAt(t, a), b, true), x)))(staysBy<T, R>(rowAt, rowPut, cellAt, cellPut, cellLaw, t, a, b, x, y, sameName(a, x), (s) => nameSound(a, x)(s), h))
+erased function staysBy<T, R>(rowAt : (T, Computer) -> R, rowPut : (T, Computer, R) -> T, cellAt : (R, Computer) -> Bool, cellPut : (R, Computer, Bool) -> R,
+    cellLaw : (r : R, c : Computer, v : Bool, d : Computer) -> Id<Bool>[cellAt(cellPut(r, c, v), d), sameName(c, d) ? v : cellAt(r, d)],
+    t : T, a : Computer, b : Computer, x : Computer, y : Computer, s : Bool, sound : (h : IsTrue(s)) -> Id<Computer>[a, x], h : IsTrue(has<T, R>(rowAt, cellAt, t, x, y))) -> IsTrue(cellAt(s ? cellPut(rowAt(t, a), b, true) : rowAt(t, x), y)) {
+  if (s) { return transport((z : Bool) => IsTrue(z), sym(cellLaw(rowAt(t, a), b, true, y)))(orLast(sameName(b, y), cellAt(rowAt(t, a), y), transport((z : Computer) => IsTrue(has<T, R>(rowAt, cellAt, t, z, y)), sym(sound(trivial)))(h))); }
+  return h;
+}
+erased function orLast(x : Bool, y : Bool, h : IsTrue(y)) -> IsTrue(x ? true : y) {
+  if (x) { return trivial; }
+  return h;
+}
+
+// THE TABLE IS THE NETWORK, first half: a yes has a line. For the lines `rest` of the network still to come, and any table where
+// `only` holds: what is there after a put was put there, or was there before
+erased function yesHasLine<T>(add : (T, Computer, Computer) -> T, reads : (T, Computer, Computer) -> Bool, net : Network,
+    only : (t : T, a : Computer, b : Computer, x : Computer, y : Computer, here : Connected(net, a, b), old : (h : IsTrue(reads(t, x, y))) -> Connected(net, x, y), h : IsTrue(reads(add(t, a, b), x, y))) -> Connected(net, x, y),
+    rest : Network, t : T, inNet : (l : Link, e : Elem<Link>[l, rest]) -> Elem<Link>[l, net], sofar : (x : Computer, y : Computer, h : IsTrue(reads(t, x, y))) -> Connected(net, x, y),
+    x : Computer, y : Computer) -> (h : IsTrue(reads(addAll<T>(add, rest, t), x, y))) -> Connected(net, x, y) = switch rest {
+  Nil => (h) => sofar(x, y, h);
+  Cons(l, more) => switch l { MkLink(a, b) => (h) => yesHasLine<T>(add, reads, net, only, more, add(add(t, a, b), b, a), (k, e) => inNet(k, elemStep<Link>(k, MkLink(a, b), more, e)),
+    (u, v, i) => only(add(t, a, b), b, a, u, v, TurnedRound(inNet(MkLink(a, b), Here)), (j) => only(t, a, b, u, v, AsListed(inNet(MkLink(a, b), Here)), (o) => sofar(u, v, o), j), i), x, y)(h); };
+}
+// second half: a line makes a yes, both ways round, and it stays one. `here` and `stays`: a put is there, and what was there still is
+erased function yesStays<T>(add : (T, Computer, Computer) -> T, reads : (T, Computer, Computer) -> Bool,
+    stays : (t : T, a : Computer, b : Computer, x : Computer, y : Computer, h : IsTrue(reads(t, x, y))) -> IsTrue(reads(add(t, a, b), x, y)),
+    rest : Network, t : T, x : Computer, y : Computer) -> (h : IsTrue(reads(t, x, y))) -> IsTrue(reads(addAll<T>(add, rest, t), x, y)) = switch rest {
+  Nil => (h) => h;
+  Cons(l, more) => switch l { MkLink(a, b) => (h) => yesStays<T>(add, reads, stays, more, add(add(t, a, b), b, a), x, y)(stays(add(t, a, b), b, a, x, y, stays(t, a, b, x, y, h))); };
+}
+erased function lineIsYes<T>(add : (T, Computer, Computer) -> T, reads : (T, Computer, Computer) -> Bool, here : (t : T, a : Computer, b : Computer) -> IsTrue(reads(add(t, a, b), a, b)),
+    stays : (t : T, a : Computer, b : Computer, x : Computer, y : Computer, h : IsTrue(reads(t, x, y))) -> IsTrue(reads(add(t, a, b), x, y)),
+    x : Computer, y : Computer, rest : Network, t : T) -> (e : Elem<Link>[MkLink(x, y), rest]) -> And(IsTrue(reads(addAll<T>(add, rest, t), x, y)), IsTrue(reads(addAll<T>(add, rest, t), y, x))) = switch rest {
+  Nil => (e) => switch e { };
+  Cons(l, more) => switch l { MkLink(a, b) => (e) => elemCase<Link, And(IsTrue(reads(addAll<T>(add, more, add(add(t, a, b), b, a)), x, y)), IsTrue(reads(addAll<T>(add, more, add(add(t, a, b), b, a)), y, x)))>(MkLink(x, y), MkLink(a, b), more, e)(
+    (s) => firstLine<T>(add, reads, here, stays, x, y, a, b, more, t, cong((k : Link) => k.x, s), cong((k : Link) => k.y, s)))(
+    (later) => lineIsYes<T>(add, reads, here, stays, x, y, more, add(add(t, a, b), b, a))(later)); };
+}
+erased function firstLine<T>(add : (T, Computer, Computer) -> T, reads : (T, Computer, Computer) -> Bool, here : (t : T, a : Computer, b : Computer) -> IsTrue(reads(add(t, a, b), a, b)),
+    stays : (t : T, a : Computer, b : Computer, x : Computer, y : Computer, h : IsTrue(reads(t, x, y))) -> IsTrue(reads(add(t, a, b), x, y)),
+    x : Computer, y : Computer, a : Computer, b : Computer, more : Network, t : T, ex : Id<Computer>[x, a], ey : Id<Computer>[y, b])
+    -> And(IsTrue(reads(addAll<T>(add, more, add(add(t, a, b), b, a)), x, y)), IsTrue(reads(addAll<T>(add, more, add(add(t, a, b), b, a)), y, x))) = switch ex { Refl => switch ey { Refl =>
+  andOf(yesStays<T>(add, reads, stays, more, add(add(t, x, y), y, x), x, y)(stays(add(t, x, y), y, x, x, y, here(t, x, y))), yesStays<T>(add, reads, stays, more, add(add(t, x, y), y, x), y, x)(here(add(t, x, y), y, x))); }; }
+
+// `link` says yes exactly where the network has a connection
+prop Exact(net : Network, link : (Computer, Computer) -> Bool) {
+  MkExact(yes : (x : Computer, y : Computer, h : IsTrue(link(x, y))) -> Connected(net, x, y), all : (x : Computer, y : Computer, h : Connected(net, x, y)) -> IsTrue(link(x, y)))
+}
+// the table of any kind that starts from t0, which says no everywhere, is the network
+erased function exactFrom<T>(add : (T, Computer, Computer) -> T, reads : (T, Computer, Computer) -> Bool, net : Network,
+    only : (t : T, a : Computer, b : Computer, x : Computer, y : Computer, here : Connected(net, a, b), old : (h : IsTrue(reads(t, x, y))) -> Connected(net, x, y), h : IsTrue(reads(add(t, a, b), x, y))) -> Connected(net, x, y),
+    here : (t : T, a : Computer, b : Computer) -> IsTrue(reads(add(t, a, b), a, b)),
+    stays : (t : T, a : Computer, b : Computer, x : Computer, y : Computer, h : IsTrue(reads(t, x, y))) -> IsTrue(reads(add(t, a, b), x, y)),
+    t0 : T, none : (x : Computer, y : Computer) -> Id<Bool>[reads(t0, x, y), false]) -> Exact(net, (x : Computer, y : Computer) => reads(addAll<T>(add, net, t0), x, y)) =
+  MkExact((x, y, h) => yesHasLine<T>(add, reads, net, only, net, t0, (l, e) => e, (u, v, i) => switch refute(reads(t0, u, v), none(u, v), i) { }, x, y)(h),
+    (x, y, h) => connectedIsYes<T>(add, reads, net, here, stays, t0, x, y, h))
+erased function connectedIsYes<T>(add : (T, Computer, Computer) -> T, reads : (T, Computer, Computer) -> Bool, net : Network, here : (t : T, a : Computer, b : Computer) -> IsTrue(reads(add(t, a, b), a, b)),
+    stays : (t : T, a : Computer, b : Computer, x : Computer, y : Computer, h : IsTrue(reads(t, x, y))) -> IsTrue(reads(add(t, a, b), x, y)),
+    t0 : T, x : Computer, y : Computer, h : Connected(net, x, y)) -> IsTrue(reads(addAll<T>(add, net, t0), x, y)) = switch h {
+  AsListed(e) => andFst<IsTrue(reads(addAll<T>(add, net, t0), x, y)), IsTrue(reads(addAll<T>(add, net, t0), y, x))>(lineIsYes<T>(add, reads, here, stays, x, y, net, t0)(e));
+  TurnedRound(e) => andSnd<IsTrue(reads(addAll<T>(add, net, t0), y, x)), IsTrue(reads(addAll<T>(add, net, t0), x, y))>(lineIsYes<T>(add, reads, here, stays, y, x, net, t0)(e));
+}
+// for any rows and cells
+function wiring<T, R>(rowAt : (T, Computer) -> R, rowPut : (T, Computer, R) -> T, cellAt : (R, Computer) -> Bool, cellPut : (R, Computer, Bool) -> R, net : Network, t0 : T) -> T = addAll<T>((t : T, a : Computer, b : Computer) => put<T, R>(rowAt, rowPut, cellAt, cellPut, t, a, b), net, t0)
+erased function exactTable<T, R>(rowAt : (T, Computer) -> R, rowPut : (T, Computer, R) -> T, cellAt : (R, Computer) -> Bool, cellPut : (R, Computer, Bool) -> R,
+    rowLaw : (t : T, c : Computer, v : R, d : Computer) -> Id<R>[rowAt(rowPut(t, c, v), d), sameName(c, d) ? v : rowAt(t, d)],
+    cellLaw : (r : R, c : Computer, v : Bool, d : Computer) -> Id<Bool>[cellAt(cellPut(r, c, v), d), sameName(c, d) ? v : cellAt(r, d)],
+    net : Network, t0 : T, none : (x : Computer, y : Computer) -> Id<Bool>[cellAt(rowAt(t0, x), y), false]) -> Exact(net, (x : Computer, y : Computer) => has<T, R>(rowAt, cellAt, wiring<T, R>(rowAt, rowPut, cellAt, cellPut, net, t0), x, y)) =
+  exactFrom<T>((t : T, a : Computer, b : Computer) => put<T, R>(rowAt, rowPut, cellAt, cellPut, t, a, b), (t : T, a : Computer, b : Computer) => has<T, R>(rowAt, cellAt, t, a, b), net,
+    (t, a, b, x, y, p, o, h) => putOnly<T, R>(rowAt, rowPut, cellAt, cellPut, rowLaw, cellLaw, net, t, a, b, x, y, p, o, h), (t, a, b) => putHere<T, R>(rowAt, rowPut, cellAt, cellPut, rowLaw, cellLaw, t, a, b),
+    (t, a, b, x, y, h) => putStays<T, R>(rowAt, rowPut, cellAt, cellPut, rowLaw, cellLaw, t, a, b, x, y, h), t0, none)
+// and for the real ones
+const noWires : Wires = nameTab<Wired>((a : Computer) => nameTab<Bool>((b : Computer) => false));
+erased function noneWired(x : Computer, y : Computer) -> Id<Bool>[nameAt<Bool>(nameAt<Wired>(noWires, x), y), false] =
+  trans(cong((r : Wired) => nameAt<Bool>(r, y), nameTabAt<Wired>((a : Computer) => nameTab<Bool>((b : Computer) => false), x)), nameTabAt<Bool>((b : Computer) => false, y))
+
+// ---------------------------------------------------------------------------
+// 5. All the names there can be, and reading
+// ---------------------------------------------------------------------------
+
+// Helper: every name there is, in alphabetical order
+const computers : List<Computer> = product<Letter, Letter, Computer>((l : Letter, m : Letter) => MkComputer(l, m), letters, letters);
+erased function computersIn(c : Computer) -> Elem<Computer>[c, computers] = switch c { MkComputer(l, m) => productIn<Letter, Letter, Computer>((u : Letter, v : Letter) => MkComputer(u, v), letters, letters, l, m, lettersIn(l), lettersIn(m)); }
+
+// Helper: a line's two names, which may be wrong. `lineOf` decides (lib/reading.fab)
+function nameGuess(s : String, i : Int) -> Computer = MkComputer(letterOf(substr(s, i, i + 1)), letterOf(substr(s, i + 1, i + 2)))
+function guess(line : String) -> Link = MkLink(nameGuess(line, 0), nameGuess(line, 3))
+
+export { Computer, Link, Network, named, lineOf, sameName, nameSound, nameRefl, before, Connected, Trio, Party, beforeIrr, beforeTrans, byFirst, bySecond, members, eachOf, partyUp, turned, Wired, Wires, nameAt, nameTab, nameTabAt, namePut, namePutAt, has, Exact, wiring, exactTable, noWires, noneWired, computers, computersIn, guess, MkComputer, MkLink, AsListed, TurnedRound, MkTrio, MkParty, MkExact }

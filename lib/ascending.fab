@@ -10,16 +10,20 @@
 
 import { List, Cons, Nil } from "fable:list"
 import { IsTrue, Absurd } from "fable:prop"
-import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Id, Refl, cong, sym } from "fable:id"
 import { refute } from "./prop.fab"
 import { transport } from "./id.fab"
 import { Elem, Here, elemCase, elemStep } from "./elem.fab"
 
-// each element is before all that follow it
-data Ascending<A>(lt : (A, A) -> Bool)[xs : List<A>] {
+// each element is before all that follow it. A proposition, so that a proof that takes a `Sub` apart can give one
+prop Ascending<A>(lt : (A, A) -> Bool)[xs : List<A>] {
     NothingAfter -> Ascending<A>(lt)[Nil<A>]
   | Smallest<x : A, t : List<A>>(below : (y : A, e : Elem<A>[y, t]) -> IsTrue(lt(x, y)), rest : Ascending<A>(lt)[t]) -> Ascending<A>(lt)[Cons<A>(x, t)]
 }
+
+// what the first one says about the rest, and the rest of it
+erased function belowAll<A>(lt : (A, A) -> Bool, x : A, t : List<A>, a : Ascending<A>(lt)[Cons<A>(x, t)]) -> (y : A, e : Elem<A>[y, t]) -> IsTrue(lt(x, y)) = switch a { Smallest<z, u>(below, rest) => (y, e) => below(y, e); }
+erased function afterFirst<A>(lt : (A, A) -> Bool, x : A, t : List<A>, a : Ascending<A>(lt)[Cons<A>(x, t)]) -> Ascending<A>(lt)[t] = switch a { Smallest<z, u>(below, rest) => rest; }
 
 // Helper: not both ways round
 erased function noCircle<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x), false], tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)),
@@ -42,15 +46,15 @@ erased function restIn<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x
 // ONE SET, ONE LIST
 erased function sameMembers<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x), false], tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)),
     same : (A, A) -> Bool, refl : (x : A) -> IsTrue(same(x, x)), sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y], xs : List<A>, ys : List<A>, a : Ascending<A>(lt)[xs])
-    -> (b : Ascending<A>(lt)[ys]) -> (to : (z : A, e : Elem<A>[z, xs]) -> Elem<A>[z, ys]) -> (from : (z : A, e : Elem<A>[z, ys]) -> Elem<A>[z, xs]) -> Id<List<A>>[xs, ys] = switch a {
-  NothingAfter => (b) => switch b {
-    NothingAfter => (to) => (from) => Refl;
-    Smallest<y, u>(by, bu) => (to) => (from) => switch from(y, Here) { };
+    -> (b : Ascending<A>(lt)[ys]) -> (to : (z : A, e : Elem<A>[z, xs]) -> Elem<A>[z, ys]) -> (from : (z : A, e : Elem<A>[z, ys]) -> Elem<A>[z, xs]) -> Id<List<A>>[xs, ys] = switch xs {
+  Nil => switch ys {
+    Nil => (b) => (to) => (from) => Refl;
+    Cons(y, u) => (b) => (to) => (from) => switch from(y, Here) { };
   };
-  Smallest<x, t>(bx, at) => (b) => switch b {
-    NothingAfter => (to) => (from) => switch to(x, Here) { };
-    Smallest<y, u>(by, bu) => (to) => (from) => sameRest<A>(lt, irr, tr, same, refl, sound, x, t, y, u, bx, at,
-      sound(x, y, sameFirst<A>(lt, irr, tr, same, refl, x, t, y, u, bx, by, to(x, Here), from(y, Here))))(bu)(by)(to)(from);
+  Cons(x, t) => switch ys {
+    Nil => (b) => (to) => (from) => switch to(x, Here) { };
+    Cons(y, u) => (b) => (to) => (from) => sameRest<A>(lt, irr, tr, same, refl, sound, x, t, y, u, (z, e) => belowAll<A>(lt, x, t, a)(z, e), afterFirst<A>(lt, x, t, a),
+      sound(x, y, sameFirst<A>(lt, irr, tr, same, refl, x, t, y, u, (z, e) => belowAll<A>(lt, x, t, a)(z, e), (z, e) => belowAll<A>(lt, y, u, b)(z, e), to(x, Here), from(y, Here))))(afterFirst<A>(lt, y, u, b))((z, e) => belowAll<A>(lt, y, u, b)(z, e))(to)(from);
   };
 }
 erased function sameRest<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x), false], tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)),
@@ -63,4 +67,4 @@ erased function sameRest<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x,
     (z, m) => restIn<A>(lt, irr, x, u, t, by, z, m, from(z, elemStep<A>(z, x, u, m)))));
 }
 
-export { Ascending, NothingAfter, Smallest, noCircle, sameFirst, restIn, sameMembers, sameRest }
+export { belowAll, afterFirst, Ascending, NothingAfter, Smallest, noCircle, sameFirst, restIn, sameMembers, sameRest }

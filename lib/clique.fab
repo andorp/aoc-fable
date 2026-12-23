@@ -1,0 +1,378 @@
+// lib/clique.fab: the largest set of things that are all linked to each other, by a search that is proven.
+//
+//     import { Clique, Chosen, MkChosen, Largest, OneLargest, TwoLargest, largest } from "../../lib/clique.fab"
+//
+// Written here (2024 Day 23 part 2). `link` is any test of two things, `ks` a list of candidates. `Chosen<A>(link, ks)(ys)`: ys is some of the
+// candidates in their order (`Sub`, lib/elem.fab), each linked to all that follow it. `largest` returns either one such list that no other
+// reaches (`OneLargest`: none is longer, and any that is as long is this one), or two different ones that no other exceeds (`TwoLargest`).
+//
+// The search is branch and bound. It walks through the candidates, taking each one or leaving it out, and what is taken leaves only the
+// candidates linked to it. A branch is given up when what is taken and all that is left are fewer than `limitOf(best)`: the size of
+// the best list so far, or one more once two of that size are known. The largest clique is NP-hard, so there are inputs that take exponential
+// time; the bound makes sparse graphs, and graphs with one clique that stands out, quick.
+//
+// The proof is one invariant, `Beaten(b, ys)`: ys is under the limit, or it is part of the best list. `offer` and `search` keep it for
+// every ys (`searchKeeps`), and establish it for every clique among their candidates (`searchCovers`). `Sub` and not equality, since a
+// proof of a proposition can't give an `Id`; `subWhole` turns a `Sub` of equal length round. The fuel is the number of candidates,
+// and `searchCovers` shows that it suffices.
+//
+// `anyLink` with `anyLinkIs` and `anyLinkTo`: is x linked to any of a list, for the candidates that are linked at all.
+
+import { Nat, Z, S, natAdd, natSub, natLeq } from "fable:nat"
+import { List, Cons, Nil, filter, reverse, reverseOnto, lengthNat } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { andL, andR, andI, isTrueId, idIsTrue, Or, InL, InR, orCase, oneOf2, refute } from "./prop.fab"
+import { transport } from "./id.fab"
+import { plusZero, natLeqTrans, leqPlusL, leqSucc, leqSelf, leqFalse, leqLtAbsurd, leqNotLt, natLeqAntisym } from "./natprops.fab"
+import { lenRevOnto } from "./list.fab"
+import { Elem, Here, There, filterPasses, Sub, SubNil, Keep, Leave, subNone, subShorter } from "./elem.fab"
+import { Ascending, NothingAfter, Smallest, belowAll, afterFirst } from "./ascending.fab"
+import { subElem } from "./inorder.fab"
+
+// ---------------------------------------------------------------------------
+// Q1. The specification
+// ---------------------------------------------------------------------------
+
+// each one is linked to all that follow it
+function Clique<A>(link : (A, A) -> Bool, ys : List<A>) -> Prop = Ascending<A>(link)[ys]
+
+// some of the candidates, all linked
+prop Chosen<A>(link : (A, A) -> Bool, ks : List<A>, ys : List<A>) { MkChosen(sub : Sub<A>[ys, ks], all : Clique<A>(link, ys)) }
+
+// ---------------------------------------------------------------------------
+// Q2. The search
+// ---------------------------------------------------------------------------
+
+// the best list so far, its length, and another one of that length, if one is known
+data Best<A> { MkBest(ys : List<A>, size : Nat, other : Option<List<A>>) }
+// a list shorter than this changes nothing
+function limitOf<A>(b : Best<A>) -> Nat = switch b { MkBest(ys, size, other) => switch other { None => size; Some(zs) => S(size); }; }
+
+function sameList<A>(same : (A, A) -> Bool, xs : List<A>, ys : List<A>) -> Bool = switch xs {
+  Nil => switch ys { Nil => true; Cons(y, u) => false; };
+  Cons(x, t) => switch ys { Nil => false; Cons(y, u) => same(x, y) ? sameList<A>(same, t, u) : false; };
+}
+// are there fewer than n? Looks at n of them at most
+function fewer<A>(xs : List<A>, n : Nat) -> Bool = switch n { Z => false; S(m) => switch xs { Nil => true; Cons(x, more) => fewer<A>(more, m); }; }
+
+// a list that can't be extended, d long
+function offer<A>(same : (A, A) -> Bool, ys : List<A>, d : Nat, b : Best<A>) -> Best<A> = switch b { MkBest(bs, size, other) =>
+  natLeq(S(d), limitOf<A>(MkBest(bs, size, other))) ? MkBest(bs, size, other) : (natLeq(S(size), d) ? MkBest(ys, d, None) : (sameList<A>(same, ys, bs) ? MkBest(bs, size, other) : MkBest(bs, size, Some(ys)))); }
+
+// r is what is taken, newest first, d long. The candidates are all linked to all of r
+function search<A>(same : (A, A) -> Bool, link : (A, A) -> Bool, fuel : Nat, r : List<A>, d : Nat, cands : List<A>, b : Best<A>) -> Best<A> = switch cands {
+  Nil => offer<A>(same, reverse<A>(r), d, b);
+  Cons(c, rest) => switch fuel {
+    Z => b;
+    S(f) => fewer<A>(Cons(c, rest), natSub(limitOf<A>(b), d)) ? b
+      : search<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Q3. Lemmas
+// ---------------------------------------------------------------------------
+
+// a claim about `b ? u : v` from one about each branch
+erased function byCond<B>(P : (B) -> Prop, b : Bool, u : B, v : B, yes : (h : Id<Bool>[b, true]) -> P(u), no : (h : Id<Bool>[b, false]) -> P(v)) -> P(b ? u : v) {
+  if (b) { return yes(Refl); }
+  return no(Refl);
+}
+erased function sameListSound<A>(same : (A, A) -> Bool, sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y], xs : List<A>, ys : List<A>) -> (h : IsTrue(sameList<A>(same, xs, ys))) -> Id<List<A>>[xs, ys] = switch xs {
+  Nil => switch ys { Nil => (h) => Refl; Cons(y, u) => (h) => switch h { }; };
+  Cons(x, t) => switch ys { Nil => (h) => switch h { }; Cons(y, u) => (h) =>
+    trans(cong((z : A) => Cons<A>(z, t), sound(x, y, andL(same(x, y), sameList<A>(same, t, u), h))), cong((z : List<A>) => Cons<A>(y, z), sameListSound<A>(same, sound, t, u)(andR(same(x, y), sameList<A>(same, t, u), h)))); };
+}
+erased function sameListRefl<A>(same : (A, A) -> Bool, refl : (x : A) -> IsTrue(same(x, x)), xs : List<A>) -> IsTrue(sameList<A>(same, xs, xs)) = switch xs {
+  Nil => trivial; Cons(x, t) => andI(same(x, x), sameList<A>(same, t, t), refl(x), sameListRefl<A>(same, refl, t));
+}
+erased function subSelf<A>(xs : List<A>) -> Sub<A>[xs, xs] = switch xs { Nil => SubNil; Cons(x, t) => Keep(subSelf<A>(t)); }
+// what a filter leaves is some of the list
+erased function subFilter<A>(p : (A) -> Bool, xs : List<A>) -> Sub<A>[filter<A>(p, xs), xs] = switch xs { Nil => SubNil; Cons(x, t) => subFilterBy<A>(x, filter<A>(p, t), t, p(x), subFilter<A>(p, t)); }
+erased function subFilterBy<A>(x : A, r : List<A>, t : List<A>, b : Bool, s : Sub<A>[r, t]) -> Sub<A>[b ? Cons<A>(x, r) : r, Cons<A>(x, t)] {
+  if (b) { return Keep(s); }
+  return Leave(s);
+}
+erased function subTrans<A>(ys : List<A>, xs : List<A>, s : Sub<A>[ys, xs]) -> (zs : List<A>) -> (p : Sub<A>[zs, ys]) -> Sub<A>[zs, xs] = switch s {
+  SubNil => (zs) => (p) => p;
+  Keep<x, yt, xt>(rest) => (zs) => (p) => transKeep<A>(x, yt, xt, (us, q) => subTrans<A>(yt, xt, rest)(us)(q), zs, p);
+  Leave<x, yt, xt>(rest) => (zs) => (p) => Leave(subTrans<A>(yt, xt, rest)(zs)(p));
+}
+erased function transKeep<A>(x : A, yt : List<A>, xt : List<A>, ih : (us : List<A>, q : Sub<A>[us, yt]) -> Sub<A>[us, xt], zs : List<A>, p : Sub<A>[zs, Cons<A>(x, yt)]) -> Sub<A>[zs, Cons<A>(x, xt)] = switch p {
+  Keep<y, us, vs>(q) => keepOf<A>(y, us, xt, ih(us, q));
+  Leave<y, us, vs>(q) => leaveOf<A>(y, us, xt, ih(us, q));
+}
+erased function keepOf<A>(x : A, ys : List<A>, xs : List<A>, s : Sub<A>[ys, xs]) -> Sub<A>[Cons<A>(x, ys), Cons<A>(x, xs)] = Keep(s)
+erased function leaveOf<A>(x : A, ys : List<A>, xs : List<A>, s : Sub<A>[ys, xs]) -> Sub<A>[ys, Cons<A>(x, xs)] = Leave(s)
+// some of a list, each passing p, is some of what the filter leaves
+erased function subPasses<A>(p : (A) -> Bool, ys : List<A>, xs : List<A>, s : Sub<A>[ys, xs]) -> (all : (y : A, e : Elem<A>[y, ys]) -> IsTrue(p(y))) -> Sub<A>[ys, filter<A>(p, xs)] = switch s {
+  SubNil => (all) => SubNil;
+  Keep<x, yt, xt>(rest) => (all) => passKeep<A>(x, yt, filter<A>(p, xt), p(x), all(x, Here), subPasses<A>(p, yt, xt, rest)((y, e) => all(y, There(e))));
+  Leave<x, yt, xt>(rest) => (all) => passLeave<A>(x, yt, filter<A>(p, xt), p(x), subPasses<A>(p, yt, xt, rest)((y, e) => all(y, e)));
+}
+erased function passKeep<A>(x : A, ys : List<A>, r : List<A>, b : Bool, h : IsTrue(b), s : Sub<A>[ys, r]) -> Sub<A>[Cons<A>(x, ys), b ? Cons<A>(x, r) : r] {
+  if (b) { return Keep(s); }
+  return switch h { };
+}
+erased function passLeave<A>(x : A, ys : List<A>, r : List<A>, b : Bool, s : Sub<A>[ys, r]) -> Sub<A>[ys, b ? Cons<A>(x, r) : r] {
+  if (b) { return Leave(s); }
+  return s;
+}
+// some of a list, and as many: all of it
+erased function subWhole<A>(ys : List<A>, xs : List<A>, s : Sub<A>[ys, xs]) -> (h : IsTrue(natLeq(lengthNat(xs), lengthNat(ys)))) -> Sub<A>[xs, ys] = switch s {
+  SubNil => (h) => SubNil;
+  Keep<x, yt, xt>(rest) => (h) => Keep(subWhole<A>(yt, xt, rest)(h));
+  Leave<x, yt, xt>(rest) => (h) => switch leqLtAbsurd(lengthNat(yt), lengthNat(xt), isTrueId(natLeq(lengthNat(yt), lengthNat(xt)), subShorter<A>(yt, xt, rest)), isTrueId(natLeq(S(lengthNat(xt)), lengthNat(yt)), h)) { };
+}
+// fewer than limit - d are left, so all of them with the d taken are under the limit
+erased function fewerThan<A>(xs : List<A>, n : Nat) -> (h : IsTrue(fewer<A>(xs, n))) -> IsTrue(natLeq(S(lengthNat(xs)), n)) = switch n {
+  Z => (h) => switch h { };
+  S(m) => switch xs { Nil => (h) => trivial; Cons(x, more) => (h) => fewerThan<A>(more, m)(h); };
+}
+erased function underSub(l : Nat, s : Nat, d : Nat) -> (h : IsTrue(natLeq(S(l), natSub(s, d)))) -> IsTrue(natLeq(S(natAdd(d, l)), s)) = switch d {
+  Z => (h) => h;
+  S(e) => switch s { Z => (h) => switch h { }; S(t) => (h) => underSub(l, t, e)(h); };
+}
+erased function leqT(a : Nat, b : Nat, c : Nat, p : IsTrue(natLeq(a, b)), q : IsTrue(natLeq(b, c))) -> IsTrue(natLeq(a, c)) =
+  idIsTrue(natLeq(a, c), natLeqTrans(a, b, c, isTrueId(natLeq(a, b), p), isTrueId(natLeq(b, c), q)))
+erased function lenRev<A>(r : List<A>, d : Nat, e : Id<Nat>[lengthNat(r), d]) -> Id<Nat>[lengthNat(reverse<A>(r)), d] = trans(lenRevOnto<A>(r, Nil), trans(plusZero(lengthNat(r)), e))
+
+// ---------------------------------------------------------------------------
+// Q4. The invariant: every list seen is under the limit, or part of the best
+// ---------------------------------------------------------------------------
+
+function Beaten<A>(ys : List<A>) -> (Best<A>) -> Prop = (b : Best<A>) => Or(IsTrue(natLeq(S(lengthNat(ys)), limitOf<A>(b))), Sub<A>[ys, b.ys])
+function Fits<A>(b : Best<A>) -> Type = Id<Nat>[lengthNat(b.ys), b.size]
+
+erased function limitUp<A>(bs : List<A>, size : Nat, other : Option<List<A>>) -> IsTrue(natLeq(limitOf<A>(MkBest(bs, size, other)), S(size))) = switch other {
+  None => idIsTrue(natLeq(size, S(size)), leqSucc(size)); Some(zs) => leqSelf(size);
+}
+// what `offer` returns, case by case: nothing changes, a longer one, the same one again, or a second one of that length
+erased function offerBy<A>(same : (A, A) -> Bool, P : (Best<A>) -> Prop, ys : List<A>, d : Nat, bs : List<A>, size : Nat, other : Option<List<A>>,
+    low : (h : Id<Bool>[natLeq(S(d), limitOf<A>(MkBest(bs, size, other))), true]) -> P(MkBest(bs, size, other)),
+    longer : (h : Id<Bool>[natLeq(S(d), limitOf<A>(MkBest(bs, size, other))), false], k : Id<Bool>[natLeq(S(size), d), true]) -> P(MkBest(ys, d, None)),
+    again : (k : Id<Bool>[natLeq(S(size), d), false], e : Id<Bool>[sameList<A>(same, ys, bs), true]) -> P(MkBest(bs, size, other)),
+    second : (k : Id<Bool>[natLeq(S(size), d), false], e : Id<Bool>[sameList<A>(same, ys, bs), false]) -> P(MkBest(bs, size, Some(ys)))) -> P(offer<A>(same, ys, d, MkBest(bs, size, other))) =
+  byCond<Best<A>>(P, natLeq(S(d), limitOf<A>(MkBest(bs, size, other))), MkBest(bs, size, other), natLeq(S(size), d) ? MkBest(ys, d, None) : (sameList<A>(same, ys, bs) ? MkBest(bs, size, other) : MkBest(bs, size, Some(ys))),
+    (h) => low(h), (h) => byCond<Best<A>>(P, natLeq(S(size), d), MkBest(ys, d, None), sameList<A>(same, ys, bs) ? MkBest(bs, size, other) : MkBest(bs, size, Some(ys)),
+      (k) => longer(h, k), (k) => byCond<Best<A>>(P, sameList<A>(same, ys, bs), MkBest(bs, size, other), MkBest(bs, size, Some(ys)), (e) => again(k, e), (e) => second(k, e))))
+
+// not under s: at least s. And s itself is at most d if it isn't above it
+erased function atLeast(d : Nat, s : Nat, h : Id<Bool>[natLeq(S(d), s), false]) -> IsTrue(natLeq(s, d)) = idIsTrue(natLeq(s, d), leqFalse(S(d), s, h))
+
+// ONE OFFER. What was beaten stays beaten
+erased function offerKeeps<A>(same : (A, A) -> Bool, ys : List<A>, d : Nat, b : Best<A>, zs : List<A>) -> (fit : Fits<A>(b)) -> (o : Beaten<A>(zs)(b)) -> Beaten<A>(zs)(offer<A>(same, ys, d, b)) = switch b {
+  MkBest(bs, size, other) => (fit) => (o) => offerBy<A>(same, Beaten<A>(zs), ys, d, bs, size, other, (h) => o,
+    (h, k) => InL(orCase<IsTrue(natLeq(S(lengthNat(zs)), limitOf<A>(MkBest(bs, size, other)))), Sub<A>[zs, bs], IsTrue(natLeq(S(lengthNat(zs)), d))>(o)(
+      (u) => leqT(S(lengthNat(zs)), limitOf<A>(MkBest(bs, size, other)), d, u, atLeast(d, limitOf<A>(MkBest(bs, size, other)), h)))(
+      (u) => leqT(S(lengthNat(zs)), S(size), d, partLen<A>(zs, bs, size, fit, u), idIsTrue(natLeq(S(size), d), k)))),
+    (k, e) => o,
+    (k, e) => orCase<IsTrue(natLeq(S(lengthNat(zs)), limitOf<A>(MkBest(bs, size, other)))), Sub<A>[zs, bs], Beaten<A>(zs)(MkBest(bs, size, Some(ys)))>(o)(
+      (u) => InL(leqT(S(lengthNat(zs)), limitOf<A>(MkBest(bs, size, other)), S(size), u, limitUp<A>(bs, size, other))))((u) => InR(u)));
+}
+erased function partLen<A>(zs : List<A>, bs : List<A>, size : Nat, fit : Id<Nat>[lengthNat(bs), size], u : Sub<A>[zs, bs]) -> IsTrue(natLeq(lengthNat(zs), size)) =
+  transport((n : Nat) => IsTrue(natLeq(lengthNat(zs), n)), fit)(subShorter<A>(zs, bs, u))
+// and the list offered is
+erased function offerCovers<A>(same : (A, A) -> Bool, sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y], ys : List<A>, d : Nat, b : Best<A>, el : Id<Nat>[lengthNat(ys), d]) -> Beaten<A>(ys)(offer<A>(same, ys, d, b)) = switch b {
+  MkBest(bs, size, other) => offerBy<A>(same, Beaten<A>(ys), ys, d, bs, size, other,
+    (h) => InL(transport((n : Nat) => IsTrue(natLeq(S(n), limitOf<A>(MkBest(bs, size, other)))), sym(el))(idIsTrue(natLeq(S(d), limitOf<A>(MkBest(bs, size, other))), h))),
+    (h, k) => InR(subSelf<A>(ys)),
+    (k, e) => InR(transport((z : List<A>) => Sub<A>[ys, z], sameListSound<A>(same, sound, ys, bs)(idIsTrue(sameList<A>(same, ys, bs), e)))(subSelf<A>(ys))),
+    (k, e) => InL(transport((n : Nat) => IsTrue(natLeq(n, size)), sym(el))(atLeast(size, d, k))));
+}
+erased function offerFits<A>(same : (A, A) -> Bool, ys : List<A>, d : Nat, b : Best<A>, el : Id<Nat>[lengthNat(ys), d]) -> (fit : Fits<A>(b)) -> Fits<A>(offer<A>(same, ys, d, b)) = switch b {
+  MkBest(bs, size, other) => (fit) => fitsBy<A>(natLeq(S(d), limitOf<A>(MkBest(bs, size, other))), natLeq(S(size), d), sameList<A>(same, ys, bs), ys, d, bs, size, other, el, fit);
+}
+erased function fitsBy<A>(u : Bool, v : Bool, w : Bool, ys : List<A>, d : Nat, bs : List<A>, size : Nat, other : Option<List<A>>, el : Id<Nat>[lengthNat(ys), d], fit : Id<Nat>[lengthNat(bs), size])
+    -> Fits<A>(u ? MkBest(bs, size, other) : (v ? MkBest(ys, d, None) : (w ? MkBest(bs, size, other) : MkBest(bs, size, Some(ys))))) {
+  if (u) { return fit; }
+  if (v) { return el; }
+  if (w) { return fit; }
+  return fit;
+}
+
+// WHAT IS RETURNED IS REAL. The best list is one of the chosen, and so is the other one, which is as long and different
+data Twin<A>(link : (A, A) -> Bool, ks : List<A>, bs : List<A>)[o : Option<List<A>>] {
+    Single -> Twin<A>(link, ks, bs)[None<List<A>>]
+  | Pair<zs : List<A>>(good : Chosen<A>(link, ks, zs), len : Id<Nat>[lengthNat(zs), lengthNat(bs)], apart : (e : Id<List<A>>[zs, bs]) -> Absurd) -> Twin<A>(link, ks, bs)[Some<List<A>>(zs)]
+}
+data Real<A>(link : (A, A) -> Bool, ks : List<A>, b : Best<A>) { MkReal(good : Chosen<A>(link, ks, b.ys), twin : Twin<A>(link, ks, b.ys)[b.other]) }
+
+erased function offerReal<A>(same : (A, A) -> Bool, refl : (x : A) -> IsTrue(same(x, x)), link : (A, A) -> Bool, ks : List<A>, ys : List<A>, d : Nat, b : Best<A>, el : Id<Nat>[lengthNat(ys), d], g : Chosen<A>(link, ks, ys))
+    -> (fit : Fits<A>(b)) -> (r : Real<A>(link, ks, b)) -> Real<A>(link, ks, offer<A>(same, ys, d, b)) = switch b {
+  MkBest(bs, size, other) => (fit) => (r) => realBy<A>(link, ks, natLeq(S(d), limitOf<A>(MkBest(bs, size, other))), natLeq(S(size), d), sameList<A>(same, ys, bs), ys, d, bs, size, other, g, r,
+    (h, k) => trans(el, trans(natLeqAntisym(d, size, isTrueId(natLeq(d, size), atLeast(size, d, k)), natLeqTrans(size, limitOf<A>(MkBest(bs, size, other)), d, isTrueId(natLeq(size, limitOf<A>(MkBest(bs, size, other))), limitLow<A>(bs, size, other)),
+      isTrueId(natLeq(limitOf<A>(MkBest(bs, size, other)), d), atLeast(d, limitOf<A>(MkBest(bs, size, other)), h)))), sym(fit))),
+    (w) => (e) => refute(sameList<A>(same, ys, bs), w, transport((z : List<A>) => IsTrue(sameList<A>(same, ys, z)), e)(sameListRefl<A>(same, refl, ys))));
+}
+erased function limitLow<A>(bs : List<A>, size : Nat, other : Option<List<A>>) -> IsTrue(natLeq(size, limitOf<A>(MkBest(bs, size, other)))) = switch other {
+  None => leqSelf(size); Some(zs) => idIsTrue(natLeq(size, S(size)), leqSucc(size));
+}
+erased function realBy<A>(link : (A, A) -> Bool, ks : List<A>, u : Bool, v : Bool, w : Bool, ys : List<A>, d : Nat, bs : List<A>, size : Nat, other : Option<List<A>>, g : Chosen<A>(link, ks, ys), r : Real<A>(link, ks, MkBest(bs, size, other)),
+    len : (h : Id<Bool>[u, false], k : Id<Bool>[v, false]) -> Id<Nat>[lengthNat(ys), lengthNat(bs)], apart : (h : Id<Bool>[w, false]) -> (e : Id<List<A>>[ys, bs]) -> Absurd)
+    -> Real<A>(link, ks, u ? MkBest(bs, size, other) : (v ? MkBest(ys, d, None) : (w ? MkBest(bs, size, other) : MkBest(bs, size, Some(ys))))) {
+  if (u) { return r; }
+  if (v) { return MkReal(g, Single); }
+  if (w) { return r; }
+  return secondReal<A>(link, ks, ys, bs, size, other, g, r, len(Refl, Refl), (e) => apart(Refl)(e));
+}
+erased function secondReal<A>(link : (A, A) -> Bool, ks : List<A>, ys : List<A>, bs : List<A>, size : Nat, other : Option<List<A>>, g : Chosen<A>(link, ks, ys), r : Real<A>(link, ks, MkBest(bs, size, other)),
+    len : Id<Nat>[lengthNat(ys), lengthNat(bs)], apart : (e : Id<List<A>>[ys, bs]) -> Absurd) -> Real<A>(link, ks, MkBest(bs, size, Some(ys))) = switch r { MkReal(good, twin) => MkReal(good, Pair(g, len, apart)); }
+
+// ---------------------------------------------------------------------------
+// Q5. The whole search
+// ---------------------------------------------------------------------------
+
+erased function searchFits<A>(same : (A, A) -> Bool, link : (A, A) -> Bool, fuel : Nat, r : List<A>, d : Nat, cands : List<A>, b : Best<A>, el : Id<Nat>[lengthNat(r), d], fit : Fits<A>(b))
+    -> Fits<A>(search<A>(same, link, fuel, r, d, cands, b)) = switch cands {
+  Nil => offerFits<A>(same, reverse<A>(r), d, b, lenRev<A>(r, d, el))(fit);
+  Cons(c, rest) => switch fuel {
+    Z => fit;
+    S(f) => fitCond<A>(fewer<A>(Cons(c, rest), natSub(limitOf<A>(b), d)), b, search<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b)), fit,
+      searchFits<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b), el,
+        searchFits<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b, cong((n : Nat) => S(n), el), fit)));
+  };
+}
+erased function fitCond<A>(s : Bool, u : Best<A>, v : Best<A>, fu : Fits<A>(u), fv : Fits<A>(v)) -> Fits<A>(s ? u : v) {
+  if (s) { return fu; }
+  return fv;
+}
+
+// what was beaten stays beaten
+erased function searchKeeps<A>(same : (A, A) -> Bool, link : (A, A) -> Bool, fuel : Nat, r : List<A>, d : Nat, cands : List<A>, b : Best<A>, el : Id<Nat>[lengthNat(r), d], fit : Fits<A>(b), ys : List<A>, o : Beaten<A>(ys)(b))
+    -> Beaten<A>(ys)(search<A>(same, link, fuel, r, d, cands, b)) = switch cands {
+  Nil => offerKeeps<A>(same, reverse<A>(r), d, b, ys)(fit)(o);
+  Cons(c, rest) => switch fuel {
+    Z => o;
+    S(f) => byCond<Best<A>>(Beaten<A>(ys), fewer<A>(Cons(c, rest), natSub(limitOf<A>(b), d)), b, search<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b)),
+      (h) => o, (h) => searchKeeps<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b), el,
+        searchFits<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b, cong((n : Nat) => S(n), el), fit), ys,
+        searchKeeps<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b, cong((n : Nat) => S(n), el), fit, ys, o)));
+  };
+}
+
+// NOTHING IS MISSED. What is taken with any clique among the candidates is beaten
+erased function searchCovers<A>(same : (A, A) -> Bool, sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y], link : (A, A) -> Bool, fuel : Nat, r : List<A>, d : Nat, cands : List<A>, b : Best<A>,
+    el : Id<Nat>[lengthNat(r), d], fit : Fits<A>(b)) -> (enough : IsTrue(natLeq(lengthNat(cands), fuel))) -> (zs : List<A>) -> (p : Sub<A>[zs, cands]) -> (q : Clique<A>(link, zs))
+    -> Beaten<A>(reverseOnto<A>(r, zs))(search<A>(same, link, fuel, r, d, cands, b)) = switch cands {
+  Nil => (enough) => (zs) => (p) => (q) => atEnd<A>(same, sound, r, d, b, el, zs, p);
+  Cons(c, rest) => switch fuel {
+    Z => (enough) => switch enough { };
+    S(f) => (enough) => (zs) => (p) => (q) => byCond<Best<A>>(Beaten<A>(reverseOnto<A>(r, zs)), fewer<A>(Cons(c, rest), natSub(limitOf<A>(b), d)), b,
+      search<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b)),
+      (h) => InL(givenUp<A>(r, d, el, Cons(c, rest), zs, p, limitOf<A>(b), idIsTrue(fewer<A>(Cons(c, rest), natSub(limitOf<A>(b), d)), h))),
+      (h) => takeOrLeave<A>(link, r, c, rest, search<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b)),
+        (zt, pt, qt) => searchKeeps<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b), el,
+          searchFits<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b, cong((n : Nat) => S(n), el), fit), reverseOnto<A>(Cons(c, r), zt),
+          searchCovers<A>(same, sound, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b, cong((n : Nat) => S(n), el), fit)(
+            leqT(lengthNat(filter<A>((y : A) => link(c, y), rest)), lengthNat(rest), f, subShorter<A>(filter<A>((y : A) => link(c, y), rest), rest, subFilter<A>((y : A) => link(c, y), rest)), enough))(zt)(pt)(qt)),
+        (zt, pt, qt) => searchCovers<A>(same, sound, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b), el,
+          searchFits<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b, cong((n : Nat) => S(n), el), fit))(enough)(zt)(pt)(qt), zs, p)(q));
+  };
+}
+erased function atEnd<A>(same : (A, A) -> Bool, sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y], r : List<A>, d : Nat, b : Best<A>, el : Id<Nat>[lengthNat(r), d], zs : List<A>, p : Sub<A>[zs, Nil<A>])
+    -> Beaten<A>(reverseOnto<A>(r, zs))(offer<A>(same, reverse<A>(r), d, b)) = switch p { SubNil => offerCovers<A>(same, sound, reverse<A>(r), d, b, lenRev<A>(r, d, el)); }
+// too few are left: whatever is chosen stays under the limit
+erased function givenUp<A>(r : List<A>, d : Nat, el : Id<Nat>[lengthNat(r), d], cands : List<A>, zs : List<A>, p : Sub<A>[zs, cands], limit : Nat, h : IsTrue(fewer<A>(cands, natSub(limit, d)))) -> IsTrue(natLeq(S(lengthNat(reverseOnto<A>(r, zs))), limit)) =
+  transport((n : Nat) => IsTrue(natLeq(S(n), limit)), sym(trans(lenRevOnto<A>(r, zs), cong((n : Nat) => natAdd(n, lengthNat(zs)), el))))(
+    leqT(S(natAdd(d, lengthNat(zs))), S(natAdd(d, lengthNat(cands))), limit,
+      idIsTrue(natLeq(natAdd(d, lengthNat(zs)), natAdd(d, lengthNat(cands))), leqPlusL(d, lengthNat(zs), lengthNat(cands), isTrueId(natLeq(lengthNat(zs), lengthNat(cands)), subShorter<A>(zs, cands, p)))),
+      underSub(lengthNat(cands), limit, d)(fewerThan<A>(cands, natSub(limit, d))(h))))
+// a clique among c and the rest has c, and then all others are linked to c; or it hasn't
+erased function takeOrLeave<A>(link : (A, A) -> Bool, r : List<A>, c : A, rest : List<A>, b : Best<A>,
+    take : (zt : List<A>, pt : Sub<A>[zt, filter<A>((y : A) => link(c, y), rest)], qt : Clique<A>(link, zt)) -> Beaten<A>(reverseOnto<A>(Cons(c, r), zt))(b),
+    leave : (zt : List<A>, pt : Sub<A>[zt, rest], qt : Clique<A>(link, zt)) -> Beaten<A>(reverseOnto<A>(r, zt))(b), zs : List<A>, p : Sub<A>[zs, Cons<A>(c, rest)]) -> (q : Clique<A>(link, zs)) -> Beaten<A>(reverseOnto<A>(r, zs))(b) = switch p {
+  Keep<x, yt, xt>(s) => (q) => takeAll<A>(link, r, x, yt, xt, b, (zt, pt, qt) => take(zt, pt, qt), s, q);
+  Leave<x, yt, xt>(s) => (q) => leave(yt, s, q);
+}
+erased function takeAll<A>(link : (A, A) -> Bool, r : List<A>, c : A, zt : List<A>, rest : List<A>, b : Best<A>,
+    take : (zt : List<A>, pt : Sub<A>[zt, filter<A>((y : A) => link(c, y), rest)], qt : Clique<A>(link, zt)) -> Beaten<A>(reverseOnto<A>(Cons(c, r), zt))(b), s : Sub<A>[zt, rest], q : Clique<A>(link, Cons<A>(c, zt)))
+    -> Beaten<A>(reverseOnto<A>(r, Cons<A>(c, zt)))(b) = take(zt, subPasses<A>((y : A) => link(c, y), zt, rest, s)((y, e) => belowAll<A>(link, c, zt, q)(y, e)), afterFirst<A>(link, c, zt, q))
+
+// NOTHING IS MADE UP. If what is taken makes a chosen list with every clique among the candidates, the result is chosen
+erased function searchReal<A>(same : (A, A) -> Bool, refl : (x : A) -> IsTrue(same(x, x)), link : (A, A) -> Bool, ks : List<A>, fuel : Nat, r : List<A>, d : Nat, cands : List<A>, b : Best<A>,
+    el : Id<Nat>[lengthNat(r), d], fit : Fits<A>(b), real : Real<A>(link, ks, b)) -> (good : (zs : List<A>, p : Sub<A>[zs, cands], q : Clique<A>(link, zs)) -> Chosen<A>(link, ks, reverseOnto<A>(r, zs)))
+    -> Real<A>(link, ks, search<A>(same, link, fuel, r, d, cands, b)) = switch cands {
+  Nil => (good) => offerReal<A>(same, refl, link, ks, reverse<A>(r), d, b, lenRev<A>(r, d, el), good(Nil, SubNil, NothingAfter))(fit)(real);
+  Cons(c, rest) => switch fuel {
+    Z => (good) => real;
+    S(f) => (good) => realCond<A>(link, ks, fewer<A>(Cons(c, rest), natSub(limitOf<A>(b), d)), b, search<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b)), real,
+      searchReal<A>(same, refl, link, ks, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b), el,
+        searchFits<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b, cong((n : Nat) => S(n), el), fit),
+        searchReal<A>(same, refl, link, ks, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b, cong((n : Nat) => S(n), el), fit, real)(
+          (zs, p, q) => good(Cons(c, zs), Keep(subTrans<A>(filter<A>((y : A) => link(c, y), rest), rest, subFilter<A>((y : A) => link(c, y), rest))(zs)(p)),
+            Smallest((y, e) => filterPasses<A>((w : A) => link(c, w), y, rest)(subElem<A>(zs, filter<A>((w : A) => link(c, w), rest), p)(y)(e)), q))))(
+        (zs, p, q) => good(zs, Leave(p), q)));
+  };
+}
+erased function realCond<A>(link : (A, A) -> Bool, ks : List<A>, s : Bool, u : Best<A>, v : Best<A>, ru : Real<A>(link, ks, u), rv : Real<A>(link, ks, v)) -> Real<A>(link, ks, s ? u : v) {
+  if (s) { return ru; }
+  return rv;
+}
+
+// ---------------------------------------------------------------------------
+// Q6. The largest
+// ---------------------------------------------------------------------------
+
+// one that no other reaches, or two that no other exceeds
+data Largest<A>(link : (A, A) -> Bool, ks : List<A>) {
+    OneLargest(ys : List<A>, erased good : Chosen<A>(link, ks, ys), erased most : (zs : List<A>, h : Chosen<A>(link, ks, zs)) -> IsTrue(natLeq(lengthNat(zs), lengthNat(ys))),
+      erased only : (zs : List<A>, h : Chosen<A>(link, ks, zs), l : IsTrue(natLeq(lengthNat(ys), lengthNat(zs)))) -> Sub<A>[ys, zs])
+  | TwoLargest(ys : List<A>, us : List<A>, erased good : Chosen<A>(link, ks, ys), erased goodToo : Chosen<A>(link, ks, us), erased len : Id<Nat>[lengthNat(us), lengthNat(ys)], erased apart : (e : Id<List<A>>[us, ys]) -> Absurd,
+      erased most : (zs : List<A>, h : Chosen<A>(link, ks, zs)) -> IsTrue(natLeq(lengthNat(zs), lengthNat(ys))))
+}
+function largest<A>(same : (A, A) -> Bool, erased sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y], erased refl : (x : A) -> IsTrue(same(x, x)), link : (A, A) -> Bool, ks : List<A>) -> Largest<A>(link, ks) =
+  settle<A>(link, ks, search<A>(same, link, lengthNat(ks), Nil, Z, ks, MkBest(Nil, Z, None)))(searchFits<A>(same, link, lengthNat(ks), Nil, Z, ks, MkBest(Nil, Z, None), Refl, Refl))(
+    searchReal<A>(same, refl, link, ks, lengthNat(ks), Nil, Z, ks, MkBest(Nil, Z, None), Refl, Refl, MkReal(MkChosen(subNone<A>(ks), NothingAfter), Single))((zs, p, q) => MkChosen(p, q)))(
+    (zs, h) => allBeaten<A>(same, sound, link, ks, zs, h))
+erased function allBeaten<A>(same : (A, A) -> Bool, sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y], link : (A, A) -> Bool, ks : List<A>, zs : List<A>, h : Chosen<A>(link, ks, zs))
+    -> Beaten<A>(zs)(search<A>(same, link, lengthNat(ks), Nil, Z, ks, MkBest(Nil, Z, None))) = switch h {
+  MkChosen(p, q) => searchCovers<A>(same, sound, link, lengthNat(ks), Nil, Z, ks, MkBest(Nil, Z, None), Refl, Refl)(leqSelf(lengthNat(ks)))(zs)(p)(q);
+}
+function settle<A>(erased link : (A, A) -> Bool, erased ks : List<A>, b : Best<A>) -> (erased fit : Fits<A>(b)) -> (erased real : Real<A>(link, ks, b)) -> (erased all : (zs : List<A>, h : Chosen<A>(link, ks, zs)) -> Beaten<A>(zs)(b)) -> Largest<A>(link, ks) = switch b {
+  MkBest(ys, size, other) => switch other {
+    None => (fit) => (real) => (all) => OneLargest(ys, realGood<A>(link, ks, ys, size, None, real), (zs, h) => mostOf<A>(ys, size, None, fit, zs, all(zs, h)), (zs, h, l) => onlyOf<A>(ys, size, fit, zs, all(zs, h), l));
+    Some(us) => (fit) => (real) => (all) => TwoLargest(ys, us, realGood<A>(link, ks, ys, size, Some(us), real), twinGood<A>(link, ks, ys, us, realTwin<A>(link, ks, ys, size, Some(us), real)), twinLen<A>(link, ks, ys, us, realTwin<A>(link, ks, ys, size, Some(us), real)),
+      (e) => twinApart<A>(link, ks, ys, us, realTwin<A>(link, ks, ys, size, Some(us), real))(e), (zs, h) => mostOf<A>(ys, size, Some(us), fit, zs, all(zs, h)));
+  };
+}
+erased function realGood<A>(link : (A, A) -> Bool, ks : List<A>, ys : List<A>, size : Nat, o : Option<List<A>>, r : Real<A>(link, ks, MkBest(ys, size, o))) -> Chosen<A>(link, ks, ys) = switch r { MkReal(good, twin) => good; }
+erased function realTwin<A>(link : (A, A) -> Bool, ks : List<A>, ys : List<A>, size : Nat, o : Option<List<A>>, r : Real<A>(link, ks, MkBest(ys, size, o))) -> Twin<A>(link, ks, ys)[o] = switch r { MkReal(good, twin) => twin; }
+erased function twinGood<A>(link : (A, A) -> Bool, ks : List<A>, ys : List<A>, us : List<A>, t : Twin<A>(link, ks, ys)[Some<List<A>>(us)]) -> Chosen<A>(link, ks, us) = switch t { Pair<zs>(good, len, apart) => good; }
+erased function twinLen<A>(link : (A, A) -> Bool, ks : List<A>, ys : List<A>, us : List<A>, t : Twin<A>(link, ks, ys)[Some<List<A>>(us)]) -> Id<Nat>[lengthNat(us), lengthNat(ys)] = switch t { Pair<zs>(good, len, apart) => len; }
+erased function twinApart<A>(link : (A, A) -> Bool, ks : List<A>, ys : List<A>, us : List<A>, t : Twin<A>(link, ks, ys)[Some<List<A>>(us)]) -> (e : Id<List<A>>[us, ys]) -> Absurd = switch t { Pair<zs>(good, len, apart) => (e) => apart(e); }
+erased function mostOf<A>(ys : List<A>, size : Nat, o : Option<List<A>>, fit : Id<Nat>[lengthNat(ys), size], zs : List<A>, b : Beaten<A>(zs)(MkBest(ys, size, o))) -> IsTrue(natLeq(lengthNat(zs), lengthNat(ys))) =
+  orCase<IsTrue(natLeq(S(lengthNat(zs)), limitOf<A>(MkBest(ys, size, o)))), Sub<A>[zs, ys], IsTrue(natLeq(lengthNat(zs), lengthNat(ys)))>(b)(
+    (u) => transport((n : Nat) => IsTrue(natLeq(lengthNat(zs), n)), sym(fit))(leqT(S(lengthNat(zs)), limitOf<A>(MkBest(ys, size, o)), S(size), u, limitUp<A>(ys, size, o))))((u) => subShorter<A>(zs, ys, u))
+erased function onlyOf<A>(ys : List<A>, size : Nat, fit : Id<Nat>[lengthNat(ys), size], zs : List<A>, b : Beaten<A>(zs)(MkBest(ys, size, None)), l : IsTrue(natLeq(lengthNat(ys), lengthNat(zs)))) -> Sub<A>[ys, zs] =
+  orCase<IsTrue(natLeq(S(lengthNat(zs)), size)), Sub<A>[zs, ys], Sub<A>[ys, zs]>(b)(
+    (u) => switch leqNotLt(lengthNat(ys), lengthNat(zs), l, transport((n : Nat) => IsTrue(natLeq(S(lengthNat(zs)), n)), sym(fit))(u)) { })((u) => subWhole<A>(zs, ys, u)(l))
+
+// ---------------------------------------------------------------------------
+// Q7. The things with a link
+// ---------------------------------------------------------------------------
+
+// is x linked to any of these? Stops at the first one
+function anyLink<A>(link : (A, A) -> Bool, x : A, ys : List<A>) -> Bool = switch ys { Nil => false; Cons(y, more) => link(x, y) ? true : anyLink<A>(link, x, more); }
+erased function anyLinkIs<A>(link : (A, A) -> Bool, x : A, y : A, h : IsTrue(link(x, y)), ys : List<A>, m : Elem<A>[y, ys]) -> IsTrue(anyLink<A>(link, x, ys)) = switch m {
+  Here<z, t> => yesFirst(link(x, z), anyLink<A>(link, x, t), h);
+  There<z, w, t>(later) => yesLater(link(x, w), anyLink<A>(link, x, t), anyLinkIs<A>(link, x, z, h, t, later));
+}
+erased function yesFirst(a : Bool, b : Bool, h : IsTrue(a)) -> IsTrue(a ? true : b) {
+  if (a) { return trivial; }
+  return switch h { };
+}
+erased function yesLater(a : Bool, b : Bool, h : IsTrue(b)) -> IsTrue(a ? true : b) {
+  if (a) { return trivial; }
+  return h;
+}
+// and to which
+prop LinkedTo<A>(link : (A, A) -> Bool, x : A) { MkLinkedTo(y : A, h : IsTrue(link(x, y))) }
+erased function anyLinkTo<A>(link : (A, A) -> Bool, x : A, ys : List<A>) -> (h : IsTrue(anyLink<A>(link, x, ys))) -> LinkedTo<A>(link, x) = switch ys {
+  Nil => (h) => switch h { };
+  Cons(y, more) => (h) => orCase<IsTrue(link(x, y)), IsTrue(anyLink<A>(link, x, more)), LinkedTo<A>(link, x)>(oneOf2(link(x, y), anyLink<A>(link, x, more), h))((k) => MkLinkedTo(y, k))((k) => anyLinkTo<A>(link, x, more)(k));
+}
+
+export { anyLink, anyLinkIs, LinkedTo, MkLinkedTo, anyLinkTo, Clique, Chosen, MkChosen, Best, MkBest, search, subSelf, subFilter, subWhole, subPasses, subTrans, sameList, sameListSound, sameListRefl, Largest, OneLargest, TwoLargest, largest }

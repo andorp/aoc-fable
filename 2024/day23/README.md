@@ -1,4 +1,4 @@
-# 2024 Day 23: LAN Party. Counting sets without counting one twice
+# 2024 Day 23: LAN Party. Counting sets without counting one twice, and the largest one
 
 **Puzzle.** A list of connections between computers, one per line, like `kh-tc`. Find the sets of three computers in which each is connected to the other two, and count those with at least one name that starts with `t`. The example has 12 sets, **7** of them with a `t`.
 
@@ -19,6 +19,8 @@ Today's ideas:
 Nothing is tested at run time but the reading: the program is total, and proven for every network. Hitchhiker sections: §5 (refinement by `switch`), §9 (`Id`), §23 (erasure). Written for the released fable 0.48.1.
 
 ## 1. Names
+
+The names, `Connected`, `Party`, the table and the reading are in [`network.fab`](network.fab), which part 2 imports too (section 14 says why it is a file of its own). What is counted, and the counting, are in [`part1.fab`](part1.fab).
 
 ```fable
 data Computer { MkComputer(first : Letter, second : Letter) }
@@ -197,7 +199,153 @@ The last one is the largest network there can be with such names, and its count 
 
 Some of these messages come from the lemma that spells the test out, before the step that needs it.
 
-## 10. Running it
+# Part 2: the largest party
+
+**Puzzle.** The LAN party is the largest set of computers that are *all* connected to each other. Its password is their names in alphabetical order, joined with commas: `co,de,ka,ta` in the example. The reference ([`reference/part2.py`](reference/part2.py)) gives **`bg,bu,ce,ga,hw,jw,nf,nt,ox,tj,uu,vk,wp`** for our input, 13 computers.
+
+**Plan.** Finding a largest *clique* is NP-hard. A search answers "here is a set of 13", and the claim that needs a proof is the other one: *no* set of 14 exists, and no other set of 13. There is no short witness for that. So nothing is tested at run time today. The search itself is proven to miss nothing, once, for every graph.
+
+Today's ideas:
+
+- **An invariant about every list there is**, also those that the search never looks at: each is too short to matter, or part of the best one.
+- **"The" largest needs a second answer.** The type of the result has a constructor for a tie.
+- **Checking has a budget too**: what a file imports can stop it from checking.
+
+## 10. The largest set, as a type
+
+```fable
+prop OnMap(net : Network, x : Computer) { MkOnMap(y : Computer, h : Connected(net, x, y)) }
+prop LanParty(net : Network, cs : List<Computer>) {
+  MkLanParty(up : Ascending<Computer>(before)[cs], there : (x : Computer, m : Elem<Computer>[x, cs]) -> OnMap(net, x),
+    all : (x : Computer, y : Computer, mx : Elem<Computer>[x, cs], my : Elem<Computer>[y, cs], other : Id<Bool>[sameName(x, y), false]) -> Connected(net, x, y))
+}
+```
+
+`all` is the puzzle's sentence: any two different members are connected, with part 1's `Connected`. `up` gives each set one spelling, as in section 3. `threeAreParty` proves that every `Party` of part 1 is a `LanParty`, so the two parts agree on what "connected to each other" means.
+
+```fable
+data Biggest(net : Network, cs : List<Computer>) {
+  MkBiggest(party : LanParty(net, cs), most : (ds : List<Computer>, h : LanParty(net, ds)) -> IsTrue(natLeq(lengthNat(ds), lengthNat(cs))),
+    only : (ds : List<Computer>, h : LanParty(net, ds), l : IsTrue(natLeq(lengthNat(cs), lengthNat(ds)))) -> Id<List<Computer>>[ds, cs])
+}
+```
+
+`most` and `only` speak of all lists of computers. The puzzle promises `only`; the program can't know it, so its result, `Outcome(net)`, is `ThisOne(cs, …)` with a `Biggest`, or `Several(cs, ds, …)`: two different parties that no other exceeds. A square of four computers prints `no single largest party: ta,tb and ta,td`, two of its four pairs.
+
+## 11. Branch and bound
+
+The naive way tries every subset: 2^520 of them. The search in the new [`lib/clique.fab`](../../lib/clique.fab) goes through the candidates and takes each one or leaves it out:
+
+```fable
+function search<A>(same : (A, A) -> Bool, link : (A, A) -> Bool, fuel : Nat, r : List<A>, d : Nat, cands : List<A>, b : Best<A>) -> Best<A> = switch cands {
+  Nil => offer<A>(same, reverse<A>(r), d, b);
+  Cons(c, rest) => switch fuel {
+    Z => b;
+    S(f) => fewer<A>(Cons(c, rest), natSub(limitOf<A>(b), d)) ? b
+      : search<A>(same, link, f, r, d, rest, search<A>(same, link, f, Cons(c, r), S(d), filter<A>((y : A) => link(c, y), rest), b));
+  };
+}
+```
+
+- **Branch.** `r` is what is taken, d of them. The inner call takes `c`, and keeps only the candidates linked to it. So everything left is linked to everything taken, and no pair is ever tested twice on a branch. The outer call leaves `c` out, with the best list that the inner one found.
+- **Bound.** If what is taken and *all* that is left can't reach the limit, the branch is given up. The limit is the size of the best list. Once two lists of that size are known, it is one more: a third one would change nothing.
+
+`fewer` looks at as many candidates as it must, so the bound costs no more than the limit. The search takes 1,469 steps on our input, because taking a computer leaves at most 13 candidates.
+
+## 12. Nothing is missed
+
+What does one know about a list that the search skipped? This, at every moment and for every list `ys`:
+
+```fable
+function Beaten<A>(ys : List<A>) -> (Best<A>) -> Prop = (b : Best<A>) => Or(IsTrue(natLeq(S(lengthNat(ys)), limitOf<A>(b))), Sub<A>[ys, b.ys])
+```
+
+It is under the limit, or it is part of the best list. Two lemmas carry the whole proof:
+
+- `searchKeeps`: what is beaten stays beaten. The limit never goes down, and when a longer list replaces the best one, the old one is under the new limit.
+- `searchCovers`: after a search, every clique among its candidates, put behind what was taken, is beaten. By induction: a clique contains `c`, and then the rest of it passed the filter (inner call, and `searchKeeps` through the outer one), or it doesn't (outer call). A branch that was given up is the first half of `Beaten`.
+
+At the end every clique is beaten. If no second list is known, the limit is the best size, so a list as long as the best isn't under it: it is part of the best and as long, which makes it the same list. That is `only`.
+
+**Why "part of" and not "equal to"?** `Beaten` is a proposition, and from a proof of one the checker lets us make only other propositions, not an `Id` (Handbook §9). `Sub` is a proposition. `sameMembers` from section 3 turns it into the equation outside, where the lists are ascending.
+
+**Fuel.** Taking `c` shortens the candidates through a `filter`, which the termination checker can't see. `fuel` counts down instead, from the number of candidates. In a program that is only tested, `Z => b` is a trap: too little fuel would return a smaller set and say nothing. Here `searchCovers` asks for `natLeq(lengthNat(cands), fuel)`, and that arm is a contradiction.
+
+`searchReal` is the other direction: the best list is a clique among the candidates, and so is the second one, which is different and as long.
+
+## 13. From cliques to parties
+
+The library knows nothing of names. For it, a clique is a list where each element is linked to all that follow. This is `Ascending` once more, with `link` as the relation: that type never asked for an order.
+
+```fable
+function Clique<A>(link : (A, A) -> Bool, ys : List<A>) -> Prop = Ascending<A>(link)[ys]
+```
+
+The candidates are the computers on the map, from section 5's list of all 676 names. The day proves that parties and cliques are the same lists:
+
+- `partyChosen`: a party is some of the candidates *in their order*. An ascending list whose members are all in another ascending list is a `Sub` of it (`ascendingSub`, in the new [`lib/inorder.fab`](../../lib/inorder.fab)). That needs the 676 names to be in alphabetical order. `productUp` proves it for a product of any two ascending lists, instead of testing 228,150 pairs.
+- `chosenParty`: a clique links x to y only if y comes later. `eitherWay` finds which of the two comes first, and `turned` turns the connection round if needed.
+
+The text is covered by a theorem, as in part 1:
+
+```fable
+erased function printed(net : Network, o : Outcome(net), cs : List<Computer>, b : Biggest(net, cs)) -> Id<String>[shown(net, o), password(cs)] = switch b { MkBiggest(party, most, only) => switch o {
+```
+
+If *any* list is the one largest party, its password is what the program prints, whatever the search returned. In the arm for a tie this is a contradiction, so the theorem says nothing about the text printed there.
+
+## 14. Too much imported to check
+
+With all proofs written, part 2 stopped at
+
+```
+budget error: the compiler ran out of JavaScript stack; the program is not judged ill-typed (module too wide, or a term too deeply nested)
+```
+
+There is no location, because no line is wrong. The checker's stack use grows with everything that is loaded, imports included (2024 Day 12 part 2 found out why). Part 2 needs none of part 1's proofs about counting, but it imported `part1.fab`, and with it all of them. And part 1 itself stopped checking when we put part 2's lemmas into modules that it loads.
+
+Splitting a file doesn't help; loading less does:
+
+- what both parts share is now [`network.fab`](network.fab);
+- `lettersOnce` and `productOnce`, the two lemmas that needed the large counting modules, moved to [`lib/once.fab`](../../lib/once.fab), which only part 1 imports;
+- part 2's lemmas about ascending lists are in a module of their own, `lib/inorder.fab`.
+
+To see how close a file is, run the compiler with another limit: `node --stack-size=900 $(readlink -f $(which fable)) check 2024/day23/part2.fab` (node's own is about 984).
+
+## 15. Pins, and how fast
+
+Checked at compile time: the example's password, spelled from the four names (`fourText`), and the search on the six lines that the puzzle lists (`sixText`). Without the line `ka-de` two sets of three are left, and the search reports both (`fiveText`).
+
+| input | plain | `--opt` |
+|---|---|---|
+| ours | 0.08 s | 0.08 s |
+| ours × 10 (the same network) | 0.17 s | 0.19 s |
+| 676 computers, one pair in five connected | 0.50 s | 0.52 s |
+| all 676 computers connected | 0.64 s | 0.67 s |
+| 200 computers, half of the pairs | 0.53 s | 0.58 s |
+| 120 computers, four pairs in five | 31 s | 33 s |
+| 200 computers, seven pairs in ten | not finished in 60 s | not finished in 60 s |
+
+The last two are what NP-hard means: many sets of nearly the largest size, and a bound that counts candidates can't tell that they don't fit together. A better bound (colouring the candidates) would move the limit and leave the invariant as it is. We didn't need it: the puzzle's network has 13 connections per computer.
+
+`fable check` takes 26 s, 18 of them for `network.fab` and what it imports.
+
+## 16. Try breaking it
+
+| change | what happens |
+|---|---|
+| set the limit to one more from the start, so that ties are missed | `limitUp`: ``cannot unify IsTrue(natLeq(size, S(size))) with IsTrue(natLeq(limitOf<A>(MkBest<A>(bs, size, None<List<A>>)), S(size)))`` |
+| give a branch up one candidate too early, in the lemmas' statements as well | `searchCovers`, where the branch is given up: ``cannot unify IsTrue(fewer<A>(Cons<A>(c, rest), S(natSub(limitOf<A>(b), d)))) with IsTrue(fewer<A>(Cons<A>(c, rest), natSub(limitOf<A>(b), d)))`` |
+| never leave a candidate out | `searchFits`, the first lemma that follows the search's two calls |
+| forget `reverse` in `offer`'s argument | the same lemma: ``cannot unify Fits<A>(offer<A>(same, reverse<A>(r), d, b)) with Fits<A>(search<A>(same, link, fuel, r, d, Nil<A>, b))`` |
+| take all 676 names as candidates | `chosenParty`, which must show that each is on the map: ``cannot unify Elem<Computer>[x, onMap(link, all)] with Elem<Computer>[x, filter<Computer>(busy(link, all), all)]`` |
+| search another network than the one read | `report`: ``cannot unify Outcome(more) with Outcome(r.items)`` |
+| join with `", "` | refused by the pin `fourText`; `printed` holds for any separator |
+| print only the first set of a tie | **it checks.** Only `cases/two-triangles` and `cases/square` show it |
+
+The last row is the gap named in section 13.
+
+## 17. Running it
 
 ```
 fable run 2024/day23/part1.fab 2024/day23/example    # 7
@@ -205,13 +353,22 @@ scripts/run.sh 2024 23 1                             # both bundles on the input
 scripts/build-js.py 2024/day23                       # rebuild js/ and results.md
 python3 2024/day23/reference/part1.py 2024/day23/input
 python3 2024/day23/reference/sweep.py 300            # random networks against the brute force
+
+fable run 2024/day23/part2.fab 2024/day23/example    # co,de,ka,ta
+scripts/run.sh 2024 23 2
+python3 2024/day23/reference/part2.py 2024/day23/input
+python3 2024/day23/reference/sweep2.py 300
 ```
 
-The cases in [`cases/`](cases) include a connection listed three times and turned round, a computer connected to itself, a square with no triangle, three names that all start with `t`, and seven texts that are refused. The sweep compared 300 random networks with the brute force, with no difference and no refusal.
+The cases in [`cases/`](cases) include a connection listed three times and turned round, a computer connected to itself, a square with no triangle, three names that all start with `t`, and seven texts that are refused. For part 2 there are also two triangles that share a side (a tie), a set of four behind a smaller one, and a computer connected only to itself (a party of one). The sweep compared 300 random networks with the brute force, with no difference and no refusal.
+
+`sweep2.py` tries every subset of up to 12 computers and plants a large set in two files of three, since random networks mostly end in a tie: in 300 networks, 205 single answers and 95 ties, with no difference.
 
 ## What is *not* proven
 
-- **The specification**: that `Party` and `someT` say what the puzzle means. Section 3 proves that trios count sets, section 7 checks both against the example.
+- **The specification**: that `Party`, `someT` and `Biggest` say what the puzzle means. Section 3 proves that trios count sets, sections 7 and 15 check them against the example.
 - **That a name is two lower-case letters.** The puzzle doesn't say it; all its names are. Other names are refused.
 - **Reading the file and splitting it into lines.** That each line is read right is tested by printing it back, with `lineOf` as the grammar.
+- **The text for a tie.** That the two sets are parties, different, and exceeded by none is proven; that `shown` prints both is not.
+- **How long the search takes.** It always ends, but the largest clique is NP-hard, and nothing bounds the time by less than an exponential.
 - **The compiler**, and node.

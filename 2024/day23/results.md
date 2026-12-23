@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5480 lines, `js/part1.opt.js`: 1453 lines.
+`js/part1.js`: 5478 lines, `js/part1.opt.js`: 1453 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -18,15 +18,45 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/corners` | `1` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/itself` | `0` | same | same |
+| `cases/later-is-larger` | `0` | same | same |
 | `cases/listed-twice` | `1` | same | same |
 | `cases/no-dash` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
 | `cases/no-newline` | `1` | same | same |
 | `cases/one-letter` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
+| `cases/only-itself` | `0` | same | same |
 | `cases/second-letter-t` | `0` | same | same |
 | `cases/square` | `0` | same | same |
 | `cases/three-letters` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
 | `cases/three-names` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
 | `cases/three-ts` | `1` | same | same |
 | `cases/trailing-space` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
+| `cases/two-triangles` | `2` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5081 lines, `js/part2.opt.js`: 1544 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `co,de,ka,ta` | same | same |
+| `input` | `bg,bu,ce,ga,hw,jw,nf,nt,ox,tj,uu,vk,wp` | same | same |
+| `cases/blank-line` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
+| `cases/capitals` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
+| `cases/corners` | `aa,tz,zz` | same | same |
+| `cases/empty` | `no computers on the map` | same | same |
+| `cases/itself` | `bb,ta` | same | same |
+| `cases/later-is-larger` | `ef,gh,ij,kl` | same | same |
+| `cases/listed-twice` | `ab,cd,tc` | same | same |
+| `cases/no-dash` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
+| `cases/no-newline` | `ab,cd,tc` | same | same |
+| `cases/one-letter` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
+| `cases/only-itself` | `aa` | same | same |
+| `cases/second-letter-t` | `at,bt,ct` | same | same |
+| `cases/square` | `no single largest party: ta,tb and ta,td` | same | same |
+| `cases/three-letters` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
+| `cases/three-names` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
+| `cases/three-ts` | `ta,tb,tc` | same | same |
+| `cases/trailing-space` | `refused: a line isn't two names of two lower-case letters, like kh-tc` | same | same |
+| `cases/two-triangles` | `no single largest party: ta,tb,tc and tb,tc,td` | same | same |
 
 **All builds agree with `fable run`.**

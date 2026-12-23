@@ -1,0 +1,112 @@
+// lib/inorder.fab: the parts of a list in ascending order, and ways to know that a list is in ascending order.
+//
+//     import { subElem, subAscending, ascendingSub, eitherWay, ascendingOf, productUp } from "../../lib/inorder.fab"
+//
+// Written here (2024 Day 23 part 2), about lib/ascending.fab's `Ascending`. It is a module of its own because it is about lists that a search
+// goes through, which the days that only need `sameMembers` don't load.
+//
+//   - `ascendingSub`: an ascending list whose members are all in another one is a `Sub` of it (lib/elem.fab: some left out, the order kept);
+//     `subAscending`: every `Sub` of an ascending list is ascending. So the sets of things in xs are the `Sub`s of xs, each once.
+//   - `eitherWay`: two members are the same, or one is before the other. `lt` may be any relation there: with lib/clique.fab's `link` it says
+//     that any two members of a clique are linked, one way round or the other.
+//   - `ascendingOf`: neighbours in order (`rises`, a test) are enough, if `lt` is transitive.
+//   - `productUp`: lib/product.fab's product of two ascending lists is ascending, if x decides and y breaks the tie.
+
+import { List, Cons, Nil, map, appendList } from "fable:list"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, sym } from "fable:id"
+import { andL, andR, Or, InL, InR, orCase } from "./prop.fab"
+import { transport } from "./id.fab"
+import { Elem, Here, There, elemCase, elemHead, elemStep, elemSplit, elemUnmap, From, MkFrom, Sub, SubNil, Keep, Leave, subNone } from "./elem.fab"
+import { Ascending, NothingAfter, Smallest, belowAll, afterFirst, restIn } from "./ascending.fab"
+import { product, productFrom, MadeOf, MkMadeOf } from "./product.fab"
+
+// what is in a part of a list is in the list
+erased function subElem<A>(ys : List<A>, xs : List<A>, s : Sub<A>[ys, xs]) -> (y : A) -> (e : Elem<A>[y, ys]) -> Elem<A>[y, xs] = switch s {
+  SubNil => (y) => (e) => e;
+  Keep<x, yt, xt>(rest) => (y) => (e) => elemCase<A, Elem<A>[y, Cons<A>(x, xt)]>(y, x, yt, e)((s1) => elemHead<A>(y, x, xt, s1))((later) => elemStep<A>(y, x, xt, subElem<A>(yt, xt, rest)(y)(later)));
+  Leave<x, yt, xt>(rest) => (y) => (e) => elemStep<A>(y, x, xt, subElem<A>(yt, xt, rest)(y)(e));
+}
+// a part of a list in ascending order is in ascending order
+erased function subAscending<A>(lt : (A, A) -> Bool, ys : List<A>, xs : List<A>, s : Sub<A>[ys, xs]) -> (a : Ascending<A>(lt)[xs]) -> Ascending<A>(lt)[ys] = switch s {
+  SubNil => (a) => a;
+  Keep<x, yt, xt>(rest) => (a) => Smallest((y, e) => belowAll<A>(lt, x, xt, a)(y, subElem<A>(yt, xt, rest)(y)(e)), subAscending<A>(lt, yt, xt, rest)(afterFirst<A>(lt, x, xt, a)));
+  Leave<x, yt, xt>(rest) => (a) => subAscending<A>(lt, yt, xt, rest)(afterFirst<A>(lt, x, xt, a));
+}
+
+// if all of one ascending list are in another one, it is that list with some left out
+erased function ascendingSub<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x), false], tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)),
+    ys : List<A>, xs : List<A>) -> (b : Ascending<A>(lt)[ys]) -> (a : Ascending<A>(lt)[xs]) -> (to : (z : A, e : Elem<A>[z, ys]) -> Elem<A>[z, xs]) -> Sub<A>[ys, xs] = switch xs {
+  Nil => (b) => (a) => (to) => noneThere<A>(ys, to);
+  Cons(x, t) => switch ys {
+    Nil => (b) => (a) => (to) => subNone<A>(Cons<A>(x, t));
+    Cons(y, u) => (b) => (a) => (to) => elemCase<A, Sub<A>[Cons<A>(y, u), Cons<A>(x, t)]>(y, x, t, to(y, Here))(
+      (e) => keepSame<A>(x, y, u, t, e, ascendingSub<A>(lt, irr, tr, u, t)(afterFirst<A>(lt, y, u, b))(afterFirst<A>(lt, x, t, a))(
+        (z, m) => restIn<A>(lt, irr, y, u, t, (w, k) => belowAll<A>(lt, y, u, b)(w, k), z, m, transport((v : A) => Elem<A>[z, Cons<A>(v, t)], sym(e))(to(z, elemStep<A>(z, y, u, m)))))))(
+      (later) => leaveFirst<A>(x, Cons<A>(y, u), t, ascendingSub<A>(lt, irr, tr, Cons<A>(y, u), t)(b)(afterFirst<A>(lt, x, t, a))(
+        (z, m) => restIn<A>(lt, irr, x, Cons<A>(y, u), t, (w, k) => overFirst<A>(lt, tr, x, y, u, belowAll<A>(lt, x, t, a)(y, later), b, w, k), z, m, to(z, m)))));
+  };
+}
+erased function noneThere<A>(ys : List<A>, to : (z : A, e : Elem<A>[z, ys]) -> Elem<A>[z, Nil<A>]) -> Sub<A>[ys, Nil<A>] = switch ys { Nil => SubNil; Cons(y, u) => switch to(y, Here) { }; }
+erased function keepSame<A>(x : A, y : A, u : List<A>, t : List<A>, e : Id<A>[y, x], s : Sub<A>[u, t]) -> Sub<A>[Cons<A>(y, u), Cons<A>(x, t)] = switch e { Refl => Keep(s); }
+erased function leaveFirst<A>(x : A, ys : List<A>, t : List<A>, s : Sub<A>[ys, t]) -> Sub<A>[ys, Cons<A>(x, t)] = Leave(s)
+// what is before the first is before all
+erased function overFirst<A>(lt : (A, A) -> Bool, tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)), x : A, y : A, u : List<A>, h : IsTrue(lt(x, y)), b : Ascending<A>(lt)[Cons<A>(y, u)],
+    z : A, m : Elem<A>[z, Cons<A>(y, u)]) -> IsTrue(lt(x, z)) =
+  elemCase<A, IsTrue(lt(x, z))>(z, y, u, m)((e) => transport((v : A) => IsTrue(lt(x, v)), sym(e))(h))((later) => tr(x, y, z, h, belowAll<A>(lt, y, u, b)(z, later)))
+
+// two members of an ascending list are the same, or one is before the other
+erased function eitherWay<A>(lt : (A, A) -> Bool, same : (A, A) -> Bool, refl : (x : A) -> IsTrue(same(x, x)), xs : List<A>, a : Ascending<A>(lt)[xs], x : A, y : A) -> (mx : Elem<A>[x, xs]) -> (my : Elem<A>[y, xs])
+    -> Or(IsTrue(same(x, y)), Or(IsTrue(lt(x, y)), IsTrue(lt(y, x)))) = switch a {
+  NothingAfter => (mx) => (my) => switch mx { };
+  Smallest<w, t>(below, rest) => (mx) => (my) => elemCase<A, Or(IsTrue(same(x, y)), Or(IsTrue(lt(x, y)), IsTrue(lt(y, x))))>(x, w, t, mx)(
+    (ex) => elemCase<A, Or(IsTrue(same(x, y)), Or(IsTrue(lt(x, y)), IsTrue(lt(y, x))))>(y, w, t, my)(
+      (ey) => sameOf(same(x, y), same(x, w), cong((z : A) => same(x, z), ey), lt(x, y), lt(y, x), transport((z : A) => IsTrue(same(x, z)), ex)(refl(x))))(
+      (ly) => firstOf(same(x, y), lt(x, y), lt(y, x), transport((z : A) => IsTrue(lt(z, y)), sym(ex))(below(y, ly)))))(
+    (lx) => elemCase<A, Or(IsTrue(same(x, y)), Or(IsTrue(lt(x, y)), IsTrue(lt(y, x))))>(y, w, t, my)(
+      (ey) => secondOf(same(x, y), lt(x, y), lt(y, x), transport((z : A) => IsTrue(lt(z, x)), sym(ey))(below(x, lx))))(
+      (ly) => eitherWay<A>(lt, same, refl, t, rest, x, y)(lx)(ly)));
+}
+erased function sameOf(a : Bool, w : Bool, e : Id<Bool>[a, w], b : Bool, c : Bool, h : IsTrue(w)) -> Or(IsTrue(a), Or(IsTrue(b), IsTrue(c))) = InL(transport((z : Bool) => IsTrue(z), sym(e))(h))
+erased function firstOf(a : Bool, b : Bool, c : Bool, h : IsTrue(b)) -> Or(IsTrue(a), Or(IsTrue(b), IsTrue(c))) = InR(InL(h))
+erased function secondOf(a : Bool, b : Bool, c : Bool, h : IsTrue(c)) -> Or(IsTrue(a), Or(IsTrue(b), IsTrue(c))) = InR(InR(h))
+
+// a test: each element is before the next one. With a transitive `lt`, the list is ascending
+function rises<A>(lt : (A, A) -> Bool, xs : List<A>) -> Bool = switch xs { Nil => true; Cons(x, t) => switch t { Nil => true; Cons(y, u) => lt(x, y) ? rises<A>(lt, t) : false; }; }
+erased function ascendingOf<A>(lt : (A, A) -> Bool, tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)), xs : List<A>) -> (h : IsTrue(rises<A>(lt, xs))) -> Ascending<A>(lt)[xs] = switch xs {
+  Nil => (h) => NothingAfter; Cons(x, t) => (h) => risesFrom<A>(lt, tr, x, t)(h);
+}
+erased function risesFrom<A>(lt : (A, A) -> Bool, tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)), x : A, t : List<A>) -> (h : IsTrue(rises<A>(lt, Cons<A>(x, t)))) -> Ascending<A>(lt)[Cons<A>(x, t)] = switch t {
+  Nil => (h) => Smallest((z, e) => switch e { }, NothingAfter);
+  Cons(y, u) => (h) => addFirst<A>(lt, tr, x, y, u, andL(lt(x, y), rises<A>(lt, Cons<A>(y, u)), h), risesFrom<A>(lt, tr, y, u)(andR(lt(x, y), rises<A>(lt, Cons<A>(y, u)), h)));
+}
+erased function addFirst<A>(lt : (A, A) -> Bool, tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)), x : A, y : A, u : List<A>, h : IsTrue(lt(x, y)), b : Ascending<A>(lt)[Cons<A>(y, u)])
+    -> Ascending<A>(lt)[Cons<A>(x, Cons<A>(y, u))] = Smallest((z, e) => overFirst<A>(lt, tr, x, y, u, h, b, z, e), b)
+
+// in ascending order, if both lists are: x decides, and y if the x is the same
+erased function productUp<A, B, C>(f : (A, B) -> C, la : (A, A) -> Bool, lb : (B, B) -> Bool, lc : (C, C) -> Bool, one : (x : A, y : B, z : A, w : B, h : IsTrue(la(x, z))) -> IsTrue(lc(f(x, y), f(z, w))),
+    two : (x : A, y : B, w : B, h : IsTrue(lb(y, w))) -> IsTrue(lc(f(x, y), f(x, w))), xs : List<A>, ys : List<B>, b : Ascending<B>(lb)[ys]) -> (a : Ascending<A>(la)[xs]) -> Ascending<C>(lc)[product<A, B, C>(f, xs, ys)] = switch xs {
+  Nil => (a) => NothingAfter;
+  Cons(x, t) => (a) => upAppend<C>(lc, map<B, C>((y : B) => f(x, y), ys), product<A, B, C>(f, t, ys), upMap<B, C>((y : B) => f(x, y), lb, lc, (y, w, h) => two(x, y, w, h), ys)(b),
+    productUp<A, B, C>(f, la, lb, lc, one, two, t, ys, b)(afterFirst<A>(la, x, t, a)))(
+    (c, d, m, n) => rowBefore<A, B, C>(f, lc, x, t, ys, c, d, elemUnmap<B, C>((y : B) => f(x, y), c, ys, m), productFrom<A, B, C>(f, t, ys, d)(n))(
+      (y, z, w, mz) => one(x, y, z, w, belowAll<A>(la, x, t, a)(z, mz))));
+}
+erased function rowBefore<A, B, C>(f : (A, B) -> C, lc : (C, C) -> Bool, x : A, t : List<A>, ys : List<B>, c : C, d : C, a : From<B, C>((y : B) => f(x, y), ys, c), b : MadeOf<A, B, C>(f, t, ys, d))
+    -> (h : (y : B, z : A, w : B, mz : Elem<A>[z, t]) -> IsTrue(lc(f(x, y), f(z, w)))) -> IsTrue(lc(c, d)) = switch a {
+  MkFrom(y, my, e) => switch b { MkMadeOf(z, w, mz, mw, g) => (h) => transport((v : C) => IsTrue(lc(v, d)), e)(transport((v : C) => IsTrue(lc(f(x, y), v)), g)(h(y, z, w, mz))); };
+}
+erased function upMap<B, C>(g : (B) -> C, lb : (B, B) -> Bool, lc : (C, C) -> Bool, up : (y : B, w : B, h : IsTrue(lb(y, w))) -> IsTrue(lc(g(y), g(w))), ys : List<B>) -> (b : Ascending<B>(lb)[ys]) -> Ascending<C>(lc)[map<B, C>(g, ys)] = switch ys {
+  Nil => (b) => NothingAfter;
+  Cons(y, u) => (b) => Smallest((c, m) => overMap<B, C>(g, lc, y, u, c, elemUnmap<B, C>(g, c, u, m))((w, mw) => up(y, w, belowAll<B>(lb, y, u, b)(w, mw))), upMap<B, C>(g, lb, lc, up, u)(afterFirst<B>(lb, y, u, b)));
+}
+erased function overMap<B, C>(g : (B) -> C, lc : (C, C) -> Bool, y : B, u : List<B>, c : C, r : From<B, C>(g, u, c)) -> (h : (w : B, mw : Elem<B>[w, u]) -> IsTrue(lc(g(y), g(w)))) -> IsTrue(lc(g(y), c)) = switch r {
+  MkFrom(w, mw, e) => (h) => transport((v : C) => IsTrue(lc(g(y), v)), e)(h(w, mw));
+}
+erased function upAppend<C>(lc : (C, C) -> Bool, cs : List<C>, bs : List<C>, a : Ascending<C>(lc)[cs], b : Ascending<C>(lc)[bs]) -> (h : (c : C, d : C, m : Elem<C>[c, cs], n : Elem<C>[d, bs]) -> IsTrue(lc(c, d))) -> Ascending<C>(lc)[appendList<C>(cs, bs)] = switch cs {
+  Nil => (h) => b;
+  Cons(c, t) => (h) => Smallest((d, m) => orCase<Elem<C>[d, t], Elem<C>[d, bs], IsTrue(lc(c, d))>(elemSplit<C>(d, t, bs, m))((l) => belowAll<C>(lc, c, t, a)(d, l))((r) => h(c, d, Here, r)),
+    upAppend<C>(lc, t, bs, afterFirst<C>(lc, c, t, a), b)((x, d, m, n) => h(x, d, There(m), n)));
+}
+
+export { subElem, subAscending, ascendingSub, overFirst, eitherWay, rises, ascendingOf, upAppend, upMap, productUp }

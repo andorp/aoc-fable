@@ -1,0 +1,221 @@
+// 2024 Day 23, part 2: the password of the LAN party, the names of the largest set of computers that are all connected to each other.
+//
+//   fable run 2024/day23/part2.fab 2024/day23/example    # co,de,ka,ta
+//   fable run 2024/day23/part2.fab 2024/day23/input
+//
+// The tutorial is 2024/day23/README.md, "Part 2".
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day23/part2.md)
+// ===========================================================================
+//
+//   (a) "for each computer at the LAN party, that computer will have a connection to every other computer at the LAN party"
+//                              -> `LanParty`: any two different members are `Connected`, part 1's word for it   (section 1)
+//   (b) "the largest set of computers that are all connected to each other"
+//                              -> `Biggest`: a party, none is longer, and any that is as long is this one       (section 1)
+//   (c) "the name of every computer at the LAN party, sorted alphabetically, then joined together with commas"
+//                              -> `password`. A party is a list in alphabetical order, so a set has one list    (sections 1, 4)
+//
+// "The" largest set: the puzzle promises that there is only one. The program doesn't rely on it. It returns the one largest party with a
+// proof that it is the only one, or two different parties that no other exceeds, and then it says so and prints both.
+//
+// Not said: which computers there are. A computer is on the map if a line names it. So a party may be a single computer (when the only
+// line is `aa-aa`), and a map without lines has only the empty party; the
+// program says that there is no computer.
+//
+// Nothing is tested at run time but the reading of the lines. The search is lib/clique.fab's branch and bound, proven there for any things
+// and any links; here it is joined to the puzzle's words.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { List, Cons, Nil, filter, map, lengthNat, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, natLeq } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Or, orCase, refute, falseBy, isTrueId, idIsTrue } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { Letter, La, Lb, Lc, Ld, Le, Lk, Lo, Lt } from "../../lib/letters.fab"
+import { letters, letterLt, letterTrans } from "../../lib/byletter.fab"
+import { Elem, Here, There, Sub, elemFilter, filterPasses } from "../../lib/elem.fab"
+import { Ascending, NothingAfter, Smallest, sameMembers } from "../../lib/ascending.fab"
+import { subElem, subAscending, ascendingSub, eitherWay, ascendingOf, productUp } from "../../lib/inorder.fab"
+import { anyLink, anyLinkIs, LinkedTo, MkLinkedTo, anyLinkTo, Clique, Chosen, MkChosen, subFilter, subWhole, Largest, OneLargest, TwoLargest, largest } from "../../lib/clique.fab"
+import { Read, readBack, exactLines } from "../../lib/reading.fab"
+import { Computer, Link, Network, named, lineOf, sameName, nameSound, nameRefl, before, Connected, Trio, Party, beforeIrr, beforeTrans, byFirst, bySecond, members, eachOf, partyUp, turned, Wired, Wires, nameAt, namePut, namePutAt, has, Exact, wiring, exactTable, noWires, noneWired, computers, computersIn, guess, MkComputer, MkLink, MkTrio, MkParty, MkExact } from "./network.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Helper: a computer is on the map if some line names it
+prop OnMap(net : Network, x : Computer) { MkOnMap(y : Computer, h : Connected(net, x, y)) }
+
+// Challenge: "for each computer at the LAN party, that computer will have a connection to every other computer at the LAN party".
+// The set is written in alphabetical order, so that each set is one list
+prop LanParty(net : Network, cs : List<Computer>) {
+  MkLanParty(up : Ascending<Computer>(before)[cs], there : (x : Computer, m : Elem<Computer>[x, cs]) -> OnMap(net, x),
+    all : (x : Computer, y : Computer, mx : Elem<Computer>[x, cs], my : Elem<Computer>[y, cs], other : Id<Bool>[sameName(x, y), false]) -> Connected(net, x, y))
+}
+
+// Challenge: "the largest set of computers that are all connected to each other". "The": any other that is as large is the same list
+data Biggest(net : Network, cs : List<Computer>) {
+  MkBiggest(party : LanParty(net, cs), most : (ds : List<Computer>, h : LanParty(net, ds)) -> IsTrue(natLeq(lengthNat(ds), lengthNat(cs))),
+    only : (ds : List<Computer>, h : LanParty(net, ds), l : IsTrue(natLeq(lengthNat(cs), lengthNat(ds)))) -> Id<List<Computer>>[ds, cs])
+}
+
+// the largest party, or two different ones that no other exceeds
+data Outcome(net : Network) {
+    ThisOne(cs : List<Computer>, erased ok : Biggest(net, cs))
+  | Several(cs : List<Computer>, ds : List<Computer>, erased one : LanParty(net, cs), erased two : LanParty(net, ds), erased len : Id<Nat>[lengthNat(ds), lengthNat(cs)],
+      erased apart : (e : Id<List<Computer>>[ds, cs]) -> Absurd, erased most : (es : List<Computer>, h : LanParty(net, es)) -> IsTrue(natLeq(lengthNat(es), lengthNat(cs))))
+}
+
+// Part 1's sets of three are parties of three: both parts read "connected to each other" in the same way
+erased function threeAreParty(net : Network, t : Trio, p : Party(net, t)) -> LanParty(net, members(t)) = switch t { MkTrio(a, b, c) => threeBy(net, a, b, c, p, partyUp(net, MkTrio(a, b, c), p)); }
+erased function threeBy(net : Network, a : Computer, b : Computer, c : Computer, p : Party(net, MkTrio(a, b, c)), up : Ascending<Computer>(before)[members(MkTrio(a, b, c))]) -> LanParty(net, members(MkTrio(a, b, c))) = switch p {
+  MkParty(ab, bc, f, s, t) => MkLanParty(up, (x, m) => eachOf((z : Computer) => OnMap(net, z), a, b, c, MkOnMap(b, f), MkOnMap(a, turned(net, a, b, f)), MkOnMap(a, turned(net, a, c, s)), x, m),
+    (x, y, mx, my, other) => eachOf((z : Computer) => LinkedIfOther(net, z, y), a, b, c,
+      eachOf((w : Computer) => LinkedIfOther(net, a, w), a, b, c, notItself(net, a), (o) => f, (o) => s, y, my),
+      eachOf((w : Computer) => LinkedIfOther(net, b, w), a, b, c, (o) => turned(net, a, b, f), notItself(net, b), (o) => t, y, my),
+      eachOf((w : Computer) => LinkedIfOther(net, c, w), a, b, c, (o) => turned(net, a, c, s), (o) => turned(net, b, c, t), notItself(net, c), y, my), x, mx)(other));
+}
+function LinkedIfOther(net : Network, x : Computer, y : Computer) -> Prop = (o : Id<Bool>[sameName(x, y), false]) -> Connected(net, x, y)
+erased function notItself(net : Network, x : Computer) -> LinkedIfOther(net, x, x) = (o) => switch refute(sameName(x, x), o, nameRefl(x)) { }
+
+// ---------------------------------------------------------------------------
+// 2. The parties are the cliques that the search goes through
+// ---------------------------------------------------------------------------
+
+// Helper: is x connected to any of these? For the names on the map
+function busy(link : (Computer, Computer) -> Bool, all : List<Computer>) -> (Computer) -> Bool = (x : Computer) => anyLink<Computer>(link, x, all)
+function onMap(link : (Computer, Computer) -> Bool, all : List<Computer>) -> List<Computer> = filter<Computer>(busy(link, all), all)
+
+erased function mapIsBusy(net : Network, link : (Computer, Computer) -> Bool, ex : Exact(net, link), all : List<Computer>, every : (c : Computer) -> Elem<Computer>[c, all], x : Computer, o : OnMap(net, x)) -> IsTrue(busy(link, all)(x)) = switch o {
+  MkOnMap(y, h) => anyLinkIs<Computer>(link, x, y, saysYes(net, link, ex, x, y, h), all, every(y));
+}
+erased function saysYes(net : Network, link : (Computer, Computer) -> Bool, ex : Exact(net, link), x : Computer, y : Computer, h : Connected(net, x, y)) -> IsTrue(link(x, y)) = switch ex { MkExact(yes, all) => all(x, y, h); }
+erased function hasLine(net : Network, link : (Computer, Computer) -> Bool, ex : Exact(net, link), x : Computer, y : Computer, h : IsTrue(link(x, y))) -> Connected(net, x, y) = switch ex { MkExact(yes, all) => yes(x, y, h); }
+
+// the names on the map are in alphabetical order
+erased function mapUp(link : (Computer, Computer) -> Bool, all : List<Computer>, up : Ascending<Computer>(before)[all]) -> Ascending<Computer>(before)[onMap(link, all)] =
+  subAscending<Computer>(before, onMap(link, all), all, subFilter<Computer>(busy(link, all), all))(up)
+
+// EVERY PARTY IS ONE OF THE SEARCH'S
+erased function partyChosen(net : Network, link : (Computer, Computer) -> Bool, ex : Exact(net, link), all : List<Computer>, every : (c : Computer) -> Elem<Computer>[c, all], up : Ascending<Computer>(before)[all],
+    cs : List<Computer>, p : LanParty(net, cs)) -> Chosen<Computer>(link, onMap(link, all), cs) = switch p {
+  MkLanParty(cup, there, conn) => MkChosen(
+    ascendingSub<Computer>(before, beforeIrr, beforeTrans, cs, onMap(link, all))(cup)(mapUp(link, all, up))((z, m) => elemFilter<Computer>(busy(link, all), z, all, every(z))(mapIsBusy(net, link, ex, all, every, z, there(z, m)))),
+    allLinked(net, link, ex, cs, cup)((x, y, mx, my, o) => conn(x, y, mx, my, o)));
+}
+erased function allLinked(net : Network, link : (Computer, Computer) -> Bool, ex : Exact(net, link), cs : List<Computer>, up : Ascending<Computer>(before)[cs])
+    -> (conn : (x : Computer, y : Computer, mx : Elem<Computer>[x, cs], my : Elem<Computer>[y, cs], o : Id<Bool>[sameName(x, y), false]) -> Connected(net, x, y)) -> Clique<Computer>(link, cs) = switch up {
+  NothingAfter => (conn) => NothingAfter;
+  Smallest<x, t>(below, rest) => (conn) => Smallest((y, m) => saysYes(net, link, ex, x, y, conn(x, y, Here, There(m), upDiffer(x, y, below(y, m)))),
+    allLinked(net, link, ex, t, rest)((u, v, mu, mv, o) => conn(u, v, There(mu), There(mv), o)));
+}
+erased function upDiffer(x : Computer, y : Computer, h : IsTrue(before(x, y))) -> Id<Bool>[sameName(x, y), false] =
+  falseBy(sameName(x, y), before(x, x), (s) => transport((z : Computer) => IsTrue(before(x, z)), sym(nameSound(x, y)(s)))(h), beforeIrr(x))
+
+// AND ALL OF THOSE ARE PARTIES
+erased function chosenParty(net : Network, link : (Computer, Computer) -> Bool, ex : Exact(net, link), all : List<Computer>, up : Ascending<Computer>(before)[all], cs : List<Computer>, h : Chosen<Computer>(link, onMap(link, all), cs)) -> LanParty(net, cs) = switch h {
+  MkChosen(part, linked) => MkLanParty(subAscending<Computer>(before, cs, onMap(link, all), part)(mapUp(link, all, up)),
+    (x, m) => busyMap(net, link, ex, x, anyLinkTo<Computer>(link, x, all)(filterPasses<Computer>(busy(link, all), x, all)(subElem<Computer>(cs, onMap(link, all), part)(x)(m)))),
+    (x, y, mx, my, o) => orCase<IsTrue(sameName(x, y)), Or(IsTrue(link(x, y)), IsTrue(link(y, x))), Connected(net, x, y)>(eitherWay<Computer>(link, sameName, nameRefl, cs, linked, x, y)(mx)(my))(
+      (s) => switch refute(sameName(x, y), o, s) { })(
+      (l) => orCase<IsTrue(link(x, y)), IsTrue(link(y, x)), Connected(net, x, y)>(l)((k) => hasLine(net, link, ex, x, y, k))((k) => turned(net, y, x, hasLine(net, link, ex, y, x, k)))));
+}
+erased function busyMap(net : Network, link : (Computer, Computer) -> Bool, ex : Exact(net, link), x : Computer, f : LinkedTo<Computer>(link, x)) -> OnMap(net, x) = switch f {
+  MkLinkedTo(y, ok) => MkOnMap(y, hasLine(net, link, ex, x, y, ok));
+}
+
+// ---------------------------------------------------------------------------
+// 3. The program
+// ---------------------------------------------------------------------------
+
+// Helper: what the search found, in the puzzle's words
+function inWords(erased net : Network, erased link : (Computer, Computer) -> Bool, erased ex : Exact(net, link), erased all : List<Computer>, erased every : (c : Computer) -> Elem<Computer>[c, all], erased up : Ascending<Computer>(before)[all],
+    l : Largest<Computer>(link, onMap(link, all))) -> Outcome(net) = switch l {
+  OneLargest(cs, good, most, only) => ThisOne(cs, MkBiggest(chosenParty(net, link, ex, all, up, cs, good), (ds, h) => most(ds, partyChosen(net, link, ex, all, every, up, ds, h)),
+    (ds, h, len) => sameParty(net, ds, cs, h, chosenParty(net, link, ex, all, up, cs, good), only(ds, partyChosen(net, link, ex, all, every, up, ds, h), len), most(ds, partyChosen(net, link, ex, all, every, up, ds, h)))));
+  TwoLargest(cs, ds, good, goodToo, len, apart, most) => Several(cs, ds, chosenParty(net, link, ex, all, up, cs, good), chosenParty(net, link, ex, all, up, ds, goodToo), len, (e) => apart(e),
+    (es, h) => most(es, partyChosen(net, link, ex, all, every, up, es, h)));
+}
+// a party that is in the other one and as long is the other one
+erased function sameParty(net : Network, ds : List<Computer>, cs : List<Computer>, d : LanParty(net, ds), c : LanParty(net, cs), s : Sub<Computer>[cs, ds], len : IsTrue(natLeq(lengthNat(ds), lengthNat(cs)))) -> Id<List<Computer>>[ds, cs] =
+  sameMembers<Computer>(before, beforeIrr, beforeTrans, sameName, nameRefl, (x, y, h) => nameSound(x, y)(h), ds, cs, partyOrder(net, ds, d))(partyOrder(net, cs, c))(
+    (z, m) => subElem<Computer>(ds, cs, subWhole<Computer>(cs, ds, s)(len))(z)(m))((z, m) => subElem<Computer>(cs, ds, s)(z)(m))
+erased function partyOrder(net : Network, cs : List<Computer>, p : LanParty(net, cs)) -> Ascending<Computer>(before)[cs] = switch p { MkLanParty(up, there, all) => up; }
+
+// Challenge: "the LAN party will be the largest set". For any test of two names that is `Exact`, and any list of all names in order
+function findIn(erased net : Network, link : (Computer, Computer) -> Bool, erased ex : Exact(net, link), all : List<Computer>, erased every : (c : Computer) -> Elem<Computer>[c, all], erased up : Ascending<Computer>(before)[all]) -> Outcome(net) =
+  inWords(net, link, ex, all, every, up, largest<Computer>(sameName, (x, y, h) => nameSound(x, y)(h), nameRefl, link, onMap(link, all)))
+// Helper: with part 1's table, which is built once
+function findWired<T, R>(rowAt : (T, Computer) -> R, cellAt : (R, Computer) -> Bool, erased net : Network, t : T, erased ex : Exact(net, (x : Computer, y : Computer) => has<T, R>(rowAt, cellAt, t, x, y)),
+    all : List<Computer>, erased every : (c : Computer) -> Elem<Computer>[c, all], erased up : Ascending<Computer>(before)[all]) -> Outcome(net) =
+  findIn(net, (x : Computer, y : Computer) => has<T, R>(rowAt, cellAt, t, x, y), ex, all, every, up)
+function findTable<T, R>(rowAt : (T, Computer) -> R, rowPut : (T, Computer, R) -> T, cellAt : (R, Computer) -> Bool, cellPut : (R, Computer, Bool) -> R,
+    erased rowLaw : (t : T, c : Computer, v : R, d : Computer) -> Id<R>[rowAt(rowPut(t, c, v), d), sameName(c, d) ? v : rowAt(t, d)],
+    erased cellLaw : (r : R, c : Computer, v : Bool, d : Computer) -> Id<Bool>[cellAt(cellPut(r, c, v), d), sameName(c, d) ? v : cellAt(r, d)],
+    net : Network, t0 : T, erased none : (x : Computer, y : Computer) -> Id<Bool>[cellAt(rowAt(t0, x), y), false],
+    all : List<Computer>, erased every : (c : Computer) -> Elem<Computer>[c, all], erased up : Ascending<Computer>(before)[all]) -> Outcome(net) =
+  findWired<T, R>(rowAt, cellAt, net, wiring<T, R>(rowAt, rowPut, cellAt, cellPut, net, t0), exactTable<T, R>(rowAt, rowPut, cellAt, cellPut, rowLaw, cellLaw, net, t0, none), all, every, up)
+// Helper: all 676 names, in alphabetical order
+erased function lettersUp() -> Ascending<Letter>(letterLt)[letters] = ascendingOf<Letter>(letterLt, letterTrans, letters)(trivial)
+erased function computersUp() -> Ascending<Computer>(before)[computers] =
+  productUp<Letter, Letter, Computer>((l : Letter, m : Letter) => MkComputer(l, m), letterLt, letterLt, before, (l, m, u, v, h) => byFirst(l, m, u, v, h), (l, m, v, h) => bySecond(l, m, l, v, Refl, h), letters, letters, lettersUp())(lettersUp())
+function find(net : Network) -> Outcome(net) =
+  findTable<Wires, Wired>(nameAt<Wired>, namePut<Wired>, nameAt<Bool>, namePut<Bool>, namePutAt<Wired>, namePutAt<Bool>, net, noWires, noneWired, computers, computersIn, computersUp())
+
+// ---------------------------------------------------------------------------
+// 4. The password
+// ---------------------------------------------------------------------------
+
+// Challenge: "the name of every computer at the LAN party, sorted alphabetically, then joined together with commas"
+function password(cs : List<Computer>) -> String = joinWith(",", map<Computer, String>(named, cs))
+// the text on the screen
+function shown(erased net : Network, o : Outcome(net)) -> String = switch o {
+  ThisOne(cs, ok) => password(cs);
+  Several(cs, ds, one, two, len, apart, most) => strcat("no single largest party: ", strcat(password(cs), strcat(" and ", password(ds))));
+}
+// it is right: if some party is the largest one, the text is its password, whatever the outcome is
+erased function printed(net : Network, o : Outcome(net), cs : List<Computer>, b : Biggest(net, cs)) -> Id<String>[shown(net, o), password(cs)] = switch b { MkBiggest(party, most, only) => switch o {
+  ThisOne(ds, ok) => switch ok { MkBiggest(p, m, u) => cong((z : List<Computer>) => password(z), only(ds, p, m(cs, party))); };
+  Several(ds, es, one, two, len, apart, m) => switch apart(trans(only(es, two, transport((n : Nat) => IsTrue(natLeq(lengthNat(cs), n)), sym(len))(m(cs, party))), sym(only(ds, one, m(cs, party))))) { };
+}; }
+
+function report(text : List<String>) -> String = switch readBack<Link>(lineOf, guess, text) {
+  None => "refused: a line isn't two names of two lower-case letters, like kh-tc";
+  Some(r) => switch r.items { Nil => "no computers on the map"; Cons(l, more) => shown(r.items, find(r.items)); };
+}
+
+// ---------------------------------------------------------------------------
+// 5. The puzzle's example, checked at compile time
+// ---------------------------------------------------------------------------
+
+// Challenge: "co, de, ka, and ta", and "the password would be co,de,ka,ta"
+const co : Computer = MkComputer(Lc, Lo);
+const de : Computer = MkComputer(Ld, Le);
+const ka : Computer = MkComputer(Lk, La);
+const ta : Computer = MkComputer(Lt, La);
+const four : List<Computer> = Cons(co, Cons(de, Cons(ka, Cons(ta, Nil))));
+const fourText : Id<String>[password(four), "co,de,ka,ta"] = Refl;
+
+// "ka-co ta-co de-co ta-ka de-ta ka-de": the six lines that the puzzle lists. What the search finds there, for the test written out
+const sixLines : Network = Cons(MkLink(ka, co), Cons(MkLink(ta, co), Cons(MkLink(de, co), Cons(MkLink(ta, ka), Cons(MkLink(de, ta), Cons(MkLink(ka, de), Nil))))));
+function listed(net : Network) -> (Computer, Computer) -> Bool = (x : Computer, y : Computer) => linesSay(net, x, y)
+function linesSay(net : Network, x : Computer, y : Computer) -> Bool = switch net { Nil => false; Cons(l, more) => ((sameName(l.x, x) ? sameName(l.y, y) : false) ? true : (sameName(l.x, y) ? sameName(l.y, x) : false)) ? true : linesSay(more, x, y); }
+function foundText(l : (Computer, Computer) -> Bool, ks : List<Computer>) -> String = switch largest<Computer>(sameName, (x, y, h) => nameSound(x, y)(h), nameRefl, l, ks) {
+  OneLargest(cs, good, most, only) => password(cs); TwoLargest(cs, ds, good, too, len, apart, most) => strcat(password(cs), strcat(" and ", password(ds)));
+}
+const sixText : Id<String>[foundText(listed(sixLines), four), "co,de,ka,ta"] = Refl;
+// without ka-de there are two of three
+const fiveText : Id<String>[foundText(listed(Cons(MkLink(ka, co), Cons(MkLink(ta, co), Cons(MkLink(de, co), Cons(MkLink(ta, ka), Cons(MkLink(de, ta), Nil)))))), four), "co,de,ta and co,ka,ta"] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day23/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

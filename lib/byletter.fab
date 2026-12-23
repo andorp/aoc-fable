@@ -1,6 +1,6 @@
 // lib/byletter.fab: a value for each of the 26 letters, a total table; and the letters in their order.
 //
-//     import { ByLetter, letterAt, letterTab, tabAt, letterPut, putAt, letters, lettersIn, lettersOnce,
+//     import { ByLetter, letterAt, letterTab, tabAt, letterPut, putAt, letters, lettersIn,
 //              letterLt, letterIrr, letterTrans, letterWhich } from "../../lib/byletter.fab"
 //
 // Written here (2024 Day 23). `ByLetter<V>` holds one V per `Letter` (lib/letters.fab) as 26 fields, so a look-up is a field read: it
@@ -9,22 +9,21 @@
 //
 //   - `letterTab(f)`: the table of a function, each value computed once. `tabAt`: it holds f(l) at l, by computation.
 //   - `letterPut(t, l, v)`: the table with v at l. `putAt`: what it holds at every letter, 676 cases by computation.
-//   - `letters`: all 26 in their order, with `lettersIn` (every letter is listed) and `lettersOnce` (none twice).
+//   - `letters`: all 26 in their order, with `lettersIn` (every letter is listed); `lettersOnce` (none twice) is in lib/once.fab.
 //   - `letterLt`: the order of the alphabet, with its laws: `letterIrr`, `letterTrans`, and `letterWhich` (of two different letters
 //     one is before the other). The comparison is one of `Int`s that a type evaluates at two known letters; the transitivity goes
 //     through `Nat` places (`placeOf`), 676 cases, where a case for every three letters would be 17,576.
 //
 // A put copies 26 references. Every lemma is erased.
 
-import { List, Cons, Nil } from "fable:list"
+import { List } from "fable:list"
 import { Nat, Z, S, natLt } from "fable:nat"
 import { IsTrue, trivial } from "fable:prop"
 import { Id, Refl, trans, sym } from "fable:id"
-import { not, isTrueId, idIsTrue } from "./prop.fab"
+import { isTrueId, idIsTrue } from "./prop.fab"
 import { natLtTrans } from "./natprops.fab"
-import { Letter, La, Lb, Lc, Ld, Le, Lf, Lg, Lh, Li, Lj, Lk, Ll, Lm, Ln, Lo, Lp, Lq, Lr, Ls, Lt, Lu, Lv, Lw, Lx, Ly, Lz, letterEq, letterRefl, letterNum, letterSound, alphabet } from "./letters.fab"
-import { Elem, Here, There, Distinct } from "./elem.fab"
-import { allPairs, distinctOf } from "./pairs.fab"
+import { Letter, La, Lb, Lc, Ld, Le, Lf, Lg, Lh, Li, Lj, Lk, Ll, Lm, Ln, Lo, Lp, Lq, Lr, Ls, Lt, Lu, Lv, Lw, Lx, Ly, Lz, letterEq, letterNum, alphabet } from "./letters.fab"
+import { Elem, Here, There } from "./elem.fab"
 
 // ---------------------------------------------------------------------------
 // L1. The table
@@ -135,7 +134,6 @@ erased function putAt<V>(t : ByLetter<V>, l : Letter, v : V, m : Letter) -> Id<V
 // ---------------------------------------------------------------------------
 
 const letters : List<Letter> = alphabet;
-erased function lettersOnce() -> Distinct<Letter>[letters] = distinctOf<Letter>(letterEq, letterRefl, letters)(trivial)
 erased function lettersIn(l : Letter) -> Elem<Letter>[l, letters] = switch l {
   La => Here;
   Lb => There(Here);
@@ -262,4 +260,4 @@ erased function letterWhich(a : Letter, b : Letter) -> IsTrue(letterEq(a, b) ? t
   Lz => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
 }
 
-export { ByLetter, MkByLetter, letterAt, letterTab, tabAt, letterPut, putAt, letters, lettersOnce, lettersIn, letterLt, placeOf, placeLt, letterIrr, letterTrans, letterWhich }
+export { ByLetter, MkByLetter, letterAt, letterTab, tabAt, letterPut, putAt, letters, lettersIn, letterLt, placeOf, placeLt, letterIrr, letterTrans, letterWhich }

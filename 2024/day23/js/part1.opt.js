@@ -1130,19 +1130,6 @@ function letterIn($p0, $p1) {
   }
 }
 
-function sumOfAcc($p0, $p1, $p2) {
-  while (true) {
-    let cnt = $p0;
-    let ks = $p1;
-    let acc = $p2;
-    let $v = ks;
-    switch ($v.tag) {
-      case "Nil": { return acc; }
-      default: { let k = $v.head; let rest = $v.tail; $p0 = cnt; $p1 = rest; $p2 = acc + cnt(k); continue; }
-    }
-  }
-}
-
 function letterAt(t, l) {
   const $s = l;
   switch ($s.tag) {
@@ -1243,6 +1230,19 @@ function letterLt(a, b) {
   return letterNum(a) < letterNum(b);
 }
 
+function sumOfAcc($p0, $p1, $p2) {
+  while (true) {
+    let cnt = $p0;
+    let ks = $p1;
+    let acc = $p2;
+    let $v = ks;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let k = $v.head; let rest = $v.tail; $p0 = cnt; $p1 = rest; $p2 = acc + cnt(k); continue; }
+    }
+  }
+}
+
 function $n$d$n$d$d$n$d$n$d$dlib$dproduct$m$product($p0, $p1, $p2) {
   let $h = undefined;
   let $t = undefined;
@@ -1288,10 +1288,6 @@ function before(a, b) {
   const l = a.first;
   const p = b.first;
   return letterLt(l, p) ? true : Letter$whas$wEq$m$eq(l, p) ? letterLt(a.second, b.second) : false;
-}
-
-function someT(t) {
-  return Letter$whas$wEq$m$eq(t.a.first, Lt) ? true : Letter$whas$wEq$m$eq(t.b.first, Lt) ? true : Letter$whas$wEq$m$eq(t.c.first, Lt);
 }
 
 function nameAt(t, c) {
@@ -1342,6 +1338,18 @@ function wiring(rowAt, rowPut, cellAt, cellPut, net, t0) {
 const noWires = nameTab((a) => nameTab((b) => false));
 
 const computers = $n$d$n$d$d$n$d$n$d$dlib$dproduct$m$product((l, m) => MkComputer(l, m), letters, letters);
+
+function nameGuess(s, i) {
+  return MkComputer(letterOf(s.slice(Number(i), Number(i + 1n))), letterOf(s.slice(Number(i + 1n), Number(i + 2n))));
+}
+
+function guess(line) {
+  return MkLink(nameGuess(line, 0n), nameGuess(line, 3n));
+}
+
+function someT(t) {
+  return Letter$whas$wEq$m$eq(t.a.first, Lt) ? true : Letter$whas$wEq$m$eq(t.b.first, Lt) ? true : Letter$whas$wEq$m$eq(t.c.first, Lt);
+}
 
 function linkedAfter(link, b) {
   return (c) => before(b, c) ? link(b, c) : false;
@@ -1397,14 +1405,6 @@ function countBy(want, link, afters) {
 
 function countOver(want, link, afters, ks) {
   return MkCount(countAll(want, link, afters, ks));
-}
-
-function nameGuess(s, i) {
-  return MkComputer(letterOf(s.slice(Number(i), Number(i + 1n))), letterOf(s.slice(Number(i + 1n), Number(i + 2n))));
-}
-
-function guess(line) {
-  return MkLink(nameGuess(line, 0n), nameGuess(line, 3n));
 }
 
 function report(text) {

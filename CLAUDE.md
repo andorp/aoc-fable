@@ -278,7 +278,9 @@ From its part 2: `lastdigit.fab` (`digitThen(b, d)`: the last digit of 2n + b fr
 `addFirsts` + `addFirstsIs`: of a list, the first thing with each key earns its worth, for all keys at once; `topOf`: the largest total with a key and the bound), `regMask`, `holesUp`, `holesDown` with `mixUpBits`, `mixDownBits` (`register.fab` R5; the mixes without
 the exclusive ors with 0, so that a step unrolled for one width is proven by `Refl`).
 From 2024 Day 23: `byletter.fab` (`ByLetter<V>`, a value for each of the 26 letters as a record: `letterAt` can't miss, `letterPut` + `putAt`; `letters`, all of them and none twice; the order `letterLt` with its laws), `product.fab`
-(`product(f, xs, ys)`, every x with every y: `productIn`, `productFrom`, `productOnce`), `ascending.fab` (`Ascending`, `sameMembers`: two strictly ascending lists with the same members are the same list, so a set has one spelling).
+(`product(f, xs, ys)`, every x with every y: `productIn`, `productFrom`), `ascending.fab` (`Ascending`, `sameMembers`: two strictly ascending lists with the same members are the same list, so a set has one spelling).
+From its part 2: `clique.fab` (`largest`: the largest list of candidates that are all linked, by a branch and bound proven to miss nothing: `OneLargest`, or `TwoLargest` for a tie; `anyLink`; lemmas about `Sub`: `subFilter`, `subPasses`,
+`subTrans`, `subWhole`), `inorder.fab` (`ascendingSub`/`subAscending`: the sets of things in xs are its `Sub`s; `eitherWay`, `ascendingOf`, `productUp`), `once.fab` (`lettersOnce`, `productOnce`, moved out of `byletter.fab` and `product.fab`: they load the counting modules).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -547,7 +549,8 @@ whose values are the prices of the layer above, with a tested route per pair of 
 the step (it commutes with exclusive or) as the theorem that a fast algorithm rests on: 2000 steps of a generator as a matrix of bits found by squaring, with nothing tested at run time, a specification in numbers and a program in bits joined by one lemma per operation, and the
 constants kept as an abstract parameter so that no proof meets 2²⁴ in unary (2024 Day 22), and a table with a total for every key,
 its loop's invariant a claim about every key at once (absent keys included, since a look-up is total), "the first time" from a split that keeps the order, the largest entry with a bound over all sequences and nothing tested at run time, and hand-unrolled code proven by `Refl` on unknown bits (2024 Day 22 part 2), and a count of sets as a count of lists in one order, with two theorems that
-no set is counted twice and none is left out, a sum over all the names there can be, so that no list made from the input needs a proof, and tables that the proofs know only by the law of writing to them (2024 Day 23).
+no set is counted twice and none is left out, a sum over all the names there can be, so that no list made from the input needs a proof, and tables that the proofs know only by the law of writing to them (2024 Day 23), and "the largest, and the only one" from a search that is proven
+to miss nothing, by an invariant about every list there is (under the limit, or part of the best), with a tie as a second constructor of the answer, and fuel whose running out is a contradiction (2024 Day 23 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2490,6 +2493,17 @@ effect function main() -{IO}-> Unit {
 - **Count over everything there can be, if that is few.** 676 names in a fixed list are complete and distinct once and for all. A list of the names in the input would need both proofs, and a table that may miss.
 - **"Starts with t" and "contains a t" agree on the example** (7), not on the input (1314 and 2456). Look for the readings that an example can't tell apart, and pin one of them.
 - `Row`, again (2026 Day 9): as a type alias it is ``ambiguous name `Row` — qualify it; candidates: Row, part1.Row (…)``, without the word "reserved".
+
+### The release, 0.48.1 (2024 Day 23 part 2)
+
+- **A part 2 that imports part 1 loads all of its modules, and that alone can be over the stack limit** (`budget error: the compiler ran out of JavaScript stack`, no location). Put what both parts share into a file of its own (`network.fab`). Then look at which modules the shared
+  file loads and for what: two lemmas in `lib/byletter.fab` and `lib/product.fab` loaded `pairs.fab` and `howmany.fab`; in a module of their own (`lib/once.fab`) they cost only the day that counts. Measure with `node --stack-size=N`.
+- **Lemmas added to a module that the earlier part loads broke the earlier part.** Check part 1 again after every addition to `lib/` that it loads, and prefer a new module.
+- **An optimum without a witness: prove the search.** "No clique of 14" has no short certificate. State what is known about *every* list at every moment (`Beaten`), show that each step keeps it and that a finished search establishes it for all lists it was responsible for.
+- **A `prop` or a `data`, again**: `Ascending` as a `data` couldn't be proven from a `Sub`, a `prop` (`a proposition eliminates only into a proposition`). As a `prop` it can, and the one lemma that ends in an `Id` (`sameMembers`) splits on the lists instead of the proof.
+- **An invariant in a `prop` can't say "equal"**, since an `Id` lives in `Type`. "Part of, and as long" (`Sub` and `natLeq`) says the same and is a proposition; turn it into the `Id` at the end.
+- **Recurse on the variable that was split, not on the rebuilt value**: in the arm `Cons(y, u)` of `switch t`, the call `ascendingOf(Cons(y, u))` is `` totality error: `ascendingOf` may not terminate, but its result is a PROPOSITION ``. A helper over the head and the tail (`risesFrom(x, t)`) recurses on u.
+- **A theorem of the form "if there is a unique answer, it is printed" says nothing about the other arm.** Printing half of a tie checks. Keep a case for it.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

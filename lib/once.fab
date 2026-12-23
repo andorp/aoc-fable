@@ -1,0 +1,40 @@
+// lib/once.fab: lists of all the values of a small type, with nothing in them twice.
+//
+//     import { lettersOnce, productOnce } from "../../lib/once.fab"
+//
+// Written here (2024 Day 23), and moved out of lib/byletter.fab and lib/product.fab for part 2: these lemmas need lib/pairs.fab and
+// lib/howmany.fab, which cost much of the checker's stack, and only a proof that counts asks for them.
+//
+//   - `lettersOnce`: no letter is in `letters` twice, by a test of every two.
+//   - `productOnce`: no element is in product(f, xs, ys) twice, if neither list has one twice and f(x, y) tells x and y apart.
+
+import { List, Cons, Nil, map } from "fable:list"
+import { Absurd, trivial } from "fable:prop"
+import { Id, trans, sym } from "fable:id"
+import { transport } from "./id.fab"
+import { Letter, letterEq, letterRefl } from "./letters.fab"
+import { letters } from "./byletter.fab"
+import { Elem, elemUnmap, From, MkFrom, Distinct, DNil } from "./elem.fab"
+import { distinctAppend, distinctMap, restOf, freshOf } from "./howmany.fab"
+import { distinctOf } from "./pairs.fab"
+import { product, MadeOf, MkMadeOf, productFrom } from "./product.fab"
+
+erased function lettersOnce() -> Distinct<Letter>[letters] = distinctOf<Letter>(letterEq, letterRefl, letters)(trivial)
+
+// nothing is there twice
+erased function productOnce<A, B, C>(f : (A, B) -> C, one : (x : A, y : B, z : A, w : B, e : Id<C>[f(x, y), f(z, w)]) -> Id<A>[x, z], two : (x : A, y : B, z : A, w : B, e : Id<C>[f(x, y), f(z, w)]) -> Id<B>[y, w],
+    xs : List<A>, ys : List<B>, dx : Distinct<A>[xs], dy : Distinct<B>[ys]) -> Distinct<C>[product<A, B, C>(f, xs, ys)] = switch xs {
+  Nil => DNil;
+  Cons(x, t) => distinctAppend<C>(map<B, C>((y : B) => f(x, y), ys), product<A, B, C>(f, t, ys),
+    distinctMap<B, C>((y : B) => f(x, y), (y, w, e) => two(x, y, x, w, e), ys, dy),
+    productOnce<A, B, C>(f, one, two, t, ys, restOf<A>(x, t, dx), dy),
+    (c, m, n) => rowsApart<A, B, C>(f, x, t, ys, c, elemUnmap<B, C>((y : B) => f(x, y), c, ys, m), productFrom<A, B, C>(f, t, ys, c)(n))(one)(freshOf<A>(x, t, dx)));
+}
+erased function rowsApart<A, B, C>(f : (A, B) -> C, x : A, t : List<A>, ys : List<B>, c : C, a : From<B, C>((y : B) => f(x, y), ys, c), b : MadeOf<A, B, C>(f, t, ys, c))
+    -> (one : (x : A, y : B, z : A, w : B, e : Id<C>[f(x, y), f(z, w)]) -> Id<A>[x, z]) -> (fresh : (e : Elem<A>[x, t]) -> Absurd) -> Absurd = switch a {
+  MkFrom(y, my, e) => switch b {
+    MkMadeOf(z, w, mz, mw, g) => (one) => (fresh) => fresh(transport((u : A) => Elem<A>[u, t], sym(one(x, y, z, w, trans(e, sym(g)))))(mz));
+  };
+}
+
+export { lettersOnce, productOnce }

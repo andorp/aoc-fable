@@ -131,6 +131,9 @@ const MkPickedOne = (b) => ({ tag: "MkPickedOne", b });
 const Picked = (xs) => "Picked";
 const MkPicked = (a, b) => ({ tag: "MkPicked", a, b });
 
+const ByLetter = () => "ByLetter";
+const MkByLetter = (atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ) => ({ tag: "MkByLetter", atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ });
+
 const HowMany = (P, n) => "HowMany";
 const MkHowMany = (xs, once, only, every, size) => ({ tag: "MkHowMany", xs, once, only, every, size });
 
@@ -164,14 +167,9 @@ const AddKey = (here, rest) => ({ tag: "AddKey", here, rest });
 const Summed = (f, g, xs) => "Summed";
 const MkSummed = (total) => ({ tag: "MkSummed", total });
 
-const ByLetter = () => "ByLetter";
-const MkByLetter = (atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ) => ({ tag: "MkByLetter", atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ });
-
 const MadeOf = (f, xs, ys, c) => "MadeOf";
 
 const Ascending = (lt, xs) => "Ascending";
-const NothingAfter = { tag: "NothingAfter" };
-const Smallest = (below, rest) => ({ tag: "Smallest", below, rest });
 
 const Computer = "Computer";
 const MkComputer = (first, second) => ({ tag: "MkComputer", first, second });
@@ -186,12 +184,12 @@ const MkTrio = (a, b, c) => ({ tag: "MkTrio", a, b, c });
 
 const Party = (net, t) => "Party";
 
-const Count = (net, want) => "Count";
-const MkCount = (n) => ({ tag: "MkCount", n });
-
 const Spelled = (net, x, y, z) => "Spelled";
 
 const Exact = (net, link) => "Exact";
+
+const Count = (net, want) => "Count";
+const MkCount = (n) => ({ tag: "MkCount", n });
 
 const Starts = (W, a, t) => "Starts";
 
@@ -4496,6 +4494,147 @@ function pickTwo(xs, i, k) {
   }
 }
 
+function letterAt(t, l) {
+  {
+    const $sw = l;
+    switch ($sw.tag) {
+      case "La": { return t.atA; }
+      case "Lb": { return t.atB; }
+      case "Lc": { return t.atC; }
+      case "Ld": { return t.atD; }
+      case "Le": { return t.atE; }
+      case "Lf": { return t.atF; }
+      case "Lg": { return t.atG; }
+      case "Lh": { return t.atH; }
+      case "Li": { return t.atI; }
+      case "Lj": { return t.atJ; }
+      case "Lk": { return t.atK; }
+      case "Ll": { return t.atL; }
+      case "Lm": { return t.atM; }
+      case "Ln": { return t.atN; }
+      case "Lo": { return t.atO; }
+      case "Lp": { return t.atP; }
+      case "Lq": { return t.atQ; }
+      case "Lr": { return t.atR; }
+      case "Ls": { return t.atS; }
+      case "Lt": { return t.atT; }
+      case "Lu": { return t.atU; }
+      case "Lv": { return t.atV; }
+      case "Lw": { return t.atW; }
+      case "Lx": { return t.atX; }
+      case "Ly": { return t.atY; }
+      default: return t.atZ;
+    }
+  }
+}
+
+function letterTab(f) {
+  return MkByLetter(f(La), f(Lb), f(Lc), f(Ld), f(Le), f(Lf), f(Lg), f(Lh), f(Li), f(Lj), f(Lk), f(Ll), f(Lm), f(Ln), f(Lo), f(Lp), f(Lq), f(Lr), f(Ls), f(Lt), f(Lu), f(Lv), f(Lw), f(Lx), f(Ly), f(Lz));
+}
+
+function letterPut(t, l, v) {
+  {
+    const $sw = t;
+    let atA = $sw.atA;
+    let atB = $sw.atB;
+    let atC = $sw.atC;
+    let atD = $sw.atD;
+    let atE = $sw.atE;
+    let atF = $sw.atF;
+    let atG = $sw.atG;
+    let atH = $sw.atH;
+    let atI = $sw.atI;
+    let atJ = $sw.atJ;
+    let atK = $sw.atK;
+    let atL = $sw.atL;
+    let atM = $sw.atM;
+    let atN = $sw.atN;
+    let atO = $sw.atO;
+    let atP = $sw.atP;
+    let atQ = $sw.atQ;
+    let atR = $sw.atR;
+    let atS = $sw.atS;
+    let atT = $sw.atT;
+    let atU = $sw.atU;
+    let atV = $sw.atV;
+    let atW = $sw.atW;
+    let atX = $sw.atX;
+    let atY = $sw.atY;
+    let atZ = $sw.atZ;
+    {
+      const $sw = l;
+      switch ($sw.tag) {
+        case "La": { return MkByLetter(v, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lb": { return MkByLetter(atA, v, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lc": { return MkByLetter(atA, atB, v, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Ld": { return MkByLetter(atA, atB, atC, v, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Le": { return MkByLetter(atA, atB, atC, atD, v, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lf": { return MkByLetter(atA, atB, atC, atD, atE, v, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lg": { return MkByLetter(atA, atB, atC, atD, atE, atF, v, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lh": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, v, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Li": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, v, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lj": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, v, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lk": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, v, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Ll": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, v, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lm": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, v, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Ln": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, v, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lo": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, v, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lp": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, v, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lq": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, v, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lr": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, v, atS, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Ls": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, v, atT, atU, atV, atW, atX, atY, atZ); }
+        case "Lt": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, v, atU, atV, atW, atX, atY, atZ); }
+        case "Lu": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, v, atV, atW, atX, atY, atZ); }
+        case "Lv": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, v, atW, atX, atY, atZ); }
+        case "Lw": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, v, atX, atY, atZ); }
+        case "Lx": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, v, atY, atZ); }
+        case "Ly": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, v, atZ); }
+        default: return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, v);
+      }
+    }
+  }
+}
+
+const letters = alphabet;
+
+function letterLt(a, b) {
+  return letterNum(a) < letterNum(b);
+}
+
+function placeOf(l) {
+  {
+    const $sw = l;
+    switch ($sw.tag) {
+      case "La": { return Z; }
+      case "Lb": { return S(Z); }
+      case "Lc": { return S(S(Z)); }
+      case "Ld": { return S(S(S(Z))); }
+      case "Le": { return S(S(S(S(Z)))); }
+      case "Lf": { return S(S(S(S(S(Z))))); }
+      case "Lg": { return S(S(S(S(S(S(Z)))))); }
+      case "Lh": { return S(S(S(S(S(S(S(Z))))))); }
+      case "Li": { return S(S(S(S(S(S(S(S(Z)))))))); }
+      case "Lj": { return S(S(S(S(S(S(S(S(S(Z))))))))); }
+      case "Lk": { return S(S(S(S(S(S(S(S(S(S(Z)))))))))); }
+      case "Ll": { return S(S(S(S(S(S(S(S(S(S(S(Z))))))))))); }
+      case "Lm": { return S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))); }
+      case "Ln": { return S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))); }
+      case "Lo": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))); }
+      case "Lp": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))); }
+      case "Lq": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))); }
+      case "Lr": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))); }
+      case "Ls": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))); }
+      case "Lt": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))))); }
+      case "Lu": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))); }
+      case "Lv": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))))))); }
+      case "Lw": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))))); }
+      case "Lx": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))))))))); }
+      case "Ly": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))))))); }
+      default: return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))))))));
+    }
+  }
+}
+
 function Kept(P, t) {
   return (x) => And(P(x), IsTrue(t(x)));
 }
@@ -5033,147 +5172,6 @@ function sumTried(w, decide, xs) {
   return sumTriedWalk(w, decide, xs, 0n);
 }
 
-function letterAt(t, l) {
-  {
-    const $sw = l;
-    switch ($sw.tag) {
-      case "La": { return t.atA; }
-      case "Lb": { return t.atB; }
-      case "Lc": { return t.atC; }
-      case "Ld": { return t.atD; }
-      case "Le": { return t.atE; }
-      case "Lf": { return t.atF; }
-      case "Lg": { return t.atG; }
-      case "Lh": { return t.atH; }
-      case "Li": { return t.atI; }
-      case "Lj": { return t.atJ; }
-      case "Lk": { return t.atK; }
-      case "Ll": { return t.atL; }
-      case "Lm": { return t.atM; }
-      case "Ln": { return t.atN; }
-      case "Lo": { return t.atO; }
-      case "Lp": { return t.atP; }
-      case "Lq": { return t.atQ; }
-      case "Lr": { return t.atR; }
-      case "Ls": { return t.atS; }
-      case "Lt": { return t.atT; }
-      case "Lu": { return t.atU; }
-      case "Lv": { return t.atV; }
-      case "Lw": { return t.atW; }
-      case "Lx": { return t.atX; }
-      case "Ly": { return t.atY; }
-      default: return t.atZ;
-    }
-  }
-}
-
-function letterTab(f) {
-  return MkByLetter(f(La), f(Lb), f(Lc), f(Ld), f(Le), f(Lf), f(Lg), f(Lh), f(Li), f(Lj), f(Lk), f(Ll), f(Lm), f(Ln), f(Lo), f(Lp), f(Lq), f(Lr), f(Ls), f(Lt), f(Lu), f(Lv), f(Lw), f(Lx), f(Ly), f(Lz));
-}
-
-function letterPut(t, l, v) {
-  {
-    const $sw = t;
-    let atA = $sw.atA;
-    let atB = $sw.atB;
-    let atC = $sw.atC;
-    let atD = $sw.atD;
-    let atE = $sw.atE;
-    let atF = $sw.atF;
-    let atG = $sw.atG;
-    let atH = $sw.atH;
-    let atI = $sw.atI;
-    let atJ = $sw.atJ;
-    let atK = $sw.atK;
-    let atL = $sw.atL;
-    let atM = $sw.atM;
-    let atN = $sw.atN;
-    let atO = $sw.atO;
-    let atP = $sw.atP;
-    let atQ = $sw.atQ;
-    let atR = $sw.atR;
-    let atS = $sw.atS;
-    let atT = $sw.atT;
-    let atU = $sw.atU;
-    let atV = $sw.atV;
-    let atW = $sw.atW;
-    let atX = $sw.atX;
-    let atY = $sw.atY;
-    let atZ = $sw.atZ;
-    {
-      const $sw = l;
-      switch ($sw.tag) {
-        case "La": { return MkByLetter(v, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lb": { return MkByLetter(atA, v, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lc": { return MkByLetter(atA, atB, v, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Ld": { return MkByLetter(atA, atB, atC, v, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Le": { return MkByLetter(atA, atB, atC, atD, v, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lf": { return MkByLetter(atA, atB, atC, atD, atE, v, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lg": { return MkByLetter(atA, atB, atC, atD, atE, atF, v, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lh": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, v, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Li": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, v, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lj": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, v, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lk": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, v, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Ll": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, v, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lm": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, v, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Ln": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, v, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lo": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, v, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lp": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, v, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lq": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, v, atR, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lr": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, v, atS, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Ls": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, v, atT, atU, atV, atW, atX, atY, atZ); }
-        case "Lt": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, v, atU, atV, atW, atX, atY, atZ); }
-        case "Lu": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, v, atV, atW, atX, atY, atZ); }
-        case "Lv": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, v, atW, atX, atY, atZ); }
-        case "Lw": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, v, atX, atY, atZ); }
-        case "Lx": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, v, atY, atZ); }
-        case "Ly": { return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, v, atZ); }
-        default: return MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, v);
-      }
-    }
-  }
-}
-
-const letters = alphabet;
-
-function letterLt(a, b) {
-  return letterNum(a) < letterNum(b);
-}
-
-function placeOf(l) {
-  {
-    const $sw = l;
-    switch ($sw.tag) {
-      case "La": { return Z; }
-      case "Lb": { return S(Z); }
-      case "Lc": { return S(S(Z)); }
-      case "Ld": { return S(S(S(Z))); }
-      case "Le": { return S(S(S(S(Z)))); }
-      case "Lf": { return S(S(S(S(S(Z))))); }
-      case "Lg": { return S(S(S(S(S(S(Z)))))); }
-      case "Lh": { return S(S(S(S(S(S(S(Z))))))); }
-      case "Li": { return S(S(S(S(S(S(S(S(Z)))))))); }
-      case "Lj": { return S(S(S(S(S(S(S(S(S(Z))))))))); }
-      case "Lk": { return S(S(S(S(S(S(S(S(S(S(Z)))))))))); }
-      case "Ll": { return S(S(S(S(S(S(S(S(S(S(S(Z))))))))))); }
-      case "Lm": { return S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))); }
-      case "Ln": { return S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))); }
-      case "Lo": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))); }
-      case "Lp": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))); }
-      case "Lq": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))); }
-      case "Lr": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))); }
-      case "Ls": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))); }
-      case "Lt": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))))); }
-      case "Lu": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))); }
-      case "Lv": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))))))); }
-      case "Lw": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))))); }
-      case "Lx": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))))))))); }
-      case "Ly": { return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))))))); }
-      default: return S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))))))));
-    }
-  }
-}
-
 function $n$d$n$d$d$n$d$n$d$dlib$dproduct$m$product($p0, $p1, $p2) {
   let $h = undefined;
   let $t = undefined;
@@ -5245,18 +5243,6 @@ function before(a, b) {
   }
 }
 
-function Parties(net) {
-  return (t) => Party(net, t);
-}
-
-function startsWithT(c) {
-  return letterEq(c.first, Lt);
-}
-
-function someT(t) {
-  return startsWithT(t.a) ? true : startsWithT(t.b) ? true : startsWithT(t.c);
-}
-
 function three(x, y, z) {
   return Cons(x, Cons(y, Cons(z, Nil)));
 }
@@ -5321,6 +5307,26 @@ function wiring(rowAt, rowPut, cellAt, cellPut, net, t0) {
 const noWires = nameTab((a) => nameTab((b) => false));
 
 const computers = $n$d$n$d$d$n$d$n$d$dlib$dproduct$m$product((l, m) => MkComputer(l, m), letters, letters);
+
+function nameGuess(s, i) {
+  return MkComputer(letterOf(s.slice(Number(i), Number(i + 1n))), letterOf(s.slice(Number(i + 1n), Number(i + 2n))));
+}
+
+function guess(line) {
+  return MkLink(nameGuess(line, 0n), nameGuess(line, 3n));
+}
+
+function Parties(net) {
+  return (t) => Party(net, t);
+}
+
+function startsWithT(c) {
+  return letterEq(c.first, Lt);
+}
+
+function someT(t) {
+  return startsWithT(t.a) ? true : startsWithT(t.b) ? true : startsWithT(t.c);
+}
 
 function linkedAfter(link, b) {
   return (c) => before(b, c) ? link(b, c) : false;
@@ -5396,14 +5402,6 @@ function countBy(want, link, afters) {
 
 function countOver(want, link, afters, ks) {
   return MkCount(countAll(want, link, afters, ks));
-}
-
-function nameGuess(s, i) {
-  return MkComputer(letterOf(s.slice(Number(i), Number(i + 1n))), letterOf(s.slice(Number(i + 1n), Number(i + 2n))));
-}
-
-function guess(line) {
-  return MkLink(nameGuess(line, 0n), nameGuess(line, 3n));
 }
 
 function shown(c) {
