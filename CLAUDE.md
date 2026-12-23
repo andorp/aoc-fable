@@ -268,6 +268,9 @@ From 2024 Day 20: `distances.fab` (`Distances<A>(free, from)`, a table with the 
 of two grids that pass a test, counted with a window; `atHowMany`, `windowHowMany`: a sum over a list, or a window of it, as a `HowMany`).
 From its part 2: `reachpairs.fab` (`reachPairs` + `reachPairsIs`: the same pairs when the test is a list with one entry per distance, counted by walking outward with no distance computed; `outFrom` + `outHowMany`: such a walk along
 any list, `ends`: what is left of the list after each step), `binsub.fab` (`subIs`: `bin.fab`'s `sub` proven when `binLeq` says that it fits; `countdown` + `countdownAt`: room, room − 1, …, the k-th entry bounds b exactly if k + b fits).
+From 2024 Day 21: `relay.fab` (`Button`, `typed`: what a pointer types when it is moved by arrows, `None` if it leaves the keys; `Relay`: n such pointers in a row; `spell`: the fewest presses that make the last one type a word, as a `Least`, from prices per pair
+of neighbouring buttons that are passed on from pointer to pointer, `Prices`; `typedLow`, the bound from two local tests, `typedReal`, the witness from one route per pair; `listed` + `listedElem`: a list holds every value of a finite type, by computation),
+`digitEq` + `digitEqSound` (`decimal.fab`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -531,7 +534,8 @@ a dynamic program that is total and proven, its table a family over the suffixes
 description for one part and not for the other (2024 Day 19 part 2), and a table that is exact at every place, since a count needs every entry: each label a bound for every walk and the length of some walk, by two local tests, with the distances to
 the end from a search at the end and a theorem that turns walks round, a rule that is switched off as a parameter of the walk ("through walls" is a walk where every place is free), and "look only near" as a theorem for any test
 that passes near places only (2024 Day 20), and a test made cheap by a table of what may still be left, one entry per distance, proven equal to the sum it replaces, with one outward walk used for the rows and along each row, the counting function a
-parameter of the program whose type asks for the proof (2024 Day 20 part 2).
+parameter of the program whose type asks for the proof (2024 Day 20 part 2), and a chain of machines, each steered by the one before, bounded by one lemma used once per machine: a potential whose step costs are the prices of the layer below, and
+whose values are the prices of the layer above, with a tested route per pair of keys as the other half, so that sequences of 10¹¹ presses exist in the proof only (2024 Day 21).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2419,6 +2423,18 @@ effect function main() -{IO}-> Unit {
 - **Write the equation of the fast test for every yes and no** (`Id<Bool>[…]`): a count needs both, and then the old proofs (`savesBy`, `passesBy`) are used unchanged.
 - **`natSub(Z, natAdd(Z, d))` doesn't compute to `Z`** for an unknown d: in the `Z` arm of a lemma about v, split d as well (`switch d { Z => Refl; S(k) => Refl; }`, `subLess` in `lib/reachpairs.fab`).
 - **Run the old proven program at the new size first.** It gave the answer in 6 s, and was a second oracle for the fast one on the input.
+
+### The release, 0.48.1 (2024 Day 21)
+
+- **Two recursions on one unknown list: say it as a bound and as "whatever number the one is".** `Id<Nat>[weigh(one, last, w), lengthNat(w)]` is the budget error of 2024 Day 2, with `Refl` cases. `natLeq(weigh(…), lengthNat(w))` checks, and so does
+  `(e : Id<Nat>[weigh(…), m]) -> Id<Nat>[lengthNat(w), m]` with m a variable, by induction on w with a `switch` on m. Together they do all that the equation would.
+- **Give a lemma the result as a variable, too.** `typed(x, route ++ rest) = before(y, typed(y, rest))` compares one recursive function at two keys (`before(x, typed(x, rest))` against `before(y, typed(y, rest))` with `e : Id<K>[x, y]`: budget error, even with `switch e { Refl => Refl; }`).
+  "If `typed(y, rest)` is `Some(out)`, then `typed(x, route ++ rest)` is `Some(Cons(y, out))`" checks.
+- **Run the well-known shortcut on the example.** "Always sideways first" prints 126384 on it, and 159558 instead of 157230 on our input. Keep such a rule out of the specification, and out of the certificate.
+- **Ask which entries of a drawing the pins touch.** The puzzle's rows for `029A` pinned both keypads, so we thought; the arm never moves onto 1, 4 or 7, and a door with 1 and 7 exchanged checked and printed a certified wrong 164364. Break every entry of a
+  table once, not one of them. All five sequences that the puzzle shows are pins now; the whole check takes 22 s.
+- **`numGuess` can't be used in a pin** (it goes through `stringSplit`). The message is confusing: it shows the *left* side of the pin twice, evaluated, and not the stuck right side. Write the digits (`numOfDigits`).
+- **Declare results in `IsTrue` when they come from a `switch` on a `prop`**: `Id<Bool>[natLeq(a, b), true]` from a `Relay` is ``a proposition eliminates only into a proposition; the exception is an empty one (ex-falso)``, `IsTrue(natLeq(a, b))` checks.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

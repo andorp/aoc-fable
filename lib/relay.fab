@@ -1,0 +1,498 @@
+// lib/relay.fab: pointers moved by arrows, one remote control behind another, and the fewest presses that make the last one spell a word.
+//
+//     import { Button, Push, Arrow, typed, Relay, Mine, Relayed, Enter, Enters, MkEnters } from "../../lib/relay.fab"
+//     import { Prices, pricesFor, Spelled, MkSpelled, spell, Pad, MkPad, Fitted, fitted } from "../../lib/relay.fab"
+//
+// Written here (2024 Day 21). A pointer rests on a key of type K. It is moved by buttons: `Arrow(d)` moves it one step in direction d, `Push` hits
+// the key under it. `go(k, d)` is the key one step from k, `None` where there is none, and there the pointer may not go.
+//
+//   - `typed(go, at, bs)`: what the buttons bs hit, one after the other, from the key `at`; `None` if the pointer ever leaves the keys.
+//   - `Relay(go)[n, mine, out]`: n pointers in a row, all on keys that are buttons themselves. Pressing `mine` makes the first one type a word, which moves the
+//     second one, and so on; the last one types `out`. Each starts on `Push`.
+//   - `Enter(go, n, door, start, word)(m)`: m presses, sent through n such pointers, make one more pointer, on other keys, type `word`.
+//
+// THE FEWEST PRESSES are a `Least` (lib/largest.fab) over every list of presses. They are found without ever building such a list: the price of a word is a sum
+// over neighbours, `weigh(c, last, w)`, with a price c(a, b) for "b after a". That is no assumption, it is proven one pointer at a time (`Prices`):
+//   - LOW: a table h(x, b, y), "what it takes to hit y from x, when the last button was b", that passes two local tests (`pushOk`, `stepsOk`: no button lowers it
+//     by more than its own price) is a bound for every list of buttons, detours included (`typedLow`).
+//   - REAL: for each two keys a route is walked and priced (`wayOk`). Then every word has buttons that cost exactly its price (`typedReal`).
+// So the prices of the next pointer are h(x, Push, y), and n pointers cost n tables of size |keys|² · |buttons|, however long the list of presses is.
+//
+// The tables and the routes are hints, found by `search` (relaxation until nothing changes), and trusted for nothing.
+
+import { List, Cons, Nil, reverse, lengthNat } from "fable:list"
+import { Nat, Z, S, natAdd, natLeq } from "fable:nat"
+import { Option, None, Some } from "fable:option"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, sym, trans } from "fable:id"
+import { arrayFill, arrayGetOr, arraySet, arrayPush, arrayNew } from "fable:array"
+import { isTrueId, idIsTrue, both, andL, andR, Passes, Fails, decideBool } from "./prop.fab"
+import { someInj, noneSome } from "./option.fab"
+import { transport, transportT } from "./id.fab"
+import { Elem, Here, There, elemStep, elemHead } from "./elem.fab"
+import { allWith, allWithElem } from "./pairs.fab"
+import { natLeqTrans, predEq, plusZero, plusAssoc, plusMono, leqOfEq } from "./natprops.fab"
+import { Bin, BZ, B1, toNat, add, addSound, binLeq, binLeqSound, binLt, binEq, binSound } from "./bin.fab"
+import { Least, MkLeast } from "./largest.fab"
+import { Tab, tabFind, TabItem, MkTabItem, tabFromItems } from "./tab.fab"
+
+// ---------------------------------------------------------------------------
+// R1. The specification
+// ---------------------------------------------------------------------------
+
+data Button<D> { Push | Arrow(d : D) }
+
+// what is typed: `Push` types the key under the pointer, an arrow moves it, and there must be a key where it goes
+function typed<K, D>(go : (K, D) -> Option<K>, at : K, bs : List<Button<D>>) -> Option<List<K>> = switch bs {
+  Nil => Some(Nil);
+  Cons(b, more) => switch b { Push => before<K>(at, typed<K, D>(go, at, more)); Arrow(d) => typedFrom<K, D>(go, go(at, d), more); };
+}
+function typedFrom<K, D>(go : (K, D) -> Option<K>, to : Option<K>, more : List<Button<D>>) -> Option<List<K>> = switch to { None => None; Some(k) => typed<K, D>(go, k, more); }
+function before<K>(k : K, o : Option<List<K>>) -> Option<List<K>> = switch o { None => None; Some(ks) => Some(Cons(k, ks)); }
+
+// n pointers in a row: `mine` is what is pressed, `out` what the last one types
+prop Relay<D>(go : (Button<D>, D) -> Option<Button<D>>)[n : Nat, mine : List<Button<D>>, out : List<Button<D>>] {
+    Mine<w : List<Button<D>>>() -> Relay<D>(go)[Z, w, w]
+  | Relayed<n : Nat, mine : List<Button<D>>, row : List<Button<D>>, out : List<Button<D>>>(rest : Relay<D>(go)[n, mine, row], types : Id<Option<List<Button<D>>>>[typed<Button<D>, D>(go, Push, row), Some(out)])
+      -> Relay<D>(go)[S(n), mine, out]
+}
+
+// m presses that make a pointer on other keys, behind n of those, type the word
+prop Enters<K, D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, door : (K, D) -> Option<K>, start : K, word : List<K>, m : Nat) {
+  MkEnters(mine : List<Button<D>>, row : List<Button<D>>, relay : Relay<D>(go)[n, mine, row], types : Id<Option<List<K>>>[typed<K, D>(door, start, row), Some(word)], many : Id<Nat>[lengthNat(mine), m])
+}
+function Enter<K, D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, door : (K, D) -> Option<K>, start : K, word : List<K>) -> (Nat) -> Prop =
+  (m : Nat) => Enters<K, D>(go, n, door, start, word, m)
+
+// ---------------------------------------------------------------------------
+// R2. The price of a word
+// ---------------------------------------------------------------------------
+
+// the price of a word, when `last` came before it: a price for each two neighbours
+function weigh<B>(c : (B, B) -> Bin, last : B, w : List<B>) -> Nat = switch w { Nil => Z; Cons(b, more) => natAdd(toNat(c(last, b)), weigh<B>(c, b, more)); }
+// in binary
+function weighBin<B>(c : (B, B) -> Bin, last : B, w : List<B>) -> Bin = switch w { Nil => BZ; Cons(b, more) => add(c(last, b), weighBin<B>(c, b, more)); }
+erased function weighBinIs<B>(c : (B, B) -> Bin, last : B, w : List<B>) -> Id<Nat>[toNat(weighBin<B>(c, last, w)), weigh<B>(c, last, w)] = switch w {
+  Nil => Refl;
+  Cons(b, more) => trans(addSound(c(last, b), weighBin<B>(c, b, more)), cong((z : Nat) => natAdd(toNat(c(last, b)), z), weighBinIs<B>(c, b, more)));
+}
+
+// my own buttons: one each. The price of a word is then its length, said without an equation between the two (`weigh` and `lengthNat` are two recursions over
+// one unknown list, and the release's checker doesn't get to the end of comparing those): a bound, and "whatever number the one is, the other is"
+function one<B>(a : B, b : B) -> Bin = B1(BZ)
+erased function oneLow<B>(last : B, w : List<B>) -> Id<Bool>[natLeq(weigh<B>(one<B>, last, w), lengthNat(w)), true] = switch w { Nil => Refl; Cons(b, more) => oneLow<B>(b, more); }
+erased function oneLength<B>(last : B, w : List<B>, m : Nat) -> (e : Id<Nat>[weigh<B>(one<B>, last, w), m]) -> Id<Nat>[lengthNat(w), m] = switch w {
+  Nil => (e) => e;
+  Cons(b, more) => switch m { Z => (e) => switch e { }; S(k) => (e) => cong((z : Nat) => S(z), oneLength<B>(b, more, k)(predEq(weigh<B>(one<B>, b, more), k, e))); };
+}
+
+// the prices one pointer further: from x to y, with `Push` as the last button
+function onward<K, D>(h : (K, Button<D>, K) -> Bin) -> (K, K) -> Bin = (x : K, y : K) => h(x, Push, y)
+
+// ---------------------------------------------------------------------------
+// R3. Low: no buttons type a word for less
+// ---------------------------------------------------------------------------
+
+// what is still to pay for the word `out`, with the pointer on `at` after the button `last`
+function ahead<K, D>(h : (K, Button<D>, K) -> Bin, at : K, last : Button<D>, out : List<K>) -> Nat = switch out {
+  Nil => Z;
+  Cons(y, more) => natAdd(toNat(h(at, last, y)), weigh<K>(onward<K, D>(h), y, more));
+}
+erased function aheadIs<K, D>(h : (K, Button<D>, K) -> Bin, at : K, out : List<K>) -> Id<Nat>[ahead<K, D>(h, at, Push, out), weigh<K>(onward<K, D>(h), at, out)] = switch out {
+  Nil => Refl;
+  Cons(y, more) => Refl;
+}
+
+// the two local conditions: `Push` on y pays for what is left to hit y, and an arrow lowers what is left by no more than its price
+function PushPays<K, D>(c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin) -> Prop = (x : K, b : Button<D>) -> IsTrue(binLeq(h(x, b, x), c(b, Push)))
+function StepPays<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin) -> Prop =
+  (x : K, d : D, j : K, b : Button<D>, y : K, e : Id<Option<K>>[go(x, d), Some(j)]) -> IsTrue(binLeq(h(x, b, y), add(c(b, Arrow(d)), h(j, Arrow(d), y))))
+
+// THE BOUND, by induction on the buttons
+erased function typedLow<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, push : PushPays<K, D>(c, h), step : StepPays<K, D>(go, c, h),
+    bs : List<Button<D>>, at : K, last : Button<D>, out : List<K>) -> (e : Id<Option<List<K>>>[typed<K, D>(go, at, bs), Some(out)]) -> Id<Bool>[natLeq(ahead<K, D>(h, at, last, out), weigh<Button<D>>(c, last, bs)), true] = switch bs {
+  Nil => (e) => nothingLeft<K, D>(h, at, last, out, someInj<List<K>>(Nil, out, e));
+  Cons(b, more) => switch b {
+    Push => (e) => pushLow<K, D>(c, h, at, last, more, out, push(at, last), typed<K, D>(go, at, more), (rest, r) => typedLow<K, D>(go, c, h, push, step, more, at, Push, rest)(r))(e);
+    Arrow(d) => (e) => arrowLow<K, D>(go, c, h, at, d, last, more, out, go(at, d), (j, y, s) => step(at, d, j, last, y, s), (j, r) => typedLow<K, D>(go, c, h, push, step, more, j, Arrow(d), out)(r))(Refl)(e);
+  };
+}
+erased function nothingLeft<K, D>(h : (K, Button<D>, K) -> Bin, at : K, last : Button<D>, out : List<K>, e : Id<List<K>>[Nil, out]) -> Id<Bool>[natLeq(ahead<K, D>(h, at, last, out), Z), true] = switch e { Refl => Refl; }
+// `Push`: the first key of the word is the one under the pointer
+erased function pushLow<K, D>(c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, at : K, last : Button<D>, more : List<Button<D>>, out : List<K>, p : IsTrue(binLeq(h(at, last, at), c(last, Push))),
+    o : Option<List<K>>, ih : (rest : List<K>, r : Id<Option<List<K>>>[o, Some(rest)]) -> Id<Bool>[natLeq(ahead<K, D>(h, at, Push, rest), weigh<Button<D>>(c, Push, more)), true])
+    -> (e : Id<Option<List<K>>>[before<K>(at, o), Some(out)]) -> Id<Bool>[natLeq(ahead<K, D>(h, at, last, out), natAdd(toNat(c(last, Push)), weigh<Button<D>>(c, Push, more))), true] = switch o {
+  None => (e) => switch noneSome<List<K>>(out, e) { };
+  Some(rest) => (e) => transportT<List<K>>((z : List<K>) => Id<Bool>[natLeq(ahead<K, D>(h, at, last, z), natAdd(toNat(c(last, Push)), weigh<Button<D>>(c, Push, more))), true], someInj<List<K>>(Cons(at, rest), out, e))(
+    plusMono(toNat(h(at, last, at)), toNat(c(last, Push)), weigh<K>(onward<K, D>(h), at, rest), weigh<Button<D>>(c, Push, more), binLeqSound(h(at, last, at), c(last, Push), p),
+      trans(cong((z : Nat) => natLeq(z, weigh<Button<D>>(c, Push, more)), sym(aheadIs<K, D>(h, at, rest))), ih(rest, Refl))));
+}
+// an arrow: what is left at the next key, and the price of the arrow
+erased function arrowLow<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, at : K, d : D, last : Button<D>, more : List<Button<D>>, out : List<K>, to : Option<K>,
+    p : (j : K, y : K, s : Id<Option<K>>[to, Some(j)]) -> IsTrue(binLeq(h(at, last, y), add(c(last, Arrow(d)), h(j, Arrow(d), y)))),
+    ih : (j : K, r : Id<Option<List<K>>>[typed<K, D>(go, j, more), Some(out)]) -> Id<Bool>[natLeq(ahead<K, D>(h, j, Arrow(d), out), weigh<Button<D>>(c, Arrow(d), more)), true])
+    -> (same : Id<Option<K>>[to, to]) -> (e : Id<Option<List<K>>>[typedFrom<K, D>(go, to, more), Some(out)]) -> Id<Bool>[natLeq(ahead<K, D>(h, at, last, out), natAdd(toNat(c(last, Arrow(d))), weigh<Button<D>>(c, Arrow(d), more))), true] = switch to {
+  None => (same) => (e) => switch noneSome<List<K>>(out, e) { };
+  Some(j) => (same) => (e) => arrowPays<K, D>(c, h, at, j, d, last, more, out, (y) => p(j, y, Refl))(ih(j, e));
+}
+erased function arrowPays<K, D>(c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, at : K, j : K, d : D, last : Button<D>, more : List<Button<D>>, out : List<K>,
+    p : (y : K) -> IsTrue(binLeq(h(at, last, y), add(c(last, Arrow(d)), h(j, Arrow(d), y))))) -> (ih : Id<Bool>[natLeq(ahead<K, D>(h, j, Arrow(d), out), weigh<Button<D>>(c, Arrow(d), more)), true])
+    -> Id<Bool>[natLeq(ahead<K, D>(h, at, last, out), natAdd(toNat(c(last, Arrow(d))), weigh<Button<D>>(c, Arrow(d), more))), true] = switch out {
+  Nil => (ih) => Refl;
+  Cons(y, rest) => (ih) => payStep(toNat(h(at, last, y)), toNat(c(last, Arrow(d))), toNat(h(j, Arrow(d), y)), weigh<K>(onward<K, D>(h), y, rest), weigh<Button<D>>(c, Arrow(d), more),
+    trans(cong((z : Nat) => natLeq(toNat(h(at, last, y)), z), sym(addSound(c(last, Arrow(d)), h(j, Arrow(d), y)))), binLeqSound(h(at, last, y), add(c(last, Arrow(d)), h(j, Arrow(d), y)), p(y))), ih);
+}
+// a <= k + b and b + r <= w give a + r <= k + w
+erased function payStep(a : Nat, k : Nat, b : Nat, r : Nat, w : Nat, p : Id<Bool>[natLeq(a, natAdd(k, b)), true], q : Id<Bool>[natLeq(natAdd(b, r), w), true]) -> Id<Bool>[natLeq(natAdd(a, r), natAdd(k, w)), true] =
+  natLeqTrans(natAdd(a, r), natAdd(natAdd(k, b), r), natAdd(k, w), plusMono(a, natAdd(k, b), r, r, p, leqOfEq(r, r, Refl)),
+    trans(cong((z : Nat) => natLeq(z, natAdd(k, w)), plusAssoc(k, b, r)), plusMono(k, k, natAdd(b, r), w, leqOfEq(k, k, Refl), q)))
+
+// ---------------------------------------------------------------------------
+// R4. Real: some buttons type the word for its price
+// ---------------------------------------------------------------------------
+
+// where the arrows ds lead from x, and the buttons for them: the arrows, then `Push`, then the rest
+function led<K, D>(go : (K, D) -> Option<K>, x : K, ds : List<D>) -> Option<K> = switch ds { Nil => Some(x); Cons(d, more) => ledFrom<K, D>(go, go(x, d), more); }
+function ledFrom<K, D>(go : (K, D) -> Option<K>, to : Option<K>, more : List<D>) -> Option<K> = switch to { None => None; Some(j) => led<K, D>(go, j, more); }
+function route<D>(ds : List<D>, rest : List<Button<D>>) -> List<Button<D>> = switch ds { Nil => Cons(Push, rest); Cons(d, more) => Cons(Arrow(d), route<D>(more, rest)); }
+
+// arrows that lead from x to y, and with `Push` cost n
+prop RouteFor<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, x : K, y : K, n : Bin) {
+  MkRouteFor(ds : List<D>, leads : Id<Option<K>>[led<K, D>(go, x, ds), Some(y)], costs : Id<Nat>[weigh<Button<D>>(c, Push, route<D>(ds, Nil)), toNat(n)])
+}
+// buttons that type the word for n
+prop Typable<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, at : K, out : List<K>, n : Nat) {
+  MkTypable(bs : List<Button<D>>, types : Id<Option<List<K>>>[typed<K, D>(go, at, bs), Some(out)], costs : Id<Nat>[weigh<Button<D>>(c, Push, bs), n])
+}
+
+// a route types its end, and then what the rest types from there
+erased function routeTypes<K, D>(go : (K, D) -> Option<K>, ds : List<D>, x : K, y : K, rest : List<Button<D>>, out : List<K>) -> (e : Id<Option<K>>[led<K, D>(go, x, ds), Some(y)])
+    -> (t : Id<Option<List<K>>>[typed<K, D>(go, y, rest), Some(out)]) -> Id<Option<List<K>>>[typed<K, D>(go, x, route<D>(ds, rest)), Some(Cons(y, out))] = switch ds {
+  Nil => (e) => routeEnd<K, D>(go, x, y, rest, out, someInj<K>(x, y, e));
+  Cons(d, more) => (e) => (t) => routeFrom<K, D>(go, go(x, d), more, y, rest, out, (j, r) => routeTypes<K, D>(go, more, j, y, rest, out)(r)(t))(e);
+}
+erased function routeEnd<K, D>(go : (K, D) -> Option<K>, x : K, y : K, rest : List<Button<D>>, out : List<K>, e : Id<K>[x, y])
+    -> (t : Id<Option<List<K>>>[typed<K, D>(go, y, rest), Some(out)]) -> Id<Option<List<K>>>[before<K>(x, typed<K, D>(go, x, rest)), Some(Cons(y, out))] = switch e {
+  Refl => (t) => cong((o : Option<List<K>>) => before<K>(x, o), t);
+}
+erased function routeFrom<K, D>(go : (K, D) -> Option<K>, to : Option<K>, more : List<D>, y : K, rest : List<Button<D>>, out : List<K>,
+    ih : (j : K, r : Id<Option<K>>[led<K, D>(go, j, more), Some(y)]) -> Id<Option<List<K>>>[typed<K, D>(go, j, route<D>(more, rest)), Some(Cons(y, out))])
+    -> (e : Id<Option<K>>[ledFrom<K, D>(go, to, more), Some(y)]) -> Id<Option<List<K>>>[typedFrom<K, D>(go, to, route<D>(more, rest)), Some(Cons(y, out))] = switch to {
+  None => (e) => switch noneSome<K>(y, e) { };
+  Some(j) => (e) => ih(j, e);
+}
+// a route ends with `Push`, so what comes after it is priced as from the start
+erased function routeCosts<D>(c : (Button<D>, Button<D>) -> Bin, ds : List<D>, last : Button<D>, rest : List<Button<D>>)
+    -> Id<Nat>[weigh<Button<D>>(c, last, route<D>(ds, rest)), natAdd(weigh<Button<D>>(c, last, route<D>(ds, Nil)), weigh<Button<D>>(c, Push, rest))] = switch ds {
+  Nil => cong((z : Nat) => natAdd(z, weigh<Button<D>>(c, Push, rest)), sym(plusZero(toNat(c(last, Push)))));
+  Cons(d, more) => trans(cong((z : Nat) => natAdd(toNat(c(last, Arrow(d))), z), routeCosts<D>(c, more, Arrow(d), rest)),
+    sym(plusAssoc(toNat(c(last, Arrow(d))), weigh<Button<D>>(c, Arrow(d), route<D>(more, Nil)), weigh<Button<D>>(c, Push, rest))));
+}
+
+// THE WITNESS, by induction on the word: the routes, one after the other
+erased function typedReal<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, p : (K, K) -> Bin, ways : (x : K, y : K) -> RouteFor<K, D>(go, c, x, y, p(x, y)), out : List<K>, at : K)
+    -> Typable<K, D>(go, c, at, out, weigh<K>(p, at, out)) = switch out {
+  Nil => MkTypable(Nil, Refl, Refl);
+  Cons(y, more) => firstRoute<K, D>(go, c, at, y, more, p(at, y), weigh<K>(p, y, more), ways(at, y), typedReal<K, D>(go, c, p, ways, more, y));
+}
+erased function firstRoute<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, at : K, y : K, more : List<K>, n : Bin, m : Nat, w : RouteFor<K, D>(go, c, at, y, n), t : Typable<K, D>(go, c, y, more, m))
+    -> Typable<K, D>(go, c, at, Cons(y, more), natAdd(toNat(n), m)) = switch w {
+  MkRouteFor(ds, leads, costs) => switch t {
+    MkTypable(bs, types, sum) => MkTypable(route<D>(ds, bs), routeTypes<K, D>(go, ds, at, y, bs, more)(leads)(types),
+      trans(routeCosts<D>(c, ds, Push, bs), trans(cong((z : Nat) => natAdd(z, weigh<Button<D>>(c, Push, bs)), costs), cong((z : Nat) => natAdd(toNat(n), z), sum))));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// R5. One pointer, tested
+// ---------------------------------------------------------------------------
+
+// the keys a pointer rests on: all of them, listed, with a sound test of equality. `code` numbers them for the tables, from 0, and is trusted for nothing
+data Pad<K, D> {
+  MkPad(go : (K, D) -> Option<K>, keys : List<K>, same : (K, K) -> Bool, code : (K) -> Int, dirs : List<D>, dirCode : (D) -> Int,
+    erased all : (k : K) -> Elem<K>[k, keys], erased sound : (a : K, b : K, h : IsTrue(same(a, b))) -> Id<K>[a, b], erased allDirs : (d : D) -> Elem<D>[d, dirs])
+}
+
+// is k in the list, by the test? For a finite type this shows `all` by computation, with one or-pattern
+function listed<K>(same : (K, K) -> Bool, k : K, ks : List<K>) -> Bool = switch ks { Nil => false; Cons(x, more) => same(k, x) ? true : listed<K>(same, k, more); }
+erased function listedElem<K>(same : (K, K) -> Bool, sound : (a : K, b : K, h : IsTrue(same(a, b))) -> Id<K>[a, b], k : K, ks : List<K>) -> (h : IsTrue(listed<K>(same, k, ks))) -> Elem<K>[k, ks] = switch ks {
+  Nil => (h) => switch h { };
+  Cons(x, more) => listedBy<K>(k, x, more, same(k, x), listed<K>(same, k, more), (h) => sound(k, x, h), (h) => listedElem<K>(same, sound, k, more)(h));
+}
+erased function listedBy<K>(k : K, x : K, more : List<K>, s : Bool, l : Bool, yes : (h : IsTrue(s)) -> Id<K>[k, x], later : (h : IsTrue(l)) -> Elem<K>[k, more]) -> (h : IsTrue(s ? true : l)) -> Elem<K>[k, Cons(x, more)] {
+  if (s) { return (h) => elemHead<K>(k, x, more, yes(h)); }
+  return (h) => elemStep<K>(k, x, more, later(h));
+}
+
+function buttons<D>(dirs : List<D>) -> List<Button<D>> = Cons(Push, arrows<D>(dirs))
+function arrows<D>(dirs : List<D>) -> List<Button<D>> = switch dirs { Nil => Nil; Cons(d, more) => Cons(Arrow(d), arrows<D>(more)); }
+
+// the tests, a loop over the keys, the buttons and the directions each
+function pushOk<K, D>(c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, bs : List<Button<D>>) -> (K) -> Bool =
+  (x : K) => allWith<Button<D>>((b : Button<D>) => binLeq(h(x, b, x), c(b, Push)), bs)
+function stepsOk<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, bs : List<Button<D>>, dirs : List<D>, keys : List<K>) -> (K) -> Bool =
+  (x : K) => allWith<D>((d : D) => stepOk<K, D>(c, h, bs, keys, x, d, go(x, d)), dirs)
+function stepOk<K, D>(c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, bs : List<Button<D>>, keys : List<K>, x : K, d : D, to : Option<K>) -> Bool = switch to {
+  None => true;
+  Some(j) => allWith<K>((y : K) => allWith<Button<D>>((b : Button<D>) => binLeq(h(x, b, y), add(c(b, Arrow(d)), h(j, Arrow(d), y))), bs), keys);
+}
+function isKey<K>(same : (K, K) -> Bool, o : Option<K>, y : K) -> Bool = switch o { None => false; Some(k) => same(k, y); }
+function wayOk<K, D>(go : (K, D) -> Option<K>, same : (K, K) -> Bool, c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, way : (K, K) -> List<D>, x : K, y : K) -> Bool =
+  both(isKey<K>(same, led<K, D>(go, x, way(x, y)), y), binEq(weighBin<Button<D>>(c, Push, route<D>(way(x, y), Nil)), h(x, Push, y)))
+function waysOk<K, D>(go : (K, D) -> Option<K>, same : (K, K) -> Bool, c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, way : (K, K) -> List<D>, keys : List<K>) -> (K) -> Bool =
+  (x : K) => allWith<K>((y : K) => wayOk<K, D>(go, same, c, h, way, x, y), keys)
+
+// what they prove
+data Fitted<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin) {
+  MkFitted(h : (K, Button<D>, K) -> Bin, erased push : PushPays<K, D>(c, h), erased step : StepPays<K, D>(go, c, h), erased ways : (x : K, y : K) -> RouteFor<K, D>(go, c, x, y, h(x, Push, y)))
+}
+
+// every button is listed
+erased function buttonIn<D>(dirs : List<D>, allDirs : (d : D) -> Elem<D>[d, dirs], b : Button<D>) -> Elem<Button<D>>[b, buttons<D>(dirs)] = switch b {
+  Push => Here;
+  Arrow(d) => elemStep<Button<D>>(Arrow(d), Push, arrows<D>(dirs), arrowIn<D>(d, dirs, allDirs(d)));
+}
+erased function arrowIn<D>(d : D, dirs : List<D>, m : Elem<D>[d, dirs]) -> Elem<Button<D>>[Arrow(d), arrows<D>(dirs)] = switch m {
+  Here<x, t> => Here;
+  There<x, y, t>(later) => There(arrowIn<D>(d, t, later));
+}
+
+// the tests read back at two keys, a button and a direction
+erased function stepAt<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, dirs : List<D>, keys : List<K>, all : (k : K) -> Elem<K>[k, keys], allDirs : (d : D) -> Elem<D>[d, dirs],
+    t : IsTrue(allWith<K>(stepsOk<K, D>(go, c, h, buttons<D>(dirs), dirs, keys), keys)), x : K, d : D, j : K, b : Button<D>, y : K, e : Id<Option<K>>[go(x, d), Some(j)]) -> IsTrue(binLeq(h(x, b, y), add(c(b, Arrow(d)), h(j, Arrow(d), y)))) =
+  allWithElem<Button<D>>((z : Button<D>) => binLeq(h(x, z, y), add(c(z, Arrow(d)), h(j, Arrow(d), y))), buttons<D>(dirs), b, buttonIn<D>(dirs, allDirs, b))(
+    allWithElem<K>((v : K) => allWith<Button<D>>((z : Button<D>) => binLeq(h(x, z, v), add(c(z, Arrow(d)), h(j, Arrow(d), v))), buttons<D>(dirs)), keys, y, all(y))(
+      transport<Option<K>>((o : Option<K>) => IsTrue(stepOk<K, D>(c, h, buttons<D>(dirs), keys, x, d, o)), e)(
+        allWithElem<D>((z : D) => stepOk<K, D>(c, h, buttons<D>(dirs), keys, x, z, go(x, z)), dirs, d, allDirs(d))(
+          allWithElem<K>(stepsOk<K, D>(go, c, h, buttons<D>(dirs), dirs, keys), keys, x, all(x))(t)))))
+erased function wayAt<K, D>(go : (K, D) -> Option<K>, same : (K, K) -> Bool, sound : (a : K, b : K, h : IsTrue(same(a, b))) -> Id<K>[a, b], c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, way : (K, K) -> List<D>, x : K, y : K,
+    t : IsTrue(wayOk<K, D>(go, same, c, h, way, x, y))) -> RouteFor<K, D>(go, c, x, y, h(x, Push, y)) =
+  wayOf<K, D>(go, c, x, y, h(x, Push, y), way(x, y),
+    leadsTo<K>(same, sound, led<K, D>(go, x, way(x, y)), y)(andL(isKey<K>(same, led<K, D>(go, x, way(x, y)), y), binEq(weighBin<Button<D>>(c, Push, route<D>(way(x, y), Nil)), h(x, Push, y)), t)),
+    trans(sym(weighBinIs<Button<D>>(c, Push, route<D>(way(x, y), Nil))), binSound(weighBin<Button<D>>(c, Push, route<D>(way(x, y), Nil)), h(x, Push, y),
+      andR(isKey<K>(same, led<K, D>(go, x, way(x, y)), y), binEq(weighBin<Button<D>>(c, Push, route<D>(way(x, y), Nil)), h(x, Push, y)), t))))
+erased function wayOf<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, x : K, y : K, n : Bin, ds : List<D>, leads : Id<Option<K>>[led<K, D>(go, x, ds), Some(y)],
+    costs : Id<Nat>[weigh<Button<D>>(c, Push, route<D>(ds, Nil)), toNat(n)]) -> RouteFor<K, D>(go, c, x, y, n) = MkRouteFor(ds, leads, costs)
+erased function leadsTo<K>(same : (K, K) -> Bool, sound : (a : K, b : K, h : IsTrue(same(a, b))) -> Id<K>[a, b], o : Option<K>, y : K) -> (t : IsTrue(isKey<K>(same, o, y))) -> Id<Option<K>>[o, Some(y)] = switch o {
+  None => (t) => switch t { };
+  Some(k) => (t) => cong((z : K) => Some(z), sound(k, y, t));
+}
+
+// a table and routes that pass: O(|keys|² · |buttons| · |dirs|) comparisons
+function fitted<K, D>(pad : Pad<K, D>, c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, way : (K, K) -> List<D>) -> Option<Fitted<K, D>(pad.go, c)> = switch pad {
+  MkPad(go, keys, same, code, dirs, dirCode, all, sound, allDirs) => switch decideBool(allWith<K>(pushOk<K, D>(c, h, buttons<D>(dirs)), keys)) {
+    Fails(no) => None;
+    Passes(p) => switch decideBool(allWith<K>(stepsOk<K, D>(go, c, h, buttons<D>(dirs), dirs, keys), keys)) {
+      Fails(no) => None;
+      Passes(s) => switch decideBool(allWith<K>(waysOk<K, D>(go, same, c, h, way, keys), keys)) {
+        Fails(no) => None;
+        Passes(w) => Some(MkFitted(h,
+          (x, b) => allWithElem<Button<D>>((z : Button<D>) => binLeq(h(x, z, x), c(z, Push)), buttons<D>(dirs), b, buttonIn<D>(dirs, allDirs, b))(allWithElem<K>(pushOk<K, D>(c, h, buttons<D>(dirs)), keys, x, all(x))(idIsTrue(allWith<K>(pushOk<K, D>(c, h, buttons<D>(dirs)), keys), p))),
+          (x, d, j, b, y, e) => stepAt<K, D>(go, c, h, dirs, keys, all, allDirs, idIsTrue(allWith<K>(stepsOk<K, D>(go, c, h, buttons<D>(dirs), dirs, keys), keys), s), x, d, j, b, y, e),
+          (x, y) => wayAt<K, D>(go, same, sound, c, h, way, x, y, allWithElem<K>((z : K) => wayOk<K, D>(go, same, c, h, way, x, z), keys, y, all(y))(
+            allWithElem<K>(waysOk<K, D>(go, same, c, h, way, keys), keys, x, all(x))(idIsTrue(allWith<K>(waysOk<K, D>(go, same, c, h, way, keys), keys), w))))));
+      };
+    };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// R6. n pointers in a row
+// ---------------------------------------------------------------------------
+
+// m presses that make the last of n pointers type `out`
+prop Carried<D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, out : List<Button<D>>, m : Nat) {
+  MkCarried(mine : List<Button<D>>, relay : Relay<D>(go)[n, mine, out], many : Id<Nat>[lengthNat(mine), m])
+}
+// prices for the words of the n-th pointer: no presses type a word for less, and some type it for that
+data Prices<D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat) {
+  MkPrices(c : (Button<D>, Button<D>) -> Bin,
+    erased low : (mine : List<Button<D>>, out : List<Button<D>>, r : Relay<D>(go)[n, mine, out]) -> IsTrue(natLeq(weigh<Button<D>>(c, Push, out), lengthNat(mine))),
+    erased real : (out : List<Button<D>>, m : Nat, e : Id<Nat>[weigh<Button<D>>(c, Push, out), m]) -> Carried<D>(go, n, out, m))
+}
+
+// no pointer: what is pressed is what is typed
+function noPointer<D>(erased go : (Button<D>, D) -> Option<Button<D>>) -> Prices<D>(go, Z) =
+  MkPrices(one<Button<D>>, (mine, out, r) => ownLow<D>(go, Z, mine, out, r)(Refl), (out, m, e) => MkCarried(out, Mine, oneLength<Button<D>>(Push, out, m)(e)))
+erased function ownLow<D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, mine : List<Button<D>>, out : List<Button<D>>, r : Relay<D>(go)[n, mine, out])
+    -> (z : Id<Nat>[n, Z]) -> IsTrue(natLeq(weigh<Button<D>>(one<Button<D>>, Push, out), lengthNat(mine))) = switch r {
+  Mine<w> => (z) => idIsTrue(natLeq(weigh<Button<D>>(one<Button<D>>, Push, w), lengthNat(w)), oneLow<Button<D>>(Push, w));
+  Relayed<k, m, row, o>(rest, types) => (z) => switch z { };
+}
+// one pointer more
+function onePointerMore<D>(erased go : (Button<D>, D) -> Option<Button<D>>, erased n : Nat, erased c : (Button<D>, Button<D>) -> Bin,
+    erased low : (mine : List<Button<D>>, out : List<Button<D>>, r : Relay<D>(go)[n, mine, out]) -> IsTrue(natLeq(weigh<Button<D>>(c, Push, out), lengthNat(mine))),
+    erased real : (out : List<Button<D>>, m : Nat, e : Id<Nat>[weigh<Button<D>>(c, Push, out), m]) -> Carried<D>(go, n, out, m), f : Fitted<Button<D>, D>(go, c)) -> Prices<D>(go, S(n)) = switch f {
+  MkFitted(h, push, step, ways) => MkPrices(onward<Button<D>, D>(h),
+    (mine, out, r) => throughLow<D>(go, n, c, low, h, push, step, S(n), mine, out, r)(Refl),
+    (out, m, e) => throughReal<D>(go, n, c, real, out, m, weigh<Button<D>>(onward<Button<D>, D>(h), Push, out), e, typedReal<Button<D>, D>(go, c, onward<Button<D>, D>(h), ways, out, Push)));
+}
+erased function throughLow<D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, c : (Button<D>, Button<D>) -> Bin,
+    low : (mine : List<Button<D>>, out : List<Button<D>>, r : Relay<D>(go)[n, mine, out]) -> IsTrue(natLeq(weigh<Button<D>>(c, Push, out), lengthNat(mine))),
+    h : (Button<D>, Button<D>, Button<D>) -> Bin, push : PushPays<Button<D>, D>(c, h), step : StepPays<Button<D>, D>(go, c, h), n1 : Nat, mine : List<Button<D>>, out : List<Button<D>>, r : Relay<D>(go)[n1, mine, out])
+    -> (z : Id<Nat>[n1, S(n)]) -> IsTrue(natLeq(weigh<Button<D>>(onward<Button<D>, D>(h), Push, out), lengthNat(mine))) = switch r {
+  Mine<w> => (z) => switch z { };
+  Relayed<k, m, row, o>(rest, types) => (z) => typedUnder<Button<D>, D>(go, c, h, push, step, row, Push, o, lengthNat(m), types,
+    low(m, row, transport<Nat>((x : Nat) => Relay<D>(go)[x, m, row], predEq(k, n, z))(rest)));
+}
+// the bound for one pointer, on top of a bound for what moves it
+erased function typedUnder<K, D>(go : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin, h : (K, Button<D>, K) -> Bin, push : PushPays<K, D>(c, h), step : StepPays<K, D>(go, c, h),
+    row : List<Button<D>>, at : K, out : List<K>, m : Nat, types : Id<Option<List<K>>>[typed<K, D>(go, at, row), Some(out)], under : IsTrue(natLeq(weigh<Button<D>>(c, Push, row), m)))
+    -> IsTrue(natLeq(weigh<K>(onward<K, D>(h), at, out), m)) =
+  idIsTrue(natLeq(weigh<K>(onward<K, D>(h), at, out), m), natLeqTrans(weigh<K>(onward<K, D>(h), at, out), weigh<Button<D>>(c, Push, row), m,
+    trans(cong((z : Nat) => natLeq(z, weigh<Button<D>>(c, Push, row)), sym(aheadIs<K, D>(h, at, out))), typedLow<K, D>(go, c, h, push, step, row, at, Push, out)(types)), isTrueId(natLeq(weigh<Button<D>>(c, Push, row), m), under)))
+erased function throughReal<D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, c : (Button<D>, Button<D>) -> Bin,
+    real : (out : List<Button<D>>, m : Nat, e : Id<Nat>[weigh<Button<D>>(c, Push, out), m]) -> Carried<D>(go, n, out, m), out : List<Button<D>>, m : Nat, k : Nat, e : Id<Nat>[k, m], t : Typable<Button<D>, D>(go, c, Push, out, k))
+    -> Carried<D>(go, S(n), out, m) = switch t {
+  MkTypable(row, types, costs) => oneFurther<D>(go, n, row, out, m, types, real(row, m, trans(costs, e)));
+}
+erased function oneFurther<D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, row : List<Button<D>>, out : List<Button<D>>, m : Nat, types : Id<Option<List<Button<D>>>>[typed<Button<D>, D>(go, Push, row), Some(out)],
+    b : Carried<D>(go, n, row, m)) -> Carried<D>(go, S(n), out, m) = switch b { MkCarried(mine, relay, many) => MkCarried(mine, Relayed(relay, types), many); }
+
+// ---------------------------------------------------------------------------
+// R7. The fewest presses for a word on other keys, behind n pointers
+// ---------------------------------------------------------------------------
+
+data Spelled<K, D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, door : (K, D) -> Option<K>, start : K, word : List<K>) {
+  MkSpelled(presses : Bin, erased ok : Least(Enter<K, D>(go, n, door, start, word), toNat(presses)))
+}
+function spell<K, D>(erased go : (Button<D>, D) -> Option<Button<D>>, erased n : Nat, erased door : (K, D) -> Option<K>, p : Prices<D>(go, n), f : Fitted<K, D>(door, p.c), start : K, word : List<K>) -> Spelled<K, D>(go, n, door, start, word) =
+  MkSpelled(weighBin<K>(onward<K, D>(f.h), start, word), leastPresses<K, D>(go, n, door, p.c, p.low, p.real, f.h, f.push, f.step, f.ways, start, word, toNat(weighBin<K>(onward<K, D>(f.h), start, word)), sym(weighBinIs<K>(onward<K, D>(f.h), start, word))))
+erased function leastPresses<K, D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, door : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin,
+    low : (mine : List<Button<D>>, out : List<Button<D>>, r : Relay<D>(go)[n, mine, out]) -> IsTrue(natLeq(weigh<Button<D>>(c, Push, out), lengthNat(mine))),
+    real : (out : List<Button<D>>, m : Nat, e : Id<Nat>[weigh<Button<D>>(c, Push, out), m]) -> Carried<D>(go, n, out, m),
+    h : (K, Button<D>, K) -> Bin, push : PushPays<K, D>(c, h), step : StepPays<K, D>(door, c, h), ways : (x : K, y : K) -> RouteFor<K, D>(door, c, x, y, h(x, Push, y)), start : K, word : List<K>,
+    m : Nat, e : Id<Nat>[weigh<K>(onward<K, D>(h), start, word), m]) -> Least(Enter<K, D>(go, n, door, start, word), m) =
+  MkLeast(entered<K, D>(go, n, door, c, real, start, word, m, weigh<K>(onward<K, D>(h), start, word), e, typedReal<K, D>(door, c, onward<K, D>(h), ways, word, start)),
+    (j, w) => enoughPresses<K, D>(go, n, door, c, low, h, push, step, start, word, m, e, j, w))
+erased function entered<K, D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, door : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin,
+    real : (out : List<Button<D>>, m : Nat, e : Id<Nat>[weigh<Button<D>>(c, Push, out), m]) -> Carried<D>(go, n, out, m), start : K, word : List<K>, m : Nat, k : Nat, e : Id<Nat>[k, m], t : Typable<K, D>(door, c, start, word, k))
+    -> Enters<K, D>(go, n, door, start, word, m) = switch t {
+  MkTypable(row, types, costs) => enteredBy<K, D>(go, n, door, start, word, row, m, types, real(row, m, trans(costs, e)));
+}
+erased function enteredBy<K, D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, door : (K, D) -> Option<K>, start : K, word : List<K>, row : List<Button<D>>, m : Nat,
+    types : Id<Option<List<K>>>[typed<K, D>(door, start, row), Some(word)], b : Carried<D>(go, n, row, m)) -> Enters<K, D>(go, n, door, start, word, m) = switch b { MkCarried(mine, relay, many) => MkEnters(mine, row, relay, types, many); }
+erased function enoughPresses<K, D>(go : (Button<D>, D) -> Option<Button<D>>, n : Nat, door : (K, D) -> Option<K>, c : (Button<D>, Button<D>) -> Bin,
+    low : (mine : List<Button<D>>, out : List<Button<D>>, r : Relay<D>(go)[n, mine, out]) -> IsTrue(natLeq(weigh<Button<D>>(c, Push, out), lengthNat(mine))),
+    h : (K, Button<D>, K) -> Bin, push : PushPays<K, D>(c, h), step : StepPays<K, D>(door, c, h), start : K, word : List<K>, m : Nat, e : Id<Nat>[weigh<K>(onward<K, D>(h), start, word), m], j : Nat, w : Enters<K, D>(go, n, door, start, word, j))
+    -> IsTrue(natLeq(m, j)) = switch w {
+  MkEnters(mine, row, relay, types, many) => transport<Nat>((z : Nat) => IsTrue(natLeq(z, j)), e)(transport<Nat>((z : Nat) => IsTrue(natLeq(weigh<K>(onward<K, D>(h), start, word), z)), many)(
+    typedUnder<K, D>(door, c, h, push, step, row, start, word, lengthNat(mine), types, low(mine, row, relay))));
+}
+
+// ---------------------------------------------------------------------------
+// R8. The search (plain code, trusted for nothing)
+// ---------------------------------------------------------------------------
+
+data Hints<K, D> { MkHints(h : (K, Button<D>, K) -> Bin, way : (K, K) -> List<D>) }
+
+function sameInt(a : Int, b : Int) -> Bool = a === b
+function orElseOf<V>(d : V, o : Option<V>) -> V = switch o { None => d; Some(v) => v; }
+function buttonCode<D>(dirCode : (D) -> Int, b : Button<D>) -> Int = switch b { Push => 0; Arrow(d) => 1 + dirCode(d); }
+function lengthInt<A>(xs : List<A>, acc : Int) -> Int = switch xs { Nil => acc; Cons(x, more) => lengthInt<A>(more, acc + 1); }
+// a price of an entry found so far, and the arrow it starts with (none: `Push`)
+data Known<D> { Unseen | Priced(price : Bin, first : Option<D>) }
+function isBetter<D>(n : Bin, old : Known<D>) -> Bool = switch old { Unseen => true; Priced(m, f) => binLt(n, m); }
+
+// the entry for "hit y from x, after the button b", among n keys and m buttons
+function entry(n : Int, m : Int, x : Int, b : Int, y : Int) -> Int = (x * m + b) * n + y
+
+// a price for the entry i. Is it better than the one there?
+effect function improve<D>(best : Array<Known<D>>, i : Int, price : Bin, first : Option<D>) -{IO}-> Bool {
+  if (isBetter<D>(price, arrayGetOr(best, i, Unseen<D>)!)) { return arraySet(best, i, Priced<D>(price, first))!; }
+  return false;
+}
+// one entry, tried with every arrow. Is it cheaper than before?
+effect function relax<K, D>(pad : Pad<K, D>, c : (Button<D>, Button<D>) -> Bin, best : Array<Known<D>>, n : Int, m : Int, x : K, b : Button<D>, y : K) -{IO}-> Bool {
+  const here = entry(n, m, pad.code(x), buttonCode<D>(pad.dirCode, b), pad.code(y));
+  let changed = pad.code(x) === pad.code(y) ? improve<D>(best, here, c(b, Push), None<D>)! : false;
+  for (d of pad.dirs) {
+    switch pad.go(x, d) {
+      None => { }
+      Some(j) => {
+        switch arrayGetOr(best, entry(n, m, pad.code(j), 1 + pad.dirCode(d), pad.code(y)), Unseen<D>)! {
+          Unseen => { }
+          Priced(rest, f) => { if (improve<D>(best, here, add(c(b, Arrow(d)), rest), Some<D>(d))!) { changed = true; } }
+        }
+      }
+    }
+  }
+  return changed;
+}
+
+// the arrows of a cheapest way, followed from entry to entry. Each one lowers the price, so there are at most as many as entries (the fuel)
+effect function follow<K, D>(pad : Pad<K, D>, best : Array<Known<D>>, n : Int, m : Int, x0 : K, y : K) -{IO}-> List<D> {
+  let way : List<D> = Nil<D>;
+  let x = x0;
+  let b = 0;
+  let fuel = n * m;
+  while (fuel > 0) {
+    fuel = fuel - 1;
+    switch arrayGetOr(best, entry(n, m, pad.code(x), b, pad.code(y)), Unseen<D>)! {
+      Unseen => { fuel = 0; }
+      Priced(price, first) => {
+        switch first {
+          None => { fuel = 0; }
+          Some(d) => {
+            way = Cons(d, way);
+            b = 1 + pad.dirCode(d);
+            switch pad.go(x, d) { None => { fuel = 0; } Some(j) => { x = j; } }
+          }
+        }
+      }
+    }
+  }
+  return reverse(way);
+}
+
+function priceOf<D>(b : Known<D>) -> Bin = switch b { Unseen => BZ; Priced(price, f) => price; }
+
+// the cheapest way to each key from each key and last button: relaxation until a round changes nothing. The longest cheapest way bounds the rounds.
+// An entry with no way gets the price 0, which its route then fails to have: a refusal
+effect function search<K, D>(pad : Pad<K, D>, c : (Button<D>, Button<D>) -> Bin) -{IO}-> Hints<K, D> {
+  const n = lengthInt<K>(pad.keys, 0);
+  const m = 1 + lengthInt<D>(pad.dirs, 0);
+  const best : Array<Known<D>> = arrayFill(n * m * n, Unseen<D>)!;
+  let going = true;
+  while (going) {
+    going = false;
+    for (x of pad.keys) {
+      for (b of buttons<D>(pad.dirs)) {
+        for (y of pad.keys) {
+          if (relax<K, D>(pad, c, best, n, m, x, b, y)!) { going = true; }
+        }
+      }
+    }
+  }
+  const prices : Array<TabItem<Int, Bin>> = arrayNew()!;
+  for (let i = 0; i < n * m * n; i = i + 1) { arrayPush(prices, MkTabItem(i, i, priceOf<D>(arrayGetOr(best, i, Unseen<D>)!)))!; }
+  const routes : Array<TabItem<Int, List<D>>> = arrayNew()!;
+  for (x of pad.keys) {
+    for (y of pad.keys) { arrayPush(routes, MkTabItem(pad.code(x) * n + pad.code(y), pad.code(x) * n + pad.code(y), follow<K, D>(pad, best, n, m, x, y)!))!; }
+  }
+  const h = tabFromItems<Int, Bin>(prices)!;
+  const w = tabFromItems<Int, List<D>>(routes)!;
+  return MkHints(priceIn<K, D>(h, pad.code, pad.dirCode, n, m), wayIn<K, D>(w, pad.code, n));
+}
+// the hints as functions
+function priceIn<K, D>(t : Tab<Int, Bin>, code : (K) -> Int, dirCode : (D) -> Int, n : Int, m : Int) -> (K, Button<D>, K) -> Bin =
+  (x : K, b : Button<D>, y : K) => priceAt(t, entry(n, m, code(x), buttonCode<D>(dirCode, b), code(y)))
+function priceAt(t : Tab<Int, Bin>, i : Int) -> Bin = orElseOf<Bin>(BZ, tabFind<Int, Bin>(sameInt, t, i, i))
+function wayIn<K, D>(t : Tab<Int, List<D>>, code : (K) -> Int, n : Int) -> (K, K) -> List<D> = (x : K, y : K) => wayAtCode<D>(t, code(x) * n + code(y))
+function wayAtCode<D>(t : Tab<Int, List<D>>, i : Int) -> List<D> = orElseOf<List<D>>(Nil<D>, tabFind<Int, List<D>>(sameInt, t, i, i))
+
+// one pointer, searched and tested
+effect function fit<K, D>(pad : Pad<K, D>, c : (Button<D>, Button<D>) -> Bin) -{IO}-> Option<Fitted<K, D>(pad.go, c)> =
+  switch search<K, D>(pad, c)! { MkHints(h, way) => fitted<K, D>(pad, c, h, way); }
+
+// the prices for n pointers, one after the other
+effect function pricesFor<D>(pad : Pad<Button<D>, D>, n : Nat) -{IO}-> Option<Prices<D>(pad.go, n)> = switch n {
+  Z => Some(noPointer<D>(pad.go));
+  S(k) => switch pricesFor<D>(pad, k)! { None => None; Some(p) => nextPrices<D>(pad, k, p)!; };
+}
+effect function nextPrices<D>(pad : Pad<Button<D>, D>, erased n : Nat, p : Prices<D>(pad.go, n)) -{IO}-> Option<Prices<D>(pad.go, S(n))> =
+  switch fit<Button<D>, D>(pad, p.c)! { None => None; Some(f) => Some(onePointerMore<D>(pad.go, n, p.c, p.low, p.real, f)); }
+
+export { Button, Push, Arrow, typed, typedFrom, before, Relay, Mine, Relayed, Enters, MkEnters, Enter, weigh, weighBin, weighBinIs, one, oneLow, oneLength, onward,
+  ahead, PushPays, StepPays, typedLow, led, route, RouteFor, MkRouteFor, Typable, MkTypable, typedReal, Pad, MkPad, listed, listedElem, buttons, buttonIn, fitted, Fitted, MkFitted, Carried, MkCarried, Prices, MkPrices, noPointer, onePointerMore, Spelled, MkSpelled, spell,
+  Hints, MkHints, search, buttonCode, fit, pricesFor }

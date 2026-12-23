@@ -1,0 +1,255 @@
+// 2024 Day 21, part 1: the fewest buttons to press, behind two robots, for each door code, times the number in the code, added up.
+//
+//   fable run 2024/day21/part1.fab 2024/day21/example          # 126384
+//   fable run 2024/day21/part1.fab 2024/day21/input
+//   fable run 2024/day21/part1.fab 2024/day21/example 0        # 25392: another number of robots at directional keypads
+//
+// The second argument is the number of robots at directional keypads, 2 if there is none. The tutorial is 2024/day21/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day21/part1.md)
+// ===========================================================================
+//
+//   (a) the two drawings of the keypads        -> `doorKeys`, `arrowKeys`, drawn as they are, with the gap as `None`      (section 1)
+//   (b) "When the robot arrives at the numeric keypad, its robotic arm is pointed at the A button in the bottom right corner. After that, this directional
+//       keypad remote control must be used to maneuver the robotic arm: the up / down / left / right buttons cause it to move its arm one button in that
+//       direction, and the A button causes the robot to briefly move forward, pressing the button being aimed at by the robotic arm."
+//                                              -> `typed` (lib/relay.fab): what some buttons make an arm press, from A
+//   (c) "if a robot arm is ever aimed at a gap where no button is present on the keypad, even for an instant, the robot will panic unrecoverably"
+//                                              -> `typed` is `None` then, and such buttons type nothing
+//   (d) "One directional keypad that you are using. Two directional keypads that robots are using. One numeric keypad (on a door) that a robot is using."
+//                                              -> `Enter(arrowStep, 2, doorStep, ...)`: my presses go through two arms on directional keypads, then one at the door
+//   (e) "make sure that for each of the five codes, you find the shortest sequence of button presses necessary"
+//                                              -> `Least`: that many are enough, and no other sequence is shorter          (section 2)
+//   (f) "the numeric part of the code (ignoring leading zeroes)", "What is the sum of the complexities"
+//                                              -> `numValue`, `Totals`
+//
+// The specification keeps two things the puzzle's story leaves open on the generous side: the arms may be anywhere at the end, and a code may have any number of
+// digits. Nothing in it says that an arm takes a shortest path or comes back to A.
+//
+// The program never builds a sequence. It finds the price of "this button after that one", one keypad after the other, and tests each table of prices once.
+// lib/relay.fab proves that a table that passes gives the fewest presses for every word.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, appendList, reverse, reverseOnto } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natMul, intToNat, natToInt } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { transportT } from "../../lib/id.fab"
+import { reverseReverse } from "../../lib/list.fab"
+import { Elem } from "../../lib/elem.fab"
+import { Dir, Up, Right, Down, Left, Pos, where, nbP, atPos, dirSound, dirList, dirListIn } from "../../lib/grid.fab"
+import { Bin, BZ, toNat, add, mul, addSound, mulSound, binInt, binIntOk } from "../../lib/bin.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitEq, digitEqSound, Num, numDigits, numValue, numText, numGuess, numOfDigits } from "../../lib/decimal.fab"
+import { Least, oneLeast } from "../../lib/largest.fab"
+import { parseUnsigned } from "../../lib/int.fab"
+import { readBack, exactLines, charsOf } from "../../lib/reading.fab"
+import { Button, Push, Arrow, typed, Mine, Relayed, Enter, MkEnters, Pad, MkPad, listed, listedElem, buttonCode, Fitted, Prices, Spelled, spell, fit, pricesFor } from "../../lib/relay.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The keypads
+// ---------------------------------------------------------------------------
+
+// Challenge: "an 11-button numeric keypad": ten digits and `A`
+data Key { Dig(d : Digit) | Act }
+
+// Challenge: "The numeric keypad has four rows of buttons: 789, 456, 123, and finally an empty gap followed by 0A."
+const doorKeys : List<List<Option<Key>>> =
+  Cons(Cons(Some(Dig(D7)), Cons(Some(Dig(D8)), Cons(Some(Dig(D9)), Nil))),
+  Cons(Cons(Some(Dig(D4)), Cons(Some(Dig(D5)), Cons(Some(Dig(D6)), Nil))),
+  Cons(Cons(Some(Dig(D1)), Cons(Some(Dig(D2)), Cons(Some(Dig(D3)), Nil))),
+  Cons(Cons(None,          Cons(Some(Dig(D0)), Cons(Some(Act),     Nil))), Nil))));
+
+// Challenge: the directional keypad, "a gap / ^ / A" over "< / v / >". `Push` is its `A`
+const arrowKeys : List<List<Option<Button<Dir>>>> =
+  Cons(Cons(None,              Cons(Some(Arrow(Up)),   Cons(Some(Push),         Nil))),
+  Cons(Cons(Some(Arrow(Left)), Cons(Some(Arrow(Down)), Cons(Some(Arrow(Right)), Nil))), Nil));
+
+// Challenge: "cause it to move its arm one button in that direction". From the key's place in the drawing to the place next to it; `None` is a gap or nothing at all
+function step<K>(same : (K, K) -> Bool, drawing : List<List<Option<K>>>, k : K, d : Dir) -> Option<K> = keyAt<K>(drawing, d, where<Option<K>>((o : Option<K>) => isThe<K>(same, k, o), drawing))
+function isThe<K>(same : (K, K) -> Bool, k : K, o : Option<K>) -> Bool = switch o { None => false; Some(j) => same(k, j); }
+function keyAt<K>(drawing : List<List<Option<K>>>, d : Dir, places : List<Pos>) -> Option<K> = switch places { Nil => None; Cons(p, more) => keyOn<K>(drawing, nbP(p, d)); }
+function keyOn<K>(drawing : List<List<Option<K>>>, p : Option<Pos>) -> Option<K> = switch p { None => None; Some(q) => flat<K>(atPos<Option<K>>(drawing, q)); }
+function flat<K>(o : Option<Option<K>>) -> Option<K> = switch o { None => None; Some(k) => k; }
+
+// Helper: the same key, the same button
+function sameKey(a : Key, b : Key) -> Bool = switch a {
+  Act => switch b { Act => true; Dig(e) => false; };
+  Dig(d) => switch b { Act => false; Dig(e) => digitEq(d, e); };
+}
+erased function keySound(a : Key, b : Key) -> (h : IsTrue(sameKey(a, b))) -> Id<Key>[a, b] = switch a {
+  Act => switch b { Act => (h) => Refl; Dig(e) => (h) => switch h { }; };
+  Dig(d) => switch b { Act => (h) => switch h { }; Dig(e) => (h) => cong((z : Digit) => Dig(z), digitEqSound(d, e)(h)); };
+}
+function sameButton(a : Button<Dir>, b : Button<Dir>) -> Bool = switch a {
+  Push => switch b { Push => true; Arrow(e) => false; };
+  Arrow(d) => switch b { Push => false; Arrow(e) => eq(d, e); };
+}
+erased function buttonSound(a : Button<Dir>, b : Button<Dir>) -> (h : IsTrue(sameButton(a, b))) -> Id<Button<Dir>>[a, b] = switch a {
+  Push => switch b { Push => (h) => Refl; Arrow(e) => (h) => switch h { }; };
+  Arrow(d) => switch b { Push => (h) => switch h { }; Arrow(e) => (h) => cong((z : Dir) => Arrow(z), dirSound(d, e)(h)); };
+}
+
+// Challenge: "the up / down / left / right buttons". Where an arm goes, at the door and on a directional keypad
+function doorStep(k : Key, d : Dir) -> Option<Key> = step<Key>(sameKey, doorKeys, k, d)
+function arrowStep(b : Button<Dir>, d : Dir) -> Option<Button<Dir>> = step<Button<Dir>>(sameButton, arrowKeys, b, d)
+
+// Helper: the two keypads for lib/relay.fab: every key listed (by computation), and numbers for the program's tables
+const digitKeys : List<Key> = map((d : Digit) => Dig(d), Cons(D0, Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Cons(D8, Cons(D9, Nil)))))))))));
+const allKeys : List<Key> = Cons(Act, digitKeys);
+erased function keyListed(k : Key) -> Elem<Key>[k, allKeys] = listedElem<Key>(sameKey, (a, b, h) => keySound(a, b)(h), k, allKeys)(isListed(k))
+erased function isListed(k : Key) -> IsTrue(listed<Key>(sameKey, k, allKeys)) = switch k {
+  Act => trivial;
+  Dig(d) => switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => trivial; };
+}
+const allButtons : List<Button<Dir>> = Cons(Push, Cons(Arrow(Up), Cons(Arrow(Right), Cons(Arrow(Down), Cons(Arrow(Left), Nil)))));
+erased function buttonListed(b : Button<Dir>) -> Elem<Button<Dir>>[b, allButtons] = listedElem<Button<Dir>>(sameButton, (a, c, h) => buttonSound(a, c)(h), b, allButtons)(isListedToo(b))
+erased function isListedToo(b : Button<Dir>) -> IsTrue(listed<Button<Dir>>(sameButton, b, allButtons)) = switch b {
+  Push => trivial;
+  Arrow(d) => switch d { Up | Right | Down | Left => trivial; };
+}
+function keyCode(k : Key) -> Int = switch k { Act => 0; Dig(d) => 1 + digitInt(d); }
+function dirCode(d : Dir) -> Int = switch d { Up => 0; Right => 1; Down => 2; Left => 3; }
+const doorPad : Pad<Key, Dir> = MkPad(doorStep, allKeys, sameKey, keyCode, dirList, dirCode, keyListed, (a, b, h) => keySound(a, b)(h), dirListIn);
+const arrowPad : Pad<Button<Dir>, Dir> =
+  MkPad(arrowStep, allButtons, sameButton, (b : Button<Dir>) => buttonCode<Dir>(dirCode, b), dirList, dirCode, buttonListed, (a, b, h) => buttonSound(a, b)(h), dirListIn);
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "029A". A code is some digits and an `A`; the digits are a `Num` (lib/decimal.fab), its number is "the numeric part of the code (ignoring leading zeroes)"
+function word(code : Num) -> List<Key> = appendList(map((d : Digit) => Dig(d), numDigits(code)), Cons(Act, Nil))
+function written(code : Num) -> String = strcat(numText(code), "A")
+
+// Challenge: "the fewest number of button presses you'll need to perform in order to cause the robot in front of the door to type each code"
+function Presses(robots : Nat, code : Num) -> (Nat) -> Prop = Enter<Key, Dir>(arrowStep, robots, doorStep, Act, word(code))
+
+// Challenge: "Two directional keypads that robots are using"
+const twoRobots : Nat = S(S(Z));
+
+// Challenge: "The complexity of a single code (like 029A) is equal to the result of multiplying these two values", "What is the sum of the complexities"
+data Totals(robots : Nat)[codes : List<Num>, total : Nat] {
+    NoCodes -> Totals(robots)[Nil, Z]
+  | OneCode<code : Num, codes : List<Num>, n : Nat, t : Nat>(erased fewest : Least(Presses(robots, code), n), erased rest : Totals(robots)[codes, t]) -> Totals(robots)[Cons(code, codes), natAdd(natMul(n, numValue(code)), t)]
+}
+
+// Helper: the rules above allow one total
+erased function oneTotal(robots : Nat, codes : List<Num>, t : Nat, a : Totals(robots)[codes, t]) -> (u : Nat, b : Totals(robots)[codes, u]) -> Id<Nat>[t, u] = switch a {
+  NoCodes => (u, b) => noTotal(robots, u, b);
+  OneCode<code, more, n, s>(fewest, rest) => (u, b) => sameTotal(robots, code, more, n, s, u, fewest, (v, c) => oneTotal(robots, more, s, rest)(v, c), b);
+}
+erased function noTotal(robots : Nat, u : Nat, b : Totals(robots)[Nil, u]) -> Id<Nat>[Z, u] = switch b { NoCodes => Refl; }
+erased function sameTotal(robots : Nat, code : Num, more : List<Num>, n : Nat, s : Nat, u : Nat, fewest : Least(Presses(robots, code), n), ih : (v : Nat, c : Totals(robots)[more, v]) -> Id<Nat>[s, v], b : Totals(robots)[Cons(code, more), u])
+    -> Id<Nat>[natAdd(natMul(n, numValue(code)), s), u] = switch b {
+  OneCode<x, xs, m, v>(few, rest) => trans(cong((z : Nat) => natAdd(natMul(z, numValue(code)), s), oneLeast(Presses(robots, code), n, m, fewest, few)), cong((z : Nat) => natAdd(natMul(m, numValue(code)), z), ih(v, rest)));
+}
+
+// Helper: the total in binary, with its proof
+data Sum(robots : Nat, codes : List<Num>) { MkSum(total : Bin, erased ok : Totals(robots)[codes, toNat(total)]) }
+
+// ---------------------------------------------------------------------------
+// 3. The program
+// ---------------------------------------------------------------------------
+
+// Challenge: "68 * 29". One code more, in front
+function withCode(erased robots : Nat, code : Num, erased codes : List<Num>, s : Spelled<Key, Dir>(arrowStep, robots, doorStep, Act, word(code)), more : Sum(robots, codes)) -> Sum(robots, Cons(code, codes)) =
+  MkSum(add(mul(s.presses, code.bin), more.total), transportT<Nat>((z : Nat) => Totals(robots)[Cons(code, codes), z], sym(complexity(s.presses, code, more.total)))(OneCode(s.ok, more.ok)))
+erased function complexity(presses : Bin, code : Num, rest : Bin) -> Id<Nat>[toNat(add(mul(presses, code.bin), rest)), natAdd(natMul(toNat(presses), numValue(code)), toNat(rest))] =
+  trans(addSound(mul(presses, code.bin), rest), cong((z : Nat) => natAdd(z, toNat(rest)), trans(mulSound(presses, code.bin), cong((z : Nat) => natMul(toNat(presses), z), code.binOk))))
+
+// Helper: all codes, from the last to the first: a loop
+function sumBack(erased robots : Nat, p : Prices<Dir>(arrowStep, robots), f : Fitted<Key, Dir>(doorStep, p.c), back : List<Num>, erased done : List<Num>, acc : Sum(robots, done)) -> Sum(robots, reverseOnto(back, done)) = switch back {
+  Nil => acc;
+  Cons(code, more) => sumBack(robots, p, f, more, Cons(code, done), withCode(robots, code, done, spell<Key, Dir>(arrowStep, robots, doorStep, p, f, Act, word(code)), acc));
+}
+function forwards(erased robots : Nat, erased codes : List<Num>, s : Sum(robots, reverse(reverse(codes)))) -> Sum(robots, codes) =
+  MkSum(s.total, transportT<List<Num>>((z : List<Num>) => Totals(robots)[z, toNat(s.total)], reverseReverse<Num>(codes))(s.ok))
+
+// Helper: the prices for the robots at directional keypads, those for the one at the door, and the sum. `None`: a table didn't pass its test
+effect function solve(robots : Nat, codes : List<Num>) -{IO}-> Option<Sum(robots, codes)> = switch pricesFor<Dir>(arrowPad, robots)! {
+  None => None;
+  Some(p) => switch fit<Key, Dir>(doorPad, p.c)! { None => None; Some(f) => Some(forwards(robots, codes, sumBack(robots, p, f, reverse(codes), Nil, MkSum(BZ, NoCodes)))); };
+}
+
+// Helper: the text printed, and what it says: whatever total the rules allow is the number printed
+function shown(erased robots : Nat, erased codes : List<Num>, s : Sum(robots, codes)) -> String = showInt(binInt(s.total))
+erased function printed(robots : Nat, codes : List<Num>, s : Sum(robots, codes), t : Nat, spec : Totals(robots)[codes, t]) -> Id<String>[shown(robots, codes, s), showInt(natToInt(t))] =
+  cong((z : Int) => showInt(z), trans(binIntOk(s.total), cong((z : Nat) => natToInt(z), oneTotal(robots, codes, toNat(s.total), s.ok)(t, spec))))
+
+// ---------------------------------------------------------------------------
+// 4. Compile-time examples
+// ---------------------------------------------------------------------------
+
+// Helper: the puzzle's way to write buttons
+function buttonOf(c : String) -> Button<Dir> = eq(c, "^") ? Arrow(Up) : (eq(c, ">") ? Arrow(Right) : (eq(c, "v") ? Arrow(Down) : (eq(c, "<") ? Arrow(Left) : Push)))
+function pressed(s : String) -> List<Button<Dir>> = map(buttonOf, charsOf(s))
+const code029 : Num = numOfDigits(D0, Cons(D2, Cons(D9, Nil)));
+
+// Challenge: the four rows shown for 029A, each one what the row above it types
+const mine029 : List<Button<Dir>> = pressed("<vA<AA>>^AvAA<^A>A<v<A>>^AvA^A<vA>^A<v<A>^A>AAvA^A<v<A>A>^AAAvA<^A>A");
+const cold029 : List<Button<Dir>> = pressed("v<<A>>^A<A>AvA<^AA>A<vAAA>^A");
+const door029 : List<Button<Dir>> = pressed("<A^A>^^AvvvA");
+const firstRobot : Id<Option<List<Button<Dir>>>>[typed<Button<Dir>, Dir>(arrowStep, Push, mine029), Some(cold029)] = Refl;
+const secondRobot : Id<Option<List<Button<Dir>>>>[typed<Button<Dir>, Dir>(arrowStep, Push, cold029), Some(door029)] = Refl;
+const doorRobot : Id<Option<List<Key>>>[typed<Key, Dir>(doorStep, Act, door029), Some(word(code029))] = Refl;
+// "for 029A, this would be 68": 68 presses are enough, by the rules
+erased function enough029() -> Presses(twoRobots, code029)(intToNat(68)) = MkEnters(mine029, door029, Relayed(Relayed(Mine, firstRobot), secondRobot), doorRobot, Refl)
+// "for 029A, this would be 29"
+const number029 : Id<Nat>[numValue(code029), intToNat(29)] = Refl;
+
+// Challenge: the sequences shown for the other four codes, sent through both robots and typed at the door. 029A alone never moves
+// the arm onto 1, 4 or 7; with these every key of the door has its place
+function throughBoth(s : String) -> Option<List<Key>> = atDoor(thenTyped(typed<Button<Dir>, Dir>(arrowStep, Push, pressed(s))))
+function thenTyped(o : Option<List<Button<Dir>>>) -> Option<List<Button<Dir>>> = switch o { None => None; Some(row) => typed<Button<Dir>, Dir>(arrowStep, Push, row); }
+function atDoor(o : Option<List<Button<Dir>>>) -> Option<List<Key>> = switch o { None => None; Some(row) => typed<Key, Dir>(doorStep, Act, row); }
+function digits3(a : Digit, b : Digit, c : Digit) -> Num = numOfDigits(a, Cons(b, Cons(c, Nil)))
+const shown980 : Id<Option<List<Key>>>[throughBoth("<v<A>>^AAAvA^A<vA<AA>>^AvAA<^A>A<v<A>A>^AAAvA<^A>A<vA>^A<A>A"), Some(word(digits3(D9, D8, D0)))] = Refl;
+const shown179 : Id<Option<List<Key>>>[throughBoth("<v<A>>^A<vA<A>>^AAvAA<^A>A<v<A>>^AAvA^A<vA>^AA<A>A<v<A>A>^AAAvA<^A>A"), Some(word(digits3(D1, D7, D9)))] = Refl;
+const shown456 : Id<Option<List<Key>>>[throughBoth("<v<A>>^AA<vA<A>>^AAvAA<^A>A<vA>^A<A>A<vA>^A<A>A<v<A>A>^AAvA<^A>A"), Some(word(digits3(D4, D5, D6)))] = Refl;
+const shown379 : Id<Option<List<Key>>>[throughBoth("<v<A>>^AvA^A<vA<AA>>^AAvA<^A>AAvA^A<vA>^AA<A>A<v<A>A>^AAAvA<^A>A"), Some(word(digits3(D3, D7, D9)))] = Refl;
+
+// Challenge: "there are three shortest possible sequences of button presses": all three type the code
+const threeWays : Id<List<Option<List<Key>>>>[map((s : String) => typed<Key, Dir>(doorStep, Act, pressed(s)), Cons("<A^A>^^AvvvA", Cons("<A^A^>^AvvvA", Cons("<A^A^^>AvvvA", Nil)))),
+  Cons(Some(word(code029)), Cons(Some(word(code029)), Cons(Some(word(code029)), Nil)))] = Refl;
+
+// Challenge: "if a robot arm is ever aimed at a gap [...] the robot will panic". From A twice to the left, on both keypads, and the way round
+const doorGap : Id<Option<List<Key>>>[typed<Key, Dir>(doorStep, Act, pressed("<<^A")), None] = Refl;
+const arrowGap : Id<Option<List<Button<Dir>>>>[typed<Button<Dir>, Dir>(arrowStep, Push, pressed("<<vA")), None] = Refl;
+const roundGap : Id<Option<List<Button<Dir>>>>[typed<Button<Dir>, Dir>(arrowStep, Push, pressed("v<<A")), Some(pressed("<"))] = Refl;
+
+// Challenge: "multiplying these two values", "the sum of the complexities": 2 presses for 3A and 4 for 5A would be 2 * 3 + 4 * 5
+erased function addsUp(a : Least(Presses(Z, numOfDigits(D3, Nil)), intToNat(2)), b : Least(Presses(Z, numOfDigits(D5, Nil)), intToNat(4))) -> Totals(Z)[Cons(numOfDigits(D3, Nil), Cons(numOfDigits(D5, Nil), Nil)), intToNat(26)] =
+  OneCode(a, OneCode(b, NoCodes))
+
+// ---------------------------------------------------------------------------
+// 5. Input and output
+// ---------------------------------------------------------------------------
+
+// Helper: a line as a code, without a check: `readBack` prints it again and compares
+function guess(line : String) -> Num = numGuess(substr(line, 0, strlen(line) - 1))
+
+// Helper: read, solve, print
+effect function report(robots : Nat, text : List<String>) -{IO}-> String = switch readBack<Num>(written, guess, text) {
+  None => "refused: a line is not a code (digits, then A)";
+  Some(read) => switch solve(robots, read.items)! { None => "refused: a table of prices failed its test"; Some(s) => shown(robots, read.items, s); };
+}
+
+// Helper: the second argument
+function robotsOf(a : Option<String>) -> Option<Nat> = switch a { None => Some(twoRobots); Some(s) => switch parseUnsigned(s) { None => None; Some(n) => n > 200 ? None : Some(intToNat(n)); }; }
+
+effect function main() -{IO}-> Unit {
+  const given = args()!;
+  const path = switch given { Cons(p, rest) => p; Nil => "2024/day21/input"; };
+  const second = switch given { Cons(p, rest) => switch rest { Cons(n, more) => Some<String>(n); Nil => None<String>; }; Nil => None<String>; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  switch robotsOf(second) {
+    None => { print("refused: the number of robots is not a number up to 200"); return {}; }
+    Some(robots) => { print(report(robots, exactLines(switch read { Some(t) => t; None => ""; }))!); return {}; }
+  }
+}

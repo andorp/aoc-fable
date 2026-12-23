@@ -30,6 +30,8 @@
 // `numBinIs(x)` goes from one to the other. `numGuess` reads one from text, untrusted: anything that isn't
 // digits becomes 00, which prints differently.
 //
+// The same digit or not (2024 Day 21): `digitEq`, sound by `digitEqSound`.
+//
 // The checker evaluates Horner's rule at about x3 per digit (the accumulator is read more than once):
 // a 9-digit numeral in a compile-time example took 16 s. Keep examples to short numerals.
 
@@ -54,6 +56,21 @@ data Digit { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 } has <Finite>
 function digitInt(d : Digit) -> Int = switch d { D0 => 0; D1 => 1; D2 => 2; D3 => 3; D4 => 4; D5 => 5; D6 => 6; D7 => 7; D8 => 8; D9 => 9; }
 
 function digitNat(d : Digit) -> Nat = intToNat(digitInt(d))
+
+// the same digit? Sound by computation, 100 cases (2024 Day 21)
+function digitEq(a : Digit, b : Digit) -> Bool = digitInt(a) === digitInt(b)
+erased function digitEqSound(a : Digit, b : Digit) -> (h : IsTrue(digitEq(a, b))) -> Id<Digit>[a, b] = switch a {
+  D0 => switch b { D0 => (h) => Refl; D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D1 => switch b { D1 => (h) => Refl; D0 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D2 => switch b { D2 => (h) => Refl; D0 | D1 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D3 => switch b { D3 => (h) => Refl; D0 | D1 | D2 | D4 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D4 => switch b { D4 => (h) => Refl; D0 | D1 | D2 | D3 | D5 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D5 => switch b { D5 => (h) => Refl; D0 | D1 | D2 | D3 | D4 | D6 | D7 | D8 | D9 => (h) => switch h { }; };
+  D6 => switch b { D6 => (h) => Refl; D0 | D1 | D2 | D3 | D4 | D5 | D7 | D8 | D9 => (h) => switch h { }; };
+  D7 => switch b { D7 => (h) => Refl; D0 | D1 | D2 | D3 | D4 | D5 | D6 | D8 | D9 => (h) => switch h { }; };
+  D8 => switch b { D8 => (h) => Refl; D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D9 => (h) => switch h { }; };
+  D9 => switch b { D9 => (h) => Refl; D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 => (h) => switch h { }; };
+}
 
 // the digit in binary, checked against `digitNat` by computation
 function digitBin(d : Digit) -> Bin = switch d {
@@ -414,7 +431,7 @@ erased function tensBinIs(ds : List<Digit>) -> Id<Nat>[toNat(tensBin(ds)), tens(
   Cons(d, rest) => trans(mulSound(tenBin, tensBin(rest)), cong((z : Nat) => natMul(intToNat(10), z), tensBinIs(rest)));
 }
 
-export { Num, MkNum, numDigits, numValue, numOfDigits, numText, numGuess, numBinIs,
+export { digitEq, digitEqSound, Num, MkNum, numDigits, numValue, numOfDigits, numText, numGuess, numBinIs,
   Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, digitBin, digitSound, numFrom, numeral, tenBin,
   binFrom, binNum, binFromSound, digitOf, digitIn, numeralOf, digitsOf, digitsInt, digitsText, nextDigit, prevDigit,
   write, digitIntIs, timesTenInt, writeInt, digitsIntIs,
