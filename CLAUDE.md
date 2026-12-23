@@ -277,6 +277,8 @@ number of steps by squaring).
 From its part 2: `lastdigit.fab` (`digitThen(b, d)`: the last digit of 2n + b from that of n; `lastDigit` + `lastDigitIs`: the `Rem` modulo ten; `oneDigit`; `digitThen3`, three bits per look-up), `firsts.fab` (`Trit`; `Sums[n]`: a total for every key of n trits, as a tree;
 `addFirsts` + `addFirstsIs`: of a list, the first thing with each key earns its worth, for all keys at once; `topOf`: the largest total with a key and the bound), `regMask`, `holesUp`, `holesDown` with `mixUpBits`, `mixDownBits` (`register.fab` R5; the mixes without
 the exclusive ors with 0, so that a step unrolled for one width is proven by `Refl`).
+From 2024 Day 23: `byletter.fab` (`ByLetter<V>`, a value for each of the 26 letters as a record: `letterAt` can't miss, `letterPut` + `putAt`; `letters`, all of them and none twice; the order `letterLt` with its laws), `product.fab`
+(`product(f, xs, ys)`, every x with every y: `productIn`, `productFrom`, `productOnce`), `ascending.fab` (`Ascending`, `sameMembers`: two strictly ascending lists with the same members are the same list, so a set has one spelling).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -544,7 +546,8 @@ parameter of the program whose type asks for the proof (2024 Day 20 part 2), and
 whose values are the prices of the layer above, with a tested route per pair of keys as the other half, so that sequences of 8 · 10¹⁰ presses exist in the proof only (2024 Day 21), and a part 2 that is one literal, since the length of the chain was an index of the specification, with a second reference of another technique where brute force no longer reaches (2024 Day 21 part 2), and an algebraic law of
 the step (it commutes with exclusive or) as the theorem that a fast algorithm rests on: 2000 steps of a generator as a matrix of bits found by squaring, with nothing tested at run time, a specification in numbers and a program in bits joined by one lemma per operation, and the
 constants kept as an abstract parameter so that no proof meets 2²⁴ in unary (2024 Day 22), and a table with a total for every key,
-its loop's invariant a claim about every key at once (absent keys included, since a look-up is total), "the first time" from a split that keeps the order, the largest entry with a bound over all sequences and nothing tested at run time, and hand-unrolled code proven by `Refl` on unknown bits (2024 Day 22 part 2).
+its loop's invariant a claim about every key at once (absent keys included, since a look-up is total), "the first time" from a split that keeps the order, the largest entry with a bound over all sequences and nothing tested at run time, and hand-unrolled code proven by `Refl` on unknown bits (2024 Day 22 part 2), and a count of sets as a count of lists in one order, with two theorems that
+no set is counted twice and none is left out, a sum over all the names there can be, so that no list made from the input needs a proof, and tables that the proofs know only by the law of writing to them (2024 Day 23).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2475,6 +2478,18 @@ effect function main() -{IO}-> Unit {
 - **One lemma can take the file over the stack limit.** `movesIs` as 100 × 27 cases checked alone, needed over 60 KB of stack, and was too much in the whole file (cause not isolated: 2,700 cases of `Id<Digit>[p, p]` cost none, nor did a small copy with other tests). An inverse function (`spelled(by(c)) = c`, 27 cases) and `eqSound` replaced it. To find such a lemma, check the file cut off after
   each part with `node --stack-size=N`.
 - **A naming that both sides share is invisible in a maximum.** With every change negated in specification and program, the best total is the same for every input: pin the direction.
+
+### The release, 0.48.1 (2024 Day 23)
+
+- **A deep look-up in a table that is a stuck call costs seconds each time a type mentions it.** A table by four letters is four nested `switch`es of 26 arms. A lemma with one look-up in `walk(xs, t)` or `f(t)` in its signature takes 2 s longer to check,
+  even if nothing uses it, and each further mention adds one to two seconds. A look-up in a variable `t` costs nothing, and three levels hardly anything (we guess that the 26⁴ arms are written out). A day's worth of lemmas about it didn't check in 120 s.
+  Prove them for unknown operations (`rowAt`, `rowPut`, and the law of writing as a hypothesis), and name the real table in the one call that runs. Even a single instance of the finished theorem at the real table cost 16 s.
+- **We had two wrong explanations first**: an alias that has to be unfolded (it is as slow without one), and "every mention of a look-up" (not in a variable). Each took one run of small files with one change at a time to refute. Write an explanation down after its control.
+- **A theorem about the printed text must name the function that prints.** Ours was about `showInt(c.n)`, and `report` could have printed `c.n + 1` or the count for another test. Give the text a function of its own (`shown(net, c)`), state the theorem about it, and call it.
+- **The same for a long closed list**: a proof about a sum over the 676 names is ``budget error: definitions force too deeply (force budget 103)``. Prove it for any list `ks` with what you need of it (`Distinct`, every name in it), and make `ks` a parameter of the program's function as well.
+- **Count over everything there can be, if that is few.** 676 names in a fixed list are complete and distinct once and for all. A list of the names in the input would need both proofs, and a table that may miss.
+- **"Starts with t" and "contains a t" agree on the example** (7), not on the input (1314 and 2456). Look for the readings that an example can't tell apart, and pin one of them.
+- `Row`, again (2026 Day 9): as a type alias it is ``ambiguous name `Row` — qualify it; candidates: Row, part1.Row (…)``, without the word "reserved".
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

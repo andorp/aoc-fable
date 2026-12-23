@@ -1,0 +1,62 @@
+// lib/product.fab: every x of one list with every y of another, as one list.
+//
+//     import { product, productIn, productFrom, MadeOf, MkMadeOf, productOnce } from "../../lib/product.fab"
+//
+// Written here (2024 Day 23). `product(f, xs, ys)` lists f(x, y) for every x of xs and y of ys, x by x. `productIn`: nothing is missing.
+// `productFrom`: nothing else is in it (`MadeOf`: the x and the y). `productOnce`: if neither list has an element twice, and f(x, y)
+// tells x and y apart, no element is there twice. So the values of a type of pairs are listed, complete and without repeats, from
+// lists of the parts, where a test of every two would cost the square of the product's length.
+
+import { List, Cons, Nil, map, appendList } from "fable:list"
+import { Absurd } from "fable:prop"
+import { Id, Refl, trans, sym } from "fable:id"
+import { orCase } from "./prop.fab"
+import { transport } from "./id.fab"
+import { Elem, Here, There, elemCase, elemFst, elemSnd, elemSplit, elemMap, elemUnmap, From, Distinct, DNil } from "./elem.fab"
+import { distinctAppend, distinctMap, restOf, freshOf } from "./howmany.fab"
+
+function product<A, B, C>(f : (A, B) -> C, xs : List<A>, ys : List<B>) -> List<C> = switch xs {
+  Nil => Nil;
+  Cons(x, more) => appendList<C>(map<B, C>((y : B) => f(x, y), ys), product<A, B, C>(f, more, ys));
+}
+
+// nothing is missing
+erased function productIn<A, B, C>(f : (A, B) -> C, xs : List<A>, ys : List<B>, x : A, y : B, mx : Elem<A>[x, xs], my : Elem<B>[y, ys]) -> Elem<C>[f(x, y), product<A, B, C>(f, xs, ys)] = switch mx {
+  Here<z, t> => elemFst<C>(f(x, y), map<B, C>((v : B) => f(x, v), ys), product<A, B, C>(f, t, ys), elemMap<B, C>((v : B) => f(x, v), y, ys, my));
+  There<z, w, t>(later) => elemSnd<C>(f(x, y), map<B, C>((v : B) => f(w, v), ys), product<A, B, C>(f, t, ys), productIn<A, B, C>(f, t, ys, x, y, later, my));
+}
+
+// c is made of an x of xs and a y of ys
+prop MadeOf<A, B, C>(f : (A, B) -> C, xs : List<A>, ys : List<B>, c : C) { MkMadeOf(x : A, y : B, mx : Elem<A>[x, xs], my : Elem<B>[y, ys], e : Id<C>[f(x, y), c]) }
+erased function madeLater<A, B, C>(f : (A, B) -> C, w : A, xs : List<A>, ys : List<B>, c : C, r : MadeOf<A, B, C>(f, xs, ys, c)) -> MadeOf<A, B, C>(f, Cons(w, xs), ys, c) = switch r {
+  MkMadeOf(x, y, mx, my, e) => MkMadeOf(x, y, There(mx), my, e);
+}
+erased function madeFirst<A, B, C>(f : (A, B) -> C, w : A, xs : List<A>, ys : List<B>, c : C, r : From<B, C>((y : B) => f(w, y), ys, c)) -> MadeOf<A, B, C>(f, Cons(w, xs), ys, c) = switch r {
+  MkFrom(y, my, e) => MkMadeOf(w, y, Here, my, e);
+}
+// nothing else is there
+erased function productFrom<A, B, C>(f : (A, B) -> C, xs : List<A>, ys : List<B>, c : C) -> (m : Elem<C>[c, product<A, B, C>(f, xs, ys)]) -> MadeOf<A, B, C>(f, xs, ys, c) = switch xs {
+  Nil => (m) => switch m { };
+  Cons(w, t) => (m) => orCase<Elem<C>[c, map<B, C>((y : B) => f(w, y), ys)], Elem<C>[c, product<A, B, C>(f, t, ys)], MadeOf<A, B, C>(f, Cons(w, t), ys, c)>(
+    elemSplit<C>(c, map<B, C>((y : B) => f(w, y), ys), product<A, B, C>(f, t, ys), m))(
+      (a) => madeFirst<A, B, C>(f, w, t, ys, c, elemUnmap<B, C>((y : B) => f(w, y), c, ys, a)))(
+      (b) => madeLater<A, B, C>(f, w, t, ys, c, productFrom<A, B, C>(f, t, ys, c)(b)));
+}
+
+// nothing is there twice
+erased function productOnce<A, B, C>(f : (A, B) -> C, one : (x : A, y : B, z : A, w : B, e : Id<C>[f(x, y), f(z, w)]) -> Id<A>[x, z], two : (x : A, y : B, z : A, w : B, e : Id<C>[f(x, y), f(z, w)]) -> Id<B>[y, w],
+    xs : List<A>, ys : List<B>, dx : Distinct<A>[xs], dy : Distinct<B>[ys]) -> Distinct<C>[product<A, B, C>(f, xs, ys)] = switch xs {
+  Nil => DNil;
+  Cons(x, t) => distinctAppend<C>(map<B, C>((y : B) => f(x, y), ys), product<A, B, C>(f, t, ys),
+    distinctMap<B, C>((y : B) => f(x, y), (y, w, e) => two(x, y, x, w, e), ys, dy),
+    productOnce<A, B, C>(f, one, two, t, ys, restOf<A>(x, t, dx), dy),
+    (c, m, n) => rowsApart<A, B, C>(f, x, t, ys, c, elemUnmap<B, C>((y : B) => f(x, y), c, ys, m), productFrom<A, B, C>(f, t, ys, c)(n))(one)(freshOf<A>(x, t, dx)));
+}
+erased function rowsApart<A, B, C>(f : (A, B) -> C, x : A, t : List<A>, ys : List<B>, c : C, a : From<B, C>((y : B) => f(x, y), ys, c), b : MadeOf<A, B, C>(f, t, ys, c))
+    -> (one : (x : A, y : B, z : A, w : B, e : Id<C>[f(x, y), f(z, w)]) -> Id<A>[x, z]) -> (fresh : (e : Elem<A>[x, t]) -> Absurd) -> Absurd = switch a {
+  MkFrom(y, my, e) => switch b {
+    MkMadeOf(z, w, mz, mw, g) => (one) => (fresh) => fresh(transport((u : A) => Elem<A>[u, t], sym(one(x, y, z, w, trans(e, sym(g)))))(mz));
+  };
+}
+
+export { product, productIn, MadeOf, MkMadeOf, productFrom, productOnce }

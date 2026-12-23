@@ -1,0 +1,265 @@
+// lib/byletter.fab: a value for each of the 26 letters, a total table; and the letters in their order.
+//
+//     import { ByLetter, letterAt, letterTab, tabAt, letterPut, putAt, letters, lettersIn, lettersOnce,
+//              letterLt, letterIrr, letterTrans, letterWhich } from "../../lib/byletter.fab"
+//
+// Written here (2024 Day 23). `ByLetter<V>` holds one V per `Letter` (lib/letters.fab) as 26 fields, so a look-up is a field read: it
+// always finds a value, no `Option`, and no code or order to trust (compare lib/tab.fab, whose look-ups may miss). Nested, it is a
+// table over words of a fixed length: `ByLetter<ByLetter<V>>` for names of two letters.
+//
+//   - `letterTab(f)`: the table of a function, each value computed once. `tabAt`: it holds f(l) at l, by computation.
+//   - `letterPut(t, l, v)`: the table with v at l. `putAt`: what it holds at every letter, 676 cases by computation.
+//   - `letters`: all 26 in their order, with `lettersIn` (every letter is listed) and `lettersOnce` (none twice).
+//   - `letterLt`: the order of the alphabet, with its laws: `letterIrr`, `letterTrans`, and `letterWhich` (of two different letters
+//     one is before the other). The comparison is one of `Int`s that a type evaluates at two known letters; the transitivity goes
+//     through `Nat` places (`placeOf`), 676 cases, where a case for every three letters would be 17,576.
+//
+// A put copies 26 references. Every lemma is erased.
+
+import { List, Cons, Nil } from "fable:list"
+import { Nat, Z, S, natLt } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, trans, sym } from "fable:id"
+import { not, isTrueId, idIsTrue } from "./prop.fab"
+import { natLtTrans } from "./natprops.fab"
+import { Letter, La, Lb, Lc, Ld, Le, Lf, Lg, Lh, Li, Lj, Lk, Ll, Lm, Ln, Lo, Lp, Lq, Lr, Ls, Lt, Lu, Lv, Lw, Lx, Ly, Lz, letterEq, letterRefl, letterNum, letterSound, alphabet } from "./letters.fab"
+import { Elem, Here, There, Distinct } from "./elem.fab"
+import { allPairs, distinctOf } from "./pairs.fab"
+
+// ---------------------------------------------------------------------------
+// L1. The table
+// ---------------------------------------------------------------------------
+
+data ByLetter<V> {
+  MkByLetter(atA : V, atB : V, atC : V, atD : V, atE : V, atF : V, atG : V, atH : V, atI : V, atJ : V, atK : V, atL : V, atM : V, atN : V, atO : V, atP : V, atQ : V, atR : V, atS : V, atT : V, atU : V, atV : V, atW : V, atX : V, atY : V, atZ : V)
+}
+
+// the value at a letter
+function letterAt<V>(t : ByLetter<V>, l : Letter) -> V = switch l {
+  La => t.atA;
+  Lb => t.atB;
+  Lc => t.atC;
+  Ld => t.atD;
+  Le => t.atE;
+  Lf => t.atF;
+  Lg => t.atG;
+  Lh => t.atH;
+  Li => t.atI;
+  Lj => t.atJ;
+  Lk => t.atK;
+  Ll => t.atL;
+  Lm => t.atM;
+  Ln => t.atN;
+  Lo => t.atO;
+  Lp => t.atP;
+  Lq => t.atQ;
+  Lr => t.atR;
+  Ls => t.atS;
+  Lt => t.atT;
+  Lu => t.atU;
+  Lv => t.atV;
+  Lw => t.atW;
+  Lx => t.atX;
+  Ly => t.atY;
+  Lz => t.atZ;
+}
+
+// the table of a function
+function letterTab<V>(f : (Letter) -> V) -> ByLetter<V> = MkByLetter(f(La), f(Lb), f(Lc), f(Ld), f(Le), f(Lf), f(Lg), f(Lh), f(Li), f(Lj), f(Lk), f(Ll), f(Lm), f(Ln), f(Lo), f(Lp), f(Lq), f(Lr), f(Ls), f(Lt), f(Lu), f(Lv), f(Lw), f(Lx), f(Ly), f(Lz))
+erased function tabAt<V>(f : (Letter) -> V, l : Letter) -> Id<V>[letterAt<V>(letterTab<V>(f), l), f(l)] = switch l { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; }
+
+// the table with v at l
+function letterPut<V>(t : ByLetter<V>, l : Letter, v : V) -> ByLetter<V> = switch t {
+  MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ) => switch l {
+    La => MkByLetter(v, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lb => MkByLetter(atA, v, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lc => MkByLetter(atA, atB, v, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Ld => MkByLetter(atA, atB, atC, v, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Le => MkByLetter(atA, atB, atC, atD, v, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lf => MkByLetter(atA, atB, atC, atD, atE, v, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lg => MkByLetter(atA, atB, atC, atD, atE, atF, v, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lh => MkByLetter(atA, atB, atC, atD, atE, atF, atG, v, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Li => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, v, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lj => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, v, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lk => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, v, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Ll => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, v, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lm => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, v, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Ln => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, v, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lo => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, v, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lp => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, v, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lq => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, v, atR, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Lr => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, v, atS, atT, atU, atV, atW, atX, atY, atZ);
+    Ls => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, v, atT, atU, atV, atW, atX, atY, atZ);
+    Lt => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, v, atU, atV, atW, atX, atY, atZ);
+    Lu => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, v, atV, atW, atX, atY, atZ);
+    Lv => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, v, atW, atX, atY, atZ);
+    Lw => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, v, atX, atY, atZ);
+    Lx => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, v, atY, atZ);
+    Ly => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, v, atZ);
+    Lz => MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, v);
+  };
+}
+erased function putAt<V>(t : ByLetter<V>, l : Letter, v : V, m : Letter) -> Id<V>[letterAt<V>(letterPut<V>(t, l, v), m), letterEq(l, m) ? v : letterAt<V>(t, m)] = switch t {
+  MkByLetter(atA, atB, atC, atD, atE, atF, atG, atH, atI, atJ, atK, atL, atM, atN, atO, atP, atQ, atR, atS, atT, atU, atV, atW, atX, atY, atZ) => switch l {
+    La => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lb => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lc => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Ld => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Le => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lf => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lg => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lh => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Li => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lj => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lk => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Ll => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lm => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Ln => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lo => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lp => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lq => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lr => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Ls => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lt => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lu => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lv => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lw => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lx => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Ly => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+    Lz => switch m { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// L2. All the letters
+// ---------------------------------------------------------------------------
+
+const letters : List<Letter> = alphabet;
+erased function lettersOnce() -> Distinct<Letter>[letters] = distinctOf<Letter>(letterEq, letterRefl, letters)(trivial)
+erased function lettersIn(l : Letter) -> Elem<Letter>[l, letters] = switch l {
+  La => Here;
+  Lb => There(Here);
+  Lc => There(There(Here));
+  Ld => There(There(There(Here)));
+  Le => There(There(There(There(Here))));
+  Lf => There(There(There(There(There(Here)))));
+  Lg => There(There(There(There(There(There(Here))))));
+  Lh => There(There(There(There(There(There(There(Here)))))));
+  Li => There(There(There(There(There(There(There(There(Here))))))));
+  Lj => There(There(There(There(There(There(There(There(There(Here)))))))));
+  Lk => There(There(There(There(There(There(There(There(There(There(Here))))))))));
+  Ll => There(There(There(There(There(There(There(There(There(There(There(Here)))))))))));
+  Lm => There(There(There(There(There(There(There(There(There(There(There(There(Here))))))))))));
+  Ln => There(There(There(There(There(There(There(There(There(There(There(There(There(Here)))))))))))));
+  Lo => There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here))))))))))))));
+  Lp => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here)))))))))))))));
+  Lq => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here))))))))))))))));
+  Lr => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here)))))))))))))))));
+  Ls => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here))))))))))))))))));
+  Lt => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here)))))))))))))))))));
+  Lu => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here))))))))))))))))))));
+  Lv => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here)))))))))))))))))))));
+  Lw => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here))))))))))))))))))))));
+  Lx => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here)))))))))))))))))))))));
+  Ly => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here))))))))))))))))))))))));
+  Lz => There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(There(Here)))))))))))))))))))))))));
+}
+
+// ---------------------------------------------------------------------------
+// L3. Their order
+// ---------------------------------------------------------------------------
+
+function letterLt(a : Letter, b : Letter) -> Bool = letterNum(a) < letterNum(b)
+
+// the same order by places counted in unary, for the proof of transitivity
+function placeOf(l : Letter) -> Nat = switch l {
+  La => Z;
+  Lb => S(Z);
+  Lc => S(S(Z));
+  Ld => S(S(S(Z)));
+  Le => S(S(S(S(Z))));
+  Lf => S(S(S(S(S(Z)))));
+  Lg => S(S(S(S(S(S(Z))))));
+  Lh => S(S(S(S(S(S(S(Z)))))));
+  Li => S(S(S(S(S(S(S(S(Z))))))));
+  Lj => S(S(S(S(S(S(S(S(S(Z)))))))));
+  Lk => S(S(S(S(S(S(S(S(S(S(Z))))))))));
+  Ll => S(S(S(S(S(S(S(S(S(S(S(Z)))))))))));
+  Lm => S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))));
+  Ln => S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))));
+  Lo => S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))));
+  Lp => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))));
+  Lq => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))));
+  Lr => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))));
+  Ls => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))));
+  Lt => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))));
+  Lu => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))))));
+  Lv => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))));
+  Lw => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))))))));
+  Lx => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))))));
+  Ly => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z))))))))))))))))))))))));
+  Lz => S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(S(Z)))))))))))))))))))))))));
+}
+erased function placeLt(a : Letter, b : Letter) -> Id<Bool>[letterLt(a, b), natLt(placeOf(a), placeOf(b))] = switch a {
+  La => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lb => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lc => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Ld => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Le => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lf => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lg => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lh => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Li => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lj => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lk => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Ll => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lm => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Ln => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lo => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lp => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lq => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lr => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Ls => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lt => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lu => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lv => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lw => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lx => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Ly => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+  Lz => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; };
+}
+erased function letterIrr(a : Letter) -> Id<Bool>[letterLt(a, a), false] = switch a { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => Refl; }
+erased function letterTrans(a : Letter, b : Letter, c : Letter, ab : IsTrue(letterLt(a, b)), bc : IsTrue(letterLt(b, c))) -> IsTrue(letterLt(a, c)) =
+  idIsTrue(letterLt(a, c), trans(placeLt(a, c), natLtTrans(placeOf(a), placeOf(b), placeOf(c),
+    trans(sym(placeLt(a, b)), isTrueId(letterLt(a, b), ab)), trans(sym(placeLt(b, c)), isTrueId(letterLt(b, c), bc)))))
+// the same letter, or one is before the other
+erased function letterWhich(a : Letter, b : Letter) -> IsTrue(letterEq(a, b) ? true : (letterLt(a, b) ? true : letterLt(b, a))) = switch a {
+  La => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lb => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lc => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Ld => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Le => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lf => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lg => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lh => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Li => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lj => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lk => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Ll => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lm => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Ln => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lo => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lp => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lq => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lr => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Ls => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lt => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lu => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lv => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lw => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lx => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Ly => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+  Lz => switch b { La | Lb | Lc | Ld | Le | Lf | Lg | Lh | Li | Lj | Lk | Ll | Lm | Ln | Lo | Lp | Lq | Lr | Ls | Lt | Lu | Lv | Lw | Lx | Ly | Lz => trivial; };
+}
+
+export { ByLetter, MkByLetter, letterAt, letterTab, tabAt, letterPut, putAt, letters, lettersOnce, lettersIn, letterLt, placeOf, placeLt, letterIrr, letterTrans, letterWhich }

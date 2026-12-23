@@ -1,0 +1,66 @@
+// lib/ascending.fab: a set written as a list in ascending order, and that there is only one such list.
+//
+//     import { Ascending, NothingAfter, Smallest, sameMembers } from "../../lib/ascending.fab"
+//
+// Written here (2024 Day 23). A puzzle that counts sets of things can count lists instead, if each set is written in one way. In
+// ascending order it is: `sameMembers` says that two lists in strictly ascending order with the same members are the same list. `lt` is
+// any relation that is irreflexive and transitive; `same` is a test of equality, sound and reflexive (membership is a proposition, so the
+// two first elements are found equal by a `Bool`, not by an `Id` taken from a proof). Compare lib/sorted.fab's `sortedUnique`, which is
+// about lists that may repeat elements, and asks for the same counts under every test.
+
+import { List, Cons, Nil } from "fable:list"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { refute } from "./prop.fab"
+import { transport } from "./id.fab"
+import { Elem, Here, elemCase, elemStep } from "./elem.fab"
+
+// each element is before all that follow it
+data Ascending<A>(lt : (A, A) -> Bool)[xs : List<A>] {
+    NothingAfter -> Ascending<A>(lt)[Nil<A>]
+  | Smallest<x : A, t : List<A>>(below : (y : A, e : Elem<A>[y, t]) -> IsTrue(lt(x, y)), rest : Ascending<A>(lt)[t]) -> Ascending<A>(lt)[Cons<A>(x, t)]
+}
+
+// Helper: not both ways round
+erased function noCircle<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x), false], tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)),
+    x : A, y : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, x))) -> Absurd = refute(lt(x, x), irr(x), tr(x, y, x, p, q))
+
+// Helper: the first elements are the same
+erased function sameFirst<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x), false], tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)),
+    same : (A, A) -> Bool, refl : (x : A) -> IsTrue(same(x, x)), x : A, t : List<A>, y : A, u : List<A>,
+    bx : (z : A, e : Elem<A>[z, t]) -> IsTrue(lt(x, z)), by : (z : A, e : Elem<A>[z, u]) -> IsTrue(lt(y, z)),
+    mx : Elem<A>[x, Cons<A>(y, u)], my : Elem<A>[y, Cons<A>(x, t)]) -> IsTrue(same(x, y)) =
+  elemCase<A, IsTrue(same(x, y))>(x, y, u, mx)((e) => transport((z : A) => IsTrue(same(x, z)), e)(refl(x)))(
+    (xLater) => elemCase<A, IsTrue(same(x, y))>(y, x, t, my)((e) => transport((z : A) => IsTrue(same(x, z)), sym(e))(refl(x)))(
+      (yLater) => switch noCircle<A>(lt, irr, tr, x, y, bx(y, yLater), by(x, xLater)) { }))
+
+// Helper: what follows in the one follows in the other
+erased function restIn<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x), false], x : A, t : List<A>, u : List<A>, bx : (z : A, e : Elem<A>[z, t]) -> IsTrue(lt(x, z)),
+    z : A, m : Elem<A>[z, t], n : Elem<A>[z, Cons<A>(x, u)]) -> Elem<A>[z, u] =
+  elemCase<A, Elem<A>[z, u]>(z, x, u, n)((e) => switch refute(lt(x, x), irr(x), transport((w : A) => IsTrue(lt(x, w)), e)(bx(z, m))) { })((later) => later)
+
+// ONE SET, ONE LIST
+erased function sameMembers<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x), false], tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)),
+    same : (A, A) -> Bool, refl : (x : A) -> IsTrue(same(x, x)), sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y], xs : List<A>, ys : List<A>, a : Ascending<A>(lt)[xs])
+    -> (b : Ascending<A>(lt)[ys]) -> (to : (z : A, e : Elem<A>[z, xs]) -> Elem<A>[z, ys]) -> (from : (z : A, e : Elem<A>[z, ys]) -> Elem<A>[z, xs]) -> Id<List<A>>[xs, ys] = switch a {
+  NothingAfter => (b) => switch b {
+    NothingAfter => (to) => (from) => Refl;
+    Smallest<y, u>(by, bu) => (to) => (from) => switch from(y, Here) { };
+  };
+  Smallest<x, t>(bx, at) => (b) => switch b {
+    NothingAfter => (to) => (from) => switch to(x, Here) { };
+    Smallest<y, u>(by, bu) => (to) => (from) => sameRest<A>(lt, irr, tr, same, refl, sound, x, t, y, u, bx, at,
+      sound(x, y, sameFirst<A>(lt, irr, tr, same, refl, x, t, y, u, bx, by, to(x, Here), from(y, Here))))(bu)(by)(to)(from);
+  };
+}
+erased function sameRest<A>(lt : (A, A) -> Bool, irr : (x : A) -> Id<Bool>[lt(x, x), false], tr : (x : A, y : A, z : A, p : IsTrue(lt(x, y)), q : IsTrue(lt(y, z))) -> IsTrue(lt(x, z)),
+    same : (A, A) -> Bool, refl : (x : A) -> IsTrue(same(x, x)), sound : (x : A, y : A, h : IsTrue(same(x, y))) -> Id<A>[x, y],
+    x : A, t : List<A>, y : A, u : List<A>, bx : (z : A, e : Elem<A>[z, t]) -> IsTrue(lt(x, z)), at : Ascending<A>(lt)[t], e : Id<A>[x, y])
+    -> (bu : Ascending<A>(lt)[u]) -> (by : (z : A, e : Elem<A>[z, u]) -> IsTrue(lt(y, z)))
+    -> (to : (z : A, e : Elem<A>[z, Cons<A>(x, t)]) -> Elem<A>[z, Cons<A>(y, u)]) -> (from : (z : A, e : Elem<A>[z, Cons<A>(y, u)]) -> Elem<A>[z, Cons<A>(x, t)]) -> Id<List<A>>[Cons<A>(x, t), Cons<A>(y, u)] = switch e {
+  Refl => (bu) => (by) => (to) => (from) => cong((r : List<A>) => Cons<A>(x, r), sameMembers<A>(lt, irr, tr, same, refl, sound, t, u, at)(bu)(
+    (z, m) => restIn<A>(lt, irr, x, t, u, bx, z, m, to(z, elemStep<A>(z, x, t, m))))(
+    (z, m) => restIn<A>(lt, irr, x, u, t, by, z, m, from(z, elemStep<A>(z, x, u, m)))));
+}
+
+export { Ascending, NothingAfter, Smallest, noCircle, sameFirst, restIn, sameMembers, sameRest }
