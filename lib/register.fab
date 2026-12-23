@@ -108,13 +108,11 @@ erased function xorBinBy(a : Bool, b : Bool, x : Bin, y : Bin, z : Bin, ih : Id<
 erased function regXorSound<w : Nat>(u : Vec<Bool>[w], v : Vec<Bool>[w]) -> IsXor(regVal(u), regVal(v), regVal(regXor(u, v))) =
   transportT<Bin>((z : Bin) => IsXor(regVal(u), regVal(v), toNat(z)), regXorBin<w>(u, v))(bxorSound(regBin(u), regBin(v)))
 
-// the low bits of an exclusive or are the exclusive or of the low bits. (c stands for `bxor(a, b)`, with the equation: the checker
-// gives up on `lowBits(k, x)` next to `lowBits(k, y)`, one recursion at two numbers.)
-erased function lowXor(w : Nat, a : Bin, b : Bin, c : Bin, e : Id<Bin>[c, bxor(a, b)]) -> Id<Vec<Bool>[w]>[lowBits(w, c), regXor(lowBits(w, a), lowBits(w, b))] = switch w {
+// the low bits of an exclusive or are the exclusive or of the low bits
+erased function lowXor(w : Nat, a : Bin, b : Bin) -> Id<Vec<Bool>[w]>[lowBits(w, bxor(a, b)), regXor(lowBits(w, a), lowBits(w, b))] = switch w {
   Z => Refl;
-  S(k) => vconsCong<k>(lowBit(c), xor(lowBit(a), lowBit(b)), lowBits(k, highBits(c)), regXor(lowBits(k, highBits(a)), lowBits(k, highBits(b))),
-    trans(cong((z : Bin) => lowBit(z), e), xorLow(a, b)),
-    lowXor(k, highBits(a), highBits(b), highBits(c), trans(cong((z : Bin) => highBits(z), e), xorHigh(a, b))));
+  S(k) => vconsCong<k>(lowBit(bxor(a, b)), xor(lowBit(a), lowBit(b)), lowBits(k, highBits(bxor(a, b))), regXor(lowBits(k, highBits(a)), lowBits(k, highBits(b))),
+    xorLow(a, b), trans(cong((z : Bin) => lowBits(k, z), xorHigh(a, b)), lowXor(k, highBits(a), highBits(b))));
 }
 erased function xorLow(a : Bin, b : Bin) -> Id<Bool>[lowBit(bxor(a, b)), xor(lowBit(a), lowBit(b))] = switch a {
   BZ => Refl;
@@ -231,7 +229,7 @@ erased function upSound(w : Nat, k : Nat, b : Bin) -> MulMixed(k, w, toNat(b), r
   MkMulMixed(toNat(bxor(b, zerosBelow(k, b))),
     transportT<Nat>((z : Nat) => IsXor(toNat(b), z, toNat(bxor(b, zerosBelow(k, b)))), zerosBelowIs(k, b))(bxorSound(b, zerosBelow(k, b))),
     transportT<Vec<Bool>[w]>((z : Vec<Bool>[w]) => Rem(toNat(bxor(b, zerosBelow(k, b))), pow2(w), regVal(z)),
-      trans(lowXor(w, b, zerosBelow(k, b), bxor(b, zerosBelow(k, b)), Refl), cong((z : Vec<Bool>[w]) => regXor<w>(lowBits(w, b), z), lowZeros(w, k, b))))(lowSound(w, bxor(b, zerosBelow(k, b)))))
+      trans(lowXor(w, b, zerosBelow(k, b)), cong((z : Vec<Bool>[w]) => regXor<w>(lowBits(w, b), z), lowZeros(w, k, b))))(lowSound(w, bxor(b, zerosBelow(k, b)))))
 // and from a register
 erased function mixUpSound<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> MulMixed(k, w, regVal(v), regVal(mixUp(k, v))) =
   transportT<Vec<Bool>[w]>((z : Vec<Bool>[w]) => MulMixed(k, w, regVal(v), regVal(mixUp(k, z))), lowOf<w>(v))(upSound(w, k, regBin(v)))

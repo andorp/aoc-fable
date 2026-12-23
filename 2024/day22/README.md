@@ -88,9 +88,6 @@ function next(r : Rule, v : Vec<Bool>[r.bits]) -> Vec<Bool>[r.bits] = mixUp(r.ag
 The last one holds for a `b` of any length. The puzzle prunes after mixing, when the product may have 35 bits. The proof does that on unbounded numbers, and shows that the low bits of the result only depend on the low bits of `b`. As a bonus, a buyer whose first number is above 16777216 is no special case. The
 puzzle doesn't say that there is none, and `cases/too-large-for-24-bits` has three.
 
-One lemma needed a detour. `lowXor` says that the low bits of `bxor(a, b)` are the exclusive or of the low bits. By induction, that compares `lowBits(k, x)` with `lowBits(k, y)`, one recursion at two numbers, which the checker is known to give up on. So the lemma takes a variable `c`
-with an equation `c = bxor(a, b)`, and only ever uses the equation at a single bit.
-
 ## 3. The naive way, measured
 
 Make every number: 2397 × 2000 × 3 mixes of 24 bits, about 10⁹ bit operations with the shifts one place at a time. This program is as easy to prove as ours, since `evolved` is all it needs. It takes **18.4 s** in the optimized bundle. (Python, with machine integers, takes 1.2 s.)
@@ -157,7 +154,7 @@ The matrix travels with what it does, erased:
 data Leap(r : Rule, k : Nat) { MkLeap(m : Vec<Vec<Bool>[r.bits]>[r.bits], erased ok : (b : Bin) -> After(r)[k, toNat(b), regVal(apply<r.bits>(r.bits, m, lowBits(r.bits, b)))]) }
 ```
 
-Read `ok` as: for every number b, this matrix takes you to b's k-th new number. `leapOf` builds it once, `sumBack` uses it once per buyer and keeps `Totals` as its invariant, and the last theorem is about the number on the screen: `shownIs` says that it is t, for any t that the puzzle's rules allow as the sum.
+Read `ok` as: for every number b, this matrix takes you to b's k-th new number. `leapOf` builds it once, `sumBack` uses it once per buyer and keeps `Totals` as its invariant, and the last theorem is about the text on the screen: `shownIs` says that it is t in digits, for any t that the puzzle's rules allow as the sum.
 
 In the JavaScript, `MkLeap` has one field and `sumBack` is a `while (true)`.
 
@@ -173,7 +170,7 @@ The ten numbers are a table, as in [2025 Day 1](../../2025/day01/README.md). A r
   Comes(7867, 7758, Refl, Refl, Refl,
 ```
 
-`nextInt(123) === 15887950` in one go hadn't finished after 40 s: each stage reads its register twice, and the checker computes it again each time. Three stages from written numbers take well under a second. `rowMeans` turns a row into an `Evolves`.
+All three stages in one equation hadn't finished after 40 s (we didn't isolate the cause). Taken one at a time, from written numbers, the thirty stages of the table add a few seconds to the check. `rowMeans` turns a row into an `Evolves`.
 
 ## 8. Try breaking it
 
@@ -185,7 +182,7 @@ The ten numbers are a table, as in [2025 Day 1](../../2025/day01/README.md). A r
 | the matrix for half the steps (`highBits(steps.bin)`) | type error in `leapOf`: ``cannot unify After(r)[…, leap(r.bits, steps.bin, …)…] with After(r)[…, leap(r.bits, highBits(steps.bin), …)…]`` |
 | no test for zero steps | type error: ``cannot unify IsTrue(true) (that is, Truth, …) with IsTrue(isZero(steps.bin) ? false : true)`` |
 | a buyer left out of the sum | type error in `counted`: ``cannot unify Totals(r, k)[…, toNat(add(regBin<r.bits>(v), s.total))] with Totals(r, k)[…, toNat(add(BZ, s.total))]`` |
-| `binInt(s.total) + 1` on the screen | type error in `shownIs` |
+| `showInt(binInt(s.total) + 1)` on the screen | type error in `shownIs` |
 | 1999 instead of 2000 | **checks**, and prints 20099579677 |
 
 The last one is the literal nobody but the reader checks. `results.md` has the example without an argument, which is 37327623 only for 2000.
@@ -202,11 +199,11 @@ python3 2024/day22/reference/sweep.py                    # random buyers and num
 
 The sweep's 150 files, a third of the buyers above 2²⁴, gave no difference and no refusal. `fable check` takes about 16 s.
 
-Things to try: write a `Rule` of your own (any shifts, any width) and leap 10¹⁸ steps. Or replace the exclusive or in `mixUp` by an "and": the program still runs step by step, but `mixUpHom` has no proof any more, and with it the matrix is gone.
+Things to try: write a `Rule` of your own (any shifts, any width) and leap 10¹⁸ steps. Or replace the exclusive or in `mixUp` by an "and": `upSound` is refused first, since the specification says exclusive or. An "and" with a shifted copy isn't linear either, so with a specification changed to match, the matrix would still be gone.
 
 ## What is *not* proven
 
 - **The specification**: that `Evolves`, `After` and `Totals` say what the puzzle says. The pins hold its constants and the order of its three operations.
-- **The number 2000**, the literal `aDay`.
+- **The number 2000**, the literal `aDay`, and that `report` hands on all the buyers it read: `shownIs` is about the list it is given.
 - **Reading the file.** Lines are printed back and compared ([`lib/reading.fab`](../../lib/reading.fab)), so each buyer is the number in its line. Blank lines and spaces at the ends of a line are dropped before that, and a leading zero is allowed (`007` is 7).
 - **The compiler**, and `Int`'s arithmetic when the sum is printed.

@@ -5640,7 +5640,7 @@ function solve(r, l, ns) {
 }
 
 function shown(r, s) {
-  return binInt(s.total);
+  return showInt(binInt(s.total));
 }
 
 function bitsFrom($p0, $p1, $p2) {
@@ -5692,7 +5692,7 @@ function report(steps, text) {
   const $sw = leapFor(monkeys, steps);
   switch ($sw.tag) {
     case "None": { return "refused: no new secret number is asked for"; }
-    default: { let l = $sw.value; return showInt(shown(monkeys, solve(monkeys, l, read.items))); }
+    default: { let l = $sw.value; return shown(monkeys, solve(monkeys, l, read.items)); }
   }
 } }
     }

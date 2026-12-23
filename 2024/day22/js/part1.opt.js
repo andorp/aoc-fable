@@ -933,7 +933,7 @@ function report(steps, text) {
     case "None": { return "refused: a line is not a number (digits only)"; }
     default: { const $s$1 = leapFor(monkeys, steps); switch ($s$1.tag) {
   case "None": { return "refused: no new secret number is asked for"; }
-  default: return showInt(binInt(solve(monkeys, $s$1.value, $s.value.items).total));
+  default: { const s = solve(monkeys, $s$1.value, $s.value.items); return showInt(binInt(s.total)); }
 } }
   }
 }

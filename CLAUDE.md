@@ -2454,9 +2454,11 @@ effect function main() -{IO}-> Unit {
 - **Look for a law of the step before making the steps.** 4.8 million steps on `Vec<Bool>[24]` took 18.4 s; the step commutes with exclusive or, so 2000 of them are one matrix, and the input takes 0.08 s. A step made of shifts, masks and exclusive ors always does.
 - **Prove "a linear map is its matrix" for all maps at once**: the induction hypothesis is used at `(v) => f(VCons(false, v))`, another map.
 - **Keep the puzzle's large constants in a record that everything takes as a parameter** (`r : Rule`, `pow2(r.bits)`): the proofs never see 2²⁴, and nothing but `main` and the pins names the numbers.
-- **An `Int` read three times per level costs 3^i in a pin.** `binOfFuel(123, intToNat(30))` in a pin didn't finish in 50 s, since `n <= 0`, `n % 2` and `n / 2` each read n, which is a halving not yet done. `n / power % 2` with `power` doubled along the way reads each once.
+- **`lowBits(w, b)` in a pin is slow far past the top bit of b**: `regInt(lowBits(intToNat(24), …))` of 123, written out in binary, didn't finish in 50 s; at width 8 it takes no time, and so does width 24 on a number of 27 bits. Cause not isolated. We first blamed the way
+  the number was made (`binOfFuel`), and wrote that down without a control: alone, it is quick. The pins read the bits of an `Int` directly (`bitsFrom`).
 - **A wrong `Id<Int>` pin can run on where a right one is quick.** With a wrong number (or a width of 23), `Id<Int>[regInt(lowBits(…)), 16113920] = Refl` didn't finish in 45 s, and `Id<Bool>[… === 16113920, true] = Refl` is refused in 4 s. Try each pin with a wrong value once.
-- **Pin a composition stage by stage, from written values** (`Comes(a, b, Refl, Refl, Refl, …)`), and let a lemma join the stages: three stages at once hadn't finished after 40 s, thirty stages in rows add about 5 s to the check.
+- **Pin a composition stage by stage, from written values** (`Comes(a, b, Refl, Refl, Refl, …)`), and let a lemma join the stages: three stages at once hadn't finished after 40 s, thirty stages in rows add a few seconds to the check.
+- **Try the direct proof before working around a known checker limit.** `cong((z : Bin) => lowBits(k, z), e)` checks, though `lowBits` recurses under a constructor (2024 Day 3 part 2's budget error). We had written `lowXor` around it, with a variable and an equation, for nothing.
 - An implicit that the body uses at run time (`w` in `compose`, for `zeros(w)`) is ``type error: the implicit binder `w` is erased (0-quantity) but is used at runtime in the function body``: make it an explicit parameter.
 
 ### Our library, `lib/` (Days 7–9 refactor)

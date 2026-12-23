@@ -161,17 +161,17 @@ function forwards(r : Rule, erased k : Nat, erased ns : List<Num>, s : Sum(r, k,
   MkSum(s.total, transportT<List<Num>>((z : List<Num>) => Totals(r, k)[z, toNat(s.total)], reverseReverse<Num>(ns))(s.ok))
 function solve(r : Rule, erased k : Nat, l : Leap(r, k), ns : List<Num>) -> Sum(r, k, ns) = forwards(r, k, ns, sumBack(r, k, l, reverse(ns), Nil, MkSum(BZ, NoBuyers)))
 
-// Helper: the number to print, and that it is the sum
-function shown(r : Rule, erased k : Nat, erased ns : List<Num>, s : Sum(r, k, ns)) -> Int = binInt(s.total)
-erased function shownIs(r : Rule, k : Nat, ns : List<Num>, s : Sum(r, k, ns), t : Nat, x : Totals(r, k)[ns, t]) -> Id<Int>[shown(r, k, ns, s), natToInt(t)] =
-  trans(binIntOk(s.total), cong((z : Nat) => natToInt(z), oneTotal(r, k, ns, toNat(s.total), t, s.ok, x)))
+// Helper: the text to print, and that it is the sum
+function shown(r : Rule, erased k : Nat, erased ns : List<Num>, s : Sum(r, k, ns)) -> String = showInt(binInt(s.total))
+erased function shownIs(r : Rule, k : Nat, ns : List<Num>, s : Sum(r, k, ns), t : Nat, x : Totals(r, k)[ns, t]) -> Id<String>[shown(r, k, ns, s), showInt(natToInt(t))] =
+  cong((z : Int) => showInt(z), trans(binIntOk(s.total), cong((z : Nat) => natToInt(z), oneTotal(r, k, ns, toNat(s.total), t, s.ok, x))))
 
 // ---------------------------------------------------------------------------
 // 5. Pinned at compile time
 // ---------------------------------------------------------------------------
 
-// Helper: the w lowest bits of an `Int`, bit i as n / 2^i modulo 2. (Halving n step by step would read each half three times, and the
-// checker computes an argument again wherever it is read: 3^i.)
+// Helper: the w lowest bits of an `Int`, bit i as n / 2^i modulo 2. (`lowBits` of a short `Bin` would do, but at a width
+// far past the number's top bit it doesn't finish in the checker.)
 function bitsFrom(w : Nat, n : Int, power : Int) -> Vec<Bool>[w] = switch w { Z => VNil; S(k) => VCons(n / power % 2 === 1, bitsFrom(k, n, 2 * power)); }
 function bits(r : Rule, n : Int) -> Vec<Bool>[r.bits] = bitsFrom(r.bits, n, 1)
 
@@ -229,7 +229,7 @@ function report(steps : Num, text : List<String>) -> String = switch readBack<Nu
   None => "refused: a line is not a number (digits only)";
   Some(read) => switch leapFor(monkeys, steps) {
     None => "refused: no new secret number is asked for";
-    Some(l) => showInt(shown(monkeys, numValue(steps), read.items, solve(monkeys, numValue(steps), l, read.items)));
+    Some(l) => shown(monkeys, numValue(steps), read.items, solve(monkeys, numValue(steps), l, read.items));
   };
 }
 
