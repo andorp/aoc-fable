@@ -1,0 +1,152 @@
+// lib/xorlinear.fab: maps of registers that commute with exclusive or, as matrices of bits.
+//
+//     import { Linear, columns, apply, columnsIs, matrixPower, matrixPowerIs } from "../../lib/xorlinear.fab"
+//
+// Written here (2024 Day 22). `Linear(f)`: f(u xor v) = f(u) xor f(v). Shifts, masks and exclusive ors are such maps, and so is anything put
+// together from them: a linear-feedback shift register, the xorshift random numbers, a CRC. Such an f is known from its values at the n
+// registers with one bit set (linear algebra over the field of two elements, where + is exclusive or):
+//
+//   X1. `columns(n, f)` those n values, a matrix; `apply(m, v)` the exclusive or of the columns at v's set bits. `columnsIs`: that is f(v).
+//   X2. `compose(w, m, k)`, and `matrixPower(steps, m)`: the matrix of a number of steps, by squaring, O(log steps) products of
+//       O(w^3) bit operations. `matrixPowerIs`: applying it is taking the steps one at a time, `iter`.
+//
+// So "10^18 steps of this generator" costs 60 squarings. All lemmas are `erased`.
+
+import { Nat, Z, S, natAdd } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Vec, VNil, VCons } from "fable:vec"
+import { xor, xorSelf, xorFalse } from "./prop.fab"
+import { dbl } from "./nat.fab"
+import { iter, iterFirst, iterSame } from "./iter.fab"
+import { Bin, BZ, B0, B1, toNat } from "./bin.fab"
+import { regXor, regXorSwap, vconsCong } from "./register.fab"
+
+// ---------------------------------------------------------------------------
+// X1. A linear map is its matrix
+// ---------------------------------------------------------------------------
+
+function Linear<n : Nat, w : Nat>(f : (Vec<Bool>[n]) -> Vec<Bool>[w]) -> Type = (u : Vec<Bool>[n], v : Vec<Bool>[n]) -> Id<Vec<Bool>[w]>[f(regXor<n>(u, v)), regXor<w>(f(u), f(v))]
+
+function zeros(w : Nat) -> Vec<Bool>[w] = switch w { Z => VNil; S(k) => VCons(false, zeros(k)); }
+
+// the values of f at the registers with one bit set, the lowest bit first
+function columns<w : Nat>(n : Nat, f : (Vec<Bool>[n]) -> Vec<Bool>[w]) -> Vec<Vec<Bool>[w]>[n] = switch n {
+  Z => VNil;
+  S(k) => VCons(f(VCons(true, zeros(k))), columns<w>(k, (v : Vec<Bool>[k]) => f(VCons(false, v))));
+}
+// the exclusive or of the columns at the set bits of v
+function apply<n : Nat>(w : Nat, m : Vec<Vec<Bool>[w]>[n], v : Vec<Bool>[n]) -> Vec<Bool>[w] = switch m {
+  VNil => zeros(w);
+  VCons(c, rest) => switch v { VCons(b, t) => b ? regXor(c, apply(w, rest, t)) : apply(w, rest, t); };
+}
+
+// 0 is neutral, and a register with itself gives 0
+erased function xorZeros<w : Nat>(v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[regXor(v, zeros(w)), v] = switch v {
+  VNil => Refl;
+  VCons<k>(b, t) => vconsCong<k>(xor(b, false), b, regXor(t, zeros(k)), t, xorFalse(b), xorZeros<k>(t));
+}
+erased function zerosXor<w : Nat>(v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[regXor(zeros(w), v), v] = switch v {
+  VNil => Refl;
+  VCons<k>(b, t) => cong((z : Vec<Bool>[k]) => VCons(b, z), zerosXor<k>(t));
+}
+erased function regXorSelf<w : Nat>(v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[regXor(v, v), zeros(w)] = switch v {
+  VNil => Refl;
+  VCons<k>(b, t) => vconsCong<k>(xor(b, b), false, regXor(t, t), zeros(k), xorSelf(b), regXorSelf<k>(t));
+}
+// a linear map takes 0 to 0: f(0) = f(0 xor 0) = f(0) xor f(0) = 0
+erased function linearZero<n : Nat, w : Nat>(f : (Vec<Bool>[n]) -> Vec<Bool>[w], lin : Linear<n, w>(f)) -> Id<Vec<Bool>[w]>[f(zeros(n)), zeros(w)] =
+  trans(cong(f, sym(xorZeros<n>(zeros(n)))), trans(lin(zeros(n), zeros(n)), regXorSelf<w>(f(zeros(n)))))
+
+// THE MATRIX IS THE MAP, for every linear f: by induction on the bits, for all f at once
+erased function columnsIs<n : Nat, w : Nat>(f : (Vec<Bool>[n]) -> Vec<Bool>[w], lin : Linear<n, w>(f), v : Vec<Bool>[n]) -> Id<Vec<Bool>[w]>[apply<n>(w, columns<w>(n, f), v), f(v)] = switch v {
+  VNil => sym(linearZero<Z, w>(f, lin));
+  VCons<k>(b, t) => columnBy<k, w>(f, lin, b, t, apply<k>(w, columns<w>(k, (z : Vec<Bool>[k]) => f(VCons(false, z))), t),
+    columnsIs<k, w>((z : Vec<Bool>[k]) => f(VCons(false, z)), (x : Vec<Bool>[k], y : Vec<Bool>[k]) => lin(VCons(false, x), VCons(false, y)), t));
+}
+// helper: the first bit. 1t = 10 xor 0t, so f(1t) is the first column xor the rest
+erased function columnBy<k : Nat, w : Nat>(f : (Vec<Bool>[S(k)]) -> Vec<Bool>[w], lin : Linear<S(k), w>(f), b : Bool, t : Vec<Bool>[k], r : Vec<Bool>[w], ih : Id<Vec<Bool>[w]>[r, f(VCons(false, t))])
+    -> Id<Vec<Bool>[w]>[b ? regXor(f(VCons(true, zeros(k))), r) : r, f(VCons(b, t))] {
+  if (b) {
+    return trans(cong((z : Vec<Bool>[w]) => regXor<w>(f(VCons(true, zeros(k))), z), ih),
+      trans(sym(lin(VCons(true, zeros(k)), VCons(false, t))), cong((z : Vec<Bool>[k]) => f(VCons(true, z)), zerosXor<k>(t))));
+  }
+  return ih;
+}
+
+// ---------------------------------------------------------------------------
+// X2. Many steps
+// ---------------------------------------------------------------------------
+
+// applying any matrix is linear
+erased function applyLinear<n : Nat, w : Nat>(m : Vec<Vec<Bool>[w]>[n], u : Vec<Bool>[n], v : Vec<Bool>[n])
+    -> Id<Vec<Bool>[w]>[apply<n>(w, m, regXor<n>(u, v)), regXor<w>(apply<n>(w, m, u), apply<n>(w, m, v))] = switch m {
+  VNil => sym(xorZeros<w>(zeros(w)));
+  VCons<k>(c, rest) => switch u { VCons(a, s) => switch v { VCons(b, t) =>
+    applyBy<w>(a, b, c, apply<k>(w, rest, s), apply<k>(w, rest, t), apply<k>(w, rest, regXor<k>(s, t)), applyLinear<k, w>(rest, s, t)); }; };
+}
+erased function applyBy<w : Nat>(a : Bool, b : Bool, c : Vec<Bool>[w], x : Vec<Bool>[w], y : Vec<Bool>[w], z : Vec<Bool>[w], ih : Id<Vec<Bool>[w]>[z, regXor(x, y)])
+    -> Id<Vec<Bool>[w]>[xor(a, b) ? regXor(c, z) : z, regXor(a ? regXor(c, x) : x, b ? regXor(c, y) : y)] {
+  if (a) {
+    if (b) {
+      return trans(ih, sym(trans(regXorSwap<w>(c, x, c, y), trans(cong((q : Vec<Bool>[w]) => regXor<w>(q, regXor<w>(x, y)), regXorSelf<w>(c)), zerosXor<w>(regXor(x, y))))));
+    }
+    return trans(cong((q : Vec<Bool>[w]) => regXor<w>(c, q), ih), regXorAssoc<w>(c, x, y));
+  }
+  if (b) {
+    return trans(cong((q : Vec<Bool>[w]) => regXor<w>(c, q), ih), regXorLeft<w>(c, x, y));
+  }
+  return ih;
+}
+// c xor (x xor y) = (c xor x) xor y = x xor (c xor y): the swap with a 0 in one place
+erased function regXorAssoc<w : Nat>(c : Vec<Bool>[w], x : Vec<Bool>[w], y : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[regXor(c, regXor(x, y)), regXor(regXor(c, x), y)] =
+  trans(cong((q : Vec<Bool>[w]) => regXor<w>(q, regXor<w>(x, y)), sym(xorZeros<w>(c))),
+    trans(regXorSwap<w>(c, zeros(w), x, y), cong((q : Vec<Bool>[w]) => regXor<w>(regXor<w>(c, x), q), zerosXor<w>(y))))
+erased function regXorLeft<w : Nat>(c : Vec<Bool>[w], x : Vec<Bool>[w], y : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[regXor(c, regXor(x, y)), regXor(x, regXor(c, y))] =
+  trans(cong((q : Vec<Bool>[w]) => regXor<w>(q, regXor<w>(x, y)), sym(zerosXor<w>(c))),
+    trans(regXorSwap<w>(zeros(w), c, x, y), cong((q : Vec<Bool>[w]) => regXor<w>(q, regXor<w>(c, y)), zerosXor<w>(x))))
+
+// first k, then m
+function compose<n : Nat, j : Nat>(w : Nat, m : Vec<Vec<Bool>[w]>[n], k : Vec<Vec<Bool>[n]>[j]) -> Vec<Vec<Bool>[w]>[j] = switch k { VNil => VNil; VCons(c, rest) => VCons(apply<n>(w, m, c), compose(w, m, rest)); }
+erased function composeIs<n : Nat, w : Nat, j : Nat>(m : Vec<Vec<Bool>[w]>[n], k : Vec<Vec<Bool>[n]>[j], v : Vec<Bool>[j])
+    -> Id<Vec<Bool>[w]>[apply<j>(w, compose<n, j>(w, m, k), v), apply<n>(w, m, apply<j>(n, k, v))] = switch k {
+  VNil => sym(linearZero<n, w>((z : Vec<Bool>[n]) => apply<n>(w, m, z), (x : Vec<Bool>[n], y : Vec<Bool>[n]) => applyLinear<n, w>(m, x, y)));
+  VCons<i>(c, rest) => switch v { VCons(b, t) => composeBy<n, w>(m, b, c, apply<i>(n, rest, t), apply<i>(w, compose<n, i>(w, m, rest), t), composeIs<n, w, i>(m, rest, t)); };
+}
+erased function composeBy<n : Nat, w : Nat>(m : Vec<Vec<Bool>[w]>[n], b : Bool, c : Vec<Bool>[n], x : Vec<Bool>[n], r : Vec<Bool>[w], ih : Id<Vec<Bool>[w]>[r, apply<n>(w, m, x)])
+    -> Id<Vec<Bool>[w]>[b ? regXor(apply<n>(w, m, c), r) : r, apply<n>(w, m, b ? regXor(c, x) : x)] {
+  if (b) { return trans(cong((q : Vec<Bool>[w]) => regXor<w>(apply<n>(w, m, c), q), ih), sym(applyLinear<n, w>(m, c, x))); }
+  return ih;
+}
+
+// the matrix of `steps` steps, by the bits of the number: 2h steps of m are h steps of m twice
+function matrixPower(w : Nat, steps : Bin, m : Vec<Vec<Bool>[w]>[w]) -> Vec<Vec<Bool>[w]>[w] = switch steps {
+  BZ => columns<w>(w, (v : Vec<Bool>[w]) => v);
+  B0(h) => matrixPower(w, h, compose<w, w>(w, m, m));
+  B1(h) => compose<w, w>(w, m, matrixPower(w, h, compose<w, w>(w, m, m)));
+}
+// 2n steps of f are n of g, if g is f twice
+erased function iterTwice<A>(n : Nat, f : (A) -> A, g : (A) -> A, two : (y : A) -> Id<A>[f(f(y)), g(y)], x : A) -> Id<A>[iter<A>(dbl(n), f, x), iter<A>(n, g, x)] = switch n {
+  Z => Refl;
+  S(p) => trans(two(iter<A>(dbl(p), f, x)), cong(g, iterTwice<A>(p, f, g, two, x)));
+}
+erased function squareTwice(w : Nat, m : Vec<Vec<Bool>[w]>[w], n : Nat, v : Vec<Bool>[w])
+    -> Id<Vec<Bool>[w]>[iter<Vec<Bool>[w]>(n, (z : Vec<Bool>[w]) => apply<w>(w, compose<w, w>(w, m, m), z), v), iter<Vec<Bool>[w]>(dbl(n), (z : Vec<Bool>[w]) => apply<w>(w, m, z), v)] =
+  sym(iterTwice<Vec<Bool>[w]>(n, (z : Vec<Bool>[w]) => apply<w>(w, m, z), (z : Vec<Bool>[w]) => apply<w>(w, compose<w, w>(w, m, m), z), (y : Vec<Bool>[w]) => sym(composeIs<w, w, w>(m, m, y)), v))
+
+// THE POWER IS THE STEPS, one at a time
+erased function matrixPowerIs(w : Nat, steps : Bin, m : Vec<Vec<Bool>[w]>[w], v : Vec<Bool>[w])
+    -> Id<Vec<Bool>[w]>[apply<w>(w, matrixPower(w, steps, m), v), iter<Vec<Bool>[w]>(toNat(steps), (z : Vec<Bool>[w]) => apply<w>(w, m, z), v)] = switch steps {
+  BZ => columnsIs<w, w>((z : Vec<Bool>[w]) => z, (x : Vec<Bool>[w], y : Vec<Bool>[w]) => Refl, v);
+  B0(h) => trans(matrixPowerIs(w, h, compose<w, w>(w, m, m), v), squareTwice(w, m, toNat(h), v));
+  B1(h) => trans(composeIs<w, w, w>(m, matrixPower(w, h, compose<w, w>(w, m, m)), v),
+    cong((z : Vec<Bool>[w]) => apply<w>(w, m, z), trans(matrixPowerIs(w, h, compose<w, w>(w, m, m), v), squareTwice(w, m, toNat(h), v))));
+}
+
+// many steps of a linear map f: the matrix of f, to the power
+function leap(w : Nat, steps : Bin, f : (Vec<Bool>[w]) -> Vec<Bool>[w]) -> Vec<Vec<Bool>[w]>[w] = matrixPower(w, steps, columns<w>(w, f))
+erased function leapIs(w : Nat, steps : Bin, f : (Vec<Bool>[w]) -> Vec<Bool>[w], lin : Linear<w, w>(f), v : Vec<Bool>[w])
+    -> Id<Vec<Bool>[w]>[apply<w>(w, leap(w, steps, f), v), iter<Vec<Bool>[w]>(toNat(steps), f, v)] =
+  trans(matrixPowerIs(w, steps, columns<w>(w, f), v),
+    iterSame<Vec<Bool>[w]>(toNat(steps), (z : Vec<Bool>[w]) => apply<w>(w, columns<w>(w, f), z), f, (y : Vec<Bool>[w]) => columnsIs<w, w>(f, lin, y), v))
+
+export { Linear, zeros, columns, apply, xorZeros, zerosXor, regXorSelf, linearZero, columnsIs, applyLinear, regXorAssoc, regXorLeft, compose, composeIs, matrixPower, matrixPowerIs, iterTwice, leap, leapIs }

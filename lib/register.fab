@@ -1,0 +1,250 @@
+// lib/register.fab: registers, words of a fixed number of bits, as `Vec<Bool>[w]`, the lowest bit first.
+//
+//     import { regVal, regInt, lowBits, mixUp, mixDown, MulMixed, DivMixed, upSound, mixUpSound, mixDownSound } from "../../lib/register.fab"
+//
+// Written here (2024 Day 22). A register of w bits can't hold 2^w or more: what falls off the top is gone, which is a remainder. Each
+// operation is one walk along the bits, with a theorem that says what it does to the number (`Quot`, `Rem`, `IsXor` of lib/bitwise.fab):
+//
+//   R1. `regBin(v)`, the bits as a lib/bin.fab number, and `regVal(v)`, the number they stand for. `lowBits(w, b)`: the w lowest bits
+//       of any number, its remainder modulo 2^w (`lowSound`). `regInt` to print (`regIntIs`).
+//   R2. `regXor(u, v)`, bit by bit: an `IsXor` of the numbers (`regXorSound`).
+//   R3. `upBy(k, v)`, k zeros in at the bottom and k bits lost at the top, and `downBy(k, v)`, the other way.
+//       `downSound`: the quotient by 2^k. `lowZeros`: the low bits of 2^k * n are n's, moved up.
+//   R4. A step of a xorshift generator. `MulMixed(k, w, n, m)`: m is n xor (2^k * n), modulo 2^w; `DivMixed`, with n / 2^k. Each allows one
+//       result (`oneMulMixed`, `oneDivMixed`). `mixUp` and `mixDown` compute them (`mixUpSound`, `mixDownSound`); `upSound` starts from a
+//       number of any length, whose bits from w on don't count.
+//
+// `regXor` commutes with the shifts and with both mixes (`upHom`, `downHom`, `mixUpHom`, `mixDownHom`): that is what lib/xorlinear.fab builds on.
+// All lemmas are `erased`.
+
+import { Nat, Z, S, natAdd, natMul, natLeq, natToInt } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Vec, VNil, VCons } from "fable:vec"
+import { xor, xorSwap } from "./prop.fab"
+import { transportT } from "./id.fab"
+import { dbl } from "./nat.fab"
+import { snoc } from "./vec.fab"
+import { iter, iterHom } from "./iter.fab"
+import { plusZero, plusSucc, dblAdd, mulDbl, dblMono, leqSucc, natLeqTrans } from "./natprops.fab"
+import { Bin, BZ, B0, B1, toNat, lowBit, highBits, binInt, binIntOk } from "./bin.fab"
+import { pow2, Quot, Rem, MkRem, IsXor, bxor, bxorSound, quotHalf, quotOne, oneQuot, oneRem, oneXor, quotTwice, quotBy, twoTimes, oneTimes } from "./bitwise.fab"
+
+// ---------------------------------------------------------------------------
+// R1. Bits and numbers
+// ---------------------------------------------------------------------------
+
+function regBin<w : Nat>(v : Vec<Bool>[w]) -> Bin = switch v { VNil => BZ; VCons(b, t) => b ? B1(regBin(t)) : B0(regBin(t)); }
+// the number that the bits stand for: for types, never run
+function regVal<w : Nat>(v : Vec<Bool>[w]) -> Nat = toNat(regBin(v))
+function regInt<w : Nat>(v : Vec<Bool>[w]) -> Int = binInt(regBin(v))
+erased function regIntIs<w : Nat>(v : Vec<Bool>[w]) -> Id<Int>[regInt(v), natToInt(regVal(v))] = binIntOk(regBin(v))
+
+// the w lowest bits of a number of any length
+function lowBits(w : Nat, b : Bin) -> Vec<Bool>[w] = switch w { Z => VNil; S(k) => VCons(lowBit(b), lowBits(k, highBits(b))); }
+
+// a remainder of 2n and of 2n + 1 by 2d, from one of n by d
+erased function remEven(n : Nat, d : Nat, r : Nat, x : Rem(n, d, r)) -> Rem(dbl(n), dbl(d), dbl(r)) = switch x {
+  MkRem(q, e, l) => MkRem(q, remSum(n, d, q, r, e), natLeqTrans(S(dbl(r)), S(S(dbl(r))), dbl(d), leqSucc(S(dbl(r))), dblMono(S(r), d, l)));
+}
+erased function remOdd(n : Nat, d : Nat, r : Nat, x : Rem(n, d, r)) -> Rem(S(dbl(n)), dbl(d), S(dbl(r))) = switch x {
+  MkRem(q, e, l) => MkRem(q, trans(cong((z : Nat) => S(z), remSum(n, d, q, r, e)), sym(plusSucc(natMul(dbl(d), q), dbl(r)))), dblMono(S(r), d, l));
+}
+erased function remSum(n : Nat, d : Nat, q : Nat, r : Nat, e : Id<Nat>[n, natAdd(natMul(d, q), r)]) -> Id<Nat>[dbl(n), natAdd(natMul(dbl(d), q), dbl(r))] =
+  trans(cong((z : Nat) => dbl(z), e), trans(dblAdd(natMul(d, q), r), cong((z : Nat) => natAdd(z, dbl(r)), sym(mulDbl(d, q)))))
+
+// KEEPING THE LOW BITS IS THE REMAINDER modulo 2^w
+erased function lowSound(w : Nat, b : Bin) -> Rem(toNat(b), pow2(w), regVal(lowBits(w, b))) = switch w {
+  Z => MkRem(toNat(b), sym(trans(plusZero(natMul(S(Z), toNat(b))), oneTimes(toNat(b)))), Refl);
+  S(k) => switch b {
+    BZ => remEven(Z, pow2(k), regVal(lowBits(k, BZ)), lowSound(k, BZ));
+    B0(h) => remEven(toNat(h), pow2(k), regVal(lowBits(k, h)), lowSound(k, h));
+    B1(h) => remOdd(toNat(h), pow2(k), regVal(lowBits(k, h)), lowSound(k, h));
+  };
+}
+
+// a register's own low bits are the register, so pruning it changes nothing
+erased function lowOf<w : Nat>(v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[lowBits(w, regBin(v)), v] = switch v {
+  VNil => Refl;
+  VCons<k>(b, t) => lowOfBy<k>(b, t, lowOf<k>(t));
+}
+erased function lowOfBy<k : Nat>(b : Bool, t : Vec<Bool>[k], ih : Id<Vec<Bool>[k]>[lowBits(k, regBin(t)), t])
+    -> Id<Vec<Bool>[S(k)]>[lowBits(S(k), b ? B1(regBin(t)) : B0(regBin(t))), VCons(b, t)] {
+  if (b) { return cong((z : Vec<Bool>[k]) => VCons(true, z), ih); }
+  return cong((z : Vec<Bool>[k]) => VCons(false, z), ih);
+}
+erased function pruneSound<w : Nat>(v : Vec<Bool>[w]) -> Rem(regVal(v), pow2(w), regVal(v)) =
+  transportT<Vec<Bool>[w]>((z : Vec<Bool>[w]) => Rem(regVal(v), pow2(w), regVal(z)), lowOf<w>(v))(lowSound(w, regBin(v)))
+
+// ---------------------------------------------------------------------------
+// R2. Exclusive or
+// ---------------------------------------------------------------------------
+
+function regXor<w : Nat>(u : Vec<Bool>[w], v : Vec<Bool>[w]) -> Vec<Bool>[w] = switch u { VNil => VNil; VCons(a, s) => switch v { VCons(b, t) => VCons(xor(a, b), regXor(s, t)); }; }
+
+// two bits and the rest exchanged for equal ones
+erased function vconsCong<k : Nat>(a : Bool, b : Bool, s : Vec<Bool>[k], t : Vec<Bool>[k], e : Id<Bool>[a, b], f : Id<Vec<Bool>[k]>[s, t]) -> Id<Vec<Bool>[S(k)]>[VCons(a, s), VCons(b, t)] =
+  trans(cong((z : Bool) => VCons(z, s), e), cong((z : Vec<Bool>[k]) => VCons(b, z), f))
+
+// (a xor b) xor (c xor d) = (a xor c) xor (b xor d)
+erased function regXorSwap<w : Nat>(a : Vec<Bool>[w], b : Vec<Bool>[w], c : Vec<Bool>[w], d : Vec<Bool>[w])
+    -> Id<Vec<Bool>[w]>[regXor(regXor(a, b), regXor(c, d)), regXor(regXor(a, c), regXor(b, d))] = switch a {
+  VNil => Refl;
+  VCons<k>(a1, a2) => switch b { VCons(b1, b2) => switch c { VCons(c1, c2) => switch d { VCons(d1, d2) =>
+    vconsCong<k>(xor(xor(a1, b1), xor(c1, d1)), xor(xor(a1, c1), xor(b1, d1)), regXor(regXor(a2, b2), regXor(c2, d2)), regXor(regXor(a2, c2), regXor(b2, d2)),
+      xorSwap(a1, b1, c1, d1), regXorSwap<k>(a2, b2, c2, d2)); }; }; };
+}
+
+// on numbers it is lib/bitwise.fab's `bxor`, so an exclusive or of the numbers
+erased function regXorBin<w : Nat>(u : Vec<Bool>[w], v : Vec<Bool>[w]) -> Id<Bin>[bxor(regBin(u), regBin(v)), regBin(regXor(u, v))] = switch u {
+  VNil => switch v { VNil => Refl; };
+  VCons<k>(a, s) => switch v { VCons(b, t) => xorBinBy(a, b, regBin(s), regBin(t), regBin(regXor(s, t)), regXorBin<k>(s, t)); };
+}
+erased function xorBinBy(a : Bool, b : Bool, x : Bin, y : Bin, z : Bin, ih : Id<Bin>[bxor(x, y), z])
+    -> Id<Bin>[bxor(a ? B1(x) : B0(x), b ? B1(y) : B0(y)), xor(a, b) ? B1(z) : B0(z)] {
+  if (a) { if (b) { return cong((q : Bin) => B0(q), ih); } return cong((q : Bin) => B1(q), ih); }
+  if (b) { return cong((q : Bin) => B1(q), ih); }
+  return cong((q : Bin) => B0(q), ih);
+}
+erased function regXorSound<w : Nat>(u : Vec<Bool>[w], v : Vec<Bool>[w]) -> IsXor(regVal(u), regVal(v), regVal(regXor(u, v))) =
+  transportT<Bin>((z : Bin) => IsXor(regVal(u), regVal(v), toNat(z)), regXorBin<w>(u, v))(bxorSound(regBin(u), regBin(v)))
+
+// the low bits of an exclusive or are the exclusive or of the low bits. (c stands for `bxor(a, b)`, with the equation: the checker
+// gives up on `lowBits(k, x)` next to `lowBits(k, y)`, one recursion at two numbers.)
+erased function lowXor(w : Nat, a : Bin, b : Bin, c : Bin, e : Id<Bin>[c, bxor(a, b)]) -> Id<Vec<Bool>[w]>[lowBits(w, c), regXor(lowBits(w, a), lowBits(w, b))] = switch w {
+  Z => Refl;
+  S(k) => vconsCong<k>(lowBit(c), xor(lowBit(a), lowBit(b)), lowBits(k, highBits(c)), regXor(lowBits(k, highBits(a)), lowBits(k, highBits(b))),
+    trans(cong((z : Bin) => lowBit(z), e), xorLow(a, b)),
+    lowXor(k, highBits(a), highBits(b), highBits(c), trans(cong((z : Bin) => highBits(z), e), xorHigh(a, b))));
+}
+erased function xorLow(a : Bin, b : Bin) -> Id<Bool>[lowBit(bxor(a, b)), xor(lowBit(a), lowBit(b))] = switch a {
+  BZ => Refl;
+  B0(x) => switch b { BZ => Refl; B0(y) => Refl; B1(y) => Refl; };
+  B1(x) => switch b { BZ => Refl; B0(y) => Refl; B1(y) => Refl; };
+}
+erased function xorHigh(a : Bin, b : Bin) -> Id<Bin>[highBits(bxor(a, b)), bxor(highBits(a), highBits(b))] = switch a {
+  BZ => Refl;
+  B0(x) => switch b { BZ => sym(xorNone(x)); B0(y) => Refl; B1(y) => Refl; };
+  B1(x) => switch b { BZ => sym(xorNone(x)); B0(y) => Refl; B1(y) => Refl; };
+}
+erased function xorNone(x : Bin) -> Id<Bin>[bxor(x, BZ), x] = switch x { BZ => Refl; B0(h) => Refl; B1(h) => Refl; }
+
+// ---------------------------------------------------------------------------
+// R3. Shifts
+// ---------------------------------------------------------------------------
+
+// one place up: c comes in at the bottom, the highest bit is lost
+function shiftIn<w : Nat>(c : Bool, v : Vec<Bool>[w]) -> Vec<Bool>[w] = switch v { VNil => VNil; VCons(b, t) => VCons(c, shiftIn(b, t)); }
+function shiftUp<w : Nat>(v : Vec<Bool>[w]) -> Vec<Bool>[w] = shiftIn(false, v)
+// one place down: the lowest bit is lost, a 0 comes in at the top
+function shiftDown<w : Nat>(v : Vec<Bool>[w]) -> Vec<Bool>[w] = switch v { VNil => VNil; VCons(b, t) => snoc(t, false); }
+
+// k places
+function upBy<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Vec<Bool>[w] = iter<Vec<Bool>[w]>(k, (z : Vec<Bool>[w]) => shiftUp<w>(z), v)
+function downBy<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Vec<Bool>[w] = iter<Vec<Bool>[w]>(k, (z : Vec<Bool>[w]) => shiftDown<w>(z), v)
+
+// shifts and exclusive or commute
+erased function shiftInHom<w : Nat>(a : Bool, b : Bool, u : Vec<Bool>[w], v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[shiftIn(xor(a, b), regXor(u, v)), regXor(shiftIn(a, u), shiftIn(b, v))] = switch u {
+  VNil => Refl;
+  VCons<k>(c, s) => switch v { VCons(d, t) => cong((z : Vec<Bool>[k]) => VCons(xor(a, b), z), shiftInHom<k>(c, d, s, t)); };
+}
+erased function snocHom<k : Nat>(u : Vec<Bool>[k], v : Vec<Bool>[k]) -> Id<Vec<Bool>[S(k)]>[snoc(regXor(u, v), false), regXor(snoc(u, false), snoc(v, false))] = switch u {
+  VNil => switch v { VNil => Refl; };
+  VCons<j>(a, s) => switch v { VCons(b, t) => cong((z : Vec<Bool>[S(j)]) => VCons(xor(a, b), z), snocHom<j>(s, t)); };
+}
+erased function shiftDownHom<w : Nat>(u : Vec<Bool>[w], v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[shiftDown(regXor(u, v)), regXor(shiftDown(u), shiftDown(v))] = switch u {
+  VNil => Refl;
+  VCons<k>(a, s) => switch v { VCons(b, t) => snocHom<k>(s, t); };
+}
+erased function upHom<w : Nat>(k : Nat, u : Vec<Bool>[w], v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[upBy(k, regXor(u, v)), regXor(upBy(k, u), upBy(k, v))] =
+  iterHom<Vec<Bool>[w]>(k, (z : Vec<Bool>[w]) => shiftUp<w>(z), (x : Vec<Bool>[w], y : Vec<Bool>[w]) => regXor<w>(x, y),
+    (x : Vec<Bool>[w], y : Vec<Bool>[w]) => shiftInHom<w>(false, false, x, y), u, v)
+erased function downHom<w : Nat>(k : Nat, u : Vec<Bool>[w], v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[downBy(k, regXor(u, v)), regXor(downBy(k, u), downBy(k, v))] =
+  iterHom<Vec<Bool>[w]>(k, (z : Vec<Bool>[w]) => shiftDown<w>(z), (x : Vec<Bool>[w], y : Vec<Bool>[w]) => regXor<w>(x, y),
+    (x : Vec<Bool>[w], y : Vec<Bool>[w]) => shiftDownHom<w>(x, y), u, v)
+
+// one place down is half the number (the 0 at the top adds nothing), k places the quotient by 2^k
+erased function snocVal<k : Nat>(t : Vec<Bool>[k]) -> Id<Nat>[regVal(t), regVal(snoc(t, false))] = switch t {
+  VNil => Refl;
+  VCons<j>(b, s) => bitCong(b, regBin(s), regBin(snoc(s, false)), snocVal<j>(s));
+}
+erased function bitCong(b : Bool, x : Bin, y : Bin, e : Id<Nat>[toNat(x), toNat(y)]) -> Id<Nat>[toNat(b ? B1(x) : B0(x)), toNat(b ? B1(y) : B0(y))] {
+  if (b) { return cong((z : Nat) => S(dbl(z)), e); }
+  return cong((z : Nat) => dbl(z), e);
+}
+erased function halfSound<w : Nat>(v : Vec<Bool>[w]) -> Quot(regVal(v), S(S(Z)), regVal(shiftDown(v))) = switch v {
+  VNil => quotHalf(BZ);
+  VCons<k>(b, t) => transportT<Nat>((z : Nat) => Quot(regVal(VCons(b, t)), S(S(Z)), z), snocVal<k>(t))(halfBit(b, regBin(t)));
+}
+erased function halfBit(b : Bool, x : Bin) -> Quot(toNat(b ? B1(x) : B0(x)), S(S(Z)), toNat(x)) {
+  if (b) { return quotHalf(B1(x)); }
+  return quotHalf(B0(x));
+}
+// SHIFTING DOWN IS DIVIDING by 2^k
+erased function downSound<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Quot(regVal(v), pow2(k), regVal(downBy(k, v))) = switch k {
+  Z => quotOne(regVal(v));
+  S(j) => quotBy(regVal(v), natMul(S(S(Z)), pow2(j)), dbl(pow2(j)), regVal(shiftDown(downBy(j, v))), twoTimes(pow2(j)),
+    quotTwice(regVal(v), pow2(j), S(S(Z)), regVal(downBy(j, v)), regVal(shiftDown(downBy(j, v))), downSound<w>(j, v), halfSound<w>(downBy(j, v))));
+}
+
+// a number with k zeros below it: 2^k times it
+function twice(b : Bin) -> Bin = B0(b)
+function zerosBelow(k : Nat, b : Bin) -> Bin = iter<Bin>(k, (z : Bin) => twice(z), b)
+erased function zerosBelowIs(k : Nat, b : Bin) -> Id<Nat>[toNat(zerosBelow(k, b)), natMul(pow2(k), toNat(b))] = switch k {
+  Z => sym(oneTimes(toNat(b)));
+  S(j) => trans(cong((z : Nat) => dbl(z), zerosBelowIs(j, b)), sym(mulDbl(pow2(j), toNat(b))));
+}
+// a register is its lowest bit pushed in below the rest: so one more zero below a number moves its low bits one place up
+erased function lowPush(w : Nat, b : Bin) -> Id<Vec<Bool>[w]>[lowBits(w, b), shiftIn(lowBit(b), lowBits(w, highBits(b)))] = switch w {
+  Z => Refl;
+  S(k) => cong((z : Vec<Bool>[k]) => VCons(lowBit(b), z), lowPush(k, highBits(b)));
+}
+erased function lowZeros(w : Nat, k : Nat, b : Bin) -> Id<Vec<Bool>[w]>[lowBits(w, zerosBelow(k, b)), upBy(k, lowBits(w, b))] = switch k {
+  Z => Refl;
+  S(j) => trans(lowPush(w, twice(zerosBelow(j, b))), cong((z : Vec<Bool>[w]) => shiftUp<w>(z), lowZeros(w, j, b)));
+}
+
+// ---------------------------------------------------------------------------
+// R4. A step of a xorshift generator: shift, mix into the number, cut to w bits
+// ---------------------------------------------------------------------------
+
+// m is n xor (2^k * n), modulo 2^w; m is n xor (n / 2^k), modulo 2^w: with the numbers in between as witnesses
+data MulMixed(k : Nat, w : Nat, n : Nat, m : Nat) { MkMulMixed(x : Nat, mixed : IsXor(n, natMul(pow2(k), n), x), pruned : Rem(x, pow2(w), m)) }
+data DivMixed(k : Nat, w : Nat, n : Nat, m : Nat) { MkDivMixed(q : Nat, x : Nat, divided : Quot(n, pow2(k), q), mixed : IsXor(n, q, x), pruned : Rem(x, pow2(w), m)) }
+
+// one result each
+erased function oneMulMixed(k : Nat, w : Nat, n : Nat, a : Nat, b : Nat, p : MulMixed(k, w, n, a), q : MulMixed(k, w, n, b)) -> Id<Nat>[a, b] = switch p {
+  MkMulMixed(x, mx, rx) => switch q { MkMulMixed(y, my, ry) => oneRem(x, pow2(w), a, b, rx, remOf(y, x, pow2(w), b, oneXor(n, natMul(pow2(k), n), y, x, my, mx), ry)); };
+}
+erased function oneDivMixed(k : Nat, w : Nat, n : Nat, a : Nat, b : Nat, p : DivMixed(k, w, n, a), q : DivMixed(k, w, n, b)) -> Id<Nat>[a, b] = switch p {
+  MkDivMixed(s, x, ds, mx, rx) => switch q { MkDivMixed(t, y, dt, my, ry) =>
+    oneRem(x, pow2(w), a, b, rx, remOf(y, x, pow2(w), b, oneXor(n, s, y, x, xorOf(n, t, s, y, oneQuot(n, pow2(k), t, s, dt, ds), my), mx), ry)); };
+}
+erased function remOf(y : Nat, x : Nat, d : Nat, r : Nat, e : Id<Nat>[y, x], h : Rem(y, d, r)) -> Rem(x, d, r) = switch e { Refl => h; }
+erased function xorOf(n : Nat, t : Nat, s : Nat, y : Nat, e : Id<Nat>[t, s], h : IsXor(n, t, y)) -> IsXor(n, s, y) = switch e { Refl => h; }
+
+// the same on registers
+function mixUp<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Vec<Bool>[w] = regXor(v, upBy(k, v))
+function mixDown<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Vec<Bool>[w] = regXor(v, downBy(k, v))
+
+// `mixUp` IS MULTIPLY, MIX, PRUNE, from a number of any length: only its low bits count
+erased function upSound(w : Nat, k : Nat, b : Bin) -> MulMixed(k, w, toNat(b), regVal(mixUp(k, lowBits(w, b)))) =
+  MkMulMixed(toNat(bxor(b, zerosBelow(k, b))),
+    transportT<Nat>((z : Nat) => IsXor(toNat(b), z, toNat(bxor(b, zerosBelow(k, b)))), zerosBelowIs(k, b))(bxorSound(b, zerosBelow(k, b))),
+    transportT<Vec<Bool>[w]>((z : Vec<Bool>[w]) => Rem(toNat(bxor(b, zerosBelow(k, b))), pow2(w), regVal(z)),
+      trans(lowXor(w, b, zerosBelow(k, b), bxor(b, zerosBelow(k, b)), Refl), cong((z : Vec<Bool>[w]) => regXor<w>(lowBits(w, b), z), lowZeros(w, k, b))))(lowSound(w, bxor(b, zerosBelow(k, b)))))
+// and from a register
+erased function mixUpSound<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> MulMixed(k, w, regVal(v), regVal(mixUp(k, v))) =
+  transportT<Vec<Bool>[w]>((z : Vec<Bool>[w]) => MulMixed(k, w, regVal(v), regVal(mixUp(k, z))), lowOf<w>(v))(upSound(w, k, regBin(v)))
+// `mixDown` IS DIVIDE, MIX, PRUNE
+erased function mixDownSound<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> DivMixed(k, w, regVal(v), regVal(mixDown(k, v))) =
+  MkDivMixed(regVal(downBy(k, v)), regVal(mixDown(k, v)), downSound<w>(k, v), regXorSound<w>(v, downBy(k, v)), pruneSound<w>(mixDown(k, v)))
+
+// both commute with exclusive or
+erased function mixUpHom<w : Nat>(k : Nat, u : Vec<Bool>[w], v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[mixUp(k, regXor(u, v)), regXor(mixUp(k, u), mixUp(k, v))] =
+  trans(cong((z : Vec<Bool>[w]) => regXor<w>(regXor<w>(u, v), z), upHom<w>(k, u, v)), regXorSwap<w>(u, v, upBy(k, u), upBy(k, v)))
+erased function mixDownHom<w : Nat>(k : Nat, u : Vec<Bool>[w], v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[mixDown(k, regXor(u, v)), regXor(mixDown(k, u), mixDown(k, v))] =
+  trans(cong((z : Vec<Bool>[w]) => regXor<w>(regXor<w>(u, v), z), downHom<w>(k, u, v)), regXorSwap<w>(u, v, downBy(k, u), downBy(k, v)))
+
+export { regBin, regVal, regInt, regIntIs, lowBits, lowSound, lowOf, pruneSound, regXor, vconsCong, regXorSwap, regXorBin, regXorSound, lowXor, shiftIn, shiftUp, shiftDown,
+  upBy, downBy, shiftInHom, shiftDownHom, upHom, downHom, downSound, zerosBelow, zerosBelowIs, lowZeros,
+  MulMixed, MkMulMixed, DivMixed, MkDivMixed, oneMulMixed, oneDivMixed, mixUp, mixDown, upSound, mixUpSound, mixDownSound, mixUpHom, mixDownHom }

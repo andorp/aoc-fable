@@ -271,6 +271,9 @@ any list, `ends`: what is left of the list after each step), `binsub.fab` (`subI
 From 2024 Day 21: `relay.fab` (`Button`, `typed`: what a pointer types when it is moved by arrows, `None` if it leaves the keys; `Relay`: n such pointers in a row; `spell`: the fewest presses that make the last one type a word, as a `Least`, from prices per pair
 of neighbouring buttons that are passed on from pointer to pointer, `Prices`; `typedLow`, the bound from two local tests, `typedReal`, the witness from one route per pair; `listed` + `listedElem`: a list holds every value of a finite type, by computation),
 `digitEq` + `digitEqSound` (`decimal.fab`).
+From 2024 Day 22: `register.fab` (registers of w bits, `Vec<Bool>[w]`, lowest bit first, and their numbers: `lowBits` a remainder, `regXor` an `IsXor`, `downBy` a `Quot`; `MulMixed`, `DivMixed`: shift, mix in by exclusive or, prune, as sentences
+about numbers, computed by `mixUp`, `mixDown`; `upSound` for a number of any length), `xorlinear.fab` (`Linear`: a map that commutes with exclusive or; `columns` + `columnsIs`: it is a matrix of bits; `matrixPower` + `matrixPowerIs`, `leap` + `leapIs`: any
+number of steps by squaring).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -535,7 +538,9 @@ description for one part and not for the other (2024 Day 19 part 2), and a table
 the end from a search at the end and a theorem that turns walks round, a rule that is switched off as a parameter of the walk ("through walls" is a walk where every place is free), and "look only near" as a theorem for any test
 that passes near places only (2024 Day 20), and a test made cheap by a table of what may still be left, one entry per distance, proven equal to the sum it replaces, with one outward walk used for the rows and along each row, the counting function a
 parameter of the program whose type asks for the proof (2024 Day 20 part 2), and a chain of machines, each steered by the one before, bounded by one lemma used once per machine: a potential whose step costs are the prices of the layer below, and
-whose values are the prices of the layer above, with a tested route per pair of keys as the other half, so that sequences of 8 · 10¹⁰ presses exist in the proof only (2024 Day 21), and a part 2 that is one literal, since the length of the chain was an index of the specification, with a second reference of another technique where brute force no longer reaches (2024 Day 21 part 2).
+whose values are the prices of the layer above, with a tested route per pair of keys as the other half, so that sequences of 8 · 10¹⁰ presses exist in the proof only (2024 Day 21), and a part 2 that is one literal, since the length of the chain was an index of the specification, with a second reference of another technique where brute force no longer reaches (2024 Day 21 part 2), and an algebraic law of
+the step (it commutes with exclusive or) as the theorem that a fast algorithm rests on: 2000 steps of a generator as a matrix of bits found by squaring, with nothing tested at run time, a specification in numbers and a program in bits joined by one lemma per operation, and the
+constants kept as an abstract parameter so that no proof meets 2²⁴ in unary (2024 Day 22).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2443,6 +2448,16 @@ effect function main() -{IO}-> Unit {
   robots), then with each other at the puzzle's size.
 - **A literal that part 1's examples pinned is unpinned in part 2** when the example is too long to write (here 8 · 10¹⁰ buttons). Say what the neighbouring numbers would mean (26 counts your own keypad as a robot's), and list the literal as trusted.
 - **State the index, not the instance, in part 1.** "Two robots" as `Relay[n, …]` made part 2 one line; as two calls of `typed` it would have been a new specification and a new induction.
+
+### The release, 0.48.1 (2024 Day 22)
+
+- **Look for a law of the step before making the steps.** 4.8 million steps on `Vec<Bool>[24]` took 18.4 s; the step commutes with exclusive or, so 2000 of them are one matrix, and the input takes 0.08 s. A step made of shifts, masks and exclusive ors always does.
+- **Prove "a linear map is its matrix" for all maps at once**: the induction hypothesis is used at `(v) => f(VCons(false, v))`, another map.
+- **Keep the puzzle's large constants in a record that everything takes as a parameter** (`r : Rule`, `pow2(r.bits)`): the proofs never see 2²⁴, and nothing but `main` and the pins names the numbers.
+- **An `Int` read three times per level costs 3^i in a pin.** `binOfFuel(123, intToNat(30))` in a pin didn't finish in 50 s, since `n <= 0`, `n % 2` and `n / 2` each read n, which is a halving not yet done. `n / power % 2` with `power` doubled along the way reads each once.
+- **A wrong `Id<Int>` pin can run on where a right one is quick.** With a wrong number (or a width of 23), `Id<Int>[regInt(lowBits(…)), 16113920] = Refl` didn't finish in 45 s, and `Id<Bool>[… === 16113920, true] = Refl` is refused in 4 s. Try each pin with a wrong value once.
+- **Pin a composition stage by stage, from written values** (`Comes(a, b, Refl, Refl, Refl, …)`), and let a lemma join the stages: three stages at once hadn't finished after 40 s, thirty stages in rows add about 5 s to the check.
+- An implicit that the body uses at run time (`w` in `compose`, for `zeros(w)`) is ``type error: the implicit binder `w` is erased (0-quantity) but is used at runtime in the function body``: make it an explicit parameter.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
