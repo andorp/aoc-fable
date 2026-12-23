@@ -182,7 +182,7 @@ FableScript distribution later. What that will take, as far as we can see:
   `numberFrom` is `zip` with the positions from k (`zipWithIndex` elsewhere); `fable:list`'s version would come with `numberAt`, stated with `shift` like `nthPast`.
 - **2025 Day 9's pieces.** `apart` is the distance of two naturals, the `Nat` analogue of `abs(a - b)`; `fable:nat` would
   want it with `natSub` and the triangle inequality, and N16's order lemmas next to it. `apartBin` is the one unproven
-  function: `bin.fab` has no proven subtraction, so `apartIs` tests the difference by adding it back (`sumIs`), and a
+  function: `bin.fab` had no proven subtraction then (`binsub.fab`'s `subIs` is one since 2024 Day 20 part 2), so `apartIs` tests the difference by adding it back (`sumIs`), and a
   wrong difference is refused. A distribution would prove `sub` (`toNat(sub(a, b)) = natSub(…)` when b ≤ a) and drop the
   test. `binLeBy` answered `false` for `B0(x)` against `BZ` even when x is zero, so an area that `mul` had spelled with a
   zero above its top bit (`sub` leaves them) was "larger" than the same number spelled without: a refusal, found by the

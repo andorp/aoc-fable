@@ -356,8 +356,8 @@ On a small map 20 steps lead everywhere, and a sweep at 20 would never test the 
 
 ## Try breaking part 2
 
-- **One entry too few** (`countdown(most, …)`): `budgetIsBy` proves something about `countdown(S(most), …)`, and `cannot unify` shows both.
-- **Subtract without asking** (no `binLeq(spent, fair)`): refused at `budgetIs`. `sub` returns garbage when the larger number is taken away, and `subIs` asks for the comparison.
+- **One entry too few** (`countdown(most, …)`): the first error is only where the proof repeats the definition. Change that too, and `budgetIsBy` has `natLt(k, most)` from the list on one side and `natLeq(k, most)` from the rule on the other: `cannot unify`.
+- **Subtract without asking** (no `binLeq(spent, fair)`): with the proof's copy changed as well, the error is in the branch where the time doesn't fit. The rule says `false` there, and the list has an entry, `underAt(b, nth<Bin>(countdown(…), k))`, that nothing is known about.
 - **Go on below 0** (no `isZero(room)` in `countdown`): refused at `countdownAt`.
 - **Forget the left edge** (`vs` in place of `dropNat(natSub(v, m), vs)` in `outBy`): refused at `outFromIs`, which relates the loop to the sum that the theorem is about.
 - **A square window** (each row gets the whole list, not what is left): refused at `endsAt`.
@@ -367,5 +367,5 @@ On a small map 20 steps lead everywhere, and a sweep at 20 would never test the 
 
 ## What is *not* proven in part 2
 
-The same as in part 1, and that `main` asks for 20. Nothing about the faster count is assumed: `cheatsAre` proves the same statement about it as `countIs` does about part 1's.
+The same as in part 1, and that `main` asks for 20. The third argument is read like the least saving: printed back and compared, and otherwise trusted. Nothing about the faster count is assumed: `cheatsAre` proves the same statement about it as `countIs` does about part 1's.
 The limit of 1,000 for the third argument is our choice, since the length is a unary number.

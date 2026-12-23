@@ -2417,6 +2417,7 @@ effect function main() -{IO}-> Unit {
 - **If two functions recurse alike, use one as the precondition of the other.** `subBy(a, b, g)` is right if `binLeBy(b, a, g)`: both pass on the same borrow, so the hypothesis computes to the next step's and no inequality about halves is needed.
 - **Make the function that is replaced a parameter with its result type** (`Counter`, ending in `Answer(text, most, least)`): the faster version has to bring the same proof, and the old program stays as it is.
 - **Write the equation of the fast test for every yes and no** (`Id<Bool>[…]`): a count needs both, and then the old proofs (`savesBy`, `passesBy`) are used unchanged.
+- **`natSub(Z, natAdd(Z, d))` doesn't compute to `Z`** for an unknown d: in the `Z` arm of a lemma about v, split d as well (`switch d { Z => Refl; S(k) => Refl; }`, `subLess` in `lib/reachpairs.fab`).
 - **Run the old proven program at the new size first.** It gave the answer in 6 s, and was a second oracle for the fast one on the input.
 
 ### Our library, `lib/` (Days 7–9 refactor)
