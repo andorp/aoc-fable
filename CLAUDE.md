@@ -2468,7 +2468,7 @@ effect function main() -{IO}-> Unit {
 ### The release, 0.48.1 (2024 Day 22 part 2)
 
 - **Print the exit code of a check.** `fable check f.fab | grep error` is silent when the compiler is aborted (out of heap: `FATAL ERROR: … JavaScript heap out of memory`, exit code 134), and silence looks like success. We believed it once.
-- **Make a known function a parameter of the lemma.** Eight nested look-ups in a five-arm table against 24 small steps ran out of memory at 4.3 GB (about five times more per level: 6 levels 4.7 s, 7 levels 25 s); the same lemma for any f and g with an equation between them (`eightIs`) checks in seconds, since a stuck `f(…)` has nothing to unfold. The
+- **Make a known function a parameter of the lemma.** Eight nested look-ups in a five-arm table against 24 small steps ran out of memory at 4.3 GB (about five times more per level: 6 levels 4.7 s, 7 levels 25 s); the same lemma for any f and g with an equation between them (`eightIs`) checks in seconds (we guess because a stuck `f(…)` has nothing to unfold). The
   definitions have to take the parameter too (`eightSteps(f, s)`, `pricesFrom(go, digit, k, s)`).
 - **Unrolled straight-line code is `Refl` on unknown bits**: 24 formulas from 50 `xor`s, against the three stages composed and each stage against a mask, check in under a second. Only `xor(b, false)` for an unknown b stands in the way: leave a hole (`None`) where a shift brings
   nothing in, and prove once that a hole is a zero.

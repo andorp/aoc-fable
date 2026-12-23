@@ -223,7 +223,7 @@ Today's ideas:
 
 - **A claim about every key of a table, kept while the table grows.** "For all sequences, the entry is what the specification says" is the loop's invariant.
 - **Unrolled code proven by `Refl`.** 24 unknown bits, about fifty exclusive ors, and the checker compares the two sides itself.
-- **A parameter in place of a known function.** Twice the checker drowned in a function that it could look into, and twice the lemma was easy for *any* function.
+- **A parameter in place of a known function.** Twice a lemma about our own functions was too much for the checker, and the same lemma about *any* function was easy.
 
 ## 10. What changed, and why the matrix is gone
 
@@ -259,8 +259,11 @@ data Best(r : Rule, k : Nat, buyers : List<Num>) {
 }
 ```
 
-a sequence with takings n, and for every sequence z, whatever it takes in is at most n. `oneBest` proves that two such answers have the same n. It needs that a buyer has one list of prices (`oneQuotes`) and a sequence one sum (`oneTakings`). This is where a hole in the
-specification would show: with `t <= t` in place of `t <= n`, the program still has its proof, and `oneBest` is refused.
+a sequence with takings n, and for every sequence z, whatever it takes in is at most n. `most` speaks of any derivation of takings, not of our table. To bring the two together, the program needs that a buyer has one list of prices (`oneQuotes`) and a sequence one sum
+(`oneTakings`): then a z that takes in t has exactly t in the table.
+
+`oneBest` proves that two such answers have the same n. It is the test of the specification. Write `t <= t` for `t <= n`, and the program's proof stops fitting (``cannot unify Id<Bool>[u<=top.v, true] with Id<Bool>[u<=u, true]``), but it is easily adapted to the empty claim, with `leRefl(u)`,
+and then everything checks except `oneBest` (we tried it with `oneBest` and `shownIs` removed).
 
 **A change is three trits.** The changes go from −9 to 9. In balanced ternary, nines, threes and ones with digits −1, 0 and 1, that is three digits (`Trit`), so a sequence is twelve. `moves(p, c, q)` says in plain numbers that c takes the price p to q.
 Three trits can also write 13, which no two prices differ by. Such a sequence earns 0 and does no harm in a "for every".
@@ -281,7 +284,7 @@ Nobody should have to read that to trust it. The three stages are also written o
 - `oneIs`, `twoIs`, `threeIs`: each stage is `regMask` with a shifted copy, `Refl` again.
 - `mixUpBits`, `mixDownBits` (new in [`lib/register.fab`](../../lib/register.fab)): `regMask` is part 1's mix.
 
-Why `regMask`? A shift brings in zeros, and `mixUp` xors them in too: `xor(b0, false)` where the fast step has `b0`. Those are equal, but for an unknown `b0` not by computation. So the masks have holes (`None`) where nothing was shifted in, a bit across from a hole
+Why `regMask`? A shift brings in zeros, and `mixUp` xors them in too: `xor(b0, false)` where the fast step has `b0`. Those are equal, but for an unknown `b0` not by computation: `Refl` for `bitsOf(one(s))` against `mixUp(…)` is refused (``cannot unify … bitsOf(one(MkSecret(b0, …))) … with … mixUp<intToNat(24)>(intToNat(6), …)``). So the masks have holes (`None`) where nothing was shifted in, a bit across from a hole
 stays as it is, and one induction, for every width and distance, says that a hole is as good as a zero.
 
 **The last digit** comes from the bits, highest first. A further bit b makes 2n + b of n, and the last digit of that depends on the last digit of n only: ten states, no division (`digitThen`, new in [`lib/lastdigit.fab`](../../lib/lastdigit.fab)). `lastDigitIs` proves that
@@ -329,15 +332,15 @@ For every sequence, the entry under its key is its takings from the buyers so fa
 - `movesIs`: "the change looked up for p and q is c" is the same `Bool` as "c takes p to q".
 - `earnedIs`: the first window with the key of s is the sale.
 
-There is no certificate and no refusal here, except in the reading. Every step is proven for all buyers and any number of evolutions.
+There is no certificate here. What is refused is refused before the work starts: a line or a count that isn't a number, or more than 10000 evolutions. Every step is proven for all buyers and any number of evolutions.
 
 ## 15. What the checker said
 
 **Out of memory, from a function it knew too well.** The first version of the digit lemma compared `digitOf(s)`, eight nested look-ups in a table, with 24 small steps. `fable check` ran to 4.3 GB and was aborted:
-``FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory``. In a small file, five nested look-ups take 1.7 s, six 4.7 s, seven 25 s, and eight run out of memory. With the table as a *parameter* f, there is nothing to look into: `f(b2, b1, b0, f(…))` is a short term. `eightIs` holds for any f and g with
+``FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory``. In a small file, five nested look-ups take 1.7 s, six 4.7 s, seven 25 s, and eight run out of memory. With the table as a *parameter* f, eight levels take about a second. Our guess is that the checker unfolds a known table into each of its arms, level by level, and `f(b2, b1, b0, f(…))` has nothing to unfold. `eightIs` holds for any f and g with
 "f is three times g", and the program passes `digitThen3`.
 
-The same with `pricesFrom`: it takes the step and the digit as parameters, so that a proof about k steps doesn't meet the bits of even one.
+The same with `pricesFrom`: it takes the step and the digit as parameters, so that a proof about k steps doesn't mention the bits of even one. Before that, the check of that part hadn't finished after 100 s.
 
 **Out of stack, from one lemma.** `movesIs` by computation is 100 pairs of prices times 27 changes, a one-line proof with 2,700 cases that checks by itself. In the whole file it was too much:
 ``budget error: the compiler ran out of JavaScript stack; the program is not judged ill-typed (module too wide, or a term too deeply nested)``. The file without it needs over 60 KB of stack less. (Not because of the number of cases alone: the same 2,700 cases of `Id<Digit>[p, p]` cost no stack
@@ -365,8 +368,8 @@ It grows with the number of buyers, as it should: the input three times takes 20
 
 A specification and a program that share a mistake still agree. So the puzzle's own table for the buyer 123 is pinned:
 
-- `quotes123`: the prices 3, 0, 6, 5, 4, 4, 6, 4, 4, 2 are a derivation of `Quotes`, built from part 1's table of the ten numbers.
-- `changesOf123`: the changes beside them, −3, 6, −1, −1, 0, 2, −2, 0, −2.
+- `quotes123`: the prices 3, 0, 6, 5, 4, 4, 6, 4, 4, 2 (and the next one, 4) are a derivation of `Quotes`, built from part 1's table of the ten numbers.
+- `changesOf123`: the changes beside them, −3, 6, −1, −1, 0, 2, −2, 0, −2 (and the next one, 2).
 - `sixBananas`: −1, −1, 0, 2 earns 6 there. `firstTime`: a sequence heard three times sells at the first. `threeChanges`: four prices are too few.
 
 The direction of a change needs its pin more than the rest. If the specification and the program both took p − q for q − p, every sequence would only change its name, and the largest total would be the same. No input can show that mistake.

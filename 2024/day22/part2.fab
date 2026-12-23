@@ -26,7 +26,8 @@
 // THE PROGRAM makes every price: 2000 evolutions per buyer on a record of 24 `Bool`s, proven to be part 1's `next`. Part 1's matrix is no help
 // here, since a last digit isn't linear. One tree holds the takings of every sequence (lib/firsts.fab). A buyer's windows of four changes are
 // split by one digit of the changes at a time, down to the leaves, and the first window at a leaf is the sale. Then one walk finds the
-// largest leaf. All of it is proven, for any buyers and any number of evolutions: there is no test at run time but the reading.
+// largest leaf. All of it is proven, for any buyers and any number of evolutions: nothing is tested
+// at run time but the reading and the number of evolutions, at most 10000.
 
 import { readText } from "fable:fs"
 import { args } from "fable:env"
@@ -170,8 +171,8 @@ erased function fromBitsIs(v : Vec<Bool>[monkeys.bits]) -> Id<Vec<Bool>[monkeys.
 function load(b : Bin) -> Secret = fromBits(lowBits(monkeys.bits, b))
 erased function loadIs(b : Bin) -> Id<Vec<Bool>[monkeys.bits]>[bitsOf(load(b)), lowBits(monkeys.bits, b)] = fromBitsIs(lowBits(monkeys.bits, b))
 
-// Challenge: "just the ones digit": from the highest bit down, three bits at a time. The table is a parameter for the proof's sake: with
-// a known table the checker unfolds all eight look-ups into each other, and runs out of memory
+// Challenge: "just the ones digit": from the highest bit down, three bits at a time. The table is a parameter for the proof's sake: the
+// lemma below, stated about `digitThen3` itself, ran the checker out of memory
 function eightSteps(f : (Bool, Bool, Bool, Digit) -> Digit, s : Secret) -> Digit = switch s { MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) =>
   f(b2, b1, b0, f(b5, b4, b3, f(b8, b7, b6, f(b11, b10, b9, f(b14, b13, b12, f(b17, b16, b15, f(b20, b19, b18, f(b23, b22, b21, D0)))))))); }
 function digitOf(s : Secret) -> Digit = eightSteps(digitThen3, s)
