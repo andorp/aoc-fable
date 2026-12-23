@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 6713 lines, `js/part1.opt.js`: 1975 lines.
+`js/part1.js`: 6735 lines, `js/part1.opt.js`: 2064 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -20,10 +20,16 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/empty` | `refused: not exactly one S` | same | same |
 | `cases/example-1 1` | `44` | same | same |
 | `cases/example-20 20` | `5` | same | same |
+| `cases/example-50 50` | `1` | same | same |
 | `cases/example-64 64` | `1` | same | same |
 | `cases/example-65 65` | `0` | same | same |
+| `cases/example-72 72` | `0` | same | same |
+| `cases/example-76 76` | `0` | same | same |
+| `cases/example-77 77` | `0` | same | same |
 | `cases/huge 99999999999999999999` | `0` | same | same |
 | `cases/leading-zero 02` | `1` | same | same |
+| `cases/longest-not-a-number 2 3x` | `refused: the longest cheat is not a number up to 1000` | same | same |
+| `cases/longest-too-large 2 1001` | `refused: the longest cheat is not a number up to 1000` | same | same |
 | `cases/loops 1` | `6` | same | same |
 | `cases/minus -1` | `refused: the least saving is not a number` | same | same |
 | `cases/next-to-each-other 1` | `0` | same | same |
@@ -34,6 +40,49 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/three-asked 3` | `0` | same | same |
 | `cases/two-saved 2` | `1` | same | same |
 | `cases/two-starts` | `refused: not exactly one S` | same | same |
+| `cases/two-walls 2 3` | `1` | same | same |
+| `cases/two-walls-short 2 2` | `0` | same | same |
+| `cases/wider-than-a-window 6` | `0` | same | same |
+| `cases/zero 0` | `refused: a cheat has to save something` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 7103 lines, `js/part2.opt.js`: 2155 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `0` | same | same |
+| `input` | `1033983` | same | same |
+| `cases/around-a-corner 1` | `3` | same | same |
+| `cases/blank-line 1` | `no way` | same | same |
+| `cases/dead-end 1` | `3` | same | same |
+| `cases/default-saving` | `0` | same | same |
+| `cases/empty` | `refused: not exactly one S` | same | same |
+| `cases/example-1 1` | `3081` | same | same |
+| `cases/example-20 20` | `1449` | same | same |
+| `cases/example-50 50` | `285` | same | same |
+| `cases/example-64 64` | `86` | same | same |
+| `cases/example-65 65` | `67` | same | same |
+| `cases/example-72 72` | `29` | same | same |
+| `cases/example-76 76` | `3` | same | same |
+| `cases/example-77 77` | `0` | same | same |
+| `cases/huge 99999999999999999999` | `0` | same | same |
+| `cases/leading-zero 02` | `1` | same | same |
+| `cases/longest-not-a-number 2 3x` | `refused: the longest cheat is not a number up to 1000` | same | same |
+| `cases/longest-too-large 2 1001` | `refused: the longest cheat is not a number up to 1000` | same | same |
+| `cases/loops 1` | `109` | same | same |
+| `cases/minus -1` | `refused: the least saving is not a number` | same | same |
+| `cases/next-to-each-other 1` | `0` | same | same |
+| `cases/no-end` | `refused: not exactly one E` | same | same |
+| `cases/no-way 1` | `no way` | same | same |
+| `cases/other-character` | `refused: not a map of #, ., S and E` | same | same |
+| `cases/ragged 1` | `4` | same | same |
+| `cases/three-asked 3` | `0` | same | same |
+| `cases/two-saved 2` | `1` | same | same |
+| `cases/two-starts` | `refused: not exactly one S` | same | same |
+| `cases/two-walls 2 3` | `1` | same | same |
+| `cases/two-walls-short 2 2` | `0` | same | same |
+| `cases/wider-than-a-window 6` | `3` | same | same |
 | `cases/zero 0` | `refused: a cheat has to save something` | same | same |
 
 **All builds agree with `fable run`.**

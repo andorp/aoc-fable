@@ -22,6 +22,10 @@ const S = (pred) => ({ tag: "S", pred });
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
+const Absurd = "Absurd";
+
+const Truth = "Truth";
+
 const Passes = { tag: "Passes" };
 const Fails = { tag: "Fails" };
 
@@ -32,6 +36,7 @@ const Left = { tag: "Left" };
 
 const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
+const Labelled = () => "Labelled";
 const MkLabelled = (item, label) => ({ tag: "MkLabelled", item, label });
 
 const MkFour = (up, right, down, left) => ({ tag: "MkFour", up, right, down, left });
@@ -53,19 +58,31 @@ const D9 = { tag: "D9" };
 
 const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
 
+const Costs = (start, step, x, n) => "Costs";
+
+const Stride = (free, p, q, k) => "Stride";
+
 const MkHint = (labels, path) => ({ tag: "MkHint", labels, path });
 
 const MkDistances = (rows) => ({ tag: "MkDistances", rows });
 
+const Duo = "Duo";
+
+
 const MkRead = (items) => ({ tag: "MkRead", items });
 
+const Tile = "Tile";
 const Wall = { tag: "Wall" };
 const Track = { tag: "Track" };
 const StartTile = { tag: "StartTile" };
 const EndTile = { tag: "EndTile" };
 
+const Race = (text) => "Race";
 const MkRace = (read, start, end) => ({ tag: "MkRace", read, start, end });
 
+const Saves = (g, start, end, most, least, fair, c) => "Saves";
+
+const Answer = (text, most, least) => "Answer";
 const part1$m$Counted = (race, fair, n) => ({ tag: "part1.Counted", race, fair, n });
 const NoRace = (race) => ({ tag: "NoRace", race });
 
@@ -912,6 +929,15 @@ function binLeBy($p0, $p1, $p2) {
   }
 }
 
+function binInt(b) {
+  const $s = b;
+  switch ($s.tag) {
+    case "BZ": { return 0n; }
+    case "B0": { return 2n * binInt($s.h); }
+    default: return 2n * binInt($s.h) + 1n;
+  }
+}
+
 function binOfFuel($p0, $p1) {
   let $h = undefined;
   let $t = undefined;
@@ -1266,6 +1292,22 @@ function here(g, h, p) {
 
 function fitsFour(t) {
   return (y, ns) => ((($tc) => t(Some(y), MkFour($tc.up, $tc.right, $tc.down, $tc.left))))(sides(ns));
+}
+
+function Strides(free) {
+  return (p, q, k) => Stride(free, p, q, k);
+}
+
+function Begins(free, from) {
+  return (p) => (((a) => (((b) => a ? b : false))(free(p))))(posEq(p, from)) ? Truth : Absurd;
+}
+
+function Walks(free, from, to) {
+  return (n) => Costs(Begins(free, from), Strides(free), to, n);
+}
+
+function openAt(open, g, p) {
+  return holdsAt(open, atPos(g, p));
 }
 
 function labelIn(o) {
@@ -1809,6 +1851,20 @@ function onlyAt(f, g, p) {
   return posListEq(whereFrom(f, Z, g), Cons(p, Nil));
 }
 
+function track(g) {
+  return (p) => openAt(isTrack, g, p);
+}
+
+function Racing(g, start, end) {
+  return Walks(track(g), start, end);
+}
+
+const Cheat = Duo;
+
+function Saving(g, start, end, most, least, fair) {
+  return (c) => Saves(g, start, end, most, least, fair, c);
+}
+
 function shown(answer) {
   const $s = answer;
   switch ($s.tag) {
@@ -1816,6 +1872,8 @@ function shown(answer) {
     default: return "no way";
   }
 }
+
+const L = Labelled;
 
 function pays(most, spent, fair, k, b) {
   return natLeq(k, most) ? binLeBy(add(spent, add(natBinOnto(k, BZ), b)), fair, false) : false;
@@ -1843,7 +1901,18 @@ function pairTest(most, least, fair) {
 }))(labelIn(Some(x)));
 }
 
-function part1$m$count(race, most, least, ds, de) {
+function byLabels(most, least, fair, k, oa, ob) {
+  const $s = oa;
+  switch ($s.tag) {
+    case "None": { return false; }
+    default: { const $s$1 = ob; switch ($s$1.tag) {
+  case "None": { return false; }
+  default: return pays(most, add(least, $s.value), fair, k, $s$1.value);
+} }
+  }
+}
+
+function part1$m$count(text, race, most, least, ds, de) {
   return countBy(race, most, least, ds, de, labelIn(atPos(ds.rows, race.end)));
 }
 
@@ -1871,24 +1940,24 @@ function raceAt(text, read, start, end) {
   return whenTrue(onlyAt(isStart, read.items, start), (s) => whenTrue(onlyAt(isEnd, read.items, end), (e) => Ready(MkRace(read, start, end)), Refused("refused: not exactly one E")), Refused("refused: not exactly one S"));
 }
 
-function solve(race, most, least) {
+function solve(counter, text, race, most, least) {
   const $s = distancesFrom(isTrack, race.read.items, race.start);
   switch ($s.tag) {
     case "None": { return None; }
     default: { const $s$1 = distancesFrom(isTrack, race.read.items, race.end); switch ($s$1.tag) {
   case "None": { return None; }
-  default: return Some(part1$m$count(race, most, least, $s.value, $s$1.value));
+  default: return Some(counter(text, race, most, least, $s.value, $s$1.value));
 } }
   }
 }
 
-function report(text, most, least) {
+function report(counter, text, most, least) {
   const $s = readBack(render, guess, text);
   switch ($s.tag) {
     case "None": { return "refused: not a map of #, ., S and E"; }
     default: { const $s$1 = raceOf(text, $s.value); switch ($s$1.tag) {
   case "Refused": { return $s$1.why; }
-  default: { const $s$2 = solve($s$1.race, most, least); switch ($s$2.tag) {
+  default: { const $s$2 = solve(counter, text, $s$1.race, most, least); switch ($s$2.tag) {
   case "None": { return "refused: a table of distances failed its test"; }
   default: return shown($s$2.value);
 } }
@@ -1932,7 +2001,21 @@ function argumentBy(s, usual) {
   return String$whas$wEq.eq(s, "") ? Some(usual) : String$whas$wEq.eq(digitsText(numDigits(numGuess(s))), s) ? Some(numGuess(s)) : None;
 }
 
-function runDay(most, usual) {
+function longest(given, usual) {
+  return longestBy(word(given, 2n), usual);
+}
+
+function longestBy(s, usual) {
+  return String$whas$wEq.eq(s, "") ? Some(usual) : String$whas$wEq.eq(digitsText(numDigits(numGuess(s))), s) ? atMostThousand(numGuess(s).bin) : None;
+}
+
+function atMostThousand(n) {
+  return binLeBy(n, thousand.bin, false) ? Some(intToNat(binInt(n))) : None;
+}
+
+const thousand = numOfDigits(D1, Cons(D0, Cons(D0, Cons(D0, Nil))));
+
+function runDay(counter, most, usual) {
   const given = args();
   const path = ((($sw) => {
   switch ($sw.tag) {
@@ -1963,13 +2046,19 @@ function runDay(most, usual) {
   ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(((($sw) => {
   switch ($sw.tag) {
     case "None": { return "refused: the least saving is not a number"; }
-    default: { let least = $sw.value; return isZero(least.bin) ? "refused: a cheat has to save something" : report(text, most, least.bin); }
+    default: { let least = $sw.value; {
+  const $sw = longest(given, most);
+  switch ($sw.tag) {
+    case "None": { return "refused: the longest cheat is not a number up to 1000"; }
+    default: { let k = $sw.value; return isZero(least.bin) ? "refused: a cheat has to save something" : report(counter, text, k, least.bin); }
+  }
+} }
   }
 }))(argument(given, 1n, usual)));
   return {};
 }
 
 function main() {
-  return runDay(two, hundred);
+  return runDay(part1$m$count, two, hundred);
 }
 main();

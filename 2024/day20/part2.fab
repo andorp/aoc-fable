@@ -1,0 +1,178 @@
+// 2024 Day 20, part 2: how many cheats of at most 20 picoseconds save at least 100.
+//
+//   fable run 2024/day20/part2.fab 2024/day20/example 50      # 285
+//   fable run 2024/day20/part2.fab 2024/day20/example 72      # 29
+//   fable run 2024/day20/part2.fab 2024/day20/input
+//
+// The second argument is the least saving that counts, 100 if there is none, and a third one is the longest cheat, 20 if there is none. The tutorial is
+// 2024/day20/README.md, under "Part 2".
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day20/part2.md)
+// ===========================================================================
+//
+//   (a) "permits a single cheat that instead lasts at most 20 picoseconds"      -> `twenty`, in the place of part 1's 2. The specification had it as a parameter.
+//   (b) "Because this cheat has the same start and end positions as the one above, it's the same cheat, even though the path taken during the cheat is different"
+//                              -> `Cheat`, a pair of places, as in part 1
+//   (c) "cheats can last any amount of time up to and including 20 picoseconds (but can still only end when the program is on normal track)"
+//                              -> k <= 20, and the rest of the race is a walk over track (`Saves`, as in part 1)
+//   (d) "Any cheat time not used is lost; it can't be saved for another cheat later"
+//                              -> one cheat in a race: `Saves` has one part that walls don't stop
+//   (e) "How many cheats would save you at least 100 picoseconds?"              -> the number that `Answer` holds
+//
+// So the question is part 1's at another number, and part 1's program answers it, in 6 seconds. New here is a faster count, with its own proof: up to 841 places lie
+// around each start, and the program no longer adds anything up for a pair of places. It compares once.
+
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, intToNat } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { idIsTrue } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { Pos, MkPos, Labelled, MkLabelled, atPos } from "../../lib/grid.fab"
+import { Bin, BZ, B0, B1, toNat, add, addSound, binLeq, binLeqIs, natBin, natBinSound, sub } from "../../lib/bin.fab"
+import { subIs, countdown, underAt, countdownAt } from "../../lib/binsub.fab"
+import { plusAssoc, plusComm } from "../../lib/natprops.fab"
+import { nth } from "../../lib/list.fab"
+import { HowMany, sameHowMany } from "../../lib/howmany.fab"
+import { labelIn } from "../../lib/walk.fab"
+import { Distances, distanceAt, distancesBy } from "../../lib/distances.fab"
+import { taxi } from "../../lib/taxicab.fab"
+import { MkDuo, Meets, meetsBy } from "../../lib/nearpairs.fab"
+import { hits, reachTest, reachPairs, reachPairsIs } from "../../lib/reachpairs.fab"
+import { runDay, hundred, two, Tile, isTrack, Race, track, Cheat, Saves, Saving, Answer, L, pays, byLabels, savesBy, passesBy, fairIs, noRace, around, aroundS, aroundE, corner, cornerS, cornerE } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. What may be left
+// ---------------------------------------------------------------------------
+
+// Challenge: "up to and including 20 picoseconds", "at least 100 picoseconds". A cheat starts a picoseconds after the race, and `spent` is a with the picoseconds to save on
+// top. The list says for k = 0, 1, 2, … how far from the end a cheat of k picoseconds may stop: fair - spent - k. It has no entry for a cheat that is too long, and none
+// where nothing is left.
+function budgetBy(most : Nat, spent : Bin, fair : Bin) -> List<Bin> = binLeq(spent, fair) ? countdown(S(most), sub(fair, spent)) : Nil
+function budget(most : Nat, least : Bin, fair : Bin) -> (L) -> List<Bin> = (x : L) => switch labelIn<Tile>(Some(x)) { None => Nil; Some(a) => budgetBy(most, add(least, a), fair); }
+// Helper: a place where the cheat may stop is on track, and no further from the end than the entry allows
+function near(t : Bin, y : L) -> Bool = switch labelIn<Tile>(Some(y)) { None => false; Some(b) => binLeq(b, t); }
+
+// THE LIST IS RIGHT: b is within the k-th entry exactly if part 1's sum fits
+erased function leqBoth(a : Nat, x : Nat, y : Nat) -> Id<Bool>[natLeq(natAdd(a, x), natAdd(a, y)), natLeq(x, y)] = switch a { Z => Refl; S(p) => leqBoth(p, x, y); }
+erased function tooMuch(a : Nat, x : Nat, c : Nat) -> (e : Id<Bool>[natLeq(a, c), false]) -> Id<Bool>[natLeq(natAdd(a, x), c), false] = switch a {
+  Z => (e) => switch e { };
+  S(p) => switch c { Z => (e) => Refl; S(q) => (e) => tooMuch(p, x, q)(e); };
+}
+erased function sumIsNat(spent : Bin, k : Nat, b : Bin) -> Id<Nat>[toNat(add(spent, add(natBin(k), b))), natAdd(toNat(spent), natAdd(k, toNat(b)))] =
+  trans(addSound(spent, add(natBin(k), b)), cong((z : Nat) => natAdd(toNat(spent), z), trans(addSound(natBin(k), b), cong((z : Nat) => natAdd(z, toNat(b)), natBinSound(k)))))
+erased function paysIs(spent : Bin, fair : Bin, k : Nat, b : Bin) -> Id<Bool>[binLeq(add(spent, add(natBin(k), b)), fair), natLeq(natAdd(toNat(spent), natAdd(k, toNat(b))), toNat(fair))] =
+  trans(binLeqIs(add(spent, add(natBin(k), b)), fair), cong((z : Nat) => natLeq(z, toNat(fair)), sumIsNat(spent, k, b)))
+erased function budgetIs(most : Nat, spent : Bin, fair : Bin, k : Nat, b : Bin) -> Id<Bool>[underAt(b, nth<Bin>(budgetBy(most, spent, fair), k)), pays(most, spent, fair, k, b)] =
+  budgetIsBy(most, spent, fair, k, b, binLeq(spent, fair), Refl)
+erased function budgetIsBy(most : Nat, spent : Bin, fair : Bin, k : Nat, b : Bin, fits : Bool, e : Id<Bool>[binLeq(spent, fair), fits])
+    -> Id<Bool>[underAt(b, nth<Bin>(fits ? countdown(S(most), sub(fair, spent)) : Nil, k)), pays(most, spent, fair, k, b)] {
+  if (fits) {
+    return trans(countdownAt(S(most), sub(fair, spent), k, b), cong((z : Bool) => natLeq(k, most) ? z : false,
+      trans(sym(leqBoth(toNat(spent), natAdd(k, toNat(b)), toNat(sub(fair, spent)))),
+        trans(cong((z : Nat) => natLeq(natAdd(toNat(spent), natAdd(k, toNat(b))), z), trans(plusComm(toNat(spent), toNat(sub(fair, spent))), subIs(fair, spent, idIsTrue(binLeq(spent, fair), e)))),
+          sym(paysIs(spent, fair, k, b))))));
+  }
+  return trans(neverPays(natLeq(k, most)), cong((z : Bool) => natLeq(k, most) ? z : false, sym(trans(paysIs(spent, fair, k, b), tooMuch(toNat(spent), natAdd(k, toNat(b)), toNat(fair))(trans(sym(binLeqIs(spent, fair)), e))))));
+}
+erased function neverPays(c : Bool) -> Id<Bool>[false, c ? false : false] { if (c) { return Refl; } return Refl; }
+
+// ---------------------------------------------------------------------------
+// 2. The count, and its proof
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many cheats would save you at least 100 picoseconds?" Around each place of the first table, the places of the second one, with its list.
+function cheats(most : Nat, least : Bin, fair : Bin, g : List<List<L>>, h : List<List<L>>) -> Int = reachPairs<L, L, Bin>(budget(most, least, fair), near, g, h)
+
+// The test of lib/reachpairs.fab, in part 1's terms: the two distances
+function Reached(most : Nat, least : Bin, fair : Bin) -> (Pos, L) -> (Pos, L) -> Bool = reachTest<L, L, Bin>(budget(most, least, fair), near)
+erased function noLabel(j : Tile, o : Option<Bin>, m : Option<Option<Bin>>, e : Id<Option<Bin>>[labelIn<Tile>(Some(MkLabelled(j, m))), None]) -> Id<Bool>[hits<Bin, L>(near, o, MkLabelled(j, m)), false] = switch o {
+  None => Refl;
+  Some(t) => cong((z : Option<Bin>) => underLabel(z, t), e);
+}
+function underLabel(o : Option<Bin>, t : Bin) -> Bool = switch o { None => false; Some(b) => binLeq(b, t); }
+erased function withLabel(j : Tile, o : Option<Bin>, b : Bin) -> Id<Bool>[hits<Bin, L>(near, o, MkLabelled(j, Some(Some(b)))), underAt(b, o)] = switch o { None => Refl; Some(t) => Refl; }
+erased function reachedIs(most : Nat, least : Bin, fair : Bin, p : Pos, q : Pos, ox : Option<L>, oy : Option<L>)
+    -> Id<Bool>[meetsBy<L, L>(Reached(most, least, fair), p, ox, q, oy), byLabels(most, least, fair, taxi(p, q), labelIn<Tile>(ox), labelIn<Tile>(oy))] = switch ox {
+  None => Refl;
+  Some(x) => switch x { MkLabelled(i, l) => switch l {
+    None => switch oy { None => Refl; Some(y) => Refl; };
+    Some(o) => switch o {
+      None => switch oy { None => Refl; Some(y) => Refl; };
+      Some(a) => switch oy { None => Refl; Some(y) => switch y { MkLabelled(j, m) => switch m {
+        None => noLabel(j, nth<Bin>(budgetBy(most, add(least, a), fair), taxi(p, q)), None, Refl);
+        Some(u) => switch u {
+          None => noLabel(j, nth<Bin>(budgetBy(most, add(least, a), fair), taxi(p, q)), Some(None), Refl);
+          Some(b) => trans(withLabel(j, nth<Bin>(budgetBy(most, add(least, a), fair), taxi(p, q)), b), budgetIs(most, add(least, a), fair, taxi(p, q), b));
+        };
+      }; }; };
+    };
+  }; };
+}
+
+// THE COUNT: the pairs that pass are the cheats that save enough, by the two halves of part 1's proof
+erased function cheatsAre(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Bin, fair : Bin, ds : Distances<Tile>(track(g), start), de : Distances<Tile>(track(g), end))
+    -> HowMany<Cheat>(Saving(g, start, end, most, toNat(least), toNat(fair)), cheats(most, least, fair, ds.rows, de.rows)) =
+  sameHowMany<Cheat>(Meets<L, L>(Reached(most, least, fair), ds.rows, de.rows), Saving(g, start, end, most, toNat(least), toNat(fair)), cheats(most, least, fair, ds.rows, de.rows),
+    reachPairsIs<L, L, Bin>(budget(most, least, fair), near, ds.rows, de.rows),
+    (c, h) => reachedSaves(g, start, end, most, least, fair, ds, de, c)(h), (c, h) => savesReached(g, start, end, most, least, fair, ds, de, c)(h))
+erased function reachedSaves(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Bin, fair : Bin, ds : Distances<Tile>(track(g), start), de : Distances<Tile>(track(g), end), c : Cheat)
+    -> (h : Meets<L, L>(Reached(most, least, fair), ds.rows, de.rows)(c)) -> Saves(g, start, end, most, toNat(least), toNat(fair), c) = switch c {
+  MkDuo(p, q) => (h) => savesBy(g, start, end, most, least, fair, ds, de, p, q, distanceAt<Tile>(ds.rows, p), Refl, distanceAt<Tile>(de.rows, q), Refl)(
+    transport<Bool>((b : Bool) => IsTrue(b), reachedIs(most, least, fair, p, q, atPos<L>(ds.rows, p), atPos<L>(de.rows, q)))(h));
+}
+erased function savesReached(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Bin, fair : Bin, ds : Distances<Tile>(track(g), start), de : Distances<Tile>(track(g), end), c : Cheat)
+    -> (h : Saves(g, start, end, most, toNat(least), toNat(fair), c)) -> Meets<L, L>(Reached(most, least, fair), ds.rows, de.rows)(c) = switch c {
+  MkDuo(p, q) => (h) => transport<Bool>((b : Bool) => IsTrue(b), sym(reachedIs(most, least, fair, p, q, atPos<L>(ds.rows, p), atPos<L>(de.rows, q))))(passesBy(g, start, end, most, least, fair, ds, de, p, q, h));
+}
+
+// ---------------------------------------------------------------------------
+// 3. The program: part 1's, with this count
+// ---------------------------------------------------------------------------
+
+// Helper: the two tables give part 1's `Answer`, whose type asks for the proof about this number
+function countOut(text : List<String>, race : Race(text), most : Nat, least : Bin, ds : Distances<Tile>(track(race.read.items), race.start), de : Distances<Tile>(track(race.read.items), race.end)) -> Answer(text, most, least) =
+  countOutBy(text, race, most, least, ds, de, distanceAt<Tile>(ds.rows, race.end), Refl)
+function countOutBy(erased text : List<String>, race : Race(text), most : Nat, least : Bin, ds : Distances<Tile>(track(race.read.items), race.start), de : Distances<Tile>(track(race.read.items), race.end),
+    o : Option<Bin>, erased e : Id<Option<Bin>>[distanceAt<Tile>(ds.rows, race.end), o]) -> Answer(text, most, least) = switch o {
+  None => NoRace(race, (n, w) => noRace(race.read.items, race.start, race.end, ds, e, n, w));
+  Some(fair) => Counted(race, fair, cheats(most, least, fair, ds.rows, de.rows), fairIs(race.read.items, race.start, race.end, ds, fair, e), cheatsAre(race.read.items, race.start, race.end, most, least, fair, ds, de));
+}
+
+// ---------------------------------------------------------------------------
+// 4. Pins
+// ---------------------------------------------------------------------------
+
+// Part 1's two small maps, with their tables, counted this way. A cheat of at most 2 picoseconds first, then longer ones.
+function smallOut(g : List<List<Tile>>, start : Pos, end : Pos, hs : List<List<Option<Bin>>>, he : List<List<Option<Bin>>>, most : Nat, least : Bin) -> Option<Int> =
+  switch distancesBy<Tile>(isTrack, g, track(g), (p : Pos) => Refl, start, hs) {
+    None => None;
+    Some(ds) => switch distancesBy<Tile>(isTrack, g, track(g), (p : Pos) => Refl, end, he) {
+      None => None;
+      Some(de) => switch distanceAt<Tile>(ds.rows, end) { None => None; Some(fair) => Some(cheats(most, least, fair, ds.rows, de.rows)); };
+    };
+  }
+const oneThrough : Id<Option<Int>>[smallOut(around, MkPos(Z, Z), MkPos(Z, two), aroundS, aroundE, two, B0(B1(BZ))), Some(1)] = Refl;
+const noneSavesThree : Id<Option<Int>>[smallOut(around, MkPos(Z, Z), MkPos(Z, two), aroundS, aroundE, two, B1(B1(BZ))), Some(0)] = Refl;
+const twoCheats : Id<Option<Int>>[smallOut(corner, MkPos(S(Z), Z), MkPos(two, two), cornerS, cornerE, two, B1(BZ)), Some(2)] = Refl;
+// Two walls in a row, and the way around them takes 5:  S##E
+//                                                       ....
+// Straight through takes 3. So the cheat that saves 2 is there for those who may cheat for 3 picoseconds, and not for 2.
+const wide : List<List<Tile>> = Cons(Cons(StartTile, Cons(Wall, Cons(Wall, Cons(EndTile, Nil)))), Cons(Cons(Track, Cons(Track, Cons(Track, Cons(Track, Nil)))), Nil));
+const b1 : Option<Bin> = Some(B1(BZ));
+const b2 : Option<Bin> = Some(B0(B1(BZ)));
+const b3 : Option<Bin> = Some(B1(B1(BZ)));
+const b4 : Option<Bin> = Some(B0(B0(B1(BZ))));
+const b5 : Option<Bin> = Some(B1(B0(B1(BZ))));
+const wideS : List<List<Option<Bin>>> = Cons(Cons(Some(BZ), Cons(None, Cons(None, Cons(b5, Nil)))), Cons(Cons(b1, Cons(b2, Cons(b3, Cons(b4, Nil)))), Nil));
+const wideE : List<List<Option<Bin>>> = Cons(Cons(b5, Cons(None, Cons(None, Cons(Some(BZ), Nil)))), Cons(Cons(b4, Cons(b3, Cons(b2, Cons(b1, Nil)))), Nil));
+const threeLong : Id<Option<Int>>[smallOut(wide, MkPos(Z, Z), MkPos(Z, S(two)), wideS, wideE, S(two), B0(B1(BZ))), Some(1)] = Refl;
+const twoShort : Id<Option<Int>>[smallOut(wide, MkPos(Z, Z), MkPos(Z, S(two)), wideS, wideE, two, B0(B1(BZ))), Some(0)] = Refl;
+
+// Challenge: "at most 20 picoseconds"
+const twenty : Nat = intToNat(20);
+
+// Challenge: "How many cheats would save you at least 100 picoseconds?"
+effect function main() -{IO}-> Unit = runDay(countOut, twenty, hundred)!

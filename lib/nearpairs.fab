@@ -326,4 +326,5 @@ erased function nearPairsIs<A, B>(w : Nat, t : (Pos, A) -> (Pos, B) -> Bool, clo
       (r, line) => fromLineIs<A, B>(t, w, close, h, r, line), g),
     (d, a) => toMeets<A, B>(t, g, h, d, a), (d, m) => fromMeets<A, B>(t, g, h, d)(m))
 
-export { AtSome, AtOne, MkAt, Keyed, Near, sumPlaces, placeSum, sumPlacesIs, atHowMany, windowSum, windowHowMany, Duo, MkDuo, duoEq, duoSound, duoRefl, meetsBy, meets, Meets, Close, nearPairs, nearPairsIs }
+export { AtSome, AtOne, MkAt, Keyed, Near, Upon, MkUpon, Upons, uponHowMany, shiftIs, inFrom, windowBack, holdBoth, oneOrNone, InLine, InCell, FromCell, FromLine, ofCell, ofNear, ofFrom, toCol, toRow, fromCol, fromRow, toMeets, fromMeets,
+         sumPlaces, placeSum, sumPlacesIs, atHowMany, windowSum, windowHowMany, Duo, MkDuo, duoEq, duoSound, duoRefl, meetsBy, meets, Meets, Close, nearPairs, nearPairsIs }

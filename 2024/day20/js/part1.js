@@ -6542,7 +6542,7 @@ function byLabels(most, least, fair, k, oa, ob) {
   }
 }
 
-function part1$m$count(race, most, least, ds, de) {
+function part1$m$count(text, race, most, least, ds, de) {
   return countBy(race, most, least, ds, de, distanceAt(ds.rows, race.end));
 }
 
@@ -6574,7 +6574,9 @@ function raceAt(text, read, start, end) {
   return whenTrue(onlyAt(isStart, read.items, start), (s) => whenTrue(onlyAt(isEnd, read.items, end), (e) => Ready(MkRace(read, start, end)), Refused("refused: not exactly one E")), Refused("refused: not exactly one S"));
 }
 
-function solve(race, most, least) {
+const Counter = "(text : List<String>, race : Race(text), most : Nat, least : Bin, Distances<Tile>(track(race.read.items), race.start), Distances<Tile>(track(race.read.items), race.end)) -> Answer(text, most, least)";
+
+function solve(counter, text, race, most, least) {
   {
     const $sw = distancesFrom(isTrack, race.read.items, race.start);
     switch ($sw.tag) {
@@ -6583,14 +6585,14 @@ function solve(race, most, least) {
   const $sw = distancesFrom(isTrack, race.read.items, race.end);
   switch ($sw.tag) {
     case "None": { return None; }
-    default: { let de = $sw.value; return Some(part1$m$count(race, most, least, ds, de)); }
+    default: { let de = $sw.value; return Some(counter(text, race, most, least, ds, de)); }
   }
 } }
     }
   }
 }
 
-function report(text, most, least) {
+function report(counter, text, most, least) {
   {
     const $sw = readBack(render, guess, text);
     switch ($sw.tag) {
@@ -6600,7 +6602,7 @@ function report(text, most, least) {
   switch ($sw.tag) {
     case "Refused": { return $sw.why; }
     default: { let race = $sw.race; {
-  const $sw = solve(race, most, least);
+  const $sw = solve(counter, text, race, most, least);
   switch ($sw.tag) {
     case "None": { return "refused: a table of distances failed its test"; }
     default: { let answer = $sw.value; return shown(answer); }
@@ -6678,7 +6680,21 @@ function argumentBy(s, usual) {
   return String$whas$wEq.eq(s, "") ? Some(usual) : String$whas$wEq.eq(numText(numGuess(s)), s) ? Some(numGuess(s)) : None;
 }
 
-function runDay(most, usual) {
+function longest(given, usual) {
+  return longestBy(word(given, 2n), usual);
+}
+
+function longestBy(s, usual) {
+  return String$whas$wEq.eq(s, "") ? Some(usual) : String$whas$wEq.eq(numText(numGuess(s)), s) ? atMostThousand(numGuess(s).bin) : None;
+}
+
+function atMostThousand(n) {
+  return binLeq(n, thousand.bin) ? Some(intToNat(binInt(n))) : None;
+}
+
+const thousand = numOfDigits(D1, Cons(D0, Cons(D0, Cons(D0, Nil))));
+
+function runDay(counter, most, usual) {
   const given = args();
   const path = ((($sw) => {
   switch ($sw.tag) {
@@ -6701,13 +6717,19 @@ function runDay(most, usual) {
   ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(((($sw) => {
   switch ($sw.tag) {
     case "None": { return "refused: the least saving is not a number"; }
-    default: { let least = $sw.value; return isZero(least.bin) ? "refused: a cheat has to save something" : report(text, most, least.bin); }
+    default: { let least = $sw.value; {
+  const $sw = longest(given, most);
+  switch ($sw.tag) {
+    case "None": { return "refused: the longest cheat is not a number up to 1000"; }
+    default: { let k = $sw.value; return isZero(least.bin) ? "refused: a cheat has to save something" : report(counter, text, k, least.bin); }
+  }
+} }
   }
 }))(argument(given, 1n, usual)));
   return {};
 }
 
 function main() {
-  return runDay(two, hundred);
+  return runDay(part1$m$count, two, hundred);
 }
 main();

@@ -1,0 +1,87 @@
+// lib/binsub.fab: subtraction in binary, proven, and a list that counts down.
+//
+//     import { subSound, subIs, countdown, underAt, countdownAt } from "../../lib/binsub.fab"
+//
+// Written here (2024 Day 20 part 2). `sub` (lib/bin.fab) was written as a hint, to be tested by adding the difference back. It needs no test
+// if the smaller number is taken from the larger one:
+//
+//   - `subSound`: a - b - (1 if g), added to b and that 1, is a. The hypothesis is the comparison `binLeBy(b, a, g)` itself. Subtraction and comparison take the same
+//     branch at every bit, so the induction hypothesis asks for just what the comparison has left, and no fact about the order is needed.
+//   - `subIs`: the same for `sub`, from `binLeq(b, a)`.
+//   - `countdown(n, room)`: room, room - 1, … down to 0, but no more than n numbers. `countdownAt`: b is at most the k-th of them (`underAt`) exactly if k < n and k + b
+//     is at most room. So whoever walks along the list in step with k has a sum of two numbers tested with one comparison.
+//
+// A module of its own, because lib/bin.fab is loaded by almost every day, and each lemma there takes stack in the checker.
+
+import { Nat, Z, S, natAdd, natLeq, natLt } from "fable:nat"
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, trans, cong, sym } from "fable:id"
+import { idIsTrue } from "./prop.fab"
+import { dbl } from "./nat.fab"
+import { plusZero, plusSucc, dblAdd } from "./natprops.fab"
+import { Bin, BZ, B0, B1, toNat, isZero, zeroSound, binLeq, binLeBy, binLeqIs, subBy, sub } from "./bin.fab"
+import { nth } from "./list.fab"
+
+// one more if there is a borrow
+function borrowed(g : Bool, n : Nat) -> Nat = g ? S(n) : n
+
+// s + y = x, for the halves, says for the whole numbers:
+erased function evenEven(s : Nat, y : Nat, x : Nat, e : Id<Nat>[natAdd(s, y), x]) -> Id<Nat>[natAdd(dbl(s), dbl(y)), dbl(x)] = trans(sym(dblAdd(s, y)), cong((z : Nat) => dbl(z), e))
+erased function evenOdd(s : Nat, y : Nat, x : Nat, e : Id<Nat>[natAdd(s, y), x]) -> Id<Nat>[natAdd(dbl(s), S(dbl(y))), S(dbl(x))] = trans(plusSucc(dbl(s), dbl(y)), cong((z : Nat) => S(z), evenEven(s, y, x, e)))
+erased function oddOdd(s : Nat, y : Nat, x : Nat, e : Id<Nat>[natAdd(s, S(y)), x]) -> Id<Nat>[natAdd(S(dbl(s)), S(dbl(y))), dbl(x)] = trans(sym(plusSucc(dbl(s), S(dbl(y)))), evenEven(s, S(y), x, e))
+
+erased function subSound(a : Bin, b : Bin, g : Bool) -> (h : IsTrue(binLeBy(b, a, g))) -> Id<Nat>[natAdd(toNat(subBy(a, b, g)), borrowed(g, toNat(b))), toNat(a)] {
+  if (g) { return subBorrow(a, b); }
+  return subPlain(a, b);
+}
+erased function subBorrow(a : Bin, b : Bin) -> (h : IsTrue(binLeBy(b, a, true))) -> Id<Nat>[natAdd(toNat(subBy(a, b, true)), S(toNat(b))), toNat(a)] = switch a {
+  BZ => switch b { BZ => (h) => switch h { }; B0(y) => (h) => switch h { }; B1(y) => (h) => switch h { }; };
+  B0(x) => switch b {
+    BZ => (h) => oddOdd(toNat(subBy(x, BZ, true)), Z, toNat(x), subBorrow(x, BZ)(h));
+    B0(y) => (h) => oddOdd(toNat(subBy(x, y, true)), toNat(y), toNat(x), subBorrow(x, y)(h));
+    B1(y) => (h) => evenEven(toNat(subBy(x, y, true)), S(toNat(y)), toNat(x), subBorrow(x, y)(h));
+  };
+  B1(x) => switch b {
+    BZ => (h) => trans(plusSucc(dbl(toNat(x)), Z), cong((z : Nat) => S(z), plusZero(dbl(toNat(x)))));
+    B0(y) => (h) => evenOdd(toNat(subBy(x, y, false)), toNat(y), toNat(x), subPlain(x, y)(h));
+    B1(y) => (h) => cong((z : Nat) => S(z), evenEven(toNat(subBy(x, y, true)), S(toNat(y)), toNat(x), subBorrow(x, y)(h)));
+  };
+}
+erased function subPlain(a : Bin, b : Bin) -> (h : IsTrue(binLeBy(b, a, false))) -> Id<Nat>[natAdd(toNat(subBy(a, b, false)), toNat(b)), toNat(a)] = switch a {
+  BZ => switch b { BZ => (h) => Refl; B0(y) => (h) => cong((z : Nat) => dbl(z), zeroSound(y, h)); B1(y) => (h) => switch h { }; };
+  B0(x) => switch b {
+    BZ => (h) => plusZero(dbl(toNat(x)));
+    B0(y) => (h) => evenEven(toNat(subBy(x, y, false)), toNat(y), toNat(x), subPlain(x, y)(h));
+    B1(y) => (h) => oddOdd(toNat(subBy(x, y, true)), toNat(y), toNat(x), subBorrow(x, y)(h));
+  };
+  B1(x) => switch b {
+    BZ => (h) => plusZero(S(dbl(toNat(x))));
+    B0(y) => (h) => cong((z : Nat) => S(z), evenEven(toNat(subBy(x, y, false)), toNat(y), toNat(x), subPlain(x, y)(h)));
+    B1(y) => (h) => evenOdd(toNat(subBy(x, y, false)), toNat(y), toNat(x), subPlain(x, y)(h));
+  };
+}
+erased function subIs(a : Bin, b : Bin, h : IsTrue(binLeq(b, a))) -> Id<Nat>[natAdd(toNat(sub(a, b)), toNat(b)), toNat(a)] = subPlain(a, b)(h)
+
+// room, room - 1, …, 0: at most n numbers
+function oneLess(b : Bin) -> Bin = subBy(b, BZ, true)
+function countdown(n : Nat, room : Bin) -> List<Bin> = switch n { Z => Nil; S(m) => Cons(room, isZero(room) ? Nil : countdown(m, oneLess(room))); }
+function underAt(b : Bin, o : Option<Bin>) -> Bool = switch o { None => false; Some(t) => binLeq(b, t); }
+
+erased function countdownAt(n : Nat, room : Bin, k : Nat, b : Bin) -> Id<Bool>[underAt(b, nth<Bin>(countdown(n, room), k)), natLt(k, n) ? natLeq(natAdd(k, toNat(b)), toNat(room)) : false] = switch n {
+  Z => Refl;
+  S(m) => switch k { Z => binLeqIs(b, room); S(j) => downBy(m, room, j, b, isZero(room), Refl, countdownAt(m, oneLess(room), j, b)); };
+}
+erased function downBy(m : Nat, room : Bin, j : Nat, b : Bin, z : Bool, e : Id<Bool>[isZero(room), z],
+    ih : Id<Bool>[underAt(b, nth<Bin>(countdown(m, oneLess(room)), j)), natLt(j, m) ? natLeq(natAdd(j, toNat(b)), toNat(oneLess(room))) : false])
+    -> Id<Bool>[underAt(b, nth<Bin>(z ? Nil : countdown(m, oneLess(room)), j)), natLt(j, m) ? natLeq(S(natAdd(j, toNat(b))), toNat(room)) : false] {
+  if (z) { return trans(neverEither(natLt(j, m)), cong((n : Nat) => natLt(j, m) ? natLeq(S(natAdd(j, toNat(b))), n) : false, sym(zeroSound(room, idIsTrue(isZero(room), e))))); }
+  return trans(ih, cong((n : Nat) => natLt(j, m) ? natLeq(S(natAdd(j, toNat(b))), n) : false, lessIs(room, e)));
+}
+erased function neverEither(c : Bool) -> Id<Bool>[false, c ? false : false] { if (c) { return Refl; } return Refl; }
+erased function lessIs(room : Bin, e : Id<Bool>[isZero(room), false]) -> Id<Nat>[S(toNat(oneLess(room))), toNat(room)] =
+  trans(sym(trans(plusSucc(toNat(oneLess(room)), Z), cong((z : Nat) => S(z), plusZero(toNat(oneLess(room)))))),
+    subBorrow(room, BZ)(idIsTrue(isZero(room) ? false : true, cong((z : Bool) => z ? false : true, e))))
+
+export { borrowed, subSound, subIs, oneLess, countdown, underAt, countdownAt, lessIs }

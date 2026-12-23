@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""2024 Day 20 part 1 by the rules alone, without a distance table: an oracle for small maps.
+"""2024 Day 20, both parts, by the rules alone, without a distance table: an oracle for small maps.
 
-For every track place that a race can come to, the collision is switched off there: every route of one or two moves (or none) through anything is walked,
+For every track place that a race can come to, the collision is switched off there: every route of up to so many moves through anything is walked, a move at a time (as the set of places they come to),
 and each place of track it ends on is raced from to E with a search of its own. A cheat is the pair of the two places, whatever its routes.
 O(places^2): for maps of up to a few hundred places.
 
-    python3 2024/day20/reference/brute.py 2024/day20/example 1     # 44
+    python3 2024/day20/reference/brute.py 2024/day20/example 1        # 44
+    python3 2024/day20/reference/brute.py 2024/day20/example 50 20    # 285
 """
 import sys
+from functools import lru_cache
 
 
 def race(rows, a, b):
@@ -38,6 +40,7 @@ def count(rows, most, least):
     if fair is None:
         return "no way"
     cheats = set()
+    rest = lru_cache(None)(lambda q: race(rows, q, e))
     for p in places:
         a = race(rows, s, p)
         if a is None:
@@ -47,11 +50,11 @@ def count(rows, most, least):
             routes = {q for x in routes for q in moves(x)}
             ends += [(k, q) for q in routes]
         for k, q in ends:
-            b = race(rows, q, e) if tile(rows, q) != "#" else None
+            b = rest(q) if tile(rows, q) != "#" else None
             if b is not None and a + k + b + least <= fair:
                 cheats.add((p, q))
     return str(len(cheats))
 
 
 if __name__ == "__main__":
-    print(count(open(sys.argv[1]).read().splitlines(), 2, int(sys.argv[2])))
+    print(count(open(sys.argv[1]).read().splitlines(), int(sys.argv[3]) if len(sys.argv) > 3 else 2, int(sys.argv[2])))

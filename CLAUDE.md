@@ -266,6 +266,8 @@ every `trieOf`; `countFront`: how many words stand at the front of a list, each 
 From 2024 Day 20: `distances.fab` (`Distances<A>(free, from)`, a table with the exact distance to every place, `low` for no shorter walk and `real` for a walk as long, from `distancesFrom`, search and tests;
 `walkBack`: a walk turned round; `walkJoin`: two in a row; `walkFirst`, `walkOn`), `taxicab.fab` (`taxi`, `anywhere`, `hopLow`, `hopReal`: the fewest steps with no walls; `eitherWay`), `nearpairs.fab` (`nearPairs` + `nearPairsIs`: pairs of places
 of two grids that pass a test, counted with a window; `atHowMany`, `windowHowMany`: a sum over a list, or a window of it, as a `HowMany`).
+From its part 2: `reachpairs.fab` (`reachPairs` + `reachPairsIs`: the same pairs when the test is a list with one entry per distance, counted by walking outward with no distance computed; `outFrom` + `outHowMany`: such a walk along
+any list, `ends`: what is left of the list after each step), `binsub.fab` (`subIs`: `bin.fab`'s `sub` proven when `binLeq` says that it fits; `countdown` + `countdownAt`: room, room − 1, …, the k-th entry bounds b exactly if k + b fits).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -528,7 +530,8 @@ obstacles is one past fewer), so that part 1's program, asked twice, settles a c
 a dynamic program that is total and proven, its table a family over the suffixes whose entries are proofs or refutations, so that a count needs no test at the end, with a trie that three theorems reduce to the list of its words (2024 Day 19), and the same table with a proven count per entry, where counting needs an invariant that finding didn't (no word in the trie twice), so that "it holds exactly these words" is a complete
 description for one part and not for the other (2024 Day 19 part 2), and a table that is exact at every place, since a count needs every entry: each label a bound for every walk and the length of some walk, by two local tests, with the distances to
 the end from a search at the end and a theorem that turns walks round, a rule that is switched off as a parameter of the walk ("through walls" is a walk where every place is free), and "look only near" as a theorem for any test
-that passes near places only (2024 Day 20).
+that passes near places only (2024 Day 20), and a test made cheap by a table of what may still be left, one entry per distance, proven equal to the sum it replaces, with one outward walk used for the rows and along each row, the counting function a
+parameter of the program whose type asks for the proof (2024 Day 20 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2406,6 +2409,15 @@ effect function main() -{IO}-> Unit {
 - **A hypothesis can be stated about all elements of a family of predicates**: `F : (Nat, A) -> (C) -> Prop` with `each : (i : Nat, x : A) -> HowMany<C>(F(i, x), cnt(i, x))` and `key : (C) -> Nat` makes one induction serve four nested sums. Write the implicits of
   the family's constructor out (`MkUpon<A, C, F, i, xs, c>(…)`), as for `AnyOf` above.
 - **"One way or the other" with an `Id` in it** needs its own `prop` with `Id` fields (`Either`, `lib/taxicab.fab`): `Or` takes propositions, and an `Id` lives in `Type`.
+
+### The release, 0.48.1 (2024 Day 20 part 2)
+
+- **Vary the puzzle's constant on the puzzle's example.** The numbers that the text gives for 20 picoseconds are the same for 19 and 21. The proofs don't know the constant either, so look for an argument where it shows (`example-20`), and keep a case whose size
+  exceeds the window: our first such case counted 0 for every length.
+- **If two functions recurse alike, use one as the precondition of the other.** `subBy(a, b, g)` is right if `binLeBy(b, a, g)`: both pass on the same borrow, so the hypothesis computes to the next step's and no inequality about halves is needed.
+- **Make the function that is replaced a parameter with its result type** (`Counter`, ending in `Answer(text, most, least)`): the faster version has to bring the same proof, and the old program stays as it is.
+- **Write the equation of the fast test for every yes and no** (`Id<Bool>[…]`): a count needs both, and then the old proofs (`savesBy`, `passesBy`) are used unchanged.
+- **Run the old proven program at the new size first.** It gave the answer in 6 s, and was a second oracle for the fast one on the input.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

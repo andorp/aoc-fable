@@ -210,3 +210,162 @@ python3 2024/day20/reference/sweep.py                                 # random m
 - **That the searches leave a table that passes.** A bug there is a refusal, never a wrong number.
 - **Two refusals are our choice.** A least saving of 0 is refused, because the puzzle doesn't say whether "no cheat at all" is a cheat that saves 0. A second `S` or `E` is refused as well.
 - **The stack and the compiler.**
+
+# Part 2: the same question at another number, and a walk that no longer adds
+
+**Puzzle.** A cheat may now last up to 20 picoseconds. How many cheats save at least 100? In the example 285 cheats save at least 50, and 29 at least 72. The reference
+([`reference/part2.py`](reference/part2.py)) gives **1033983** for our input.
+
+The specification doesn't change. "At most 2" was a parameter of `Saves`, of `Answer` and of the program, and nothing said that a cheat goes *through one wall*. A cheat is still a pair of places, "even though the path taken during
+the cheat is different". So part 1's program answers part 2, with its proofs:
+
+```
+node 2024/day20/js/part1.opt.js 2024/day20/input 100 20     # 1033983, in 6 s
+```
+
+(The third argument is new: the longest cheat.) What is left is to make it fast without losing the proof.
+
+Today's ideas:
+
+- **Precompute the answers to the comparison, not the sum.** A list with one entry per length of a cheat replaces the distance, the additions and the test of the length.
+- **One walk, used twice.** "Outward from a position, with one entry per step" is a statement about a list. It works for the places of a row and for the rows of a map.
+- **A subtraction that is proven by its own comparison.**
+
+## 9. Where six seconds go
+
+A window of 20 steps has 841 places. On our map that makes 7.3 million places for the 9,465 starts, 3.5 million of them track. For each of those, part 1 computes `taxi(p, q)` on unary numbers, turns it into binary, adds twice and compares.
+All of it is repeated work. The next place of a row is one step further from the start than this one.
+
+For one start with a picoseconds behind it, the test is
+
+> k ≤ 20 and 100 + a + k + b ≤ fair
+
+where k is the taxicab distance and b the distance to the end. Only k and b vary. So write down for k = 0, 1, 2, … how large b may be, once per start:
+
+```fable
+function budgetBy(most : Nat, spent : Bin, fair : Bin) -> List<Bin> = binLeq(spent, fair) ? countdown(S(most), sub(fair, spent)) : Nil
+```
+
+`countdown(n, room)` is room, room − 1, …, down to 0, but at most n numbers. The list ends where a cheat gets too long or where nothing is left. Either way there is no entry, and no entry means no. The two conditions have become the length of a list, and a
+place needs one comparison, `binLeq(b, t)`.
+
+That it says the same is a theorem, an equation between two `Bool`s, so it holds for yes and for no:
+
+```fable
+erased function budgetIs(most : Nat, spent : Bin, fair : Bin, k : Nat, b : Bin) -> Id<Bool>[underAt(b, nth<Bin>(budgetBy(most, spent, fair), k)), pays(most, spent, fair, k, b)] =
+  budgetIsBy(most, spent, fair, k, b, binLeq(spent, fair), Refl)
+```
+
+`pays` is part 1's test, with its sum.
+
+## 10. Subtraction
+
+The release's `fable:bin` has a proven subtraction, over numbers of its own whose meaning is an `Int`. Ours mean a `Nat`, and until today `sub` in [`lib/bin.fab`](../../lib/bin.fab) was a hint, tested afterwards by adding the difference back. Here that would be a second test per start with nothing sensible to do when it fails. A proof is better, and it turned out to be short
+([`lib/binsub.fab`](../../lib/binsub.fab), new):
+
+```fable
+erased function subSound(a : Bin, b : Bin, g : Bool) -> (h : IsTrue(binLeBy(b, a, g))) -> Id<Nat>[natAdd(toNat(subBy(a, b, g)), borrowed(g, toNat(b))), toNat(a)] {
+```
+
+Subtraction only makes sense if b, and the borrow g, fit into a. We could have written that with `natLeq`, and then needed a lemma for each bit about halves of inequalities. Instead the hypothesis is the comparison *function* that the library already had.
+`binLeBy(b, a, g)` and `subBy(a, b, g)` go through the bits together and pass on the same borrow in every case. So after a `switch` on both numbers the hypothesis has computed to what the recursive call needs. **If two functions recurse alike, use one as
+the precondition of the other.**
+
+## 11. The valley
+
+Take one row of the map, a start in column m, and its list t₀, t₁, t₂, …. The places of the row need the entries
+
+> … t₂ t₁ t₀ t₁ t₂ …
+
+with t₀ at column m: a valley. It is `reverseOnto(rest, ks)` for ks = t₀, rest. The rest is alignment: if the valley sticks out on the left of the map, drop its first entries, and otherwise drop the places of the row in front of it.
+
+```fable
+function along<K, A>(add : (K, A, Int) -> Int, ks : List<K>, xs : List<A>, acc : Int) -> Int = switch ks { Nil => acc; Cons(k, more) => switch xs { Nil => acc; Cons(x, rest) => along(add, more, rest, add(k, x, acc)); }; }
+function outBy<K, A>(add : (K, A, Int) -> Int, m : Nat, v : Nat, vs : List<K>, xs : List<A>, acc : Int) -> Int = along(add, dropNat(natSub(v, m), vs), dropNat(natSub(m, v), xs), acc)
+```
+
+The loop needs no position and no distance, and it stops at the end of the row or of the valley.
+
+For the rows it is the same walk. The row that is i lines away has i steps less left, so its entry is the list without its first i elements. `ends(ks)` lists those: ks, its tail, the tail of that, …. The walk over the rows hands each row its list, and
+the walk along the row uses it:
+
+```fable
+function lineAdd<K, B>(s : (K, B) -> Bool, c : Nat) -> (List<K>, List<B>, Int) -> Int = (us : List<K>, line : List<B>, acc : Int) => outFrom<K, B>(cellAdd<K, B>(s), c, us, line, acc)
+```
+
+This is [`lib/reachpairs.fab`](../../lib/reachpairs.fab) (new), and `outHowMany` is its theorem: the walk from m counts what belongs to position i with the entry at `apart(m, i)`, for every i. Truncated subtractions are where off-by-one errors live, so here is all of the arithmetic:
+
+- `valleyAt`: place j of the valley holds entry `apart(v, j)`, where v is where t₀ is.
+- `apartSame`: after the two drops, entry j and element j are equally far from their centres: `apart(v, (v − m) + j)` is `apart(m, (m − v) + j)`.
+
+Both split on whether one number is before or after the other. In part 1 that was a `prop` (`Either`). Here an `Id` follows from it, and a `prop` may not be taken apart for that, so it is a `data`:
+
+```fable
+data Side[v : Nat, j : Nat] { After<v : Nat, j : Nat>(d : Nat, e : Id<Nat>[natAdd(v, d), j]) -> Side[v, j] | Before<v : Nat, j : Nat>(q : Nat, e : Id<Nat>[v, S(natAdd(q, j))]) -> Side[v, j] }
+```
+
+It is only used in erased code, so it costs nothing either.
+
+`reachPairsIs` then says for a whole map what `nearPairsIs` said in part 1, with the same specification `Meets`. The day's own proof is `reachedIs`, a case split on the labels that ends in `budgetIs`, and the two halves of part 1 (`savesBy`, `passesBy`), used unchanged:
+
+```fable
+function cheats(most : Nat, least : Bin, fair : Bin, g : List<List<L>>, h : List<List<L>>) -> Int = reachPairs<L, L, Bin>(budget(most, least, fair), near, g, h)
+```
+
+The program is part 1's as well. `runDay` takes the counting function as a parameter, whose type ends in `Answer(text, most, least)`. A faster count without its proof doesn't fit there.
+
+## 12. What it costs
+
+| | part 1's count | this one |
+|---|---|---|
+| cheats of 2 picoseconds | 0.38 s | 0.27 s |
+| cheats of 20 | 5.7 s | 0.98 s |
+
+Whole runs on our input, `--opt`; the plain bundle takes as long. About a quarter of a second of each is reading, the two searches and their tests. The rest of the second at 20 is 3.5 million comparisons of numbers of up to 14 bits, a bit at a time from the lowest: in a profile, the
+walk along a row is 32% and `binLeBy` 30%. The reference, which lets numpy compare a whole map per offset, takes 0.2 s. A second is more than we aim for, but the cheap improvements are used up: skipping an intermediate `Option` per place changed nothing. A
+comparison from the highest bit would decide sooner. It needs numbers of a fixed width.
+
+Generated maps, with a least saving of 4: a single path on 141 × 141 (the size of the input) 1.0 s, a maze with loops on 201 × 201 2.1 s, an empty room of 141 × 141 1.6 s, one row of 20,000 places 2.1 s, and a maze of 421 × 421 13.6 s and 590 MB. A row is walked from its start to where the valley begins, so wide maps cost more than their number of places suggests.
+
+`fable check part2.fab` takes about 30 s. 20 of them are part 1, which is checked again because part 2 imports it.
+
+## 13. Pins
+
+Part 1's two maps go through the new count, with the same results. A third one has two walls in a row:
+
+```fable
+const threeLong : Id<Option<Int>>[smallOut(wide, MkPos(Z, Z), MkPos(Z, S(two)), wideS, wideE, S(two), B0(B1(BZ))), Some(1)] = Refl;
+const twoShort : Id<Option<Int>>[smallOut(wide, MkPos(Z, Z), MkPos(Z, S(two)), wideS, wideE, two, B0(B1(BZ))), Some(0)] = Refl;
+```
+
+The puzzle's own numbers are weaker than they look. In the example, 285 cheats save at least 50 whether a cheat may last 19, 20 or 21 picoseconds, and 29 save at least 72. The length only shows for savings up to 32. From the reference, at least 20: 1418, 1449 and 1469. On the input it matters: 909497,
+1033983 and 1166527. So `twenty` is read from the puzzle's text and held only by two cases in [`results.md`](results.md) that agree with the brute force: `example-20`, and `wider-than-a-window`, where 19, 20 and 21 give 2, 3 and 4.
+
+## Running part 2
+
+```
+fable run 2024/day20/part2.fab 2024/day20/example 50      # 285
+fable run 2024/day20/part2.fab 2024/day20/example 72      # 29
+fable run 2024/day20/part2.fab 2024/day20/input
+scripts/run.sh 2024 20 2
+python3 2024/day20/reference/brute.py 2024/day20/example 50 20    # by the rules alone
+python3 2024/day20/reference/sweep2.py                            # random maps and lengths, against the brute force
+```
+
+On a small map 20 steps lead everywhere, and a sweep at 20 would never test the edge of the window. `sweep2.py` therefore draws the length as well, and makes a quarter of its maps longer than a window. On 120 maps both bundles, `part2.py` and `brute.py` agree; 35 of them have a cheat of exactly the greatest length, and on 40 a longer one would count.
+
+## Try breaking part 2
+
+- **One entry too few** (`countdown(most, …)`): `budgetIsBy` proves something about `countdown(S(most), …)`, and `cannot unify` shows both.
+- **Subtract without asking** (no `binLeq(spent, fair)`): refused at `budgetIs`. `sub` returns garbage when the larger number is taken away, and `subIs` asks for the comparison.
+- **Go on below 0** (no `isZero(room)` in `countdown`): refused at `countdownAt`.
+- **Forget the left edge** (`vs` in place of `dropNat(natSub(v, m), vs)` in `outBy`): refused at `outFromIs`, which relates the loop to the sum that the theorem is about.
+- **A square window** (each row gets the whole list, not what is left): refused at `endsAt`.
+- **`<` in place of `≤`** in `near`: `withLabel` is no longer `Refl`.
+- **A place without a label counts** (`None => true` in `near`): refused at `noLabel`.
+- **Exchange the two tables** in `countOutBy`: `cannot unify HowMany<Cheat>(…, cheats(most, least, fair, ds.rows, de.rows)) with HowMany<Cheat>(…, cheats(most, least, fair, de.rows, ds.rows))`.
+
+## What is *not* proven in part 2
+
+The same as in part 1, and that `main` asks for 20. Nothing about the faster count is assumed: `cheatsAre` proves the same statement about it as `countIs` does about part 1's.
+The limit of 1,000 for the third argument is our choice, since the length is a unary number.

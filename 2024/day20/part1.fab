@@ -4,7 +4,7 @@
 //   fable run 2024/day20/part1.fab 2024/day20/example 20      # 5
 //   fable run 2024/day20/part1.fab 2024/day20/input
 //
-// The second argument is the least saving that counts, 100 if there is none. The tutorial is 2024/day20/README.md. Each definition
+// The second argument is the least saving that counts, 100 if there is none. A third one is the longest cheat, 2 if there is none. The tutorial is 2024/day20/README.md. Each definition
 // below has a "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
 //
 // ===========================================================================
@@ -35,13 +35,13 @@ import { args } from "fable:env"
 import { showInt } from "fable:int"
 import { List, Cons, Nil, map, joinWith } from "fable:list"
 import { Option, None, Some, isNone } from "fable:option"
-import { Nat, Z, S, natAdd, natLeq, natLt } from "fable:nat"
+import { Nat, Z, S, natAdd, natLeq, natLt, intToNat } from "fable:nat"
 import { IsTrue, Absurd, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { both, andL, andR, idIsTrue, isTrueId } from "../../lib/prop.fab"
 import { transport } from "../../lib/id.fab"
 import { Pos, MkPos, where, posListEq, Labelled, MkLabelled, atPos } from "../../lib/grid.fab"
-import { Bin, BZ, B0, B1, toNat, add, addSound, isZero, binLeq, binLeqIs, natBin, natBinSound } from "../../lib/bin.fab"
+import { Bin, BZ, B0, B1, toNat, add, addSound, isZero, binLeq, binLeqIs, natBin, natBinSound, binInt } from "../../lib/bin.fab"
 import { natLeqTrans, plusMono, natLeqRefl, plusAssoc, plusComm, leqPlusSelf, natLtIrr } from "../../lib/natprops.fab"
 import { Num, D0, D1, numOfDigits, numText, numGuess } from "../../lib/decimal.fab"
 import { Least, MkLeast, oneLeast } from "../../lib/largest.fab"
@@ -258,7 +258,7 @@ erased function noGain(more : Nat, n : Nat, fair : Nat, saved : IsTrue(natLeq(na
 // ---------------------------------------------------------------------------
 
 // Helper: the two tables give the answer
-function count(erased text : List<String>, race : Race(text), most : Nat, least : Bin, ds : Distances<Tile>(track(race.read.items), race.start), de : Distances<Tile>(track(race.read.items), race.end)) -> Answer(text, most, least) =
+function count(text : List<String>, race : Race(text), most : Nat, least : Bin, ds : Distances<Tile>(track(race.read.items), race.start), de : Distances<Tile>(track(race.read.items), race.end)) -> Answer(text, most, least) =
   countBy(text, race, most, least, ds, de, distanceAt<Tile>(ds.rows, race.end), Refl)
 function countBy(erased text : List<String>, race : Race(text), most : Nat, least : Bin, ds : Distances<Tile>(track(race.read.items), race.start), de : Distances<Tile>(track(race.read.items), race.end),
     o : Option<Bin>, erased e : Id<Option<Bin>>[distanceAt<Tile>(ds.rows, race.end), o]) -> Answer(text, most, least) = switch o {
@@ -274,18 +274,21 @@ function raceOf(text : List<String>, read : Read<List<Tile>>(render, text)) -> S
 function raceAt(text : List<String>, read : Read<List<Tile>>(render, text), start : Pos, end : Pos) -> Start(text) =
   whenTrue(onlyAt(isStart, read.items, start), (s) => whenTrue(onlyAt(isEnd, read.items, end), (e) => Ready(MkRace(read, start, end, s, e)), Refused("refused: not exactly one E")), Refused("refused: not exactly one S"))
 
+// Helper: how the pairs are counted, given the two tables. A parameter of what follows, since part 2 counts in another way. Its answer comes with its proofs.
+const Counter : Type = (text : List<String>, race : Race(text), most : Nat, least : Bin, ds : Distances<Tile>(track(race.read.items), race.start), de : Distances<Tile>(track(race.read.items), race.end)) -> Answer(text, most, least);
+
 // Challenge: "you aren't sure what the conditions of the racetrack will be like, so to give yourself as many options as possible". The searches, from S and from E.
-effect function solve(erased text : List<String>, race : Race(text), most : Nat, least : Bin) -{IO}-> Option<Answer(text, most, least)> =
+effect function solve(counter : Counter, text : List<String>, race : Race(text), most : Nat, least : Bin) -{IO}-> Option<Answer(text, most, least)> =
   switch distancesFrom<Tile>(isTrack, race.read.items, track(race.read.items), (p : Pos) => Refl, race.start)! {
     None => None;
-    Some(ds) => switch distancesFrom<Tile>(isTrack, race.read.items, track(race.read.items), (p : Pos) => Refl, race.end)! { None => None; Some(de) => Some(count(text, race, most, least, ds, de)); };
+    Some(ds) => switch distancesFrom<Tile>(isTrack, race.read.items, track(race.read.items), (p : Pos) => Refl, race.end)! { None => None; Some(de) => Some(counter(text, race, most, least, ds, de)); };
   }
 
-effect function report(text : List<String>, most : Nat, least : Bin) -{IO}-> String = switch readBack<List<Tile>>(render, guess, text) {
+effect function report(counter : Counter, text : List<String>, most : Nat, least : Bin) -{IO}-> String = switch readBack<List<Tile>>(render, guess, text) {
   None => "refused: not a map of #, ., S and E";
   Some(read) => switch raceOf(text, read) {
     Refused(why) => why;
-    Ready(race) => switch solve(text, race, most, least)! { None => "refused: a table of distances failed its test"; Some(answer) => shown(text, most, least, answer); };
+    Ready(race) => switch solve(counter, text, race, most, least)! { None => "refused: a table of distances failed its test"; Some(answer) => shown(text, most, least, answer); };
   };
 }
 
@@ -340,8 +343,14 @@ const twoCheats : Id<Option<Int>>[small(corner, MkPos(S(Z), Z), MkPos(two, two),
 function argument(given : List<String>, i : Int, usual : Num) -> Option<Num> = argumentBy(word(given, i), usual)
 function argumentBy(s : String, usual : Num) -> Option<Num> = eq(s, "") ? Some(usual) : (eq(numText(numGuess(s)), s) ? Some(numGuess(s)) : None)
 
-// Helper: the day for any length of a cheat and any usual saving. A cheat that saves 0 is refused: the puzzle doesn't say what that would be.
-effect function runDay(most : Nat, usual : Num) -{IO}-> Unit {
+// Helper: the longest cheat, as the third argument. It becomes a unary number, so a large one is refused.
+function longest(given : List<String>, usual : Nat) -> Option<Nat> = longestBy(word(given, 2), usual)
+function longestBy(s : String, usual : Nat) -> Option<Nat> = eq(s, "") ? Some(usual) : (eq(numText(numGuess(s)), s) ? atMostThousand(numGuess(s).bin) : None)
+function atMostThousand(n : Bin) -> Option<Nat> = binLeq(n, thousand.bin) ? Some(intToNat(binInt(n))) : None
+const thousand : Num = numOfDigits(D1, Cons(D0, Cons(D0, Cons(D0, Nil))));
+
+// Helper: the day for any way to count, any usual length of a cheat and any usual saving. A cheat that saves 0 is refused: the puzzle doesn't say what that would be.
+effect function runDay(counter : Counter, most : Nat, usual : Num) -{IO}-> Unit {
   const given = args()!;
   const path = switch given { Cons(p, rest) => p; Nil => "2024/day20/input"; };
   const read = readText(path)!;
@@ -349,12 +358,15 @@ effect function runDay(most : Nat, usual : Num) -{IO}-> Unit {
   const text = exactLines(switch read { Some(t) => t; None => ""; });
   print(switch argument(given, 1, usual) {
     None => "refused: the least saving is not a number";
-    Some(least) => isZero(least.bin) ? "refused: a cheat has to save something" : report(text, most, least.bin)!;
+    Some(least) => switch longest(given, most) {
+      None => "refused: the longest cheat is not a number up to 1000";
+      Some(k) => isZero(least.bin) ? "refused: a cheat has to save something" : report(counter, text, k, least.bin)!;
+    };
   });
   return {};
 }
 
 // Challenge: "How many cheats would save you at least 100 picoseconds?"
-effect function main() -{IO}-> Unit = runDay(two, hundred)!
+effect function main() -{IO}-> Unit = runDay(count, two, hundred)!
 
-export { runDay, hundred }
+export { runDay, hundred, two, Tile, isTrack, Race, track, Racing, Cheat, Saves, Saving, Answer, L, pays, byLabels, savesBy, passesBy, fairIs, noRace, around, aroundS, aroundE, corner, cornerS, cornerE }
