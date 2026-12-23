@@ -263,6 +263,9 @@ and `countSettled`, the count as a loop), `suffixes.fab` (`Suffixes<A>(V)[xs]`: 
 meaning `Word`; `trieHas`, `trieOnly`: exactly the words of a list; `front`: does a word stand at the front of a list, with a rest that a `Suffixes` table approves of, decided both ways).
 From its part 2: `counted.fab` (`HowManyOf(P)`: a number with an erased `HowMany`; `countAll`: one per key of a list, added up in a loop, with `Counts` as the result), `triecount.fab` (`Neat`: siblings of a trie have different letters, proven of
 every `trieOf`; `countFront`: how many words stand at the front of a list, each with the ways to go on, from a `Suffixes` table of counts).
+From 2024 Day 20: `distances.fab` (`Distances<A>(free, from)`, a table with the exact distance to every place, `low` for no shorter walk and `real` for a walk as long, from `distancesFrom`, search and tests;
+`walkBack`: a walk turned round; `walkJoin`: two in a row; `walkFirst`, `walkOn`), `taxicab.fab` (`taxi`, `anywhere`, `hopLow`, `hopReal`: the fewest steps with no walls; `eitherWay`), `nearpairs.fab` (`nearPairs` + `nearPairsIs`: pairs of places
+of two grids that pass a test, counted with a window; `atHowMany`, `windowHowMany`: a sum over a list, or a window of it, as a `HowMany`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -523,7 +526,9 @@ whose registers may be unknown (`Knows`: if it is known, it is right), and the l
 only bound from below and one path that is walked, so that no reasons for the labels are needed, with a specification by places and a program on a grid joined by one equation per place (2024 Day 18), and "the first time at which" from two neighbours, by a theorem that the property stays once it holds (a walk past more
 obstacles is one past fewer), so that part 1's program, asked twice, settles a claim about every earlier time, at a place that an untrusted binary search found (2024 Day 18 part 2), and
 a dynamic program that is total and proven, its table a family over the suffixes whose entries are proofs or refutations, so that a count needs no test at the end, with a trie that three theorems reduce to the list of its words (2024 Day 19), and the same table with a proven count per entry, where counting needs an invariant that finding didn't (no word in the trie twice), so that "it holds exactly these words" is a complete
-description for one part and not for the other (2024 Day 19 part 2).
+description for one part and not for the other (2024 Day 19 part 2), and a table that is exact at every place, since a count needs every entry: each label a bound for every walk and the length of some walk, by two local tests, with the distances to
+the end from a search at the end and a theorem that turns walks round, a rule that is switched off as a parameter of the walk ("through walls" is a walk where every place is free), and "look only near" as a theorem for any test
+that passes near places only (2024 Day 20).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2390,6 +2395,17 @@ effect function main() -{IO}-> Unit {
   don't match on e, and use it by `transport`.
 - **A step function's type can be pushed through a family**: `Q : (List<A>) -> (B) -> Prop` as a curried predicate makes `HowManyOf<B>(Q(r))` the table's entry type and `mapHowMany`'s argument with no lambda.
 - **Don't wait with `pgrep -f name` in a command line that contains the name**: it finds itself. `scripts/build-js.py` takes `JOBS=9` for more cases at a time.
+
+### The release, 0.48.1 (2024 Day 20)
+
+- **To see which proof needs a test, swap the test for another one, not for `true`.** `switch decideBool(true) { Fails(no) => None; … }` is refused as ``coverage error: arm Fails can never match: its binder `no` has type `Id<Bool>[true, false]` … ``,
+  before any proof is looked at. With another test in its place the error is at the proof (`cannot unify Id<Bool>[allLow<A>(open, g, h), true] with Id<Bool>[allReal<A>(open, g, h), true]`).
+- **Run each plausible mistake in Python on the example and the input before trusting them.** "Only straight cheats" and "the distance to the end is the fair time less the distance from the start" print 44, 5 and 1530, all right. A script that tries random
+  tiny maps finds the ones that tell them apart, small enough to be pins. Then run every mistake on the maps you pinned: ours missed one of four until we did.
+- **Predict what a broken variant prints, then run it.** We had written that a specification where `E` isn't track prints `no way`; it prints a refusal, since the search from a place that isn't open fails its test.
+- **A hypothesis can be stated about all elements of a family of predicates**: `F : (Nat, A) -> (C) -> Prop` with `each : (i : Nat, x : A) -> HowMany<C>(F(i, x), cnt(i, x))` and `key : (C) -> Nat` makes one induction serve four nested sums. Write the implicits of
+  the family's constructor out (`MkUpon<A, C, F, i, xs, c>(…)`), as for `AnyOf` above.
+- **"One way or the other" with an `Id` in it** needs its own `prop` with `Id` fields (`Either`, `lib/taxicab.fab`): `Or` takes propositions, and an `Id` lives in `Type`.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

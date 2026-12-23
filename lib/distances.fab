@@ -1,0 +1,195 @@
+// lib/distances.fab: a grid of distances from one place, each of them proven exact.
+//
+//     import { Distances, MkDistances, distanceAt, distancesBy, distancesFrom, walkBack, walkOn, walkFirst } from "../../lib/distances.fab"
+//
+// Written here (2024 Day 20). lib/walk.fab settles the distance of ONE place: labels bound every walk from below, and one path is
+// the witness. When the distances of all the places are used (to count, say), every label needs a witness of its own.
+//
+//   - `Distances<A>(free, from)`: a grid of labels, with the two halves of "exact" for every place p: no walk from `from` to p has fewer
+//     steps than p's label, and where there is no label there is no walk (`low`); some walk has exactly that many steps (`real`).
+//   - `distancesBy`: such a grid from a grid of labels that nobody trusts, by three tests: an open place next to a labelled one is labelled at most one more
+//     (`allLow`, lib/walk.fab); a labelled place is open, and its label is 0 or one more than a neighbour's (`allReal`); and the only label 0 is at `from`.
+//     The labels themselves are the rank that keeps a circle of labels from justifying itself (lib/shortest.fab's `costReal`).
+//     `None` if a test fails.
+//   - `distancesFrom`: a breadth-first search (lib/walk.fab's), then the tests. O(places).
+//   - `walkBack`: a walk from a to b is a walk from b to a, with as many steps. So one grid from the goal has the distances to the goal.
+//     `walkFirst` puts one step in front of a walk, `walkOn` one behind it.
+
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some, isSome } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, sym, trans, cong } from "fable:id"
+import { both, andL, andR, idIsTrue, Or, InL, InR, Decided, Passes, Fails, decideBool } from "./prop.fab"
+import { transport } from "./id.fab"
+import { Elem, elemCase } from "./elem.fab"
+import { notInNil } from "./howmany.fab"
+import { Dir, Up, Right, Down, Left, opp, Pos, MkPos, nbP, nbAt, atPos, posEq, posSound, posRefl, posListEq, posListSound, where, whereIn, holdsAt, Labelled, labelGrid, itemOf, Four, pick, anyDirs, SomeDir, MkSomeDir, anyDirIs, nbReturns } from "./grid.fab"
+import { Bin, BZ, B1, toNat, isZero, zeroSound, sumIs, sumIsSound } from "./bin.fab"
+import { allPass } from "./around.fab"
+import { here, round, fitsFour, itemHere, sideIs, sideHere, fitsHere } from "./laid.fab"
+import { Free, Pay, costsIn, labelUnder, AtStart, MkAtStart, Paid, MkPaid, costReal } from "./shortest.fab"
+import { Stride, Toward, Strides, Begins, Walks, Agree, openAt, toFree, labelIn, allLow, label, isNought, walkLow, MkHint, breadthFirst } from "./walk.fab"
+
+// ---------------------------------------------------------------------------
+// X1. Walks turned round
+// ---------------------------------------------------------------------------
+
+erased function bothOf(a : Bool, b : Bool, h : IsTrue(a), k : IsTrue(b)) -> IsTrue(both(a, b)) { if (a) { return k; } return switch h { }; }
+
+// no steps, one step more at the end, one step more at the front
+erased function walkNone(free : (Pos) -> Bool, p : Pos, ok : IsTrue(free(p))) -> Walks(free, p, p)(Z) = Free(bothOf(posEq(p, p), free(p), posRefl(p), ok))
+erased function walkOn(free : (Pos) -> Bool, from : Pos, p : Pos, d : Dir, q : Pos, n : Nat, w : Walks(free, from, p)(n), next : Id<Option<Pos>>[nbP(p, d), Some(q)], ok : IsTrue(free(q)))
+    -> Walks(free, from, q)(S(n)) = Pay(w, Toward(next, ok))
+erased function walkFirst(free : (Pos) -> Bool, x : Pos, d : Dir, y : Pos, z : Pos, n : Nat, okx : IsTrue(free(x)), next : Id<Option<Pos>>[nbP(x, d), Some(y)], w : Walks(free, y, z)(n))
+    -> Walks(free, x, z)(S(n)) =
+  costsIn<Pos>(Begins(free, y), Strides(free), (p : Pos, m : Nat) => Walks(free, x, p)(S(m)),
+    (p, s) => firstBegin(free, x, d, y, p, okx, next, s), (p, q, m, k, u, st) => onStride(free, x, p, q, m, k, st)(u), z, n, w)
+erased function firstBegin(free : (Pos) -> Bool, x : Pos, d : Dir, y : Pos, p : Pos, okx : IsTrue(free(x)), next : Id<Option<Pos>>[nbP(x, d), Some(y)], s : IsTrue(both(posEq(p, y), free(p))))
+    -> Walks(free, x, p)(S(Z)) =
+  walkOn(free, x, x, d, p, Z, walkNone(free, x, okx), trans(next, cong((q : Pos) => Some(q), sym(posSound(p, y)(andL(posEq(p, y), free(p), s))))), andR(posEq(p, y), free(p), s))
+erased function onStride(free : (Pos) -> Bool, x : Pos, p : Pos, q : Pos, n : Nat, k : Nat, st : Stride(free)[p, q, k]) -> (w : Walks(free, x, p)(S(n))) -> Walks(free, x, q)(S(natAdd(k, n))) = switch st {
+  Toward<a, d, b>(next, ok) => (w) => walkOn(free, x, a, d, b, S(n), w, next, ok);
+}
+
+// THE TURN: the steps of a walk from a to b, taken back one by one, are a walk from b to a
+erased function walkBack(free : (Pos) -> Bool, a : Pos, b : Pos, n : Nat, w : Walks(free, a, b)(n)) -> Walks(free, b, a)(n) =
+  costsIn<Pos>(Begins(free, a), Strides(free), (p : Pos, m : Nat) => Walks(free, p, a)(m),
+    (p, s) => backBegin(free, a, p, s), (p, q, m, k, u, st) => backStride(free, a, p, q, m, k, st)(u), b, n, w)
+erased function backBegin(free : (Pos) -> Bool, a : Pos, p : Pos, s : IsTrue(both(posEq(p, a), free(p)))) -> Walks(free, p, a)(Z) =
+  transport<Pos>((q : Pos) => Walks(free, p, q)(Z), posSound(p, a)(andL(posEq(p, a), free(p), s)))(walkNone(free, p, andR(posEq(p, a), free(p), s)))
+erased function backStride(free : (Pos) -> Bool, a : Pos, p : Pos, q : Pos, n : Nat, k : Nat, st : Stride(free)[p, q, k]) -> (w : Walks(free, p, a)(n)) -> Walks(free, q, a)(natAdd(k, n)) = switch st {
+  Toward<x, d, y>(next, ok) => (w) => walkFirst(free, y, opp(d), x, a, n, ok, stepBack(x, d, y, next), w);
+}
+// TWO WALKS IN A ROW: n steps from x to p and then m from p to q are m + n steps from x to q
+erased function walkJoin(free : (Pos) -> Bool, x : Pos, p : Pos, q : Pos, n : Nat, m : Nat, first : Walks(free, x, p)(n), then : Walks(free, p, q)(m)) -> Walks(free, x, q)(natAdd(m, n)) =
+  costsIn<Pos>(Begins(free, p), Strides(free), (y : Pos, k : Nat) => Walks(free, x, y)(natAdd(k, n)),
+    (y, s) => transport<Pos>((z : Pos) => Walks(free, x, z)(n), sym(posSound(y, p)(andL(posEq(y, p), free(y), s))))(first),
+    (y, z, k, c, u, st) => joinStride(free, x, y, z, k, n, c, st)(u), q, m, then)
+erased function joinStride(free : (Pos) -> Bool, x : Pos, y : Pos, z : Pos, k : Nat, n : Nat, c : Nat, st : Stride(free)[y, z, c]) -> (w : Walks(free, x, y)(natAdd(k, n))) -> Walks(free, x, z)(natAdd(natAdd(c, k), n)) = switch st {
+  Toward<a, d, b>(next, ok) => (w) => walkOn(free, x, a, d, b, natAdd(k, n), w, next, ok);
+}
+// if y is next to x on side d, then x is next to y on the opposite side
+erased function oppOpp(d : Dir) -> Id<Dir>[d, opp(opp(d))] = switch d { Up | Right | Down | Left => Refl; }
+erased function stepBack(x : Pos, d : Dir, y : Pos, next : Id<Option<Pos>>[nbP(x, d), Some(y)]) -> Id<Option<Pos>>[nbP(y, opp(d)), Some(x)] =
+  nbReturns(x, opp(d), y, trans(cong((c : Dir) => nbP(x, c), sym(oppOpp(d))), next))
+
+// ---------------------------------------------------------------------------
+// X2. Every label is the length of a walk
+// ---------------------------------------------------------------------------
+
+const one : Bin = B1(BZ);
+// the label c, if there is one, is one less than b
+function oneMore(b : Bin, o : Option<Bin>) -> Bool = switch o { None => false; Some(c) => sumIs(b, one, c); }
+function realBy<A>(open : (A) -> Bool, x : Option<Labelled<A, Option<Bin>>>, o : Option<Bin>, f : Four<Option<Labelled<A, Option<Bin>>>>) -> Bool = switch o {
+  None => true;
+  Some(b) => both(holdsAt<A>(open, itemOf<A, Option<Bin>>(x)), isZero(b) ? true : anyDirs((d : Dir) => oneMore(b, labelIn<A>(pick<Option<Labelled<A, Option<Bin>>>>(opp(d), f)))));
+}
+function realOk<A>(open : (A) -> Bool) -> (Option<Labelled<A, Option<Bin>>>, Four<Option<Labelled<A, Option<Bin>>>>) -> Bool =
+  (x : Option<Labelled<A, Option<Bin>>>, f : Four<Option<Labelled<A, Option<Bin>>>>) => realBy<A>(open, x, labelIn<A>(x), f)
+// THE TEST of the whole grid: a labelled place is open, and has label 0 or a neighbour with one less
+function allReal<A>(open : (A) -> Bool, g : List<List<A>>, h : List<List<Option<Bin>>>) -> Bool =
+  allPass<Labelled<A, Option<Bin>>>(fitsFour<Labelled<A, Option<Bin>>>(realOk<A>(open)), labelGrid<A, Option<Bin>>(g, h))
+// THE TEST of the zeros: there is one, at `from`
+function noughtItem<A>(y : Labelled<A, Option<Bin>>) -> Bool = isNought(labelIn<A>(Some(y)))
+function onlyZero<A>(g : List<List<A>>, h : List<List<Option<Bin>>>, from : Pos) -> Bool =
+  posListEq(where<Labelled<A, Option<Bin>>>(noughtItem<A>, labelGrid<A, Option<Bin>>(g, h)), Cons(from, Nil))
+
+erased function labelled<A>(o : Option<Labelled<A, Option<Bin>>>, b : Bin, e : Id<Option<Bin>>[labelIn<A>(o), Some(b)]) -> IsTrue(isSome(o)) = switch o {
+  None => impossible "no label off the grid";
+  Some(y) => trivial;
+}
+// a place with label 0 is `from`
+erased function noughtHolds<A>(o : Option<Labelled<A, Option<Bin>>>) -> (z : IsTrue(isNought(labelIn<A>(o)))) -> IsTrue(holdsAt<Labelled<A, Option<Bin>>>(noughtItem<A>, o)) = switch o {
+  None => (z) => z;
+  Some(y) => (z) => z;
+}
+erased function zeroAt<A>(g : List<List<A>>, h : List<List<Option<Bin>>>, from : Pos, ok : IsTrue(onlyZero<A>(g, h, from)), x : Pos, z : IsTrue(isNought(label<A>(g, h, x)))) -> IsTrue(posEq(x, from)) =
+  elemCase<Pos, IsTrue(posEq(x, from))>(x, from, Nil,
+    transport<List<Pos>>((l : List<Pos>) => Elem<Pos>[x, l], posListSound(where<Labelled<A, Option<Bin>>>(noughtItem<A>, labelGrid<A, Option<Bin>>(g, h)), Cons(from, Nil))(ok))(
+      whereIn<Labelled<A, Option<Bin>>>(noughtItem<A>, labelGrid<A, Option<Bin>>(g, h), x)(noughtHolds<A>(here<A, Option<Bin>>(g, h, x))(z))))(
+    (s) => transport<Pos>((p : Pos) => IsTrue(posEq(x, p)), s)(posRefl(x)))((later) => notInNil<Pos, IsTrue(posEq(x, from))>(x, later))
+
+function Reason<A>(g : List<List<A>>, h : List<List<Option<Bin>>>, free : (Pos) -> Bool, from : Pos, x : Pos, b : Bin) -> Prop =
+  Or(AtStart<Pos>(Begins(free, from), x, b), Paid<Pos>(Strides(free), (p : Pos) => label<A>(g, h, p), x, b))
+
+// what the tests say of a place x labelled b: it is `from` and b is 0, or a neighbour has one less
+erased function reasonAt<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool, same : Agree<A>(open, g, free), h : List<List<Option<Bin>>>, from : Pos,
+    ok : IsTrue(allReal<A>(open, g, h)), z : IsTrue(onlyZero<A>(g, h, from)), x : Pos, b : Bin, e : Id<Option<Bin>>[label<A>(g, h, x), Some(b)]) -> Reason<A>(g, h, free, from, x, b) =
+  reasonBy<A>(open, g, free, h, from, z, x, b, e, isZero(b), Refl,
+    transport<Option<Bin>>((o : Option<Bin>) => IsTrue(realBy<A>(open, here<A, Option<Bin>>(g, h, x), o, round<A, Option<Bin>>(g, h, x))), e)(
+      fitsHere<A, Option<Bin>>(realOk<A>(open), g, h, ok, x, labelled<A>(here<A, Option<Bin>>(g, h, x), b, e))),
+    (o) => toFree<A>(open, g, free, same, x, transport<Option<A>>((i : Option<A>) => IsTrue(holdsAt<A>(open, i)), itemHere<A, Option<Bin>>(g, h, x))(o)))
+erased function reasonBy<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool, h : List<List<Option<Bin>>>, from : Pos, z : IsTrue(onlyZero<A>(g, h, from)), x : Pos, b : Bin,
+    e : Id<Option<Bin>>[label<A>(g, h, x), Some(b)], s : Bool, es : Id<Bool>[isZero(b), s],
+    t : IsTrue(both(holdsAt<A>(open, itemOf<A, Option<Bin>>(here<A, Option<Bin>>(g, h, x))), s ? true : anyDirs((d : Dir) => oneMore(b, labelIn<A>(pick<Option<Labelled<A, Option<Bin>>>>(opp(d), round<A, Option<Bin>>(g, h, x))))))),
+    okx : (o : IsTrue(holdsAt<A>(open, itemOf<A, Option<Bin>>(here<A, Option<Bin>>(g, h, x))))) -> IsTrue(free(x))) -> Reason<A>(g, h, free, from, x, b) {
+  if (s) {
+    return InL(MkAtStart(bothOf(posEq(x, from), free(x),
+      zeroAt<A>(g, h, from, z, x, transport<Option<Bin>>((o : Option<Bin>) => IsTrue(isNought(o)), sym(e))(idIsTrue(isZero(b), es))),
+      okx(andL(holdsAt<A>(open, itemOf<A, Option<Bin>>(here<A, Option<Bin>>(g, h, x))), true, t))), zeroSound(b, idIsTrue(isZero(b), es))));
+  }
+  return InR(paidBy<A>(g, h, free, x, b, okx(andL(holdsAt<A>(open, itemOf<A, Option<Bin>>(here<A, Option<Bin>>(g, h, x))), anyDirs((d : Dir) => oneMore(b, labelIn<A>(pick<Option<Labelled<A, Option<Bin>>>>(opp(d), round<A, Option<Bin>>(g, h, x))))), t)),
+    anyDirIs((d : Dir) => oneMore(b, labelIn<A>(pick<Option<Labelled<A, Option<Bin>>>>(opp(d), round<A, Option<Bin>>(g, h, x)))),
+      andR(holdsAt<A>(open, itemOf<A, Option<Bin>>(here<A, Option<Bin>>(g, h, x))), anyDirs((d : Dir) => oneMore(b, labelIn<A>(pick<Option<Labelled<A, Option<Bin>>>>(opp(d), round<A, Option<Bin>>(g, h, x))))), t))));
+}
+erased function paidBy<A>(g : List<List<A>>, h : List<List<Option<Bin>>>, free : (Pos) -> Bool, x : Pos, b : Bin, okx : IsTrue(free(x)),
+    w : SomeDir((d : Dir) => oneMore(b, labelIn<A>(pick<Option<Labelled<A, Option<Bin>>>>(opp(d), round<A, Option<Bin>>(g, h, x)))))) -> Paid<Pos>(Strides(free), (p : Pos) => label<A>(g, h, p), x, b) = switch w {
+  MkSomeDir(d, m) => paidFrom<A>(g, h, free, x, b, okx, d, nbP(x, opp(d)), Refl,
+    transport<Option<Labelled<A, Option<Bin>>>>((o : Option<Labelled<A, Option<Bin>>>) => IsTrue(oneMore(b, labelIn<A>(o))), sideIs<A, Option<Bin>>(g, h, x, opp(d)))(m));
+}
+erased function paidFrom<A>(g : List<List<A>>, h : List<List<Option<Bin>>>, free : (Pos) -> Bool, x : Pos, b : Bin, okx : IsTrue(free(x)), d : Dir, o : Option<Pos>, e : Id<Option<Pos>>[nbP(x, opp(d)), o],
+    m : IsTrue(oneMore(b, labelIn<A>(nbAt<Labelled<A, Option<Bin>>>(labelGrid<A, Option<Bin>>(g, h), nbP(x, opp(d))))))) -> Paid<Pos>(Strides(free), (p : Pos) => label<A>(g, h, p), x, b) = switch o {
+  None => switch transport<Option<Pos>>((q : Option<Pos>) => IsTrue(oneMore(b, labelIn<A>(nbAt<Labelled<A, Option<Bin>>>(labelGrid<A, Option<Bin>>(g, h), q)))), e)(m) { };
+  Some(y) => paidAt<A>(g, h, free, x, b, okx, d, y, nbReturns(x, d, y, e), label<A>(g, h, y), Refl)(
+    atOf<A>(g, h, b, y)(transport<Option<Pos>>((q : Option<Pos>) => IsTrue(oneMore(b, labelIn<A>(nbAt<Labelled<A, Option<Bin>>>(labelGrid<A, Option<Bin>>(g, h), q)))), e)(m)));
+}
+erased function atOf<A>(g : List<List<A>>, h : List<List<Option<Bin>>>, b : Bin, y : Pos) -> (m : IsTrue(oneMore(b, labelIn<A>(nbAt<Labelled<A, Option<Bin>>>(labelGrid<A, Option<Bin>>(g, h), Some(y))))))
+    -> IsTrue(oneMore(b, label<A>(g, h, y))) = switch y { MkPos(r, c) => (m) => m; }
+erased function paidAt<A>(g : List<List<A>>, h : List<List<Option<Bin>>>, free : (Pos) -> Bool, x : Pos, b : Bin, okx : IsTrue(free(x)), d : Dir, y : Pos, next : Id<Option<Pos>>[nbP(y, d), Some(x)],
+    o : Option<Bin>, e : Id<Option<Bin>>[label<A>(g, h, y), o]) -> (m : IsTrue(oneMore(b, o))) -> Paid<Pos>(Strides(free), (p : Pos) => label<A>(g, h, p), x, b) = switch o {
+  None => (m) => switch m { };
+  Some(c) => (m) => MkPaid(y, c, S(Z), e, Toward(next, okx), sumIsSound(b, one, c, m), trivial);
+}
+
+// THE LEMMA: if the tests pass, some walk from `from` to x has as many steps as x's label says
+erased function walkOfLabel<A>(open : (A) -> Bool, g : List<List<A>>, free : (Pos) -> Bool, same : Agree<A>(open, g, free), h : List<List<Option<Bin>>>, from : Pos,
+    ok : IsTrue(allReal<A>(open, g, h)), z : IsTrue(onlyZero<A>(g, h, from)), x : Pos, b : Bin, e : Id<Option<Bin>>[label<A>(g, h, x), Some(b)]) -> Walks(free, from, x)(toNat(b)) =
+  costReal<Pos>(Begins(free, from), Strides(free), (p : Pos) => label<A>(g, h, p), (p, c, k) => reasonAt<A>(open, g, free, same, h, from, ok, z, p, c, k), x, b, e)
+
+// ---------------------------------------------------------------------------
+// X3. The two together
+// ---------------------------------------------------------------------------
+
+// the distance in a grid of labelled things, `None` where there is none
+function distanceAt<A>(rows : List<List<Labelled<A, Option<Bin>>>>, p : Pos) -> Option<Bin> = labelIn<A>(atPos<Labelled<A, Option<Bin>>>(rows, p))
+
+data Distances<A>(free : (Pos) -> Bool, from : Pos) {
+  MkDistances(rows : List<List<Labelled<A, Option<Bin>>>>,
+    erased low : (p : Pos, n : Nat, w : Walks(free, from, p)(n)) -> IsTrue(labelUnder(distanceAt<A>(rows, p), n)),
+    erased real : (p : Pos, b : Bin, e : Id<Option<Bin>>[distanceAt<A>(rows, p), Some(b)]) -> Walks(free, from, p)(toNat(b)))
+}
+
+// THE TESTS, each run once
+function distancesBy<A>(open : (A) -> Bool, g : List<List<A>>, erased free : (Pos) -> Bool, erased same : Agree<A>(open, g, free), from : Pos, h : List<List<Option<Bin>>>) -> Option<Distances<A>(free, from)> =
+  switch decideBool(allLow<A>(open, g, h)) {
+    Fails(no) => None;
+    Passes(low) => switch decideBool(allReal<A>(open, g, h)) {
+      Fails(no) => None;
+      Passes(real) => switch decideBool(onlyZero<A>(g, h, from)) {
+        Fails(no) => None;
+        Passes(z) => switch decideBool(isNought(label<A>(g, h, from))) {
+          Fails(no) => None;
+          Passes(s) => Some(MkDistances(labelGrid<A, Option<Bin>>(g, h),
+            (p, n, w) => walkLow<A>(open, g, free, same, h, idIsTrue(allLow<A>(open, g, h), low), from, idIsTrue(isNought(label<A>(g, h, from)), s), p, n, w),
+            (p, b, e) => walkOfLabel<A>(open, g, free, same, h, from, idIsTrue(allReal<A>(open, g, h), real), idIsTrue(onlyZero<A>(g, h, from), z), p, b, e)));
+        };
+      };
+    };
+  }
+
+// the search and the tests
+effect function distancesFrom<A>(open : (A) -> Bool, g : List<List<A>>, erased free : (Pos) -> Bool, erased same : Agree<A>(open, g, free), from : Pos) -{IO}-> Option<Distances<A>(free, from)> =
+  switch breadthFirst<A>(open, g, from, from)! { MkHint(h, path) => distancesBy<A>(open, g, free, same, from, h); }
+
+export { bothOf, walkNone, walkOn, walkFirst, walkBack, walkJoin, stepBack, allReal, onlyZero, walkOfLabel, distanceAt, Distances, MkDistances, distancesBy, distancesFrom }

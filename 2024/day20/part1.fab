@@ -1,0 +1,360 @@
+// 2024 Day 20, part 1: how many cheats of at most 2 picoseconds save at least 100.
+//
+//   fable run 2024/day20/part1.fab 2024/day20/example 1       # 44: every cheat of the example that saves anything
+//   fable run 2024/day20/part1.fab 2024/day20/example 20      # 5
+//   fable run 2024/day20/part1.fab 2024/day20/input
+//
+// The second argument is the least saving that counts, 100 if there is none. The tutorial is 2024/day20/README.md. Each definition
+// below has a "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day20/part1.md)
+// ===========================================================================
+//
+//   (a) "a map of the racetrack", "track (.) - including the start (S) and end (E) positions (both of which also count as track) - and walls (#)"
+//                              -> `Tile`, `render`; one S and one E, whose places the race knows (`Race`)        (section 1)
+//   (b) "each program starts on the start position", "the goal is to reach the end position", "Each move takes 1 picosecond"
+//                              -> `Racing`: a race of n picoseconds is a walk of n steps over track (`Walks`, lib/walk.fab)   (section 2)
+//   (c) "a program may disable collision for up to 2 picoseconds. This allows the program to pass through walls as if they were regular track."
+//                              -> the cheat is a walk of k <= 2 steps over places that are all free (`anywhere`, lib/taxicab.fab)
+//   (d) "At the end of the cheat, the program must be back on normal track again"
+//                              -> the rest of the race is a walk over track, which has to begin on track         (`Saves`)
+//   (e) "cheats are uniquely identified by their start position [...] and end position"
+//                              -> a cheat is a pair of places (`Cheat`), counted once whatever its route
+//   (f) "How many cheats would save you at least 100 picoseconds?"
+//                              -> `HowMany` (lib/howmany.fab) pairs have a race that is so much below the fastest one without a cheat (`Least`)
+//
+// "Because there is only a single path from the start to the end" is a fact about the maps, not a rule, and nothing here uses it: with
+// loops and dead ends the count is right as well. A map with no way from S to E is outside the puzzle; the program says so, with a proof.
+//
+// The program looks for distances twice, from S and from E. A search leaves a table each time, and three tests settle that every number of it is exact
+// (lib/distances.fab). With that a pair of places is settled by one sum, and lib/nearpairs.fab counts the pairs.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natLeq, natLt } from "fable:nat"
+import { IsTrue, Absurd, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR, idIsTrue, isTrueId } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { Pos, MkPos, where, posListEq, Labelled, MkLabelled, atPos } from "../../lib/grid.fab"
+import { Bin, BZ, B0, B1, toNat, add, addSound, isZero, binLeq, binLeqIs, natBin, natBinSound } from "../../lib/bin.fab"
+import { natLeqTrans, plusMono, natLeqRefl, plusAssoc, plusComm, leqPlusSelf, natLtIrr } from "../../lib/natprops.fab"
+import { Num, D0, D1, numOfDigits, numText, numGuess } from "../../lib/decimal.fab"
+import { Least, MkLeast, oneLeast } from "../../lib/largest.fab"
+import { HowMany, oneHowMany, sameHowMany } from "../../lib/howmany.fab"
+import { labelUnder } from "../../lib/shortest.fab"
+import { Walks, openAt, labelIn } from "../../lib/walk.fab"
+import { Distances, distanceAt, distancesBy, distancesFrom, walkBack, walkJoin } from "../../lib/distances.fab"
+import { taxi, anywhere, hopLow, hopReal } from "../../lib/taxicab.fab"
+import { Duo, MkDuo, Meets, meetsBy, nearPairs, nearPairsIs } from "../../lib/nearpairs.fab"
+import { Read, readBack, exactLines, charsOf, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The racetrack
+// ---------------------------------------------------------------------------
+
+// Challenge: "track (.) - including the start (S) and end (E) positions (both of which also count as track) - and walls (#)"
+data Tile { Wall | Track | StartTile | EndTile }
+function isTrack(t : Tile) -> Bool = switch t { Wall => false; Track => true; StartTile => true; EndTile => true; }
+function isStart(t : Tile) -> Bool = switch t { Wall => false; Track => false; StartTile => true; EndTile => false; }
+function isEnd(t : Tile) -> Bool = switch t { Wall => false; Track => false; StartTile => false; EndTile => true; }
+
+// Challenge: "you are handed a map". How a row is written: the grammar we trust.
+function mark(t : Tile) -> String = switch t { Wall => "#"; Track => "."; StartTile => "S"; EndTile => "E"; }
+function render(row : List<Tile>) -> String = joinWith("", map(mark, row))
+
+// Helper (parsing, not trusted): what a line most likely says. Any other character becomes track, which prints as ".", and the line is refused.
+function tileOf(s : String) -> Tile = eq(s, "#") ? Wall : eq(s, "S") ? StartTile : eq(s, "E") ? EndTile : Track
+function guess(line : String) -> List<Tile> = map(tileOf, charsOf(line))
+
+// Challenge: "the start position", "the end position": one of each. The places of all the S are this one place.
+function onlyAt(f : (Tile) -> Bool, g : List<List<Tile>>, p : Pos) -> Bool = posListEq(where<Tile>(f, g), Cons(p, Nil))
+
+// The map, with the proofs that it prints back as the lines of the input, that S is at `start` and nowhere else, and E at `end`.
+data Race(text : List<String>) {
+  MkRace(read : Read<List<Tile>>(render, text), start : Pos, end : Pos, erased s : IsTrue(onlyAt(isStart, read.items, start)), erased e : IsTrue(onlyAt(isEnd, read.items, end)))
+}
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "Programs may move only up, down, left, or right" over "track". Off the map there is none.
+function track(g : List<List<Tile>>) -> (Pos) -> Bool = (p : Pos) => openAt<Tile>(isTrack, g, p)
+
+// Challenge: "the goal is to reach the end position as quickly as possible. Each move takes 1 picosecond." A race without a cheat takes n.
+function Racing(g : List<List<Tile>>, start : Pos, end : Pos) -> (Nat) -> Prop = Walks(track(g), start, end)
+
+// Challenge: "cheats are uniquely identified by their start position (the position where the cheat is activated, just before the first
+// move that is allowed to go through walls) and end position"
+const Cheat : Type = Duo;
+function startOf(c : Cheat) -> Pos = switch c { MkDuo(p, q) => p; }
+function endOf(c : Cheat) -> Pos = switch c { MkDuo(p, q) => q; }
+
+// Challenge: "Exactly once during a race, a program may disable collision for up to 2 picoseconds", "At the end of the cheat, the program must be
+// back on normal track again", "save you at least". There is a race with the cheat c: a steps over track to where it starts, k steps through
+// anything, at most `most`, and b steps over track from where it ends. And it is at least `least` faster than `fair`.
+prop Saves(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Nat, fair : Nat, c : Cheat) {
+  MkSaves(a : Nat, k : Nat, b : Nat, before : Walks(track(g), start, startOf(c))(a), cheat : Walks(anywhere, startOf(c), endOf(c))(k), after : Walks(track(g), endOf(c), end)(b),
+    short : IsTrue(natLeq(k, most)), saved : IsTrue(natLeq(natAdd(least, natAdd(a, natAdd(k, b))), fair)))
+}
+function Saving(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Nat, fair : Nat) -> (Cheat) -> Prop = (c : Cheat) => Saves(g, start, end, most, least, fair, c)
+
+// ---------------------------------------------------------------------------
+// 3. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many cheats would save you at least 100 picoseconds?" The map; the fewest picoseconds without a cheat, proven; and the number of
+// cheats, with the proof that exactly so many save enough. Or the proof that no race reaches the end.
+data Answer(text : List<String>, most : Nat, least : Bin) {
+    Counted(race : Race(text), fair : Bin, n : Int, erased ok : Least(Racing(race.read.items, race.start, race.end), toNat(fair)),
+      erased all : HowMany<Cheat>(Saving(race.read.items, race.start, race.end, most, toNat(least), toNat(fair)), n))
+  | NoRace(race : Race(text), erased none : (n : Nat, w : Racing(race.read.items, race.start, race.end)(n)) -> Absurd)
+}
+
+// Helper: the answer, as text. Whatever fastest time and whatever number of cheats the specification allows, that number is what gets printed.
+function shown(erased text : List<String>, erased most : Nat, erased least : Bin, answer : Answer(text, most, least)) -> String = switch answer { Counted(race, fair, n, ok, all) => showInt(n); NoRace(race, none) => "no way"; }
+erased function printed(text : List<String>, most : Nat, least : Bin, race : Race(text), fair : Bin, n : Int, ok : Least(Racing(race.read.items, race.start, race.end), toNat(fair)),
+    all : HowMany<Cheat>(Saving(race.read.items, race.start, race.end, most, toNat(least), toNat(fair)), n),
+    time : Nat, okTime : Least(Racing(race.read.items, race.start, race.end), time), m : Int, spec : HowMany<Cheat>(Saving(race.read.items, race.start, race.end, most, toNat(least), time), m))
+    -> Id<String>[shown(text, most, least, Counted(race, fair, n, ok, all)), showInt(m)] =
+  cong((z : Int) => showInt(z), oneHowMany<Cheat>(Saving(race.read.items, race.start, race.end, most, toNat(least), toNat(fair)), n, m, all,
+    sameTime(race.read.items, race.start, race.end, most, toNat(least), time, toNat(fair), oneLeast(Racing(race.read.items, race.start, race.end), time, toNat(fair), okTime, ok), m, spec)))
+erased function sameTime(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Nat, t : Nat, u : Nat, e : Id<Nat>[t, u], m : Int, h : HowMany<Cheat>(Saving(g, start, end, most, least, t), m))
+    -> HowMany<Cheat>(Saving(g, start, end, most, least, u), m) = switch e { Refl => h; }
+
+// ---------------------------------------------------------------------------
+// 4. The test of a pair
+// ---------------------------------------------------------------------------
+
+// Helper: a tile with its distance, as the tables of lib/distances.fab hold it
+const L : Type = Labelled<Tile, Option<Bin>>;
+
+// Challenge: "up to 2 picoseconds", "at least 100 picoseconds". The place where the cheat ends is k steps away and b from the end. `spent` is what comes
+// before the cheat, with the picoseconds to save on top. In binary, except for the two or so steps of the cheat.
+function pays(most : Nat, spent : Bin, fair : Bin, k : Nat, b : Bin) -> Bool = natLeq(k, most) ? binLeq(add(spent, add(natBin(k), b)), fair) : false
+// The test of an end q, when the start p of the cheat has a distance; and with the start filled in later.
+function endTest(most : Nat, spent : Bin, fair : Bin, p : Pos) -> (Pos, L) -> Bool =
+  (q : Pos, y : L) => switch labelIn<Tile>(Some(y)) { None => false; Some(b) => pays(most, spent, fair, taxi(p, q), b); }
+function never(q : Pos, y : L) -> Bool = false
+function pairTest(most : Nat, least : Bin, fair : Bin) -> (Pos, L) -> (Pos, L) -> Bool =
+  (p : Pos, x : L) => switch labelIn<Tile>(Some(x)) { None => never; Some(a) => endTest(most, add(least, a), fair, p); }
+
+// The same in terms of the two distances, None where there is none
+function byLabels(most : Nat, least : Bin, fair : Bin, k : Nat, oa : Option<Bin>, ob : Option<Bin>) -> Bool = switch oa { None => false; Some(a) => switch ob { None => false; Some(b) => pays(most, add(least, a), fair, k, b); }; }
+erased function testIs(most : Nat, least : Bin, fair : Bin, p : Pos, q : Pos, ox : Option<L>, oy : Option<L>)
+    -> Id<Bool>[meetsBy<L, L>(pairTest(most, least, fair), p, ox, q, oy), byLabels(most, least, fair, taxi(p, q), labelIn<Tile>(ox), labelIn<Tile>(oy))] = switch ox {
+  None => Refl;
+  Some(x) => switch x { MkLabelled(i, l) => switch l {
+    None => switch oy { None => Refl; Some(y) => Refl; };
+    Some(o) => switch o {
+      None => switch oy { None => Refl; Some(y) => Refl; };
+      Some(a) => switch oy { None => Refl; Some(y) => switch y { MkLabelled(j, m) => switch m { None => Refl; Some(u) => switch u { None => Refl; Some(b) => Refl; }; }; }; };
+    };
+  }; };
+}
+
+// The test only passes places at most `most` steps apart, so the count may look no further.
+erased function pairClose(most : Nat, least : Bin, fair : Bin, p : Pos, x : L, q : Pos, y : L, h : IsTrue(pairTest(most, least, fair)(p, x)(q, y))) -> IsTrue(natLeq(taxi(p, q), most)) =
+  closeBy(most, least, fair, taxi(p, q), labelIn<Tile>(Some(x)), labelIn<Tile>(Some(y)), transport<Bool>((b : Bool) => IsTrue(b), testIs(most, least, fair, p, q, Some(x), Some(y)))(h))
+erased function closeBy(most : Nat, least : Bin, fair : Bin, k : Nat, oa : Option<Bin>, ob : Option<Bin>, h : IsTrue(byLabels(most, least, fair, k, oa, ob))) -> IsTrue(natLeq(k, most)) = switch oa {
+  None => switch h { };
+  Some(a) => switch ob { None => switch h { }; Some(b) => andL(natLeq(k, most), binLeq(add(add(least, a), add(natBin(k), b)), fair), h); };
+}
+
+// ---------------------------------------------------------------------------
+// 5. The proof: a pair passes exactly if it is a cheat that saves enough
+// ---------------------------------------------------------------------------
+
+// the sum of the test is the sum of the specification
+erased function sumOf(least : Bin, a : Bin, k : Nat, b : Bin) -> Id<Nat>[toNat(add(add(least, a), add(natBin(k), b))), natAdd(toNat(least), natAdd(toNat(a), natAdd(k, toNat(b))))] =
+  trans(addSound(add(least, a), add(natBin(k), b)),
+    trans(cong((z : Nat) => natAdd(z, toNat(add(natBin(k), b))), addSound(least, a)),
+      trans(cong((z : Nat) => natAdd(natAdd(toNat(least), toNat(a)), z), trans(addSound(natBin(k), b), cong((z : Nat) => natAdd(z, toNat(b)), natBinSound(k)))),
+        plusAssoc(toNat(least), toNat(a), natAdd(k, toNat(b))))))
+erased function sumFits(least : Bin, a : Bin, k : Nat, b : Bin, fair : Bin)
+    -> Id<Bool>[binLeq(add(add(least, a), add(natBin(k), b)), fair), natLeq(natAdd(toNat(least), natAdd(toNat(a), natAdd(k, toNat(b)))), toNat(fair))] =
+  trans(binLeqIs(add(add(least, a), add(natBin(k), b)), fair), cong((z : Nat) => natLeq(z, toNat(fair)), sumOf(least, a, k, b)))
+
+// PASSES, SO IT SAVES: each distance is the length of a walk (`real`), and so is the distance with no walls (`hopReal`)
+erased function savesBy(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Bin, fair : Bin, ds : Distances<Tile>(track(g), start), de : Distances<Tile>(track(g), end), p : Pos, q : Pos,
+    oa : Option<Bin>, ea : Id<Option<Bin>>[distanceAt<Tile>(ds.rows, p), oa], ob : Option<Bin>, eb : Id<Option<Bin>>[distanceAt<Tile>(de.rows, q), ob])
+    -> (h : IsTrue(byLabels(most, least, fair, taxi(p, q), oa, ob))) -> Saves(g, start, end, most, toNat(least), toNat(fair), MkDuo(p, q)) = switch oa {
+  None => (h) => switch h { };
+  Some(a) => switch ob {
+    None => (h) => switch h { };
+    Some(b) => (h) => savesOf(g, start, end, most, toNat(least), toNat(fair), p, q, toNat(a), taxi(p, q), toNat(b), ds.real(p, a, ea), hopReal(p, q), walkBack(track(g), end, q, toNat(b), de.real(q, b, eb)),
+      andL(natLeq(taxi(p, q), most), binLeq(add(add(least, a), add(natBin(taxi(p, q)), b)), fair), h),
+      transport<Bool>((z : Bool) => IsTrue(z), sumFits(least, a, taxi(p, q), b, fair))(andR(natLeq(taxi(p, q), most), binLeq(add(add(least, a), add(natBin(taxi(p, q)), b)), fair), h)));
+  };
+}
+erased function savesOf(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Nat, fair : Nat, p : Pos, q : Pos, a : Nat, k : Nat, b : Nat,
+    before : Walks(track(g), start, p)(a), cheat : Walks(anywhere, p, q)(k), after : Walks(track(g), q, end)(b), short : IsTrue(natLeq(k, most)), saved : IsTrue(natLeq(natAdd(least, natAdd(a, natAdd(k, b))), fair)))
+    -> Saves(g, start, end, most, least, fair, MkDuo(p, q)) = MkSaves(a, k, b, before, cheat, after, short, saved)
+
+// SAVES, SO IT PASSES: whatever race the cheat has, the distances are no more than its three parts (`low`, `hopLow`)
+erased function passesBy(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Bin, fair : Bin, ds : Distances<Tile>(track(g), start), de : Distances<Tile>(track(g), end), p : Pos, q : Pos,
+    h : Saves(g, start, end, most, toNat(least), toNat(fair), MkDuo(p, q))) -> IsTrue(byLabels(most, least, fair, taxi(p, q), distanceAt<Tile>(ds.rows, p), distanceAt<Tile>(de.rows, q))) = switch h {
+  MkSaves(a, k, b, before, cheat, after, short, saved) => passesAt(most, least, fair, taxi(p, q), distanceAt<Tile>(ds.rows, p), distanceAt<Tile>(de.rows, q), a, k, b,
+    ds.low(p, a, before), hopLow(p, q, k, cheat), de.low(q, b, walkBack(track(g), q, end, b, after)), short, saved);
+}
+erased function passesAt(most : Nat, least : Bin, fair : Bin, d : Nat, oa : Option<Bin>, ob : Option<Bin>, a : Nat, k : Nat, b : Nat, la : IsTrue(labelUnder(oa, a)), lk : IsTrue(natLeq(d, k)), lb : IsTrue(labelUnder(ob, b)),
+    short : IsTrue(natLeq(k, most)), saved : IsTrue(natLeq(natAdd(toNat(least), natAdd(a, natAdd(k, b))), toNat(fair)))) -> IsTrue(byLabels(most, least, fair, d, oa, ob)) = switch oa {
+  None => switch la { };
+  Some(x) => switch ob {
+    None => switch lb { };
+    Some(y) => bothHold(natLeq(d, most), binLeq(add(add(least, x), add(natBin(d), y)), fair),
+      idIsTrue(natLeq(d, most), natLeqTrans(d, k, most, isTrueId(natLeq(d, k), lk), isTrueId(natLeq(k, most), short))),
+      idIsTrue(binLeq(add(add(least, x), add(natBin(d), y)), fair), trans(sumFits(least, x, d, y, fair),
+        natLeqTrans(natAdd(toNat(least), natAdd(toNat(x), natAdd(d, toNat(y)))), natAdd(toNat(least), natAdd(a, natAdd(k, b))), toNat(fair),
+          plusMono(toNat(least), toNat(least), natAdd(toNat(x), natAdd(d, toNat(y))), natAdd(a, natAdd(k, b)), natLeqRefl(toNat(least)),
+            plusMono(toNat(x), a, natAdd(d, toNat(y)), natAdd(k, b), isTrueId(natLeq(toNat(x), a), la), plusMono(d, k, toNat(y), b, isTrueId(natLeq(d, k), lk), isTrueId(natLeq(toNat(y), b), lb)))),
+          isTrueId(natLeq(natAdd(toNat(least), natAdd(a, natAdd(k, b))), toNat(fair)), saved)))));
+  };
+}
+erased function bothHold(a : Bool, b : Bool, h : IsTrue(a), k : IsTrue(b)) -> IsTrue(a ? b : false) { if (a) { return k; } return switch h { }; }
+
+// THE COUNT: the number of pairs that pass is the number of cheats that save enough
+erased function countIs(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Bin, fair : Bin, ds : Distances<Tile>(track(g), start), de : Distances<Tile>(track(g), end))
+    -> HowMany<Cheat>(Saving(g, start, end, most, toNat(least), toNat(fair)), nearPairs<L, L>(most, pairTest(most, least, fair), ds.rows, de.rows)) =
+  sameHowMany<Cheat>(Meets<L, L>(pairTest(most, least, fair), ds.rows, de.rows), Saving(g, start, end, most, toNat(least), toNat(fair)), nearPairs<L, L>(most, pairTest(most, least, fair), ds.rows, de.rows),
+    nearPairsIs<L, L>(most, pairTest(most, least, fair), (p, x, q, y, h) => pairClose(most, least, fair, p, x, q, y, h), ds.rows, de.rows),
+    (c, h) => passSaves(g, start, end, most, least, fair, ds, de, c)(h), (c, h) => savePasses(g, start, end, most, least, fair, ds, de, c)(h))
+erased function passSaves(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Bin, fair : Bin, ds : Distances<Tile>(track(g), start), de : Distances<Tile>(track(g), end), c : Cheat)
+    -> (h : Meets<L, L>(pairTest(most, least, fair), ds.rows, de.rows)(c)) -> Saves(g, start, end, most, toNat(least), toNat(fair), c) = switch c {
+  MkDuo(p, q) => (h) => savesBy(g, start, end, most, least, fair, ds, de, p, q, distanceAt<Tile>(ds.rows, p), Refl, distanceAt<Tile>(de.rows, q), Refl)(
+    transport<Bool>((b : Bool) => IsTrue(b), testIs(most, least, fair, p, q, atPos<L>(ds.rows, p), atPos<L>(de.rows, q)))(h));
+}
+erased function savePasses(g : List<List<Tile>>, start : Pos, end : Pos, most : Nat, least : Bin, fair : Bin, ds : Distances<Tile>(track(g), start), de : Distances<Tile>(track(g), end), c : Cheat)
+    -> (h : Saves(g, start, end, most, toNat(least), toNat(fair), c)) -> Meets<L, L>(pairTest(most, least, fair), ds.rows, de.rows)(c) = switch c {
+  MkDuo(p, q) => (h) => transport<Bool>((b : Bool) => IsTrue(b), sym(testIs(most, least, fair, p, q, atPos<L>(ds.rows, p), atPos<L>(de.rows, q))))(passesBy(g, start, end, most, least, fair, ds, de, p, q, h));
+}
+
+// THE FASTEST RACE without a cheat: the distance of the end from the start
+erased function fairIs(g : List<List<Tile>>, start : Pos, end : Pos, ds : Distances<Tile>(track(g), start), fair : Bin, e : Id<Option<Bin>>[distanceAt<Tile>(ds.rows, end), Some(fair)]) -> Least(Racing(g, start, end), toNat(fair)) =
+  MkLeast(ds.real(end, fair, e), (m, w) => transport<Option<Bin>>((o : Option<Bin>) => IsTrue(labelUnder(o, m)), e)(ds.low(end, m, w)))
+erased function noRace(g : List<List<Tile>>, start : Pos, end : Pos, ds : Distances<Tile>(track(g), start), e : Id<Option<Bin>>[distanceAt<Tile>(ds.rows, end), None], n : Nat, w : Racing(g, start, end)(n)) -> Absurd =
+  switch transport<Option<Bin>>((o : Option<Bin>) => IsTrue(labelUnder(o, n)), e)(ds.low(end, n, w)) { }
+
+// Challenge: "This allows the program to pass through walls as if they were regular track." The puzzle never says that a cheat has to pass a wall, and it makes no
+// difference: if the way from p to q is over track all along, then the three parts are a race without a cheat, and nothing is saved.
+erased function noWallNoGain(g : List<List<Tile>>, start : Pos, end : Pos, more : Nat, fair : Nat, fastest : Least(Racing(g, start, end), fair), p : Pos, q : Pos, a : Nat, k : Nat, b : Nat,
+    before : Walks(track(g), start, p)(a), noWall : Walks(track(g), p, q)(k), after : Walks(track(g), q, end)(b), saved : IsTrue(natLeq(natAdd(S(more), natAdd(a, natAdd(k, b))), fair))) -> Absurd =
+  noGain(more, natAdd(a, natAdd(k, b)), fair, saved, transport<Nat>((n : Nat) => IsTrue(natLeq(fair, n)), sameSum(a, k, b))(
+    leastUnder(Racing(g, start, end), fair, fastest)(natAdd(b, natAdd(k, a)), walkJoin(track(g), start, q, end, natAdd(k, a), b, walkJoin(track(g), start, p, q, a, k, before, noWall), after))))
+erased function leastUnder(P : (Nat) -> Prop, n : Nat, l : Least(P, n)) -> (m : Nat, h : P(m)) -> IsTrue(natLeq(n, m)) = switch l { MkLeast(has, under) => (m, h) => under(m, h); }
+erased function sameSum(a : Nat, k : Nat, b : Nat) -> Id<Nat>[natAdd(b, natAdd(k, a)), natAdd(a, natAdd(k, b))] =
+  trans(plusComm(b, natAdd(k, a)), trans(cong((z : Nat) => natAdd(z, b), plusComm(k, a)), plusAssoc(a, k, b)))
+erased function noGain(more : Nat, n : Nat, fair : Nat, saved : IsTrue(natLeq(natAdd(S(more), n), fair)), under : IsTrue(natLeq(fair, n))) -> Absurd =
+  switch transport<Bool>((z : Bool) => IsTrue(z), natLtIrr(n))(idIsTrue(natLt(n, n), natLeqTrans(S(n), S(natAdd(more, n)), n, leqPlusSelf(more, n),
+    natLeqTrans(S(natAdd(more, n)), fair, n, isTrueId(natLeq(S(natAdd(more, n)), fair), saved), isTrueId(natLeq(fair, n), under))))) { }
+
+// ---------------------------------------------------------------------------
+// 6. The program
+// ---------------------------------------------------------------------------
+
+// Helper: the two tables give the answer
+function count(erased text : List<String>, race : Race(text), most : Nat, least : Bin, ds : Distances<Tile>(track(race.read.items), race.start), de : Distances<Tile>(track(race.read.items), race.end)) -> Answer(text, most, least) =
+  countBy(text, race, most, least, ds, de, distanceAt<Tile>(ds.rows, race.end), Refl)
+function countBy(erased text : List<String>, race : Race(text), most : Nat, least : Bin, ds : Distances<Tile>(track(race.read.items), race.start), de : Distances<Tile>(track(race.read.items), race.end),
+    o : Option<Bin>, erased e : Id<Option<Bin>>[distanceAt<Tile>(ds.rows, race.end), o]) -> Answer(text, most, least) = switch o {
+  None => NoRace(race, (n, w) => noRace(race.read.items, race.start, race.end, ds, e, n, w));
+  Some(fair) => Counted(race, fair, nearPairs<L, L>(most, pairTest(most, least, fair), ds.rows, de.rows), fairIs(race.read.items, race.start, race.end, ds, fair, e),
+    countIs(race.read.items, race.start, race.end, most, least, fair, ds, de));
+}
+
+// Helper: the map, or why it is refused. S and E are looked for, and the places tested.
+data Start(text : List<String>) { Ready(race : Race(text)) | Refused(why : String) }
+function firstOf(ps : List<Pos>) -> Pos = switch ps { Nil => MkPos(Z, Z); Cons(p, rest) => p; }
+function raceOf(text : List<String>, read : Read<List<Tile>>(render, text)) -> Start(text) = raceAt(text, read, firstOf(where<Tile>(isStart, read.items)), firstOf(where<Tile>(isEnd, read.items)))
+function raceAt(text : List<String>, read : Read<List<Tile>>(render, text), start : Pos, end : Pos) -> Start(text) =
+  whenTrue(onlyAt(isStart, read.items, start), (s) => whenTrue(onlyAt(isEnd, read.items, end), (e) => Ready(MkRace(read, start, end, s, e)), Refused("refused: not exactly one E")), Refused("refused: not exactly one S"))
+
+// Challenge: "you aren't sure what the conditions of the racetrack will be like, so to give yourself as many options as possible". The searches, from S and from E.
+effect function solve(erased text : List<String>, race : Race(text), most : Nat, least : Bin) -{IO}-> Option<Answer(text, most, least)> =
+  switch distancesFrom<Tile>(isTrack, race.read.items, track(race.read.items), (p : Pos) => Refl, race.start)! {
+    None => None;
+    Some(ds) => switch distancesFrom<Tile>(isTrack, race.read.items, track(race.read.items), (p : Pos) => Refl, race.end)! { None => None; Some(de) => Some(count(text, race, most, least, ds, de)); };
+  }
+
+effect function report(text : List<String>, most : Nat, least : Bin) -{IO}-> String = switch readBack<List<Tile>>(render, guess, text) {
+  None => "refused: not a map of #, ., S and E";
+  Some(read) => switch raceOf(text, read) {
+    Refused(why) => why;
+    Ready(race) => switch solve(text, race, most, least)! { None => "refused: a table of distances failed its test"; Some(answer) => shown(text, most, least, answer); };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 7. Pins: what no proof can notice
+// ---------------------------------------------------------------------------
+
+// Challenge: "up to 2 picoseconds", "at least 100 picoseconds"
+const two : Nat = S(S(Z));
+const hundred : Num = numOfDigits(D1, Cons(D0, Cons(D0, Nil)));
+
+// The map as it is drawn, S, E and wall included.
+const drawn : Id<String>[render(Cons(Wall, Cons(StartTile, Cons(Track, Cons(EndTile, Nil))))), "#S.E"] = Refl;
+
+// A wall between S and E, and a way around it of 4 picoseconds:  S#E
+//                                                                ...
+// Straight through takes 2, so one cheat saves 2, and no other does.
+const around : List<List<Tile>> = Cons(Cons(StartTile, Cons(Wall, Cons(EndTile, Nil))), Cons(Cons(Track, Cons(Track, Cons(Track, Nil))), Nil));
+const aroundS : List<List<Option<Bin>>> = Cons(Cons(Some(BZ), Cons(None, Cons(Some(B0(B0(B1(BZ)))), Nil))), Cons(Cons(Some(B1(BZ)), Cons(Some(B0(B1(BZ))), Cons(Some(B1(B1(BZ))), Nil))), Nil));
+const aroundE : List<List<Option<Bin>>> = Cons(Cons(Some(B0(B0(B1(BZ)))), Cons(None, Cons(Some(BZ), Nil))), Cons(Cons(Some(B1(B1(BZ))), Cons(Some(B0(B1(BZ))), Cons(Some(B1(BZ)), Nil))), Nil));
+// Here two cheats save something, and one of them turns a corner. The place left of E is a dead end:  ...
+//                                                                                                   S#.
+//                                                                                                   #.E
+const corner : List<List<Tile>> = Cons(Cons(Track, Cons(Track, Cons(Track, Nil))), Cons(Cons(StartTile, Cons(Wall, Cons(Track, Nil))), Cons(Cons(Wall, Cons(Track, Cons(EndTile, Nil))), Nil)));
+const n1 : Option<Bin> = Some(B1(BZ));
+const n2 : Option<Bin> = Some(B0(B1(BZ)));
+const n3 : Option<Bin> = Some(B1(B1(BZ)));
+const n4 : Option<Bin> = Some(B0(B0(B1(BZ))));
+const n5 : Option<Bin> = Some(B1(B0(B1(BZ))));
+const n6 : Option<Bin> = Some(B0(B1(B1(BZ))));
+const cornerS : List<List<Option<Bin>>> = Cons(Cons(n1, Cons(n2, Cons(n3, Nil))), Cons(Cons(Some(BZ), Cons(None, Cons(n4, Nil))), Cons(Cons(None, Cons(n6, Cons(n5, Nil))), Nil)));
+const cornerE : List<List<Option<Bin>>> = Cons(Cons(n4, Cons(n3, Cons(n2, Nil))), Cons(Cons(n5, Cons(None, Cons(n1, Nil))), Cons(Cons(None, Cons(n1, Cons(Some(BZ), Nil))), Nil)));
+
+// The whole way, on a small map: the tables and their tests, the fastest race, the count. `None` if a test fails.
+function small(g : List<List<Tile>>, start : Pos, end : Pos, hs : List<List<Option<Bin>>>, he : List<List<Option<Bin>>>, least : Bin) -> Option<Int> =
+  switch distancesBy<Tile>(isTrack, g, track(g), (p : Pos) => Refl, start, hs) {
+    None => None;
+    Some(ds) => switch distancesBy<Tile>(isTrack, g, track(g), (p : Pos) => Refl, end, he) {
+      None => None;
+      Some(de) => switch distanceAt<Tile>(ds.rows, end) { None => None; Some(fair) => Some(nearPairs<L, L>(two, pairTest(two, least, fair), ds.rows, de.rows)); };
+    };
+  }
+const oneThrough : Id<Option<Int>>[small(around, MkPos(Z, Z), MkPos(Z, two), aroundS, aroundE, B0(B1(BZ))), Some(1)] = Refl;
+const noneSavesThree : Id<Option<Int>>[small(around, MkPos(Z, Z), MkPos(Z, two), aroundS, aroundE, B1(B1(BZ))), Some(0)] = Refl;
+const twoCheats : Id<Option<Int>>[small(corner, MkPos(S(Z), Z), MkPos(two, two), cornerS, cornerE, B1(BZ)), Some(2)] = Refl;
+
+// ---------------------------------------------------------------------------
+// 8. Input and output
+// ---------------------------------------------------------------------------
+
+// Helper: the argument at place i, a number, or the usual one if there is none
+function argument(given : List<String>, i : Int, usual : Num) -> Option<Num> = argumentBy(word(given, i), usual)
+function argumentBy(s : String, usual : Num) -> Option<Num> = eq(s, "") ? Some(usual) : (eq(numText(numGuess(s)), s) ? Some(numGuess(s)) : None)
+
+// Helper: the day for any length of a cheat and any usual saving. A cheat that saves 0 is refused: the puzzle doesn't say what that would be.
+effect function runDay(most : Nat, usual : Num) -{IO}-> Unit {
+  const given = args()!;
+  const path = switch given { Cons(p, rest) => p; Nil => "2024/day20/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  const text = exactLines(switch read { Some(t) => t; None => ""; });
+  print(switch argument(given, 1, usual) {
+    None => "refused: the least saving is not a number";
+    Some(least) => isZero(least.bin) ? "refused: a cheat has to save something" : report(text, most, least.bin)!;
+  });
+  return {};
+}
+
+// Challenge: "How many cheats would save you at least 100 picoseconds?"
+effect function main() -{IO}-> Unit = runDay(two, hundred)!
+
+export { runDay, hundred }

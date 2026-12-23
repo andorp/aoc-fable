@@ -1,0 +1,130 @@
+// lib/taxicab.fab: how many steps apart two places are when nothing is in the way.
+//
+//     import { taxi, anywhere, hopLow, hopReal } from "../../lib/taxicab.fab"
+//
+// Written here (2024 Day 20). `taxi(p, q)` is the taxicab (Manhattan) distance: rows apart plus columns apart. What it means is proven
+// against the walks of lib/walk.fab, over places that are all free (`anywhere`):
+//
+//   - `hopLow`: no walk from p to q has fewer steps, whatever its detours;
+//   - `hopReal`: some walk has exactly that many: along the column first, then along the row.
+//
+// So "at most k steps lead from p to q, walls or not" and `natLeq(taxi(p, q), k)` say the same. The walks may leave a map to the
+// right and below; the one of `hopReal` stays in the rectangle between p and q.
+
+import { Nat, Z, S, natAdd, natLeq } from "fable:nat"
+import { Option, Some } from "fable:option"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, sym, trans, cong } from "fable:id"
+import { both, andL, idIsTrue, isTrueId } from "./prop.fab"
+import { transport } from "./id.fab"
+import { apart } from "./nat.fab"
+import { natLeqRefl, natLeqTrans, leqSucc, leqPlusL, leqPlusR, plusZero, plusSucc, plusComm } from "./natprops.fab"
+import { someInj } from "./option.fab"
+import { Dir, Up, Right, Down, Left, Pos, MkPos, nb, nbP, posEq, posSound } from "./grid.fab"
+import { Pay, costsIn } from "./shortest.fab"
+import { Stride, Toward, Strides, Begins, Walks } from "./walk.fab"
+import { walkNone } from "./distances.fab"
+
+function taxi(p : Pos, q : Pos) -> Nat = switch p { MkPos(r, c) => switch q { MkPos(y, x) => natAdd(apart(r, y), apart(c, x)); }; }
+// every place is free: a walk that no wall stops
+function anywhere(p : Pos) -> Bool = true
+
+// ---------------------------------------------------------------------------
+// T1. One step changes the distance by at most one
+// ---------------------------------------------------------------------------
+
+erased function apartZero(a : Nat) -> Id<Nat>[apart(a, Z), a] = switch a { Z => Refl; S(p) => Refl; }
+erased function apartSelf(a : Nat) -> Id<Nat>[apart(a, a), Z] = switch a { Z => Refl; S(p) => apartSelf(p); }
+erased function apartUp(a : Nat, b : Nat) -> Id<Bool>[natLeq(apart(a, S(b)), S(apart(a, b))), true] = switch a {
+  Z => natLeqRefl(b);
+  S(p) => switch b {
+    Z => trans(cong((z : Nat) => natLeq(z, S(S(p))), apartZero(p)), natLeqTrans(p, S(p), S(S(p)), leqSucc(p), leqSucc(S(p))));
+    S(q) => apartUp(p, q);
+  };
+}
+erased function apartDown(a : Nat, b : Nat) -> Id<Bool>[natLeq(apart(a, b), S(apart(a, S(b)))), true] = switch a {
+  Z => natLeqTrans(b, S(b), S(S(b)), leqSucc(b), leqSucc(S(b)));
+  S(p) => switch b {
+    Z => trans(cong((z : Nat) => natLeq(p, z), apartZero(p)), natLeqRefl(p));
+    S(q) => apartDown(p, q);
+  };
+}
+erased function rowStep(a : Nat, b : Nat, x : Nat, h : Id<Bool>[natLeq(a, S(b)), true]) -> IsTrue(natLeq(natAdd(a, x), S(natAdd(b, x)))) =
+  idIsTrue(natLeq(natAdd(a, x), S(natAdd(b, x))), leqPlusR(a, S(b), x, h))
+erased function colStep(a : Nat, b : Nat, x : Nat, h : Id<Bool>[natLeq(a, S(b)), true]) -> IsTrue(natLeq(natAdd(x, a), S(natAdd(x, b)))) =
+  idIsTrue(natLeq(natAdd(x, a), S(natAdd(x, b))), trans(cong((z : Nat) => natLeq(natAdd(x, a), z), sym(plusSucc(x, b))), leqPlusL(x, a, S(b), h)))
+erased function taxiStep(p : Pos, y : Pos, d : Dir, x : Pos) -> (e : Id<Option<Pos>>[nbP(y, d), Some(x)]) -> IsTrue(natLeq(taxi(p, x), S(taxi(p, y)))) = switch p {
+  MkPos(a, b) => switch y { MkPos(r, c) => (e) => taxiNb(a, b, r, c, d, x, e); };
+}
+erased function taxiNb(a : Nat, b : Nat, r : Nat, c : Nat, d : Dir, x : Pos, e : Id<Option<Pos>>[nb(r, c, d), Some(x)]) -> IsTrue(natLeq(taxi(MkPos(a, b), x), S(natAdd(apart(a, r), apart(b, c))))) = switch d {
+  Up => switch r { Z => impossible "no row above the top";
+    S(k) => landed(a, b, S(natAdd(apart(a, S(k)), apart(b, c))), MkPos(k, c), x, someInj<Pos>(MkPos(k, c), x, e), rowStep(apart(a, k), apart(a, S(k)), apart(b, c), apartDown(a, k))); };
+  Right => landed(a, b, S(natAdd(apart(a, r), apart(b, c))), MkPos(r, S(c)), x, someInj<Pos>(MkPos(r, S(c)), x, e), colStep(apart(b, S(c)), apart(b, c), apart(a, r), apartUp(b, c)));
+  Down => landed(a, b, S(natAdd(apart(a, r), apart(b, c))), MkPos(S(r), c), x, someInj<Pos>(MkPos(S(r), c), x, e), rowStep(apart(a, S(r)), apart(a, r), apart(b, c), apartUp(a, r)));
+  Left => switch c { Z => impossible "no column left of the first";
+    S(k) => landed(a, b, S(natAdd(apart(a, r), apart(b, S(k)))), MkPos(r, k), x, someInj<Pos>(MkPos(r, k), x, e), colStep(apart(b, k), apart(b, S(k)), apart(a, r), apartDown(b, k))); };
+}
+erased function landed(a : Nat, b : Nat, n : Nat, y : Pos, x : Pos, e : Id<Pos>[y, x], h : IsTrue(natLeq(taxi(MkPos(a, b), y), n))) -> IsTrue(natLeq(taxi(MkPos(a, b), x), n)) =
+  transport<Pos>((z : Pos) => IsTrue(natLeq(taxi(MkPos(a, b), z), n)), e)(h)
+
+// ---------------------------------------------------------------------------
+// T2. No walk is shorter
+// ---------------------------------------------------------------------------
+
+erased function taxiSelf(p : Pos) -> Id<Nat>[taxi(p, p), Z] = switch p { MkPos(r, c) => trans(cong((z : Nat) => natAdd(z, apart(c, c)), apartSelf(r)), apartSelf(c)); }
+erased function hopBegin(p : Pos, x : Pos, s : IsTrue(both(posEq(x, p), anywhere(x)))) -> IsTrue(natLeq(taxi(p, x), Z)) =
+  transport<Pos>((z : Pos) => IsTrue(natLeq(taxi(p, z), Z)), sym(posSound(x, p)(andL(posEq(x, p), true, s))))(
+    transport<Nat>((n : Nat) => IsTrue(natLeq(n, Z)), sym(taxiSelf(p)))(trivial))
+erased function hopStride(p : Pos, y : Pos, x : Pos, n : Nat, k : Nat, st : Stride(anywhere)[y, x, k]) -> (m : IsTrue(natLeq(taxi(p, y), n))) -> IsTrue(natLeq(taxi(p, x), natAdd(k, n))) = switch st {
+  Toward<a, d, b>(next, ok) => (m) => idIsTrue(natLeq(taxi(p, b), S(n)), natLeqTrans(taxi(p, b), S(taxi(p, a)), S(n),
+    isTrueId(natLeq(taxi(p, b), S(taxi(p, a))), taxiStep(p, a, d, b)(next)), isTrueId(natLeq(taxi(p, a), n), m)));
+}
+erased function hopLow(p : Pos, q : Pos, n : Nat, w : Walks(anywhere, p, q)(n)) -> IsTrue(natLeq(taxi(p, q), n)) =
+  costsIn<Pos>(Begins(anywhere, p), Strides(anywhere), (x : Pos, m : Nat) => IsTrue(natLeq(taxi(p, x), m)),
+    (x, s) => hopBegin(p, x, s), (y, x, m, k, u, st) => hopStride(p, y, x, m, k, st)(u), q, n, w)
+
+// ---------------------------------------------------------------------------
+// T3. A walk that is as short
+// ---------------------------------------------------------------------------
+
+// two numbers are their distance apart, one way or the other
+prop Either(a : Nat, b : Nat) { Up2(e : Id<Nat>[natAdd(apart(a, b), a), b]) | Down2(e : Id<Nat>[natAdd(apart(a, b), b), a]) }
+erased function eitherWay(a : Nat, b : Nat) -> Either(a, b) = switch a {
+  Z => Up2(plusZero(b));
+  S(p) => switch b { Z => Down2(plusZero(S(p))); S(q) => eitherOn(p, q, eitherWay(p, q)); };
+}
+erased function eitherOn(p : Nat, q : Nat, h : Either(p, q)) -> Either(S(p), S(q)) = switch h {
+  Up2(e) => Up2(trans(plusSucc(apart(p, q), p), cong((z : Nat) => S(z), e)));
+  Down2(e) => Down2(trans(plusSucc(apart(p, q), q), cong((z : Nat) => S(z), e)));
+}
+
+// a line of places i ↦ at(i), where one step leads from each to the next (`fwd`) and back (`bwd`)
+function Line(from : Pos, at : (Nat) -> Pos) -> (Nat, Nat) -> Prop = (i : Nat, n : Nat) => Walks(anywhere, from, at(i))(n)
+erased function along(from : Pos, at : (Nat) -> Pos, d : Dir, fwd : (i : Nat) -> Id<Option<Pos>>[nbP(at(i), d), Some(at(S(i)))], j : Nat, i : Nat, n : Nat, w : Line(from, at)(i, n))
+    -> Line(from, at)(natAdd(j, i), natAdd(j, n)) = switch j {
+  Z => w;
+  S(k) => stepOf(from, at(natAdd(k, i)), d, at(S(natAdd(k, i))), natAdd(k, n), along(from, at, d, fwd, k, i, n, w), fwd(natAdd(k, i)));
+}
+erased function against(from : Pos, at : (Nat) -> Pos, d : Dir, bwd : (i : Nat) -> Id<Option<Pos>>[nbP(at(S(i)), d), Some(at(i))], j : Nat, i : Nat, n : Nat, w : Line(from, at)(natAdd(j, i), n))
+    -> Line(from, at)(i, natAdd(j, n)) = switch j {
+  Z => w;
+  S(k) => transport<Nat>((m : Nat) => Line(from, at)(i, m), plusSucc(k, n))(
+    against(from, at, d, bwd, k, i, S(n), stepOf(from, at(S(natAdd(k, i))), d, at(natAdd(k, i)), n, w, bwd(natAdd(k, i)))));
+}
+erased function stepOf(from : Pos, p : Pos, d : Dir, q : Pos, n : Nat, w : Walks(anywhere, from, p)(n), next : Id<Option<Pos>>[nbP(p, d), Some(q)]) -> Walks(anywhere, from, q)(S(n)) = Pay(w, Toward(next, trivial))
+erased function between(from : Pos, at : (Nat) -> Pos, d : Dir, u : Dir, fwd : (i : Nat) -> Id<Option<Pos>>[nbP(at(i), d), Some(at(S(i)))], bwd : (i : Nat) -> Id<Option<Pos>>[nbP(at(S(i)), u), Some(at(i))],
+    a : Nat, b : Nat, n : Nat, w : Line(from, at)(a, n), h : Either(a, b)) -> Line(from, at)(b, natAdd(apart(a, b), n)) = switch h {
+  Up2(e) => transport<Nat>((i : Nat) => Line(from, at)(i, natAdd(apart(a, b), n)), e)(along(from, at, d, fwd, apart(a, b), a, n, w));
+  Down2(e) => against(from, at, u, bwd, apart(a, b), b, n, transport<Nat>((i : Nat) => Line(from, at)(i, n), sym(e))(w));
+}
+
+erased function hopReal(p : Pos, q : Pos) -> Walks(anywhere, p, q)(taxi(p, q)) = switch p {
+  MkPos(r, c) => switch q {
+    MkPos(y, x) => transport<Nat>((n : Nat) => Walks(anywhere, MkPos(r, c), MkPos(y, x))(n),
+        trans(cong((z : Nat) => natAdd(apart(c, x), z), plusZero(apart(r, y))), plusComm(apart(c, x), apart(r, y))))(
+      between(MkPos(r, c), (i : Nat) => MkPos(y, i), Right, Left, (i) => Refl, (i) => Refl, c, x, natAdd(apart(r, y), Z),
+        between(MkPos(r, c), (i : Nat) => MkPos(i, c), Down, Up, (i) => Refl, (i) => Refl, r, y, Z, walkNone(anywhere, MkPos(r, c), trivial), eitherWay(r, y)), eitherWay(c, x)));
+  };
+}
+
+export { taxi, anywhere, taxiSelf, hopLow, hopReal, apartZero, apartSelf, apartUp, apartDown, Either, Up2, Down2, eitherWay }

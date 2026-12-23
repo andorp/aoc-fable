@@ -1,0 +1,329 @@
+// lib/nearpairs.fab: how many pairs of places, one in each of two grids and close to each other, pass a test.
+//
+//     import { AtSome, MkAt, sumPlaces, atHowMany, windowSum, windowHowMany, Duo, MkDuo, meets, nearPairs, nearPairsIs } from "../../lib/nearpairs.fab"
+//
+// Written here (2024 Day 20). Two grids g and h, and a test t(p, x)(q, y) of an element x at p in g and an element y at q in h that only passes
+// if p and q are at most w steps apart (`taxi`, lib/taxicab.fab):
+//
+//   - `nearPairs(w, t, g, h)`: how many pairs pass. For each place of g, a window of h: the rows at most w away, and in each the columns that
+//     the rest of w allows. O(places · w · (w + sides)) and no index: a window is cut out with `dropNat` and `takeNat` (lib/list.fab).
+//   - `nearPairsIs`: that number of pairs (p, q) have an element at both places that pass (`meets`), as a `HowMany` (lib/howmany.fab). So the windows miss nothing.
+//
+// It is one theorem, used four times (columns and rows of h, columns and rows of g):
+//
+//   - `AtSome<A, C>(F, xs)(c)`: some position i of xs holds an x with F(i, x)(c). Think of c as a pair of places, and of i as one of its coordinates.
+//   - `sumPlaces(cnt, i, xs, acc)`: cnt(i, x) added up over the elements, a loop. `atHowMany`: if each F(i, x) has cnt(i, x) things, and a thing says which
+//     position it belongs to (`key`), then the sum is how many things have `AtSome<A, C>(F, xs)`.
+//   - `windowSum(cnt, m, w, xs)`: the same over the positions from m − w to m + w only. `windowHowMany`: it is the same number, if F holds nowhere else.
+
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S, natAdd, natSub, natLeq, natLt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, sym, trans, cong } from "fable:id"
+import { both, andL, andR, idIsTrue, isTrueId, Or, InL, InR } from "./prop.fab"
+import { transport, transportT } from "./id.fab"
+import { Elem, Here, Distinct, DNil } from "./elem.fab"
+import { natEq, shift, apart } from "./nat.fab"
+import { natSound, natEqRefl, shiftS, shiftZ, leqSucc, leqPlusSelf, leqPlusFst, leqPlusL, leqPlusR, natLeqRefl, natLeqTrans, natLtIrr, plusSucc, plusComm, plusAssoc, plusZero, subBack, leqAdd } from "./natprops.fab"
+import { nth, takeNat, dropNat, nthDrop } from "./list.fab"
+import { orNil, nth2, Pos, MkPos, atPos, posEq, posSound, posRefl } from "./grid.fab"
+import { HowMany, MkHowMany, singleHowMany, addHowMany, sameHowMany, notInNil } from "./howmany.fab"
+import { taxi, Either, Up2, Down2, eitherWay } from "./taxicab.fab"
+
+// ---------------------------------------------------------------------------
+// N1. A sum over the elements of a list counts things
+// ---------------------------------------------------------------------------
+
+// c belongs to an element of xs, whose positions are counted from i
+prop Upon<A, C>(F : (Nat, A) -> (C) -> Prop, i : Nat, xs : List<A>, c : C) {
+  MkUpon(k : Nat, x : A, e : Id<Option<A>>[nth<A>(xs, k), Some(x)], h : F(shift(k, i), x)(c))
+}
+function Upons<A, C>(F : (Nat, A) -> (C) -> Prop, i : Nat, xs : List<A>) -> (C) -> Prop = (c : C) => Upon<A, C>(F, i, xs, c)
+// counted from 0
+prop AtOne<A, C>(F : (Nat, A) -> (C) -> Prop, xs : List<A>, c : C) {
+  MkAt(i : Nat, x : A, e : Id<Option<A>>[nth<A>(xs, i), Some(x)], h : F(i, x)(c))
+}
+function AtSome<A, C>(F : (Nat, A) -> (C) -> Prop, xs : List<A>) -> (C) -> Prop = (c : C) => AtOne<A, C>(F, xs, c)
+
+// the sum, as a loop, and the form that the proof is about
+function sumPlaces<A>(cnt : (Nat, A) -> Int, i : Nat, xs : List<A>, acc : Int) -> Int = switch xs { Nil => acc; Cons(x, rest) => sumPlaces(cnt, S(i), rest, acc + cnt(i, x)); }
+function placeSum<A>(cnt : (Nat, A) -> Int, i : Nat, xs : List<A>) -> Int = switch xs { Nil => 0; Cons(x, rest) => cnt(i, x) + placeSum(cnt, S(i), rest); }
+erased function sumPlacesIs<A>(cnt : (Nat, A) -> Int, i : Nat, xs : List<A>, acc : Int) -> Id<Int>[sumPlaces<A>(cnt, i, xs, acc), acc + placeSum<A>(cnt, i, xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => sumPlacesIs<A>(cnt, S(i), rest, acc + cnt(i, x));
+}
+
+erased function leqShift(k : Nat, a : Nat) -> Id<Bool>[natLeq(a, shift(k, a)), true] = switch k {
+  Z => natLeqRefl(a);
+  S(j) => natLeqTrans(a, S(a), shift(j, S(a)), leqSucc(a), leqShift(j, S(a)));
+}
+// the same key can't be position i and one after it
+erased function pastIt(n : Nat, i : Nat, k : Nat, a : IsTrue(natEq(n, i)), b : IsTrue(natEq(n, shift(k, S(i))))) -> Absurd =
+  switch transport<Bool>((z : Bool) => IsTrue(z), natLtIrr(i))(idIsTrue(natLt(i, i),
+    trans(cong((z : Nat) => natLeq(S(i), z), trans(sym(natSound(n, i, a)), natSound(n, shift(k, S(i)), b))), leqShift(k, S(i))))) { }
+
+erased function uponHere<A, C>(F : (Nat, A) -> (C) -> Prop, i : Nat, x : A, rest : List<A>, c : C, h : F(i, x)(c)) -> Upon<A, C>(F, i, Cons(x, rest), c) = MkUpon<A, C, F, i, Cons(x, rest), c>(Z, x, Refl, h)
+erased function uponLater<A, C>(F : (Nat, A) -> (C) -> Prop, i : Nat, x : A, rest : List<A>, c : C, u : Upon<A, C>(F, S(i), rest, c)) -> Upon<A, C>(F, i, Cons(x, rest), c) = switch u {
+  MkUpon(k, y, e, h) => MkUpon<A, C, F, i, Cons(x, rest), c>(S(k), y, e, h);
+}
+erased function uponSplit<A, C>(F : (Nat, A) -> (C) -> Prop, i : Nat, x : A, rest : List<A>, c : C, u : Upon<A, C>(F, i, Cons(x, rest), c)) -> Or(F(i, x)(c), Upon<A, C>(F, S(i), rest, c)) = switch u {
+  MkUpon(k, y, e, h) => splitAt<A, C>(F, i, x, rest, c, k, y)(e)(h);
+}
+erased function splitAt<A, C>(F : (Nat, A) -> (C) -> Prop, i : Nat, x : A, rest : List<A>, c : C, k : Nat, y : A) -> (e : Id<Option<A>>[nth<A>(Cons(x, rest), k), Some(y)]) -> (h : F(shift(k, i), y)(c))
+    -> Or(F(i, x)(c), Upon<A, C>(F, S(i), rest, c)) = switch k {
+  Z => (e) => (h) => InL(transport<A>((z : A) => F(i, z)(c), sym(sameSome<A>(x, y, e)))(h));
+  S(j) => (e) => (h) => InR(MkUpon<A, C, F, S(i), rest, c>(j, y, e, h));
+}
+erased function sameSome<A>(x : A, y : A, e : Id<Option<A>>[Some(x), Some(y)]) -> Id<A>[x, y] = cong((o : Option<A>) => orThis<A>(x, o), e)
+function orThis<A>(x : A, o : Option<A>) -> A = switch o { None => x; Some(y) => y; }
+
+// a thing tells the position of its element
+function Keyed<A, C>(F : (Nat, A) -> (C) -> Prop, key : (C) -> Nat) -> Prop = (i : Nat, x : A, c : C, h : F(i, x)(c)) -> IsTrue(natEq(key(c), i))
+erased function uponApart<A, C>(F : (Nat, A) -> (C) -> Prop, key : (C) -> Nat, i : Nat, rest : List<A>, c : C, u : Upon<A, C>(F, S(i), rest, c))
+    -> (keyed : Keyed<A, C>(F, key)) -> (a : IsTrue(natEq(key(c), i))) -> Absurd = switch u {
+  MkUpon(k, y, e, h) => (keyed) => (a) => pastIt(key(c), i, k, a, keyed(shift(k, S(i)), y, c, h));
+}
+erased function uponNil<A, C>(F : (Nat, A) -> (C) -> Prop, i : Nat, c : C, u : Upon<A, C>(F, i, Nil, c)) -> Elem<C>[c, Nil] = switch u { MkUpon(k, y, e, h) => impossible "nothing is in Nil"; }
+
+erased function uponHowMany<A, C>(F : (Nat, A) -> (C) -> Prop, cnt : (Nat, A) -> Int, key : (C) -> Nat, keyed : Keyed<A, C>(F, key),
+    each : (i : Nat, x : A) -> HowMany<C>(F(i, x), cnt(i, x)), i : Nat, xs : List<A>) -> HowMany<C>(Upons<A, C>(F, i, xs), placeSum<A>(cnt, i, xs)) = switch xs {
+  Nil => MkHowMany(Nil, DNil, (c, e) => notInNil<C, Upon<A, C>(F, i, Nil, c)>(c, e), (c, h) => uponNil<A, C>(F, i, c, h), Refl);
+  Cons(x, rest) => addHowMany<C>(F(i, x), Upons<A, C>(F, S(i), rest), Upons<A, C>(F, i, Cons(x, rest)), cnt(i, x), placeSum<A>(cnt, S(i), rest),
+    each(i, x), uponHowMany<A, C>(F, cnt, key, keyed, each, S(i), rest),
+    (c, h, u) => uponApart<A, C>(F, key, i, rest, c, u)(keyed)(keyed(i, x, c, h)),
+    (c, h) => uponHere<A, C>(F, i, x, rest, c, h), (c, u) => uponLater<A, C>(F, i, x, rest, c, u), (c, u) => uponSplit<A, C>(F, i, x, rest, c, u));
+}
+
+erased function atOfUpon<A, C>(F : (Nat, A) -> (C) -> Prop, xs : List<A>, c : C, u : Upon<A, C>(F, Z, xs, c)) -> AtOne<A, C>(F, xs, c) = switch u {
+  MkUpon(k, x, e, h) => MkAt<A, C, F, xs, c>(k, x, e, transport<Nat>((i : Nat) => F(i, x)(c), shiftZ(k))(h));
+}
+erased function uponOfAt<A, C>(F : (Nat, A) -> (C) -> Prop, xs : List<A>, c : C, a : AtOne<A, C>(F, xs, c)) -> Upon<A, C>(F, Z, xs, c) = switch a {
+  MkAt(k, x, e, h) => MkUpon<A, C, F, Z, xs, c>(k, x, e, transport<Nat>((i : Nat) => F(i, x)(c), sym(shiftZ(k)))(h));
+}
+// THE SUM
+erased function atHowMany<A, C>(F : (Nat, A) -> (C) -> Prop, cnt : (Nat, A) -> Int, key : (C) -> Nat, keyed : Keyed<A, C>(F, key),
+    each : (i : Nat, x : A) -> HowMany<C>(F(i, x), cnt(i, x)), xs : List<A>) -> HowMany<C>(AtSome<A, C>(F, xs), sumPlaces<A>(cnt, Z, xs, 0)) =
+  transportT<Int>((n : Int) => HowMany<C>(AtSome<A, C>(F, xs), n), sym(sumPlacesIs<A>(cnt, Z, xs, 0)))(
+    sameHowMany<C>(Upons<A, C>(F, Z, xs), AtSome<A, C>(F, xs), placeSum<A>(cnt, Z, xs), uponHowMany<A, C>(F, cnt, key, keyed, each, Z, xs),
+      (c, u) => atOfUpon<A, C>(F, xs, c, u), (c, a) => uponOfAt<A, C>(F, xs, c, a)))
+
+// ---------------------------------------------------------------------------
+// N2. The same over a window
+// ---------------------------------------------------------------------------
+
+// the positions from m - w (or 0) on, 2w + 1 of them (or fewer, at the end of the list)
+function cutOut<A>(m : Nat, w : Nat, xs : List<A>) -> List<A> = takeNat(S(natAdd(w, w)), dropNat(natSub(m, w), xs))
+function windowSum<A>(cnt : (Nat, A) -> Int, m : Nat, w : Nat, xs : List<A>) -> Int = sumPlaces<A>(cnt, natSub(m, w), cutOut<A>(m, w, xs), 0)
+
+erased function shiftIs(k : Nat, a : Nat) -> Id<Nat>[shift(k, a), natAdd(a, k)] = switch k {
+  Z => sym(plusZero(a));
+  S(j) => trans(shiftIs(j, S(a)), sym(plusSucc(a, j)));
+}
+// what `takeNat` keeps is what was there
+erased function takeFound<A>(n : Nat, xs : List<A>, j : Nat, x : A) -> (e : Id<Option<A>>[nth<A>(takeNat<A>(n, xs), j), Some(x)]) -> Id<Option<A>>[nth<A>(xs, j), Some(x)] = switch n {
+  Z => (e) => switch e { };
+  S(k) => switch xs { Nil => (e) => e; Cons(y, t) => switch j { Z => (e) => e; S(i) => (e) => takeFound<A>(k, t, i, x)(e); }; };
+}
+erased function takeKeeps<A>(n : Nat, xs : List<A>, j : Nat) -> (lt : IsTrue(natLt(j, n))) -> Id<Option<A>>[nth<A>(takeNat<A>(n, xs), j), nth<A>(xs, j)] = switch n {
+  Z => (lt) => switch lt { };
+  S(k) => switch xs { Nil => (lt) => Refl; Cons(y, t) => switch j { Z => (lt) => Refl; S(i) => (lt) => takeKeeps<A>(k, t, i)(lt); }; };
+}
+
+// the arithmetic of a window: k at most w from m, then m - w <= k, and k - (m - w) <= 2w
+erased function leqSubAdd(m : Nat, w : Nat) -> Id<Bool>[natLeq(m, natAdd(w, natSub(m, w))), true] = switch w {
+  Z => natLeqRefl(m);
+  S(v) => switch m { Z => Refl; S(p) => leqSubAdd(p, v); };
+}
+erased function subLeq(a : Nat, b : Nat, c : Nat) -> (h : Id<Bool>[natLeq(a, natAdd(b, c)), true]) -> Id<Bool>[natLeq(natSub(a, b), c), true] = switch b {
+  Z => (h) => h;
+  S(q) => switch a { Z => (h) => Refl; S(p) => (h) => subLeq(p, q, c)(h); };
+}
+erased function farL(m : Nat, k : Nat, w : Nat, h : IsTrue(natLeq(apart(m, k), w)), o : Either(m, k)) -> IsTrue(natLeq(m, natAdd(w, k))) = switch o {
+  Up2(e) => idIsTrue(natLeq(m, natAdd(w, k)), natLeqTrans(m, k, natAdd(w, k), trans(cong((z : Nat) => natLeq(m, z), sym(e)), leqPlusSelf(apart(m, k), m)), leqPlusSelf(w, k)));
+  Down2(e) => idIsTrue(natLeq(m, natAdd(w, k)), trans(cong((z : Nat) => natLeq(z, natAdd(w, k)), sym(e)), leqPlusR(apart(m, k), w, k, isTrueId(natLeq(apart(m, k), w), h))));
+}
+erased function farR(m : Nat, k : Nat, w : Nat, h : IsTrue(natLeq(apart(m, k), w)), o : Either(m, k)) -> IsTrue(natLeq(k, natAdd(w, m))) = switch o {
+  Up2(e) => idIsTrue(natLeq(k, natAdd(w, m)), trans(cong((z : Nat) => natLeq(z, natAdd(w, m)), sym(e)), leqPlusR(apart(m, k), w, m, isTrueId(natLeq(apart(m, k), w), h))));
+  Down2(e) => idIsTrue(natLeq(k, natAdd(w, m)), natLeqTrans(k, m, natAdd(w, m), trans(cong((z : Nat) => natLeq(k, z), sym(e)), leqPlusSelf(apart(m, k), k)), leqPlusSelf(w, m)));
+}
+erased function inFrom(m : Nat, k : Nat, w : Nat, h : IsTrue(natLeq(apart(m, k), w))) -> Id<Bool>[natLeq(natSub(m, w), k), true] =
+  subLeq(m, w, k)(isTrueId(natLeq(m, natAdd(w, k)), farL(m, k, w, h, eitherWay(m, k))))
+erased function inUpTo(m : Nat, k : Nat, w : Nat, h : IsTrue(natLeq(apart(m, k), w))) -> IsTrue(natLt(natSub(k, natSub(m, w)), S(natAdd(w, w)))) =
+  idIsTrue(natLeq(natSub(k, natSub(m, w)), natAdd(w, w)), subLeq(k, natSub(m, w), natAdd(w, w))(
+    natLeqTrans(k, natAdd(w, m), natAdd(natSub(m, w), natAdd(w, w)), isTrueId(natLeq(k, natAdd(w, m)), farR(m, k, w, h, eitherWay(m, k))),
+      trans(cong((z : Nat) => natLeq(natAdd(w, m), z), trans(plusComm(natSub(m, w), natAdd(w, w)), plusAssoc(w, w, natSub(m, w)))), leqPlusL(w, m, natAdd(w, natSub(m, w)), leqSubAdd(m, w))))))
+
+// c belongs to an element of the window, so to one of the list; and the other way round, if F holds near m only
+erased function fromWindow<A, C>(F : (Nat, A) -> (C) -> Prop, m : Nat, w : Nat, xs : List<A>, c : C, u : Upon<A, C>(F, natSub(m, w), cutOut<A>(m, w, xs), c)) -> AtOne<A, C>(F, xs, c) = switch u {
+  MkUpon(k, x, e, h) => MkAt<A, C, F, xs, c>(natAdd(natSub(m, w), k), x,
+    trans(sym(nthDrop<A>(natSub(m, w), xs, k)), takeFound<A>(S(natAdd(w, w)), dropNat<A>(natSub(m, w), xs), k, x)(e)),
+    transport<Nat>((i : Nat) => F(i, x)(c), shiftIs(k, natSub(m, w)))(h));
+}
+function Near<A, C>(F : (Nat, A) -> (C) -> Prop, m : Nat, w : Nat) -> Prop = (i : Nat, x : A, c : C, h : F(i, x)(c)) -> IsTrue(natLeq(apart(m, i), w))
+erased function toWindow<A, C>(F : (Nat, A) -> (C) -> Prop, m : Nat, w : Nat, xs : List<A>, c : C, a : AtOne<A, C>(F, xs, c)) -> (near : Near<A, C>(F, m, w)) -> Upon<A, C>(F, natSub(m, w), cutOut<A>(m, w, xs), c) = switch a {
+  MkAt(i, x, e, h) => (near) => toWindowAt<A, C>(F, m, w, xs, c, i, x, e, h, near(i, x, c, h));
+}
+erased function windowBack(i : Nat, lo : Nat, h : Id<Bool>[natLeq(lo, i), true]) -> Id<Nat>[natAdd(lo, natSub(i, lo)), i] = trans(plusComm(lo, natSub(i, lo)), subBack(lo, i, h))
+erased function toWindowAt<A, C>(F : (Nat, A) -> (C) -> Prop, m : Nat, w : Nat, xs : List<A>, c : C, i : Nat, x : A, e : Id<Option<A>>[nth<A>(xs, i), Some(x)], h : F(i, x)(c), n : IsTrue(natLeq(apart(m, i), w)))
+    -> Upon<A, C>(F, natSub(m, w), cutOut<A>(m, w, xs), c) =
+  MkUpon<A, C, F, natSub(m, w), cutOut<A>(m, w, xs), c>(natSub(i, natSub(m, w)), x,
+    trans(takeKeeps<A>(S(natAdd(w, w)), dropNat<A>(natSub(m, w), xs), natSub(i, natSub(m, w)))(inUpTo(m, i, w, n)),
+      trans(nthDrop<A>(natSub(m, w), xs, natSub(i, natSub(m, w))), trans(cong((j : Nat) => nth<A>(xs, j), windowBack(i, natSub(m, w), inFrom(m, i, w, n))), e))),
+    transport<Nat>((j : Nat) => F(j, x)(c), sym(trans(shiftIs(natSub(i, natSub(m, w)), natSub(m, w)), windowBack(i, natSub(m, w), inFrom(m, i, w, n)))))(h))
+// THE WINDOW
+erased function windowHowMany<A, C>(F : (Nat, A) -> (C) -> Prop, cnt : (Nat, A) -> Int, key : (C) -> Nat, keyed : Keyed<A, C>(F, key),
+    each : (i : Nat, x : A) -> HowMany<C>(F(i, x), cnt(i, x)), m : Nat, w : Nat, near : Near<A, C>(F, m, w), xs : List<A>) -> HowMany<C>(AtSome<A, C>(F, xs), windowSum<A>(cnt, m, w, xs)) =
+  transportT<Int>((n : Int) => HowMany<C>(AtSome<A, C>(F, xs), n), sym(sumPlacesIs<A>(cnt, natSub(m, w), cutOut<A>(m, w, xs), 0)))(
+    sameHowMany<C>(Upons<A, C>(F, natSub(m, w), cutOut<A>(m, w, xs)), AtSome<A, C>(F, xs), placeSum<A>(cnt, natSub(m, w), cutOut<A>(m, w, xs)),
+      uponHowMany<A, C>(F, cnt, key, keyed, each, natSub(m, w), cutOut<A>(m, w, xs)),
+      (c, u) => fromWindow<A, C>(F, m, w, xs, c, u), (c, a) => toWindow<A, C>(F, m, w, xs, c, a)(near)))
+
+// ---------------------------------------------------------------------------
+// N3. Pairs of places in two grids
+// ---------------------------------------------------------------------------
+
+data Duo { MkDuo(p : Pos, q : Pos) }
+function duoEq(a : Duo, b : Duo) -> Bool = switch a { MkDuo(p, q) => switch b { MkDuo(x, y) => posEq(p, x) ? posEq(q, y) : false; }; }
+erased function duoSound(a : Duo, b : Duo) -> (h : IsTrue(duoEq(a, b))) -> Id<Duo>[a, b] = switch a {
+  MkDuo(p, q) => switch b { MkDuo(x, y) => (h) => trans(cong((z : Pos) => MkDuo(z, q), posSound(p, x)(andL(posEq(p, x), posEq(q, y), h))), cong((z : Pos) => MkDuo(x, z), posSound(q, y)(andR(posEq(p, x), posEq(q, y), h)))); };
+}
+erased function duoRefl(p : Pos, q : Pos) -> IsTrue(duoEq(MkDuo(p, q), MkDuo(p, q))) = holdBoth(posEq(p, p), posEq(q, q), posRefl(p), posRefl(q))
+erased function holdBoth(a : Bool, b : Bool, h : IsTrue(a), k : IsTrue(b)) -> IsTrue(a ? b : false) { if (a) { return k; } return switch h { }; }
+
+// THE SPECIFICATION: there is an x at p in g and a y at q in h, and the two pass the test
+function meetsBy<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, p : Pos, ox : Option<A>, q : Pos, oy : Option<B>) -> Bool = switch ox { None => false; Some(x) => switch oy { None => false; Some(y) => t(p, x)(q, y); }; }
+function meets<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>, d : Duo) -> Bool = switch d { MkDuo(p, q) => meetsBy<A, B>(t, p, atPos<A>(g, p), q, atPos<B>(h, q)); }
+function Meets<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>) -> (Duo) -> Prop = (d : Duo) => IsTrue(meets<A, B>(t, g, h, d))
+// the test only passes places at most w apart
+function Close<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, w : Nat) -> Prop = (p : Pos, x : A, q : Pos, y : B, h : IsTrue(t(p, x)(q, y))) -> IsTrue(natLeq(taxi(p, q), w))
+
+// THE COUNT, from the inside out. f is the test with its first place filled in, at row r and column c.
+function cellCount<B>(f : (Pos, B) -> Bool, r2 : Nat) -> (Nat, B) -> Int = (c2 : Nat, y : B) => f(MkPos(r2, c2), y) ? 1 : 0
+function lineCount<B>(f : (Pos, B) -> Bool, r : Nat, c : Nat, w : Nat) -> (Nat, List<B>) -> Int = (r2 : Nat, line : List<B>) => windowSum<B>(cellCount<B>(f, r2), c, natSub(w, apart(r, r2)), line)
+function nearCount<B>(f : (Pos, B) -> Bool, r : Nat, c : Nat, w : Nat, h : List<List<B>>) -> Int = windowSum<List<B>>(lineCount<B>(f, r, c, w), r, w, h)
+function fromCount<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, w : Nat, h : List<List<B>>, r : Nat) -> (Nat, A) -> Int = (c : Nat, x : A) => nearCount<B>(t(MkPos(r, c), x), r, c, w, h)
+function fromLine<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, w : Nat, h : List<List<B>>) -> (Nat, List<A>) -> Int = (r : Nat, line : List<A>) => sumPlaces<A>(fromCount<A, B>(t, w, h, r), Z, line, 0)
+function nearPairs<A, B>(w : Nat, t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>) -> Int = sumPlaces<List<A>>(fromLine<A, B>(t, w, h), Z, g, 0)
+
+// what each of the four sums counts
+function InCell<B>(f : (Pos, B) -> Bool, p : Pos, r2 : Nat) -> (Nat, B) -> (Duo) -> Prop = (c2 : Nat, y : B) => (d : Duo) => IsTrue(both(duoEq(d, MkDuo(p, MkPos(r2, c2))), f(MkPos(r2, c2), y)))
+function InLine<B>(f : (Pos, B) -> Bool, p : Pos) -> (Nat, List<B>) -> (Duo) -> Prop = (r2 : Nat, line : List<B>) => AtSome<B, Duo>(InCell<B>(f, p, r2), line)
+function FromCell<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, h : List<List<B>>, r : Nat) -> (Nat, A) -> (Duo) -> Prop = (c : Nat, x : A) => AtSome<List<B>, Duo>(InLine<B>(t(MkPos(r, c), x), MkPos(r, c)), h)
+function FromLine<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, h : List<List<B>>) -> (Nat, List<A>) -> (Duo) -> Prop = (r : Nat, line : List<A>) => AtSome<A, Duo>(FromCell<A, B>(t, h, r), line)
+
+// the coordinates, which tell the four apart
+function rowOf(p : Pos) -> Nat = switch p { MkPos(r, c) => r; }
+function colOf(p : Pos) -> Nat = switch p { MkPos(r, c) => c; }
+function fromRow(d : Duo) -> Nat = switch d { MkDuo(p, q) => rowOf(p); }
+function fromCol(d : Duo) -> Nat = switch d { MkDuo(p, q) => colOf(p); }
+function toRow(d : Duo) -> Nat = switch d { MkDuo(p, q) => rowOf(q); }
+function toCol(d : Duo) -> Nat = switch d { MkDuo(p, q) => colOf(q); }
+
+// the cell: one pair or none
+erased function oneOrNone(x0 : Duo, b : Bool) -> HowMany<Duo>((d : Duo) => IsTrue(both(duoEq(d, x0), b)), b ? 1 : 0) {
+  if (b) { return singleHowMany<Duo>((d : Duo) => IsTrue(both(duoEq(d, x0), true)), x0, selfTrue(x0), (d, h) => duoOnly(d, x0, duoSound(d, x0)(andL(duoEq(d, x0), true, h)))); }
+  return MkHowMany(Nil, DNil, (d, e) => notInNil<Duo, IsTrue(both(duoEq(d, x0), false))>(d, e), (d, h) => switch andR(duoEq(d, x0), false, h) { }, Refl);
+}
+erased function selfTrue(x0 : Duo) -> IsTrue(both(duoEq(x0, x0), true)) = switch x0 { MkDuo(p, q) => holdBoth(duoEq(MkDuo(p, q), MkDuo(p, q)), true, duoRefl(p, q), trivial); }
+erased function duoOnly(d : Duo, x0 : Duo, e : Id<Duo>[d, x0]) -> Elem<Duo>[d, Cons(x0, Nil)] = switch e { Refl => Here; }
+
+// a fact about the pair of a cell, carried to d
+erased function ofCell<B>(f : (Pos, B) -> Bool, p : Pos, r2 : Nat, c2 : Nat, y : B, d : Duo, P : (Duo) -> Prop, h : InCell<B>(f, p, r2)(c2, y)(d), k : (ok : IsTrue(f(MkPos(r2, c2), y))) -> P(MkDuo(p, MkPos(r2, c2)))) -> P(d) =
+  transport<Duo>(P, sym(duoSound(d, MkDuo(p, MkPos(r2, c2)))(andL(duoEq(d, MkDuo(p, MkPos(r2, c2))), f(MkPos(r2, c2), y), h))))(k(andR(duoEq(d, MkDuo(p, MkPos(r2, c2))), f(MkPos(r2, c2), y), h)))
+erased function ofLine<B>(f : (Pos, B) -> Bool, p : Pos, r2 : Nat, line : List<B>, d : Duo, P : (Duo) -> Prop, a : InLine<B>(f, p)(r2, line)(d)) -> (k : (c2 : Nat, y : B, ok : IsTrue(f(MkPos(r2, c2), y))) -> P(MkDuo(p, MkPos(r2, c2)))) -> P(d) = switch a {
+  MkAt(c2, y, e, h) => (k) => ofCell<B>(f, p, r2, c2, y, d, P, h, (ok) => k(c2, y, ok));
+}
+erased function ofNear<B>(f : (Pos, B) -> Bool, p : Pos, g : List<List<B>>, d : Duo, P : (Duo) -> Prop, a : AtSome<List<B>, Duo>(InLine<B>(f, p), g)(d)) -> (k : (q : Pos, y : B, ok : IsTrue(f(q, y))) -> P(MkDuo(p, q))) -> P(d) = switch a {
+  MkAt(r2, line, e, h) => (k) => ofLine<B>(f, p, r2, line, d, P, h)((c2, y, ok) => k(MkPos(r2, c2), y, ok));
+}
+erased function ofFrom<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, h : List<List<B>>, r : Nat, line : List<A>, d : Duo, P : (Duo) -> Prop, a : FromLine<A, B>(t, h)(r, line)(d)) -> (k : (c : Nat, q : Pos) -> P(MkDuo(MkPos(r, c), q))) -> P(d) = switch a {
+  MkAt(c, x, e, m) => (k) => ofNear<B>(t(MkPos(r, c), x), MkPos(r, c), h, d, P, m)((q, y, ok) => k(c, q));
+}
+
+erased function roomLeft(a : Nat, b : Nat, w : Nat) -> (h : IsTrue(natLeq(natAdd(a, b), w))) -> IsTrue(natLeq(b, natSub(w, a))) = switch a {
+  Z => (h) => h;
+  S(p) => switch w { Z => (h) => switch h { }; S(v) => (h) => roomLeft(p, b, v)(h); };
+}
+erased function roomFirst(a : Nat, b : Nat, w : Nat, h : IsTrue(natLeq(natAdd(a, b), w))) -> IsTrue(natLeq(a, w)) =
+  idIsTrue(natLeq(a, w), natLeqTrans(a, natAdd(a, b), w, leqPlusFst(a, b), isTrueId(natLeq(natAdd(a, b), w), h)))
+
+// the test with its first place filled in is close to that place
+function CloseTo<B>(f : (Pos, B) -> Bool, r : Nat, c : Nat, w : Nat) -> Prop = (q : Pos, y : B, h : IsTrue(f(q, y))) -> IsTrue(natLeq(taxi(MkPos(r, c), q), w))
+erased function lineIs<B>(f : (Pos, B) -> Bool, r : Nat, c : Nat, w : Nat, close : CloseTo<B>(f, r, c, w), r2 : Nat, line : List<B>)
+    -> HowMany<Duo>(InLine<B>(f, MkPos(r, c))(r2, line), lineCount<B>(f, r, c, w)(r2, line)) =
+  windowHowMany<B, Duo>(InCell<B>(f, MkPos(r, c), r2), cellCount<B>(f, r2), toCol,
+    (c2, y, d, h) => ofCell<B>(f, MkPos(r, c), r2, c2, y, d, (z : Duo) => IsTrue(natEq(toCol(z), c2)), h, (ok) => natEqRefl(c2)),
+    (c2, y) => oneOrNone(MkDuo(MkPos(r, c), MkPos(r2, c2)), f(MkPos(r2, c2), y)), c, natSub(w, apart(r, r2)),
+    (c2, y, d, h) => roomLeft(apart(r, r2), apart(c, c2), w)(close(MkPos(r2, c2), y, andR(duoEq(d, MkDuo(MkPos(r, c), MkPos(r2, c2))), f(MkPos(r2, c2), y), h))), line)
+erased function nearIs<B>(f : (Pos, B) -> Bool, r : Nat, c : Nat, w : Nat, close : CloseTo<B>(f, r, c, w), h : List<List<B>>)
+    -> HowMany<Duo>(AtSome<List<B>, Duo>(InLine<B>(f, MkPos(r, c)), h), nearCount<B>(f, r, c, w, h)) =
+  windowHowMany<List<B>, Duo>(InLine<B>(f, MkPos(r, c)), lineCount<B>(f, r, c, w), toRow,
+    (r2, line, d, a) => ofLine<B>(f, MkPos(r, c), r2, line, d, (z : Duo) => IsTrue(natEq(toRow(z), r2)), a)((c2, y, ok) => natEqRefl(r2)),
+    (r2, line) => lineIs<B>(f, r, c, w, close, r2, line), r, w,
+    (r2, line, d, a) => ofLine<B>(f, MkPos(r, c), r2, line, d, (z : Duo) => IsTrue(natLeq(apart(r, r2), w)), a)((c2, y, ok) => roomFirst(apart(r, r2), apart(c, c2), w, close(MkPos(r2, c2), y, ok))), h)
+erased function fromLineIs<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, w : Nat, close : Close<A, B>(t, w), h : List<List<B>>, r : Nat, line : List<A>)
+    -> HowMany<Duo>(FromLine<A, B>(t, h)(r, line), fromLine<A, B>(t, w, h)(r, line)) =
+  atHowMany<A, Duo>(FromCell<A, B>(t, h, r), fromCount<A, B>(t, w, h, r), fromCol,
+    (c, x, d, a) => ofNear<B>(t(MkPos(r, c), x), MkPos(r, c), h, d, (z : Duo) => IsTrue(natEq(fromCol(z), c)), a)((q, y, ok) => natEqRefl(c)),
+    (c, x) => nearIs<B>(t(MkPos(r, c), x), r, c, w, (q, y, ok) => close(MkPos(r, c), x, q, y, ok), h), line)
+
+// the four sums in terms of `meets`
+erased function nthOf<A>(g : List<List<A>>, r : Nat, c : Nat, line : List<A>, x : A, e : Id<Option<List<A>>>[nth<List<A>>(g, r), Some(line)], k : Id<Option<A>>[nth<A>(line, c), Some(x)]) -> Id<Option<A>>[nth2<A>(g, r, c), Some(x)] =
+  trans(cong((o : Option<List<A>>) => nth<A>(orNil<A>(o), c), e), k)
+erased function metAt<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>, p : Pos, q : Pos, x : A, y : B, e : Id<Option<A>>[atPos<A>(g, p), Some(x)], k : Id<Option<B>>[atPos<B>(h, q), Some(y)], ok : IsTrue(t(p, x)(q, y)))
+    -> Meets<A, B>(t, g, h)(MkDuo(p, q)) =
+  transport<Option<A>>((o : Option<A>) => IsTrue(meetsBy<A, B>(t, p, o, q, atPos<B>(h, q))), sym(e))(transport<Option<B>>((o : Option<B>) => IsTrue(meetsBy<A, B>(t, p, Some(x), q, o)), sym(k))(ok))
+erased function toMeets<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>, d : Duo, a : AtSome<List<A>, Duo>(FromLine<A, B>(t, h), g)(d)) -> Meets<A, B>(t, g, h)(d) = switch a {
+  MkAt(r, line, e, m) => toMeets1<A, B>(t, g, h, d, r, line, e, m);
+}
+erased function toMeets1<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>, d : Duo, r : Nat, line : List<A>, e : Id<Option<List<A>>>[nth<List<A>>(g, r), Some(line)], a : FromLine<A, B>(t, h)(r, line)(d))
+    -> Meets<A, B>(t, g, h)(d) = switch a {
+  MkAt(c, x, k, m) => toMeets2<A, B>(t, g, h, d, MkPos(r, c), x, nthOf<A>(g, r, c, line, x, e, k), m);
+}
+erased function toMeets2<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>, d : Duo, p : Pos, x : A, e : Id<Option<A>>[atPos<A>(g, p), Some(x)], a : AtSome<List<B>, Duo>(InLine<B>(t(p, x), p), h)(d))
+    -> Meets<A, B>(t, g, h)(d) = switch a {
+  MkAt(r2, line, k, m) => toMeets3<A, B>(t, g, h, d, p, x, e, r2, line, k, m);
+}
+erased function toMeets3<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>, d : Duo, p : Pos, x : A, e : Id<Option<A>>[atPos<A>(g, p), Some(x)], r2 : Nat, line : List<B>, k : Id<Option<List<B>>>[nth<List<B>>(h, r2), Some(line)],
+    a : InLine<B>(t(p, x), p)(r2, line)(d)) -> Meets<A, B>(t, g, h)(d) = switch a {
+  MkAt(c2, y, j, m) => ofCell<B>(t(p, x), p, r2, c2, y, d, Meets<A, B>(t, g, h), m, (ok) => metAt<A, B>(t, g, h, p, MkPos(r2, c2), x, y, e, nthOf<B>(h, r2, c2, line, y, k, j), ok));
+}
+erased function fromMeets<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>, d : Duo) -> (m : Meets<A, B>(t, g, h)(d)) -> AtSome<List<A>, Duo>(FromLine<A, B>(t, h), g)(d) = switch d {
+  MkDuo(p, q) => switch p { MkPos(r, c) => switch q { MkPos(r2, c2) => fromMeetsBy<A, B>(t, g, h, r, c, r2, c2, nth<List<A>>(g, r), Refl, nth<List<B>>(h, r2), Refl); }; };
+}
+erased function fromMeetsBy<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>, r : Nat, c : Nat, r2 : Nat, c2 : Nat,
+    o : Option<List<A>>, e : Id<Option<List<A>>>[nth<List<A>>(g, r), o], o2 : Option<List<B>>, e2 : Id<Option<List<B>>>[nth<List<B>>(h, r2), o2])
+    -> (m : IsTrue(meetsBy<A, B>(t, MkPos(r, c), nth<A>(orNil<A>(o), c), MkPos(r2, c2), nth<B>(orNil<B>(o2), c2)))) -> AtSome<List<A>, Duo>(FromLine<A, B>(t, h), g)(MkDuo(MkPos(r, c), MkPos(r2, c2))) = switch o {
+  None => (m) => switch m { };
+  Some(line) => switch o2 {
+    None => (m) => switch noSecond<A, B>(t, MkPos(r, c), nth<A>(line, c), MkPos(r2, c2), m) { };
+    Some(line2) => fromMeetsAt<A, B>(t, g, h, r, c, r2, c2, line, e, line2, e2, nth<A>(line, c), Refl, nth<B>(line2, c2), Refl);
+  };
+}
+erased function noSecond<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, p : Pos, o : Option<A>, q : Pos, m : IsTrue(meetsBy<A, B>(t, p, o, q, None))) -> Absurd = switch o { None => switch m { }; Some(x) => switch m { }; }
+erased function fromMeetsAt<A, B>(t : (Pos, A) -> (Pos, B) -> Bool, g : List<List<A>>, h : List<List<B>>, r : Nat, c : Nat, r2 : Nat, c2 : Nat,
+    line : List<A>, e : Id<Option<List<A>>>[nth<List<A>>(g, r), Some(line)], line2 : List<B>, e2 : Id<Option<List<B>>>[nth<List<B>>(h, r2), Some(line2)],
+    ox : Option<A>, ex : Id<Option<A>>[nth<A>(line, c), ox], oy : Option<B>, ey : Id<Option<B>>[nth<B>(line2, c2), oy])
+    -> (m : IsTrue(meetsBy<A, B>(t, MkPos(r, c), ox, MkPos(r2, c2), oy))) -> AtSome<List<A>, Duo>(FromLine<A, B>(t, h), g)(MkDuo(MkPos(r, c), MkPos(r2, c2))) = switch ox {
+  None => (m) => switch m { };
+  Some(x) => switch oy {
+    None => (m) => switch m { };
+    Some(y) => (m) => atOf<List<A>, Duo>(FromLine<A, B>(t, h), g, MkDuo(MkPos(r, c), MkPos(r2, c2)), r, line, e,
+      atOf<A, Duo>(FromCell<A, B>(t, h, r), line, MkDuo(MkPos(r, c), MkPos(r2, c2)), c, x, ex,
+        atOf<List<B>, Duo>(InLine<B>(t(MkPos(r, c), x), MkPos(r, c)), h, MkDuo(MkPos(r, c), MkPos(r2, c2)), r2, line2, e2,
+          atOf<B, Duo>(InCell<B>(t(MkPos(r, c), x), MkPos(r, c), r2), line2, MkDuo(MkPos(r, c), MkPos(r2, c2)), c2, y, ey,
+            holdBoth(duoEq(MkDuo(MkPos(r, c), MkPos(r2, c2)), MkDuo(MkPos(r, c), MkPos(r2, c2))), t(MkPos(r, c), x)(MkPos(r2, c2), y), duoRefl(MkPos(r, c), MkPos(r2, c2)), m)))));
+  };
+}
+erased function atOf<A, C>(F : (Nat, A) -> (C) -> Prop, xs : List<A>, c : C, i : Nat, x : A, e : Id<Option<A>>[nth<A>(xs, i), Some(x)], h : F(i, x)(c)) -> AtSome<A, C>(F, xs)(c) = MkAt<A, C, F, xs, c>(i, x, e, h)
+
+// THE THEOREM: `nearPairs` is how many pairs of places meet, whatever the test, if it only passes places at most w apart
+erased function nearPairsIs<A, B>(w : Nat, t : (Pos, A) -> (Pos, B) -> Bool, close : Close<A, B>(t, w), g : List<List<A>>, h : List<List<B>>) -> HowMany<Duo>(Meets<A, B>(t, g, h), nearPairs<A, B>(w, t, g, h)) =
+  sameHowMany<Duo>(AtSome<List<A>, Duo>(FromLine<A, B>(t, h), g), Meets<A, B>(t, g, h), nearPairs<A, B>(w, t, g, h),
+    atHowMany<List<A>, Duo>(FromLine<A, B>(t, h), fromLine<A, B>(t, w, h), fromRow,
+      (r, line, d, a) => ofFrom<A, B>(t, h, r, line, d, (z : Duo) => IsTrue(natEq(fromRow(z), r)), a)((c, q) => natEqRefl(r)),
+      (r, line) => fromLineIs<A, B>(t, w, close, h, r, line), g),
+    (d, a) => toMeets<A, B>(t, g, h, d, a), (d, m) => fromMeets<A, B>(t, g, h, d)(m))
+
+export { AtSome, AtOne, MkAt, Keyed, Near, sumPlaces, placeSum, sumPlacesIs, atHowMany, windowSum, windowHowMany, Duo, MkDuo, duoEq, duoSound, duoRefl, meetsBy, meets, Meets, Close, nearPairs, nearPairsIs }
