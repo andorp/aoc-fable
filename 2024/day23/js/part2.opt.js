@@ -1481,7 +1481,15 @@ function password(cs) {
   return joinWith(",", map(named, cs));
 }
 
-function shown(o) {
+function shown(net, o) {
+  const $s = net;
+  switch ($s.tag) {
+    case "Nil": { return "no computers on the map"; }
+    default: return found(o);
+  }
+}
+
+function found(o) {
   const $s = o;
   switch ($s.tag) {
     case "ThisOne": { return password($s.cs); }
@@ -1493,10 +1501,7 @@ function report(text) {
   const $s = readBack(lineOf, guess, text);
   switch ($s.tag) {
     case "None": { return "refused: a line isn't two names of two lower-case letters, like kh-tc"; }
-    default: { let r = $s.value; const $s$1 = r.items; switch ($s$1.tag) {
-  case "Nil": { return "no computers on the map"; }
-  default: return shown(part2$m$find(r.items));
-} }
+    default: { let r = $s.value; return shown(r.items, part2$m$find(r.items)); }
   }
 }
 

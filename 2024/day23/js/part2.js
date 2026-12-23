@@ -184,6 +184,9 @@ const Outcome = (net) => "Outcome";
 const ThisOne = (cs) => ({ tag: "ThisOne", cs });
 const Several = (cs, ds) => ({ tag: "Several", cs, ds });
 
+const Tie = (net, text) => "Tie";
+const MkTie = (cs, ds, says, one, two, apart, len, most) => ({ tag: "MkTie", cs, ds, says, one, two, apart, len, most });
+
 const Eq = (A) => "{ eq : (A, A) -> Bool }";
 
 const Ord = (A) => "{ cmp : (A, A) -> Int }";
@@ -4979,7 +4982,17 @@ function password(cs) {
   return joinWith(",", map(named, cs));
 }
 
-function shown(o) {
+function shown(net, o) {
+  {
+    const $sw = net;
+    switch ($sw.tag) {
+      case "Nil": { return "no computers on the map"; }
+      default: return found(o);
+    }
+  }
+}
+
+function found(o) {
   {
     const $sw = o;
     switch ($sw.tag) {
@@ -4994,13 +5007,7 @@ function report(text) {
     const $sw = readBack(lineOf, guess, text);
     switch ($sw.tag) {
       case "None": { return "refused: a line isn't two names of two lower-case letters, like kh-tc"; }
-      default: { let r = $sw.value; {
-  const $sw = r.items;
-  switch ($sw.tag) {
-    case "Nil": { return "no computers on the map"; }
-    default: return shown(part2$m$find(r.items));
-  }
-} }
+      default: { let r = $sw.value; return shown(r.items, part2$m$find(r.items)); }
     }
   }
 }

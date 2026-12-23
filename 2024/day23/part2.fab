@@ -174,19 +174,31 @@ function find(net : Network) -> Outcome(net) =
 // Challenge: "the name of every computer at the LAN party, sorted alphabetically, then joined together with commas"
 function password(cs : List<Computer>) -> String = joinWith(",", map<Computer, String>(named, cs))
 // the text on the screen
-function shown(erased net : Network, o : Outcome(net)) -> String = switch o {
+function shown(net : Network, o : Outcome(net)) -> String = switch net { Nil => "no computers on the map"; Cons(l, more) => found(net, o); }
+function found(erased net : Network, o : Outcome(net)) -> String = switch o {
   ThisOne(cs, ok) => password(cs);
   Several(cs, ds, one, two, len, apart, most) => strcat("no single largest party: ", strcat(password(cs), strcat(" and ", password(ds))));
 }
-// it is right: if some party is the largest one, the text is its password, whatever the outcome is
-erased function printed(net : Network, o : Outcome(net), cs : List<Computer>, b : Biggest(net, cs)) -> Id<String>[shown(net, o), password(cs)] = switch b { MkBiggest(party, most, only) => switch o {
+// it is right, for every map with a line. If some party is the largest one, the text is its password, whatever the outcome is
+erased function printed(l : Link, more : Network, o : Outcome(Cons(l, more)), cs : List<Computer>, b : Biggest(Cons(l, more), cs)) -> Id<String>[shown(Cons(l, more), o), password(cs)] = foundRight(Cons(l, more), o, cs, b)
+erased function foundRight(net : Network, o : Outcome(net), cs : List<Computer>, b : Biggest(net, cs)) -> Id<String>[found(net, o), password(cs)] = switch b { MkBiggest(party, most, only) => switch o {
   ThisOne(ds, ok) => switch ok { MkBiggest(p, m, u) => cong((z : List<Computer>) => password(z), only(ds, p, m(cs, party))); };
   Several(ds, es, one, two, len, apart, m) => switch apart(trans(only(es, two, transport((n : Nat) => IsTrue(natLeq(lengthNat(cs), n)), sym(len))(m(cs, party))), sym(only(ds, one, m(cs, party))))) { };
 }; }
+// and if there is none, the text names two different parties that no other exceeds
+data Tie(net : Network, text : String) {
+  MkTie(cs : List<Computer>, ds : List<Computer>, says : Id<String>[text, strcat("no single largest party: ", strcat(password(cs), strcat(" and ", password(ds))))], one : LanParty(net, cs), two : LanParty(net, ds),
+    apart : (e : Id<List<Computer>>[ds, cs]) -> Absurd, len : Id<Nat>[lengthNat(ds), lengthNat(cs)], most : (es : List<Computer>, h : LanParty(net, es)) -> IsTrue(natLeq(lengthNat(es), lengthNat(cs))))
+}
+erased function printedTie(l : Link, more : Network, o : Outcome(Cons(l, more)), none : (cs : List<Computer>, b : Biggest(Cons(l, more), cs)) -> Absurd) -> Tie(Cons(l, more), shown(Cons(l, more), o)) = foundTie(Cons(l, more), o, (cs, b) => none(cs, b))
+erased function foundTie(net : Network, o : Outcome(net), none : (cs : List<Computer>, b : Biggest(net, cs)) -> Absurd) -> Tie(net, found(net, o)) = switch o {
+  ThisOne(cs, ok) => switch none(cs, ok) { };
+  Several(cs, ds, one, two, len, apart, most) => MkTie(cs, ds, Refl, one, two, (e) => apart(e), len, (es, h) => most(es, h));
+}
 
 function report(text : List<String>) -> String = switch readBack<Link>(lineOf, guess, text) {
   None => "refused: a line isn't two names of two lower-case letters, like kh-tc";
-  Some(r) => switch r.items { Nil => "no computers on the map"; Cons(l, more) => shown(r.items, find(r.items)); };
+  Some(r) => shown(r.items, find(r.items));
 }
 
 // ---------------------------------------------------------------------------

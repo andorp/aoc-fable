@@ -179,7 +179,7 @@ The count of 7 itself is not a pin: the checker would have to fill the real tabl
 
 The last one is the largest network there can be with such names, and its count is C(676, 3) − C(650, 3). Repeating the input doesn't make this problem larger, so the dense networks are the stress test ([`reference/gen.py`](reference/gen.py)).
 
-`fable check` takes 24 s, 14 of them for the imported library.
+`fable check` takes 25 s, 18 of them for `network.fab` and what it imports.
 
 ## 9. Try breaking it
 
@@ -286,13 +286,14 @@ The candidates are the computers on the map, from section 5's list of all 676 na
 - `partyChosen`: a party is some of the candidates *in their order*. An ascending list whose members are all in another ascending list is a `Sub` of it (`ascendingSub`, in the new [`lib/inorder.fab`](../../lib/inorder.fab)). That needs the 676 names to be in alphabetical order. `productUp` proves it for a product of any two ascending lists, instead of testing 228,150 pairs.
 - `chosenParty`: a clique links x to y only if y comes later. `eitherWay` finds which of the two comes first, and `turned` turns the connection round if needed.
 
-The text is covered by a theorem, as in part 1:
+The text is covered by two theorems about `shown`, the function that `report` prints with:
 
 ```fable
-erased function printed(net : Network, o : Outcome(net), cs : List<Computer>, b : Biggest(net, cs)) -> Id<String>[shown(net, o), password(cs)] = switch b { MkBiggest(party, most, only) => switch o {
+erased function printed(l : Link, more : Network, o : Outcome(Cons(l, more)), cs : List<Computer>, b : Biggest(Cons(l, more), cs)) -> Id<String>[shown(Cons(l, more), o), password(cs)] = foundRight(Cons(l, more), o, cs, b)
+erased function printedTie(l : Link, more : Network, o : Outcome(Cons(l, more)), none : (cs : List<Computer>, b : Biggest(Cons(l, more), cs)) -> Absurd) -> Tie(Cons(l, more), shown(Cons(l, more), o)) = foundTie(Cons(l, more), o, (cs, b) => none(cs, b))
 ```
 
-If *any* list is the one largest party, its password is what the program prints, whatever the search returned. In the arm for a tie this is a contradiction, so the theorem says nothing about the text printed there.
+If *any* list is the one largest party, its password is what is printed, whatever the search returned. If there is none, the text names two different parties that no other exceeds (`Tie`). Both ask for a map with a line. Our first `printed` had the first half only, and in the arm for a tie it is a contradiction, so a program that printed just one of the two sets checked. It also said nothing true about an empty map, whose message was made outside of `shown`. A theorem covers the cases it names, and the function it names.
 
 ## 14. Too much imported to check
 
@@ -339,11 +340,9 @@ The last two are what NP-hard means: many sets of nearly the largest size, and a
 | never leave a candidate out | `searchFits`, the first lemma that follows the search's two calls |
 | forget `reverse` in `offer`'s argument | the same lemma: ``cannot unify Fits<A>(offer<A>(same, reverse<A>(r), d, b)) with Fits<A>(search<A>(same, link, fuel, r, d, Nil<A>, b))`` |
 | take all 676 names as candidates | `chosenParty`, which must show that each is on the map: ``cannot unify Elem<Computer>[x, onMap(link, all)] with Elem<Computer>[x, filter<Computer>(busy(link, all), all)]`` |
-| search another network than the one read | `report`: ``cannot unify Outcome(more) with Outcome(r.items)`` |
+| search another network than the one read | `report`: ``cannot unify Outcome(Nil<Link>) with Outcome(r.items)`` |
 | join with `", "` | refused by the pin `fourText`; `printed` holds for any separator |
-| print only the first set of a tie | **it checks.** Only `cases/two-triangles` and `cases/square` show it |
-
-The last row is the gap named in section 13.
+| print only the first set of a tie | `foundTie`, at the `Refl` about the text; before that theorem was there, it checked |
 
 ## 17. Running it
 
@@ -369,6 +368,6 @@ The cases in [`cases/`](cases) include a connection listed three times and turne
 - **The specification**: that `Party`, `someT` and `Biggest` say what the puzzle means. Section 3 proves that trios count sets, sections 7 and 15 check them against the example.
 - **That a name is two lower-case letters.** The puzzle doesn't say it; all its names are. Other names are refused.
 - **Reading the file and splitting it into lines.** That each line is read right is tested by printing it back, with `lineOf` as the grammar.
-- **The text for a tie.** That the two sets are parties, different, and exceeded by none is proven; that `shown` prints both is not.
+- **The text for an empty map**, `no computers on the map`, which is a message of ours.
 - **How long the search takes.** It always ends, but the largest clique is NP-hard, and nothing bounds the time by less than an exponential.
 - **The compiler**, and node.

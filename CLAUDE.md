@@ -277,7 +277,7 @@ number of steps by squaring).
 From its part 2: `lastdigit.fab` (`digitThen(b, d)`: the last digit of 2n + b from that of n; `lastDigit` + `lastDigitIs`: the `Rem` modulo ten; `oneDigit`; `digitThen3`, three bits per look-up), `firsts.fab` (`Trit`; `Sums[n]`: a total for every key of n trits, as a tree;
 `addFirsts` + `addFirstsIs`: of a list, the first thing with each key earns its worth, for all keys at once; `topOf`: the largest total with a key and the bound), `regMask`, `holesUp`, `holesDown` with `mixUpBits`, `mixDownBits` (`register.fab` R5; the mixes without
 the exclusive ors with 0, so that a step unrolled for one width is proven by `Refl`).
-From 2024 Day 23: `byletter.fab` (`ByLetter<V>`, a value for each of the 26 letters as a record: `letterAt` can't miss, `letterPut` + `putAt`; `letters`, all of them and none twice; the order `letterLt` with its laws), `product.fab`
+From 2024 Day 23: `byletter.fab` (`ByLetter<V>`, a value for each of the 26 letters as a record: `letterAt` can't miss, `letterPut` + `putAt`; `letters`, all of them; the order `letterLt` with its laws), `product.fab`
 (`product(f, xs, ys)`, every x with every y: `productIn`, `productFrom`), `ascending.fab` (`Ascending`, `sameMembers`: two strictly ascending lists with the same members are the same list, so a set has one spelling).
 From its part 2: `clique.fab` (`largest`: the largest list of candidates that are all linked, by a branch and bound proven to miss nothing: `OneLargest`, or `TwoLargest` for a tie; `anyLink`; lemmas about `Sub`: `subFilter`, `subPasses`,
 `subTrans`, `subWhole`), `inorder.fab` (`ascendingSub`/`subAscending`: the sets of things in xs are its `Sub`s; `eitherWay`, `ascendingOf`, `productUp`), `once.fab` (`lettersOnce`, `productOnce`, moved out of `byletter.fab` and `product.fab`: they load the counting modules).
@@ -2503,7 +2503,8 @@ effect function main() -{IO}-> Unit {
 - **A `prop` or a `data`, again**: `Ascending` as a `data` couldn't be proven from a `Sub`, a `prop` (`a proposition eliminates only into a proposition`). As a `prop` it can, and the one lemma that ends in an `Id` (`sameMembers`) splits on the lists instead of the proof.
 - **An invariant in a `prop` can't say "equal"**, since an `Id` lives in `Type`. "Part of, and as long" (`Sub` and `natLeq`) says the same and is a proposition; turn it into the `Id` at the end.
 - **Recurse on the variable that was split, not on the rebuilt value**: in the arm `Cons(y, u)` of `switch t`, the call `ascendingOf(Cons(y, u))` is `` totality error: `ascendingOf` may not terminate, but its result is a PROPOSITION ``. A helper over the head and the tail (`risesFrom(x, t)`) recurses on u.
-- **A theorem of the form "if there is a unique answer, it is printed" says nothing about the other arm.** Printing half of a tie checks. Keep a case for it.
+- **A theorem of the form "if there is a unique answer, it is printed" says nothing about the other arm.** A program that printed half of a tie checked, until a second theorem (`printedTie`) said what is printed if there is no unique answer. And a message made outside of the
+  function that the theorem names (ours for an empty map) isn't covered at all, or makes the claim false.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
