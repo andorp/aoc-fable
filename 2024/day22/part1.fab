@@ -243,3 +243,6 @@ effect function main() -{IO}-> Unit {
   print(report(numGuess(second), textLines(switch read { Some(t) => t; None => ""; })));
   return {};
 }
+
+// for part 2
+export { Rule, monkeys, Evolves, oneEvolves, next, nextOf, nextIs, bits, NextOnes, End, Comes, tenNext, rowMeans, aDay }

@@ -7,22 +7,56 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5741 lines, `js/part1.opt.js`: 991 lines.
+`js/part1.js`: 5871 lines, `js/part1.opt.js`: 1027 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `37327623` | same | same |
 | `input` | `20071921341` | same | same |
+| `cases/at-the-limit 10000` | `15472044` | same | same |
 | `cases/empty` | `0` | same | same |
+| `cases/example2` | `37990510` | same | same |
+| `cases/first-only 11` | `14273017` | same | same |
+| `cases/first-price 10` | `21806652` | same | same |
+| `cases/four-changes 4` | `704524` | same | same |
 | `cases/leading-zero` | `8929109` | same | same |
 | `cases/negative` | `refused: a line is not a number (digits only)` | same | same |
 | `cases/no-steps 0` | `refused: no new secret number is asked for` | same | same |
 | `cases/not-a-number` | `refused: a line is not a number (digits only)` | same | same |
 | `cases/one-step 1` | `31775900` | same | same |
+| `cases/over-the-limit 10001` | `4521305` | same | same |
 | `cases/quintillion 1000000000000000000` | `19396144` | same | same |
 | `cases/ten-steps 10` | `5908254` | same | same |
+| `cases/three-changes 3` | `527345` | same | same |
 | `cases/too-large-for-24-bits` | `5151244` | same | same |
 | `cases/twice` | `26020477` | same | same |
+| `cases/zero` | `0` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 7977 lines, `js/part2.opt.js`: 1693 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `24` | same | same |
+| `input` | `2242` | same | same |
+| `cases/at-the-limit 10000` | `9` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/example2` | `23` | same | same |
+| `cases/first-only 11` | `8` | same | same |
+| `cases/first-price 10` | `9` | same | same |
+| `cases/four-changes 4` | `4` | same | same |
+| `cases/leading-zero` | `9` | same | same |
+| `cases/negative` | `refused: a line is not a number (digits only)` | same | same |
+| `cases/no-steps 0` | `0` | same | same |
+| `cases/not-a-number` | `refused: a line is not a number (digits only)` | same | same |
+| `cases/one-step 1` | `0` | same | same |
+| `cases/over-the-limit 10001` | `refused: more than 10000 new secret numbers per buyer` | same | same |
+| `cases/quintillion 1000000000000000000` | `refused: more than 10000 new secret numbers per buyer` | same | same |
+| `cases/ten-steps 10` | `6` | same | same |
+| `cases/three-changes 3` | `0` | same | same |
+| `cases/too-large-for-24-bits` | `18` | same | same |
+| `cases/twice` | `27` | same | same |
 | `cases/zero` | `0` | same | same |
 
 **All builds agree with `fable run`.**

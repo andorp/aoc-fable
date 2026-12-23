@@ -274,6 +274,9 @@ of neighbouring buttons that are passed on from pointer to pointer, `Prices`; `t
 From 2024 Day 22: `register.fab` (registers of w bits, `Vec<Bool>[w]`, lowest bit first, and their numbers: `lowBits` a remainder, `regXor` an `IsXor`, `downBy` a `Quot`; `MulMixed`, `DivMixed`: shift, mix in by exclusive or, prune, as sentences
 about numbers, computed by `mixUp`, `mixDown`; `upSound` for a number of any length), `xorlinear.fab` (`Linear`: a map that commutes with exclusive or; `columns` + `columnsIs`: it is a matrix of bits; `matrixPower` + `matrixPowerIs`, `leap` + `leapIs`: any
 number of steps by squaring).
+From its part 2: `lastdigit.fab` (`digitThen(b, d)`: the last digit of 2n + b from that of n; `lastDigit` + `lastDigitIs`: the `Rem` modulo ten; `oneDigit`; `digitThen3`, three bits per look-up), `firsts.fab` (`Trit`; `Sums[n]`: a total for every key of n trits, as a tree;
+`addFirsts` + `addFirstsIs`: of a list, the first thing with each key earns its worth, for all keys at once; `topOf`: the largest total with a key and the bound), `regMask`, `holesUp`, `holesDown` with `mixUpBits`, `mixDownBits` (`register.fab` R5; the mixes without
+the exclusive ors with 0, so that a step unrolled for one width is proven by `Refl`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -540,7 +543,8 @@ that passes near places only (2024 Day 20), and a test made cheap by a table of 
 parameter of the program whose type asks for the proof (2024 Day 20 part 2), and a chain of machines, each steered by the one before, bounded by one lemma used once per machine: a potential whose step costs are the prices of the layer below, and
 whose values are the prices of the layer above, with a tested route per pair of keys as the other half, so that sequences of 8 · 10¹⁰ presses exist in the proof only (2024 Day 21), and a part 2 that is one literal, since the length of the chain was an index of the specification, with a second reference of another technique where brute force no longer reaches (2024 Day 21 part 2), and an algebraic law of
 the step (it commutes with exclusive or) as the theorem that a fast algorithm rests on: 2000 steps of a generator as a matrix of bits found by squaring, with nothing tested at run time, a specification in numbers and a program in bits joined by one lemma per operation, and the
-constants kept as an abstract parameter so that no proof meets 2²⁴ in unary (2024 Day 22).
+constants kept as an abstract parameter so that no proof meets 2²⁴ in unary (2024 Day 22), and a table with a total for every key,
+its loop's invariant a claim about every key at once (absent keys included, since a look-up is total), "the first time" from a split that keeps the order, the largest entry with a bound over all sequences and nothing tested at run time, and hand-unrolled code proven by `Refl` on unknown bits (2024 Day 22 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2460,6 +2464,17 @@ effect function main() -{IO}-> Unit {
 - **Pin a composition stage by stage, from written values** (`Comes(a, b, Refl, Refl, Refl, …)`), and let a lemma join the stages: three stages at once hadn't finished after 40 s, thirty stages in rows add a few seconds to the check.
 - **Try the direct proof before working around a known checker limit.** `cong((z : Bin) => lowBits(k, z), e)` checks, though `lowBits` recurses under a constructor (2024 Day 3 part 2's budget error). We had written `lowXor` around it, with a variable and an equation, for nothing.
 - An implicit that the body uses at run time (`w` in `compose`, for `zeros(w)`) is ``type error: the implicit binder `w` is erased (0-quantity) but is used at runtime in the function body``: make it an explicit parameter.
+
+### The release, 0.48.1 (2024 Day 22 part 2)
+
+- **Print the exit code of a check.** `fable check f.fab | grep error` is silent when the compiler is aborted (out of heap: `FATAL ERROR: … JavaScript heap out of memory`, exit code 134), and silence looks like success. We believed it once.
+- **Make a known function a parameter of the lemma.** Eight nested look-ups in a five-arm table against 24 small steps ran out of memory at 4.3 GB (about five times more per level: 6 levels 4.7 s, 7 levels 25 s); the same lemma for any f and g with an equation between them (`eightIs`) checks in seconds, since a stuck `f(…)` has nothing to unfold. The
+  definitions have to take the parameter too (`eightSteps(f, s)`, `pricesFrom(go, digit, k, s)`).
+- **Unrolled straight-line code is `Refl` on unknown bits**: 24 formulas from 50 `xor`s, against the three stages composed and each stage against a mask, check in under a second. Only `xor(b, false)` for an unknown b stands in the way: leave a hole (`None`) where a shift brings
+  nothing in, and prove once that a hole is a zero.
+- **One lemma can take the file over the stack limit.** `movesIs` as 100 × 27 cases checked alone, needed over 60 KB of stack, and was too much in the whole file (cause not isolated: 2,700 cases of `Id<Digit>[p, p]` cost none, nor did a small copy with other tests). An inverse function (`spelled(by(c)) = c`, 27 cases) and `eqSound` replaced it. To find such a lemma, check the file cut off after
+  each part with `node --stack-size=N`.
+- **A naming that both sides share is invisible in a maximum.** With every change negated in specification and program, the best total is the same for every input: pin the direction.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

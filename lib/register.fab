@@ -13,14 +13,17 @@
 //   R4. A step of a xorshift generator. `MulMixed(k, w, n, m)`: m is n xor (2^k * n), modulo 2^w; `DivMixed`, with n / 2^k. Each allows one
 //       result (`oneMulMixed`, `oneDivMixed`). `mixUp` and `mixDown` compute them (`mixUpSound`, `mixDownSound`); `upSound` starts from a
 //       number of any length, whose bits from w on don't count.
+//   R5. (part 2) `regMask(v, holesUp(k, v))` and `holesDown`: the mixes without the exclusive ors with 0, equal to them (`mixUpBits`,
+//       `mixDownBits`), to prove a step that is unrolled for a known width.
 //
 // `regXor` commutes with the shifts and with both mixes (`upHom`, `downHom`, `mixUpHom`, `mixDownHom`): that is what lib/xorlinear.fab builds on.
 // All lemmas are `erased`.
 
+import { Option, None, Some } from "fable:option"
 import { Nat, Z, S, natAdd, natMul, natLeq, natToInt } from "fable:nat"
 import { Id, Refl, cong, trans, sym } from "fable:id"
 import { Vec, VNil, VCons } from "fable:vec"
-import { xor, xorSwap } from "./prop.fab"
+import { xor, xorSwap, xorFalse } from "./prop.fab"
 import { transportT } from "./id.fab"
 import { dbl } from "./nat.fab"
 import { snoc } from "./vec.fab"
@@ -243,6 +246,53 @@ erased function mixUpHom<w : Nat>(k : Nat, u : Vec<Bool>[w], v : Vec<Bool>[w]) -
 erased function mixDownHom<w : Nat>(k : Nat, u : Vec<Bool>[w], v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[mixDown(k, regXor(u, v)), regXor(mixDown(k, u), mixDown(k, v))] =
   trans(cong((z : Vec<Bool>[w]) => regXor<w>(regXor<w>(u, v), z), downHom<w>(k, u, v)), regXorSwap<w>(u, v, downBy(k, u), downBy(k, v)))
 
+// ---------------------------------------------------------------------------
+// R5. The same mixes, without the exclusive ors with 0 (2024 Day 22 part 2)
+// ---------------------------------------------------------------------------
+
+// A shift brings zeros in, and `mixUp` xors them like any bit. Here they are holes (`None`), and a bit across from a hole stays as it is. So
+// for a register of a known width, `regMask(v, holesUp(k, v))` computes to the bits that a hand-unrolled step writes down, and "the unrolled
+// step is `mixUp`" is `Refl` followed by `mixUpBits`.
+function mixBit(a : Bool, o : Option<Bool>) -> Bool = switch o { None => a; Some(b) => xor(a, b); }
+function bitOr(o : Option<Bool>) -> Bool = switch o { None => false; Some(b) => b; }
+// bit by bit, holes skipped
+function regMask<w : Nat>(u : Vec<Bool>[w], m : Vec<Option<Bool>>[w]) -> Vec<Bool>[w] = switch u { VNil => VNil; VCons(a, s) => switch m { VCons(o, t) => VCons(mixBit(a, o), regMask(s, t)); }; }
+// the register with 0 in the holes, and one without holes
+function filled<w : Nat>(m : Vec<Option<Bool>>[w]) -> Vec<Bool>[w] = switch m { VNil => VNil; VCons(o, t) => VCons(bitOr(o), filled(t)); }
+function known<w : Nat>(v : Vec<Bool>[w]) -> Vec<Option<Bool>>[w] = switch v { VNil => VNil; VCons(b, t) => VCons(Some(b), known(t)); }
+// the shifts of R3, with holes coming in
+function holeIn<w : Nat>(c : Option<Bool>, m : Vec<Option<Bool>>[w]) -> Vec<Option<Bool>>[w] = switch m { VNil => VNil; VCons(b, t) => VCons(c, holeIn(b, t)); }
+function holeOver<w : Nat>(m : Vec<Option<Bool>>[w]) -> Vec<Option<Bool>>[w] = switch m { VNil => VNil; VCons(b, t) => snoc(t, None); }
+function holesUp<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Vec<Option<Bool>>[w] = iter<Vec<Option<Bool>>[w]>(k, (z : Vec<Option<Bool>>[w]) => holeIn<w>(None, z), known(v))
+function holesDown<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Vec<Option<Bool>>[w] = iter<Vec<Option<Bool>>[w]>(k, (z : Vec<Option<Bool>>[w]) => holeOver<w>(z), known(v))
+
+erased function mixBitIs(a : Bool, o : Option<Bool>) -> Id<Bool>[mixBit(a, o), xor(a, bitOr(o))] = switch o { None => sym(xorFalse(a)); Some(b) => Refl; }
+erased function maskIs<w : Nat>(u : Vec<Bool>[w], m : Vec<Option<Bool>>[w]) -> Id<Vec<Bool>[w]>[regMask(u, m), regXor(u, filled(m))] = switch u {
+  VNil => Refl;
+  VCons<k>(a, s) => switch m { VCons(o, t) => vconsCong<k>(mixBit(a, o), xor(a, bitOr(o)), regMask(s, t), regXor(s, filled(t)), mixBitIs(a, o), maskIs<k>(s, t)); };
+}
+erased function filledKnown<w : Nat>(v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[filled(known(v)), v] = switch v { VNil => Refl; VCons<k>(b, t) => cong((z : Vec<Bool>[k]) => VCons(b, z), filledKnown<k>(t)); }
+erased function filledIn<w : Nat>(c : Option<Bool>, m : Vec<Option<Bool>>[w]) -> Id<Vec<Bool>[w]>[filled(holeIn(c, m)), shiftIn(bitOr(c), filled(m))] = switch m {
+  VNil => Refl; VCons<k>(o, t) => cong((z : Vec<Bool>[k]) => VCons(bitOr(c), z), filledIn<k>(o, t)); }
+erased function filledSnoc<w : Nat>(m : Vec<Option<Bool>>[w]) -> Id<Vec<Bool>[S(w)]>[filled(snoc(m, None)), snoc(filled(m), false)] = switch m {
+  VNil => Refl; VCons<k>(o, t) => cong((z : Vec<Bool>[S(k)]) => VCons(bitOr(o), z), filledSnoc<k>(t)); }
+erased function filledOver<w : Nat>(m : Vec<Option<Bool>>[w]) -> Id<Vec<Bool>[w]>[filled(holeOver(m)), shiftDown(filled(m))] = switch m { VNil => Refl; VCons<k>(o, t) => filledSnoc<k>(t); }
+erased function holesUpIs<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[filled(holesUp(k, v)), upBy(k, v)] = switch k {
+  Z => filledKnown<w>(v);
+  S(j) => trans(filledIn<w>(None, holesUp(j, v)), cong((z : Vec<Bool>[w]) => shiftUp<w>(z), holesUpIs<w>(j, v)));
+}
+erased function holesDownIs<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[filled(holesDown(k, v)), downBy(k, v)] = switch k {
+  Z => filledKnown<w>(v);
+  S(j) => trans(filledOver<w>(holesDown(j, v)), cong((z : Vec<Bool>[w]) => shiftDown<w>(z), holesDownIs<w>(j, v)));
+}
+
+// THE MASKED MIXES are the mixes
+erased function mixUpBits<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[regMask(v, holesUp(k, v)), mixUp(k, v)] =
+  trans(maskIs<w>(v, holesUp(k, v)), cong((z : Vec<Bool>[w]) => regXor<w>(v, z), holesUpIs<w>(k, v)))
+erased function mixDownBits<w : Nat>(k : Nat, v : Vec<Bool>[w]) -> Id<Vec<Bool>[w]>[regMask(v, holesDown(k, v)), mixDown(k, v)] =
+  trans(maskIs<w>(v, holesDown(k, v)), cong((z : Vec<Bool>[w]) => regXor<w>(v, z), holesDownIs<w>(k, v)))
+
 export { regBin, regVal, regInt, regIntIs, lowBits, lowSound, lowOf, pruneSound, regXor, vconsCong, regXorSwap, regXorBin, regXorSound, lowXor, shiftIn, shiftUp, shiftDown,
   upBy, downBy, shiftInHom, shiftDownHom, upHom, downHom, downSound, zerosBelow, zerosBelowIs, lowZeros,
-  MulMixed, MkMulMixed, DivMixed, MkDivMixed, oneMulMixed, oneDivMixed, mixUp, mixDown, upSound, mixUpSound, mixDownSound, mixUpHom, mixDownHom }
+  MulMixed, MkMulMixed, DivMixed, MkDivMixed, oneMulMixed, oneDivMixed, mixUp, mixDown, upSound, mixUpSound, mixDownSound, mixUpHom, mixDownHom,
+  regMask, holesUp, holesDown, mixUpBits, mixDownBits }

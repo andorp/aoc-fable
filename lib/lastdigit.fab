@@ -1,0 +1,88 @@
+// lib/lastdigit.fab: the last decimal digit of a binary number, with no division.
+//
+//     import { ten, lastDigit, lastDigitIs, digitThen, digitThen3, digitThen3Is, oneDigit } from "../../lib/lastdigit.fab"
+//
+// Written here (2024 Day 22 part 2). Read a binary number from its highest bit: a further bit b takes n to 2n + b, and the last digit
+// of 2n + b depends on the last digit of n only. So ten states are enough (`digitThen`), and `lastDigitIs` says what they compute: the
+// remainder modulo ten (`Rem`, lib/bitwise.fab). `digitThen3` takes three bits in one look at the state, equal to three steps
+// (`digitThen3Is`): a table with 80 entries in place of three with 20, for loops where the look-ups count.
+// `oneDigit`: a number has one remainder modulo ten, so one last digit. All lemmas are `erased`.
+
+import { Nat, Z, S, natAdd, natMul, natLeq, intToNat } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { dbl } from "./nat.fab"
+import { plusSwap, dblAdd, mulDbl, mulComm } from "./natprops.fab"
+import { iter } from "./iter.fab"
+import { Bin, BZ, B0, B1, toNat } from "./bin.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitNat, nextDigit } from "./decimal.fab"
+import { Rem, MkRem, oneRem } from "./bitwise.fab"
+
+const ten : Nat = intToNat(10);
+
+// the last digit of 2n + b, from the last digit of n
+function digitThen(b : Bool, d : Digit) -> Digit = switch d {
+  D0 | D5 => b ? D1 : D0; D1 | D6 => b ? D3 : D2; D2 | D7 => b ? D5 : D4; D3 | D8 => b ? D7 : D6; D4 | D9 => b ? D9 : D8;
+}
+function lastDigit(n : Bin) -> Digit = switch n { BZ => D0; B0(h) => digitThen(false, lastDigit(h)); B1(h) => digitThen(true, lastDigit(h)); }
+
+// 2d and 2d + 1 are one digit, or ten and one digit
+function carries(d : Digit) -> Bool = switch d { D0 | D1 | D2 | D3 | D4 => false; D5 | D6 | D7 | D8 | D9 => true; }
+erased function digitStep(b : Bool, d : Digit) -> Id<Nat>[b ? S(dbl(digitNat(d))) : dbl(digitNat(d)), carries(d) ? natAdd(ten, digitNat(digitThen(b, d))) : digitNat(digitThen(b, d))] {
+  if (b) { return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; }
+  return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; };
+}
+
+erased function digitBelow(d : Digit) -> Id<Bool>[natLeq(S(digitNat(d)), ten), true] = switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }
+
+// n = 10q + d gives 2n + b = 10(2q) + (2d + b), and a ten of 2d + b goes to the quotient
+erased function twiceTens(n : Nat, q : Nat, d : Nat, e : Id<Nat>[n, natAdd(natMul(ten, q), d)]) -> Id<Nat>[dbl(n), natAdd(natMul(dbl(q), ten), dbl(d))] =
+  trans(cong((z : Nat) => dbl(z), trans(e, cong((z : Nat) => natAdd(z, d), mulComm(ten, q)))), trans(dblAdd(natMul(q, ten), d), cong((z : Nat) => natAdd(z, dbl(d)), sym(mulDbl(q, ten)))))
+erased function plusOne(a : Nat, b : Nat) -> Id<Nat>[S(natAdd(a, b)), natAdd(a, S(b))] = switch a { Z => Refl; S(p) => cong((z : Nat) => S(z), plusOne(p, b)); }
+erased function remWith(c : Bool, m : Nat, t : Nat, s : Nat, r : Digit, e : Id<Nat>[m, natAdd(natMul(t, ten), s)], f : Id<Nat>[s, c ? natAdd(ten, digitNat(r)) : digitNat(r)]) -> Rem(m, ten, digitNat(r)) {
+  if (c) {
+    return MkRem(S(t), trans(e, trans(cong((z : Nat) => natAdd(natMul(t, ten), z), f), trans(plusSwap(ten, natMul(t, ten), digitNat(r)),
+      trans(sym(assocTen(natMul(t, ten), digitNat(r))), cong((z : Nat) => natAdd(z, digitNat(r)), mulComm(S(t), ten)))))), digitBelow(r));
+  }
+  return MkRem(t, trans(e, trans(cong((z : Nat) => natAdd(natMul(t, ten), z), f), cong((z : Nat) => natAdd(z, digitNat(r)), mulComm(t, ten)))), digitBelow(r));
+}
+erased function assocTen(a : Nat, b : Nat) -> Id<Nat>[natAdd(natAdd(ten, a), b), natAdd(ten, natAdd(a, b))] = Refl
+erased function remStep(b : Bool, n : Nat, d : Digit, x : Rem(n, ten, digitNat(d))) -> Rem(b ? S(dbl(n)) : dbl(n), ten, digitNat(digitThen(b, d))) = switch x {
+  MkRem(q, e, l) => remWith(carries(d), b ? S(dbl(n)) : dbl(n), dbl(q), b ? S(dbl(digitNat(d))) : dbl(digitNat(d)), digitThen(b, d), bitSum(b, n, q, digitNat(d), e), digitStep(b, d));
+}
+erased function bitSum(b : Bool, n : Nat, q : Nat, d : Nat, e : Id<Nat>[n, natAdd(natMul(ten, q), d)]) -> Id<Nat>[b ? S(dbl(n)) : dbl(n), natAdd(natMul(dbl(q), ten), b ? S(dbl(d)) : dbl(d))] {
+  if (b) { return trans(cong((z : Nat) => S(z), twiceTens(n, q, d, e)), plusOne(natMul(dbl(q), ten), dbl(d))); }
+  return twiceTens(n, q, d, e);
+}
+
+// THE LAST DIGIT IS THE REMAINDER MODULO TEN
+erased function lastDigitIs(n : Bin) -> Rem(toNat(n), ten, digitNat(lastDigit(n))) = switch n {
+  BZ => MkRem(Z, Refl, Refl);
+  B0(h) => remStep(false, toNat(h), lastDigit(h), lastDigitIs(h));
+  B1(h) => remStep(true, toNat(h), lastDigit(h), lastDigitIs(h));
+}
+
+// a digit is known from its number, so a number has one last digit
+erased function digitBack(d : Digit) -> Id<Digit>[iter<Digit>(digitNat(d), (z : Digit) => nextDigit(z), D0), d] = switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }
+erased function oneDigit(n : Nat, a : Digit, b : Digit, x : Rem(n, ten, digitNat(a)), y : Rem(n, ten, digitNat(b))) -> Id<Digit>[a, b] =
+  trans(sym(digitBack(a)), trans(cong((z : Nat) => iter<Digit>(z, (c : Digit) => nextDigit(c), D0), oneRem(n, ten, digitNat(a), digitNat(b), x, y)), digitBack(b)))
+
+// three bits at once, the highest first
+function digitThen3(h : Bool, m : Bool, l : Bool, d : Digit) -> Digit = switch d {
+  D0 | D5 => h ? (m ? (l ? D7 : D6) : (l ? D5 : D4)) : (m ? (l ? D3 : D2) : (l ? D1 : D0));
+  D1 | D6 => h ? (m ? (l ? D5 : D4) : (l ? D3 : D2)) : (m ? (l ? D1 : D0) : (l ? D9 : D8));
+  D2 | D7 => h ? (m ? (l ? D3 : D2) : (l ? D1 : D0)) : (m ? (l ? D9 : D8) : (l ? D7 : D6));
+  D3 | D8 => h ? (m ? (l ? D1 : D0) : (l ? D9 : D8)) : (m ? (l ? D7 : D6) : (l ? D5 : D4));
+  D4 | D9 => h ? (m ? (l ? D9 : D8) : (l ? D7 : D6)) : (m ? (l ? D5 : D4) : (l ? D3 : D2));
+}
+erased function digitThen3Is(h : Bool, m : Bool, l : Bool, d : Digit) -> Id<Digit>[digitThen3(h, m, l, d), digitThen(l, digitThen(m, digitThen(h, d)))] {
+  if (h) {
+    if (m) { if (l) { return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; } return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; }
+    if (l) { return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; }
+    return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; };
+  }
+  if (m) { if (l) { return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; } return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; }
+  if (l) { return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; }
+  return switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; };
+}
+
+export { ten, digitThen, lastDigit, lastDigitIs, oneDigit, digitThen3, digitThen3Is }

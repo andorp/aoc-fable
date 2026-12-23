@@ -207,3 +207,208 @@ Things to try: write a `Rule` of your own (any shifts, any width) and leap 10¹�
 - **The number 2000**, the literal `aDay`, and that `report` hands on all the buyers it read: `shownIs` is about the list it is given.
 - **Reading the file.** Lines are printed back and compared ([`lib/reading.fab`](../../lib/reading.fab)), so each buyer is the number in its line. Blank lines and spaces at the ends of a line are dropped before that, and a leading zero is allowed (`007` is 7).
 - **The compiler**, and `Int`'s arithmetic when the sum is printed.
+
+# Part 2: one sequence for all buyers. A tree with a total for every sequence, and "no sequence earns more"
+
+**Puzzle.** A buyer's price is the last digit of the secret number. You name one sequence of four price changes. At each buyer the monkey sells the first time the last four changes are that sequence, at the price of that moment, or never. The most bananas that one
+sequence earns is **23** for the buyers 1, 2, 3 and 2024. The reference ([`reference/part2.py`](reference/part2.py)) says **2242** for our input, in 4.4 s.
+
+**Plan.**
+
+1. Say what a buyer's prices are, what a sequence earns there, and what "the most" means: a bound over *every* sequence.
+2. Make all the prices. Part 1's matrix doesn't help, so the step itself has to be fast, and still be proven to be part 1's `next`.
+3. One table with the total of every sequence, right for every sequence at once. Then its largest entry is the answer, by proof and with no test.
+
+Today's ideas:
+
+- **A claim about every key of a table, kept while the table grows.** "For all sequences, the entry is what the specification says" is the loop's invariant.
+- **Unrolled code proven by `Refl`.** 24 unknown bits, about fifty exclusive ors, and the checker compares the two sides itself.
+- **A parameter in place of a known function.** Twice the checker drowned in a function that it could look into, and twice the lemma was easy for *any* function.
+
+## 10. What changed, and why the matrix is gone
+
+Part 1 needed the last number only. Part 2 needs all 2,001 of each buyer, and their last *decimal* digits. The digit isn't linear: 9 xor 3 is 10 and 19 xor 3 is 16, so two numbers that end in 9 and 3 give a 0 or a 6. So there are 4.8 million steps to make.
+
+Part 1's code is reused as it is: the rule (`Evolves`), the theorem that a register step is that rule (`nextIs`), the uniqueness (`oneEvolves`), and the puzzle's table of ten numbers. `part1.fab` only got an `export` line.
+
+## 11. The specification
+
+A buyer's quotes are a relation again, with one number and one price more per step:
+
+```fable
+data Quotes(r : Rule)[k : Nat, n : Nat, ps : List<Digit>] {
+  LastPrice<n : Nat>(p : Digit, price : Rem(n, ten, digitNat(p))) -> Quotes(r)[Z, n, Cons(p, Nil)]
+```
+
+The price is a remainder modulo ten, in the words of part 1 (`Rem`). A list for k steps has k + 1 prices: "the first price has no associated change".
+
+What a sequence earns at one buyer is a function that walks along the prices and stops at the first sale:
+
+```fable
+function earned(s : Sequence, ps : List<Digit>) -> Int = switch ps {
+  Nil => 0;
+  Cons(p0, later) => switch sale(s, p0, later) { Some(p) => digitInt(p); None => earned(s, later); };
+}
+```
+
+`sale` looks at the next four changes only. "First" is in the order of the walk, "never" is the 0 at the end. `Takings` adds this up over the buyers, with one `s` for all of them, and the answer is
+
+```fable
+data Best(r : Rule, k : Nat, buyers : List<Num>) {
+  MkBest(n : Int, s : Sequence, erased can : Takings(r, k, s)[buyers, n], erased most : (z : Sequence, t : Int, h : Takings(r, k, z)[buyers, t]) -> Id<Bool>[t <= n, true])
+}
+```
+
+a sequence with takings n, and for every sequence z, whatever it takes in is at most n. `oneBest` proves that two such answers have the same n. It needs that a buyer has one list of prices (`oneQuotes`) and a sequence one sum (`oneTakings`). This is where a hole in the
+specification would show: with `t <= t` in place of `t <= n`, the program still has its proof, and `oneBest` is refused.
+
+**A change is three trits.** The changes go from −9 to 9. In balanced ternary, nines, threes and ones with digits −1, 0 and 1, that is three digits (`Trit`), so a sequence is twelve. `moves(p, c, q)` says in plain numbers that c takes the price p to q.
+Three trits can also write 13, which no two prices differ by. Such a sequence earns 0 and does no harm in a "for every".
+
+## 12. A step on 24 bits side by side
+
+Part 1 measured `next` on a `Vec<Bool>[24]`: about 18 s for this many steps, since every shift walks a list. With the 24 bits in one record a shift is no work at all. It only decides which bit is written where:
+
+```fable
+    const x6 = xor(b6, b0); const x7 = xor(b7, b1); const x8 = xor(b8, b2); const x9 = xor(b9, b3); const x10 = xor(b10, b4); const x11 = xor(b11, b5); const x12 = xor(b12, b6);
+```
+
+That is the start of `step`. All together it has three groups of exclusive ors: 18 for "times 64", 19 for "divided by 32", 13 for "times 2048". (FableScript has no bitwise operators on `Int`. With them this would be three short lines.)
+
+Nobody should have to read that to trust it. The three stages are also written one at a time (`one`, `two`, `three`), and each one is an equation with part 1's operation:
+
+- `fused`: `step(s)` is `three(two(one(s)))`. After `switch s`, `Refl`: the checker compares 24 formulas over 24 unknown bits.
+- `oneIs`, `twoIs`, `threeIs`: each stage is `regMask` with a shifted copy, `Refl` again.
+- `mixUpBits`, `mixDownBits` (new in [`lib/register.fab`](../../lib/register.fab)): `regMask` is part 1's mix.
+
+Why `regMask`? A shift brings in zeros, and `mixUp` xors them in too: `xor(b0, false)` where the fast step has `b0`. Those are equal, but for an unknown `b0` not by computation. So the masks have holes (`None`) where nothing was shifted in, a bit across from a hole
+stays as it is, and one induction, for every width and distance, says that a hole is as good as a zero.
+
+**The last digit** comes from the bits, highest first. A further bit b makes 2n + b of n, and the last digit of that depends on the last digit of n only: ten states, no division (`digitThen`, new in [`lib/lastdigit.fab`](../../lib/lastdigit.fab)). `lastDigitIs` proves that
+the result is the remainder. The program takes three bits per look-up (`digitThen3`), proven equal to three small steps.
+
+The first price is special. A first number may have more than 24 bits, and pruning it before reading the digit would be wrong. `prices` takes that digit from the whole number, and `cases/first-price` is an input where it matters (9, not 10).
+
+## 13. The table of every sequence
+
+A buyer has 1,997 windows of four changes, mostly different. All 2,397 buyers together have 40,951 different sequences. The naive way, one sequence at a time over all windows, is 40,951 × 4.8 million. The standard technique is one table and one pass: at each window that a
+buyer shows for the first time, add its price to the entry.
+
+In a type, though, a mutable array can't be read, and "for the first time" would need a second table. [`lib/firsts.fab`](../../lib/firsts.fab) (new) does it with a tree of depth twelve, a branch per trit, and **splitting**:
+
+```fable
+function addFirsts<K, n : Nat>(worth : (K) -> Int, tests : Vec<(K) -> Trit>[n], xs : List<K>, t : Sums[n]) -> Sums[n] = switch xs {
+```
+
+Split a buyer's windows by their first trit into three lists, each in the old order, and go on with each in its own child. At a leaf all windows left have the same twelve trits, and the first of the list is the first that the monkey hears. No "seen before" mark is needed.
+Most windows are soon alone, and one window goes straight down. That is twelve levels per window, and no more than twelve steps down.
+
+What it does is said for one key and proven for all:
+
+```fable
+erased function addFirstsIs<K, n : Nat>(worth : (K) -> Int, tests : Vec<(K) -> Trit>[n], xs : List<K>, t : Sums[n], key : Vec<Trit>[n])
+    -> Id<Int>[at(addFirsts<K, n>(worth, tests, xs, t), key), firstWorth<K, n>(worth, tests, key, xs) + at(t, key)] = switch tests {
+```
+
+The heart of it is `firstHaving`: among the things with the right first trit, the first with the rest of the key is the first with the whole key among all. A filter keeps the order, and that is all "first" needs.
+
+`at` is total. A sequence that no buyer ever shows isn't in the tree, and `at` says 0, which is right. So "every sequence" costs nothing: the tree has no entry for it, and the theorem still speaks of it.
+
+`topOf` then walks over the tree once and returns the largest total, its key, and a proof that no key has more, put together from the order laws of `Int` in `fable:intprops`.
+
+## 14. Putting it together
+
+The table's type is its invariant:
+
+```fable
+data Table(r : Rule, k : Nat, buyers : List<Num>) { MkTable(sums : Sums[twelve], erased ok : (s : Sequence) -> Takings(r, k, s)[buyers, at(sums, keyOf(s))]) }
+```
+
+For every sequence, the entry under its key is its takings from the buyers so far. `withBuyer` adds one buyer, and has to bring this proof for the longer list. Two lemmas join the day to the library:
+
+- `movesIs`: "the change looked up for p and q is c" is the same `Bool` as "c takes p to q".
+- `earnedIs`: the first window with the key of s is the sale.
+
+There is no certificate and no refusal here, except in the reading. Every step is proven for all buyers and any number of evolutions.
+
+## 15. What the checker said
+
+**Out of memory, from a function it knew too well.** The first version of the digit lemma compared `digitOf(s)`, eight nested look-ups in a table, with 24 small steps. `fable check` ran to 4.3 GB and was aborted:
+``FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory``. In a small file, five nested look-ups take 1.7 s, six 4.7 s, seven 25 s, and eight run out of memory. With the table as a *parameter* f, there is nothing to look into: `f(b2, b1, b0, f(…))` is a short term. `eightIs` holds for any f and g with
+"f is three times g", and the program passes `digitThen3`.
+
+The same with `pricesFrom`: it takes the step and the digit as parameters, so that a proof about k steps doesn't meet the bits of even one.
+
+**Out of stack, from one lemma.** `movesIs` by computation is 100 pairs of prices times 27 changes, a one-line proof with 2,700 cases that checks by itself. In the whole file it was too much:
+``budget error: the compiler ran out of JavaScript stack; the program is not judged ill-typed (module too wide, or a term too deeply nested)``. The file without it needs over 60 KB of stack less. (Not because of the number of cases alone: the same 2,700 cases of `Id<Digit>[p, p]` cost no stack
+that we could measure. We didn't isolate what does.) Now it is arithmetic. The number of c must be q − p (`eqSound`), and a change is known from its number
+(`spelledIs`, 27 cases). That is a few hundred cases, and the file checks with 900 KB, under node's 984.
+
+**A silent failure of our own.** We first saw no error at all, since we had filtered the output for the word `error` and dropped the exit code. An aborted compiler prints none of its own. Look at the exit code.
+
+## 16. How fast
+
+| | time |
+|---|---|
+| Python, a dictionary per sequence | 4.4 s |
+| part 1's `next` on lists of bits, the numbers alone (part 1's section 3) | 18.4 s |
+| this program, `--opt` | 6.7 s |
+| this program, plain | 6.8 s |
+| `fable run`, with the check | 53 s |
+
+"Well under a second" isn't within reach here. In a prototype, making the numbers and their digits alone took 2.7 s, and we know of no shortcut for the digits. The rest is the tree. We tried six shapes for it before proving one: binary trees took
+10 s, single insertions into the ternary tree 6.8 s, splitting 6.5 s. Splitting is the fastest of them and has the simplest proof.
+
+It grows with the number of buyers, as it should: the input three times takes 20 s (`--opt`), ten times 66 s in 0.44 GB, and 7,000 random buyers 19 s, with the same answer as Python. No loop overflowed the stack, with 10,000 evolutions or with 24,000 buyers.
+
+## 17. Pins
+
+A specification and a program that share a mistake still agree. So the puzzle's own table for the buyer 123 is pinned:
+
+- `quotes123`: the prices 3, 0, 6, 5, 4, 4, 6, 4, 4, 2 are a derivation of `Quotes`, built from part 1's table of the ten numbers.
+- `changesOf123`: the changes beside them, −3, 6, −1, −1, 0, 2, −2, 0, −2.
+- `sixBananas`: −1, −1, 0, 2 earns 6 there. `firstTime`: a sequence heard three times sells at the first. `threeChanges`: four prices are too few.
+
+The direction of a change needs its pin more than the rest. If the specification and the program both took p − q for q − p, every sequence would only change its name, and the largest total would be the same. No input can show that mistake.
+
+## 18. Try breaking it
+
+| change | what happens |
+|---|---|
+| one wrong bit in `step` (`xor(b6, b1)`) | type error in `fused` |
+| the three bits of a look-up in the wrong order | type error in `eightIs`: ``cannot unify Id<Digit>[f(b2, b1, b0, …)…`` |
+| one wrong entry in `change` (`D3` to `D0` is `up3`) | type error in `changeIs`: ``cannot unify … MkChange(Nought, Plus, Nought) … with … MkChange(Nought, Minus, Nought)`` |
+| a window with the price *before* the last change | type error in `earnedFrom` |
+| the first price read from the 24 low bits | type error in `quotedBy`: ``cannot unify Quotes(r)[S(j), toNat(b), Cons<Digit>(lastDigit(b), …)] with …`` |
+| one price fewer | type error in `quotedFrom` |
+| the threes tested twice, the last trit never | type error in `agreesIs` |
+| a buyer left out | type error in `sellBack`: ``cannot unify Table(r, k, reverseOnto<Num>(more, done)) with Table(r, k, reverseOnto<Num>(Cons<Num>(n, more), done))`` |
+| `top.v + 1` as the answer | type error in `bestBy` |
+| `earned` adds every sale, not the first only | type error in `earnedFrom` |
+| the price before the last change, in specification and program | the pin `sixBananas`: ``Id<Int>[4, 6]`` |
+| changes backwards in `moves` | the pin `forward` |
+| the price before the last change in both, and no pins | **checks**, and prints 25 and 2279 |
+| changes backwards in both, and no pins | **checks**, and prints 23 and 2242: the right numbers, for the wrong sequences |
+
+## 19. Running it
+
+```
+fable run 2024/day22/part2.fab 2024/day22/cases/example2     # 23
+fable run 2024/day22/part2.fab 2024/day22/example 10         # with 10 new numbers per buyer
+scripts/run.sh 2024 22 2                                     # both bundles on the input
+python3 2024/day22/reference/part2.py 2024/day22/input       # 2242
+python3 2024/day22/reference/sweep.py 150 1 part2            # random buyers, against part2.py
+```
+
+The sweep's 150 files gave no difference and no refusal. `fable check` takes about 47 s, part 1 with its pins included.
+
+The number of evolutions may be 0 here (nothing is sold), and at most 10000: it is counted down one at a time, and 10¹⁸ would never end.
+
+Things to try: print the best sequence too (it is in `b.s`, and `by` turns a change into a number). Or let the monkey wait for the *last* time: change `earned`, and see which lemma of `lib/firsts.fab` asks for a new proof.
+
+## What is *not* proven (part 2)
+
+- **The specification**: that `Quotes`, `earned`, `Takings` and `Best` say what the puzzle says. The pins hold the reading of the prices, the direction of a change and "the first time".
+- **The number 2000**, shared with part 1 (`aDay`), and that `report` hands on all the buyers and the number it read.
+- **Reading the file**, as in part 1.
+- **The compiler**, and that the program ends within node's memory and stack.

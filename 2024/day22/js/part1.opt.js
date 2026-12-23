@@ -44,11 +44,19 @@ const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
 
 const MkRead = (items) => ({ tag: "MkRead", items });
 
+const Rule = "Rule";
 const MkRule = (times, over, again, bits) => ({ tag: "MkRule", times, over, again, bits });
+
+const Evolves = (r, n, m) => "Evolves";
+const MkEvolves = (a, b, first, second, third) => ({ tag: "MkEvolves", a, b, first, second, third });
 
 const MkLeap = (m) => ({ tag: "MkLeap", m });
 
 const MkSum = (total) => ({ tag: "MkSum", total });
+
+const NextOnes = (r, n, ms) => "NextOnes";
+const End = { tag: "End" };
+const Comes = (a, b, one, two, three, more) => ({ tag: "Comes", a, b, one, two, three, more });
 
 const String$whas$wEq = { eq: ($x0, $x1) => $x0 === $x1 };
 
@@ -919,6 +927,34 @@ function sumBack($p0, $p1, $p2, $p3) {
 function solve(r, l, ns) {
   const s = sumBack(r, l, reverseOnto(ns, Nil), MkSum(BZ));
   return MkSum(s.total);
+}
+
+function bitsFrom($p0, $p1, $p2) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let w = $p0;
+    let n = $p1;
+    let power = $p2;
+    let $v = w;
+    switch ($v.tag) {
+      case "Z": { let $b = VNil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let k = $v.pred; let $n = VCons(((power === 0n ? 0n : n / power)) % 2n === 1n, undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = k; $p1 = n; $p2 = 2n * power; continue; }
+    }
+  }
+}
+
+function bits(r, n) {
+  return bitsFrom(r.bits, n, 1n);
 }
 
 const aDay = numOfDigits(D2, Cons(D0, Cons(D0, Cons(D0, Nil))));

@@ -1,0 +1,461 @@
+// 2024 Day 22, part 2: the most bananas that one sequence of four price changes earns, sold to every buyer.
+//
+//   fable run 2024/day22/part2.fab 2024/day22/cases/example2     # 23
+//   fable run 2024/day22/part2.fab 2024/day22/input
+//   fable run 2024/day22/part2.fab 2024/day22/example 10         # with 10 new numbers per buyer (at most 10000)
+//
+// The tutorial is 2024/day22/README.md.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day22/part2.md)
+// ===========================================================================
+//
+//   (a) "the prices the buyer offers are just the ones digit of each of their secret numbers"
+//                              -> `Quotes(r)[k, n, ps]`: the first number's digit, then k new ones     (section 1)
+//   (b) "a specific sequence of four consecutive changes in price"
+//                              -> `Sequence`, four `Change`s; `moves(p, c, q)`: c takes the price p to q
+//   (c) "it would wait until the first time it sees that sequence and then immediately sell your hiding spot information at the current price"
+//                              -> `earned(s, ps)`: along the prices from the start, the price after the first four that move like s
+//   (d) "If the monkey never hears that sequence of price changes from a buyer, the monkey will never sell"
+//                              -> `earned` is then 0
+//   (e) "you can only give the monkey a single sequence", "What is the most bananas you can get?"
+//                              -> `Takings(r, k, s)`, one s for all buyers, and `Best`: no sequence has larger takings
+//
+// "Note that the first price has no associated change": a buyer with fewer than five prices sells nothing.
+//
+// THE PROGRAM makes every price: 2000 evolutions per buyer on a record of 24 `Bool`s, proven to be part 1's `next`. Part 1's matrix is no help
+// here, since a last digit isn't linear. One tree holds the takings of every sequence (lib/firsts.fab). A buyer's windows of four changes are
+// split by one digit of the changes at a time, down to the leaves, and the first window at a leaf is the sale. Then one walk finds the
+// largest leaf. All of it is proven, for any buyers and any number of evolutions: there is no test at run time but the reading.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, reverseOnto, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, intToNat } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Vec, VNil, VCons } from "fable:vec"
+import { leAntisym, eqSound } from "fable:intprops"
+import { xor } from "../../lib/prop.fab"
+import { transportT } from "../../lib/id.fab"
+import { reverseReverse } from "../../lib/list.fab"
+import { Bin, BZ, B0, B1, toNat, binLeq, binOfFuel } from "../../lib/bin.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitNat, Num, numValue, numText, numGuess, numOfDigits } from "../../lib/decimal.fab"
+import { readBack, textLines } from "../../lib/reading.fab"
+import { Rem } from "../../lib/bitwise.fab"
+import { regBin, regVal, lowBits, mixUp, mixDown, regMask, holesUp, holesDown, mixUpBits, mixDownBits } from "../../lib/register.fab"
+import { ten, digitThen, lastDigit, lastDigitIs, oneDigit, digitThen3, digitThen3Is } from "../../lib/lastdigit.fab"
+import { Trit, Minus, Nought, Plus, tritEq, Sums, NoSums, at, agrees, firstWorth, addFirsts, addFirstsIs, Top, MkTop, topOf } from "../../lib/firsts.fab"
+import { Rule, monkeys, Evolves, oneEvolves, next, nextOf, nextIs, bits, NextOnes, Comes, tenNext, rowMeans, aDay } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "the prices the buyer offers are just the ones digit of each of their secret numbers", the initial one and k new ones
+data Quotes(r : Rule)[k : Nat, n : Nat, ps : List<Digit>] {
+  LastPrice<n : Nat>(p : Digit, price : Rem(n, ten, digitNat(p))) -> Quotes(r)[Z, n, Cons(p, Nil)]
+  | Price<k : Nat, n : Nat, ps : List<Digit>>(p : Digit, price : Rem(n, ten, digitNat(p)), m : Nat, new1 : Evolves(r, n, m), later : Quotes(r)[k, m, ps]) -> Quotes(r)[S(k), n, Cons(p, ps)]
+}
+
+// Challenge: "-2,1,-1,3": a change, in balanced ternary: nines, threes and ones, each -1, 0 or 1. (It could write -13 to 13; between two
+// digits only -9 to 9 occur.) `by` is its number
+data Change { MkChange(nines : Trit, threes : Trit, ones : Trit) }
+function tritInt(t : Trit) -> Int = switch t { Minus => 0 - 1; Nought => 0; Plus => 1; }
+function by(c : Change) -> Int = 9 * tritInt(c.nines) + 3 * tritInt(c.threes) + tritInt(c.ones)
+function moves(p : Digit, c : Change, q : Digit) -> Bool = digitInt(p) + by(c) === digitInt(q)
+
+// Challenge: "a specific sequence of four consecutive changes in price"
+data Sequence { MkSequence(a : Change, b : Change, c : Change, d : Change) }
+function follows(s : Sequence, p0 : Digit, p1 : Digit, p2 : Digit, p3 : Digit, p4 : Digit) -> Bool =
+  moves(p0, s.a, p1) ? (moves(p1, s.b, p2) ? (moves(p2, s.c, p3) ? moves(p3, s.d, p4) : false) : false) : false
+// Helper: the price after four changes from p0, if they are s
+function sale(s : Sequence, p0 : Digit, later : List<Digit>) -> Option<Digit> = switch later { Nil => None; Cons(p1, l1) => switch l1 { Nil => None; Cons(p2, l2) => switch l2 {
+  Nil => None; Cons(p3, l3) => switch l3 { Nil => None; Cons(p4, l4) => follows(s, p0, p1, p2, p3, p4) ? Some(p4) : None; }; }; }; }
+
+// Challenge: "it would wait until the first time it sees that sequence and then immediately sell", and "If the monkey never hears that
+// sequence of price changes from a buyer, the monkey will never sell"
+function earned(s : Sequence, ps : List<Digit>) -> Int = switch ps {
+  Nil => 0;
+  Cons(p0, later) => switch sale(s, p0, later) { Some(p) => digitInt(p); None => earned(s, later); };
+}
+
+// Challenge: "by looking for that same sequence of changes in every buyer's future prices": the bananas of one sequence, over all buyers
+data Takings(r : Rule, k : Nat, s : Sequence)[buyers : List<Num>, sum : Int] {
+  NoBuyer() -> Takings(r, k, s)[Nil, 0]
+  | Buyer<n : Num, more : List<Num>, ps : List<Digit>, rest : Int>(quotes : Quotes(r)[k, numValue(n), ps], others : Takings(r, k, s)[more, rest]) -> Takings(r, k, s)[Cons(n, more), earned(s, ps) + rest]
+}
+
+// Challenge: "What is the most bananas you can get?": a sequence with takings n, and no sequence with more
+data Best(r : Rule, k : Nat, buyers : List<Num>) {
+  MkBest(n : Int, s : Sequence, erased can : Takings(r, k, s)[buyers, n], erased most : (z : Sequence, t : Int, h : Takings(r, k, z)[buyers, t]) -> Id<Bool>[t <= n, true])
+}
+
+// Helper: the test of the specification: a buyer has one list of prices, a sequence one sum, and the question one answer
+erased function oneQuotes(r : Rule, k : Nat, n : Nat, m : Nat, ps : List<Digit>, qs : List<Digit>, e : Id<Nat>[n, m], x : Quotes(r)[k, n, ps], y : Quotes(r)[k, m, qs]) -> Id<List<Digit>>[ps, qs] = switch x {
+  LastPrice(p, f) => switch y { LastPrice(q, g) => cong((z : Digit) => Cons(z, Nil), onePrice(n, m, p, q, e, f, g)); };
+  Price<j, n1, ps1>(p, f, a, u, later) => switch y { Price<j2, n2, qs1>(q, g, b, v, after) =>
+    trans(cong((z : Digit) => Cons(z, ps1), onePrice(n, m, p, q, e, f, g)),
+      cong((z : List<Digit>) => Cons(q, z), oneQuotes(r, j, a, b, ps1, qs1, oneEvolves(r, m, a, b, transportT<Nat>((z : Nat) => Evolves(r, z, a), e)(u), v), later, after))); };
+}
+erased function onePrice(n : Nat, m : Nat, p : Digit, q : Digit, e : Id<Nat>[n, m], f : Rem(n, ten, digitNat(p)), g : Rem(m, ten, digitNat(q))) -> Id<Digit>[p, q] =
+  oneDigit(m, p, q, transportT<Nat>((z : Nat) => Rem(z, ten, digitNat(p)), e)(f), g)
+erased function oneTakings(r : Rule, k : Nat, s : Sequence, ns : List<Num>, t : Int, u : Int, x : Takings(r, k, s)[ns, t], y : Takings(r, k, s)[ns, u]) -> Id<Int>[t, u] = switch x {
+  NoBuyer => switch y { NoBuyer => Refl; };
+  Buyer<n, more, ps, rest>(quotes, others) => switch y { Buyer<n2, more2, qs, left>(prices2, rests) =>
+    trans(cong((z : List<Digit>) => earned(s, z) + rest, oneQuotes(r, k, numValue(n), numValue(n), ps, qs, Refl, quotes, prices2)),
+      cong((z : Int) => earned(s, qs) + z, oneTakings(r, k, s, more, rest, left, others, rests))); };
+}
+erased function oneBest(r : Rule, k : Nat, ns : List<Num>, x : Best(r, k, ns), y : Best(r, k, ns)) -> Id<Int>[x.n, y.n] =
+  leAntisym(x.n, y.n, y.most(x.s, x.n, x.can), x.most(y.s, y.n, y.can))
+
+// ---------------------------------------------------------------------------
+// 2. A secret number as 24 bits side by side
+// ---------------------------------------------------------------------------
+
+// Challenge: the secret number again. Part 1's `next` walks along lists of bits, about 18 s for this many steps. In a record the shifts are
+// only a matter of which bit is written where
+data Secret { MkSecret(b0 : Bool, b1 : Bool, b2 : Bool, b3 : Bool, b4 : Bool, b5 : Bool, b6 : Bool, b7 : Bool, b8 : Bool, b9 : Bool, b10 : Bool, b11 : Bool, b12 : Bool, b13 : Bool, b14 : Bool, b15 : Bool, b16 : Bool, b17 : Bool, b18 : Bool, b19 : Bool, b20 : Bool, b21 : Bool, b22 : Bool, b23 : Bool) }
+function bitsOf(s : Secret) -> Vec<Bool>[monkeys.bits] = switch s { MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) =>
+  VCons(b0, VCons(b1, VCons(b2, VCons(b3, VCons(b4, VCons(b5, VCons(b6, VCons(b7, VCons(b8, VCons(b9, VCons(b10, VCons(b11, VCons(b12, VCons(b13, VCons(b14, VCons(b15, VCons(b16, VCons(b17, VCons(b18, VCons(b19, VCons(b20, VCons(b21, VCons(b22, VCons(b23, VNil)))))))))))))))))))))))); }
+
+// Challenge: times 64, divided by 32, times 2048, each mixed in and pruned: x, y and z are the bits after each of the three
+function step(s : Secret) -> Secret { switch s { MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) => {
+    const x6 = xor(b6, b0); const x7 = xor(b7, b1); const x8 = xor(b8, b2); const x9 = xor(b9, b3); const x10 = xor(b10, b4); const x11 = xor(b11, b5); const x12 = xor(b12, b6);
+    const x13 = xor(b13, b7); const x14 = xor(b14, b8); const x15 = xor(b15, b9); const x16 = xor(b16, b10); const x17 = xor(b17, b11); const x18 = xor(b18, b12); const x19 = xor(b19, b13);
+    const x20 = xor(b20, b14); const x21 = xor(b21, b15); const x22 = xor(b22, b16); const x23 = xor(b23, b17);
+    const y0 = xor(b0, b5); const y1 = xor(b1, x6); const y2 = xor(b2, x7); const y3 = xor(b3, x8); const y4 = xor(b4, x9); const y5 = xor(b5, x10); const y6 = xor(x6, x11);
+    const y7 = xor(x7, x12); const y8 = xor(x8, x13); const y9 = xor(x9, x14); const y10 = xor(x10, x15); const y11 = xor(x11, x16); const y12 = xor(x12, x17); const y13 = xor(x13, x18);
+    const y14 = xor(x14, x19); const y15 = xor(x15, x20); const y16 = xor(x16, x21); const y17 = xor(x17, x22); const y18 = xor(x18, x23);
+    const z11 = xor(y11, y0); const z12 = xor(y12, y1); const z13 = xor(y13, y2); const z14 = xor(y14, y3); const z15 = xor(y15, y4); const z16 = xor(y16, y5); const z17 = xor(y17, y6);
+    const z18 = xor(y18, y7); const z19 = xor(x19, y8); const z20 = xor(x20, y9); const z21 = xor(x21, y10); const z22 = xor(x22, y11); const z23 = xor(x23, y12);
+    return MkSecret(y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, z11, z12, z13, z14, z15, z16, z17, z18, z19, z20, z21, z22, z23);
+} } }
+
+// Helper: the three operations one at a time, to prove that `step` is part 1's `next`. Never run
+function one(s : Secret) -> Secret = switch s { MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) =>
+  MkSecret(b0, b1, b2, b3, b4, b5, xor(b6, b0), xor(b7, b1), xor(b8, b2), xor(b9, b3), xor(b10, b4), xor(b11, b5), xor(b12, b6), xor(b13, b7), xor(b14, b8), xor(b15, b9), xor(b16, b10), xor(b17, b11), xor(b18, b12), xor(b19, b13), xor(b20, b14), xor(b21, b15), xor(b22, b16), xor(b23, b17)); }
+function two(s : Secret) -> Secret = switch s { MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) =>
+  MkSecret(xor(b0, b5), xor(b1, b6), xor(b2, b7), xor(b3, b8), xor(b4, b9), xor(b5, b10), xor(b6, b11), xor(b7, b12), xor(b8, b13), xor(b9, b14), xor(b10, b15), xor(b11, b16), xor(b12, b17), xor(b13, b18), xor(b14, b19), xor(b15, b20), xor(b16, b21), xor(b17, b22), xor(b18, b23), b19, b20, b21, b22, b23); }
+function three(s : Secret) -> Secret = switch s { MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) =>
+  MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, xor(b11, b0), xor(b12, b1), xor(b13, b2), xor(b14, b3), xor(b15, b4), xor(b16, b5), xor(b17, b6), xor(b18, b7), xor(b19, b8), xor(b20, b9), xor(b21, b10), xor(b22, b11), xor(b23, b12)); }
+erased function oneIs(s : Secret) -> Id<Vec<Bool>[monkeys.bits]>[bitsOf(one(s)), regMask(bitsOf(s), holesUp(monkeys.times, bitsOf(s)))] = switch s {
+  MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) => Refl; }
+erased function twoIs(s : Secret) -> Id<Vec<Bool>[monkeys.bits]>[bitsOf(two(s)), regMask(bitsOf(s), holesDown(monkeys.over, bitsOf(s)))] = switch s {
+  MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) => Refl; }
+erased function threeIs(s : Secret) -> Id<Vec<Bool>[monkeys.bits]>[bitsOf(three(s)), regMask(bitsOf(s), holesUp(monkeys.again, bitsOf(s)))] = switch s {
+  MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) => Refl; }
+erased function fused(s : Secret) -> Id<Secret>[step(s), three(two(one(s)))] = switch s {
+  MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) => Refl; }
+
+erased function stepIs(s : Secret) -> Id<Vec<Bool>[monkeys.bits]>[bitsOf(step(s)), next(monkeys, bitsOf(s))] =
+  trans(cong((z : Secret) => bitsOf(z), fused(s)),
+    trans(trans(threeIs(two(one(s))), mixUpBits<monkeys.bits>(monkeys.again, bitsOf(two(one(s))))),
+      cong((z : Vec<Bool>[monkeys.bits]) => mixUp<monkeys.bits>(monkeys.again, z),
+        trans(trans(twoIs(one(s)), mixDownBits<monkeys.bits>(monkeys.over, bitsOf(one(s)))),
+          cong((z : Vec<Bool>[monkeys.bits]) => mixDown<monkeys.bits>(monkeys.over, z), trans(oneIs(s), mixUpBits<monkeys.bits>(monkeys.times, bitsOf(s))))))))
+
+// Helper: the 24 lowest bits of a number, as part 1 has them
+function fromBits(v : Vec<Bool>[monkeys.bits]) -> Secret = switch v { VCons(b0, v1) => switch v1 { VCons(b1, v2) => switch v2 { VCons(b2, v3) => switch v3 { VCons(b3, v4) => switch v4 { VCons(b4, v5) => switch v5 { VCons(b5, v6) => 
+  switch v6 { VCons(b6, v7) => switch v7 { VCons(b7, v8) => switch v8 { VCons(b8, v9) => switch v9 { VCons(b9, v10) => switch v10 { VCons(b10, v11) => switch v11 { VCons(b11, v12) => 
+  switch v12 { VCons(b12, v13) => switch v13 { VCons(b13, v14) => switch v14 { VCons(b14, v15) => switch v15 { VCons(b15, v16) => switch v16 { VCons(b16, v17) => switch v17 { VCons(b17, v18) => 
+  switch v18 { VCons(b18, v19) => switch v19 { VCons(b19, v20) => switch v20 { VCons(b20, v21) => switch v21 { VCons(b21, v22) => switch v22 { VCons(b22, v23) => switch v23 { VCons(b23, v24) => 
+  MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23); }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }
+erased function fromBitsIs(v : Vec<Bool>[monkeys.bits]) -> Id<Vec<Bool>[monkeys.bits]>[bitsOf(fromBits(v)), v] = switch v { VCons(b0, v1) => switch v1 { VCons(b1, v2) => switch v2 { VCons(b2, v3) => switch v3 { VCons(b3, v4) => switch v4 { VCons(b4, v5) => switch v5 { VCons(b5, v6) => 
+  switch v6 { VCons(b6, v7) => switch v7 { VCons(b7, v8) => switch v8 { VCons(b8, v9) => switch v9 { VCons(b9, v10) => switch v10 { VCons(b10, v11) => switch v11 { VCons(b11, v12) => 
+  switch v12 { VCons(b12, v13) => switch v13 { VCons(b13, v14) => switch v14 { VCons(b14, v15) => switch v15 { VCons(b15, v16) => switch v16 { VCons(b16, v17) => switch v17 { VCons(b17, v18) => 
+  switch v18 { VCons(b18, v19) => switch v19 { VCons(b19, v20) => switch v20 { VCons(b20, v21) => switch v21 { VCons(b21, v22) => switch v22 { VCons(b22, v23) => switch v23 { VCons(b23, v24) => 
+  switch v24 { VNil => Refl; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }; }
+function load(b : Bin) -> Secret = fromBits(lowBits(monkeys.bits, b))
+erased function loadIs(b : Bin) -> Id<Vec<Bool>[monkeys.bits]>[bitsOf(load(b)), lowBits(monkeys.bits, b)] = fromBitsIs(lowBits(monkeys.bits, b))
+
+// Challenge: "just the ones digit": from the highest bit down, three bits at a time. The table is a parameter for the proof's sake: with
+// a known table the checker unfolds all eight look-ups into each other, and runs out of memory
+function eightSteps(f : (Bool, Bool, Bool, Digit) -> Digit, s : Secret) -> Digit = switch s { MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) =>
+  f(b2, b1, b0, f(b5, b4, b3, f(b8, b7, b6, f(b11, b10, b9, f(b14, b13, b12, f(b17, b16, b15, f(b20, b19, b18, f(b23, b22, b21, D0)))))))); }
+function digitOf(s : Secret) -> Digit = eightSteps(digitThen3, s)
+// Helper: bit by bit instead, on a register: `lastDigit` of its number
+function bitSteps<w : Nat>(f : (Bool, Digit) -> Digit, v : Vec<Bool>[w]) -> Digit = switch v { VNil => D0; VCons(b, t) => f(b, bitSteps(f, t)); }
+erased function bitStepsIs<w : Nat>(v : Vec<Bool>[w]) -> Id<Digit>[bitSteps<w>(digitThen, v), lastDigit(regBin(v))] = switch v {
+  VNil => Refl;
+  VCons<k>(b, t) => trans(cong((z : Digit) => digitThen(b, z), bitStepsIs<k>(t)), bitFirst(b, regBin(t)));
+}
+erased function bitFirst(b : Bool, h : Bin) -> Id<Digit>[digitThen(b, lastDigit(h)), lastDigit(b ? B1(h) : B0(h))] { if (b) { return Refl; } return Refl; }
+erased function threeBits<x : Digit, y : Digit>(f : (Bool, Bool, Bool, Digit) -> Digit, g : (Bool, Digit) -> Digit, same : (h : Bool, m : Bool, l : Bool, d : Digit) -> Id<Digit>[f(h, m, l, d), g(l, g(m, g(h, d)))],
+    h : Bool, m : Bool, l : Bool, e : Id<Digit>[x, y]) -> Id<Digit>[f(h, m, l, x), g(l, g(m, g(h, y)))] = trans(same(h, m, l, x), cong((z : Digit) => g(l, g(m, g(h, z))), e))
+erased function eightIs(f : (Bool, Bool, Bool, Digit) -> Digit, g : (Bool, Digit) -> Digit, same : (h : Bool, m : Bool, l : Bool, d : Digit) -> Id<Digit>[f(h, m, l, d), g(l, g(m, g(h, d)))], s : Secret)
+    -> Id<Digit>[eightSteps(f, s), bitSteps<monkeys.bits>(g, bitsOf(s))] = switch s { MkSecret(b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23) =>
+  threeBits(f, g, same, b2, b1, b0, threeBits(f, g, same, b5, b4, b3, threeBits(f, g, same, b8, b7, b6, threeBits(f, g, same, b11, b10, b9, threeBits(f, g, same, b14, b13, b12, threeBits(f, g, same, b17, b16, b15, threeBits(f, g, same, b20, b19, b18, threeBits(f, g, same, b23, b22, b21, Refl)))))))); }
+erased function digitOfIs(s : Secret) -> Id<Digit>[digitOf(s), lastDigit(regBin(bitsOf(s)))] =
+  trans(eightIs(digitThen3, digitThen, (h : Bool, m : Bool, l : Bool, d : Digit) => digitThen3Is(h, m, l, d), s), bitStepsIs<monkeys.bits>(bitsOf(s)))
+erased function digitSound(s : Secret) -> Rem(regVal(bitsOf(s)), ten, digitNat(digitOf(s))) =
+  transportT<Digit>((z : Digit) => Rem(regVal(bitsOf(s)), ten, digitNat(z)), sym(digitOfIs(s)))(lastDigitIs(regBin(bitsOf(s))))
+
+// ---------------------------------------------------------------------------
+// 3. A buyer's prices
+// ---------------------------------------------------------------------------
+
+// Challenge: "Each buyer is going to generate 2000 secret numbers after their initial secret number": k prices after this one, a loop.
+// `go`, `load` and `digit` are the functions of section 2, as parameters: the proofs below then never look inside 24 bits
+function pricesFrom<Q>(go : (Q) -> Q, digit : (Q) -> Digit, k : Nat, s : Q) -> List<Digit> = switch k { Z => Cons(digit(s), Nil); S(j) => Cons(digit(s), pricesFrom(go, digit, j, go(s))); }
+// Helper: the initial number may be longer than 24 bits. Its own price is its last digit, then only the low bits count
+function pricesBy<Q>(go : (Q) -> Q, digit : (Q) -> Digit, start : (Bin) -> Q, k : Nat, b : Bin) -> List<Digit> = switch k { Z => Cons(lastDigit(b), Nil); S(j) => Cons(lastDigit(b), pricesFrom(go, digit, j, go(start(b)))); }
+function prices(k : Nat, b : Bin) -> List<Digit> = pricesBy<Secret>(step, digitOf, load, k, b)
+
+// Helper: these are the prices of the specification, for any rule r and any machine that is right about it: `see` shows a state as a
+// register, one step is `next`, the digit is the last one, and a number is loaded by its low bits
+erased function quotedFrom<Q>(r : Rule, go : (Q) -> Q, digit : (Q) -> Digit, see : (Q) -> Vec<Bool>[r.bits], ok : (s : Q) -> Id<Vec<Bool>[r.bits]>[see(go(s)), next(r, see(s))],
+    last : (s : Q) -> Rem(regVal(see(s)), ten, digitNat(digit(s))), k : Nat, s : Q) -> Quotes(r)[k, regVal(see(s)), pricesFrom<Q>(go, digit, k, s)] = switch k {
+  Z => LastPrice(digit(s), last(s));
+  S(j) => Price(digit(s), last(s), regVal(see(go(s))), transportT<Vec<Bool>[r.bits]>((z : Vec<Bool>[r.bits]) => Evolves(r, regVal(see(s)), regVal(z)), sym(ok(s)))(nextIs(r, see(s))),
+    quotedFrom<Q>(r, go, digit, see, ok, last, j, go(s)));
+}
+erased function quotedBy<Q>(r : Rule, go : (Q) -> Q, digit : (Q) -> Digit, start : (Bin) -> Q, see : (Q) -> Vec<Bool>[r.bits], ok : (s : Q) -> Id<Vec<Bool>[r.bits]>[see(go(s)), next(r, see(s))],
+    last : (s : Q) -> Rem(regVal(see(s)), ten, digitNat(digit(s))), low : (b : Bin) -> Id<Vec<Bool>[r.bits]>[see(start(b)), lowBits(r.bits, b)], k : Nat, b : Bin)
+    -> Quotes(r)[k, toNat(b), pricesBy<Q>(go, digit, start, k, b)] = switch k {
+  Z => LastPrice(lastDigit(b), lastDigitIs(b));
+  S(j) => Price(lastDigit(b), lastDigitIs(b), regVal(see(go(start(b)))),
+    transportT<Vec<Bool>[r.bits]>((z : Vec<Bool>[r.bits]) => Evolves(r, toNat(b), regVal(z)), sym(trans(ok(start(b)), cong((z : Vec<Bool>[r.bits]) => next(r, z), low(b)))))(nextOf(r, b)),
+    quotedFrom<Q>(r, go, digit, see, ok, last, j, go(start(b))));
+}
+erased function quoted(k : Nat, b : Bin) -> Quotes(monkeys)[k, toNat(b), prices(k, b)] =
+  quotedBy<Secret>(monkeys, step, digitOf, load, bitsOf, stepIs, digitSound, loadIs, k, b)
+
+// ---------------------------------------------------------------------------
+// 4. Four changes in a row
+// ---------------------------------------------------------------------------
+
+// Challenge: "the associated changes": the change between two prices, looked up. Nineteen constants, so that no window builds one
+const down9 : Change = MkChange(Minus, Nought, Nought);
+const down8 : Change = MkChange(Minus, Nought, Plus);
+const down7 : Change = MkChange(Minus, Plus, Minus);
+const down6 : Change = MkChange(Minus, Plus, Nought);
+const down5 : Change = MkChange(Minus, Plus, Plus);
+const down4 : Change = MkChange(Nought, Minus, Minus);
+const down3 : Change = MkChange(Nought, Minus, Nought);
+const down2 : Change = MkChange(Nought, Minus, Plus);
+const down1 : Change = MkChange(Nought, Nought, Minus);
+const flat : Change = MkChange(Nought, Nought, Nought);
+const up1 : Change = MkChange(Nought, Nought, Plus);
+const up2 : Change = MkChange(Nought, Plus, Minus);
+const up3 : Change = MkChange(Nought, Plus, Nought);
+const up4 : Change = MkChange(Nought, Plus, Plus);
+const up5 : Change = MkChange(Plus, Minus, Minus);
+const up6 : Change = MkChange(Plus, Minus, Nought);
+const up7 : Change = MkChange(Plus, Minus, Plus);
+const up8 : Change = MkChange(Plus, Nought, Minus);
+const up9 : Change = MkChange(Plus, Nought, Nought);
+function change(p : Digit, q : Digit) -> Change = switch p {
+  D0 => switch q { D0 => flat; D1 => up1; D2 => up2; D3 => up3; D4 => up4; D5 => up5; D6 => up6; D7 => up7; D8 => up8; D9 => up9; };
+  D1 => switch q { D0 => down1; D1 => flat; D2 => up1; D3 => up2; D4 => up3; D5 => up4; D6 => up5; D7 => up6; D8 => up7; D9 => up8; };
+  D2 => switch q { D0 => down2; D1 => down1; D2 => flat; D3 => up1; D4 => up2; D5 => up3; D6 => up4; D7 => up5; D8 => up6; D9 => up7; };
+  D3 => switch q { D0 => down3; D1 => down2; D2 => down1; D3 => flat; D4 => up1; D5 => up2; D6 => up3; D7 => up4; D8 => up5; D9 => up6; };
+  D4 => switch q { D0 => down4; D1 => down3; D2 => down2; D3 => down1; D4 => flat; D5 => up1; D6 => up2; D7 => up3; D8 => up4; D9 => up5; };
+  D5 => switch q { D0 => down5; D1 => down4; D2 => down3; D3 => down2; D4 => down1; D5 => flat; D6 => up1; D7 => up2; D8 => up3; D9 => up4; };
+  D6 => switch q { D0 => down6; D1 => down5; D2 => down4; D3 => down3; D4 => down2; D5 => down1; D6 => flat; D7 => up1; D8 => up2; D9 => up3; };
+  D7 => switch q { D0 => down7; D1 => down6; D2 => down5; D3 => down4; D4 => down3; D5 => down2; D6 => down1; D7 => flat; D8 => up1; D9 => up2; };
+  D8 => switch q { D0 => down8; D1 => down7; D2 => down6; D3 => down5; D4 => down4; D5 => down3; D6 => down2; D7 => down1; D8 => flat; D9 => up1; };
+  D9 => switch q { D0 => down9; D1 => down8; D2 => down7; D3 => down6; D4 => down5; D5 => down4; D6 => down3; D7 => down2; D8 => down1; D9 => flat; };
+}
+function sameChange(x : Change, y : Change) -> Bool = tritEq(x.nines, y.nines) ? (tritEq(x.threes, y.threes) ? tritEq(x.ones, y.ones) : false) : false
+
+// Helper: it is the only change that takes p to q (`movesIs`). By cases that is 100 pairs of prices times 27 changes, which took this file over the
+// checker's stack limit. So: a change is known from its number (27 cases), which is q - p by arithmetic
+function tritOf(n : Int) -> Trit = n === 0 ? Minus : (n === 1 ? Nought : Plus)
+function spelled(n : Int) -> Change = MkChange(tritOf((n + 13) / 9), tritOf((n + 13) / 3 % 3), tritOf((n + 13) % 3))
+erased function spelledIs(c : Change) -> Id<Change>[spelled(by(c)), c] = switch c { MkChange(x, y, z) =>
+  switch x { Minus | Nought | Plus => switch y { Minus | Nought | Plus => switch z { Minus | Nought | Plus => Refl; }; }; }; }
+erased function changeIs(p : Digit, q : Digit) -> Id<Change>[change(p, q), spelled(digitInt(q) - digitInt(p))] = switch p { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => switch q { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; }
+erased function changeMoves(p : Digit, q : Digit) -> Id<Bool>[moves(p, change(p, q), q), true] = switch p { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => switch q { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => Refl; }; }
+erased function onlyMove(p : Digit, c : Change, q : Digit, h : Id<Bool>[moves(p, c, q), true]) -> Id<Change>[c, change(p, q)] =
+  trans(sym(spelledIs(c)), trans(cong((z : Int) => spelled(z - digitInt(p)), eqSound(digitInt(p) + by(c), digitInt(q), h)), sym(changeIs(p, q))))
+erased function sameSelf(c : Change) -> Id<Bool>[sameChange(c, c), true] = switch c { MkChange(x, y, z) =>
+  switch x { Minus | Nought | Plus => switch y { Minus | Nought | Plus => switch z { Minus | Nought | Plus => Refl; }; }; }; }
+erased function tritSame(x : Trit, y : Trit) -> (h : Id<Bool>[tritEq(x, y), true]) -> Id<Trit>[x, y] = switch x {
+  Minus => switch y { Minus => (h) => Refl; Nought | Plus => (h) => switch h { }; };
+  Nought => switch y { Nought => (h) => Refl; Minus | Plus => (h) => switch h { }; };
+  Plus => switch y { Plus => (h) => Refl; Minus | Nought => (h) => switch h { }; };
+}
+erased function sameIs(x : Change, y : Change) -> (h : Id<Bool>[sameChange(x, y), true]) -> Id<Change>[x, y] = switch x { MkChange(a, b, c) => switch y { MkChange(a2, b2, c2) =>
+  (h) => sameBy(a, b, c, a2, b2, c2, tritEq(a, a2), tritEq(b, b2), tritEq(c, c2), tritSame(a, a2), tritSame(b, b2), tritSame(c, c2), h); }; }
+erased function sameBy(a : Trit, b : Trit, c : Trit, a2 : Trit, b2 : Trit, c2 : Trit, u : Bool, v : Bool, w : Bool, e : (h : Id<Bool>[u, true]) -> Id<Trit>[a, a2], f : (h : Id<Bool>[v, true]) -> Id<Trit>[b, b2],
+    g : (h : Id<Bool>[w, true]) -> Id<Trit>[c, c2], h : Id<Bool>[u ? (v ? w : false) : false, true]) -> Id<Change>[MkChange(a, b, c), MkChange(a2, b2, c2)] {
+  if (u) { if (v) {
+    return trans(cong((z : Trit) => MkChange(z, b, c), e(Refl)), trans(cong((z : Trit) => MkChange(a2, z, c), f(Refl)), cong((z : Trit) => MkChange(a2, b2, z), g(h))));
+  } return switch h { }; }
+  return switch h { };
+}
+erased function bothSame(x : Bool, y : Bool, f : (h : Id<Bool>[x, true]) -> Id<Bool>[y, true], g : (h : Id<Bool>[y, true]) -> Id<Bool>[x, true]) -> Id<Bool>[x, y] {
+  if (x) { return sym(f(Refl)); }
+  if (y) { return g(Refl); }
+  return Refl;
+}
+erased function movesIs(p : Digit, c : Change, q : Digit) -> Id<Bool>[sameChange(change(p, q), c), moves(p, c, q)] = bothSame(sameChange(change(p, q), c), moves(p, c, q),
+  (h) => trans(cong((z : Change) => moves(p, z, q), sym(sameIs(change(p, q), c)(h))), changeMoves(p, q)),
+  (h) => trans(cong((z : Change) => sameChange(z, c), sym(onlyMove(p, c, q, h))), sameSelf(c)))
+
+// Helper: four changes and the price after them
+data Window { MkWindow(a : Change, b : Change, c : Change, d : Change, price : Digit) }
+function windowsFrom(p : Digit, a : Change, b : Change, c : Change, later : List<Digit>) -> List<Window> = switch later {
+  Nil => Nil;
+  Cons(q, more) => Cons(MkWindow(a, b, c, change(p, q), q), windowsFrom(q, b, c, change(p, q), more));
+}
+function windows(ps : List<Digit>) -> List<Window> = switch ps { Nil => Nil; Cons(p0, l0) => switch l0 { Nil => Nil; Cons(p1, l1) => switch l1 { Nil => Nil; Cons(p2, l2) => switch l2 {
+  Nil => Nil; Cons(p3, l3) => windowsFrom(p3, change(p0, p1), change(p1, p2), change(p2, p3), l3); }; }; }; }
+
+// Helper: the twelve trits of a window, as tests, and of a sequence, as a key
+const twelve : Nat = intToNat(12);
+const tests : Vec<(Window) -> Trit>[twelve] =
+  VCons((w : Window) => w.a.nines, VCons((w : Window) => w.a.threes, VCons((w : Window) => w.a.ones, VCons((w : Window) => w.b.nines, VCons((w : Window) => w.b.threes, VCons((w : Window) => w.b.ones,
+  VCons((w : Window) => w.c.nines, VCons((w : Window) => w.c.threes, VCons((w : Window) => w.c.ones, VCons((w : Window) => w.d.nines, VCons((w : Window) => w.d.threes, VCons((w : Window) => w.d.ones, VNil))))))))))));
+function keyOf(s : Sequence) -> Vec<Trit>[twelve] = VCons(s.a.nines, VCons(s.a.threes, VCons(s.a.ones, VCons(s.b.nines, VCons(s.b.threes, VCons(s.b.ones,
+  VCons(s.c.nines, VCons(s.c.threes, VCons(s.c.ones, VCons(s.d.nines, VCons(s.d.threes, VCons(s.d.ones, VNil))))))))))))
+function worth(w : Window) -> Int = digitInt(w.price)
+
+// Helper: a window has the key of s exactly if its four changes are those of s
+erased function threeOf(x : Bool, y : Bool, z : Bool, rest : Bool, all : Bool, e : Id<Bool>[rest, all]) -> Id<Bool>[x ? (y ? (z ? rest : false) : false) : false, (x ? (y ? z : false) : false) ? all : false] {
+  if (x) { if (y) { if (z) { return e; } return Refl; } return Refl; } return Refl;
+}
+erased function lastOf(x : Bool, y : Bool, z : Bool) -> Id<Bool>[x ? (y ? (z ? true : false) : false) : false, x ? (y ? z : false) : false] {
+  if (x) { if (y) { if (z) { return Refl; } return Refl; } return Refl; } return Refl;
+}
+function fourOf(s : Sequence, a : Change, b : Change, c : Change, d : Change) -> Bool = sameChange(a, s.a) ? (sameChange(b, s.b) ? (sameChange(c, s.c) ? sameChange(d, s.d) : false) : false) : false
+erased function agreesIs(s : Sequence, a : Change, b : Change, c : Change, d : Change, p : Digit) -> Id<Bool>[agrees<Window, twelve>(tests, keyOf(s), MkWindow(a, b, c, d, p)), fourOf(s, a, b, c, d)] =
+  threeOf(tritEq(a.nines, s.a.nines), tritEq(a.threes, s.a.threes), tritEq(a.ones, s.a.ones), tritEq(b.nines, s.b.nines) ? (tritEq(b.threes, s.b.threes) ? (tritEq(b.ones, s.b.ones) ?
+      (tritEq(c.nines, s.c.nines) ? (tritEq(c.threes, s.c.threes) ? (tritEq(c.ones, s.c.ones) ? (tritEq(d.nines, s.d.nines) ? (tritEq(d.threes, s.d.threes) ? (tritEq(d.ones, s.d.ones) ? true : false) : false) : false) : false) : false) : false) : false) : false) : false,
+    sameChange(b, s.b) ? (sameChange(c, s.c) ? sameChange(d, s.d) : false) : false,
+    threeOf(tritEq(b.nines, s.b.nines), tritEq(b.threes, s.b.threes), tritEq(b.ones, s.b.ones),
+      tritEq(c.nines, s.c.nines) ? (tritEq(c.threes, s.c.threes) ? (tritEq(c.ones, s.c.ones) ? (tritEq(d.nines, s.d.nines) ? (tritEq(d.threes, s.d.threes) ? (tritEq(d.ones, s.d.ones) ? true : false) : false) : false) : false) : false) : false,
+      sameChange(c, s.c) ? sameChange(d, s.d) : false,
+      threeOf(tritEq(c.nines, s.c.nines), tritEq(c.threes, s.c.threes), tritEq(c.ones, s.c.ones), tritEq(d.nines, s.d.nines) ? (tritEq(d.threes, s.d.threes) ? (tritEq(d.ones, s.d.ones) ? true : false) : false) : false,
+        sameChange(d, s.d), lastOf(tritEq(d.nines, s.d.nines), tritEq(d.threes, s.d.threes), tritEq(d.ones, s.d.ones)))))
+erased function nested(x : Bool, y : Bool, z : Bool, w : Bool, x2 : Bool, y2 : Bool, z2 : Bool, w2 : Bool, a : Id<Bool>[x, x2], b : Id<Bool>[y, y2], c : Id<Bool>[z, z2], d : Id<Bool>[w, w2])
+    -> Id<Bool>[x ? (y ? (z ? w : false) : false) : false, x2 ? (y2 ? (z2 ? w2 : false) : false) : false] = switch a { Refl => switch b { Refl => switch c { Refl => switch d { Refl => Refl; }; }; }; }
+erased function followsIs(s : Sequence, p0 : Digit, p1 : Digit, p2 : Digit, p3 : Digit, p4 : Digit)
+    -> Id<Bool>[agrees<Window, twelve>(tests, keyOf(s), MkWindow(change(p0, p1), change(p1, p2), change(p2, p3), change(p3, p4), p4)), follows(s, p0, p1, p2, p3, p4)] =
+  trans(agreesIs(s, change(p0, p1), change(p1, p2), change(p2, p3), change(p3, p4), p4),
+    nested(sameChange(change(p0, p1), s.a), sameChange(change(p1, p2), s.b), sameChange(change(p2, p3), s.c), sameChange(change(p3, p4), s.d), moves(p0, s.a, p1), moves(p1, s.b, p2), moves(p2, s.c, p3), moves(p3, s.d, p4),
+      movesIs(p0, s.a, p1), movesIs(p1, s.b, p2), movesIs(p2, s.c, p3), movesIs(p3, s.d, p4)))
+
+// Helper: so the first window with the key of s is the sale
+erased function earnedFrom(s : Sequence, p0 : Digit, p1 : Digit, p2 : Digit, p3 : Digit, later : List<Digit>)
+    -> Id<Int>[firstWorth<Window, twelve>(worth, tests, keyOf(s), windowsFrom(p3, change(p0, p1), change(p1, p2), change(p2, p3), later)), earned(s, Cons(p0, Cons(p1, Cons(p2, Cons(p3, later)))))] = switch later {
+  Nil => Refl;
+  Cons(p4, more) => sold(s, p4, agrees<Window, twelve>(tests, keyOf(s), MkWindow(change(p0, p1), change(p1, p2), change(p2, p3), change(p3, p4), p4)), follows(s, p0, p1, p2, p3, p4),
+    firstWorth<Window, twelve>(worth, tests, keyOf(s), windowsFrom(p4, change(p1, p2), change(p2, p3), change(p3, p4), more)), earned(s, Cons(p1, Cons(p2, Cons(p3, Cons(p4, more))))),
+    followsIs(s, p0, p1, p2, p3, p4), earnedFrom(s, p1, p2, p3, p4, more));
+}
+erased function sold(s : Sequence, p : Digit, x : Bool, y : Bool, u : Int, v : Int, e : Id<Bool>[x, y], ih : Id<Int>[u, v]) -> Id<Int>[x ? digitInt(p) : u, switch (y ? Some<Digit>(p) : None<Digit>) { Some(q) => digitInt(q); None => v; }] =
+  trans(cong((z : Bool) => z ? digitInt(p) : u, e), soldBy(p, y, u, v, ih))
+erased function soldBy(p : Digit, y : Bool, u : Int, v : Int, ih : Id<Int>[u, v]) -> Id<Int>[y ? digitInt(p) : u, switch (y ? Some<Digit>(p) : None<Digit>) { Some(q) => digitInt(q); None => v; }] { if (y) { return Refl; } return ih; }
+erased function earnedIs(s : Sequence, ps : List<Digit>) -> Id<Int>[firstWorth<Window, twelve>(worth, tests, keyOf(s), windows(ps)), earned(s, ps)] = switch ps {
+  Nil => Refl; Cons(p0, l0) => switch l0 { Nil => Refl; Cons(p1, l1) => switch l1 { Nil => Refl; Cons(p2, l2) => switch l2 { Nil => Refl; Cons(p3, l3) => earnedFrom(s, p0, p1, p2, p3, l3); }; }; }; }
+
+// ---------------------------------------------------------------------------
+// 5. All buyers, all sequences
+// ---------------------------------------------------------------------------
+
+// Helper: the takings of every sequence
+data Table(r : Rule, k : Nat, buyers : List<Num>) { MkTable(sums : Sums[twelve], erased ok : (s : Sequence) -> Takings(r, k, s)[buyers, at(sums, keyOf(s))]) }
+
+// Challenge: "after the hiding spot is sold, the monkey will move on to the next buyer": one buyer more, in front
+function withBuyer(erased r : Rule, k : Nat, erased quote : (b : Bin) -> Quotes(r)[k, toNat(b), prices(k, b)], n : Num, erased more : List<Num>, t : Table(r, k, more)) -> Table(r, k, Cons(n, more)) =
+  sellTo(r, k, n, more, prices(k, n.bin), transportT<Nat>((z : Nat) => Quotes(r)[k, z, prices(k, n.bin)], n.binOk)(quote(n.bin)), t)
+function sellTo(erased r : Rule, erased k : Nat, erased n : Num, erased more : List<Num>, ps : List<Digit>, erased q : Quotes(r)[k, numValue(n), ps], t : Table(r, k, more)) -> Table(r, k, Cons(n, more)) =
+  MkTable(addFirsts<Window, twelve>(worth, tests, windows(ps), t.sums), (s : Sequence) => transportT<Int>((z : Int) => Takings(r, k, s)[Cons(n, more), z],
+    sym(trans(addFirstsIs<Window, twelve>(worth, tests, windows(ps), t.sums, keyOf(s)), cong((z : Int) => z + at(t.sums, keyOf(s)), earnedIs(s, ps)))))(Buyer(q, t.ok(s))))
+
+// Helper: from the last buyer to the first, a loop, as in part 1
+function sellBack(erased r : Rule, k : Nat, erased quote : (b : Bin) -> Quotes(r)[k, toNat(b), prices(k, b)], back : List<Num>, erased done : List<Num>, t : Table(r, k, done)) -> Table(r, k, reverseOnto(back, done)) = switch back {
+  Nil => t;
+  Cons(n, more) => sellBack(r, k, quote, more, Cons(n, done), withBuyer(r, k, quote, n, done, t));
+}
+
+// Helper: a key is a sequence
+function sequenceOf(key : Vec<Trit>[twelve]) -> Sequence = switch key { VCons(a1, k1) => switch k1 { VCons(a2, k2) => switch k2 { VCons(a3, k3) => switch k3 { VCons(b1, k4) => switch k4 { VCons(b2, k5) => switch k5 { VCons(b3, k6) =>
+  switch k6 { VCons(c1, k7) => switch k7 { VCons(c2, k8) => switch k8 { VCons(c3, k9) => switch k9 { VCons(d1, k10) => switch k10 { VCons(d2, k11) => switch k11 { VCons(d3, k12) =>
+    MkSequence(MkChange(a1, a2, a3), MkChange(b1, b2, b3), MkChange(c1, c2, c3), MkChange(d1, d2, d3)); }; }; }; }; }; }; }; }; }; }; }; }
+erased function keyBack(key : Vec<Trit>[twelve]) -> Id<Vec<Trit>[twelve]>[keyOf(sequenceOf(key)), key] = switch key { VCons(a1, k1) => switch k1 { VCons(a2, k2) => switch k2 { VCons(a3, k3) => switch k3 { VCons(b1, k4) => switch k4 {
+  VCons(b2, k5) => switch k5 { VCons(b3, k6) => switch k6 { VCons(c1, k7) => switch k7 { VCons(c2, k8) => switch k8 { VCons(c3, k9) => switch k9 { VCons(d1, k10) => switch k10 { VCons(d2, k11) => switch k11 { VCons(d3, k12) => switch k12 {
+    VNil => Refl; }; }; }; }; }; }; }; }; }; }; }; }; }
+
+// Challenge: "the most bananas you can get": the largest entry of the table. Every sequence has an entry, so none is forgotten
+function bestOf(erased r : Rule, erased k : Nat, erased ns : List<Num>, erased buyers : List<Num>, erased same : Id<List<Num>>[ns, buyers], t : Table(r, k, ns)) -> Best(r, k, buyers) = bestBy(r, k, ns, buyers, same, t, topOf(twelve, t.sums))
+function bestBy(erased r : Rule, erased k : Nat, erased ns : List<Num>, erased buyers : List<Num>, erased same : Id<List<Num>>[ns, buyers], erased t : Table(r, k, ns), top : Top<twelve>(t.sums)) -> Best(r, k, buyers) =
+  MkBest(top.v, sequenceOf(top.key),
+    transportT<List<Num>>((z : List<Num>) => Takings(r, k, sequenceOf(top.key))[z, top.v], same)(transportT<Int>((z : Int) => Takings(r, k, sequenceOf(top.key))[ns, z],
+      trans(cong((z : Vec<Trit>[twelve]) => at(t.sums, z), keyBack(top.key)), top.has))(t.ok(sequenceOf(top.key)))),
+    (z : Sequence, u : Int, h : Takings(r, k, z)[buyers, u]) => trans(cong((i : Int) => i <= top.v, oneTakings(r, k, z, ns, u, at(t.sums, keyOf(z)), transportT<List<Num>>((l : List<Num>) => Takings(r, k, z)[l, u], sym(same))(h), t.ok(z))), top.most(keyOf(z))))
+
+// Challenge: all of it, for k new numbers per buyer
+function solve(k : Nat, ns : List<Num>) -> Best(monkeys, k, ns) =
+  bestOf(monkeys, k, reverse(reverse(ns)), ns, reverseReverse<Num>(ns), sellBack(monkeys, k, (b : Bin) => quoted(k, b), reverse(ns), Nil, MkTable(NoSums, (s : Sequence) => NoBuyer)))
+
+// Helper: the text to print, and that it is the largest number of bananas, whoever found it
+function shown(erased k : Nat, erased ns : List<Num>, b : Best(monkeys, k, ns)) -> String = showInt(b.n)
+erased function shownIs(k : Nat, ns : List<Num>, b : Best(monkeys, k, ns), other : Best(monkeys, k, ns)) -> Id<String>[shown(k, ns, b), showInt(other.n)] = cong((z : Int) => showInt(z), oneBest(monkeys, k, ns, b, other))
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+// Challenge: "3 (from 123), 0 (from 15887950), 6 (from 16495136), 5 (etc.) 4 4 6 4 4 2": part 1's table of numbers, with a price each. The
+// prices are read off the numbers (`priceList`), and `readOff` makes such a table a derivation of the rules
+function priceList(r : Rule, n : Int, ms : List<Int>) -> List<Digit> = Cons(lastDigit(regBin(bits(r, n))), switch ms { Nil => Nil; Cons(m, more) => priceList(r, m, more); })
+erased function readOff(r : Rule, n : Int, ms : List<Int>, t : NextOnes(r)[n, ms]) -> Quotes(r)[lengthNat(ms), regVal(bits(r, n)), priceList(r, n, ms)] = switch ms {
+  Nil => LastPrice(lastDigit(regBin(bits(r, n))), lastDigitIs(regBin(bits(r, n))));
+  Cons(m, more) => Price(lastDigit(regBin(bits(r, n))), lastDigitIs(regBin(bits(r, n))), regVal(bits(r, m)), rowMeans(r, n, m, more, t), readOff(r, m, more, later<r, n, m, more>(t)));
+}
+erased function later<r : Rule, n : Int, m : Int, more : List<Int>>(t : NextOnes(r)[n, Cons(m, more)]) -> NextOnes(r)[m, more] = switch t { Comes(a, b, one, two, three, rest) => rest; }
+const after123 : List<Int> = Cons(15887950, Cons(16495136, Cons(527345, Cons(704524, Cons(1553684, Cons(12683156, Cons(11100544, Cons(12249484, Cons(7753432, Cons(5908254, Nil))))))))));
+const pricesOf123 : List<Digit> = Cons(D3, Cons(D0, Cons(D6, Cons(D5, Cons(D4, Cons(D4, Cons(D6, Cons(D4, Cons(D4, Cons(D2, Cons(D4, Nil)))))))))));
+const readRight : Id<List<Digit>>[priceList(monkeys, 123, after123), pricesOf123] = Refl;
+erased function quotes123() -> Quotes(monkeys)[lengthNat(after123), regVal(bits(monkeys, 123)), pricesOf123] =
+  transportT<List<Digit>>((z : List<Digit>) => Quotes(monkeys)[lengthNat(after123), regVal(bits(monkeys, 123)), z], readRight)(readOff(monkeys, 123, after123, tenNext()))
+
+// Challenge: "0 (-3)", "6 (6)", "5 (-1)", …: the changes beside those prices, and that a change goes forward in time
+function changesAlong(ps : List<Digit>) -> List<Int> = switch ps { Nil => Nil; Cons(p, more) => switch more { Nil => Nil; Cons(q, rest) => Cons(by(change(p, q)), changesAlong(more)); }; }
+const changesOf123 : Id<List<Int>>[changesAlong(pricesOf123), Cons(0 - 3, Cons(6, Cons(0 - 1, Cons(0 - 1, Cons(0, Cons(2, Cons(0 - 2, Cons(0, Cons(0 - 2, Cons(2, Nil))))))))))] = Refl;
+const forward : Id<Bool>[moves(D3, down3, D0), true] = Refl;
+
+// Challenge: "the second 6 occurs after the changes -1,-1,0,2. So, if you gave the monkey that sequence of changes, it would wait until the
+// first time it sees that sequence and then immediately sell your hiding spot information at the current price, winning you 6 bananas"
+const sixBananas : Id<Int>[earned(MkSequence(down1, down1, flat, up2), pricesOf123), 6] = Refl;
+// "The first 6 occurs after only two changes, so there's no way to instruct the monkey to sell then": the prices up to it sell nothing,
+// nor do four prices, with three changes; a fifth does
+const tooEarly : Id<Int>[earned(MkSequence(flat, flat, down3, up6), Cons(D3, Cons(D0, Cons(D6, Nil)))), 0] = Refl;
+const threeChanges : Id<Int>[earned(MkSequence(up1, up1, up1, up1), Cons(D1, Cons(D2, Cons(D3, Cons(D4, Nil))))), 0] = Refl;
+// "until the first time": up by one four times, at the price 5, and again at 6 and at 7
+const firstTime : Id<Int>[earned(MkSequence(up1, up1, up1, up1), Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Nil)))))))), 5] = Refl;
+// "If the monkey never hears that sequence of price changes from a buyer, the monkey will never sell": the same prices the other way round
+const neverHeard : Id<Int>[earned(MkSequence(down1, down1, down1, down1), Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Nil)))))), 0] = Refl;
+
+// Challenge: "you would get 23 (7 + 7 + 9) bananas": the takings are the sum over the buyers, here for prices written down
+erased function threeSales(r : Rule, k : Nat, s : Sequence, a : Num, b : Num, c : Num, ps : List<Digit>, qs : List<Digit>, x : Quotes(r)[k, numValue(a), ps], y : Quotes(r)[k, numValue(b), ps], z : Quotes(r)[k, numValue(c), qs],
+    seven : Id<Int>[earned(s, ps), 7], nine : Id<Int>[earned(s, qs), 9]) -> Takings(r, k, s)[Cons(a, Cons(b, Cons(c, Nil))), 23] =
+  transportT<Int>((u : Int) => Takings(r, k, s)[Cons(a, Cons(b, Cons(c, Nil))), 7 + (7 + (u + 0))], nine)(transportT<Int>((u : Int) => Takings(r, k, s)[Cons(a, Cons(b, Cons(c, Nil))), u + (u + (earned(s, qs) + 0))], seven)(
+    Buyer(x, Buyer(y, Buyer(z, NoBuyer)))))
+
+// ---------------------------------------------------------------------------
+// 7. Input and output
+// ---------------------------------------------------------------------------
+
+// Helper: more new numbers than this per buyer are refused: they are counted one at a time
+const limit : Bin = binOfFuel(10000, intToNat(14));
+
+function report(steps : Num, text : List<String>) -> String = switch readBack<Num>(numText, numGuess, text) {
+  None => "refused: a line is not a number (digits only)";
+  Some(read) => !binLeq(steps.bin, limit) ? "refused: more than 10000 new secret numbers per buyer" : shown(toNat(steps.bin), read.items, solve(toNat(steps.bin), read.items));
+}
+
+effect function main() -{IO}-> Unit {
+  const given = args()!;
+  const path = switch given { Cons(p, rest) => p; Nil => "2024/day22/input"; };
+  const second = switch given { Cons(p, rest) => switch rest { Cons(n, more) => n; Nil => numText(aDay); }; Nil => numText(aDay); };
+  if (!eq(numText(numGuess(second)), second)) { print(strcat("refused: not a number of evolutions: ", second)); return {}; }
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(numGuess(second), textLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

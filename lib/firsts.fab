@@ -1,0 +1,199 @@
+// lib/firsts.fab: for every key at once, a sum of first occurrences.
+//
+//     import { Trit, Minus, Nought, Plus, tritEq, Sums, NoSums, at, agrees, firstWorth, addFirsts, addFirstsIs, Top, MkTop, topOf } from "../../lib/firsts.fab"
+//
+// Written here (2024 Day 22 part 2). Things of a type K come in lists, one list after another. A key is a row of n answers to n
+// tests, each with three outcomes (a `Trit`, a digit of balanced ternary). Of each list, the FIRST thing with a key earns its
+// worth, and the question is what each key earns over all lists, and which key earns most.
+//
+//   F1. `Sums[n]`: a number for every key of n trits, as a ternary tree. `NoSums` is a tree with 0 everywhere, so keys that never occur cost nothing.
+//       `at(t, key)` is total: a key that isn't in the tree has the sum 0.
+//   F2. The specification, for one list: `agrees(tests, key, x)`, x has that key, and `firstWorth(worth, tests, key, xs)`, the worth of the
+//       first x in xs that has it, 0 if none does.
+//   F3. `addFirsts(worth, tests, xs, t)`: every key's sum with that list added, in one walk: the list is split by the first test, each part goes on
+//       in one child, and order is kept, so at a leaf the first is the head. `addFirstsIs`: for EVERY key, the new sum is the old one and `firstWorth`.
+//       Cost: a list of m things with mostly different keys takes about m times n steps. A part with one thing left goes straight down (`addOne`).
+//   F4. `topOf(n, t)`: the largest sum, a key that has it, and the proof that no key has more. One walk over the tree.
+//
+// The sums are `Int`s, and F4 uses the order laws of `fable:intprops`. All lemmas are `erased`.
+
+import { Nat, Z, S } from "fable:nat"
+import { List, Cons, Nil } from "fable:list"
+import { Vec, VNil, VCons } from "fable:vec"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { leRefl, leTrans, leTotal } from "fable:intprops"
+
+// ---------------------------------------------------------------------------
+// F1. A number for every key
+// ---------------------------------------------------------------------------
+
+data Trit { Minus | Nought | Plus }
+function tritEq(a : Trit, b : Trit) -> Bool = switch a {
+  Minus => switch b { Minus => true; Nought | Plus => false; };
+  Nought => switch b { Nought => true; Minus | Plus => false; };
+  Plus => switch b { Plus => true; Minus | Nought => false; };
+}
+
+data Sums[n : Nat] {
+  NoSums<n : Nat>() -> Sums[n]
+  | Sum(v : Int) -> Sums[Z]
+  | Branch<k : Nat>(minus : Sums[k], nought : Sums[k], plus : Sums[k]) -> Sums[S(k)]
+}
+function at<n : Nat>(t : Sums[n], key : Vec<Trit>[n]) -> Int = switch t {
+  NoSums => 0;
+  Sum(v) => v;
+  Branch(a, b, c) => switch key { VCons(x, more) => switch x { Minus => at(a, more); Nought => at(b, more); Plus => at(c, more); }; };
+}
+
+// ---------------------------------------------------------------------------
+// F2. The first of a list, for one key
+// ---------------------------------------------------------------------------
+
+function agrees<K, n : Nat>(tests : Vec<(K) -> Trit>[n], key : Vec<Trit>[n], x : K) -> Bool = switch tests {
+  VNil => true;
+  VCons(f, fs) => switch key { VCons(k, more) => tritEq(f(x), k) ? agrees(fs, more, x) : false; };
+}
+function firstWorth<K, n : Nat>(worth : (K) -> Int, tests : Vec<(K) -> Trit>[n], key : Vec<Trit>[n], xs : List<K>) -> Int = switch xs {
+  Nil => 0;
+  Cons(x, more) => agrees(tests, key, x) ? worth(x) : firstWorth(worth, tests, key, more);
+}
+
+// ---------------------------------------------------------------------------
+// F3. One list added, for every key at once
+// ---------------------------------------------------------------------------
+
+// the things with one outcome of a test, in their order
+function having<K>(f : (K) -> Trit, k : Trit, xs : List<K>) -> List<K> = switch xs { Nil => Nil; Cons(x, more) => tritEq(f(x), k) ? Cons(x, having(f, k, more)) : having(f, k, more); }
+
+// a tree taken apart: three trees, also when it is `NoSums`
+data Three(k : Nat) { MkThree(minus : Sums[k], nought : Sums[k], plus : Sums[k]) }
+function opened<k : Nat>(t : Sums[S(k)]) -> Three(k) = switch t { NoSums => MkThree(NoSums, NoSums, NoSums); Branch(a, b, c) => MkThree(a, b, c); }
+function child<k : Nat>(x : Trit, o : Three(k)) -> Sums[k] = switch o { MkThree(a, b, c) => switch x { Minus => a; Nought => b; Plus => c; }; }
+erased function childAt<k : Nat>(t : Sums[S(k)], x : Trit, key : Vec<Trit>[k]) -> Id<Int>[at(child(x, opened(t)), key), at(t, VCons(x, key))] = switch t {
+  NoSums => switch x { Minus | Nought | Plus => Refl; };
+  Branch(a, b, c) => switch x { Minus | Nought | Plus => Refl; };
+}
+
+function leafPlus(v : Int, t : Sums[Z]) -> Sums[Z] = switch t { NoSums => Sum(v); Sum(w) => Sum(v + w); }
+erased function leafIs(v : Int, t : Sums[Z]) -> Id<Int>[at(leafPlus(v, t), VNil), v + at(t, VNil)] = switch t { NoSums => Refl; Sum(w) => Refl; }
+
+// one thing: down the path of its key
+function addOne<K, n : Nat>(worth : (K) -> Int, tests : Vec<(K) -> Trit>[n], x : K, t : Sums[n]) -> Sums[n] = switch tests {
+  VNil => leafPlus(worth(x), t);
+  VCons(f, fs) => switch opened(t) { MkThree(a, b, c) => switch f(x) {
+    Minus => Branch(addOne(worth, fs, x, a), b, c);
+    Nought => Branch(a, addOne(worth, fs, x, b), c);
+    Plus => Branch(a, b, addOne(worth, fs, x, c));
+  }; };
+}
+
+// a list
+function addFirsts<K, n : Nat>(worth : (K) -> Int, tests : Vec<(K) -> Trit>[n], xs : List<K>, t : Sums[n]) -> Sums[n] = switch xs {
+  Nil => t;
+  Cons(x, more) => switch more {
+    Nil => addOne(worth, tests, x, t);
+    Cons(y, others) => switch tests {
+      VNil => leafPlus(worth(x), t);
+      VCons(f, fs) => switch opened(t) { MkThree(a, b, c) =>
+        Branch(addFirsts(worth, fs, having(f, Minus, xs), a), addFirsts(worth, fs, having(f, Nought, xs), b), addFirsts(worth, fs, having(f, Plus, xs), c)); };
+    };
+  };
+}
+
+// the sum of one more thing: its worth where its key is, nothing elsewhere
+erased function addOneIs<K, n : Nat>(worth : (K) -> Int, tests : Vec<(K) -> Trit>[n], x : K, t : Sums[n], key : Vec<Trit>[n])
+    -> Id<Int>[at(addOne<K, n>(worth, tests, x, t), key), (agrees<K, n>(tests, key, x) ? worth(x) : 0) + at(t, key)] = switch tests {
+  VNil => switch key { VNil => leafIs(worth(x), t); };
+  VCons<k>(f, fs) => switch key { VCons(y, more) => trans(oneBy<K, k>(worth, fs, x, opened(t), f(x), y, more, (z : Sums[k]) => addOneIs<K, k>(worth, fs, x, z, more)),
+    cong((z : Int) => ((tritEq(f(x), y) ? agrees<K, k>(fs, more, x) : false) ? worth(x) : 0) + z, childAt<k>(t, y, more))); };
+}
+erased function oneBy<K, k : Nat>(worth : (K) -> Int, fs : Vec<(K) -> Trit>[k], x : K, o : Three(k), s : Trit, y : Trit, more : Vec<Trit>[k],
+    ih : (z : Sums[k]) -> Id<Int>[at(addOne<K, k>(worth, fs, x, z), more), (agrees<K, k>(fs, more, x) ? worth(x) : 0) + at(z, more)])
+    -> Id<Int>[at(switch o { MkThree(a, b, c) => switch s { Minus => Branch(addOne<K, k>(worth, fs, x, a), b, c); Nought => Branch(a, addOne<K, k>(worth, fs, x, b), c); Plus => Branch(a, b, addOne<K, k>(worth, fs, x, c)); }; }, VCons(y, more)),
+      ((tritEq(s, y) ? agrees<K, k>(fs, more, x) : false) ? worth(x) : 0) + at(child(y, o), more)] = switch o {
+  MkThree(a, b, c) => switch s {
+    Minus => switch y { Minus => ih(a); Nought | Plus => Refl; };
+    Nought => switch y { Nought => ih(b); Minus | Plus => Refl; };
+    Plus => switch y { Plus => ih(c); Minus | Nought => Refl; };
+  };
+}
+
+// the first with a key is the first with the rest of the key, among those with its first outcome
+erased function firstHaving<K, k : Nat>(worth : (K) -> Int, f : (K) -> Trit, fs : Vec<(K) -> Trit>[k], y : Trit, more : Vec<Trit>[k], xs : List<K>)
+    -> Id<Int>[firstWorth<K, k>(worth, fs, more, having<K>(f, y, xs)), firstWorth<K, S(k)>(worth, VCons(f, fs), VCons(y, more), xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => havingBy<K, k>(worth, f, fs, y, more, x, rest, tritEq(f(x), y), firstHaving<K, k>(worth, f, fs, y, more, rest));
+}
+erased function havingBy<K, k : Nat>(worth : (K) -> Int, f : (K) -> Trit, fs : Vec<(K) -> Trit>[k], y : Trit, more : Vec<Trit>[k], x : K, rest : List<K>, s : Bool,
+    ih : Id<Int>[firstWorth<K, k>(worth, fs, more, having<K>(f, y, rest)), firstWorth<K, S(k)>(worth, VCons(f, fs), VCons(y, more), rest)])
+    -> Id<Int>[firstWorth<K, k>(worth, fs, more, s ? Cons(x, having<K>(f, y, rest)) : having<K>(f, y, rest)),
+      (s ? agrees<K, k>(fs, more, x) : false) ? worth(x) : firstWorth<K, S(k)>(worth, VCons(f, fs), VCons(y, more), rest)] {
+  if (s) { return cong((z : Int) => agrees<K, k>(fs, more, x) ? worth(x) : z, ih); }
+  return ih;
+}
+
+// EVERY KEY'S SUM grows by the worth of the first thing with that key
+erased function addFirstsIs<K, n : Nat>(worth : (K) -> Int, tests : Vec<(K) -> Trit>[n], xs : List<K>, t : Sums[n], key : Vec<Trit>[n])
+    -> Id<Int>[at(addFirsts<K, n>(worth, tests, xs, t), key), firstWorth<K, n>(worth, tests, key, xs) + at(t, key)] = switch tests {
+  VNil => switch key { VNil => switch xs { Nil => Refl; Cons(x, more) => switch more { Nil => leafIs(worth(x), t); Cons(y, others) => leafIs(worth(x), t); }; }; };
+  VCons<k>(f, fs) => switch key { VCons(k1, keys) => switch xs {
+    Nil => Refl;
+    Cons(x, more) => switch more {
+      Nil => addOneIs<K, S(k)>(worth, VCons(f, fs), x, t, VCons(k1, keys));
+      Cons(y, others) => trans(splitBy<K, k>(worth, f, fs, Cons(x, Cons(y, others)), opened(t), k1, keys, (zs : List<K>, z : Sums[k]) => addFirstsIs<K, k>(worth, fs, zs, z, keys)),
+        cong((z : Int) => firstWorth<K, S(k)>(worth, VCons(f, fs), VCons(k1, keys), Cons(x, Cons(y, others))) + z, childAt<k>(t, k1, keys)));
+    };
+  }; };
+}
+erased function splitBy<K, k : Nat>(worth : (K) -> Int, f : (K) -> Trit, fs : Vec<(K) -> Trit>[k], xs : List<K>, o : Three(k), y : Trit, more : Vec<Trit>[k],
+    ih : (zs : List<K>, z : Sums[k]) -> Id<Int>[at(addFirsts<K, k>(worth, fs, zs, z), more), firstWorth<K, k>(worth, fs, more, zs) + at(z, more)])
+    -> Id<Int>[at(switch o { MkThree(a, b, c) =>
+        Branch(addFirsts<K, k>(worth, fs, having<K>(f, Minus, xs), a), addFirsts<K, k>(worth, fs, having<K>(f, Nought, xs), b), addFirsts<K, k>(worth, fs, having<K>(f, Plus, xs), c)); }, VCons(y, more)),
+      firstWorth<K, S(k)>(worth, VCons(f, fs), VCons(y, more), xs) + at(child(y, o), more)] = switch o {
+  MkThree(a, b, c) => switch y {
+    Minus => trans(ih(having<K>(f, Minus, xs), a), cong((z : Int) => z + at(a, more), firstHaving<K, k>(worth, f, fs, Minus, more, xs)));
+    Nought => trans(ih(having<K>(f, Nought, xs), b), cong((z : Int) => z + at(b, more), firstHaving<K, k>(worth, f, fs, Nought, more, xs)));
+    Plus => trans(ih(having<K>(f, Plus, xs), c), cong((z : Int) => z + at(c, more), firstHaving<K, k>(worth, f, fs, Plus, more, xs)));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// F4. The largest sum
+// ---------------------------------------------------------------------------
+
+data Top<n : Nat>(t : Sums[n]) { MkTop(v : Int, key : Vec<Trit>[n], erased has : Id<Int>[at(t, key), v], erased most : (k : Vec<Trit>[n]) -> Id<Bool>[at(t, k) <= v, true]) }
+
+function noughts(n : Nat) -> Vec<Trit>[n] = switch n { Z => VNil; S(k) => VCons(Nought, noughts(k)); }
+function topOf(n : Nat, t : Sums[n]) -> Top<n>(t) = switch n {
+  Z => switch t { NoSums => MkTop(0, VNil, Refl, (k : Vec<Trit>[Z]) => Refl); Sum(v) => MkTop(v, VNil, Refl, (k : Vec<Trit>[Z]) => onlyLeaf(v, k)); };
+  S(k) => switch t { NoSums => MkTop(0, VCons(Nought, noughts(k)), Refl, (z : Vec<Trit>[S(k)]) => Refl); Branch(a, b, c) => ofThree<k>(a, b, c, topOf(k, a), topOf(k, b), topOf(k, c)); };
+}
+erased function onlyLeaf(v : Int, k : Vec<Trit>[Z]) -> Id<Bool>[at(Sum(v), k) <= v, true] = leRefl(v)
+
+// the largest of three
+function ofThree<k : Nat>(erased a : Sums[k], erased b : Sums[k], erased c : Sums[k], x : Top<k>(a), y : Top<k>(b), z : Top<k>(c)) -> Top<S(k)>(Branch(a, b, c)) = byFirst<k>(a, b, c, x, y, z, x.v <= y.v, Refl)
+function byFirst<k : Nat>(erased a : Sums[k], erased b : Sums[k], erased c : Sums[k], x : Top<k>(a), y : Top<k>(b), z : Top<k>(c), s : Bool, erased e : Id<Bool>[x.v <= y.v, s]) -> Top<S(k)>(Branch(a, b, c)) {
+  if (s) { return bySecond<k>(a, b, c, x, y, z, y.v <= z.v, Refl, e); }
+  return byThird<k>(a, b, c, x, y, z, x.v <= z.v, Refl, leTotal(x.v, y.v, e));
+}
+function bySecond<k : Nat>(erased a : Sums[k], erased b : Sums[k], erased c : Sums[k], x : Top<k>(a), y : Top<k>(b), z : Top<k>(c), s : Bool, erased e : Id<Bool>[y.v <= z.v, s], erased xy : Id<Bool>[x.v <= y.v, true]) -> Top<S(k)>(Branch(a, b, c)) {
+  if (s) { return MkTop(z.v, VCons(Plus, z.key), z.has, below<k>(a, b, c, x, y, z, z.v, leTrans(x.v, y.v, z.v, xy, e), e, leRefl(z.v))); }
+  return MkTop(y.v, VCons(Nought, y.key), y.has, below<k>(a, b, c, x, y, z, y.v, xy, leRefl(y.v), leTotal(y.v, z.v, e)));
+}
+function byThird<k : Nat>(erased a : Sums[k], erased b : Sums[k], erased c : Sums[k], x : Top<k>(a), y : Top<k>(b), z : Top<k>(c), s : Bool, erased e : Id<Bool>[x.v <= z.v, s], erased yx : Id<Bool>[y.v <= x.v, true]) -> Top<S(k)>(Branch(a, b, c)) {
+  if (s) { return MkTop(z.v, VCons(Plus, z.key), z.has, below<k>(a, b, c, x, y, z, z.v, e, leTrans(y.v, x.v, z.v, yx, e), leRefl(z.v))); }
+  return MkTop(x.v, VCons(Minus, x.key), x.has, below<k>(a, b, c, x, y, z, x.v, leRefl(x.v), yx, leTotal(x.v, z.v, e)));
+}
+erased function below<k : Nat>(a : Sums[k], b : Sums[k], c : Sums[k], x : Top<k>(a), y : Top<k>(b), z : Top<k>(c), v : Int,
+    p : Id<Bool>[x.v <= v, true], q : Id<Bool>[y.v <= v, true], r : Id<Bool>[z.v <= v, true]) -> (key : Vec<Trit>[S(k)]) -> Id<Bool>[at(Branch(a, b, c), key) <= v, true] =
+  (key : Vec<Trit>[S(k)]) => belowAt<k>(a, b, c, x, y, z, v, p, q, r, key)
+erased function belowAt<k : Nat>(a : Sums[k], b : Sums[k], c : Sums[k], x : Top<k>(a), y : Top<k>(b), z : Top<k>(c), v : Int,
+    p : Id<Bool>[x.v <= v, true], q : Id<Bool>[y.v <= v, true], r : Id<Bool>[z.v <= v, true], key : Vec<Trit>[S(k)]) -> Id<Bool>[at(Branch(a, b, c), key) <= v, true] = switch key {
+  VCons(i, more) => switch i {
+    Minus => leTrans(at(a, more), x.v, v, x.most(more), p);
+    Nought => leTrans(at(b, more), y.v, v, y.most(more), q);
+    Plus => leTrans(at(c, more), z.v, v, z.most(more), r);
+  };
+}
+
+export { Trit, Minus, Nought, Plus, tritEq, Sums, NoSums, Sum, Branch, at, agrees, firstWorth, having, firstHaving, addOne, addFirsts, addFirstsIs, Top, MkTop, topOf }

@@ -5486,6 +5486,136 @@ function mixDown(k, v) {
   return regXor(v, downBy(k, v));
 }
 
+function mixBit(a, o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return a; }
+      default: { let b = $sw.value; return xor(a, b); }
+    }
+  }
+}
+
+function bitOr(o) {
+  {
+    const $sw = o;
+    switch ($sw.tag) {
+      case "None": { return false; }
+      default: return $sw.value;
+    }
+  }
+}
+
+function regMask($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let u = $p0;
+    let m = $p1;
+    let $v = u;
+    switch ($v.tag) {
+      case "VNil": { let $b = VNil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let a = $v.head; let s = $v.tail; let $v1 = m; switch ($v1.tag) {
+  default: { let o = $v1.head; let t = $v1.tail; let $n = VCons(mixBit(a, o), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = s; $p1 = t; continue; }
+} }
+    }
+  }
+}
+
+function $n$d$n$d$d$n$d$n$d$dlib$dregister$m$filled($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let m = $p0;
+    let $v = m;
+    switch ($v.tag) {
+      case "VNil": { let $b = VNil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let o = $v.head; let t = $v.tail; let $n = VCons(bitOr(o), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = t; continue; }
+    }
+  }
+}
+
+function known($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let v = $p0;
+    let $v = v;
+    switch ($v.tag) {
+      case "VNil": { let $b = VNil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let b = $v.head; let t = $v.tail; let $n = VCons(Some(b), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = t; continue; }
+    }
+  }
+}
+
+function holeIn($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let c = $p0;
+    let m = $p1;
+    let $v = m;
+    switch ($v.tag) {
+      case "VNil": { let $b = VNil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let b = $v.head; let t = $v.tail; let $n = VCons(c, undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = b; $p1 = t; continue; }
+    }
+  }
+}
+
+function holeOver(m) {
+  {
+    const $sw = m;
+    switch ($sw.tag) {
+      case "VNil": { return VNil; }
+      default: { let t = $sw.tail; return $n$d$n$d$d$n$d$n$d$dlib$dvec$m$snoc(t, None); }
+    }
+  }
+}
+
+function holesUp(k, v) {
+  return iter(k, (z) => holeIn(None, z), known(v));
+}
+
+function holesDown(k, v) {
+  return iter(k, (z) => holeOver(z), known(v));
+}
+
 function Linear(f) {
   return "(u : Vec<Bool>(n), v : Vec<Bool>(n)) -> Id<Vec<Bool>(w)>(f(regXor<n>(u, v)), regXor<w>(f(u), f(v)))";
 }
