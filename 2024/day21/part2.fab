@@ -1,0 +1,28 @@
+// 2024 Day 21, part 2: the same as part 1, with 25 robots at directional keypads.
+//
+//   fable run 2024/day21/part2.fab 2024/day21/example          # 154115708116294
+//   fable run 2024/day21/part2.fab 2024/day21/input
+//   fable run 2024/day21/part2.fab 2024/day21/example 2        # 126384, part 1's answer (an optional number of robots)
+//
+// The tutorial is 2024/day21/README.md (Part 2). Everything but the number of robots comes from part1.fab and lib/relay.fab.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day21/part2.md)
+// ===========================================================================
+//
+//   (a) "One directional keypad that you are using. 25 directional keypads that robots are using. One numeric keypad (on a door) that a robot is using."
+//                                              -> part 1's list with 25 in place of "Two": `runDay(manyRobots)`. The robot at the door is not one of the 25
+//   (b) "The door codes are the same this time around; only the number of robots and directional keypads has changed."
+//                                              -> part 1's `Totals(robots)[codes, total]` at robots = 25, with its reading, its program and its proofs
+//
+// The type still says "the fewest buttons over every sequence", though the shortest sequence for one code has some 8 · 10¹⁰ buttons. Nobody builds it: it is an
+// existential in a proof, by induction on the robots. The program makes 25 tables of 25 prices, and one for the door.
+
+import { Nat, intToNat } from "fable:nat"
+import { runDay } from "./part1.fab"
+
+// Challenge: "25 directional keypads that robots are using"
+const manyRobots : Nat = intToNat(25);
+
+// Challenge: "What is the sum of the complexities of the five codes on your list?"
+effect function main() -{IO}-> Unit = runDay(manyRobots)!

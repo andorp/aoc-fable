@@ -7,16 +7,18 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 6928 lines, `js/part1.opt.js`: 1711 lines.
+`js/part1.js`: 6932 lines, `js/part1.opt.js`: 1715 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `126384` | same | same |
 | `input` | `157230` | same | same |
+| `cases/beyond-doubles` | `36999963` | same | same |
 | `cases/blank-line` | `refused: a line is not a code (digits, then A)` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/example-0 0` | `25392` | same | same |
 | `cases/example-1 1` | `53772` | same | same |
+| `cases/example-2 2` | `126384` | same | same |
 | `cases/example-200 200` | `281983995153494581158808348513585403828014567040056457441153519684374732158583022896` | same | same |
 | `cases/example-25 25` | `154115708116294` | same | same |
 | `cases/example-3 3` | `310188` | same | same |
@@ -29,6 +31,37 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/one-digit` | `564` | same | same |
 | `cases/robots-not-a-number two` | `refused: the number of robots is not a number up to 200` | same | same |
 | `cases/same-digit` | `3599964` | same | same |
+| `cases/small-a` | `refused: a line is not a code (digits, then A)` | same | same |
+| `cases/too-many-robots 201` | `refused: the number of robots is not a number up to 200` | same | same |
+| `cases/trailing-space` | `refused: a line is not a code (digits, then A)` | same | same |
+| `cases/zero` | `0` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6938 lines, `js/part2.opt.js`: 1717 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `154115708116294` | same | same |
+| `input` | `195969155897936` | same | same |
+| `cases/beyond-doubles` | `35543000203964253` | same | same |
+| `cases/blank-line` | `refused: a line is not a code (digits, then A)` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/example-0 0` | `25392` | same | same |
+| `cases/example-1 1` | `53772` | same | same |
+| `cases/example-2 2` | `126384` | same | same |
+| `cases/example-200 200` | `281983995153494581158808348513585403828014567040056457441153519684374732158583022896` | same | same |
+| `cases/example-25 25` | `154115708116294` | same | same |
+| `cases/example-3 3` | `310188` | same | same |
+| `cases/gap-first` | `58472946734` | same | same |
+| `cases/leading-zeros` | `2379451789590` | same | same |
+| `cases/long-code` | `262935710563467403994563983510617540247710284644352` | same | same |
+| `cases/minus` | `refused: a line is not a code (digits, then A)` | same | same |
+| `cases/no-a` | `refused: a line is not a code (digits, then A)` | same | same |
+| `cases/no-digit` | `refused: a line is not a code (digits, then A)` | same | same |
+| `cases/one-digit` | `663974363516` | same | same |
+| `cases/robots-not-a-number two` | `refused: the number of robots is not a number up to 200` | same | same |
+| `cases/same-digit` | `3554268031564254` | same | same |
 | `cases/small-a` | `refused: a line is not a code (digits, then A)` | same | same |
 | `cases/too-many-robots 201` | `refused: the number of robots is not a number up to 200` | same | same |
 | `cases/trailing-space` | `refused: a line is not a code (digits, then A)` | same | same |

@@ -6864,11 +6864,11 @@ function report(robots, text) {
   }
 }
 
-function robotsOf(a) {
+function robotsOf(robots, a) {
   {
     const $sw = a;
     switch ($sw.tag) {
-      case "None": { return Some(twoRobots); }
+      case "None": { return Some(robots); }
       default: { let s = $sw.value; {
   const $sw = $n$d$n$d$d$n$d$n$d$dlib$dint$m$parseUnsigned(s);
   switch ($sw.tag) {
@@ -6880,7 +6880,7 @@ function robotsOf(a) {
   }
 }
 
-function main() {
+function runDay(robots) {
   const given = args();
   const path = ((($sw) => {
   switch ($sw.tag) {
@@ -6907,14 +6907,14 @@ function main() {
   } else {
 }
   {
-    const $s = robotsOf(second);
+    const $s = robotsOf(robots, second);
     if ($s.tag === "None") {
       ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))("refused: the number of robots is not a number up to 200");
       return {};
     } else {
       {
-        const robots = $s.value;
-        ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(robots, exactLines(((($sw) => {
+        const n = $s.value;
+        ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(n, exactLines(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";
@@ -6924,5 +6924,9 @@ function main() {
       }
     }
   }
+}
+
+function main() {
+  return runDay(twoRobots);
 }
 main();

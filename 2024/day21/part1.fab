@@ -239,17 +239,23 @@ effect function report(robots : Nat, text : List<String>) -{IO}-> String = switc
   Some(read) => switch solve(robots, read.items)! { None => "refused: a table of prices failed its test"; Some(s) => shown(robots, read.items, s); };
 }
 
-// Helper: the second argument
-function robotsOf(a : Option<String>) -> Option<Nat> = switch a { None => Some(twoRobots); Some(s) => switch parseUnsigned(s) { None => None; Some(n) => n > 200 ? None : Some(intToNat(n)); }; }
+// Helper: the second argument, or the day's number of robots if there is none
+function robotsOf(robots : Nat, a : Option<String>) -> Option<Nat> = switch a { None => Some(robots); Some(s) => switch parseUnsigned(s) { None => None; Some(n) => n > 200 ? None : Some(intToNat(n)); }; }
 
-effect function main() -{IO}-> Unit {
+// Helper: the whole program, for a number of robots (part 2 has another one)
+effect function runDay(robots : Nat) -{IO}-> Unit {
   const given = args()!;
   const path = switch given { Cons(p, rest) => p; Nil => "2024/day21/input"; };
   const second = switch given { Cons(p, rest) => switch rest { Cons(n, more) => Some<String>(n); Nil => None<String>; }; Nil => None<String>; };
   const read = readText(path)!;
   if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
-  switch robotsOf(second) {
+  switch robotsOf(robots, second) {
     None => { print("refused: the number of robots is not a number up to 200"); return {}; }
-    Some(robots) => { print(report(robots, exactLines(switch read { Some(t) => t; None => ""; }))!); return {}; }
+    Some(n) => { print(report(n, exactLines(switch read { Some(t) => t; None => ""; }))!); return {}; }
   }
 }
+
+// Challenge: "Two directional keypads that robots are using."
+effect function main() -{IO}-> Unit = runDay(twoRobots)!
+
+export { runDay }

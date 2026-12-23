@@ -535,7 +535,7 @@ description for one part and not for the other (2024 Day 19 part 2), and a table
 the end from a search at the end and a theorem that turns walks round, a rule that is switched off as a parameter of the walk ("through walls" is a walk where every place is free), and "look only near" as a theorem for any test
 that passes near places only (2024 Day 20), and a test made cheap by a table of what may still be left, one entry per distance, proven equal to the sum it replaces, with one outward walk used for the rows and along each row, the counting function a
 parameter of the program whose type asks for the proof (2024 Day 20 part 2), and a chain of machines, each steered by the one before, bounded by one lemma used once per machine: a potential whose step costs are the prices of the layer below, and
-whose values are the prices of the layer above, with a tested route per pair of keys as the other half, so that sequences of 10¹¹ presses exist in the proof only (2024 Day 21).
+whose values are the prices of the layer above, with a tested route per pair of keys as the other half, so that sequences of 8 · 10¹⁰ presses exist in the proof only (2024 Day 21), and a part 2 that is one literal, since the length of the chain was an index of the specification, with a second reference of another technique where brute force no longer reaches (2024 Day 21 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2433,8 +2433,16 @@ effect function main() -{IO}-> Unit {
 - **Run the well-known shortcut on the example.** "Always sideways first" prints 126384 on it, and 159558 instead of 157230 on our input. Keep such a rule out of the specification, and out of the certificate.
 - **Ask which entries of a drawing the pins touch.** The puzzle's rows for `029A` pinned both keypads, so we thought; the arm never moves onto 1, 4 or 7, and a door with 1 and 7 exchanged checked and printed a certified wrong 164364. Break every entry of a
   table once, not one of them. All five sequences that the puzzle shows are pins now; the whole check takes 22 s.
-- **`numGuess` can't be used in a pin** (it goes through `stringSplit`). The message is confusing: it shows the *left* side of the pin twice, evaluated, and not the stuck right side. Write the digits (`numOfDigits`).
+- **`numGuess` can't be used in a pin**: it goes through `stringSplit`, which doesn't compute in types. In a `Refl` that fails, the type before "with" is always the left side twice; the stuck side is the one after "with", printed as a call without a "(that is, …)".
+  Write the digits (`numOfDigits`).
 - **Declare results in `IsTrue` when they come from a `switch` on a `prop`**: `Id<Bool>[natLeq(a, b), true]` from a `Relay` is ``a proposition eliminates only into a proposition; the exception is an empty one (ex-falso)``, `IsTrue(natLeq(a, b))` checks.
+
+### The release, 0.48.1 (2024 Day 21 part 2)
+
+- **When a part 2 is out of brute force's reach, write a reference with another technique, not the first one with a larger number.** The memoized minimum over routes and a count of neighbouring pairs along fixed routes share no recursion. Compare both with brute force where it can go (six
+  robots), then with each other at the puzzle's size.
+- **A literal that part 1's examples pinned is unpinned in part 2** when the example is too long to write (here 8 · 10¹⁰ buttons). Say what the neighbouring numbers would mean (26 counts your own keypad as a robot's), and list the literal as trusted.
+- **State the index, not the instance, in part 1.** "Two robots" as `Relay[n, …]` made part 2 one line; as two calls of `typed` it would have been a new specification and a new induction.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

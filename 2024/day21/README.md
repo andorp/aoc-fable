@@ -125,7 +125,7 @@ For each two keys the search also hands over a route, a list of arrows. The test
 - `routeTypes`: a route and a `Push` type y, and the rest goes on from y.
 - `routeCosts`: a route ends with `Push`, so what follows is priced as if from the start. This is the key idea of section 3, as a theorem.
 
-`typedReal` is the induction on the word, and `throughReal` the one on the robots. The sequence itself exists in the proof only. For 25 robots it would have about 10¹¹ buttons.
+`typedReal` is the induction on the word, and `throughReal` the one on the robots. The sequence itself exists in the proof only. For 25 robots it would have about 8 · 10¹⁰ buttons.
 
 ## 6. The test
 
@@ -189,7 +189,7 @@ are examples too (`shown980`, `shown179`, `shown456`, `shown379`): pressed throu
 ## 8. What is *not* proven
 
 - **The specification**: the two drawings, `typed`, `Relay`, `Totals`. The examples of section 4 of the file pin them.
-- **That the search finds a table that passes.** If it didn't, the program would refuse. It never did in 200 random runs of [`reference/sweep.py`](reference/sweep.py) (0 to 40 robots).
+- **That the search finds a table that passes.** If it didn't, the program would refuse. It never did in 360 random runs of [`reference/sweep.py`](reference/sweep.py) (0 to 40 robots, 160 of them after part 2 was added, half of those through its bundles).
 - **That the search ends.** Its loop runs until nothing changes. Prices only go down, so it does, but the checker wasn't asked.
 - **The reading, up to printing.** Every line is printed back and compared; that `written` prints a code the puzzle's way is trusted.
 - **The second argument**, and the 200 robots it is capped at, which is about time.
@@ -210,3 +210,81 @@ python3 2024/day21/reference/sweep.py
 In the JavaScript the proofs are gone: `fitted` is three tests, `sumBack` a `while (true)`. [`results.md`](results.md) has every case.
 
 **To try.** Swap `v` and `^` in `arrowKeys` and see which example refuses. Let `search` try only the arrows `Up` and `Left`. Or give the arrows prices of their own, say 2 for `<`: which function changes, and which lemma no longer holds as it is stated?
+
+# Part 2: 25 robots. The same proof, for sequences that nobody can write down
+
+**Puzzle.** The same door and the same codes, but **25** robots at directional keypads in place of two. The puzzle gives no example answer. Our references give 154,115,708,116,294 for the example and **195969155897936** for our input.
+
+**Plan.** Change the number. Then look at what the answer still means, and at what part 1's checks no longer cover.
+
+## 10. What changed: one number
+
+| piece | how it depends on the number of robots |
+|---|---|
+| the specification, `Presses(robots, code)`, `Totals(robots)` | a parameter; `Relay` has it as its index |
+| the prices, `Prices<Dir>(arrowStep, robots)` | a parameter: prices for two robots have another type |
+| the proof, `throughLow` and `throughReal` | by induction, for every number |
+| the program | a loop with one table per robot |
+| `main` | the literal |
+
+So part 1's `main` became `runDay(robots)`, and part 2 is this:
+
+```fable
+const manyRobots : Nat = intToNat(25);
+effect function main() -{IO}-> Unit = runDay(manyRobots)!
+```
+
+This worked because part 1 left the shortcuts out of its *specification*. "Two robots" could have been written as two calls of `typed`, which would have been just as right, and part 2 would have needed a new specification and an induction that wasn't there.
+
+## 11. What the number means now
+
+For `029A` you have to press 82,050,061,710 buttons. The type of the answer says what it said before: there is a list of that many buttons that types the code, and no shorter list does. For two robots we could show such a list, and the puzzle does. For 25 it exists
+only inside a proof: `throughReal` puts it together one robot at a time, and the whole field is erased. It is the row of 2 · 10¹⁴ stones of [Day 11](../day11/README.md) again.
+
+| robots | 2 | 25 | 200 |
+|---|---|---|---|
+| tables of 25 prices | 2 | 25 | 200 |
+| presses for `029A` | 68 | 8.2 · 10¹⁰ | a number of 81 digits |
+| both bundles, on the example | 0.07 s | 0.15 s | 1.5 s |
+
+`Int` is exact, so nothing has to change for the large numbers. Our input's sum still fits a double. `cases/beyond-doubles`, the single code `999999A`, doesn't: its sum is 35543000203964253, and in doubles it ends in 2.
+
+## 12. What the checks no longer cover
+
+**Brute force is out.** [`reference/brute.py`](reference/brute.py) searches whole machines, and each robot multiplies the states by 5. Six robots take it about 2 s per code, 25 are out of reach. So [`reference/part2.py`](reference/part2.py) uses another technique than part 1's: it takes no
+minimum at all. One fixed route per pair of keys (left first; otherwise up or down first; the other way round if the gap is there) and a count of neighbouring pairs in place of the sequence. The two agree with brute force for up to six robots, and with each other at 25.
+
+That fixed route is a rule that many solutions use. It gives the right number everywhere we tried, and we have no proof of it. The certificate doesn't need one: it asks whether *this* table is right, not why the route is the cheapest.
+
+**The wrong rules are further off now.** What part 1's shortcuts give with 25 robots:
+
+| rule | example | our input |
+|---|---|---|
+| always sideways first, unless the gap is there | 175396398527088 | 226510239688356 |
+| always up or down first, unless the gap is there | 285452132390496 | 366295517965080 |
+| the cheaper one | 154115708116294 | 195969155897936 |
+
+The first one gave part 1's example answer. Here it is 14% too high on the same file, and the puzzle prints no number to compare with.
+
+## 13. Try breaking it
+
+Part 2 adds one literal, and no type or example checks it. The trap is to count keypads instead of robots: there are 26 directional keypads, and yours is one of them. `intToNat(26)` checks, and prints 383382168568300 for the example, which is proven, for 26 robots. In part 1 the rows for `029A` held the 2.
+A row for 25 robots would be 82 billion characters long.
+
+The same holds for the way the number gets to the program: a `robotsOf` that ignores its new parameter and always falls back to two robots compiles, and part 2 then prints 126384. What catches both is the reference: the sweep gives part 2 no number
+in some runs, and [`results.md`](results.md) has the example without one.
+
+Everything else is part 1's, and so is what refuses it. `fable check 2024/day21/part2.fab` takes as long as part 1's, about 20 s: it checks part 1 again.
+
+## 14. Running it
+
+```
+fable run 2024/day21/part2.fab 2024/day21/example        # 154115708116294
+fable run 2024/day21/part2.fab 2024/day21/example 2      # 126384, part 1's answer
+scripts/run.sh 2024 21 2                                 # both bundles on the input
+python3 2024/day21/reference/part2.py 2024/day21/input 25 --rules
+```
+
+## What is *not* proven (part 2)
+
+Part 1's list, and the literal 25. For any number of robots that is given, the same theorem holds.
