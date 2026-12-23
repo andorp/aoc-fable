@@ -1,0 +1,227 @@
+// 2024 Day 24: the device, what its wires carry, and a table of what they carry that is proven to be right.
+//
+// This file has no `main`: part1.fab reads a number off the wires. The tutorial is 2024/day24/README.md.
+//
+//   1. The input: wires, gates and the two sections of the file
+//   2. The specification: `Carries(d)[w, v]`, the value v comes to stand on the wire w
+//   3. Signals: a value on a wire together with the proof that it is carried
+//   4. The table of signals, and the test that nothing is missing or contradicts it
+//   5. What the test proves: no wire carries two values
+//   6. The search: from the wires with a value on, through every gate that has both inputs
+
+import { List, Cons, Nil, map, appendList, reverse } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { showInt } from "fable:int"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { arrayNew, arrayFill, arrayLength, arrayGet, arrayGetOr, arraySet, arrayPush, arrayFromList } from "fable:array"
+import { hashMapNew, hashMapGet, hashMapGetOr, hashMapHas, hashMapSet } from "fable:hashmap"
+import { both, either, not, xor, andL, andR, andI, eqB, boolSame } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { Elem, Listed, MkListed, listedAll, Whole } from "../../lib/elem.fab"
+import { allWith, allWithElem } from "../../lib/pairs.fab"
+import { Tab, tabFind, MkTabItem, tabFromItems } from "../../lib/tab.fab"
+import { beforeBlank, afterBlank } from "../../lib/reading.fab"
+import { Alnum, OfLetter, OfDigit, alnumText, alnumEq, alnumSound, alnumRefl, alnumCode, alnumOf } from "../../lib/alnum.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The input
+// ---------------------------------------------------------------------------
+
+// Challenge: "the wire named x00". Every name in the puzzle has three characters, each a lower-case letter or a digit
+data Wire { MkWire(first : Alnum, second : Alnum, third : Alnum) }
+function wireText(w : Wire) -> String = switch w { MkWire(a, b, c) => strcat(alnumText(a), strcat(alnumText(b), alnumText(c))); }
+
+// Helper: the same wire? With the proofs that a yes means equal, and that a wire is itself
+function wireEq(v : Wire, w : Wire) -> Bool = switch v { MkWire(a, b, c) => switch w { MkWire(x, y, z) => both(alnumEq(a, x), both(alnumEq(b, y), alnumEq(c, z))); }; }
+erased function wireSound(v : Wire, w : Wire) -> (h : IsTrue(wireEq(v, w))) -> Id<Wire>[v, w] = switch v { MkWire(a, b, c) => switch w { MkWire(x, y, z) => (h) =>
+  sameWire(a, x, b, y, c, z, alnumSound(a, x)(andL(alnumEq(a, x), both(alnumEq(b, y), alnumEq(c, z)), h)),
+    alnumSound(b, y)(andL(alnumEq(b, y), alnumEq(c, z), andR(alnumEq(a, x), both(alnumEq(b, y), alnumEq(c, z)), h))),
+    alnumSound(c, z)(andR(alnumEq(b, y), alnumEq(c, z), andR(alnumEq(a, x), both(alnumEq(b, y), alnumEq(c, z)), h)))); }; }
+erased function sameWire(a : Alnum, x : Alnum, b : Alnum, y : Alnum, c : Alnum, z : Alnum, ea : Id<Alnum>[a, x], eb : Id<Alnum>[b, y], ec : Id<Alnum>[c, z]) -> Id<Wire>[MkWire(a, b, c), MkWire(x, y, z)] =
+  switch ea { Refl => switch eb { Refl => switch ec { Refl => Refl; }; }; }
+erased function wireRefl(w : Wire) -> IsTrue(wireEq(w, w)) = switch w { MkWire(a, b, c) => andI(alnumEq(a, a), both(alnumEq(b, b), alnumEq(c, c)), alnumRefl(a), andI(alnumEq(b, b), alnumEq(c, c), alnumRefl(b), alnumRefl(c))); }
+// Helper: a number for each wire, for the search and the table. Trusted for nothing
+function wireCode(w : Wire) -> Int = switch w { MkWire(a, b, c) => 36 * (36 * alnumCode(a) + alnumCode(b)) + alnumCode(c); }
+
+// Challenge: "values that are either true (1) or false (0)", "x00: 1 means that the wire named x00 starts with the value 1"
+data Start { MkStart(w : Wire, v : Bool) }
+function bitText(v : Bool) -> String = v ? "1" : "0"
+function startText(s : Start) -> String = switch s { MkStart(w, v) => strcat(wireText(w), strcat(": ", bitText(v))); }
+
+// Challenge: "AND gates output 1 if both inputs are 1", "OR gates output 1 if one or both inputs is 1", "XOR gates output 1 if the inputs are different"
+data Kind { AndGate | OrGate | XorGate }
+function output(k : Kind, u : Bool, v : Bool) -> Bool = switch k { AndGate => both(u, v); OrGate => either(u, v); XorGate => xor(u, v); }
+function kindText(k : Kind) -> String = switch k { AndGate => " AND "; OrGate => " OR "; XorGate => " XOR "; }
+
+// Challenge: "x00 AND y00 -> z00 describes an instance of an AND gate which has wires x00 and y00 connected to its inputs and which will write its output to wire z00"
+data Gate { MkGate(a : Wire, kind : Kind, b : Wire, out : Wire) }
+function gateText(g : Gate) -> String = switch g { MkGate(a, k, b, c) => strcat(wireText(a), strcat(kindText(k), strcat(wireText(b), strcat(" -> ", wireText(c))))); }
+
+// Challenge: "The first section specifies these values", "The second section lists all of the gates". An empty line is between them
+data Device { MkDevice(starts : List<Start>, gates : List<Gate>) }
+function deviceText(d : Device) -> List<String> = appendList(map(startText, d.starts), Cons("", map(gateText, d.gates)))
+
+// Helper: a guess at the file, by position. What it misreads prints differently, and `readDoc` (lib/reading.fab) refuses it
+function wireOf(s : String, i : Int) -> Wire = MkWire(alnumOf(substr(s, i, i + 1)), alnumOf(substr(s, i + 1, i + 2)), alnumOf(substr(s, i + 2, i + 3)))
+function startOf(s : String) -> Start = MkStart(wireOf(s, 0), eq(substr(s, 5, 6), "1"))
+function gateOf(s : String) -> Gate = eq(substr(s, 4, 6), "OR") ? MkGate(wireOf(s, 0), OrGate, wireOf(s, 7), wireOf(s, 14))
+  : MkGate(wireOf(s, 0), eq(substr(s, 4, 5), "A") ? AndGate : XorGate, wireOf(s, 8), wireOf(s, 15))
+function deviceOf(lines : List<String>) -> Device = MkDevice(map(startOf, beforeBlank(lines)), map(gateOf, afterBlank(lines)))
+
+// ---------------------------------------------------------------------------
+// 2. The specification: what a wire carries
+// ---------------------------------------------------------------------------
+
+// Challenge: "some wires need to start with a value", "Gates wait until both inputs are received before producing output".
+// The least relation closed under the two rules: a gate without one of its inputs says nothing, and a wire that nothing reaches carries nothing
+prop Carries(d : Device)[w : Wire, v : Bool] {
+    AtStart<w : Wire, v : Bool>(line : Elem<Start>[MkStart(w, v), d.starts]) -> Carries(d)[w, v]
+  | FromGate<a : Wire, b : Wire, c : Wire, u : Bool, v : Bool>(k : Kind, line : Elem<Gate>[MkGate(a, k, b, c), d.gates], left : Carries(d)[a, u], right : Carries(d)[b, v]) -> Carries(d)[c, output(k, u, v)]
+}
+
+// Challenge: "all wires starting with z". A wire is on the device if a line names it
+prop OnDevice(d : Device)[w : Wire] {
+    OfStart<w : Wire, v : Bool>(line : Elem<Start>[MkStart(w, v), d.starts]) -> OnDevice(d)[w]
+  | OfLeft<a : Wire, b : Wire, c : Wire, k : Kind>(line : Elem<Gate>[MkGate(a, k, b, c), d.gates]) -> OnDevice(d)[a]
+  | OfRight<a : Wire, b : Wire, c : Wire, k : Kind>(line : Elem<Gate>[MkGate(a, k, b, c), d.gates]) -> OnDevice(d)[b]
+  | OfOutput<a : Wire, b : Wire, c : Wire, k : Kind>(line : Elem<Gate>[MkGate(a, k, b, c), d.gates]) -> OnDevice(d)[c]
+}
+erased function carriesOn(d : Device, w : Wire, v : Bool, h : Carries(d)[w, v]) -> OnDevice(d)[w] = switch h { AtStart(line) => OfStart(line); FromGate(k, line, left, right) => OfOutput(line); }
+
+// Helper: a test of every wire on the device, and what it gives
+function onStart(p : (Wire) -> Bool) -> (Start) -> Bool = (s : Start) => p(s.w)
+function onGate(p : (Wire) -> Bool) -> (Gate) -> Bool = (g : Gate) => both(p(g.a), both(p(g.b), p(g.out)))
+function everyWire(d : Device, p : (Wire) -> Bool) -> Bool = both(allWith<Start>(onStart(p), d.starts), allWith<Gate>(onGate(p), d.gates))
+erased function startPasses(d : Device, p : (Wire) -> Bool, ok : IsTrue(everyWire(d, p)), s : Start, m : Elem<Start>[s, d.starts]) -> IsTrue(p(s.w)) =
+  allWithElem<Start>(onStart(p), d.starts, s, m)(andL(allWith<Start>(onStart(p), d.starts), allWith<Gate>(onGate(p), d.gates), ok))
+erased function gatePasses(d : Device, p : (Wire) -> Bool, ok : IsTrue(everyWire(d, p)), g : Gate, m : Elem<Gate>[g, d.gates]) -> IsTrue(both(p(g.a), both(p(g.b), p(g.out)))) =
+  allWithElem<Gate>(onGate(p), d.gates, g, m)(andR(allWith<Start>(onStart(p), d.starts), allWith<Gate>(onGate(p), d.gates), ok))
+erased function wirePasses(d : Device, p : (Wire) -> Bool, ok : IsTrue(everyWire(d, p)), w : Wire, h : OnDevice(d)[w]) -> IsTrue(p(w)) = switch h {
+  OfStart<x, v>(line) => startPasses(d, p, ok, MkStart(x, v), line);
+  OfLeft<a, b, c, k>(line) => andL(p(a), both(p(b), p(c)), gatePasses(d, p, ok, MkGate(a, k, b, c), line));
+  OfRight<a, b, c, k>(line) => andL(p(b), p(c), andR(p(a), both(p(b), p(c)), gatePasses(d, p, ok, MkGate(a, k, b, c), line)));
+  OfOutput<a, b, c, k>(line) => andR(p(b), p(c), andR(p(a), both(p(b), p(c)), gatePasses(d, p, ok, MkGate(a, k, b, c), line)));
+}
+
+// ---------------------------------------------------------------------------
+// 3. Signals
+// ---------------------------------------------------------------------------
+
+// Helper: a value on a wire, with the proof that the wire carries it. There is no other way to make one, so no search can make one up
+data Signal(d : Device) { MkSignal(w : Wire, v : Bool, erased ok : Carries(d)[w, v]) }
+
+// Challenge: "x00: 1 means that the wire named x00 starts with the value 1"
+function begin(erased d : Device, l : Listed<Start>(d.starts)) -> Signal(d) = switch l { MkListed(s, given) => switch s { MkStart(w, v) => MkSignal(w, v, AtStart(given)); }; }
+
+// Challenge: "once a gate has determined its output". A gate with a signal for each input gives one for its output
+function fire(erased d : Device, l : Listed<Gate>(d.gates), sa : Signal(d), sb : Signal(d)) -> Option<Signal(d)> = switch l { MkListed(g, given) => switch g { MkGate(a, k, b, c) =>
+  switch sa { MkSignal(x, u, hu) => switch sb { MkSignal(y, v, hv) =>
+    whenTrue(both(wireEq(x, a), wireEq(y, b)), (ok) => Some(MkSignal(c, output(k, u, v),
+      FromGate(k, given, moved(d, x, a, u, andL(wireEq(x, a), wireEq(y, b), ok), hu), moved(d, y, b, v, andR(wireEq(x, a), wireEq(y, b), ok), hv)))), None); }; }; }; }
+erased function moved(d : Device, x : Wire, a : Wire, u : Bool, h : IsTrue(wireEq(x, a)), c : Carries(d)[x, u]) -> Carries(d)[a, u] = transport((w : Wire) => Carries(d)[w, u], wireSound(x, a)(h))(c)
+
+// ---------------------------------------------------------------------------
+// 4. The table, and its test
+// ---------------------------------------------------------------------------
+
+// Helper: the signal that the table has for a wire
+function look(erased d : Device, t : Tab<Wire, Signal(d)>, w : Wire) -> Option<Signal(d)> = tabFind<Wire, Signal(d)>(wireEq, t, wireCode(w), w)
+
+// Helper: the table says v
+function says(erased d : Device, o : Option<Signal(d)>, v : Bool) -> Bool = switch o { None => false; Some(s) => eqB(s.v, v); }
+
+// Challenge: "Gates wait until both inputs are received". Closed under the rules: every start is in the table with its value, and so is the output of every gate that has both inputs
+function startOk(erased d : Device, t : Tab<Wire, Signal(d)>) -> (Start) -> Bool = (s : Start) => says(d, look(d, t, s.w), s.v)
+function gateOk(erased d : Device, t : Tab<Wire, Signal(d)>) -> (Gate) -> Bool = (g : Gate) => settledGate(d, g.kind, look(d, t, g.a), look(d, t, g.b), look(d, t, g.out))
+function settledGate(erased d : Device, k : Kind, oa : Option<Signal(d)>, ob : Option<Signal(d)>, oc : Option<Signal(d)>) -> Bool = switch oa {
+  None => true;
+  Some(sa) => switch ob { None => true; Some(sb) => says(d, oc, output(k, sa.v, sb.v)); };
+}
+function closed(d : Device, t : Tab<Wire, Signal(d)>) -> Bool = both(allWith<Start>(startOk(d, t), d.starts), allWith<Gate>(gateOk(d, t), d.gates))
+
+// ---------------------------------------------------------------------------
+// 5. What the test proves
+// ---------------------------------------------------------------------------
+
+// Helper: one gate. If the table says u and v for the inputs, it says the gate's output
+erased function gateStep(d : Device, k : Kind, oa : Option<Signal(d)>, ob : Option<Signal(d)>, oc : Option<Signal(d)>, u : Bool, v : Bool)
+    -> (ha : IsTrue(says(d, oa, u))) -> (hb : IsTrue(says(d, ob, v))) -> (h : IsTrue(settledGate(d, k, oa, ob, oc))) -> IsTrue(says(d, oc, output(k, u, v))) = switch oa {
+  None => (ha) => (hb) => (h) => switch ha { };
+  Some(sa) => switch ob {
+    None => (ha) => (hb) => (h) => switch hb { };
+    Some(sb) => (ha) => (hb) => (h) => transport((z : Bool) => IsTrue(says(d, oc, output(k, u, z))), boolSame(sb.v, v)(hb))(
+      transport((z : Bool) => IsTrue(says(d, oc, output(k, z, sb.v))), boolSame(sa.v, u)(ha))(h));
+  };
+}
+
+// EVERYTHING THAT IS CARRIED IS IN THE TABLE, by induction on how it comes to be carried
+erased function carriedIn(d : Device, t : Tab<Wire, Signal(d)>, ok : IsTrue(closed(d, t)), w : Wire, v : Bool, h : Carries(d)[w, v]) -> IsTrue(says(d, look(d, t, w), v)) = switch h {
+  AtStart<x, u>(line) => allWithElem<Start>(startOk(d, t), d.starts, MkStart(x, u), line)(andL(allWith<Start>(startOk(d, t), d.starts), allWith<Gate>(gateOk(d, t), d.gates), ok));
+  FromGate<a, b, c, u, z>(k, line, left, right) => gateStep(d, k, look(d, t, a), look(d, t, b), look(d, t, c), u, z)(carriedIn(d, t, ok, a, u, left))(carriedIn(d, t, ok, b, z, right))(
+    allWithElem<Gate>(gateOk(d, t), d.gates, MkGate(a, k, b, c), line)(andR(allWith<Start>(startOk(d, t), d.starts), allWith<Gate>(gateOk(d, t), d.gates), ok)));
+}
+
+// Challenge: "once a gate has determined its output, the output will not change". NO WIRE CARRIES TWO VALUES: the table says one thing only
+function OneValue(d : Device) -> Type = (w : Wire, u : Bool, v : Bool, hu : Carries(d)[w, u], hv : Carries(d)[w, v]) -> Id<Bool>[u, v]
+erased function saysOne(d : Device, o : Option<Signal(d)>, u : Bool, v : Bool) -> (hu : IsTrue(says(d, o, u))) -> (hv : IsTrue(says(d, o, v))) -> Id<Bool>[u, v] = switch o {
+  None => (hu) => (hv) => switch hu { };
+  Some(s) => (hu) => (hv) => trans(sym(boolSame(s.v, u)(hu)), boolSame(s.v, v)(hv));
+}
+erased function oneValue(d : Device, t : Tab<Wire, Signal(d)>, ok : IsTrue(closed(d, t))) -> OneValue(d) =
+  (w, u, v, hu, hv) => saysOne(d, look(d, t, w), u, v)(carriedIn(d, t, ok, w, u, hu))(carriedIn(d, t, ok, w, v, hv))
+
+// ---------------------------------------------------------------------------
+// 6. The search
+// ---------------------------------------------------------------------------
+
+// Challenge: "Gates wait until both inputs are received before producing output". Plain code, in the order of a topological sort: a queue of
+// signals; each one is given to the gates that read its wire, and a gate that has its last input puts its output at the end of the queue.
+// Each wire is taken once and each gate fires once at most. A mistake here can only leave signals out, and `closed` notices
+effect function settle(d : Device) -{IO}-> Tab<Wire, Signal(d)> {
+  const lines = arrayFromList(reverse(listedAll<Gate>(d.gates, d.gates, Whole<Gate>, Nil)))!;
+  const readers = hashMapNew()!;
+  let i = 0;
+  for (g of d.gates) {
+    hashMapSet(readers, wireCode(g.a), Cons(i, hashMapGetOr(readers, wireCode(g.a), Nil<Int>)!))!;
+    hashMapSet(readers, wireCode(g.b), Cons(i, hashMapGetOr(readers, wireCode(g.b), Nil<Int>)!))!;
+    i = i + 1;
+  }
+  const missing = arrayFill(i, 2)!;
+  const at = hashMapNew()!;
+  const queue = arrayFromList(map((l : Listed<Start>(d.starts)) => begin(d, l), listedAll<Start>(d.starts, d.starts, Whole<Start>, Nil)))!;
+  const items = arrayNew()!;
+  let head = 0;
+  while (head < arrayLength(queue)!) {
+    switch arrayGet(queue, head)! {
+      None => { }
+      Some(s) => {
+        const c = wireCode(s.w);
+        if (!hashMapHas(at, c)!) {
+          hashMapSet(at, c, s)!;
+          arrayPush(items, MkTabItem(c, s.w, s))!;
+          for (j of hashMapGetOr(readers, c, Nil<Int>)!) {
+            const left = arrayGetOr(missing, j, 0)! - 1;
+            arraySet(missing, j, left)!;
+            if (left === 0) {
+              switch arrayGet(lines, j)! { None => { } Some(l) => {
+                switch hashMapGet(at, wireCode(leftOf(d, l)))! { None => { } Some(sa) => {
+                  switch hashMapGet(at, wireCode(rightOf(d, l)))! { None => { } Some(sb) => {
+                    switch fire(d, l, sa, sb) { None => { } Some(out) => { arrayPush(queue, out)!; } }
+                  } }
+                } }
+              } }
+            }
+          }
+        }
+      }
+    }
+    head = head + 1;
+  }
+  return tabFromItems<Wire, Signal(d)>(items)!;
+}
+function leftOf(erased d : Device, l : Listed<Gate>(d.gates)) -> Wire = l.i.a
+function rightOf(erased d : Device, l : Listed<Gate>(d.gates)) -> Wire = l.i.b
+
+export { Wire, MkWire, wireText, wireEq, wireSound, wireRefl, wireCode, Start, MkStart, startText, Kind, AndGate, OrGate, XorGate, output, Gate, MkGate, gateText, Device, MkDevice, deviceText,
+  startOf, gateOf, deviceOf, Carries, AtStart, FromGate, OnDevice, OfStart, OfLeft, OfRight, OfOutput, carriesOn, everyWire, wirePasses, Signal, MkSignal, moved, look, closed, carriedIn, OneValue, oneValue, settle }

@@ -1,0 +1,53 @@
+// lib/alnum.fab: a lower-case letter or a digit, with an equality test proven to be equality.
+//
+//     import { Alnum, OfLetter, OfDigit, alnumText, alnumEq, alnumSound, alnumRefl, alnumCode, alnumOf, digits } from "../../lib/alnum.fab"
+//
+// Written here (2024 Day 24), for names like `x00` or `tgd`: with this type a name that isn't one can't be written. lib/letters.fab has letters only, and its guess reads a digit as an `a`.
+// The type is the sum of `Letter` (lib/letters.fab) and `Digit` (lib/decimal.fab), so the 36 * 36 cases of "the same character" are
+// the two modules' own and two arms for a letter against a digit.
+//
+// `alnumText` prints each value as one character of its own. `alnumOf` reads one by comparing it with all 36, and gives `a` for anything
+// else: a guess, for lib/reading.fab's print-back. It compares strings and uses no character codes, so it computes in types
+// (`stringCodeAt`, which `letterOf` uses, doesn't), and a line of a puzzle can be read in a compile-time example.
+// `alnumCode` numbers the values from 0 to 35, to route a search (lib/tab.fab): it is trusted for nothing.
+import { List, Cons, Nil, map, appendList } from "fable:list"
+import { Nat, Z, S, intToNat } from "fable:nat"
+import { Option, None, Some } from "fable:option"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong } from "fable:id"
+import { showInt } from "fable:int"
+import { Letter, La, letterText, letterEq, letterSound, letterRefl, letterNum, alphabet } from "./letters.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitInt, digitEq, digitEqSound } from "./decimal.fab"
+
+data Alnum { OfLetter(l : Letter) | OfDigit(d : Digit) }
+
+function alnumText(a : Alnum) -> String = switch a { OfLetter(l) => letterText(l); OfDigit(d) => showInt(digitInt(d)); }
+
+// the same character?
+function alnumEq(a : Alnum, b : Alnum) -> Bool = switch a {
+  OfLetter(l) => switch b { OfLetter(m) => letterEq(l, m); OfDigit(e) => false; };
+  OfDigit(d) => switch b { OfLetter(m) => false; OfDigit(e) => digitEq(d, e); };
+}
+erased function alnumSound(a : Alnum, b : Alnum) -> (h : IsTrue(alnumEq(a, b))) -> Id<Alnum>[a, b] = switch a {
+  OfLetter(l) => switch b { OfLetter(m) => (h) => cong((z : Letter) => OfLetter(z), letterSound(l, m, h)); OfDigit(e) => (h) => switch h { }; };
+  OfDigit(d) => switch b { OfLetter(m) => (h) => switch h { }; OfDigit(e) => (h) => cong((z : Digit) => OfDigit(z), digitEqSound(d, e)(h)); };
+}
+erased function digitRefl(d : Digit) -> IsTrue(digitEq(d, d)) = switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => trivial; }
+erased function alnumRefl(a : Alnum) -> IsTrue(alnumEq(a, a)) = switch a { OfLetter(l) => letterRefl(l); OfDigit(d) => digitRefl(d); }
+
+// a number of its own for each, to route a search: 0 to 9 for the digits, 10 to 35 for the letters (`letterNum` counts from 1)
+function alnumCode(a : Alnum) -> Int = switch a { OfLetter(l) => 9 + letterNum(l); OfDigit(d) => digitInt(d); }
+
+// all 36 codes, in order. If two characters had codes 36 apart, `az` and `b0` would get the same number in base 36, and a search would miss one of them
+erased function codesApart() -> Id<List<Int>>[map(alnumCode, appendList(map((d : Digit) => OfDigit(d), digits), map((l : Letter) => OfLetter(l), alphabet))), upFrom(intToNat(36), 0)] = Refl
+function upFrom(n : Nat, i : Int) -> List<Int> = switch n { Z => Nil; S(k) => Cons(i, upFrom(k, i + 1)); }
+
+// the ten digits in their order
+const digits : List<Digit> = Cons(D0, Cons(D1, Cons(D2, Cons(D3, Cons(D4, Cons(D5, Cons(D6, Cons(D7, Cons(D8, Cons(D9, Nil))))))))));
+
+// a guess: the value that prints as c, or `a`
+function alnumOf(c : String) -> Alnum = digitNamed(c, digits)
+function digitNamed(c : String, ds : List<Digit>) -> Alnum = switch ds { Nil => letterNamed(c, alphabet); Cons(d, rest) => eq(c, showInt(digitInt(d))) ? OfDigit(d) : digitNamed(c, rest); }
+function letterNamed(c : String, ls : List<Letter>) -> Alnum = switch ls { Nil => OfLetter(La); Cons(l, rest) => eq(c, letterText(l)) ? OfLetter(l) : letterNamed(c, rest); }
+
+export { Alnum, OfLetter, OfDigit, alnumText, alnumEq, alnumSound, digitRefl, alnumRefl, alnumCode, digits, alnumOf }

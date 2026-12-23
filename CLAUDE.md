@@ -281,6 +281,7 @@ From 2024 Day 23: `byletter.fab` (`ByLetter<V>`, a value for each of the 26 lett
 (`product(f, xs, ys)`, every x with every y: `productIn`, `productFrom`), `ascending.fab` (`Ascending`, `sameMembers`: two strictly ascending lists with the same members are the same list, so a set has one spelling).
 From its part 2: `clique.fab` (`largest`: the largest list of candidates that are all linked, by a branch and bound proven to miss nothing: `OneLargest`, or `TwoLargest` for a tie; `anyLink`; lemmas about `Sub`: `subFilter`, `subPasses`,
 `subTrans`, `subWhole`), `inorder.fab` (`ascendingSub`/`subAscending`: the sets of things in xs are its `Sub`s; `eitherWay`, `ascendingOf`, `productUp`), `once.fab` (`lettersOnce`, `productOnce`, moved out of `byletter.fab` and `product.fab`: they load the counting modules).
+From 2024 Day 24: `alnum.fab` (`Alnum`, a letter or a digit, for names like `x00`: `alnumEq` with `alnumSound` and `alnumRefl`, `alnumCode` from 0 to 35, `alnumOf`, a guess that computes in types).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -550,7 +551,9 @@ the step (it commutes with exclusive or) as the theorem that a fast algorithm re
 constants kept as an abstract parameter so that no proof meets 2²⁴ in unary (2024 Day 22), and a table with a total for every key,
 its loop's invariant a claim about every key at once (absent keys included, since a look-up is total), "the first time" from a split that keeps the order, the largest entry with a bound over all sequences and nothing tested at run time, and hand-unrolled code proven by `Refl` on unknown bits (2024 Day 22 part 2), and a count of sets as a count of lists in one order, with two theorems that
 no set is counted twice and none is left out, a sum over all the names there can be, so that no list made from the input needs a proof, and tables that the proofs know only by the law of writing to them (2024 Day 23), and "the largest, and the only one" from a search that is proven
-to miss nothing, by an invariant about every list there is (under the limit, or part of the best), with a tie as a second constructor of the answer, and fuel whose running out is a contradiction (2024 Day 23 part 2).
+to miss nothing, by an invariant about every list there is (under the limit, or part of the best), with a tie as a second constructor of the answer, and fuel whose running out is a contradiction (2024 Day 23 part 2), and
+the settled state of a circuit as a least relation, with values that carry their derivation (nothing made up, by construction, so the marks need no rank) and one closure test for the rest (nothing missing, one value per wire), and a read-out that may end only
+where no later name is in the input (2024 Day 24).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2505,6 +2508,16 @@ effect function main() -{IO}-> Unit {
 - **Recurse on the variable that was split, not on the rebuilt value**: in the arm `Cons(y, u)` of `switch t`, the call `ascendingOf(Cons(y, u))` is `` totality error: `ascendingOf` may not terminate, but its result is a PROPOSITION ``. A helper over the head and the tail (`risesFrom(x, t)`) recurses on u.
 - **A theorem of the form "if there is a unique answer, it is printed" says nothing about the other arm.** A program that printed half of a tie checked, until a second theorem (`printedTie`) said what is printed if there is no unique answer. And a message made outside of the
   function that the theorem names (ours for an empty map) isn't covered at all, or makes the claim false.
+
+### The release, 0.48.1 (2024 Day 24)
+
+- **Values that carry their derivation need no rank.** A table of plain marks needs a reason of lower rank per mark (2025 Day 7). If the search can only make `Signal(d)`s, with an erased `Carries(d)[w, v]` in each, the marks are sound by construction, and the closure test alone gives completeness and uniqueness.
+- **An untrusted code still has to be right.** `letterNum` counts from 1, so `10 + letterNum(l)` in base 36 gave `aaz` and `ab0` one number. Examples and input were right; a generated chain of 2,220 gates was refused. Pin a routing code's values (`codesApart`), and give generators names that are close.
+- **A refusal can be your own bug.** Generate large inputs that must be *answered*, and don't let a message blame the input when the test that failed also covers the search.
+- **"Read until there is no more" needs a condition on the rest.** Say in the specification when a reading may stop. Without it the program's own certificate still checks, and only the uniqueness theorem is refused.
+- **0.48.1 turns `eq` on `String` into an `Id`**: `strEqSound(a, b, isTrueId(eq(a, b), h))` with `strEqSound` from `fable:stringprops` (and `strEqRefl`), so the notes above that say it can't be done are about 0.48.0. It loads `fable:intprops`.
+  We noticed after writing `Alnum`, and kept that: only real names can be written.
+- **A guess that uses `eq` and `substr`, not `stringCodeAt`, can be pinned with `Refl`**: `deviceOf(lines)` on ten written lines computes to the device.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

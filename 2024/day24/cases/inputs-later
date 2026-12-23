@@ -1,0 +1,5 @@
+x00: 1
+
+abc OR abc -> z00
+z00 AND x00 -> z01
+x00 AND x00 -> abc

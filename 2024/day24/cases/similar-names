@@ -1,0 +1,8 @@
+x00: 1
+y00: 0
+
+x00 OR y00 -> aaz
+x00 AND y00 -> ab0
+aaz OR ab0 -> z00
+ab0 OR ab0 -> z01
+aaz AND aaz -> z02

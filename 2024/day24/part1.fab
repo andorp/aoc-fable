@@ -1,0 +1,216 @@
+// 2024 Day 24, part 1: the number that the wires z00, z01, z02, ... spell in binary once every gate has settled.
+//
+//   fable run 2024/day24/part1.fab 2024/day24/example                 # 2024
+//   fable run 2024/day24/part1.fab 2024/day24/cases/small-example     # 4
+//   fable run 2024/day24/part1.fab 2024/day24/input
+//
+// The tutorial is 2024/day24/README.md.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day24/part1.md)
+// ===========================================================================
+//
+//   (a) "x00: 1 means that the wire named x00 starts with the value 1", "x00 AND y00 -> z00"
+//                              -> `Start`, `Gate`, `Device`, read by printing back                       (circuit.fab, section 1)
+//   (b) "AND gates output 1 if both inputs are 1 ..."
+//                              -> `output`                                                               (circuit.fab, section 1)
+//   (c) "Gates wait until both inputs are received before producing output"
+//                              -> `Carries(d)[w, v]`: a least relation, with one rule for a wire that starts with a value and
+//                                 one for a gate that has both inputs                                    (circuit.fab, section 2)
+//   (d) "combining the bits on all wires starting with z. z00 is the least significant bit, then z01, then z02, and so on"
+//                              -> `Combined`, `numberOf`, `Shows`                                        (section 1)
+//   (e) "What decimal number does it output on the wires starting with z?"
+//                              -> `Answer`: that number, and no other fits                               (section 1)
+//
+// The puzzle's promises, and what happens without them:
+//   - "Each wire is connected to at most one gate output": not needed. What matters is that no wire gets two different values. Then
+//     the number is refused; two gates that agree about a wire are harmless.
+//   - "There are no loops": not needed. The gates of a loop wait forever, so their wires carry nothing. That is harmless too, unless a z wire is one of them.
+//   - "all wires starting with z" have a place in the number: a wire like zab has none, so it is refused. So is a gap (z00, z02), and a z wire
+//     that never gets a value.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { intToNat } from "fable:nat"
+import { List, Cons, Nil, map } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { not, notBoth } from "../../lib/prop.fab"
+import { Elem, Here, There } from "../../lib/elem.fab"
+import { allWith, allWithElem, anyWith, anyFound, Found, MkFound } from "../../lib/pairs.fab"
+import { Tab, Leaf } from "../../lib/tab.fab"
+import { takeNat, dropNat } from "../../lib/list.fab"
+import { product } from "../../lib/product.fab"
+import { La, Lb, Lx, Ly, Lz } from "../../lib/letters.fab"
+import { Digit, D0, D1, D2 } from "../../lib/decimal.fab"
+import { readDoc, exactLines, sameLines } from "../../lib/reading.fab"
+import { Alnum, OfLetter, OfDigit, alnumEq, digits } from "../../lib/alnum.fab"
+import { Wire, MkWire, wireText, wireEq, wireSound, wireRefl, Start, MkStart, startText, Kind, AndGate, OrGate, XorGate, output, Gate, MkGate, gateText, Device, MkDevice, deviceText, startOf, gateOf, deviceOf,
+  Carries, AtStart, FromGate, OnDevice, OfStart, carriesOn, everyWire, wirePasses, Signal, MkSignal, moved, look, closed, carriedIn, OneValue, oneValue, settle } from "./circuit.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "z00 is the least significant bit, then z01, then z02, and so on". The hundred names there can be, in this order
+function zWire(tens : Digit, ones : Digit) -> Wire = MkWire(OfLetter(Lz), OfDigit(tens), OfDigit(ones))
+const zNames : List<Wire> = product<Digit, Digit, Wire>(zWire, digits, digits);
+// Challenge: "all wires starting with z"
+function startsZ(w : Wire) -> Bool = alnumEq(w.first, OfLetter(Lz))
+
+// Challenge: "combining the bits on all wires starting with z". The bits of the wires in `names`, one after the other, up to the last one that is on the device
+data Combined(d : Device)[names : List<Wire>, bits : List<Bool>] {
+    AllRead<names : List<Wire>>(none : (w : Wire, m : Elem<Wire>[w, names], on : OnDevice(d)[w]) -> Absurd) -> Combined(d)[names, Nil]
+  | ThenBit<w : Wire, names : List<Wire>, v : Bool, bits : List<Bool>>(here : Carries(d)[w, v], rest : Combined(d)[names, bits]) -> Combined(d)[Cons(w, names), Cons(v, bits)]
+}
+// ... and no wire that starts with z is left out because its name isn't in the list
+function Numbered(d : Device, names : List<Wire>) -> Type = (w : Wire, on : OnDevice(d)[w], z : IsTrue(startsZ(w))) -> Found<Wire>((n : Wire) => wireEq(w, n), names)
+
+// Challenge: "the three output bits form the binary number 100 which is equal to the decimal number 4". The least significant bit comes first
+function numberOf(bits : List<Bool>) -> Int = switch bits { Nil => 0; Cons(v, more) => (v ? 1 : 0) + 2 * numberOf(more); }
+
+// Challenge: "What decimal number does it output". There is a z00, so there is at least one bit
+data Shows(d : Device, names : List<Wire>, n : Int) {
+  MkShows(v : Bool, more : List<Bool>, bits : Combined(d)[names, Cons(v, more)], all : Numbered(d, names), value : Id<Int>[numberOf(Cons(v, more)), n])
+}
+// The answer: the number, and the proof that no other number fits
+data Answer(d : Device, names : List<Wire>) { MkAnswer(n : Int, erased ok : Shows(d, names, n), erased only : (m : Int, s : Shows(d, names, m)) -> Id<Int>[m, n]) }
+
+// ---------------------------------------------------------------------------
+// 2. One number only
+// ---------------------------------------------------------------------------
+
+// If no wire carries two values, two readings of the same names are the same bits: at each name both have a bit, or both have ended
+erased function sameBits(d : Device, one : OneValue(d), names : List<Wire>, us : List<Bool>, vs : List<Bool>, a : Combined(d)[names, us]) -> (b : Combined(d)[names, vs]) -> Id<List<Bool>>[us, vs] = switch a {
+  AllRead(none) => (b) => endsToo(d, names, vs, none, b);
+  ThenBit<w, rest, u, more>(here, later) => (b) => goesOn(d, one, w, rest, u, more, vs, here, later, b);
+}
+erased function endsToo(d : Device, names : List<Wire>, vs : List<Bool>, none : (w : Wire, m : Elem<Wire>[w, names], on : OnDevice(d)[w]) -> Absurd, b : Combined(d)[names, vs]) -> Id<List<Bool>>[Nil, vs] = switch b {
+  AllRead(none2) => Refl;
+  ThenBit<w, rest, v, more>(here, later) => switch none(w, Here, carriesOn(d, w, v, here)) { };
+}
+erased function goesOn(d : Device, one : OneValue(d), w : Wire, names : List<Wire>, u : Bool, more : List<Bool>, vs : List<Bool>, here : Carries(d)[w, u], later : Combined(d)[names, more], b : Combined(d)[Cons(w, names), vs])
+    -> Id<List<Bool>>[Cons(u, more), vs] = switch b {
+  AllRead(none) => switch none(w, Here, carriesOn(d, w, u, here)) { };
+  ThenBit<x, rest, v, more2>(here2, later2) => bitsMeet(u, v, more, more2, one(w, u, v, here, here2), sameBits(d, one, names, more, more2, later)(later2));
+}
+erased function bitsMeet(u : Bool, v : Bool, us : List<Bool>, vs : List<Bool>, e : Id<Bool>[u, v], es : Id<List<Bool>>[us, vs]) -> Id<List<Bool>>[Cons(u, us), Cons(v, vs)] = switch e { Refl => switch es { Refl => Refl; }; }
+
+// so there is one number
+erased function oneNumber(d : Device, names : List<Wire>, one : OneValue(d), n : Int, m : Int, a : Shows(d, names, n), b : Shows(d, names, m)) -> Id<Int>[m, n] = switch a { MkShows(u, us, ba, alla, ea) => switch b { MkShows(v, vs, bb, allb, eb) =>
+  trans(sym(eb), trans(cong((bits : List<Bool>) => numberOf(bits), sameBits(d, one, names, Cons(v, vs), Cons(u, us), bb)(ba)), ea)); }; }
+
+// ---------------------------------------------------------------------------
+// 3. The program
+// ---------------------------------------------------------------------------
+
+// Helper: the test "no wire of the device is one of these names"
+function notAmong(names : List<Wire>) -> (Wire) -> Bool = (w : Wire) => allWith<Wire>((n : Wire) => not(wireEq(w, n)), names)
+erased function noneAmong(d : Device, names : List<Wire>, ok : IsTrue(everyWire(d, notAmong(names))), w : Wire, m : Elem<Wire>[w, names], on : OnDevice(d)[w]) -> Absurd =
+  notBoth(wireEq(w, w), wireRefl(w), allWithElem<Wire>((n : Wire) => not(wireEq(w, n)), names, w, m)(wirePasses(d, notAmong(names), ok, w, on)))
+
+// Helper: the test "a wire that starts with z is one of these names"
+function numbered(names : List<Wire>) -> (Wire) -> Bool = (w : Wire) => startsZ(w) ? anyWith<Wire>((n : Wire) => wireEq(w, n), names) : true
+erased function numberedIs(d : Device, names : List<Wire>, ok : IsTrue(everyWire(d, numbered(names)))) -> Numbered(d, names) =
+  (w, on, z) => anyFound<Wire>((n : Wire) => wireEq(w, n), names)(whenZ(startsZ(w), anyWith<Wire>((n : Wire) => wireEq(w, n), names), wirePasses(d, numbered(names), ok, w, on), z))
+erased function whenZ(b : Bool, c : Bool, h : IsTrue(b ? c : true), hb : IsTrue(b)) -> IsTrue(c) { if (b) { return h; } return switch hb { }; }
+
+// Challenge: "combining the bits". Along the names: the table's signal for each, as long as there is one. After the last, no name of the rest may be on the device
+data Bits(d : Device, names : List<Wire>) { MkBits(bits : List<Bool>, erased ok : Combined(d)[names, bits]) }
+function readBits(d : Device, t : Tab<Wire, Signal(d)>, names : List<Wire>) -> Option<Bits(d, names)> = switch names {
+  Nil => endHere(d, Nil);
+  Cons(w, rest) => switch look(d, t, w) { None => endHere(d, Cons(w, rest)); Some(s) => bitHere(d, w, rest, s, readBits(d, t, rest)); };
+}
+function endHere(d : Device, names : List<Wire>) -> Option<Bits(d, names)> = whenTrue(everyWire(d, notAmong(names)), (ok) => Some(MkBits(Nil, AllRead((w, m, on) => noneAmong(d, names, ok, w, m, on)))), None)
+function bitHere(erased d : Device, w : Wire, erased rest : List<Wire>, s : Signal(d), later : Option<Bits(d, rest)>) -> Option<Bits(d, Cons(w, rest))> = switch later { None => None; Some(l) => switch l { MkBits(bits, okl) =>
+  switch s { MkSignal(x, v, oks) => whenTrue(wireEq(x, w), (h) => Some(MkBits(Cons(v, bits), ThenBit(moved(d, x, w, v, h, oks), okl))), None); }; }; }
+
+// The whole: each test once, and a reason if one fails
+data Outcome(d : Device, names : List<Wire>) { Refused(why : String) | Certified(answer : Answer(d, names)) }
+function certify(d : Device, t : Tab<Wire, Signal(d)>, names : List<Wire>) -> Outcome(d, names) =
+  whenTrue(closed(d, t), (okc) => whenTrue(everyWire(d, numbered(names)), (okn) => combine(d, names, oneValue(d, t, okc), numberedIs(d, names, okn), readBits(d, t, names)),
+    Refused("refused: a wire starts with z and isn't z and two digits")), Refused("refused: a wire gets two different values, or the search missed one"))
+function combine(erased d : Device, erased names : List<Wire>, erased one : OneValue(d), erased all : Numbered(d, names), bits : Option<Bits(d, names)>) -> Outcome(d, names) = switch bits {
+  None => Refused("refused: a wire that starts with z never gets a value, or a number is left out between two of them");
+  Some(b) => switch b { MkBits(vs, ok) => switch vs {
+    Nil => Refused("refused: no wire is called z00");
+    Cons(v, more) => Certified(answerOf(d, names, one, numberOf(Cons(v, more)), MkShows(v, more, ok, all, Refl))); }; };
+}
+function answerOf(erased d : Device, erased names : List<Wire>, erased one : OneValue(d), n : Int, erased s : Shows(d, names, n)) -> Answer(d, names) = MkAnswer(n, s, (m, other) => oneNumber(d, names, one, n, m, s, other))
+
+// ---------------------------------------------------------------------------
+// 4. Printing
+// ---------------------------------------------------------------------------
+
+// the text on the screen, and the proof that it is right: whatever number m the wires show, the text is m
+function shown(erased d : Device, erased names : List<Wire>, a : Answer(d, names)) -> String = showInt(a.n)
+erased function printed(d : Device, names : List<Wire>, a : Answer(d, names), m : Int, s : Shows(d, names, m)) -> Id<String>[shown(d, names, a), showInt(m)] = cong((z : Int) => showInt(z), sym(a.only(m, s)))
+
+effect function report(text : List<String>) -{IO}-> String = switch readDoc<Device>(deviceText, deviceOf, text) {
+  None => "refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00";
+  Some(r) => reportOn(r.doc, settle(r.doc)!);
+}
+function reportOn(d : Device, t : Tab<Wire, Signal(d)>) -> String = switch certify(d, t, zNames) { Refused(why) => why; Certified(a) => shown(d, zNames, a); }
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day24/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; }))!);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// 5. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The proofs say that the program meets the specification as written. The pins say that the specification is the puzzle's.
+
+// Challenge: "AND gates output 1 if both inputs are 1; if either input is 0, these gates output 0", and the same for OR and XOR. In the order 00, 01, 10, 11
+function truths(k : Kind) -> List<Bool> = Cons(output(k, false, false), Cons(output(k, false, true), Cons(output(k, true, false), Cons(output(k, true, true), Nil))))
+const andTruths : Id<List<Bool>>[truths(AndGate), Cons(false, Cons(false, Cons(false, Cons(true, Nil))))] = Refl;
+const orTruths : Id<List<Bool>>[truths(OrGate), Cons(false, Cons(true, Cons(true, Cons(true, Nil))))] = Refl;
+const xorTruths : Id<List<Bool>>[truths(XorGate), Cons(false, Cons(true, Cons(true, Cons(false, Nil))))] = Refl;
+
+// Challenge: the first example, read from its lines
+const smallLines : List<String> = Cons("x00: 1", Cons("x01: 1", Cons("x02: 1", Cons("y00: 0", Cons("y01: 1", Cons("y02: 0", Cons("",
+  Cons("x00 AND y00 -> z00", Cons("x01 XOR y01 -> z01", Cons("x02 OR y02 -> z02", Nil))))))))));
+function named(l : Alnum, d : Digit) -> Wire = MkWire(l, OfDigit(D0), OfDigit(d))
+const x : Alnum = OfLetter(Lx);
+const y : Alnum = OfLetter(Ly);
+const small : Device = MkDevice(
+  Cons(MkStart(named(x, D0), true), Cons(MkStart(named(x, D1), true), Cons(MkStart(named(x, D2), true),
+    Cons(MkStart(named(y, D0), false), Cons(MkStart(named(y, D1), true), Cons(MkStart(named(y, D2), false), Nil)))))),
+  Cons(MkGate(named(x, D0), AndGate, named(y, D0), zWire(D0, D0)), Cons(MkGate(named(x, D1), XorGate, named(y, D1), zWire(D0, D1)), Cons(MkGate(named(x, D2), OrGate, named(y, D2), zWire(D0, D2)), Nil))));
+const smallRead : Id<Device>[deviceOf(smallLines), small] = Refl;
+const smallWritten : IsTrue(sameLines(deviceText(small), smallLines)) = trivial;
+
+// Challenge: "z00 is the least significant bit, then z01, then z02, and so on"
+const firstNames : Id<List<String>>[map(wireText, takeNat(intToNat(12), zNames)), Cons("z00", Cons("z01", Cons("z02", Cons("z03", Cons("z04", Cons("z05",
+  Cons("z06", Cons("z07", Cons("z08", Cons("z09", Cons("z10", Cons("z11", Nil))))))))))))] = Refl;
+const lastName : Id<List<String>>[map(wireText, dropNat(intToNat(99), zNames)), Cons("z99", Nil)] = Refl;
+
+// Challenge: "Because gates wait for input, some wires need to start with a value", and the gates' outputs in the first example: 0, 0 and 1, each by the rules
+erased function smallZ00() -> Carries(small)[zWire(D0, D0), false] = FromGate(AndGate, Here, AtStart(Here), AtStart(There(There(There(Here)))))
+erased function smallZ01() -> Carries(small)[zWire(D0, D1), false] = FromGate(XorGate, There(Here), AtStart(There(Here)), AtStart(There(There(There(There(Here))))))
+erased function smallZ02() -> Carries(small)[zWire(D0, D2), true] = FromGate(OrGate, There(There(Here)), AtStart(There(There(Here))), AtStart(There(There(There(There(There(Here)))))))
+// Challenge: "Finally, combine these output bits: the binary number 100 ... is equal to the decimal number 4". The specification says 4 ...
+erased function smallShows() -> Shows(small, zNames, 4) = MkShows(false, Cons(false, Cons(true, Nil)),
+  ThenBit(smallZ00(), ThenBit(smallZ01(), ThenBit(smallZ02(), AllRead((w, m, on) => noneAmong(small, dropNat(intToNat(3), zNames), trivial, w, m, on))))), numberedIs(small, zNames, trivial), Refl)
+// ... so whatever answer the program gives for it, 4 is on the screen
+erased function smallPrinted(a : Answer(small, zNames)) -> Id<String>[shown(small, zNames, a), "4"] = printed(small, zNames, a, 4, smallShows())
+
+// Challenge: "Gates wait until both inputs are received". A gate that waits for itself never says anything: neither 0 nor 1 would be wrong for
+// `aaa AND aaa -> aaa` as an equation, but the wire carries nothing. The empty table passes the test, so nothing is carried
+const aaa : Wire = MkWire(OfLetter(La), OfLetter(La), OfLetter(La));
+const selfLoop : Device = MkDevice(Nil, Cons(MkGate(aaa, AndGate, aaa, aaa), Nil));
+erased function waitsForever(v : Bool, h : Carries(selfLoop)[aaa, v]) -> IsTrue(false) = carriedIn(selfLoop, Leaf, trivial, aaa, v, h)
+
+// Challenge: "all wires starting with z". A device with a wire zab shows no number: the wire has no place among the names
+const zab : Wire = MkWire(OfLetter(Lz), OfLetter(La), OfLetter(Lb));
+const stray : Device = MkDevice(Cons(MkStart(zWire(D0, D0), true), Cons(MkStart(zab, true), Nil)), Nil);
+erased function strayShowsNothing(n : Int, s : Shows(stray, zNames, n)) -> Absurd = switch s { MkShows(v, more, bits, all, value) => zabNotFound(all(zab, OfStart(There(Here)), trivial)); }
+erased function zabNotFound(f : Found<Wire>((n : Wire) => wireEq(zab, n), zNames)) -> Absurd = switch f { MkFound(n, m, ok) =>
+  notBoth(wireEq(zab, n), ok, allWithElem<Wire>((k : Wire) => not(wireEq(zab, k)), zNames, n, m)(trivial)); }
