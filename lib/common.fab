@@ -1,0 +1,162 @@
+// lib/common.fab: the things that two lists have in common.
+//
+//     import { InCommon, MkInCommon, sameCommon, swapCommon, commonPlaces, placesAmong, SameValue, MkSameValue, among, Common, MkCommon, common } from "../../lib/common.fab"
+//
+// Written here (2023 Day 4). `InCommon<A>(xs, ys, both)`: `both` lists exactly the things that are in xs and in ys, each of them once, in some order. How often a
+// thing stands in xs or in ys doesn't matter. It is a description, never run, and needs no equality test on A.
+//
+//   - `sameCommon`: two such lists have the same length, so "how many" has one answer. `swapCommon`: xs and ys may change places.
+//   - `commonPlaces`: if nothing stands in ys twice, the places of ys whose thing is in xs are such a list. Counting places is then the same as counting things.
+//     `placesAmong` is the instance with an equality test.
+//   - `common(val, same, law, xs, ys)`, the program: one pass over ys, a loop. The elements may be of a type of their own (a numeral, a record), and val says
+//     which thing an element stands for; `same` is a test for "stands for the same thing", right in both directions (`SameValue`). The result is a list of
+//     elements of ys whose things are `InCommon`, the last one found first. val is only in the types.
+//
+// Each element of ys is looked up in xs, and in the matches so far if it is there: at most |ys| * (|xs| + matches) tests.
+
+import { List, Cons, Nil, map, filter, lengthNat } from "fable:list"
+import { Nat, natLeq } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, sym, cong } from "fable:id"
+import { Or, InL, InR, orCase, And, andOf, andFst, andSnd, Decided, Passes, Fails, decideBool, idIsTrue, isTrueId, refute, firstTrue, laterTrue } from "./prop.fab"
+import { transport } from "./id.fab"
+import { natLeqAntisym } from "./natprops.fab"
+import { Elem, Here, elemCase, elemHead, elemStep, elemFilter, filterIn, filterPasses, Distinct, DNil } from "./elem.fab"
+import { fits, dconsOf, distinctFilter, notInNil } from "./howmany.fab"
+
+// ---------------------------------------------------------------------------
+// C1. The description
+// ---------------------------------------------------------------------------
+
+// a thing on both lists
+function OnBoth<A>(xs : List<A>, ys : List<A>, x : A) -> Prop = And(Elem<A>[x, xs], Elem<A>[x, ys])
+
+// all of them, each once
+data InCommon<A>(xs : List<A>, ys : List<A>, both : List<A>) {
+  MkInCommon(once : Distinct<A>[both], only : (x : A, m : Elem<A>[x, both]) -> OnBoth<A>(xs, ys, x), every : (x : A, h : OnBoth<A>(xs, ys, x)) -> Elem<A>[x, both])
+}
+
+// ONE NUMBER: two lists of the things in common are equally long
+erased function sameCommon<A>(xs : List<A>, ys : List<A>, us : List<A>, vs : List<A>, a : InCommon<A>(xs, ys, us), b : InCommon<A>(xs, ys, vs)) -> Id<Nat>[lengthNat(us), lengthNat(vs)] =
+  natLeqAntisym(lengthNat(us), lengthNat(vs),
+    isTrueId(natLeq(lengthNat(us), lengthNat(vs)), fits<A>(us, vs, a.once, (x, e) => b.every(x, a.only(x, e)))),
+    isTrueId(natLeq(lengthNat(vs), lengthNat(us)), fits<A>(vs, us, b.once, (x, e) => a.every(x, b.only(x, e)))))
+
+// what xs and ys have in common, ys and xs have in common
+erased function swapCommon<A>(xs : List<A>, ys : List<A>, both : List<A>, a : InCommon<A>(xs, ys, both)) -> InCommon<A>(ys, xs, both) =
+  MkInCommon(a.once, (x, e) => swapped<A>(xs, ys, x, a.only(x, e)), (x, h) => a.every(x, swapped<A>(ys, xs, x, h)))
+erased function swapped<A>(xs : List<A>, ys : List<A>, x : A, h : OnBoth<A>(xs, ys, x)) -> OnBoth<A>(ys, xs, x) =
+  andOf<Elem<A>[x, ys], Elem<A>[x, xs]>(andSnd<Elem<A>[x, xs], Elem<A>[x, ys]>(h), andFst<Elem<A>[x, xs], Elem<A>[x, ys]>(h))
+
+// PLACES OR THINGS: with nothing twice in ys, the places of ys whose thing is in xs (by a test t that is right about xs) are the things in common
+erased function commonPlaces<A>(xs : List<A>, ys : List<A>, t : (A) -> Bool, once : Distinct<A>[ys],
+    sound : (x : A, h : IsTrue(t(x))) -> Elem<A>[x, xs], complete : (x : A, m : Elem<A>[x, xs]) -> IsTrue(t(x))) -> InCommon<A>(xs, ys, filter<A>(t, ys)) =
+  MkInCommon(distinctFilter<A>(t, ys)(once),
+    (x, e) => andOf<Elem<A>[x, xs], Elem<A>[x, ys]>(sound(x, filterPasses<A>(t, x, ys)(e)), filterIn<A>(t, x, ys)(e)),
+    (x, h) => elemFilter<A>(t, x, ys, andSnd<Elem<A>[x, xs], Elem<A>[x, ys]>(h))(complete(x, andFst<Elem<A>[x, xs], Elem<A>[x, ys]>(h))))
+
+// ---------------------------------------------------------------------------
+// C2. Looking an element up
+// ---------------------------------------------------------------------------
+
+// `same` says yes exactly when two elements stand for the same thing
+data SameValue<A, B>(val : (B) -> A, same : (B, B) -> Bool) {
+  MkSameValue(sound : (x : B, y : B, h : IsTrue(same(x, y))) -> Id<A>[val(x), val(y)], complete : (x : B, y : B, e : Id<A>[val(x), val(y)]) -> IsTrue(same(x, y)))
+}
+
+// is there an element that stands for the same thing as x? A loop
+function among<B>(same : (B, B) -> Bool, x : B, ys : List<B>) -> Bool = switch ys { Nil => false; Cons(y, rest) => same(x, y) ? true : among<B>(same, x, rest); }
+
+erased function amongIn<A, B>(val : (B) -> A, same : (B, B) -> Bool, law : SameValue<A, B>(val, same), x : B, ys : List<B>) -> (h : IsTrue(among<B>(same, x, ys))) -> Elem<A>[val(x), map<B, A>(val, ys)] = switch ys {
+  Nil => (h) => switch h { };
+  Cons(y, rest) => amongBy<A, B>(val, x, y, rest, same(x, y), among<B>(same, x, rest), (h) => law.sound(x, y, h), (h) => amongIn<A, B>(val, same, law, x, rest)(h));
+}
+erased function amongBy<A, B>(val : (B) -> A, x : B, y : B, rest : List<B>, s : Bool, r : Bool, here : (h : IsTrue(s)) -> Id<A>[val(x), val(y)],
+    later : (h : IsTrue(r)) -> Elem<A>[val(x), map<B, A>(val, rest)]) -> (h : IsTrue(s ? true : r)) -> Elem<A>[val(x), map<B, A>(val, Cons(y, rest))] {
+  if (s) { return (h) => elemHead<A>(val(x), val(y), map<B, A>(val, rest), here(h)); }
+  return (h) => elemStep<A>(val(x), val(y), map<B, A>(val, rest), later(h));
+}
+erased function inAmong<A, B>(val : (B) -> A, same : (B, B) -> Bool, law : SameValue<A, B>(val, same), x : B, ys : List<B>) -> (m : Elem<A>[val(x), map<B, A>(val, ys)]) -> IsTrue(among<B>(same, x, ys)) = switch ys {
+  Nil => (m) => notInNil<A, IsTrue(false)>(val(x), m);
+  Cons(y, rest) => (m) => elemCase<A, IsTrue(among<B>(same, x, Cons(y, rest)))>(val(x), val(y), map<B, A>(val, rest), m)(
+    (e) => firstTrue(same(x, y), among<B>(same, x, rest), law.complete(x, y, e)))(
+    (later) => laterTrue(same(x, y), among<B>(same, x, rest), inAmong<A, B>(val, same, law, x, rest)(later)));
+}
+// a "no" is right too
+erased function notAmong<A, B>(val : (B) -> A, same : (B, B) -> Bool, law : SameValue<A, B>(val, same), x : B, ys : List<B>, no : Id<Bool>[among<B>(same, x, ys), false],
+    m : Elem<A>[val(x), map<B, A>(val, ys)]) -> Absurd = refute(among<B>(same, x, ys), no, inAmong<A, B>(val, same, law, x, ys)(m))
+
+// `commonPlaces` with this test: with nothing twice in ys, filter ys by "it is among xs" and nothing is missing or there twice
+erased function mapSelf<A>(xs : List<A>) -> Id<List<A>>[map<A, A>((x : A) => x, xs), xs] = switch xs { Nil => Refl; Cons(x, rest) => cong((z : List<A>) => Cons<A>(x, z), mapSelf<A>(rest)); }
+erased function placesAmong<A>(same : (A, A) -> Bool, law : SameValue<A, A>((x : A) => x, same), xs : List<A>, ys : List<A>, once : Distinct<A>[ys])
+    -> InCommon<A>(xs, ys, filter<A>((y : A) => among<A>(same, y, xs), ys)) =
+  commonPlaces<A>(xs, ys, (y : A) => among<A>(same, y, xs), once,
+    (x, h) => transport<List<A>>((z : List<A>) => Elem<A>[x, z], mapSelf<A>(xs))(amongIn<A, A>((y : A) => y, same, law, x, xs)(h)),
+    (x, m) => inAmong<A, A>((y : A) => y, same, law, x, xs)(transport<List<A>>((z : List<A>) => Elem<A>[x, z], sym(mapSelf<A>(xs)))(m)))
+
+// ---------------------------------------------------------------------------
+// C3. The program
+// ---------------------------------------------------------------------------
+
+// The state of the loop: `found` so far, `rest` still to do. What is found is in common, and what is in common is found or still to come
+data Sofar<A>(xs : List<A>, ys : List<A>, found : List<A>, rest : List<A>) {
+  MkSofar(once : Distinct<A>[found], only : (x : A, m : Elem<A>[x, found]) -> OnBoth<A>(xs, ys, x),
+    part : (x : A, m : Elem<A>[x, rest]) -> Elem<A>[x, ys], left : (x : A, h : OnBoth<A>(xs, ys, x)) -> Or(Elem<A>[x, found], Elem<A>[x, rest]))
+}
+erased function atStart<A>(xs : List<A>, ys : List<A>) -> Sofar<A>(xs, ys, Nil, ys) =
+  MkSofar(DNil, (x, m) => notInNil<A, OnBoth<A>(xs, ys, x)>(x, m), (x, m) => m, (x, h) => InR(andSnd<Elem<A>[x, xs], Elem<A>[x, ys]>(h)))
+erased function atEnd<A>(xs : List<A>, ys : List<A>, found : List<A>, s : Sofar<A>(xs, ys, found, Nil)) -> InCommon<A>(xs, ys, found) =
+  MkInCommon(s.once, (x, m) => s.only(x, m),
+    (x, h) => orCase<Elem<A>[x, found], Elem<A>[x, Nil], Elem<A>[x, found]>(s.left(x, h))((m) => m)((m) => notInNil<A, Elem<A>[x, found]>(x, m)))
+// y is passed over, because it is found already or because it isn't in xs. Either way: if it is in common, it is found
+erased function passOver<A>(xs : List<A>, ys : List<A>, found : List<A>, y : A, rest : List<A>, s : Sofar<A>(xs, ys, found, Cons(y, rest)),
+    known : (m : Elem<A>[y, xs]) -> Elem<A>[y, found]) -> Sofar<A>(xs, ys, found, rest) =
+  MkSofar(s.once, (x, m) => s.only(x, m), (x, m) => s.part(x, elemStep<A>(x, y, rest, m)),
+    (x, h) => orCase<Elem<A>[x, found], Elem<A>[x, Cons(y, rest)], Or(Elem<A>[x, found], Elem<A>[x, rest])>(s.left(x, h))((m) => InL(m))(
+      (m) => elemCase<A, Or(Elem<A>[x, found], Elem<A>[x, rest])>(x, y, rest, m)(
+        (e) => InL(transport<A>((z : A) => Elem<A>[z, found], sym(e))(known(transport<A>((z : A) => Elem<A>[z, xs], e)(andFst<Elem<A>[x, xs], Elem<A>[x, ys]>(h))))))(
+        (later) => InR(later))))
+// y is new
+erased function takeIt<A>(xs : List<A>, ys : List<A>, found : List<A>, y : A, rest : List<A>, s : Sofar<A>(xs, ys, found, Cons(y, rest)), wins : Elem<A>[y, xs],
+    fresh : (m : Elem<A>[y, found]) -> Absurd) -> Sofar<A>(xs, ys, Cons(y, found), rest) =
+  MkSofar(dconsOf<A>(y, found, (m) => fresh(m), s.once),
+    (x, m) => elemCase<A, OnBoth<A>(xs, ys, x)>(x, y, found, m)(
+      (e) => transport<A>((z : A) => OnBoth<A>(xs, ys, z), sym(e))(andOf<Elem<A>[y, xs], Elem<A>[y, ys]>(wins, s.part(y, Here))))((later) => s.only(x, later)),
+    (x, m) => s.part(x, elemStep<A>(x, y, rest, m)),
+    (x, h) => orCase<Elem<A>[x, found], Elem<A>[x, Cons(y, rest)], Or(Elem<A>[x, Cons(y, found)], Elem<A>[x, rest])>(s.left(x, h))((m) => InL(elemStep<A>(x, y, found, m)))(
+      (m) => elemCase<A, Or(Elem<A>[x, Cons(y, found)], Elem<A>[x, rest])>(x, y, rest, m)((e) => InL(elemHead<A>(x, y, found, e)))((later) => InR(later))))
+
+// elements that stand for exactly the things in common, each once
+data Common<A, B>(val : (B) -> A, xs : List<B>, ys : List<B>) {
+  MkCommon(found : List<B>, erased ok : InCommon<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found)))
+}
+function common<A, B>(erased val : (B) -> A, same : (B, B) -> Bool, erased law : SameValue<A, B>(val, same), xs : List<B>, ys : List<B>) -> Common<A, B>(val, xs, ys) =
+  commonFrom<A, B>(val, same, law, xs, ys, Nil<B>, ys, atStart<A>(map<B, A>(val, xs), map<B, A>(val, ys)))
+function commonFrom<A, B>(erased val : (B) -> A, same : (B, B) -> Bool, erased law : SameValue<A, B>(val, same), xs : List<B>, erased ys : List<B>, found : List<B>, rest : List<B>,
+    erased s : Sofar<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), map<B, A>(val, rest))) -> Common<A, B>(val, xs, ys) = switch rest {
+  Nil => MkCommon<A, B, val, xs, ys>(found, atEnd<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), s));
+  Cons(y, more) => switch decideBool(among<B>(same, y, xs)) {
+    Fails(no) => commonFrom<A, B>(val, same, law, xs, ys, found, more, loses<A, B>(val, same, law, xs, ys, found, y, more, s, no));
+    Passes(yes) => switch decideBool(among<B>(same, y, found)) {
+      Passes(again) => commonFrom<A, B>(val, same, law, xs, ys, found, more, repeats<A, B>(val, same, law, xs, ys, found, y, more, s, again));
+      Fails(new1) => commonFrom<A, B>(val, same, law, xs, ys, Cons(y, found), more, matches<A, B>(val, same, law, xs, ys, found, y, more, s, yes, new1));
+    };
+  };
+}
+// the three steps, from the answers of the tests
+erased function loses<A, B>(val : (B) -> A, same : (B, B) -> Bool, law : SameValue<A, B>(val, same), xs : List<B>, ys : List<B>, found : List<B>, y : B, more : List<B>,
+    s : Sofar<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), map<B, A>(val, Cons(y, more))), no : Id<Bool>[among<B>(same, y, xs), false])
+    -> Sofar<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), map<B, A>(val, more)) =
+  passOver<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), val(y), map<B, A>(val, more), s, (m) => switch notAmong<A, B>(val, same, law, y, xs, no, m) { })
+erased function repeats<A, B>(val : (B) -> A, same : (B, B) -> Bool, law : SameValue<A, B>(val, same), xs : List<B>, ys : List<B>, found : List<B>, y : B, more : List<B>,
+    s : Sofar<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), map<B, A>(val, Cons(y, more))), again : Id<Bool>[among<B>(same, y, found), true])
+    -> Sofar<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), map<B, A>(val, more)) =
+  passOver<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), val(y), map<B, A>(val, more), s,
+    (m) => amongIn<A, B>(val, same, law, y, found)(idIsTrue(among<B>(same, y, found), again)))
+erased function matches<A, B>(val : (B) -> A, same : (B, B) -> Bool, law : SameValue<A, B>(val, same), xs : List<B>, ys : List<B>, found : List<B>, y : B, more : List<B>,
+    s : Sofar<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), map<B, A>(val, Cons(y, more))), yes : Id<Bool>[among<B>(same, y, xs), true],
+    fresh : Id<Bool>[among<B>(same, y, found), false]) -> Sofar<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, Cons(y, found)), map<B, A>(val, more)) =
+  takeIt<A>(map<B, A>(val, xs), map<B, A>(val, ys), map<B, A>(val, found), val(y), map<B, A>(val, more), s,
+    amongIn<A, B>(val, same, law, y, xs)(idIsTrue(among<B>(same, y, xs), yes)), (m) => notAmong<A, B>(val, same, law, y, found, fresh, m))
+
+export { OnBoth, InCommon, MkInCommon, sameCommon, swapCommon, commonPlaces, SameValue, MkSameValue, among, amongIn, inAmong, notAmong, placesAmong, Common, MkCommon, common }

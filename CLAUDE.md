@@ -297,6 +297,8 @@ From 2023 Day 3: `sumover.fab` (`SumOver(P, value, n)`: n is the sum of the valu
 `ringmap.fab` (`ringMap(f, g)`: a grid mapped by a function that also sees the eight neighbours, one walk, with `ringMapAt`: what is at every place), `nextplace.fab` (a walk in reading order: what is before the next place, one column on, `nextRight`, or one row on, `nextDown`).
 From its part 2: `exactly.fab` (`Exactly(P, f, vs)`: vs are the values f(x) of exactly the things with the property P, each thing once; `noneExactly`, `oneExactly`, `joinExactly`, `sameExactly`, `exactlyLength`), `gridsum.fab` (`gridSum`, a grid of `Int`s added up, a loop; `gridSumIs`: if the number at each
 place is the sum over the things at that place, and nothing stands off the grid, it is the `SumOver` of all of them), `backring.fab` (`backRing`: q is around p exactly when p is around q, for `eight`), `singleSumOver`, `addSumOver` (`sumover.fab`; one thing, two disjoint kinds).
+From 2023 Day 4: `common.fab` (`InCommon(xs, ys, both)`: both lists exactly the things on two lists, each once; `sameCommon`: all such lists are equally long; `swapCommon`; `placesAmong`: with nothing twice in ys, counting places is counting things; `common`: the program, a loop,
+for elements that stand for a value, with a test that is right in both directions, `SameValue`), `padded.fab` (`Padded`: a number with the spaces in front of it, so that aligned columns of any width print back; `samePad` with `samePadSound`, `samePadComplete`, `padsText`, `padsGuess`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -578,7 +580,8 @@ theorem about the specification alone (its comparisons hold exactly when a handf
 "the fewest of each" as a point that works and is at most every point that works in all directions at once, its existence a theorem, from a maximum described by its bounds (at most m exactly when every element is) (2023 Day 2 part 2), and "the sum of all things with a property" as a list of exactly these things, each once, that only the proof sees, with a loop invariant in the specification's own words (the sum over those that start
 before this place in reading order), so that no two recursive functions are ever compared and nothing is tested at run time (2023 Day 3), and things
 counted by what is seen of them (several digits of one number around a place), with the place where a number starts as the name that tells whether two digits belong to one number, a list whose type says that it has the values of exactly the things with a property, each once, and a sum over a grid from one statement
-per place (2023 Day 3 part 2).
+per place (2023 Day 3 part 2), and an intersection as a description (exactly the things on both lists, each once) that many lists fit, all equally long, found by a loop whose invariant is "in common means found or still to come", and an accumulator that carries the equation saying what it is, in place of a
+proof that two recursive functions agree (2023 Day 4).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2619,6 +2622,15 @@ effect function main() -{IO}-> Unit {
 - **`natEq` is in `fable:nat` and in `lib/nat.fab`**, and a proof that meets both is ``budget error: conversion nested too deeply (kernel depth budget 103) … (while comparing a call of `…lib.nat.natEq` with a call of `Nat has Eq.eq` …)``. Import `lib/nat.fab`'s: our lemmas are about that one.
 - **`fable:intprops` can be too much for a day** (the checker's stack, 2024 Day 12), here for one law, `natToInt` of a product. Multiply in `Bin` (`mulSound`) and convert once (`binIntOk`). The day still needs between 880 and 920 KB of stack, of node's default of about 984: as close as 2024 Day 12.
 - **Never wait with `pgrep -f` for a script whose name is in the waiting command** (2024 Day 19 part 2): we did it again, and the wait never ended. Keep the process id (`echo $! > pid`).
+
+### The release, 0.48.1 (2023 Day 4)
+
+- **Let an accumulator carry its equation.** `doubled(k, m, v, e : Id<Int>[v, worth(S(m))]) -> Worth(shift(k, S(m)))` with m and e erased: each step is one `cong`, no `Id` between the loop and `worth` is ever stated, and the JavaScript has k and v only. `shift` in the result makes the
+  step's type the next call's by computation; `shiftS` and `shiftZ` bring it back to a plain number once, at the end.
+- **Keep the spaces in the value when columns are aligned.** The example's card numbers are one column wide, the input's three. A printer with a fixed width refuses one of them; `Padded` prints back at any width. At least one space must be part of the type, or `4148` could be two numbers.
+- **When a puzzle leaves a case open that the input doesn't have, prove that the readings agree there** (`countPlaces`: no number twice), and pin the one you chose on the case where they differ.
+- **Look for a symmetry of the question** (2024 Day 18): "on both lists" can't tell the two lists apart, so exchanging them in printer and reader checks and prints 22897. Only a pin of the text and the matches holds it.
+- **A deleted field is refused as `` `InCommon` has no field once ``**, wherever it is used. That says that a proof reads the field, not that the theorem needs it (2023 Day 3 part 2).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

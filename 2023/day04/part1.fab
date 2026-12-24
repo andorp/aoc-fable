@@ -1,0 +1,222 @@
+// 2023 Day 4, part 1: what a pile of scratchcards is worth.
+//
+//   fable run 2023/day04/part1.fab 2023/day04/example   # 13
+//   fable run 2023/day04/part1.fab 2023/day04/input
+//
+// The tutorial is 2023/day04/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2023/day04/part1.md)
+// ===========================================================================
+//
+//   (a) "each card has two lists of numbers separated by a vertical bar (|): a list of winning
+//        numbers and then a list of numbers you have"
+//                              -> `Card`; read by printing back               (sections 1, 4)
+//   (b) "figure out which of the numbers you have appear in the list of winning numbers"
+//                              -> `InCommon(winning(c), have(c), both)`: `both` lists the numbers
+//                                 that are on both lists, all of them, each once (section 1)
+//   (c) "The first match makes the card worth one point and each match after the first doubles
+//        the point value of that card."
+//                              -> `worth`                                      (section 1)
+//   (d) "How many points are they worth in total?"
+//                              -> `SumsTo(Points)`, and `reportOnly`: it is what is printed
+//                                                                              (sections 1, 3)
+//
+// The puzzle doesn't say what a number is worth that a card lists twice. We read "which of the numbers" as a
+// question about numbers, not about places: such a number is one match. On a card without repeats it makes no difference
+// (`countPlaces`), and no card of the input has any.
+//
+// Checked, not assumed: that every line has the form of the example. How the numbers are aligned is up to the file.
+//
+// Everything about the sum is proven, for every pile of cards. There is no run-time test of the
+// answer, only of the reading.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, filter, reverse, lengthNat } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { shift, natEq } from "../../lib/nat.fab"
+import { natSound, natEqOf, shiftS, shiftZ } from "../../lib/natprops.fab"
+import { lenMap } from "../../lib/list.fab"
+import { Distinct } from "../../lib/elem.fab"
+import { InCommon, sameCommon, swapCommon, placesAmong, SameValue, MkSameValue, among, Common, MkCommon, common } from "../../lib/common.fab"
+import { SumsTo, oneSumTo, Has, MkHas, EverySum, sumEvery } from "../../lib/relsum.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, numOfDigits } from "../../lib/decimal.fab"
+import { Padded, MkPadded, padValue, samePad, samePadSound, samePadComplete, padText, padsText, padsGuess } from "../../lib/padded.fab"
+import { Read, readBack, exactLines, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "each card has two lists of numbers": as they are written, each number with the spaces in front of it
+data Card { MkCard(id : Padded, winners : List<Padded>, mine : List<Padded>) }
+
+// Challenge: "a list of winning numbers and then a list of numbers you have"
+function winning(c : Card) -> List<Nat> = switch c { MkCard(id, ws, hs) => map(padValue, ws); }
+function have(c : Card) -> List<Nat> = switch c { MkCard(id, ws, hs) => map(padValue, hs); }
+
+// Challenge: "The first match makes the card worth one point and each match after the first doubles the point value of that card."
+function worth(matches : Nat) -> Int = switch matches { Z => 0; S(k) => switch k { Z => 1; S(j) => 2 * worth(k); }; }
+
+// Challenge: "card 1 has five winning numbers and eight numbers you have. Of the numbers you have, four of them are winning numbers! That means card 1 is
+// worth 8 points": `both` are the numbers that are on both lists, and v is what so many matches are worth
+data Points(c : Card, v : Int) { MkPoints(both : List<Nat>, all : InCommon<Nat>(winning(c), have(c), both), is : Id<Int>[v, worth(lengthNat(both))]) }
+
+// A CARD IS WORTH ONE NUMBER OF POINTS
+erased function onePoints(c : Card, v : Int, w : Int, p : Points(c, v), q : Points(c, w)) -> Id<Int>[v, w] = switch p {
+  MkPoints(us, a, ev) => switch q {
+    MkPoints(vs, b, ew) => trans(ev, trans(cong((n : Nat) => worth(n), sameCommon<Nat>(winning(c), have(c), us, vs, a, b)), sym(ew)));
+  };
+}
+
+// The two lists play the same part: a card with its lists exchanged is worth as much. So no answer can tell which list is which
+function exchanged(c : Card) -> Card = switch c { MkCard(id, ws, hs) => MkCard(id, hs, ws); }
+erased function exchangedSame(c : Card, v : Int, p : Points(c, v)) -> Points(exchanged(c), v) = switch c {
+  MkCard(id, ws, hs) => switch p { MkPoints(both, all, is) => MkPoints(both, swapCommon<Nat>(map(padValue, ws), map(padValue, hs), both, all), is); };
+}
+
+// Our reading and the other one: if you have no number twice, the places of your list where a winning number stands are as many as the matches
+function wins(c : Card) -> (Nat) -> Bool = (n : Nat) => among<Nat>(natEq, n, winning(c))
+erased function countPlaces(c : Card, once : Distinct<Nat>[have(c)]) -> Points(c, worth(lengthNat(filter<Nat>(wins(c), have(c))))) =
+  MkPoints(filter<Nat>(wins(c), have(c)),
+    placesAmong<Nat>(natEq, MkSameValue((x, y, h) => natSound(x, y, h), (x, y, e) => natEqOf(x, y, e)), winning(c), have(c), once), Refl)
+
+// ---------------------------------------------------------------------------
+// 2. The program
+// ---------------------------------------------------------------------------
+
+// Helper: `samePad` says yes exactly when two numbers are equal
+erased function samePadLaw() -> SameValue<Nat, Padded>(padValue, samePad) = MkSameValue((x, y, h) => samePadSound(x, y, h), (x, y, e) => samePadComplete(x, y, e))
+// Challenge: "which of the numbers you have appear in the list of winning numbers": lib/common.fab's `common`, one pass over the numbers you have
+function winners(c : Card) -> List<Padded> = switch c { MkCard(id, ws, hs) => ws; }
+function mine(c : Card) -> List<Padded> = switch c { MkCard(id, ws, hs) => hs; }
+function matches(c : Card) -> Common<Nat, Padded>(padValue, winners(c), mine(c)) = common<Nat, Padded>(padValue, samePad, samePadLaw(), winners(c), mine(c))
+
+// Helper: n matches, and what they are worth
+data Worth(n : Nat) { MkWorth(v : Int, erased is : Id<Int>[v, worth(n)]) }
+// Challenge: "each match after the first doubles the point value": k more matches, after m + 1 of them that are worth v. A loop
+function doubled(k : Nat, erased m : Nat, v : Int, erased e : Id<Int>[v, worth(S(m))]) -> Worth(shift(k, S(m))) = switch k {
+  Z => MkWorth(v, e);
+  S(j) => doubled(j, S(m), 2 * v, cong((z : Int) => 2 * z, e));
+}
+// Challenge: "The first match makes the card worth one point"
+function worthOf(n : Nat) -> Worth(n) = switch n { Z => MkWorth(0, Refl); S(k) => afterFirst(k, doubled(k, Z, 1, Refl)); }
+function afterFirst(erased k : Nat, w : Worth(shift(k, S(Z)))) -> Worth(S(k)) = switch w {
+  MkWorth(v, e) => MkWorth(v, trans(e, cong((n : Nat) => worth(n), trans(shiftS(k, Z), cong((n : Nat) => S(n), shiftZ(k))))));
+}
+
+// Challenge: "That means card 1 is worth 8 points": the points of any card, with their proof
+function points(c : Card) -> Has<Card>(Points, c) = switch c { MkCard(id, ws, hs) => pointsBy(id, ws, hs, matches(MkCard(id, ws, hs))); }
+function pointsBy(erased id : Padded, erased ws : List<Padded>, erased hs : List<Padded>, m : Common<Nat, Padded>(padValue, ws, hs)) -> Has<Card>(Points, MkCard(id, ws, hs)) = switch m {
+  MkCommon(found, ok) => pointsOf(id, ws, hs, found, ok, worthOf(lengthNat(found)));
+}
+function pointsOf(erased id : Padded, erased ws : List<Padded>, erased hs : List<Padded>, erased found : List<Padded>,
+    erased ok : InCommon<Nat>(map(padValue, ws), map(padValue, hs), map(padValue, found)), w : Worth(lengthNat(found))) -> Has<Card>(Points, MkCard(id, ws, hs)) = switch w {
+  MkWorth(v, e) => MkHas<Card, Points, MkCard(id, ws, hs)>(v, MkPoints(map(padValue, found), ok, trans(e, cong((n : Nat) => worth(n), sym(lenMap<Padded, Nat>(padValue, found))))));
+}
+
+// ---------------------------------------------------------------------------
+// 3. What is printed
+// ---------------------------------------------------------------------------
+
+// Challenge: "How many points are they worth in total?"
+function total(cards : List<Card>) -> EverySum<Card>(Points, cards) = sumEvery<Card>(Points, points, cards)
+function report(cards : List<Card>) -> String = showInt(total(cards).n)
+
+// WHATEVER THE CARDS ARE WORTH IN TOTAL, THAT IS THE TEXT; and there is always such a total.
+erased function reportOnly(cards : List<Card>, n : Int, s : SumsTo<Card>(Points)[cards, n]) -> Id<String>[report(cards), showInt(n)] =
+  cong((z : Int) => showInt(z), oneSumTo<Card>(Points, (c, v, w, p, q) => onePoints(c, v, w, p, q), cards, total(cards).n, n, total(cards).ok)(s))
+erased function totalIs(cards : List<Card>) -> SumsTo<Card>(Points)[cards, total(cards).n] = total(cards).ok
+
+// ---------------------------------------------------------------------------
+// 4. Reading the cards
+// ---------------------------------------------------------------------------
+//
+// The printer is the grammar. The reader may be wrong: a line that doesn't print back as it was is refused
+// (lib/reading.fab).
+
+// Challenge: "Card 1: 41 48 83 86 17 | 83 86  6 31 17  9 48 53"
+function cardText(c : Card) -> String = switch c { MkCard(id, ws, hs) => `Card${padText(id)}:${padsText(ws)} |${padsText(hs)}`; }
+
+// Helper: the guess. What isn't there is read as something that prints differently
+function cardGuess(line : String) -> Card = cardOfParts(stringSplit(line, ":"))
+function cardOfParts(ps : List<String>) -> Card = cardOfLists(padsGuess(word(ps, 0)), stringSplit(word(ps, 1), " |"))
+function cardOfLists(ids : List<Padded>, ls : List<String>) -> Card =
+  MkCard(switch ids { Nil => MkPadded(Z, numOfDigits(D0, Nil)); Cons(x, rest) => x; }, padsGuess(word(ls, 0)), padsGuess(word(ls, 1)))
+
+// Helper: the challenge doesn't say what to do with a line that is no card; we name the first one
+function refusal(at : Int, lines : List<String>) -> String = switch lines {
+  Nil => "refused: the lines don't read as cards";
+  Cons(l, rest) => eq(cardText(cardGuess(l)), l) ? refusal(at + 1, rest) : `refused: line ${showInt(at)} is not a card: "${l}"`;
+}
+// Helper: what a part prints for its cards, or the refusal
+function answer(text : (List<Card>) -> String, lines : List<String>) -> String = printed(text, lines, readBack<Card>(cardText, cardGuess, lines))
+function printed(text : (List<Card>) -> String, lines : List<String>, r : Option<Read<Card>(cardText, lines)>) -> String = switch r { None => refusal(1, lines); Some(cards) => text(cards.items); }
+
+// ---------------------------------------------------------------------------
+// 5. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The program is proven to follow the specification. These lines hold the specification to the puzzle's text.
+
+// Helper: numbers as in the example, aligned in two columns
+function one(d : Digit) -> Padded = MkPadded(S(Z), numOfDigits(d, Nil))
+function two(d : Digit, e : Digit) -> Padded = MkPadded(Z, numOfDigits(d, Cons(e, Nil)))
+function id(d : Digit) -> Padded = MkPadded(Z, numOfDigits(d, Nil))
+function list5(a : Padded, b : Padded, c : Padded, d : Padded, e : Padded) -> List<Padded> = Cons(a, Cons(b, Cons(c, Cons(d, Cons(e, Nil)))))
+function list8(a : Padded, b : Padded, c : Padded, d : Padded, e : Padded, f : Padded, g : Padded, h : Padded) -> List<Padded> = Cons(a, Cons(b, Cons(c, list5(d, e, f, g, h))))
+
+// Challenge: the six cards of the example, written out
+const card1 : Card = MkCard(id(D1), list5(two(D4, D1), two(D4, D8), two(D8, D3), two(D8, D6), two(D1, D7)),
+  list8(two(D8, D3), two(D8, D6), one(D6), two(D3, D1), two(D1, D7), one(D9), two(D4, D8), two(D5, D3)));
+const card2 : Card = MkCard(id(D2), list5(two(D1, D3), two(D3, D2), two(D2, D0), two(D1, D6), two(D6, D1)),
+  list8(two(D6, D1), two(D3, D0), two(D6, D8), two(D8, D2), two(D1, D7), two(D3, D2), two(D2, D4), two(D1, D9)));
+const card3 : Card = MkCard(id(D3), list5(one(D1), two(D2, D1), two(D5, D3), two(D5, D9), two(D4, D4)),
+  list8(two(D6, D9), two(D8, D2), two(D6, D3), two(D7, D2), two(D1, D6), two(D2, D1), two(D1, D4), one(D1)));
+const card4 : Card = MkCard(id(D4), list5(two(D4, D1), two(D9, D2), two(D7, D3), two(D8, D4), two(D6, D9)),
+  list8(two(D5, D9), two(D8, D4), two(D7, D6), two(D5, D1), two(D5, D8), one(D5), two(D5, D4), two(D8, D3)));
+const card5 : Card = MkCard(id(D5), list5(two(D8, D7), two(D8, D3), two(D2, D6), two(D2, D8), two(D3, D2)),
+  list8(two(D8, D8), two(D3, D0), two(D7, D0), two(D1, D2), two(D9, D3), two(D2, D2), two(D8, D2), two(D3, D6)));
+const card6 : Card = MkCard(id(D6), list5(two(D3, D1), two(D1, D8), two(D1, D3), two(D5, D6), two(D7, D2)),
+  list8(two(D7, D4), two(D7, D7), two(D1, D0), two(D2, D3), two(D3, D5), two(D6, D7), two(D3, D6), two(D1, D1)));
+const pile : List<Card> = Cons(card1, Cons(card2, Cons(card3, Cons(card4, Cons(card5, Cons(card6, Nil))))));
+// they are the lines of the puzzle
+const pileLines : Id<List<String>>[map(cardText, pile), Cons("Card 1: 41 48 83 86 17 | 83 86  6 31 17  9 48 53", Cons("Card 2: 13 32 20 16 61 | 61 30 68 82 17 32 24 19",
+  Cons("Card 3:  1 21 53 59 44 | 69 82 63 72 16 21 14  1", Cons("Card 4: 41 92 73 84 69 | 59 84 76 51 58  5 54 83", Cons("Card 5: 87 83 26 28 32 | 88 30 70 12 93 22 82 36",
+  Cons("Card 6: 31 18 13 56 72 | 74 77 10 23 35 67 36 11", Nil))))))] = Refl;
+
+// Helper: the matches of a card as text, in the order of your list
+function matchText(c : Card) -> List<String> = map(padText, reverse(matches(c).found))
+// Challenge: "four of them (48, 83, 17, and 86) are winning numbers!", "Card 2 has two winning numbers (32 and 61)", "Card 3 has two winning numbers (1 and 21)",
+// "Card 4 has one winning number (84)", "Card 5 has no winning numbers", "Card 6 has no winning numbers"
+const pileMatches : Id<List<List<String>>>[map(matchText, pile), Cons(Cons(" 83", Cons(" 86", Cons(" 17", Cons(" 48", Nil)))), Cons(Cons(" 61", Cons(" 32", Nil)),
+  Cons(Cons(" 21", Cons("  1", Nil)), Cons(Cons(" 84", Nil), Cons(Nil, Cons(Nil, Nil))))))] = Refl;
+// Challenge: "card 1 is worth 8 points", cards 2 and 3 "2 points" each, card 4 "1 point", cards 5 and 6 "no points"
+function pointsAre(c : Card) -> Int = switch points(c) { MkHas(v, has) => v; }
+const pilePoints : Id<List<Int>>[map(pointsAre, pile), Cons(8, Cons(2, Cons(2, Cons(1, Cons(0, Cons(0, Nil))))))] = Refl;
+// Challenge: "this pile of scratchcards is worth 13 points"
+const pileTotal : Id<String>[report(pile), "13"] = Refl;
+
+// Challenge: "each match after the first doubles the point value": past the four matches of the example
+const worths : Id<List<Int>>[map((n : Nat) => worth(n), Cons(Z, Cons(S(Z), Cons(S(S(Z)), Cons(S(S(S(Z))), Cons(S(S(S(S(Z)))), Cons(S(S(S(S(S(Z))))), Nil))))))),
+  Cons(0, Cons(1, Cons(2, Cons(4, Cons(8, Cons(16, Nil))))))] = Refl;
+
+// Our reading: a number that you have twice, or that is on the winning list twice, is one match. 7 and 07 are one number
+const twice : Id<List<Int>>[map(pointsAre, Cons(MkCard(id(D1), Cons(id(D7), Nil), Cons(id(D7), Cons(id(D7), Nil))), Cons(MkCard(id(D1), Cons(id(D7), Cons(id(D7), Nil)), Cons(id(D7), Nil)),
+  Cons(MkCard(id(D1), Cons(id(D7), Nil), Cons(two(D0, D7), Nil)), Nil)))), Cons(1, Cons(1, Cons(1, Nil)))] = Refl;
+
+// Helper: read the file, print the answer (part 2 can use it too)
+effect function runDay(text : (List<Card>) -> String) -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day04/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(answer(text, exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
+effect function main() -{IO}-> Unit = runDay(report)!

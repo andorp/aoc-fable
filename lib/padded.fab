@@ -1,0 +1,45 @@
+// lib/padded.fab: numbers with spaces in front of them, as in a table with aligned columns.
+//
+//     import { Padded, MkPadded, padValue, padBin, padBinIs, samePad, samePadSound, samePadComplete, spaces, padText, padsText, padsGuess } from "../../lib/padded.fab"
+//
+// Written here (2023 Day 4). A line like ` 41 48  6 31` can't be split at single spaces, and a printer that joins numbers with one space doesn't give it back.
+// Here each number keeps the spaces in front of it: at least one, so that two numbers can't run into each other, and otherwise as many as the text has, so that
+// no width is assumed. A reading by printing back (lib/reading.fab) then works for any alignment, and one text is one list of numbers.
+//
+//   - `Padded`: a `Num` (lib/decimal.fab) with 1 + extra spaces; `padValue` is its number, `padBin` the same in binary;
+//   - `samePad`: do two of them stand for one number? However they are aligned and with or without zeros in front. `samePadSound`, `samePadComplete`: right in both
+//     directions, which is what `SameValue` (lib/common.fab) asks for. This module doesn't import that one, so that reading columns stays cheap to check;
+//   - `padText`, `padsText`: the printers; `padsGuess`: reads a list of them, untrusted.
+
+import { List, Cons, Nil, map, reverse, joinWith } from "fable:list"
+import { Nat, Z, S } from "fable:nat"
+import { stringSplit, isEmptyStr } from "fable:string"
+import { IsTrue } from "fable:prop"
+import { Id, trans, sym } from "fable:id"
+import { Bin, toNat, binEq, binSound, binComplete } from "./bin.fab"
+import { Num, numValue, numText, numGuess, numBinIs } from "./decimal.fab"
+
+data Padded { MkPadded(extra : Nat, num : Num) }
+function padValue(x : Padded) -> Nat = switch x { MkPadded(k, n) => numValue(n); }
+function padBin(x : Padded) -> Bin = switch x { MkPadded(k, n) => n.bin; }
+erased function padBinIs(x : Padded) -> Id<Nat>[toNat(padBin(x)), padValue(x)] = switch x { MkPadded(k, n) => numBinIs(n); }
+
+function samePad(x : Padded, y : Padded) -> Bool = binEq(padBin(x), padBin(y))
+erased function samePadSound(x : Padded, y : Padded, h : IsTrue(samePad(x, y))) -> Id<Nat>[padValue(x), padValue(y)] =
+  trans(sym(padBinIs(x)), trans(binSound(padBin(x), padBin(y), h), padBinIs(y)))
+erased function samePadComplete(x : Padded, y : Padded, e : Id<Nat>[padValue(x), padValue(y)]) -> IsTrue(samePad(x, y)) =
+  binComplete(padBin(x), padBin(y))(trans(padBinIs(x), trans(e, sym(padBinIs(y)))))
+
+// k spaces and then s, a loop
+function spaces(k : Nat, s : String) -> String = switch k { Z => s; S(j) => spaces(j, strcat(" ", s)); }
+function padText(x : Padded) -> String = switch x { MkPadded(k, n) => spaces(S(k), numText(n)); }
+function padsText(xs : List<Padded>) -> String = joinWith("", map(padText, xs))
+
+// the pieces between single spaces: an empty one is one more space in front of the next number. The piece before the first space is not looked at
+function padsGuess(s : String) -> List<Padded> = switch stringSplit(s, " ") { Nil => Nil; Cons(w, rest) => padsFrom(rest, Z, Nil); }
+function padsFrom(ws : List<String>, k : Nat, acc : List<Padded>) -> List<Padded> = switch ws {
+  Nil => reverse(acc);
+  Cons(w, rest) => isEmptyStr(w) ? padsFrom(rest, S(k), acc) : padsFrom(rest, Z, Cons(MkPadded(k, numGuess(w)), acc));
+}
+
+export { Padded, MkPadded, padValue, padBin, padBinIs, samePad, samePadSound, samePadComplete, spaces, padText, padsText, padsGuess }
