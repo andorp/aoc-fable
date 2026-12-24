@@ -1,0 +1,38 @@
+// lib/evener.fab: of two pairs of numbers with the same sum, the more even one has the larger product.
+//
+//     import { evener } from "../../lib/evener.fab"
+//
+// Written here (2023 Day 6). a + b = c + d, and a is at most both c and d: then a * b <= c * d. A rectangle of a given perimeter grows as it gets closer to a square.
+// So the numbers c with c * (s - c) over a bound lie side by side around the middle of 0 … s, and two neighbours tell where they begin.
+// The product grows on the way to the middle and shrinks behind it; this one lemma says both, since c and d can change places.
+//
+//   - `evener`: the lemma. No subtraction, and no order between c and d.
+//
+// A module of its own, because lib/natprops.fab is loaded by almost every day, and each lemma there takes stack in the checker. All of it is `erased`.
+
+import { Nat, natAdd, natSub, natMul, natLeq } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, trans, cong, sym } from "fable:id"
+import { mulDistL } from "fable:natprops"
+import { transportT } from "./id.fab"
+import { plusComm, plusAssoc, plusMul, mulComm, plusCancelL, plusMono, mulMonoR, natLeqRefl } from "./natprops.fab"
+import { isTrueId } from "./prop.fab"
+import { subRest } from "./part.fab"
+
+// c is a + k, so b is k + d: a * (k + d) = k * a + a * d <= k * d + a * d = (k + a) * d
+erased function evenerBy(a : Nat, k : Nat, d : Nat, ad : IsTrue(natLeq(a, d))) -> Id<Bool>[natLeq(natMul(a, natAdd(k, d)), natMul(natAdd(k, a), d)), true] =
+  transportT((z : Nat) => Id<Bool>[natLeq(z, natMul(natAdd(k, a), d)), true], sym(trans(mulDistL(a, k, d), cong((z : Nat) => natAdd(z, natMul(a, d)), mulComm(a, k)))))(
+    transportT((z : Nat) => Id<Bool>[natLeq(natAdd(natMul(k, a), natMul(a, d)), z), true], sym(plusMul(k, a, d)))(
+      plusMono(natMul(k, a), natMul(k, d), natMul(a, d), natMul(a, d), leftBy(k, a, d, ad), natLeqRefl(natMul(a, d)))))
+erased function leftBy(k : Nat, a : Nat, d : Nat, ad : IsTrue(natLeq(a, d))) -> Id<Bool>[natLeq(natMul(k, a), natMul(k, d)), true] = mulMonoR(k, a, d, isTrueId(natLeq(a, d), ad))
+
+// THE MORE EVEN PAIR HAS THE LARGER PRODUCT
+erased function evener(a : Nat, b : Nat, c : Nat, d : Nat, same : Id<Nat>[natAdd(a, b), natAdd(c, d)], ac : IsTrue(natLeq(a, c)), ad : IsTrue(natLeq(a, d)))
+    -> Id<Bool>[natLeq(natMul(a, b), natMul(c, d)), true] = evenerOf(a, b, c, d, natSub(c, a), same, subRest(a, c, ac), ad)
+erased function evenerOf(a : Nat, b : Nat, c : Nat, d : Nat, k : Nat, same : Id<Nat>[natAdd(a, b), natAdd(c, d)], ek : Id<Nat>[natAdd(a, k), c], ad : IsTrue(natLeq(a, d)))
+    -> Id<Bool>[natLeq(natMul(a, b), natMul(c, d)), true] =
+  transportT((z : Nat) => Id<Bool>[natLeq(natMul(a, z), natMul(c, d)), true],
+      sym(plusCancelL(a, b, natAdd(k, d), trans(same, trans(cong((z : Nat) => natAdd(z, d), sym(ek)), plusAssoc(a, k, d))))))(
+    transportT((z : Nat) => Id<Bool>[natLeq(natMul(a, natAdd(k, d)), natMul(z, d)), true], trans(plusComm(k, a), ek))(evenerBy(a, k, d, ad)))
+
+export { evener }

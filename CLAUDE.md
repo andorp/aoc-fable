@@ -304,6 +304,8 @@ From 2023 Day 5: `allof.fab` (`AllOf(val, P)`: a list that a program builds, wit
 `gather`: what some element of a list is related to, a loop; `recast`; `lowest`: the `Least` of them, or a proof that there is none).
 From its part 2: `spans.fab` (`Spans(P)`: the same for numbers in long runs, a list of non-empty half-open spans [lo, hi) with `sound` and `full`: `between`, `recastSpans`, `joinSpans`, `gatherSpans`; `imageSpans`: what a relation makes of them, given for one span;
 `outsideSpans`: what is left when a list of blocks, `Window`, is cut out; `slide`: the part on n numbers moved to another place; `lowestSpan`: the `Least`; `placedIn`/`inPlaced`: "k below n places after s" and "in [s, s + n)").
+From 2023 Day 6: `bisection.fab` (`turnBetween`: a binary search that returns two neighbours, P false at one and true at the next, with the proofs, `Turn`; structural in the bits of the distance, P need not be monotone), `evener.fab` (`evener`: of two pairs with
+the same sum the more even one has the larger product), `stretch.fab` (`stretchHowMany`: a property that holds exactly from a to b, as a `HowMany`), `relproduct.fab` (`ProductOf(V)[xs, n]`, `oneProductOf`, `productEvery`: `relsum.fab` for products).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -589,7 +591,8 @@ per place (2023 Day 3 part 2), and an intersection as a description (exactly the
 proof that two recursive functions agree (2023 Day 4), and copies told apart by their history: what is counted is plain data (how one got there), a relation says which
 histories there are, and the number comes from a table over the suffixes, one entry per card, with one loop for the next n entries and for the whole pile (2023 Day 4 part 2), and "all things with a property" as a list with two proofs, nothing made up and nothing missing, put together
 by one loop at three levels (the lines of a map, the maps in a row, the seeds), where an empty list that misses nothing is itself the proof that a number isn't mapped (2023 Day 5), and two billion numbers carried through
-relations as a few spans, each step saying in its type which numbers they are, so that an end that is off by one is a type error and nothing is tested at run time (2023 Day 5 part 2).
+relations as a few spans, each step saying in its type which numbers they are, so that an end that is off by one is a type error and nothing is tested at run time (2023 Day 5 part 2), and a binary search whose invariant ("no" here, "yes" there) is
+all it needs, with no monotonicity and no fuel, and a hill whose two sides are one lemma about more and less even splits, so that two neighbouring tests settle a race of any length (2023 Day 6).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2673,6 +2676,15 @@ effect function main() -{IO}-> Unit {
   use: this implicit is stationed at Prop``. It checks with the implicits written out (`InR<P(y), In(t)(y)>(k)`), or with `In(t : T, x : Nat) -> Prop`, where the `switch` ends in `Prop` itself.
 - **An equal count in three sweeps is worth a look, and can still be chance.** Ours had 92 refusals for each of three seeds; 21 more seeds gave 84 to 109.
 - **The whole example as a pin was out of reach again** (more than 80 s for two ranges and seven maps; one span through one map costs next to nothing). Pin each stage, and the read-out on a small almanac.
+
+### The release, 0.48.1 (2023 Day 6)
+
+- **Recurse on the distance, not on the ends, in a binary search.** With the distance as a `Bin`, both halves are its high bits, whichever way the search goes, so it is structural (`decreasing` refuses `n / 2`). An odd distance has two middles: test both, and the parts are equally long.
+- **A shortcut in a specification can depend on the strictness of its test.** Leaving out "h <= t" is right for `d < h * (t - h)`, since `natSub` truncates, and wrong for `<=`: with d = 0 every h past t would qualify. The proof (`inTime`) refuses the second.
+- **`*` on `Int` has no laws, so multiply in the relation's order**: walk the reversed list and put a factor in front (`productEvery`), where a sum could have carried an accumulator from the front.
+- **Let the pins call the specification's own function.** Our first `wins` was a copy of the rule that `Beats` states, so a wrong `Beats` would have passed its pins (2024 Day 1 again). `Beats` is `IsTrue(wins(…))` now.
+- **`fable:natprops` has the laws of `natMul` that `lib/natprops.fab` lacks** (`mulDistL`: a(b + c) = ab + ac). We had written it again. Importing the module next to ours cost no measurable stack here.
+- **Look at a timeout's input before suspecting a loop.** 500-digit races seemed to hang; the cost is cubic in the digits (30: 0.1 s, 100: 1.4 s). Grow such an input step by step.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -1,0 +1,45 @@
+// lib/relproduct.fab: the product of a list whose elements have their numbers by a relation.
+//
+//     import { ProductOf, NoFactors, Factor, oneProductOf, EveryProduct, MkEveryProduct, productEvery } from "../../lib/relproduct.fab"
+//
+// Written here (2023 Day 6). The sibling of lib/relsum.fab, for "multiply these numbers together": `V : (A, Int) -> Type` says which number an element has.
+//   - `ProductOf(V)[xs, n]`: n is the product of the numbers of the elements of xs. A relation, never run. The product of no numbers is 1;
+//   - `oneProductOf`: if V gives an element one number only, a list has one product only;
+//   - `productEvery`: the product in a loop, from a function that gives every element's number with its proof (`Has`, lib/relsum.fab).
+// The checker has no laws of `*` on `Int`, so a loop from the front, which multiplies in another order than the relation, couldn't be proven equal without more work.
+// The loop goes from the last element to the first instead, and each step is one constructor of the relation.
+
+import { List, Cons, Nil, reverse, reverseOnto } from "fable:list"
+import { Id, Refl, cong, trans } from "fable:id"
+import { transportT } from "./id.fab"
+import { reverseReverse } from "./list.fab"
+import { Has, MkHas } from "./relsum.fab"
+
+data ProductOf<A>(V : (A, Int) -> Type)[xs : List<A>, n : Int] {
+    NoFactors -> ProductOf<A>(V)[Nil<A>, 1]
+  | Factor<x : A, xs : List<A>, v : Int, n : Int>(has : V(x, v), rest : ProductOf<A>(V)[xs, n]) -> ProductOf<A>(V)[Cons<A>(x, xs), v * n]
+}
+
+// one list, one product
+erased function oneProductOf<A>(V : (A, Int) -> Type, one : (x : A, v : Int, w : Int, p : V(x, v), q : V(x, w)) -> Id<Int>[v, w], xs : List<A>, n : Int, m : Int,
+    a : ProductOf<A>(V)[xs, n]) -> (b : ProductOf<A>(V)[xs, m]) -> Id<Int>[n, m] = switch a {
+  NoFactors => (b) => switch b { NoFactors => Refl; };
+  Factor<x, t, v, k>(has, rest) => (b) => switch b {
+    Factor<x2, t2, w, j>(has2, rest2) => trans(cong((z : Int) => z * k, one(x, v, w, has, has2)), cong((z : Int) => w * z, oneProductOf<A>(V, one, t, k, j, rest)(rest2)));
+  };
+}
+
+// THE PRODUCT, a loop from the last element to the first
+data EveryProduct<A>(V : (A, Int) -> Type, xs : List<A>) { MkEveryProduct(n : Int, erased ok : ProductOf<A>(V)[xs, n]) }
+function productEvery<A>(erased V : (A, Int) -> Type, value : (x : A) -> Has<A>(V, x), xs : List<A>) -> EveryProduct<A>(V, xs) =
+  forwards<A>(V, xs, productBack<A>(V, value, reverse<A>(xs), Nil<A>, 1, NoFactors<A, V>))
+function forwards<A>(erased V : (A, Int) -> Type, erased xs : List<A>, r : EveryProduct<A>(V, reverse<A>(reverse<A>(xs)))) -> EveryProduct<A>(V, xs) = switch r {
+  MkEveryProduct(n, ok) => MkEveryProduct<A, V, xs>(n, transportT((ys : List<A>) => ProductOf<A>(V)[ys, n], reverseReverse<A>(xs))(ok));
+}
+function productBack<A>(erased V : (A, Int) -> Type, value : (x : A) -> Has<A>(V, x), back : List<A>, erased done : List<A>, n : Int, erased sofar : ProductOf<A>(V)[done, n])
+    -> EveryProduct<A>(V, reverseOnto<A>(back, done)) = switch back {
+  Nil => MkEveryProduct<A, V, done>(n, sofar);
+  Cons(x, more) => switch value(x) { MkHas(v, has) => productBack<A>(V, value, more, Cons<A>(x, done), v * n, Factor<A, V, x, done, v, n>(has, sofar)); };
+}
+
+export { ProductOf, NoFactors, Factor, oneProductOf, EveryProduct, MkEveryProduct, productEvery }

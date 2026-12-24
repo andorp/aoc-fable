@@ -1,0 +1,312 @@
+// 2023 Day 6, part 1: in how many ways can you beat the record of each boat race? The numbers multiplied together.
+//
+//   fable run 2023/day06/part1.fab 2023/day06/example   # 288
+//   fable run 2023/day06/part1.fab 2023/day06/input
+//
+// The tutorial is 2023/day06/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2023/day06/part1.md)
+// ===========================================================================
+//
+//   (a) "lists the time allowed for each race and also the best distance ever recorded in that race"
+//                              -> `Race`; the two lines are read by printing them back   (sections 1, 5)
+//   (b) "For each whole millisecond you spend at the beginning of the race holding down the button, the
+//        boat's speed increases by one millimeter per millisecond."
+//                              -> `distance(time, hold)`: speed times the time that is left   (section 1)
+//   (c) "you need to make sure you go farther in each race than the current record holder"
+//                              -> `wins` and `Beats(r)`: farther, so a tie is no win    (section 1)
+//   (d) "Determine the number of ways you could beat the record in each race."
+//                              -> `HowMany<Nat>(Beats(r), n)`; a way is a whole number of milliseconds to hold the button   (section 1)
+//   (e) "What do you get if you multiply these numbers together?"
+//                              -> `Margin(races)[n]`, and `reportOnly`: it is what is printed   (sections 1, 4)
+//
+// Holding the button for longer than the race lasts is not a way: the boat never moves, as it doesn't after "the entire duration of the race".
+//
+// Checked, not assumed: that the text is a line of times and a line of as many distances. How the columns are aligned is up to the file.
+//
+// Everything about the answer is proven, for all races. There is no run-time test of it, only of the reading.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map } from "fable:list"
+import { None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natSub, natMul, natLeq, natLt, natToInt, intToNat } from "fable:nat"
+import { mulDistL } from "fable:natprops"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Passes, Fails, decideBool, idIsTrue, isTrueId } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { dbl, succIf } from "../../lib/nat.fab"
+import { plusZero, plusSucc, plusComm, plusInt, subAdd, mulZero, mulComm, dblPlus, leqAdd, leqPlusFst, leqPlusSelf, leqPlusR, leqFalse, natLeqRefl, natLeqTrans, leqSucc, plusMono, succIfLeq, leqNotLt, upTo } from "../../lib/natprops.fab"
+import { subRest } from "../../lib/part.fab"
+import { evener } from "../../lib/evener.fab"
+import { Bin, BZ, B0, B1, toNat, add, mul, addSound, mulSound, binLt, binLtIs, lowBit, highBits, binInt, binIntOk } from "../../lib/bin.fab"
+import { Turn, MkTurn, Tested, turnBetween } from "../../lib/bisection.fab"
+import { HowMany, oneHowMany } from "../../lib/howmany.fab"
+import { noneHowMany } from "../../lib/pairs.fab"
+import { stretchHowMany } from "../../lib/stretch.fab"
+import { Has, MkHas } from "../../lib/relsum.fab"
+import { ProductOf, oneProductOf, EveryProduct, productEvery } from "../../lib/relproduct.fab"
+import { D0, D1, D2, D3, D4, D5, D7, D9, Digit, numOfDigits } from "../../lib/decimal.fab"
+import { Padded, MkPadded, padValue, padBin, padBinIs, padsText, padsGuess } from "../../lib/padded.fab"
+import { MkDoc, readDoc, exactLines, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "the time allowed for each race and also the best distance ever recorded in that race": one column of the paper, each number with the spaces in front of it
+data Race { MkRace(time : Padded, record : Padded) }
+function timeOf(r : Race) -> Nat = switch r { MkRace(t, d) => padValue(t); }
+function recordOf(r : Race) -> Nat = switch r { MkRace(t, d) => padValue(d); }
+
+// Challenge: "Hold the button for 2 milliseconds, giving the boat a speed of 2 millimeters per millisecond. It will then get 5 milliseconds to move, reaching a total distance of 10 millimeters."
+function distance(time : Nat, hold : Nat) -> Nat = natMul(hold, natSub(time, hold))
+
+// Challenge: "you need to make sure you go farther in each race than the current record holder"
+function wins(r : Race, hold : Nat) -> Bool = natLt(recordOf(r), distance(timeOf(r), hold))
+function Beats(r : Race) -> (Nat) -> Prop = (hold : Nat) => IsTrue(wins(r, hold))
+
+// Challenge: "the number of ways you can beat the record in each race"
+function Ways(r : Race, n : Int) -> Type = HowMany<Nat>(Beats(r), n)
+function ways() -> (Race, Int) -> Type = (r : Race, n : Int) => Ways(r, n)
+
+// Challenge: "if you multiply these values together, you get 288 (4 * 8 * 9)"
+function Margin(races : List<Race>, n : Int) -> Type = ProductOf<Race>(ways())[races, n]
+
+// ---------------------------------------------------------------------------
+// 2. The test, without a subtraction
+// ---------------------------------------------------------------------------
+//
+// hold * (time - hold) > record exactly if hold * time > record + hold * hold. The program asks the second question, in binary.
+
+// Helper: the question in natural numbers, and in binary
+function far(t : Nat, d : Nat) -> (Nat) -> Bool = (h : Nat) => natLt(natAdd(d, natMul(h, h)), natMul(h, t))
+function farBin(t : Bin, d : Bin) -> (Bin) -> Bool = (h : Bin) => binLt(add(d, mul(h, h)), mul(h, t))
+erased function farBinIs(t : Bin, d : Bin) -> Tested(far(toNat(t), toNat(d)), farBin(t, d)) = (h : Bin) =>
+  trans(binLtIs(add(d, mul(h, h)), mul(h, t)),
+    trans(cong((z : Nat) => natLeq(S(z), toNat(mul(h, t))), trans(addSound(d, mul(h, h)), cong((z : Nat) => natAdd(toNat(d), z), mulSound(h, h)))),
+      cong((z : Nat) => natLeq(S(natAdd(toNat(d), natMul(toNat(h), toNat(h)))), z), mulSound(h, t))))
+
+// Helper: a hold h and the r milliseconds that are left after it: the boat goes h * r, and `far` compares that with the record
+erased function farIs(t : Nat, d : Nat, h : Nat, r : Nat, e : Id<Nat>[natAdd(h, r), t]) -> Id<Bool>[far(t, d)(h), natLt(d, natMul(h, r))] =
+  trans(cong((z : Nat) => natLeq(S(natAdd(d, natMul(h, h))), natMul(h, z)), sym(e)),
+    trans(cong((z : Nat) => natLeq(S(natAdd(d, natMul(h, h))), z), mulDistL(h, h, r)),
+      trans(cong((z : Nat) => natLeq(z, natAdd(natMul(h, h), natMul(h, r))), plusComm(S(d), natMul(h, h))), leqAdd(natMul(h, h), S(d), natMul(h, r)))))
+erased function distanceIs(t : Nat, h : Nat, r : Nat, e : Id<Nat>[natAdd(h, r), t]) -> Id<Nat>[distance(t, h), natMul(h, r)] =
+  cong((z : Nat) => natMul(h, z), trans(cong((z : Nat) => natSub(z, h), sym(e)), subAdd(h, r)))
+
+// Helper: a hold that is longer than the race gets nowhere, so a hold that beats a record is at most the time, and there is an r
+erased function noneLeft(t : Nat, h : Nat) -> (e : Id<Bool>[natLeq(h, t), false]) -> Id<Nat>[natSub(t, h), Z] = switch h {
+  Z => (e) => switch e { };
+  S(k) => switch t { Z => (e) => Refl; S(s) => (e) => noneLeft(s, k)(e); };
+}
+erased function inTime(t : Nat, d : Nat, h : Nat, s : Bool, e : Id<Bool>[natLeq(h, t), s], b : IsTrue(natLt(d, distance(t, h)))) -> IsTrue(s) {
+  if (s) { return trivial; }
+  return transport((z : Nat) => IsTrue(natLt(d, z)), trans(cong((z : Nat) => natMul(h, z), noneLeft(t, h)(e)), mulZero(h)))(b);
+}
+
+// ---------------------------------------------------------------------------
+// 3. Counting the ways
+// ---------------------------------------------------------------------------
+//
+// The more evenly the time is split into holding and moving, the farther the boat goes (lib/evener.fab). So if anything beats the record, half of the time does,
+// and the holds that do are all those from the first one, j + 1, to the one that leaves j + 1 milliseconds to move.
+
+// Helper: r milliseconds after a hold h, and the hold beats the record
+erased function beatsBy(t : Nat, d : Nat, h : Nat, r : Nat, e : Id<Nat>[natAdd(h, r), t], b : IsTrue(natLt(d, distance(t, h)))) -> IsTrue(natLt(d, natMul(h, r))) =
+  transport((z : Nat) => IsTrue(natLt(d, z)), distanceIs(t, h, r, e))(b)
+erased function restIs(t : Nat, d : Nat, h : Nat, b : IsTrue(natLt(d, distance(t, h)))) -> Id<Nat>[natAdd(h, natSub(t, h)), t] = subRest(h, t, inTime(t, d, h, natLeq(h, t), Refl, b))
+
+// Helper: j with w after it doesn't beat the record. Then neither does any split that is less even: h with r after it, where h is at most j and at most w
+erased function lessEven(d : Nat, j : Nat, w : Nat, h : Nat, r : Nat, same : Id<Nat>[natAdd(h, r), natAdd(j, w)], hj : IsTrue(natLeq(h, j)), hw : IsTrue(natLeq(h, w)),
+    no : Id<Bool>[natLt(d, natMul(j, w)), false], b : IsTrue(natLt(d, natMul(h, r)))) -> Absurd =
+  leqNotLt(natMul(j, w), d, idIsTrue(natLeq(natMul(j, w), d), dropLt(d, natMul(j, w), no)),
+    idIsTrue(natLt(d, natMul(j, w)), natLeqTrans(S(d), natMul(h, r), natMul(j, w), isTrueId(natLt(d, natMul(h, r)), b), evener(h, r, j, w, same, hj, hw))))
+erased function dropLt(d : Nat, x : Nat, no : Id<Bool>[natLt(d, x), false]) -> Id<Bool>[natLeq(x, d), true] = leqFalse(S(d), x, no)
+
+// Helper: a sum a + x is at most a + y, so x is at most y
+erased function peel(a : Nat, x : Nat, y : Nat, le : Id<Bool>[natLeq(natAdd(a, x), natAdd(a, y)), true]) -> IsTrue(natLeq(x, y)) = idIsTrue(natLeq(x, y), trans(sym(leqAdd(a, x, y)), le))
+
+// Helper: half of the time, m, and the other half, which is m or m + 1
+erased function halves(t : Bin) -> Id<Nat>[toNat(t), succIf(lowBit(t), dbl(toNat(highBits(t))))] = switch t { BZ => Refl; B0(h) => Refl; B1(h) => Refl; }
+erased function twice(m : Nat) -> Id<Nat>[dbl(m), natAdd(m, m)] = trans(sym(plusZero(dbl(m))), trans(dblPlus(m, Z), cong((z : Nat) => natAdd(m, z), plusZero(m))))
+erased function atLeastTwice(t : Bin) -> Id<Bool>[natLeq(natAdd(toNat(highBits(t)), toNat(highBits(t))), toNat(t)), true] =
+  trans(cong((z : Nat) => natLeq(z, toNat(t)), sym(twice(toNat(highBits(t))))),
+    trans(cong((z : Nat) => natLeq(dbl(toNat(highBits(t))), z), halves(t)), succIfLeq(lowBit(t), dbl(toNat(highBits(t))))))
+erased function bitMore(b : Bool, x : Nat) -> Id<Bool>[natLeq(succIf(b, x), S(x)), true] { if (b) { return natLeqRefl(x); } return leqSucc(x); }
+erased function atMostTwice(t : Bin) -> Id<Bool>[natLeq(toNat(t), S(natAdd(toNat(highBits(t)), toNat(highBits(t))))), true] =
+  trans(cong((z : Nat) => natLeq(toNat(t), S(z)), sym(twice(toNat(highBits(t))))),
+    trans(cong((z : Nat) => natLeq(z, S(dbl(toNat(highBits(t))))), halves(t)), bitMore(lowBit(t), dbl(toNat(highBits(t))))))
+
+// Helper: if half of the time doesn't beat the record, nothing does. Of h and the r after it, one is at most m
+erased function noneAt(t : Nat, d : Nat, m : Nat, lo : Id<Bool>[natLeq(natAdd(m, m), t), true], hi : Id<Bool>[natLeq(t, S(natAdd(m, m))), true], no : Id<Bool>[far(t, d)(m), false],
+    h : Nat, b : IsTrue(natLt(d, distance(t, h)))) -> Absurd =
+  noneBy(t, d, m, natSub(t, m), subRest(m, t, idIsTrue(natLeq(m, t), natLeqTrans(m, natAdd(m, m), t, leqPlusFst(m, m), lo))), lo, hi, no, h, natSub(t, h), restIs(t, d, h, b),
+    beatsBy(t, d, h, natSub(t, h), restIs(t, d, h, b), b), natLeq(h, m), Refl)
+erased function noneBy(t : Nat, d : Nat, m : Nat, w : Nat, em : Id<Nat>[natAdd(m, w), t], lo : Id<Bool>[natLeq(natAdd(m, m), t), true], hi : Id<Bool>[natLeq(t, S(natAdd(m, m))), true],
+    no : Id<Bool>[far(t, d)(m), false], h : Nat, r : Nat, er : Id<Nat>[natAdd(h, r), t], b : IsTrue(natLt(d, natMul(h, r))), s : Bool, e : Id<Bool>[natLeq(h, m), s]) -> Absurd {
+  if (s) { return tooUneven(t, d, m, w, em, lo, no, h, r, er, idIsTrue(natLeq(h, m), e), b); }
+  return tooUneven(t, d, m, w, em, lo, no, r, h, trans(plusComm(r, h), er), otherSmall(t, m, h, r, er, hi, leqFalse(h, m, e)), transport((z : Nat) => IsTrue(natLt(d, z)), mulComm(h, r))(b));
+}
+erased function tooUneven(t : Nat, d : Nat, m : Nat, w : Nat, em : Id<Nat>[natAdd(m, w), t], lo : Id<Bool>[natLeq(natAdd(m, m), t), true], no : Id<Bool>[far(t, d)(m), false],
+    h : Nat, r : Nat, er : Id<Nat>[natAdd(h, r), t], hm : IsTrue(natLeq(h, m)), b : IsTrue(natLt(d, natMul(h, r)))) -> Absurd =
+  lessEven(d, m, w, h, r, trans(er, sym(em)), hm, upTo(h, m, w, hm, isTrueId(natLeq(m, w), peel(m, m, w, trans(cong((z : Nat) => natLeq(natAdd(m, m), z), em), lo)))),
+    trans(sym(farIs(t, d, m, w, em)), no), b)
+erased function otherSmall(t : Nat, m : Nat, h : Nat, r : Nat, er : Id<Nat>[natAdd(h, r), t], hi : Id<Bool>[natLeq(t, S(natAdd(m, m))), true], big : Id<Bool>[natLeq(S(m), h), true]) -> IsTrue(natLeq(r, m)) =
+  peel(S(m), r, m, natLeqTrans(natAdd(S(m), r), natAdd(h, r), S(natAdd(m, m)), leqPlusR(S(m), h, r, big), trans(cong((z : Nat) => natLeq(z, S(natAdd(m, m))), er), hi)))
+
+// Helper: j doesn't beat the record and j + 1 does, with w after it. Whoever beats it holds the button for at least j + 1, …
+erased function atLeast(t : Nat, d : Nat, j : Nat, w : Nat, ew : Id<Nat>[natAdd(S(j), w), t], jw : IsTrue(natLeq(S(j), w)), no : Id<Bool>[far(t, d)(j), false],
+    h : Nat, r : Nat, er : Id<Nat>[natAdd(h, r), t], b : IsTrue(natLt(d, natMul(h, r))), s : Bool, e : Id<Bool>[natLeq(S(j), h), s]) -> IsTrue(s) {
+  if (s) { return trivial; }
+  return switch lessEven(d, j, S(w), h, r, trans(er, sym(trans(plusSucc(j, w), ew))), idIsTrue(natLeq(h, j), leqFalse(S(j), h, e)),
+    upTo(h, j, S(w), idIsTrue(natLeq(h, j), leqFalse(S(j), h, e)), natLeqTrans(j, S(j), S(w), leqSucc(j), natLeqTrans(S(j), w, S(w), isTrueId(natLeq(S(j), w), jw), leqSucc(w)))),
+    trans(sym(farIs(t, d, j, S(w), trans(plusSucc(j, w), ew))), no), b) { };
+}
+// … and leaves at least j + 1, so he holds it for at most w
+erased function atMost(t : Nat, d : Nat, j : Nat, w : Nat, ew : Id<Nat>[natAdd(S(j), w), t], jw : IsTrue(natLeq(S(j), w)), no : Id<Bool>[far(t, d)(j), false],
+    h : Nat, r : Nat, er : Id<Nat>[natAdd(h, r), t], b : IsTrue(natLt(d, natMul(h, r)))) -> IsTrue(natLeq(h, w)) =
+  leaves(S(j), h, w, r, trans(er, sym(ew)),
+    atLeast(t, d, j, w, ew, jw, no, r, h, trans(plusComm(r, h), er), transport((z : Nat) => IsTrue(natLt(d, z)), mulComm(h, r))(b), natLeq(S(j), r), Refl))
+// h + r = a + w, and a is at most r: then h is at most w
+erased function leaves(a : Nat, h : Nat, w : Nat, r : Nat, same : Id<Nat>[natAdd(h, r), natAdd(a, w)], ar : IsTrue(natLeq(a, r))) -> IsTrue(natLeq(h, w)) =
+  peel(a, h, w, trans(cong((z : Nat) => natLeq(natAdd(a, h), z), trans(sym(same), plusComm(h, r))), leqPlusR(a, r, h, isTrueId(natLeq(a, r), ar))))
+// … and every hold from j + 1 to w beats the record
+erased function inBetween(t : Nat, d : Nat, a : Nat, w : Nat, ew : Id<Nat>[natAdd(a, w), t], yes : Id<Bool>[far(t, d)(a), true], h : Nat, ah : IsTrue(natLeq(a, h)), hw : IsTrue(natLeq(h, w)))
+    -> IsTrue(natLt(d, distance(t, h))) =
+  betweenBy(t, d, a, w, ew, yes, h, ah, hw, natSub(t, h), subRest(h, t, upTo(h, w, t, hw, trans(cong((z : Nat) => natLeq(w, z), sym(ew)), leqPlusSelf(a, w)))))
+erased function betweenBy(t : Nat, d : Nat, a : Nat, w : Nat, ew : Id<Nat>[natAdd(a, w), t], yes : Id<Bool>[far(t, d)(a), true], h : Nat, ah : IsTrue(natLeq(a, h)), hw : IsTrue(natLeq(h, w)),
+    r : Nat, er : Id<Nat>[natAdd(h, r), t]) -> IsTrue(natLt(d, distance(t, h))) =
+  transport((z : Nat) => IsTrue(natLt(d, z)), sym(distanceIs(t, h, r, er)))(
+    idIsTrue(natLt(d, natMul(h, r)), natLeqTrans(S(d), natMul(a, w), natMul(h, r), trans(sym(farIs(t, d, a, w, ew)), yes),
+      evener(a, w, h, r, trans(ew, sym(er)), ah, leaves(h, a, r, w, trans(ew, sym(er)), hw)))))
+
+// Helper: from j + 1 to w, where j + 1 + w = t, there are t - 2j - 1 numbers
+erased function waysIs(t : Bin, j : Bin, w : Nat, ew : Id<Nat>[natAdd(S(toNat(j)), w), toNat(t)]) -> Id<Int>[natToInt(w) + 1 - natToInt(S(toNat(j))), binInt(t) - 2 * binInt(j) - 1] =
+  trans(waysInt(natToInt(w), natToInt(toNat(j)), natToInt(toNat(t)), trans(sym(plusInt(S(toNat(j)), w)), cong((z : Nat) => natToInt(z), ew))),
+    trans(cong((z : Int) => z - 2 * natToInt(toNat(j)) - 1, sym(binIntOk(t))), cong((z : Int) => binInt(t) - 2 * z - 1, sym(binIntOk(j)))))
+erased function waysInt(w : Int, j : Int, t : Int, e : Id<Int>[1 + j + w, t]) -> Id<Int>[w + 1 - (1 + j), t - 2 * j - 1] = cong((z : Int) => z - 2 * j - 1, e)
+
+// THE WAYS, if j + 1 is the first hold that beats the record: 2j + 1 of the holds from 0 to t - 1 and the hold t don't
+erased function waysFrom(t : Bin, d : Nat, j : Bin, no : Id<Bool>[far(toNat(t), d)(toNat(j)), false], yes : Id<Bool>[far(toNat(t), d)(S(toNat(j))), true],
+    inside : Id<Bool>[natLeq(S(toNat(j)), toNat(highBits(t))), true], w : Nat, ew : Id<Nat>[natAdd(S(toNat(j)), w), toNat(t)], jw : IsTrue(natLeq(S(toNat(j)), w)))
+    -> HowMany<Nat>((h : Nat) => IsTrue(natLt(d, distance(toNat(t), h))), binInt(t) - 2 * binInt(j) - 1) =
+  transportT((n : Int) => HowMany<Nat>((h : Nat) => IsTrue(natLt(d, distance(toNat(t), h))), n), waysIs(t, j, w, ew))(
+    stretchHowMany((h : Nat) => IsTrue(natLt(d, distance(toNat(t), h))), S(toNat(j)), w, jw,
+      (h, ah, hw) => inBetween(toNat(t), d, S(toNat(j)), w, ew, yes, h, ah, hw),
+      (h, b) => fromFirst(toNat(t), d, toNat(j), w, ew, jw, no, h, b),
+      (h, b) => atMost(toNat(t), d, toNat(j), w, ew, jw, no, h, natSub(toNat(t), h), restIs(toNat(t), d, h, b), beatsBy(toNat(t), d, h, natSub(toNat(t), h), restIs(toNat(t), d, h, b), b))))
+erased function fromFirst(t : Nat, d : Nat, j : Nat, w : Nat, ew : Id<Nat>[natAdd(S(j), w), t], jw : IsTrue(natLeq(S(j), w)), no : Id<Bool>[far(t, d)(j), false],
+    h : Nat, b : IsTrue(natLt(d, distance(t, h)))) -> IsTrue(natLeq(S(j), h)) =
+  atLeast(t, d, j, w, ew, jw, no, h, natSub(t, h), restIs(t, d, h, b), beatsBy(t, d, h, natSub(t, h), restIs(t, d, h, b), b), natLeq(S(j), h), Refl)
+
+// Helper: the ways of a race of t milliseconds with the record d, for a program that has both in binary
+function Farther(t : Nat, d : Nat) -> (Nat) -> Prop = (hold : Nat) => IsTrue(natLt(d, distance(t, hold)))
+data Count(t : Nat, d : Nat) { MkCount(n : Int, erased ok : HowMany<Nat>(Farther(t, d), n)) }
+
+// Challenge: "Determine the number of ways you could beat the record in each race": nobody can if half of the time doesn't; otherwise the search finds the first hold that does
+function count(t : Bin, d : Bin) -> Count(toNat(t), toNat(d)) = switch decideBool(farBin(t, d)(highBits(t))) {
+  Fails(no) => MkCount(0, noneHowMany<Nat>(Farther(toNat(t), toNat(d)), (h, b) =>
+    noneAt(toNat(t), toNat(d), toNat(highBits(t)), atLeastTwice(t), atMostTwice(t), trans(sym(farBinIs(t, d)(highBits(t))), no), h, b)));
+  Passes(yes) => counted(t, d, turnBetween(far(toNat(t), toNat(d)), farBin(t, d), farBinIs(t, d), toNat(highBits(t)), highBits(t), BZ, toNat(highBits(t)), sym(plusZero(toNat(highBits(t)))),
+    Refl, trans(sym(farBinIs(t, d)(highBits(t))), yes), natLeqRefl(toNat(highBits(t)))));
+}
+// Helper: the search stopped at j, so j + 1 is the first hold that beats the record, and the last one leaves j + 1 milliseconds
+function counted(t : Bin, erased d : Bin, turn : Turn(far(toNat(t), toNat(d)), toNat(highBits(t)))) -> Count(toNat(t), toNat(d)) = switch turn {
+  MkTurn(j, no, yes, inside) => MkCount(binInt(t) - 2 * binInt(j) - 1, waysFrom(t, toNat(d), j, no, yes, inside, natSub(toNat(t), S(toNat(j))), lastIs(t, j, inside), lastLater(t, j, inside)));
+}
+// Helper: the last hold, t - (j + 1), is not before the first one, since j + 1 is at most half of the time
+erased function twoFit(t : Bin, j : Bin, inside : Id<Bool>[natLeq(S(toNat(j)), toNat(highBits(t))), true]) -> Id<Bool>[natLeq(natAdd(S(toNat(j)), S(toNat(j))), toNat(t)), true] =
+  natLeqTrans(natAdd(S(toNat(j)), S(toNat(j))), natAdd(toNat(highBits(t)), toNat(highBits(t))), toNat(t), plusMono(S(toNat(j)), toNat(highBits(t)), S(toNat(j)), toNat(highBits(t)), inside, inside), atLeastTwice(t))
+erased function lastIs(t : Bin, j : Bin, inside : Id<Bool>[natLeq(S(toNat(j)), toNat(highBits(t))), true]) -> Id<Nat>[natAdd(S(toNat(j)), natSub(toNat(t), S(toNat(j)))), toNat(t)] =
+  subRest(S(toNat(j)), toNat(t), idIsTrue(natLeq(S(toNat(j)), toNat(t)),
+    natLeqTrans(S(toNat(j)), natAdd(S(toNat(j)), S(toNat(j))), toNat(t), leqPlusFst(S(toNat(j)), S(toNat(j))), twoFit(t, j, inside))))
+erased function lastLater(t : Bin, j : Bin, inside : Id<Bool>[natLeq(S(toNat(j)), toNat(highBits(t))), true]) -> IsTrue(natLeq(S(toNat(j)), natSub(toNat(t), S(toNat(j))))) =
+  peel(S(toNat(j)), S(toNat(j)), natSub(toNat(t), S(toNat(j))), trans(cong((z : Nat) => natLeq(natAdd(S(toNat(j)), S(toNat(j))), z), lastIs(t, j, inside)), twoFit(t, j, inside)))
+
+// ---------------------------------------------------------------------------
+// 4. The answer
+// ---------------------------------------------------------------------------
+
+// Helper: the ways of a race on the paper. Its numbers are the ones that the digits write (`padBinIs`)
+function waysOf(r : Race) -> Has<Race>(ways(), r) = switch r { MkRace(t, d) => onPaper(t, d, count(padBin(t), padBin(d))); }
+function onPaper(erased t : Padded, erased d : Padded, c : Count(toNat(padBin(t)), toNat(padBin(d)))) -> Has<Race>(ways(), MkRace(t, d)) = switch c {
+  MkCount(n, ok) => MkHas(n, transportT((z : Nat) => HowMany<Nat>(Farther(padValue(t), z), n), padBinIs(d))(
+    transportT((z : Nat) => HowMany<Nat>(Farther(z, toNat(padBin(d))), n), padBinIs(t))(ok)));
+}
+
+// Challenge: "What do you get if you multiply these numbers together?"
+function margin(races : List<Race>) -> EveryProduct<Race>(ways(), races) = productEvery<Race>(ways(), waysOf, races)
+function report(races : List<Race>) -> String = showInt(margin(races).n)
+
+// THE TEXT THAT IS PRINTED is the product of the numbers of ways, whoever counts them
+erased function reportOnly(races : List<Race>, n : Int, m : Margin(races, n)) -> Id<String>[report(races), showInt(n)] =
+  cong((z : Int) => showInt(z), oneProductOf<Race>(ways(), (r, a, b, p, q) => oneHowMany<Nat>(Beats(r), a, b, p, q), races, margin(races).n, n, margin(races).ok)(m))
+
+// ---------------------------------------------------------------------------
+// 5. Reading, and the examples
+// ---------------------------------------------------------------------------
+
+// Challenge: "Time:      7  15   30" and "Distance:  9  40  200": the paper as it is written
+function timePad(r : Race) -> Padded = switch r { MkRace(t, d) => t; }
+function recordPad(r : Race) -> Padded = switch r { MkRace(t, d) => d; }
+function paper(races : List<Race>) -> List<String> = Cons(strcat("Time:", padsText(map(timePad, races))), Cons(strcat("Distance:", padsText(map(recordPad, races))), Nil))
+// Helper: a guess, column by column. If a line has numbers left over, they are missing when the races are printed back
+function guess(lines : List<String>) -> List<Race> = columns(padsGuess(word(lines, 0)), padsGuess(word(lines, 1)))
+function columns(ts : List<Padded>, ds : List<Padded>) -> List<Race> = switch ts {
+  Nil => Nil;
+  Cons(t, more) => switch ds { Nil => Nil; Cons(d, rest) => Cons(MkRace(t, d), columns(more, rest)); };
+}
+
+// Helper: the text of an answer for the lines of a file, or a refusal
+function answer(text : (List<Race>) -> String, lines : List<String>) -> String = switch readDoc<List<Race>>(paper, guess, lines) {
+  None => "refused: the text is not a line of times and a line of as many distances";
+  Some(doc) => switch doc { MkDoc(races, ok) => text(races); };
+}
+
+// Helper: numbers with one, two and three digits, with k more spaces than one in front
+function one(k : Nat, a : Digit) -> Padded = MkPadded(k, numOfDigits(a, Nil))
+function two(k : Nat, a : Digit, b : Digit) -> Padded = MkPadded(k, numOfDigits(a, Cons(b, Nil)))
+function three(k : Nat, a : Digit, b : Digit, c : Digit) -> Padded = MkPadded(k, numOfDigits(a, Cons(b, Cons(c, Nil))))
+
+// Challenge: "This document describes three races"
+const first : Race = MkRace(one(S(S(S(S(S(Z))))), D7), one(S(Z), D9));
+const second : Race = MkRace(two(S(Z), D1, D5), two(S(Z), D4, D0));
+const third : Race = MkRace(two(S(S(Z)), D3, D0), three(S(Z), D2, D0, D0));
+const example : List<Race> = Cons(first, Cons(second, Cons(third, Nil)));
+const examplePaper : Id<List<String>>[paper(example), Cons("Time:      7  15   30", Cons("Distance:  9  40  200", Nil))] = Refl;
+
+// Challenge: the first race for a hold of 0 to 7: "0 millimeters", "6", "10", "12", "12", "10", "6", and "0", since "The boat can't move until you let go of the button."
+function holds(from : Nat, n : Nat) -> List<Nat> = switch n { Z => Nil; S(k) => Cons(from, holds(S(from), k)); }
+const firstRace : Id<List<Int>>[map((h : Nat) => natToInt(distance(timeOf(first), h)), holds(Z, intToNat(8))),
+  Cons(0, Cons(6, Cons(10, Cons(12, Cons(12, Cons(10, Cons(6, Cons(0, Nil))))))))] = Refl;
+
+// Challenge: "you could hold the button for 2, 3, 4, or 5 milliseconds", so "there are actually 4 different ways you could win"
+const firstWins : Id<List<Bool>>[map((h : Nat) => wins(first, h), holds(Z, intToNat(9))),
+  Cons(false, Cons(false, Cons(true, Cons(true, Cons(true, Cons(true, Cons(false, Cons(false, Cons(false, Nil)))))))))] = Refl;
+// Challenge: "at least 4 milliseconds and at most 11 milliseconds"
+const secondWins : Id<List<Bool>>[map((h : Nat) => wins(second, h), Cons(intToNat(3), Cons(intToNat(4), Cons(intToNat(11), Cons(intToNat(12), Nil))))),
+  Cons(false, Cons(true, Cons(true, Cons(false, Nil))))] = Refl;
+// Challenge: "at least 11 milliseconds and no more than 19 milliseconds". Holding it for 10 or 20 ties the record
+const thirdWins : Id<List<Bool>>[map((h : Nat) => wins(third, h), Cons(intToNat(10), Cons(intToNat(11), Cons(intToNat(19), Cons(intToNat(20), Nil))))),
+  Cons(false, Cons(true, Cons(true, Cons(false, Nil))))] = Refl;
+
+// Challenge: "4", "8 different ways", "9 ways you could win"
+function waysAre(r : Race) -> Int = switch waysOf(r) { MkHas(n, has) => n; }
+const exampleWays : Id<List<Int>>[map(waysAre, example), Cons(4, Cons(8, Cons(9, Nil)))] = Refl;
+// Challenge: "you get 288 (4 * 8 * 9)"
+const exampleMargin : Id<Int>[margin(example).n, 288] = Refl;
+
+// Helper: read the file, print the answer
+effect function runDay(text : (List<Race>) -> String) -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day06/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(answer(text, exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
+effect function main() -{IO}-> Unit = runDay(report)!

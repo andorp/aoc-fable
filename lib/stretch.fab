@@ -1,0 +1,21 @@
+// lib/stretch.fab: a property that holds exactly from one number to another holds for so many numbers.
+//
+//     import { stretchHowMany } from "../../lib/stretch.fab"
+//
+// Written here (2023 Day 6). P holds at a, at b and in between, and nowhere else. Then `HowMany(P, b + 1 - a)` (lib/howmany.fab).
+// The list of the numbers is `span(a, b)` (lib/intervals.fab), which only the proof names, so a stretch may be as long as it likes.
+
+import { Nat, natLeq, natToInt } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { andL, andR } from "./prop.fab"
+import { HowMany, MkHowMany } from "./howmany.fab"
+import { span, spanIn, inSpan, spanCount, spanDistinct } from "./intervals.fab"
+
+erased function stretchHowMany(P : (Nat) -> Prop, a : Nat, b : Nat, ab : IsTrue(natLeq(a, b)), into : (x : Nat, ax : IsTrue(natLeq(a, x)), xb : IsTrue(natLeq(x, b))) -> P(x),
+    from : (x : Nat, h : P(x)) -> IsTrue(natLeq(a, x)), upto : (x : Nat, h : P(x)) -> IsTrue(natLeq(x, b))) -> HowMany<Nat>(P, natToInt(b) + 1 - natToInt(a)) =
+  MkHowMany(span(a, b), spanDistinct(a, b),
+    (x, e) => into(x, andL(natLeq(a, x), natLeq(x, b), spanIn(a, b, x)(e)), andR(natLeq(a, x), natLeq(x, b), spanIn(a, b, x)(e))),
+    (x, h) => inSpan(a, b, x, from(x, h), upto(x, h)),
+    spanCount(a, b, ab))
+
+export { stretchHowMany }

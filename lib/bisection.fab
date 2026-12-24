@@ -1,0 +1,72 @@
+// lib/bisection.fab: a binary search that proves what it finds.
+//
+//     import { Turn, MkTurn, Tested, turnBetween } from "../../lib/bisection.fab"
+//
+// Written here (2023 Day 6). A property fails at `lo` and holds at `hi`. Then somewhere in between there are two neighbours, one where it fails and the next one where it holds.
+// `turnBetween` finds such a place with at most two tests per bit of the distance hi - lo, and returns it with the proofs (`Turn`).
+// Nothing is assumed about the property: it may change back and forth, and then the result is one of its turns. If it stays once it holds, it is THE turn
+// (`leastNext`, lib/threshold.fab: the least number with the property).
+//
+//   - `P : (Nat) -> Bool` is the property, in types only; `test : (Bin) -> Bool` is what runs, with a proof that it is P (`Tested`);
+//   - `turnBetween`: the search, a loop, structural in the bits of the distance d. The invariant is hi = d + lo, "no" at lo and "yes" at hi. An even distance is halved.
+//     In an odd one, 2h + 1, two neighbours are in the middle, h and h + 1 above lo, and either they are the turn or one of the halves of length h has one.
+//     So the distance loses its lowest bit in every case, no matter where the search goes, and there is no fuel that could run out;
+//   - `bisect` (lib/threshold.fab) is the untrusted search with an effectful test, for a property that is costly or not proven.
+
+import { Nat, S, natAdd, natLeq } from "fable:nat"
+import { Id, trans, cong, sym } from "fable:id"
+import { Absurd } from "fable:prop"
+import { Passes, Fails, decideBool } from "./prop.fab"
+import { dbl } from "./nat.fab"
+import { plusSucc, dblPlus, leqPlusSelf, natLeqTrans, falseTrue } from "./natprops.fab"
+import { Bin, BZ, B0, B1, toNat, inc, incSound, add, addSound } from "./bin.fab"
+
+// what runs is what is meant
+function Tested(P : (Nat) -> Bool, test : (Bin) -> Bool) -> Type = (b : Bin) -> Id<Bool>[test(b), P(toNat(b))]
+
+// P fails at `at` and holds at the next number, which is at most `top`
+data Turn(P : (Nat) -> Bool, top : Nat) {
+  MkTurn(at : Bin, erased no : Id<Bool>[P(toNat(at)), false], erased yes : Id<Bool>[P(S(toNat(at))), true], erased inside : Id<Bool>[natLeq(S(toNat(at)), top), true])
+}
+
+// the middle of an even distance: hi = 2h + lo and mid = h + lo, so hi = h + mid
+erased function upperEven(h : Bin, lo : Bin, hi : Nat, e : Id<Nat>[hi, natAdd(dbl(toNat(h)), toNat(lo))]) -> Id<Nat>[hi, natAdd(toNat(h), toNat(add(h, lo)))] =
+  trans(e, trans(dblPlus(toNat(h), toNat(lo)), cong((z : Nat) => natAdd(toNat(h), z), sym(addSound(h, lo)))))
+// of an odd one: hi = 2h + 1 + lo and next = h + lo + 1, so hi = h + next
+erased function upperOdd(h : Bin, lo : Bin, hi : Nat, e : Id<Nat>[hi, S(natAdd(dbl(toNat(h)), toNat(lo)))]) -> Id<Nat>[hi, natAdd(toNat(h), S(toNat(add(h, lo))))] =
+  trans(e, trans(cong((z : Nat) => S(z), trans(dblPlus(toNat(h), toNat(lo)), cong((z : Nat) => natAdd(toNat(h), z), sym(addSound(h, lo))))), sym(plusSucc(toNat(h), toNat(add(h, lo))))))
+erased function upperNext(h : Bin, lo : Bin, hi : Nat, e : Id<Nat>[hi, S(natAdd(dbl(toNat(h)), toNat(lo)))]) -> Id<Nat>[hi, natAdd(toNat(h), toNat(inc(add(h, lo))))] =
+  trans(upperOdd(h, lo, hi, e), cong((z : Nat) => natAdd(toNat(h), z), sym(incSound(add(h, lo)))))
+// hi = h + x, so x is at most hi, which is at most top
+erased function under(h : Nat, x : Nat, hi : Nat, top : Nat, e : Id<Nat>[hi, natAdd(h, x)], t : Id<Bool>[natLeq(hi, top), true]) -> Id<Bool>[natLeq(x, top), true] =
+  natLeqTrans(x, hi, top, trans(cong((z : Nat) => natLeq(x, z), e), leqPlusSelf(h, x)), t)
+// for the middle of an odd distance as well: it is below the next number
+erased function underOdd(h : Bin, lo : Bin, hi : Nat, top : Nat, e : Id<Nat>[hi, S(natAdd(dbl(toNat(h)), toNat(lo)))], t : Id<Bool>[natLeq(hi, top), true]) -> Id<Bool>[natLeq(toNat(add(h, lo)), top), true] =
+  under(S(toNat(h)), toNat(add(h, lo)), hi, top, trans(upperOdd(h, lo, hi, e), plusSucc(toNat(h), toNat(add(h, lo)))), t)
+// the test's answer is P's
+erased function meant(P : (Nat) -> Bool, test : (Bin) -> Bool, is : Tested(P, test), b : Bin, s : Bool, e : Id<Bool>[test(b), s]) -> Id<Bool>[P(toNat(b)), s] = trans(sym(is(b)), e)
+erased function meantNext(P : (Nat) -> Bool, test : (Bin) -> Bool, is : Tested(P, test), b : Bin, e : Id<Bool>[test(inc(b)), true]) -> Id<Bool>[P(S(toNat(b))), true] =
+  trans(cong((z : Nat) => P(z), sym(incSound(b))), meant(P, test, is, inc(b), true, e))
+// no distance, but "no" at one end and "yes" at the other: impossible, and anything follows
+erased function noGap(P : (Nat) -> Bool, lo : Nat, hi : Nat, e : Id<Nat>[hi, lo], no : Id<Bool>[P(lo), false], yes : Id<Bool>[P(hi), true]) -> Absurd =
+  falseTrue(trans(sym(no), trans(cong((z : Nat) => P(z), sym(e)), yes)))
+erased function anyId(x : Bool, a : Absurd) -> Id<Bool>[x, true] = switch a { }
+
+// THE SEARCH, a loop. The distance d steers it; what is known about hi is in the proofs only
+function turnBetween(erased P : (Nat) -> Bool, test : (Bin) -> Bool, erased is : Tested(P, test), erased top : Nat, d : Bin, lo : Bin, erased hi : Nat, erased e : Id<Nat>[hi, natAdd(toNat(d), toNat(lo))],
+    erased no : Id<Bool>[P(toNat(lo)), false], erased yes : Id<Bool>[P(hi), true], erased t : Id<Bool>[natLeq(hi, top), true]) -> Turn(P, top) = switch d {
+  BZ => MkTurn(lo, no, anyId(P(S(toNat(lo))), noGap(P, toNat(lo), hi, e, no, yes)), anyId(natLeq(S(toNat(lo)), top), noGap(P, toNat(lo), hi, e, no, yes)));
+  B0(h) => switch decideBool(test(add(h, lo))) {
+    Passes(y) => turnBetween(P, test, is, top, h, lo, toNat(add(h, lo)), addSound(h, lo), no, meant(P, test, is, add(h, lo), true, y), under(toNat(h), toNat(add(h, lo)), hi, top, upperEven(h, lo, hi, e), t));
+    Fails(n) => turnBetween(P, test, is, top, h, add(h, lo), hi, upperEven(h, lo, hi, e), meant(P, test, is, add(h, lo), false, n), yes, t);
+  };
+  B1(h) => switch decideBool(test(add(h, lo))) {
+    Passes(y) => turnBetween(P, test, is, top, h, lo, toNat(add(h, lo)), addSound(h, lo), no, meant(P, test, is, add(h, lo), true, y), underOdd(h, lo, hi, top, e, t));
+    Fails(n) => switch decideBool(test(inc(add(h, lo)))) {
+      Passes(y) => MkTurn(add(h, lo), meant(P, test, is, add(h, lo), false, n), meantNext(P, test, is, add(h, lo), y), under(toNat(h), S(toNat(add(h, lo))), hi, top, upperOdd(h, lo, hi, e), t));
+      Fails(m) => turnBetween(P, test, is, top, h, inc(add(h, lo)), hi, upperNext(h, lo, hi, e), meant(P, test, is, inc(add(h, lo)), false, m), yes, t);
+    };
+  };
+}
+
+export { Turn, MkTurn, Tested, turnBetween }
