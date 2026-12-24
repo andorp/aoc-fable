@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 6108 lines, `js/part1.opt.js`: 652 lines.
+`js/part1.js`: 6108 lines, `js/part1.opt.js`: 890 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -16,16 +16,55 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/all-symbols` | `110` | same | same |
 | `cases/arabic-digit` | `refused: line 2 is no line of a schematic: ".٣."` | same | same |
 | `cases/beyond-doubles` | `100000000000000000000` | same | same |
+| `cases/big-ratio` | `1111111110110` | same | same |
 | `cases/blank-inside` | `refused: line 1 is no line of a schematic: "12 *"` | same | same |
 | `cases/crlf` | `15` | same | same |
+| `cases/edge-stars` | `35` | same | same |
 | `cases/empty` | `0` | same | same |
+| `cases/equal-numbers` | `52` | same | same |
 | `cases/leading-zeros` | `7` | same | same |
 | `cases/letter` | `refused: line 2 is no line of a schematic: ".x3."` | same | same |
 | `cases/minus` | `10` | same | same |
 | `cases/no-newline` | `12` | same | same |
 | `cases/no-numbers` | `0` | same | same |
 | `cases/no-symbols` | `0` | same | same |
+| `cases/other-symbols` | `17` | same | same |
 | `cases/ragged` | `90` | same | same |
+| `cases/shared-number` | `10` | same | same |
 | `cases/small` | `12367` | same | same |
+| `cases/three-numbers` | `32` | same | same |
+| `cases/two-above` | `17` | same | same |
+| `cases/wide-number` | `295` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6690 lines, `js/part2.opt.js`: 929 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `467835` | same | same |
+| `input` | `82818007` | same | same |
+| `cases/all-symbols` | `0` | same | same |
+| `cases/arabic-digit` | `refused: line 2 is no line of a schematic: ".٣."` | same | same |
+| `cases/beyond-doubles` | `99999999999999999999` | same | same |
+| `cases/big-ratio` | `121932631136585886175176` | same | same |
+| `cases/blank-inside` | `refused: line 1 is no line of a schematic: "12 *"` | same | same |
+| `cases/crlf` | `36` | same | same |
+| `cases/edge-stars` | `83` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/equal-numbers` | `242` | same | same |
+| `cases/leading-zeros` | `0` | same | same |
+| `cases/letter` | `refused: line 2 is no line of a schematic: ".x3."` | same | same |
+| `cases/minus` | `0` | same | same |
+| `cases/no-newline` | `0` | same | same |
+| `cases/no-numbers` | `0` | same | same |
+| `cases/no-symbols` | `0` | same | same |
+| `cases/other-symbols` | `0` | same | same |
+| `cases/ragged` | `0` | same | same |
+| `cases/shared-number` | `21` | same | same |
+| `cases/small` | `49` | same | same |
+| `cases/three-numbers` | `0` | same | same |
+| `cases/two-above` | `41` | same | same |
+| `cases/wide-number` | `6027` | same | same |
 
 **All builds agree with `fable run`.**

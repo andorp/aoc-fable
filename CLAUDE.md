@@ -295,6 +295,8 @@ From its part 2: `highest.fab` (`highest(w, xs, acc)`, the largest w(x) of a lis
 every element has one: `Has`, `EverySum`).
 From 2023 Day 3: `sumover.fab` (`SumOver(P, value, n)`: n is the sum of the values of exactly the things with the property P, a list that is never built; `oneSumOver`: one sum fits; `noneSumOver`, `sameSumOver`, `moreSumOver`: nothing, an equivalent property, one more thing),
 `ringmap.fab` (`ringMap(f, g)`: a grid mapped by a function that also sees the eight neighbours, one walk, with `ringMapAt`: what is at every place), `nextplace.fab` (a walk in reading order: what is before the next place, one column on, `nextRight`, or one row on, `nextDown`).
+From its part 2: `exactly.fab` (`Exactly(P, f, vs)`: vs are the values f(x) of exactly the things with the property P, each thing once; `noneExactly`, `oneExactly`, `joinExactly`, `sameExactly`, `exactlyLength`), `gridsum.fab` (`gridSum`, a grid of `Int`s added up, a loop; `gridSumIs`: if the number at each
+place is the sum over the things at that place, and nothing stands off the grid, it is the `SumOver` of all of them), `backring.fab` (`backRing`: q is around p exactly when p is around q, for `eight`), `singleSumOver`, `addSumOver` (`sumover.fab`; one thing, two disjoint kinds).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -574,7 +576,9 @@ specification (a relation that gives some lines no value) whose sum is either pr
 the elements of the list, so that things several characters long that may overlap fit a theorem about single elements, with a look-up table proven unambiguous by a test of the table (2023 Day 1 part 2), and a
 theorem about the specification alone (its comparisons hold exactly when a handful and some cubes that stayed make the bag), which refuses mistakes that the program shares with it, and pins at and next to every limit for what a theorem about every bag can't know (2023 Day 2), and
 "the fewest of each" as a point that works and is at most every point that works in all directions at once, its existence a theorem, from a maximum described by its bounds (at most m exactly when every element is) (2023 Day 2 part 2), and "the sum of all things with a property" as a list of exactly these things, each once, that only the proof sees, with a loop invariant in the specification's own words (the sum over those that start
-before this place in reading order), so that no two recursive functions are ever compared and nothing is tested at run time (2023 Day 3).
+before this place in reading order), so that no two recursive functions are ever compared and nothing is tested at run time (2023 Day 3), and things
+counted by what is seen of them (several digits of one number around a place), with the place where a number starts as the name that tells whether two digits belong to one number, a list whose type says that it has the values of exactly the things with a property, each once, and a sum over a grid from one statement
+per place (2023 Day 3 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2605,6 +2609,15 @@ effect function main() -{IO}-> Unit {
   8 more than 60 s; as an `Int` 1.5 s for 8). Cause not isolated. A theorem says that the text is the number.
 - **Ask where a rule can show at all.** "Only the first and the last digit" is right for every number of up to three digits, since a symbol next to the middle one touches the first as well. Our input has no longer number: the case has to be made up, and run through the wrong rules, to see that it tells them apart.
 - **`scripts/build-js.py` pays one `fable check` per case**: 16 cases of 18 s don't fit in a two-minute limit. Run it in the background with `JOBS=9`, and take care that a `timeout` around it isn't mistaken for a result (exit code 124, no `results.md`).
+
+### The release, 0.48.1 (2023 Day 3 part 2)
+
+- **Give the thing behind a sighting a name that computes.** "Do these two digits belong to one number?" has no answer in values (`7*7`). Where the number starts (`startAt`) is a function of the place, and one lemma (numbers that cover places with one start are equal) carries all cases.
+- **Look for the readings that the input can't tell apart before writing the pins.** Six of 20 wrong rules print the right answer on the example and on the input ("at least two", equal values, any symbol, …), since every `*` of ours has one or two numbers. Run the mistakes on the cases as well: ours had none for "each ratio once" until we did.
+- **A field of the specification that the program's proof doesn't mention may be needed by the uniqueness proof only.** Delete it, put a hole at each use, and `fable check` lists what is open. An error at the pattern says nothing.
+- **`natEq` is in `fable:nat` and in `lib/nat.fab`**, and a proof that meets both is ``budget error: conversion nested too deeply (kernel depth budget 103) … (while comparing a call of `…lib.nat.natEq` with a call of `Nat has Eq.eq` …)``. Import `lib/nat.fab`'s: our lemmas are about that one.
+- **`fable:intprops` can be too much for a day** (the checker's stack, 2024 Day 12), here for one law, `natToInt` of a product. Multiply in `Bin` (`mulSound`) and convert once (`binIntOk`).
+- **Never wait with `pgrep -f` for a script whose name is in the waiting command** (2024 Day 19 part 2): we did it again, and the wait never ended. Keep the process id (`echo $! > pid`).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

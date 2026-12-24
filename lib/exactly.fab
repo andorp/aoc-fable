@@ -1,0 +1,56 @@
+// lib/exactly.fab: the values of exactly the things with a property, as a list.
+//
+//     import { Exactly, MkExactly, noneExactly, oneExactly, joinExactly, sameExactly } from "../../lib/exactly.fab"
+//
+// Written here (2023 Day 3 part 2: the numbers next to a `*`). `Exactly<A, B>(P, f, vs)`: vs are the values f(x) of the things x with the property P, each thing
+// once. The things themselves are a list that only the proof has, so a program can hand on the values (binary numbers, there) and still know how many things there
+// are and that none is missing. `HowMany` (lib/howmany.fab) keeps only the length of such a list, `SumOver` (lib/sumover.fab) only its sum.
+//
+//   - `noneExactly`, `oneExactly`: nothing, and one thing. `joinExactly`: the things of two kinds that have none in common, one list behind the other.
+//   - `sameExactly`: things with P are things with Q, and the other way round. `exactlyLength`: as many values as things.
+
+import { List, Cons, Nil, map, lengthNat, appendList } from "fable:list"
+import { Nat } from "fable:nat"
+import { Absurd } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Or, orCase } from "./prop.fab"
+import { transport } from "./id.fab"
+import { lenMap } from "./list.fab"
+import { Elem, elemCase, elemFst, elemSnd, elemSplit, Distinct, DNil } from "./elem.fab"
+import { dconsOf, notInNil, distinctAppend } from "./howmany.fab"
+
+data Exactly<A, B>(P : (A) -> Prop, f : (A) -> B, vs : List<B>) {
+  MkExactly(xs : List<A>, once : Distinct<A>[xs],
+    only : (x : A, e : Elem<A>[x, xs]) -> P(x),
+    every : (x : A, h : P(x)) -> Elem<A>[x, xs],
+    vals : Id<List<B>>[map<A, B>(f, xs), vs])
+}
+
+erased function exactlyLength<A, B>(P : (A) -> Prop, f : (A) -> B, vs : List<B>, xs : List<A>, vals : Id<List<B>>[map<A, B>(f, xs), vs]) -> Id<Nat>[lengthNat(xs), lengthNat(vs)] =
+  trans(sym(lenMap<A, B>(f, xs)), cong((z : List<B>) => lengthNat(z), vals))
+
+erased function noneExactly<A, B>(P : (A) -> Prop, f : (A) -> B, none : (x : A, h : P(x)) -> Absurd) -> Exactly<A, B>(P, f, Nil) =
+  MkExactly(Nil, DNil, (x, e) => notInNil<A, P(x)>(x, e), (x, h) => switch none(x, h) { }, Refl)
+
+erased function oneExactly<A, B>(P : (A) -> Prop, f : (A) -> B, x0 : A, here : P(x0), only : (x : A, h : P(x)) -> Elem<A>[x, Cons(x0, Nil)]) -> Exactly<A, B>(P, f, Cons(f(x0), Nil)) =
+  MkExactly(Cons(x0, Nil), dconsOf<A>(x0, Nil, (e) => notInNil<A, Absurd>(x0, e), DNil),
+    (x, e) => elemCase<A, P(x)>(x, x0, Nil, e)((s) => transport(P, sym(s))(here))((later) => notInNil<A, P(x)>(x, later)),
+    (x, h) => only(x, h), Refl)
+
+erased function mapAppend<A, B>(f : (A) -> B, xs : List<A>, ys : List<A>) -> Id<List<B>>[map<A, B>(f, appendList(xs, ys)), appendList(map<A, B>(f, xs), map<A, B>(f, ys))] = switch xs {
+  Nil => Refl;
+  Cons(x, t) => cong((z : List<B>) => Cons(f(x), z), mapAppend<A, B>(f, t, ys));
+}
+erased function joinExactly<A, B>(P : (A) -> Prop, Q : (A) -> Prop, R : (A) -> Prop, f : (A) -> B, vs : List<B>, ws : List<B>, a : Exactly<A, B>(P, f, vs), b : Exactly<A, B>(Q, f, ws),
+    apart : (x : A, p : P(x), q : Q(x)) -> Absurd, fromP : (x : A, p : P(x)) -> R(x), fromQ : (x : A, q : Q(x)) -> R(x), split : (x : A, h : R(x)) -> Or(P(x), Q(x)))
+    -> Exactly<A, B>(R, f, appendList(vs, ws)) =
+  MkExactly(appendList(a.xs, b.xs), distinctAppend<A>(a.xs, b.xs, a.once, b.once, (x, ex, ey) => apart(x, a.only(x, ex), b.only(x, ey))),
+    (x, e) => orCase<Elem<A>[x, a.xs], Elem<A>[x, b.xs], R(x)>(elemSplit<A>(x, a.xs, b.xs, e))((ex) => fromP(x, a.only(x, ex)))((ey) => fromQ(x, b.only(x, ey))),
+    (x, h) => orCase<P(x), Q(x), Elem<A>[x, appendList(a.xs, b.xs)]>(split(x, h))((p) => elemFst<A>(x, a.xs, b.xs, a.every(x, p)))((q) => elemSnd<A>(x, a.xs, b.xs, b.every(x, q))),
+    trans(mapAppend<A, B>(f, a.xs, b.xs), trans(cong((z : List<B>) => appendList(z, map<A, B>(f, b.xs)), a.vals), cong((z : List<B>) => appendList(vs, z), b.vals))))
+
+erased function sameExactly<A, B>(P : (A) -> Prop, Q : (A) -> Prop, f : (A) -> B, vs : List<B>, a : Exactly<A, B>(P, f, vs),
+    pq : (x : A, p : P(x)) -> Q(x), qp : (x : A, q : Q(x)) -> P(x)) -> Exactly<A, B>(Q, f, vs) =
+  MkExactly(a.xs, a.once, (x, e) => pq(x, a.only(x, e)), (x, h) => a.every(x, qp(x, h)), a.vals)
+
+export { Exactly, MkExactly, exactlyLength, noneExactly, oneExactly, mapAppend, joinExactly, sameExactly }

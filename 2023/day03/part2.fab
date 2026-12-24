@@ -1,0 +1,686 @@
+// 2023 Day 3, part 2: the sum of the gear ratios of the engine schematic.
+//
+//     fable run 2023/day03/part2.fab 2023/day03/example       # 467835
+//     fable run 2023/day03/part2.fab                          # reads 2023/day03/input
+//     scripts/run.sh 2023 3 2                                 # both JavaScript bundles, with timings
+//
+// READING THE CHALLENGE (2023/day03/part2.md)
+//
+// The challenge says                                             In the code
+//
+//   "any * symbol"                                            -> `isStar`                                              (section 1)
+//   "adjacent to"                                             -> `Adjacent`, with `Covers`: one of the number's digits has the place
+//                                                                among its eight neighbours                             (section 1)
+//   "exactly two part numbers"                                -> `two` and `only` in `GearAt`: two that differ, and no other (section 1)
+//   "part numbers"                                            -> part 1's `partNumber`
+//   "the result of multiplying those two numbers together"    -> `ratio` in `GearAt`
+//   "add them all up"                                         -> `RatioSum`, the sum over exactly the gears
+//   the example: 467835, and the * that is no gear            -> section 8
+//
+// The puzzle says "exactly two". It doesn't say that no * has three numbers around it, and our input can't tell: none has.
+//
+// The program turns each row into `Look`s: every digit is replaced by the whole number that it belongs to, worked out once per number. Then a * finds the numbers
+// around it by looking at its eight neighbours. What has to be proven is that it finds each number once, though it may see up to three of its digits: a number
+// that covers a place starts at `startAt` of that place, so two numbers that cover the same place are the same number.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, lengthNat, appendList } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natToInt, natAdd, natMul, natLeq } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR, andI, Or, InL, InR, orCase, andOf, andFst, andSnd, isTrueId, firstTrue, laterTrue } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { shift, natEq } from "../../lib/nat.fab"
+import { nth, consHead, consTail } from "../../lib/list.fab"
+import { someInj, noneSome } from "../../lib/option.fab"
+import { natSound, natEqOf, shiftZ, shiftS, plusZero, plusSucc, leqSucc, leqSelf, predEq, natLeqTrans, natLeqAntisym, leqLtAbsurd, mulComm, noSucc, noSucc2 } from "../../lib/natprops.fab"
+import { Pos, MkPos, Left, nb, nbAt, nth2, orNil, atPos, posSound, posRefl } from "../../lib/grid.fab"
+import { eight, around } from "../../lib/around.fab"
+import { Elem, Here, There, elemCase, elemHead, elemStep, elemFst, elemSnd, elemSplit, Distinct, DNil } from "../../lib/elem.fab"
+import { fits, freshOf, notInNil, dconsOf } from "../../lib/howmany.fab"
+import { Bin, BZ, toNat, mul, mulSound, binInt, binIntOk } from "../../lib/bin.fab"
+import { Digit, digitEqSound, numFrom, numeral, binFrom, binFromSound } from "../../lib/decimal.fab"
+import { mapAt, ringMap, ringMapAt } from "../../lib/ringmap.fab"
+import { SumOver, oneSumOver, noneSumOver, singleSumOver } from "../../lib/sumover.fab"
+import { Exactly, MkExactly, exactlyLength, noneExactly, oneExactly, mapAppend, joinExactly, sameExactly } from "../../lib/exactly.fab"
+import { gridSum, gridSumIs, orZero, PlacedAt } from "../../lib/gridsum.fab"
+import { backRing } from "../../lib/backring.fab"
+import { Read, readBack, exactLines } from "../../lib/reading.fab"
+import { Cell, Dig, Dot, Sym, Schematic, Numeral, MkNumeral, digitAt, holds, symbolAmong, symbolAt, placeOf, worth, opens, reads, touches, partNumber, digitSelf, partOpens,
+  partReads, numeralOf, rowText, rowGuess, refusal, num, drawn, example } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "any * symbol"
+function isStar(o : Option<Cell>) -> Bool = switch o { None => false; Some(x) => switch x { Dig(d) => false; Dot => false; Sym(s, ok) => eq(s, "*"); }; }
+
+// Helper: digits written in row r from column c on: q is the place of the first one, or of a later one
+data Lies(r : Nat)[c : Nat, ds : List<Digit>, q : Pos] {
+  AtFirst<c : Nat, d : Digit, more : List<Digit>>() -> Lies(r)[c, Cons(d, more), MkPos(r, c)]
+  | AtLater<c : Nat, d : Digit, more : List<Digit>, q : Pos>(later : Lies(r)[S(c), more, q]) -> Lies(r)[c, Cons(d, more), q]
+}
+function Covers(n : Numeral, q : Pos) -> Type = switch n { MkNumeral(r, c, d, more) => Lies(r)[c, Cons(d, more), q]; }
+
+// Challenge: "adjacent to" a *: one of the number's digits has the place p among its eight neighbours
+prop Adjacent(n : Numeral, p : Pos) { MkAdjacent(q : Pos, on : Covers(n, q), near : Elem<Option<Pos>>[Some(p), eight(q)]) }
+
+// Challenge: "A gear is any * symbol that is adjacent to exactly two part numbers. Its gear ratio is the result of multiplying those two numbers
+// together." At p there is a gear with the ratio k:
+prop GearAt(g : Schematic, p : Pos, k : Nat) {
+  MkGearAt(star : IsTrue(isStar(atPos<Cell>(g, p))), n : Numeral, m : Numeral,
+    partN : IsTrue(partNumber(g, n)), partM : IsTrue(partNumber(g, m)), nearN : Adjacent(n, p), nearM : Adjacent(m, p),
+    two : (e : Id<Numeral>[n, m]) -> Absurd,
+    only : (x : Numeral, part : IsTrue(partNumber(g, x)), near : Adjacent(x, p)) -> Elem<Numeral>[x, Cons(n, Cons(m, Nil))],
+    ratio : Id<Nat>[natMul(worth(n), worth(m)), k])
+}
+
+// Challenge: "This time, you need to find the gear ratio of every gear and add them all up"
+data Gear { MkGear(at : Pos, ratio : Nat) }
+function gearPlace(x : Gear) -> Pos = switch x { MkGear(p, k) => p; }
+function gearRatio(x : Gear) -> Nat = switch x { MkGear(p, k) => k; }
+function IsGear(g : Schematic) -> (Gear) -> Prop = (x : Gear) => GearAt(g, gearPlace(x), gearRatio(x))
+function RatioSum(g : Schematic, n : Int) -> Type = SumOver<Gear>(IsGear(g), gearRatio, n)
+
+// ---------------------------------------------------------------------------
+// 2. The program
+// ---------------------------------------------------------------------------
+//
+// Each row is read once. A run of digits becomes as many copies of its number, so that every digit knows the whole number. Then each * looks at its eight
+// neighbours. In the row above it (and in the row below) there is one number if the middle one is a digit, for the two next to it can only belong to the same number.
+// If it isn't, the left and the right one are ends of different numbers.
+
+// Helper: what a cell looks like from a *: a digit shows the whole number that it belongs to
+data Look { Num(v : Bin) | Star | Other }
+
+// Helper: k copies of a number, and what comes after them
+function copies(k : Nat, v : Bin, after : List<Look>) -> List<Look> = switch k { Z => after; S(j) => Cons(Num(v), copies(j, v, after)); }
+// Helper: a row, after k digits worth v that have not been put down yet
+function looks(ts : List<Cell>, v : Bin, k : Nat) -> List<Look> = switch ts {
+  Nil => copies(k, v, Nil);
+  Cons(x, rest) => switch x {
+    Dig(d) => looks(rest, binFrom(v, Cons(d, Nil)), S(k));
+    Dot => appendList(copies(k, v, Cons(Other, Nil)), looks(rest, BZ, Z));
+    Sym(s, ok) => appendList(copies(k, v, Cons(eq(s, "*") ? Star : Other, Nil)), looks(rest, BZ, Z));
+  };
+}
+function rowLooks(ts : List<Cell>) -> List<Look> = looks(ts, BZ, Z)
+
+// Helper: the numbers seen at one place, at two places that belong to different numbers, and at three places in a row
+function numAt(o : Option<Look>) -> Option<Bin> = switch o { None => None; Some(x) => switch x { Num(v) => Some(v); Star => None; Other => None; }; }
+function one(o : Option<Bin>) -> List<Bin> = switch o { None => Nil; Some(v) => Cons(v, Nil); }
+function two(a : Option<Look>, b : Option<Look>) -> List<Bin> = appendList(one(numAt(a)), one(numAt(b)))
+function threeBy(mid : Option<Bin>, sides : List<Bin>) -> List<Bin> = switch mid { None => sides; Some(v) => Cons(v, Nil); }
+function three(a : Option<Look>, b : Option<Look>, c : Option<Look>) -> List<Bin> = threeBy(numAt(b), two(a, c))
+
+// Challenge: "adjacent to": the numbers around a *, from its eight neighbours in reading order
+function numbersBy(a : Option<Look>, b : Option<Look>, c : Option<Look>, d : Option<Look>, e : Option<Look>, f : Option<Look>, h : Option<Look>, i : Option<Look>) -> List<Bin> =
+  appendList(three(a, b, c), appendList(two(d, e), three(f, h, i)))
+function numbers(ns : List<Option<Look>>) -> List<Bin> = switch ns { Nil => Nil; Cons(a, t1) => switch t1 { Nil => Nil; Cons(b, t2) => switch t2 { Nil => Nil; Cons(c, t3) =>
+  switch t3 { Nil => Nil; Cons(d, t4) => switch t4 { Nil => Nil; Cons(e, t5) => switch t5 { Nil => Nil; Cons(f, t6) => switch t6 { Nil => Nil; Cons(h, t7) =>
+  switch t7 { Nil => Nil; Cons(i, t8) => numbersBy(a, b, c, d, e, f, h, i); }; }; }; }; }; }; }; }
+
+// Challenge: "exactly two part numbers. Its gear ratio is the result of multiplying those two numbers together"
+function ratioOf(vs : List<Bin>) -> Int = switch vs {
+  Nil => 0;
+  Cons(v, t) => switch t { Nil => 0; Cons(w, u) => switch u { Nil => binInt(mul(v, w)); Cons(z, more) => 0; }; };
+}
+function gearAt(x : Look, ns : List<Option<Look>>) -> Int = switch x { Num(v) => 0; Star => ratioOf(numbers(ns)); Other => 0; }
+
+// Challenge: "What is the sum of all of the gear ratios in your engine schematic?"
+function ratios(g : Schematic) -> List<List<Int>> = ringMap<Look, Int>(gearAt, map(rowLooks, g))
+function ratioSum(g : Schematic) -> Int = gridSum(ratios(g), 0)
+
+// ---------------------------------------------------------------------------
+// 3. Two numbers that cover one place are the same number
+// ---------------------------------------------------------------------------
+
+// the schematic reads n there, as a whole
+function numberIn(g : Schematic, n : Numeral) -> Bool = switch n { MkNumeral(r, c, d, more) => both(opens(g, r, c), reads(g, r, c, Cons(d, more))); }
+
+// from column c to the left as long as there are digits: where a number that covers c starts
+function startAt(g : Schematic, r : Nat, c : Nat) -> Nat = switch c { Z => Z; S(k) => isNone<Digit>(digitAt(nth2<Cell>(g, r, k))) ? S(k) : startAt(g, r, k); }
+function startOf(g : Schematic, q : Pos) -> Pos = switch q { MkPos(r, c) => MkPos(r, startAt(g, r, c)); }
+erased function startKeeps(g : Schematic, r : Nat, k : Nat, e : Id<Bool>[isNone<Digit>(digitAt(nth2<Cell>(g, r, k))), false]) -> Id<Nat>[startAt(g, r, S(k)), startAt(g, r, k)] =
+  cong((z : Bool) => z ? S(k) : startAt(g, r, k), e)
+erased function startHere(g : Schematic, r : Nat, k : Nat, e : Id<Bool>[isNone<Digit>(digitAt(nth2<Cell>(g, r, k))), true]) -> Id<Nat>[startAt(g, r, S(k)), S(k)] =
+  cong((z : Bool) => z ? S(k) : startAt(g, r, k), e)
+erased function startLeq(g : Schematic, r : Nat, c : Nat) -> Id<Bool>[natLeq(startAt(g, r, c), c), true] = switch c {
+  Z => Refl;
+  S(k) => startLeqBy(k, startAt(g, r, k), isNone<Digit>(digitAt(nth2<Cell>(g, r, k))), startLeq(g, r, k));
+}
+erased function startLeqBy(k : Nat, s : Nat, b : Bool, h : Id<Bool>[natLeq(s, k), true]) -> Id<Bool>[natLeq(b ? S(k) : s, S(k)), true] {
+  if (b) { return isTrueId(natLeq(k, k), leqSelf(k)); }
+  return natLeqTrans(s, k, S(k), h, leqSucc(k));
+}
+erased function holdsSome(o : Option<Digit>, d : Digit) -> (h : IsTrue(holds(o, d))) -> Id<Bool>[isNone<Digit>(o), false] = switch o { None => (h) => switch h { }; Some(e) => (h) => Refl; }
+erased function opensStart(g : Schematic, r : Nat, c : Nat) -> (h : IsTrue(opens(g, r, c))) -> Id<Nat>[startAt(g, r, c), c] = switch c {
+  Z => (h) => Refl;
+  S(k) => (h) => startHere(g, r, k, isTrueId(isNone<Digit>(digitAt(nth2<Cell>(g, r, k))), h));
+}
+
+// every digit of a number leads back to its start, and is a digit
+erased function lieStart(g : Schematic, r : Nat, c : Nat, ds : List<Digit>, q : Pos, l : Lies(r)[c, ds, q], a : Nat)
+    -> (h : IsTrue(reads(g, r, c, ds))) -> (s : Id<Nat>[startAt(g, r, c), a]) -> Id<Pos>[MkPos(r, a), startOf(g, q)] = switch l {
+  AtFirst<k, d, more>() => (h) => (s) => cong((z : Nat) => MkPos(r, z), sym(s));
+  AtLater<k, d, more, z>(later) => (h) => (s) => lieStart(g, r, S(k), more, z, later, a)(andR(holds(digitAt(nth2<Cell>(g, r, k)), d), reads(g, r, S(k), more), h))(
+    trans(startKeeps(g, r, k, holdsSome(digitAt(nth2<Cell>(g, r, k)), d)(andL(holds(digitAt(nth2<Cell>(g, r, k)), d), reads(g, r, S(k), more), h))), s));
+}
+erased function lieDigit(g : Schematic, r : Nat, c : Nat, ds : List<Digit>, q : Pos, l : Lies(r)[c, ds, q]) -> (h : IsTrue(reads(g, r, c, ds))) -> Id<Bool>[isNone<Digit>(digitAt(atPos<Cell>(g, q))), false] = switch l {
+  AtFirst<k, d, more>() => (h) => holdsSome(digitAt(nth2<Cell>(g, r, k)), d)(andL(holds(digitAt(nth2<Cell>(g, r, k)), d), reads(g, r, S(k), more), h));
+  AtLater<k, d, more, z>(later) => (h) => lieDigit(g, r, S(k), more, z, later)(andR(holds(digitAt(nth2<Cell>(g, r, k)), d), reads(g, r, S(k), more), h));
+}
+erased function numberFrom(g : Schematic, n : Numeral, q : Pos) -> (h : IsTrue(numberIn(g, n))) -> (on : Covers(n, q)) -> Id<Pos>[placeOf(n), startOf(g, q)] = switch n {
+  MkNumeral(r, c, d, more) => (h) => (on) => lieStart(g, r, c, Cons(d, more), q, on, c)(andR(opens(g, r, c), reads(g, r, c, Cons(d, more)), h))(
+    opensStart(g, r, c)(andL(opens(g, r, c), reads(g, r, c, Cons(d, more)), h)));
+}
+erased function digitThere(g : Schematic, n : Numeral, q : Pos) -> (h : IsTrue(numberIn(g, n))) -> (on : Covers(n, q)) -> Id<Bool>[isNone<Digit>(digitAt(atPos<Cell>(g, q))), false] = switch n {
+  MkNumeral(r, c, d, more) => (h) => (on) => lieDigit(g, r, c, Cons(d, more), q, on)(andR(opens(g, r, c), reads(g, r, c, Cons(d, more)), h));
+}
+
+// what is read from one place is one list of digits
+erased function endsHere(o : Option<Digit>, d : Digit) -> (h : IsTrue(isNone<Digit>(o))) -> (k : IsTrue(holds(o, d))) -> Absurd = switch o { None => (h) => (k) => switch k { }; Some(e) => (h) => (k) => switch h { }; }
+erased function oneDigit(o : Option<Digit>, d : Digit, e : Digit) -> (h : IsTrue(holds(o, d))) -> (k : IsTrue(holds(o, e))) -> Id<Digit>[d, e] = switch o {
+  None => (h) => (k) => switch h { };
+  Some(x) => (h) => (k) => trans(sym(digitEqSound(x, d)(h)), digitEqSound(x, e)(k));
+}
+erased function readsOnce(g : Schematic, r : Nat, c : Nat, ds : List<Digit>, es : List<Digit>) -> (h : IsTrue(reads(g, r, c, ds))) -> (k : IsTrue(reads(g, r, c, es))) -> Id<List<Digit>>[ds, es] = switch ds {
+  Nil => switch es {
+    Nil => (h) => (k) => Refl;
+    Cons(e, w) => (h) => (k) => switch endsHere(digitAt(nth2<Cell>(g, r, c)), e)(h)(andL(holds(digitAt(nth2<Cell>(g, r, c)), e), reads(g, r, S(c), w), k)) { };
+  };
+  Cons(d, u) => switch es {
+    Nil => (h) => (k) => switch endsHere(digitAt(nth2<Cell>(g, r, c)), d)(k)(andL(holds(digitAt(nth2<Cell>(g, r, c)), d), reads(g, r, S(c), u), h)) { };
+    Cons(e, w) => (h) => (k) => trans(
+      cong((z : Digit) => Cons(z, u), oneDigit(digitAt(nth2<Cell>(g, r, c)), d, e)(andL(holds(digitAt(nth2<Cell>(g, r, c)), d), reads(g, r, S(c), u), h))(andL(holds(digitAt(nth2<Cell>(g, r, c)), e), reads(g, r, S(c), w), k))),
+      cong((z : List<Digit>) => Cons(e, z), readsOnce(g, r, S(c), u, w)(andR(holds(digitAt(nth2<Cell>(g, r, c)), d), reads(g, r, S(c), u), h))(andR(holds(digitAt(nth2<Cell>(g, r, c)), e), reads(g, r, S(c), w), k))));
+  };
+}
+erased function sameStart(g : Schematic, n : Numeral, m : Numeral) -> (e : Id<Pos>[placeOf(n), placeOf(m)]) -> (h : IsTrue(numberIn(g, n))) -> (k : IsTrue(numberIn(g, m))) -> Id<Numeral>[n, m] = switch n {
+  MkNumeral(r, c, d, u) => switch m {
+    MkNumeral(a, b, x, w) => (e) => switch e { Refl => (h) => (k) => cong((z : List<Digit>) => numeralOf(r, c, z, d),
+      readsOnce(g, r, c, Cons(d, u), Cons(x, w))(andR(opens(g, r, c), reads(g, r, c, Cons(d, u)), h))(andR(opens(g, r, c), reads(g, r, c, Cons(x, w)), k))); };
+  };
+}
+// THE LEMMA: two numbers that cover places with one start are one number
+erased function oneNumber(g : Schematic, n : Numeral, m : Numeral, q : Pos, p : Pos, h : IsTrue(numberIn(g, n)), k : IsTrue(numberIn(g, m)), on : Covers(n, q), om : Covers(m, p),
+    e : Id<Pos>[startOf(g, q), startOf(g, p)]) -> Id<Numeral>[n, m] =
+  sameStart(g, n, m)(trans(numberFrom(g, n, q)(h)(on), trans(e, sym(numberFrom(g, m, p)(k)(om)))))(h)(k)
+
+// ---------------------------------------------------------------------------
+// 4. The looks tell all about the schematic
+// ---------------------------------------------------------------------------
+
+function isStarLook(s : Option<Look>) -> Bool = switch s { None => false; Some(x) => switch x { Num(v) => false; Star => true; Other => false; }; }
+// what the look at a place says: a number that covers it, or that there is no digit; and whether there is a *
+data Told(g : Schematic, q : Pos)[s : Option<Look>] {
+  Says<v : Bin>(n : Numeral, number : IsTrue(numberIn(g, n)), on : Covers(n, q), val : Id<Nat>[toNat(v), worth(n)]) -> Told(g, q)[Some(Num(v))]
+  | Silent<s : Option<Look>>(none : Id<Option<Digit>>[digitAt(atPos<Cell>(g, q)), None], num : Id<Option<Bin>>[numAt(s), None], star : Id<Bool>[isStarLook(s), isStar(atPos<Cell>(g, q))]) -> Told(g, q)[s]
+}
+
+// the digits at the front of a row
+function runOf(ts : List<Cell>) -> List<Digit> = switch ts { Nil => Nil; Cons(x, rest) => switch x { Dig(d) => Cons(d, runOf(rest)); Dot => Nil; Sym(s, ok) => Nil; }; }
+// ts is row r from column c on
+function RowFrom(g : Schematic, r : Nat, c : Nat, ts : List<Cell>) -> Type = (j : Nat) -> Id<Option<Cell>>[nth<Cell>(ts, j), nth2<Cell>(g, r, shift(j, c))]
+
+erased function runReads(g : Schematic, r : Nat, c : Nat, ts : List<Cell>, same : RowFrom(g, r, c, ts)) -> IsTrue(reads(g, r, c, runOf(ts))) = switch ts {
+  Nil => transport((z : Option<Cell>) => IsTrue(isNone<Digit>(digitAt(z))), same(Z))(trivial);
+  Cons(x, rest) => switch x {
+    Dig(d) => andI(holds(digitAt(nth2<Cell>(g, r, c)), d), reads(g, r, S(c), runOf(rest)), transport((z : Option<Cell>) => IsTrue(holds(digitAt(z), d)), same(Z))(digitSelf(d)),
+      runReads(g, r, S(c), rest, (j) => same(S(j))));
+    Dot => transport((z : Option<Cell>) => IsTrue(isNone<Digit>(digitAt(z))), same(Z))(trivial);
+    Sym(s, ok) => transport((z : Option<Cell>) => IsTrue(isNone<Digit>(digitAt(z))), same(Z))(trivial);
+  };
+}
+
+// a look that is told by the cell alone
+erased function silentAt(g : Schematic, r : Nat, c : Nat, o : Option<Cell>, s : Option<Look>, e : Id<Option<Cell>>[o, nth2<Cell>(g, r, c)],
+    none : Id<Option<Digit>>[digitAt(o), None], num : Id<Option<Bin>>[numAt(s), None], star : Id<Bool>[isStarLook(s), isStar(o)]) -> Told(g, MkPos(r, c))[s] =
+  Silent(trans(cong((z : Option<Cell>) => digitAt(z), sym(e)), none), num, trans(star, cong((z : Option<Cell>) => isStar(z), e)))
+erased function starNum(b : Bool) -> Id<Option<Bin>>[numAt(Some(b ? Star : Other)), None] { if (b) { return Refl; } return Refl; }
+erased function starLook(b : Bool) -> Id<Bool>[isStarLook(Some(b ? Star : Other)), b] { if (b) { return Refl; } return Refl; }
+
+// a list of looks for row r from column c on
+function TellsFrom(g : Schematic, r : Nat, c : Nat, xs : List<Look>) -> Type = (j : Nat) -> Told(g, MkPos(r, shift(j, c)))[nth<Look>(xs, j)]
+
+// k copies, one for each of k digits
+erased function copiesTell(g : Schematic, r : Nat, c : Nat, ds : List<Digit>, k : Nat, v : Bin, after : List<Look>, e : Id<Nat>[k, lengthNat(ds)],
+    says : (q : Pos, l : Lies(r)[c, ds, q]) -> Told(g, q)[Some(Num(v))], tail : TellsFrom(g, r, shift(k, c), after), j : Nat) -> Told(g, MkPos(r, shift(j, c)))[nth<Look>(copies(k, v, after), j)] = switch k {
+  Z => tail(j);
+  S(i) => switch ds {
+    Nil => impossible "k copies are k digits";
+    Cons(d, more) => switch j {
+      Z => says(MkPos(r, c), AtFirst);
+      S(h) => copiesTell(g, r, S(c), more, i, v, after, predEq(i, lengthNat(more), e), (q, l) => says(q, AtLater(l)), tail, h);
+    };
+  };
+}
+erased function copiesAfter(k : Nat, v : Bin, x : Look, xs : List<Look>) -> Id<List<Look>>[copies(k, v, Cons(x, xs)), appendList(copies(k, v, Cons(x, Nil)), xs)] = switch k {
+  Z => Refl;
+  S(j) => cong((z : List<Look>) => Cons(Num(v), z), copiesAfter(j, v, x, xs));
+}
+
+// a digit of the run ds that starts at c0 is covered by the number ds
+erased function runSays(g : Schematic, r : Nat, c0 : Nat, ds : List<Digit>, v : Bin, open : IsTrue(opens(g, r, c0)), rd : IsTrue(reads(g, r, c0, ds)), val : Id<Nat>[toNat(v), numeral(ds)], q : Pos)
+    -> (l : Lies(r)[c0, ds, q]) -> Told(g, q)[Some(Num(v))] = switch ds {
+  Nil => (l) => switch l { };
+  Cons(d, more) => (l) => Says(MkNumeral(r, c0, d, more), andI(opens(g, r, c0), reads(g, r, c0, Cons(d, more)), open, rd), l, val);
+}
+
+// one cell that is no digit, and the rest of the row
+erased function consTells(g : Schematic, r : Nat, c : Nat, x : Look, xs : List<Look>, here : Told(g, MkPos(r, c))[Some(x)], rest : TellsFrom(g, r, S(c), xs), j : Nat)
+    -> Told(g, MkPos(r, shift(j, c)))[nth<Look>(Cons(x, xs), j)] = switch j { Z => here; S(i) => rest(i); }
+
+// the end of a run of k digits ds, worth v
+erased function runTells(g : Schematic, r : Nat, c0 : Nat, k : Nat, c : Nat, ds : List<Digit>, v : Bin, at : Id<Nat>[shift(k, c0), c], open : IsTrue(opens(g, r, c0)), rd : IsTrue(reads(g, r, c0, ds)),
+    val : Id<Nat>[toNat(v), numeral(ds)], len : Id<Nat>[natAdd(k, Z), lengthNat(ds)], after : List<Look>, tail : TellsFrom(g, r, c, after), j : Nat) -> Told(g, MkPos(r, shift(j, c0)))[nth<Look>(copies(k, v, after), j)] =
+  copiesTell(g, r, c0, ds, k, v, after, trans(sym(plusZero(k)), len), (q, l) => runSays(g, r, c0, ds, v, open, rd, val, q)(l),
+    (i) => transportT<Nat>((z : Nat) => Told(g, MkPos(r, shift(i, z)))[nth<Look>(after, i)], sym(at))(tail(i)), j)
+
+// THE ROW: after k digits of the run ds, which started at c0, with the rest ts of the row from c on
+erased function looksTell(g : Schematic, r : Nat, c0 : Nat, k : Nat, c : Nat, ts : List<Cell>, same : RowFrom(g, r, c, ts), ds : List<Digit>, v : Bin, at : Id<Nat>[shift(k, c0), c],
+    open : IsTrue(opens(g, r, c0)), rd : IsTrue(reads(g, r, c0, ds)), val : Id<Nat>[numFrom(toNat(v), runOf(ts)), numeral(ds)], len : Id<Nat>[natAdd(k, lengthNat(runOf(ts))), lengthNat(ds)], j : Nat)
+    -> Told(g, MkPos(r, shift(j, c0)))[nth<Look>(looks(ts, v, k), j)] = switch ts {
+  Nil => runTells(g, r, c0, k, c, ds, v, at, open, rd, val, len, Nil, (i) => silentAt(g, r, shift(i, c), None, None, trans(noneAt(i), same(i)), Refl, Refl, Refl), j);
+  Cons(x, rest) => switch x {
+    Dig(d) => looksTell(g, r, c0, S(k), S(c), rest, (i) => same(S(i)), ds, binFrom(v, Cons(d, Nil)), trans(shiftS(k, c0), cong((z : Nat) => S(z), at)), open, rd,
+      trans(cong((z : Nat) => numFrom(z, runOf(rest)), binFromSound(v, Cons(d, Nil))), val), trans(sym(plusSucc(k, lengthNat(runOf(rest)))), len), j);
+    Dot => breakTells(g, r, c0, k, c, ds, v, at, open, rd, val, len, Other, looks(rest, BZ, Z), silentAt(g, r, c, Some(Dot), Some(Other), same(Z), Refl, Refl, Refl),
+      (i) => fresh(g, r, c, rest, (h) => same(S(h)), transport((z : Option<Cell>) => IsTrue(isNone<Digit>(digitAt(z))), same(Z))(trivial), i), j);
+    Sym(s, ok) => breakTells(g, r, c0, k, c, ds, v, at, open, rd, val, len, eq(s, "*") ? Star : Other, looks(rest, BZ, Z),
+      silentAt(g, r, c, Some(Sym(s, ok)), Some(eq(s, "*") ? Star : Other), same(Z), Refl, starNum(eq(s, "*")), starLook(eq(s, "*"))),
+      (i) => fresh(g, r, c, rest, (h) => same(S(h)), transport((z : Option<Cell>) => IsTrue(isNone<Digit>(digitAt(z))), same(Z))(trivial), i), j);
+  };
+}
+erased function noneAt(i : Nat) -> Id<Option<Cell>>[None, nth<Cell>(Nil, i)] = switch i { Z => Refl; S(k) => Refl; }
+erased function breakTells(g : Schematic, r : Nat, c0 : Nat, k : Nat, c : Nat, ds : List<Digit>, v : Bin, at : Id<Nat>[shift(k, c0), c], open : IsTrue(opens(g, r, c0)), rd : IsTrue(reads(g, r, c0, ds)),
+    val : Id<Nat>[toNat(v), numeral(ds)], len : Id<Nat>[natAdd(k, Z), lengthNat(ds)], x : Look, xs : List<Look>, here : Told(g, MkPos(r, c))[Some(x)], rest : TellsFrom(g, r, S(c), xs), j : Nat)
+    -> Told(g, MkPos(r, shift(j, c0)))[nth<Look>(appendList(copies(k, v, Cons(x, Nil)), xs), j)] =
+  transportT<List<Look>>((z : List<Look>) => Told(g, MkPos(r, shift(j, c0)))[nth<Look>(z, j)], copiesAfter(k, v, x, xs))(
+    runTells(g, r, c0, k, c, ds, v, at, open, rd, val, len, Cons(x, xs), (i) => consTells(g, r, c, x, xs, here, rest, i), j))
+// after a cell that is no digit, the next run starts from nothing
+erased function fresh(g : Schematic, r : Nat, c : Nat, rest : List<Cell>, same : RowFrom(g, r, S(c), rest), open : IsTrue(opens(g, r, S(c))), j : Nat) -> Told(g, MkPos(r, shift(j, S(c))))[nth<Look>(looks(rest, BZ, Z), j)] =
+  looksTell(g, r, S(c), Z, S(c), rest, same, runOf(rest), BZ, Refl, open, runReads(g, r, S(c), rest, same), Refl, Refl, j)
+
+// all rows
+function Tells(g : Schematic, ls : List<List<Look>>) -> Type = (r : Nat, c : Nat) -> Told(g, MkPos(r, c))[nth2<Look>(ls, r, c)]
+erased function rowIs(rows : Schematic, r : Nat, c : Nat) -> Id<Option<Look>>[nth<Look>(rowLooks(orNil<Cell>(nth<List<Cell>>(rows, r))), c), nth2<Look>(map(rowLooks, rows), r, c)] = switch rows {
+  Nil => switch r { Z => Refl; S(k) => Refl; };
+  Cons(x, rest) => switch r { Z => Refl; S(k) => rowIs(rest, k, c); };
+}
+erased function looksAre(g : Schematic, r : Nat, c : Nat) -> Told(g, MkPos(r, c))[nth2<Look>(map(rowLooks, g), r, c)] =
+  transportT<Option<Look>>((z : Option<Look>) => Told(g, MkPos(r, c))[z], rowIs(g, r, c))(
+    transportT<Nat>((z : Nat) => Told(g, MkPos(r, z))[nth<Look>(rowLooks(orNil<Cell>(nth<List<Cell>>(g, r))), c)], shiftZ(c))(
+      wholeRow(g, r, orNil<Cell>(nth<List<Cell>>(g, r)), (j) => cong((z : Nat) => nth2<Cell>(g, r, z), sym(shiftZ(j))), c)))
+erased function wholeRow(g : Schematic, r : Nat, ts : List<Cell>, same : RowFrom(g, r, Z, ts), j : Nat) -> Told(g, MkPos(r, shift(j, Z)))[nth<Look>(rowLooks(ts), j)] =
+  looksTell(g, r, Z, Z, Z, ts, same, runOf(ts), BZ, Refl, trivial, runReads(g, r, Z, ts, same), Refl, Refl, j)
+
+// ---------------------------------------------------------------------------
+// 5. The numbers around a place, each once
+// ---------------------------------------------------------------------------
+
+// n covers one of the places os (`None`: off the schematic)
+prop OnAny(g : Schematic, os : List<Option<Pos>>, n : Numeral) { MkOnAny(q : Pos, at : Elem<Option<Pos>>[Some(q), os], number : IsTrue(numberIn(g, n)), on : Covers(n, q)) }
+function OneOf(g : Schematic, os : List<Option<Pos>>) -> (Numeral) -> Prop = (n : Numeral) => OnAny(g, os, n)
+// vs are the values of exactly the numbers that cover one of these places
+function Found(g : Schematic, os : List<Option<Pos>>, vs : List<Bin>) -> Type = Exactly<Numeral, Nat>(OneOf(g, os), worth, map(toNat, vs))
+
+erased function onMore(g : Schematic, xs : List<Option<Pos>>, ys : List<Option<Pos>>, n : Numeral, more : (o : Option<Pos>, e : Elem<Option<Pos>>[o, xs]) -> Elem<Option<Pos>>[o, ys], h : OnAny(g, xs, n)) -> OnAny(g, ys, n) = switch h {
+  MkOnAny(q, at, number, on) => onAnyOf(g, ys, n, q, more(Some(q), at), number, on);
+}
+erased function onAnyOf(g : Schematic, os : List<Option<Pos>>, n : Numeral, q : Pos, at : Elem<Option<Pos>>[Some(q), os], number : IsTrue(numberIn(g, n)), on : Covers(n, q)) -> OnAny(g, os, n) = MkOnAny(q, at, number, on)
+erased function onSplit(g : Schematic, xs : List<Option<Pos>>, ys : List<Option<Pos>>, n : Numeral, h : OnAny(g, appendList(xs, ys), n)) -> Or(OnAny(g, xs, n), OnAny(g, ys, n)) = switch h {
+  MkOnAny(q, at, number, on) => orCase<Elem<Option<Pos>>[Some(q), xs], Elem<Option<Pos>>[Some(q), ys], Or(OnAny(g, xs, n), OnAny(g, ys, n))>(elemSplit<Option<Pos>>(Some(q), xs, ys, at))(
+    (a) => InL(onAnyOf(g, xs, n, q, a, number, on)))((b) => InR(onAnyOf(g, ys, n, q, b, number, on)));
+}
+// from one place, and from none
+erased function onOnly<C : Prop>(g : Schematic, q : Pos, n : Numeral, h : OnAny(g, Cons(Some(q), Nil), n), use : (number : IsTrue(numberIn(g, n)), on : Covers(n, q)) -> C) -> C = switch h {
+  MkOnAny(p, at, number, on) => elemCase<Option<Pos>, C>(Some(p), Some(q), Nil, at)((e) => use(number, transportT<Pos>((z : Pos) => Covers(n, z), someInj<Pos>(p, q, e))(on)))((l) => notInNil<Option<Pos>, C>(Some(p), l));
+}
+erased function onNone<C : Prop>(g : Schematic, n : Numeral, h : OnAny(g, Cons(None, Nil), n)) -> C = switch h {
+  MkOnAny(p, at, number, on) => elemCase<Option<Pos>, C>(Some(p), None, Nil, at)((e) => switch noneSome<Pos>(p, sym(e)) { })((l) => notInNil<Option<Pos>, C>(Some(p), l));
+}
+
+// two groups of places that no number covers both
+erased function joinOn(g : Schematic, xs : List<Option<Pos>>, ys : List<Option<Pos>>, vs : List<Bin>, ws : List<Bin>, a : Found(g, xs, vs), b : Found(g, ys, ws),
+    apart : (n : Numeral, p : OnAny(g, xs, n), q : OnAny(g, ys, n)) -> Absurd) -> Found(g, appendList(xs, ys), appendList(vs, ws)) =
+  transportT<List<Nat>>((z : List<Nat>) => Exactly<Numeral, Nat>(OneOf(g, appendList(xs, ys)), worth, z), sym(mapAppend<Bin, Nat>(toNat, vs, ws)))(
+    joinExactly<Numeral, Nat>(OneOf(g, xs), OneOf(g, ys), OneOf(g, appendList(xs, ys)), worth, map(toNat, vs), map(toNat, ws), a, b, apart,
+      (n, h) => onMore(g, xs, appendList(xs, ys), n, (o, e) => elemFst<Option<Pos>>(o, xs, ys, e), h),
+      (n, h) => onMore(g, ys, appendList(xs, ys), n, (o, e) => elemSnd<Option<Pos>>(o, xs, ys, e), h),
+      (n, h) => onSplit(g, xs, ys, n, h)))
+
+// ONE PLACE
+erased function digitGone(g : Schematic, n : Numeral, q : Pos, none : Id<Option<Digit>>[digitAt(atPos<Cell>(g, q)), None], number : IsTrue(numberIn(g, n)), on : Covers(n, q)) -> Absurd =
+  switch trans(sym(cong((z : Option<Digit>) => isNone<Digit>(z), none)), digitThere(g, n, q)(number)(on)) { }
+erased function oneTold(g : Schematic, q : Pos, s : Option<Look>, t : Told(g, q)[s]) -> Found(g, Cons(Some(q), Nil), one(numAt(s))) = switch t {
+  Says<v>(n, number, on, val) => transportT<Nat>((z : Nat) => Exactly<Numeral, Nat>(OneOf(g, Cons(Some(q), Nil)), worth, Cons(z, Nil)), sym(val))(
+    oneExactly<Numeral, Nat>(OneOf(g, Cons(Some(q), Nil)), worth, n, onAnyOf(g, Cons(Some(q), Nil), n, q, Here, number, on),
+      (x, h) => onOnly<Elem<Numeral>[x, Cons(n, Nil)]>(g, q, x, h, (k, ox) => elemHead<Numeral>(x, n, Nil, oneNumber(g, x, n, q, q, k, number, ox, on, Refl)))));
+  Silent<u>(none, num, star) => transportT<Option<Bin>>((z : Option<Bin>) => Found(g, Cons(Some(q), Nil), one(z)), sym(num))(
+    noneExactly<Numeral, Nat>(OneOf(g, Cons(Some(q), Nil)), worth, (x, h) => onOnly<Absurd>(g, q, x, h, (k, ox) => digitGone(g, x, q, none, k, ox))));
+}
+// THE PLACE ON THE LEFT may be off the schematic
+erased function leftTold(g : Schematic, ls : List<List<Look>>, tells : Tells(g, ls), r : Nat, c : Nat) -> Found(g, Cons(nb(r, c, Left), Nil), one(numAt(nbAt<Look>(ls, nb(r, c, Left))))) = switch c {
+  Z => noneExactly<Numeral, Nat>(OneOf(g, Cons(None, Nil)), worth, (x, h) => onNone<Absurd>(g, x, h));
+  S(k) => oneTold(g, MkPos(r, k), nth2<Look>(ls, r, k), tells(r, k));
+}
+
+// TWO PLACES with something between them that is no digit
+function colOf(p : Pos) -> Nat = switch p { MkPos(r, c) => c; }
+function rowOf(p : Pos) -> Nat = switch p { MkPos(r, c) => r; }
+erased function noneTrue(o : Option<Digit>, e : Id<Option<Digit>>[o, None]) -> Id<Bool>[isNone<Digit>(o), true] = cong((z : Option<Digit>) => isNone<Digit>(z), e)
+erased function overGap(g : Schematic, r : Nat, k : Nat, gap : Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, S(k))), None], x : Numeral,
+    h1 : IsTrue(numberIn(g, x)), o1 : Covers(x, MkPos(r, k)), h2 : IsTrue(numberIn(g, x)), o2 : Covers(x, MkPos(r, S(S(k))))) -> Absurd =
+  leqLtAbsurd(S(S(k)), k,
+    transportT<Nat>((z : Nat) => Id<Bool>[natLeq(z, k), true], trans(cong((z : Pos) => colOf(z), trans(sym(numberFrom(g, x, MkPos(r, k))(h1)(o1)), numberFrom(g, x, MkPos(r, S(S(k))))(h2)(o2))),
+      startHere(g, r, S(k), noneTrue(digitAt(nth2<Cell>(g, r, S(k))), gap))))(startLeq(g, r, k)),
+    leqSucc(S(k)))
+erased function sidesApart(g : Schematic, r : Nat, c : Nat, x : Numeral) -> (gap : Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, c)), None]) -> (p : OnAny(g, Cons(nb(r, c, Left), Nil), x)) -> (q : OnAny(g, Cons(Some(MkPos(r, S(c))), Nil), x)) -> Absurd = switch c {
+  Z => (gap) => (p) => (q) => onNone<Absurd>(g, x, p);
+  S(k) => (gap) => (p) => (q) => onOnly<Absurd>(g, MkPos(r, k), x, p, (h1, o1) => onOnly<Absurd>(g, MkPos(r, S(S(k))), x, q, (h2, o2) => overGap(g, r, k, gap, x, h1, o1, h2, o2)));
+}
+function Sides(r : Nat, c : Nat) -> List<Option<Pos>> = Cons(nb(r, c, Left), Cons(Some(MkPos(r, S(c))), Nil))
+erased function twoTold(g : Schematic, ls : List<List<Look>>, tells : Tells(g, ls), r : Nat, c : Nat, gap : Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, c)), None])
+    -> Found(g, Sides(r, c), two(nbAt<Look>(ls, nb(r, c, Left)), nth2<Look>(ls, r, S(c)))) =
+  joinOn(g, Cons(nb(r, c, Left), Nil), Cons(Some(MkPos(r, S(c))), Nil), one(numAt(nbAt<Look>(ls, nb(r, c, Left)))), one(numAt(nth2<Look>(ls, r, S(c)))),
+    leftTold(g, ls, tells, r, c), oneTold(g, MkPos(r, S(c)), nth2<Look>(ls, r, S(c)), tells(r, S(c))), (x, p, q) => sidesApart(g, r, c, x)(gap)(p)(q))
+
+// THREE PLACES in a row
+function Three(r : Nat, c : Nat) -> List<Option<Pos>> = Cons(nb(r, c, Left), Cons(Some(MkPos(r, c)), Cons(Some(MkPos(r, S(c))), Nil)))
+erased function threeCase<C : Prop>(g : Schematic, r : Nat, c : Nat, x : Numeral, h : OnAny(g, Three(r, c), x), left : (a : OnAny(g, Cons(nb(r, c, Left), Nil), x)) -> C,
+    mid : (a : OnAny(g, Cons(Some(MkPos(r, c)), Nil), x)) -> C, right : (a : OnAny(g, Cons(Some(MkPos(r, S(c))), Nil), x)) -> C) -> C =
+  orCase<OnAny(g, Cons(nb(r, c, Left), Nil), x), OnAny(g, Cons(Some(MkPos(r, c)), Cons(Some(MkPos(r, S(c))), Nil)), x), C>(
+    onSplit(g, Cons(nb(r, c, Left), Nil), Cons(Some(MkPos(r, c)), Cons(Some(MkPos(r, S(c))), Nil)), x, h))((a) => left(a))((b) =>
+      orCase<OnAny(g, Cons(Some(MkPos(r, c)), Nil), x), OnAny(g, Cons(Some(MkPos(r, S(c))), Nil), x), C>(onSplit(g, Cons(Some(MkPos(r, c)), Nil), Cons(Some(MkPos(r, S(c))), Nil), x, b))((a) => mid(a))((d) => right(d)))
+// a number that covers the middle one is the only one
+erased function startsMeet(g : Schematic, r : Nat, k : Nat, n : Numeral, h : IsTrue(numberIn(g, n)), on : Covers(n, MkPos(r, k))) -> Id<Pos>[startOf(g, MkPos(r, k)), startOf(g, MkPos(r, S(k)))] =
+  cong((z : Nat) => MkPos(r, z), sym(startKeeps(g, r, k, digitThere(g, n, MkPos(r, k))(h)(on))))
+erased function leftSame(g : Schematic, r : Nat, c : Nat, n : Numeral, x : Numeral, number : IsTrue(numberIn(g, n))) -> (on : Covers(n, MkPos(r, c))) -> (h : OnAny(g, Cons(nb(r, c, Left), Nil), x)) -> Elem<Numeral>[x, Cons(n, Nil)] = switch c {
+  Z => (on) => (h) => onNone<Elem<Numeral>[x, Cons(n, Nil)]>(g, x, h);
+  S(k) => (on) => (h) => onOnly<Elem<Numeral>[x, Cons(n, Nil)]>(g, MkPos(r, k), x, h, (hx, ox) =>
+    elemHead<Numeral>(x, n, Nil, oneNumber(g, x, n, MkPos(r, k), MkPos(r, S(k)), hx, number, ox, on, startsMeet(g, r, k, x, hx, ox))));
+}
+erased function threeBySpot(g : Schematic, r : Nat, c : Nat, s : Option<Look>, t : Told(g, MkPos(r, c))[s], sides : List<Bin>,
+    found : (gap : Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, c)), None]) -> Found(g, Sides(r, c), sides)) -> Found(g, Three(r, c), threeBy(numAt(s), sides)) = switch t {
+  Says<v>(n, number, on, val) => transportT<Nat>((z : Nat) => Exactly<Numeral, Nat>(OneOf(g, Three(r, c)), worth, Cons(z, Nil)), sym(val))(
+    oneExactly<Numeral, Nat>(OneOf(g, Three(r, c)), worth, n, onAnyOf(g, Three(r, c), n, MkPos(r, c), There(Here), number, on),
+      (x, h) => threeCase<Elem<Numeral>[x, Cons(n, Nil)]>(g, r, c, x, h, (a) => leftSame(g, r, c, n, x, number)(on)(a),
+        (a) => onOnly<Elem<Numeral>[x, Cons(n, Nil)]>(g, MkPos(r, c), x, a, (hx, ox) => elemHead<Numeral>(x, n, Nil, oneNumber(g, x, n, MkPos(r, c), MkPos(r, c), hx, number, ox, on, Refl))),
+        (a) => onOnly<Elem<Numeral>[x, Cons(n, Nil)]>(g, MkPos(r, S(c)), x, a, (hx, ox) =>
+          elemHead<Numeral>(x, n, Nil, oneNumber(g, x, n, MkPos(r, S(c)), MkPos(r, c), hx, number, ox, on, sym(startsMeet(g, r, c, n, number, on))))))));
+  Silent<u>(none, num, star) => transportT<Option<Bin>>((z : Option<Bin>) => Found(g, Three(r, c), threeBy(z, sides)), sym(num))(
+    sameExactly<Numeral, Nat>(OneOf(g, Sides(r, c)), OneOf(g, Three(r, c)), worth, map(toNat, sides), found(none),
+      (x, h) => orCase<OnAny(g, Cons(nb(r, c, Left), Nil), x), OnAny(g, Cons(Some(MkPos(r, S(c))), Nil), x), OnAny(g, Three(r, c), x)>(onSplit(g, Cons(nb(r, c, Left), Nil), Cons(Some(MkPos(r, S(c))), Nil), x, h))(
+        (a) => onMore(g, Cons(nb(r, c, Left), Nil), Three(r, c), x, (o, e) => elemFst<Option<Pos>>(o, Cons(nb(r, c, Left), Nil), Cons(Some(MkPos(r, c)), Cons(Some(MkPos(r, S(c))), Nil)), e), a))(
+        (b) => onMore(g, Cons(Some(MkPos(r, S(c))), Nil), Three(r, c), x, (o, e) => elemSnd<Option<Pos>>(o, Cons(nb(r, c, Left), Cons(Some(MkPos(r, c)), Nil)), Cons(Some(MkPos(r, S(c))), Nil), e), b)),
+      (x, h) => threeCase<OnAny(g, Sides(r, c), x)>(g, r, c, x, h,
+        (a) => onMore(g, Cons(nb(r, c, Left), Nil), Sides(r, c), x, (o, e) => elemFst<Option<Pos>>(o, Cons(nb(r, c, Left), Nil), Cons(Some(MkPos(r, S(c))), Nil), e), a),
+        (a) => onOnly<OnAny(g, Sides(r, c), x)>(g, MkPos(r, c), x, a, (hx, ox) => switch digitGone(g, x, MkPos(r, c), none, hx, ox) { }),
+        (a) => onMore(g, Cons(Some(MkPos(r, S(c))), Nil), Sides(r, c), x, (o, e) => elemSnd<Option<Pos>>(o, Cons(nb(r, c, Left), Nil), Cons(Some(MkPos(r, S(c))), Nil), e), a))));
+}
+erased function threeTold(g : Schematic, ls : List<List<Look>>, tells : Tells(g, ls), r : Nat, c : Nat)
+    -> Found(g, Three(r, c), three(nbAt<Look>(ls, nb(r, c, Left)), nth2<Look>(ls, r, c), nth2<Look>(ls, r, S(c)))) =
+  threeBySpot(g, r, c, nth2<Look>(ls, r, c), tells(r, c), two(nbAt<Look>(ls, nb(r, c, Left)), nth2<Look>(ls, r, S(c))), (gap) => twoTold(g, ls, tells, r, c, gap))
+
+// THE EIGHT PLACES. Numbers in different rows are different
+function InRow(os : List<Option<Pos>>, r : Nat) -> Prop = (q : Pos, e : Elem<Option<Pos>>[Some(q), os]) -> IsTrue(natEq(rowOf(q), r))
+erased function someRow(q : Pos, r : Nat, c : Nat, e : Id<Option<Pos>>[Some(q), Some(MkPos(r, c))]) -> IsTrue(natEq(rowOf(q), r)) = natEqOf(rowOf(q), r, cong((z : Pos) => rowOf(z), someInj<Pos>(q, MkPos(r, c), e)))
+erased function leftRow(q : Pos, r : Nat, c : Nat) -> (e : Id<Option<Pos>>[Some(q), nb(r, c, Left)]) -> IsTrue(natEq(rowOf(q), r)) = switch c { Z => (e) => switch noneSome<Pos>(q, sym(e)) { }; S(k) => (e) => someRow(q, r, k, e); }
+erased function sidesRow(r : Nat, c : Nat, q : Pos, m : Elem<Option<Pos>>[Some(q), Sides(r, c)]) -> IsTrue(natEq(rowOf(q), r)) =
+  elemCase<Option<Pos>, IsTrue(natEq(rowOf(q), r))>(Some(q), nb(r, c, Left), Cons(Some(MkPos(r, S(c))), Nil), m)((e) => leftRow(q, r, c)(e))((l) =>
+    elemCase<Option<Pos>, IsTrue(natEq(rowOf(q), r))>(Some(q), Some(MkPos(r, S(c))), Nil, l)((e) => someRow(q, r, S(c), e))((n) => notInNil<Option<Pos>, IsTrue(natEq(rowOf(q), r))>(Some(q), n)))
+erased function threeRow(r : Nat, c : Nat, q : Pos, m : Elem<Option<Pos>>[Some(q), Three(r, c)]) -> IsTrue(natEq(rowOf(q), r)) =
+  elemCase<Option<Pos>, IsTrue(natEq(rowOf(q), r))>(Some(q), nb(r, c, Left), Cons(Some(MkPos(r, c)), Cons(Some(MkPos(r, S(c))), Nil)), m)((e) => leftRow(q, r, c)(e))((l) =>
+    elemCase<Option<Pos>, IsTrue(natEq(rowOf(q), r))>(Some(q), Some(MkPos(r, c)), Cons(Some(MkPos(r, S(c))), Nil), l)((e) => someRow(q, r, c, e))((k) =>
+      elemCase<Option<Pos>, IsTrue(natEq(rowOf(q), r))>(Some(q), Some(MkPos(r, S(c))), Nil, k)((e) => someRow(q, r, S(c), e))((n) => notInNil<Option<Pos>, IsTrue(natEq(rowOf(q), r))>(Some(q), n))))
+erased function rowSame(g : Schematic, q : Pos) -> Id<Nat>[rowOf(startOf(g, q)), rowOf(q)] = switch q { MkPos(r, c) => Refl; }
+erased function rowThere(g : Schematic, os : List<Option<Pos>>, r : Nat, all : InRow(os, r), n : Numeral, h : OnAny(g, os, n)) -> IsTrue(natEq(rowOf(placeOf(n)), r)) = switch h {
+  MkOnAny(q, at, number, on) => rowBy(g, n, q, r, number, on, all(q, at));
+}
+erased function rowBy(g : Schematic, n : Numeral, q : Pos, r : Nat, number : IsTrue(numberIn(g, n)), on : Covers(n, q), h : IsTrue(natEq(rowOf(q), r))) -> IsTrue(natEq(rowOf(placeOf(n)), r)) =
+  natEqOf(rowOf(placeOf(n)), r, trans(cong((z : Pos) => rowOf(z), numberFrom(g, n, q)(number)(on)), trans(rowSame(g, q), natSound(rowOf(q), r, h))))
+erased function rowsMeet(g : Schematic, xs : List<Option<Pos>>, ys : List<Option<Pos>>, a : Nat, b : Nat, ax : InRow(xs, a), by : InRow(ys, b), n : Numeral, p : OnAny(g, xs, n), q : OnAny(g, ys, n)) -> Id<Nat>[a, b] =
+  trans(sym(natSound(rowOf(placeOf(n)), a, rowThere(g, xs, a, ax, n, p))), natSound(rowOf(placeOf(n)), b, rowThere(g, ys, b, by, n, q)))
+
+function lookAt(ls : List<List<Look>>, r : Nat, c : Nat) -> Option<Look> = nth2<Look>(ls, r, c)
+function sidesOf(ls : List<List<Look>>, r : Nat, c : Nat) -> List<Bin> = two(nbAt<Look>(ls, nb(r, c, Left)), nth2<Look>(ls, r, S(c)))
+function threeOf(ls : List<List<Look>>, r : Nat, c : Nat) -> List<Bin> = three(nbAt<Look>(ls, nb(r, c, Left)), nth2<Look>(ls, r, c), nth2<Look>(ls, r, S(c)))
+erased function fromHere(g : Schematic, ls : List<List<Look>>, tells : Tells(g, ls), r : Nat, c : Nat, gap : Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, c)), None])
+    -> Found(g, appendList(Sides(r, c), Three(S(r), c)), appendList(sidesOf(ls, r, c), threeOf(ls, S(r), c))) =
+  joinOn(g, Sides(r, c), Three(S(r), c), sidesOf(ls, r, c), threeOf(ls, S(r), c), twoTold(g, ls, tells, r, c, gap), threeTold(g, ls, tells, S(r), c),
+    (n, p, q) => noSucc(r, rowsMeet(g, Sides(r, c), Three(S(r), c), r, S(r), (z, e) => sidesRow(r, c, z, e), (z, e) => threeRow(S(r), c, z, e), n, p, q)))
+erased function aboveApart(g : Schematic, r : Nat, c : Nat, n : Numeral, p : OnAny(g, Three(r, c), n), q : OnAny(g, appendList(Sides(S(r), c), Three(S(S(r)), c)), n)) -> Absurd =
+  orCase<OnAny(g, Sides(S(r), c), n), OnAny(g, Three(S(S(r)), c), n), Absurd>(onSplit(g, Sides(S(r), c), Three(S(S(r)), c), n, q))(
+    (h) => noSucc(r, rowsMeet(g, Three(r, c), Sides(S(r), c), r, S(r), (z, e) => threeRow(r, c, z, e), (z, e) => sidesRow(S(r), c, z, e), n, p, h)))(
+    (h) => noSucc2(r, rowsMeet(g, Three(r, c), Three(S(S(r)), c), r, S(S(r)), (z, e) => threeRow(r, c, z, e), (z, e) => threeRow(S(S(r)), c, z, e), n, p, h)))
+// in the top row, the first three places are off the schematic
+erased function skipNone(g : Schematic, os : List<Option<Pos>>, vs : List<Bin>, a : Found(g, os, vs)) -> Found(g, Cons(None, os), vs) =
+  sameExactly<Numeral, Nat>(OneOf(g, os), OneOf(g, Cons(None, os)), worth, map(toNat, vs), a,
+    (n, h) => onMore(g, os, Cons(None, os), n, (o, e) => elemStep<Option<Pos>>(o, None, os, e), h),
+    (n, h) => orCase<OnAny(g, Cons(None, Nil), n), OnAny(g, os, n), OnAny(g, os, n)>(onSplit(g, Cons(None, Nil), os, n, h))((a0) => onNone<OnAny(g, os, n)>(g, n, a0))((b) => b))
+// THE THEOREM ABOUT THE RING: `numbers` gives the values of exactly the numbers around the place, each once
+erased function ringTold(g : Schematic, ls : List<List<Look>>, tells : Tells(g, ls), r : Nat, c : Nat, gap : Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, c)), None])
+    -> Found(g, eight(MkPos(r, c)), numbers(around<Look>(ls, MkPos(r, c)))) = switch r {
+  Z => skipNone(g, Cons(None, Cons(None, appendList(Sides(Z, c), Three(S(Z), c)))), appendList(sidesOf(ls, Z, c), threeOf(ls, S(Z), c)),
+    skipNone(g, Cons(None, appendList(Sides(Z, c), Three(S(Z), c))), appendList(sidesOf(ls, Z, c), threeOf(ls, S(Z), c)),
+      skipNone(g, appendList(Sides(Z, c), Three(S(Z), c)), appendList(sidesOf(ls, Z, c), threeOf(ls, S(Z), c)), fromHere(g, ls, tells, Z, c, gap))));
+  S(k) => joinOn(g, Three(k, c), appendList(Sides(S(k), c), Three(S(S(k)), c)), threeOf(ls, k, c), appendList(sidesOf(ls, S(k), c), threeOf(ls, S(S(k)), c)),
+    threeTold(g, ls, tells, k, c), fromHere(g, ls, tells, S(k), c, gap), (n, p, q) => aboveApart(g, k, c, n, p, q));
+}
+
+// ---------------------------------------------------------------------------
+// 6. The gears
+// ---------------------------------------------------------------------------
+
+// A number next to a * is next to a symbol, so it is a part number; and "next to" goes both ways (lib/backring.fab)
+erased function starSymbol(o : Option<Cell>) -> (h : IsTrue(isStar(o))) -> IsTrue(symbolAt(o)) = switch o { None => (h) => h; Some(x) => switch x { Dig(d) => (h) => h; Dot => (h) => h; Sym(s, ok) => (h) => trivial; }; }
+erased function ringSymbol(g : Schematic, p : Pos, os : List<Option<Pos>>, h : IsTrue(symbolAt(nbAt<Cell>(g, Some(p))))) -> (m : Elem<Option<Pos>>[Some(p), os]) -> IsTrue(symbolAmong(map((o : Option<Pos>) => nbAt<Cell>(g, o), os))) = switch os {
+  Nil => (m) => notInNil<Option<Pos>, IsTrue(symbolAmong(Nil))>(Some(p), m);
+  Cons(o, t) => (m) => elemCase<Option<Pos>, IsTrue(symbolAt(nbAt<Cell>(g, o)) ? true : symbolAmong(map((z : Option<Pos>) => nbAt<Cell>(g, z), t)))>(Some(p), o, t, m)(
+    (e) => firstTrue(symbolAt(nbAt<Cell>(g, o)), symbolAmong(map((z : Option<Pos>) => nbAt<Cell>(g, z), t)), transport((z : Option<Pos>) => IsTrue(symbolAt(nbAt<Cell>(g, z))), e)(h)))(
+    (l) => laterTrue(symbolAt(nbAt<Cell>(g, o)), symbolAmong(map((z : Option<Pos>) => nbAt<Cell>(g, z), t)), ringSymbol(g, p, t, h)(l)));
+}
+erased function lieTouches(g : Schematic, r : Nat, c : Nat, ds : List<Digit>, q : Pos, l : Lies(r)[c, ds, q]) -> (h : IsTrue(symbolAmong(around<Cell>(g, q)))) -> IsTrue(touches(g, r, c, ds)) = switch l {
+  AtFirst<k, d, more>() => (h) => firstTrue(symbolAmong(around<Cell>(g, MkPos(r, k))), touches(g, r, S(k), more), h);
+  AtLater<k, d, more, z>(later) => (h) => laterTrue(symbolAmong(around<Cell>(g, MkPos(r, k))), touches(g, r, S(k), more), lieTouches(g, r, S(k), more, z, later)(h));
+}
+erased function starNear(g : Schematic, p : Pos, q : Pos) -> (star : IsTrue(isStar(atPos<Cell>(g, p)))) -> (near : Elem<Option<Pos>>[Some(p), eight(q)]) -> IsTrue(symbolAmong(around<Cell>(g, q))) = switch p {
+  MkPos(r, c) => (star) => (near) => ringSymbol(g, MkPos(r, c), eight(q), starSymbol(nth2<Cell>(g, r, c))(star))(near);
+}
+erased function numberPart(g : Schematic, n : Numeral, q : Pos) -> (h : IsTrue(numberIn(g, n))) -> (on : Covers(n, q)) -> (s : IsTrue(symbolAmong(around<Cell>(g, q)))) -> IsTrue(partNumber(g, n)) = switch n {
+  MkNumeral(r, c, d, more) => (h) => (on) => (s) => andI(opens(g, r, c), both(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more))), andL(opens(g, r, c), reads(g, r, c, Cons(d, more)), h),
+    andI(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more)), andR(opens(g, r, c), reads(g, r, c, Cons(d, more)), h), lieTouches(g, r, c, Cons(d, more), q, on)(s)));
+}
+erased function partIn(g : Schematic, n : Numeral) -> (h : IsTrue(partNumber(g, n))) -> IsTrue(numberIn(g, n)) = switch n {
+  MkNumeral(r, c, d, more) => (h) => andI(opens(g, r, c), reads(g, r, c, Cons(d, more)), partOpens(g, r, c, d, more, h), partReads(g, r, c, d, more, h));
+}
+erased function isPart(g : Schematic, p : Pos, star : IsTrue(isStar(atPos<Cell>(g, p))), n : Numeral, h : OnAny(g, eight(p), n)) -> IsTrue(partNumber(g, n)) = switch h {
+  MkOnAny(q, at, number, on) => numberPart(g, n, q)(number)(on)(starNear(g, p, q)(star)(backRing(p, q)(at)));
+}
+erased function isNear(g : Schematic, p : Pos, n : Numeral, h : OnAny(g, eight(p), n)) -> Adjacent(n, p) = switch h { MkOnAny(q, at, number, on) => nearBy(n, p, q, on, backRing(p, q)(at)); }
+erased function nearBy(n : Numeral, p : Pos, q : Pos, on : Covers(n, q), near : Elem<Option<Pos>>[Some(p), eight(q)]) -> Adjacent(n, p) = MkAdjacent(q, on, near)
+erased function around1(g : Schematic, p : Pos, n : Numeral, part : IsTrue(partNumber(g, n)), near : Adjacent(n, p)) -> OnAny(g, eight(p), n) = switch near {
+  MkAdjacent(q, on, by) => onAnyOf(g, eight(p), n, q, backRing(q, p)(by), partIn(g, n)(part), on);
+}
+
+// ONE RATIO: a place is a gear with at most one ratio, whichever number is named first
+erased function sameProduct(n : Numeral, m : Numeral, u : Numeral, w : Numeral, k : Nat, l : Nat, a : Id<Nat>[natMul(worth(n), worth(m)), k], b : Id<Nat>[natMul(worth(u), worth(w)), l],
+    differ : (e : Id<Numeral>[u, w]) -> Absurd, hu : Elem<Numeral>[u, Cons(n, Cons(m, Nil))], hw : Elem<Numeral>[w, Cons(n, Cons(m, Nil))]) -> IsTrue(natEq(k, l)) =
+  inPair<IsTrue(natEq(k, l))>(u, n, m, hu, (eu) => inPair<IsTrue(natEq(k, l))>(w, n, m, hw, (ew) => switch differ(trans(eu, sym(ew))) { }, (ew) => productBy(n, m, u, w, k, l, a, b, eu, ew)),
+    (eu) => inPair<IsTrue(natEq(k, l))>(w, n, m, hw, (ew) => productBy(m, n, u, w, k, l, trans(mulComm(worth(m), worth(n)), a), b, eu, ew), (ew) => switch differ(trans(eu, sym(ew))) { }))
+erased function inPair<C : Prop>(x : Numeral, n : Numeral, m : Numeral, h : Elem<Numeral>[x, Cons(n, Cons(m, Nil))], first : (e : Id<Numeral>[x, n]) -> C, second : (e : Id<Numeral>[x, m]) -> C) -> C =
+  elemCase<Numeral, C>(x, n, Cons(m, Nil), h)((e) => first(e))((l) => elemCase<Numeral, C>(x, m, Nil, l)((e) => second(e))((z) => notInNil<Numeral, C>(x, z)))
+erased function productBy(n : Numeral, m : Numeral, u : Numeral, w : Numeral, k : Nat, l : Nat, a : Id<Nat>[natMul(worth(n), worth(m)), k], b : Id<Nat>[natMul(worth(u), worth(w)), l],
+    eu : Id<Numeral>[u, n], ew : Id<Numeral>[w, m]) -> IsTrue(natEq(k, l)) =
+  natEqOf(k, l, trans(sym(a), trans(sym(trans(cong((z : Numeral) => natMul(worth(z), worth(w)), eu), cong((z : Numeral) => natMul(worth(n), worth(z)), ew))), b)))
+erased function oneRatio(g : Schematic, p : Pos, k : Nat, l : Nat, a : GearAt(g, p, k), b : GearAt(g, p, l)) -> IsTrue(natEq(k, l)) = switch a {
+  MkGearAt(star, n, m, pn, pm, nn, nm, two, only, ratio) => switch b {
+    MkGearAt(star2, u, w, pu, pw, nu, nw, two2, only2, ratio2) => sameProduct(n, m, u, w, k, l, ratio, ratio2, (e) => two2(e), only(u, pu, nu), only(w, pw, nw));
+  };
+}
+
+// "exactly two": the list of all numbers around a gear has two members
+erased function pairLength(g : Schematic, p : Pos, star : IsTrue(isStar(atPos<Cell>(g, p))), xs : List<Numeral>, once : Distinct<Numeral>[xs], all : (x : Numeral, e : Elem<Numeral>[x, xs]) -> OnAny(g, eight(p), x),
+    every : (x : Numeral, h : OnAny(g, eight(p), x)) -> Elem<Numeral>[x, xs], k : Nat, a : GearAt(g, p, k)) -> IsTrue(natEq(lengthNat(xs), S(S(Z)))) = switch a {
+  MkGearAt(star1, n, m, pn, pm, nn, nm, two, only, ratio) => lengthTwo(xs, n, m, once, (e) => two(e), (x, e) => only(x, isPart(g, p, star, x, all(x, e)), isNear(g, p, x, all(x, e))),
+    every(n, around1(g, p, n, pn, nn)), every(m, around1(g, p, m, pm, nm)));
+}
+erased function lengthTwo(xs : List<Numeral>, n : Numeral, m : Numeral, once : Distinct<Numeral>[xs], differ : (e : Id<Numeral>[n, m]) -> Absurd, inside : (x : Numeral, e : Elem<Numeral>[x, xs]) -> Elem<Numeral>[x, Cons(n, Cons(m, Nil))],
+    hn : Elem<Numeral>[n, xs], hm : Elem<Numeral>[m, xs]) -> IsTrue(natEq(lengthNat(xs), S(S(Z)))) =
+  natEqOf(lengthNat(xs), S(S(Z)), natLeqAntisym(lengthNat(xs), S(S(Z)), isTrueId(natLeq(lengthNat(xs), S(S(Z))), fits<Numeral>(xs, Cons(n, Cons(m, Nil)), once, (x, e) => inside(x, e))),
+    isTrueId(natLeq(S(S(Z)), lengthNat(xs)), fits<Numeral>(Cons(n, Cons(m, Nil)), xs, pairDistinct(n, m, differ), (x, e) => inPair<Elem<Numeral>[x, xs]>(x, n, m, e,
+      (s) => transport((z : Numeral) => Elem<Numeral>[z, xs], sym(s))(hn), (s) => transport((z : Numeral) => Elem<Numeral>[z, xs], sym(s))(hm))))))
+erased function pairDistinct(n : Numeral, m : Numeral, differ : (e : Id<Numeral>[n, m]) -> Absurd) -> Distinct<Numeral>[Cons(n, Cons(m, Nil))] =
+  dconsOf<Numeral>(n, Cons(m, Nil), (e) => elemCase<Numeral, Absurd>(n, m, Nil, e)((s) => differ(s))((l) => notInNil<Numeral, Absurd>(n, l)),
+    dconsOf<Numeral>(m, Nil, (e) => notInNil<Numeral, Absurd>(m, e), DNil))
+
+// The gears at a place p
+function GearsHere(g : Schematic, p : Pos, n : Int) -> Type = SumOver<Gear>(PlacedAt<Gear>(IsGear(g), gearPlace, p), gearRatio, n)
+erased function gearBack(g : Schematic, p : Pos, x : Gear, h : PlacedAt<Gear>(IsGear(g), gearPlace, p)(x)) -> GearAt(g, p, gearRatio(x)) =
+  transport((z : Pos) => GearAt(g, z, gearRatio(x)), posSound(gearPlace(x), p)(andSnd(h)))(andFst(h))
+erased function noGear(g : Schematic, p : Pos, none : (k : Nat, a : GearAt(g, p, k)) -> Absurd) -> GearsHere(g, p, 0) =
+  noneSumOver<Gear>(PlacedAt<Gear>(IsGear(g), gearPlace, p), gearRatio, (x, h) => none(gearRatio(x), gearBack(g, p, x, h)))
+erased function oneGear(g : Schematic, p : Pos, k : Nat, a : GearAt(g, p, k)) -> GearsHere(g, p, natToInt(k)) =
+  singleSumOver<Gear>(PlacedAt<Gear>(IsGear(g), gearPlace, p), gearRatio, MkGear(p, k), andOf(a, posRefl(p)), (x, h) => onlyGear(g, p, k, a, x)(h))
+erased function onlyGear(g : Schematic, p : Pos, k : Nat, a : GearAt(g, p, k), x : Gear) -> (h : PlacedAt<Gear>(IsGear(g), gearPlace, p)(x)) -> Elem<Gear>[x, Cons(MkGear(p, k), Nil)] = switch x {
+  MkGear(q, l) => (h) => elemHead<Gear>(MkGear(q, l), MkGear(p, k), Nil, trans(cong((z : Pos) => MkGear(z, l), posSound(q, p)(andSnd(h))),
+    cong((z : Nat) => MkGear(p, z), natSound(l, k, oneRatio(g, p, l, k, gearBack(g, p, MkGear(q, l), h), a)))));
+}
+
+// `ratioOf` is their sum: two numbers are a gear, any other number of numbers is none
+erased function mulIs(v : Bin, w : Bin, a : Nat, b : Nat, ea : Id<Nat>[a, toNat(v)], eb : Id<Nat>[b, toNat(w)]) -> Id<Int>[natToInt(natMul(a, b)), binInt(mul(v, w))] =
+  sym(trans(binIntOk(mul(v, w)), cong((z : Nat) => natToInt(z), trans(mulSound(v, w), trans(cong((z : Nat) => natMul(z, toNat(w)), sym(ea)), cong((z : Nat) => natMul(a, z), sym(eb)))))))
+erased function notTwo(g : Schematic, p : Pos, star : IsTrue(isStar(atPos<Cell>(g, p))), xs : List<Numeral>, once : Distinct<Numeral>[xs], all : (x : Numeral, e : Elem<Numeral>[x, xs]) -> OnAny(g, eight(p), x),
+    every : (x : Numeral, h : OnAny(g, eight(p), x)) -> Elem<Numeral>[x, xs], k : Nat, len : Id<Nat>[lengthNat(xs), k], no : (h : IsTrue(natEq(k, S(S(Z))))) -> Absurd) -> GearsHere(g, p, 0) =
+  noGear(g, p, (l, a) => no(transport((z : Nat) => IsTrue(natEq(z, S(S(Z)))), len)(pairLength(g, p, star, xs, once, (x, e) => all(x, e), (x, h) => every(x, h), l, a))))
+erased function pairGear(g : Schematic, p : Pos, star : IsTrue(isStar(atPos<Cell>(g, p))), xs : List<Numeral>, v : Bin, w : Bin) -> (once : Distinct<Numeral>[xs]) -> (all : (x : Numeral, e : Elem<Numeral>[x, xs]) -> OnAny(g, eight(p), x))
+    -> (every : (x : Numeral, h : OnAny(g, eight(p), x)) -> Elem<Numeral>[x, xs]) -> (vals : Id<List<Nat>>[map(worth, xs), Cons(toNat(v), Cons(toNat(w), Nil))]) -> GearsHere(g, p, binInt(mul(v, w))) = switch xs {
+  Nil => (once) => (all) => (every) => (vals) => switch vals { };
+  Cons(n, t) => switch t {
+    Nil => (once) => (all) => (every) => (vals) => switch consTail<Nat>(worth(n), Nil, toNat(v), Cons(toNat(w), Nil), vals) { };
+    Cons(m, u) => switch u {
+      Nil => (once) => (all) => (every) => (vals) => transportT<Int>((z : Int) => GearsHere(g, p, z), mulIs(v, w, worth(n), worth(m), consHead<Nat>(worth(n), Cons(worth(m), Nil), toNat(v), Cons(toNat(w), Nil), vals),
+          consHead<Nat>(worth(m), Nil, toNat(w), Nil, consTail<Nat>(worth(n), Cons(worth(m), Nil), toNat(v), Cons(toNat(w), Nil), vals))))(
+        oneGear(g, p, natMul(worth(n), worth(m)), gearOf(g, p, star, n, m, once, (x, e) => all(x, e), (x, h) => every(x, h))));
+      Cons(z, rest) => (once) => (all) => (every) => (vals) => switch consTail<Nat>(worth(m), Cons(worth(z), map(worth, rest)), toNat(w), Nil, consTail<Nat>(worth(n), Cons(worth(m), Cons(worth(z), map(worth, rest))), toNat(v), Cons(toNat(w), Nil), vals)) { };
+    };
+  };
+}
+erased function gearOf(g : Schematic, p : Pos, star : IsTrue(isStar(atPos<Cell>(g, p))), n : Numeral, m : Numeral, once : Distinct<Numeral>[Cons(n, Cons(m, Nil))],
+    all : (x : Numeral, e : Elem<Numeral>[x, Cons(n, Cons(m, Nil))]) -> OnAny(g, eight(p), x), every : (x : Numeral, h : OnAny(g, eight(p), x)) -> Elem<Numeral>[x, Cons(n, Cons(m, Nil))]) -> GearAt(g, p, natMul(worth(n), worth(m))) =
+  gearBy(g, p, star, n, m, all(n, Here), all(m, There(Here)), (e) => freshOf<Numeral>(n, Cons(m, Nil), once)(elemHead<Numeral>(n, m, Nil, e)), (x, part, near) => every(x, around1(g, p, x, part, near)))
+erased function gearBy(g : Schematic, p : Pos, star : IsTrue(isStar(atPos<Cell>(g, p))), n : Numeral, m : Numeral, hn : OnAny(g, eight(p), n), hm : OnAny(g, eight(p), m), two : (e : Id<Numeral>[n, m]) -> Absurd,
+    only : (x : Numeral, part : IsTrue(partNumber(g, x)), near : Adjacent(x, p)) -> Elem<Numeral>[x, Cons(n, Cons(m, Nil))]) -> GearAt(g, p, natMul(worth(n), worth(m))) =
+  MkGearAt(star, n, m, isPart(g, p, star, n, hn), isPart(g, p, star, m, hm), isNear(g, p, n, hn), isNear(g, p, m, hm), (e) => two(e), (x, part, near) => only(x, part, near), Refl)
+erased function starGears(g : Schematic, p : Pos, star : IsTrue(isStar(atPos<Cell>(g, p))), vs : List<Bin>, a : Found(g, eight(p), vs)) -> GearsHere(g, p, ratioOf(vs)) = switch a {
+  MkExactly(xs, once, all, every, vals) => gearsBy(g, p, star, xs, once, all, every, vs, vals);
+}
+erased function gearsBy(g : Schematic, p : Pos, star : IsTrue(isStar(atPos<Cell>(g, p))), xs : List<Numeral>, once : Distinct<Numeral>[xs], all : (x : Numeral, e : Elem<Numeral>[x, xs]) -> OnAny(g, eight(p), x),
+    every : (x : Numeral, h : OnAny(g, eight(p), x)) -> Elem<Numeral>[x, xs], vs : List<Bin>, vals : Id<List<Nat>>[map(worth, xs), map(toNat, vs)]) -> GearsHere(g, p, ratioOf(vs)) = switch vs {
+  Nil => notTwo(g, p, star, xs, once, all, every, Z, exactlyLength<Numeral, Nat>(OneOf(g, eight(p)), worth, Nil, xs, vals), (h) => h);
+  Cons(v, t) => switch t {
+    Nil => notTwo(g, p, star, xs, once, all, every, S(Z), exactlyLength<Numeral, Nat>(OneOf(g, eight(p)), worth, Cons(toNat(v), Nil), xs, vals), (h) => h);
+    Cons(w, u) => switch u {
+      Nil => pairGear(g, p, star, xs, v, w)(once)(all)(every)(vals);
+      Cons(z, more) => notTwo(g, p, star, xs, once, all, every, S(S(S(lengthNat(map(toNat, more))))),
+        exactlyLength<Numeral, Nat>(OneOf(g, eight(p)), worth, Cons(toNat(v), Cons(toNat(w), Cons(toNat(z), map(toNat, more)))), xs, vals), (h) => h);
+    };
+  };
+}
+
+// Any place: a look is a * exactly when the cell is one
+erased function digitNoStar(o : Option<Cell>) -> (e : Id<Bool>[isNone<Digit>(digitAt(o)), false]) -> Id<Bool>[false, isStar(o)] = switch o {
+  None => (e) => switch e { };
+  Some(x) => switch x { Dig(d) => (e) => Refl; Dot => (e) => switch e { }; Sym(s, ok) => (e) => switch e { }; };
+}
+erased function starTold(g : Schematic, q : Pos, s : Option<Look>, t : Told(g, q)[s]) -> Id<Bool>[isStarLook(s), isStar(atPos<Cell>(g, q))] = switch t {
+  Says<v>(n, number, on, val) => digitNoStar(atPos<Cell>(g, q))(digitThere(g, n, q)(number)(on));
+  Silent<u>(none, num, star) => star;
+}
+erased function gapTold(g : Schematic, q : Pos, o : Option<Cell>) -> (h : IsTrue(isStar(o))) -> Id<Option<Digit>>[digitAt(o), None] = switch o { None => (h) => Refl; Some(x) => switch x { Dig(d) => (h) => switch h { }; Dot => (h) => Refl; Sym(s, ok) => (h) => Refl; }; }
+erased function noStar(g : Schematic, p : Pos, e : Id<Bool>[false, isStar(atPos<Cell>(g, p))]) -> GearsHere(g, p, 0) = noGear(g, p, (k, a) => gearStar(g, p, k, a, e))
+erased function gearStar(g : Schematic, p : Pos, k : Nat, a : GearAt(g, p, k), e : Id<Bool>[false, isStar(atPos<Cell>(g, p))]) -> Absurd = switch a {
+  MkGearAt(star, n, m, pn, pm, nn, nm, two, only, ratio) => transport((z : Bool) => IsTrue(z), sym(e))(star);
+}
+erased function placeGears(g : Schematic, r : Nat, c : Nat, s : Option<Look>, ns : List<Option<Look>>, st : Id<Bool>[isStarLook(s), isStar(nth2<Cell>(g, r, c))],
+    ring : (gap : Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, c)), None]) -> Found(g, eight(MkPos(r, c)), numbers(ns))) -> GearsHere(g, MkPos(r, c), orZero(mapAt<Look, Int>(gearAt, s, ns))) = switch s {
+  None => noStar(g, MkPos(r, c), st);
+  Some(x) => switch x {
+    Num(v) => noStar(g, MkPos(r, c), st);
+    Other => noStar(g, MkPos(r, c), st);
+    Star => starGears(g, MkPos(r, c), transport((z : Bool) => IsTrue(z), st)(trivial), numbers(ns), ring(gapTold(g, MkPos(r, c), nth2<Cell>(g, r, c))(transport((z : Bool) => IsTrue(z), st)(trivial))));
+  };
+}
+erased function placeSum(g : Schematic, ls : List<List<Look>>, tells : Tells(g, ls), r : Nat, c : Nat) -> GearsHere(g, MkPos(r, c), orZero(nth2<Int>(ringMap<Look, Int>(gearAt, ls), r, c))) =
+  transportT<Option<Int>>((z : Option<Int>) => GearsHere(g, MkPos(r, c), orZero(z)), sym(ringMapAt<Look, Int>(gearAt, ls, r, c)))(
+    placeGears(g, r, c, nth2<Look>(ls, r, c), around<Look>(ls, MkPos(r, c)), starTold(g, MkPos(r, c), nth2<Look>(ls, r, c), tells(r, c)), (gap) => ringTold(g, ls, tells, r, c, gap)))
+
+// and off the schematic there is no gear
+erased function mapNone(s : Option<Look>, ns : List<Option<Look>>) -> (e : Id<Option<Int>>[mapAt<Look, Int>(gearAt, s, ns), None]) -> Id<Bool>[false, isStarLook(s)] = switch s { None => (e) => Refl; Some(x) => (e) => switch e { }; }
+erased function insideAt(g : Schematic, ls : List<List<Look>>, tells : Tells(g, ls), p : Pos, k : Nat) -> (a : GearAt(g, p, k)) -> (e : Id<Option<Int>>[atPos<Int>(ringMap<Look, Int>(gearAt, ls), p), None]) -> Absurd = switch p {
+  MkPos(r, c) => (a) => (e) => gearStar(g, MkPos(r, c), k, a, trans(mapNone(nth2<Look>(ls, r, c), around<Look>(ls, MkPos(r, c)))(trans(sym(ringMapAt<Look, Int>(gearAt, ls, r, c)), e)),
+    starTold(g, MkPos(r, c), nth2<Look>(ls, r, c), tells(r, c))));
+}
+
+// THE THEOREM: the program's sum is the sum over exactly the gears
+erased function ratioSumIs(g : Schematic) -> RatioSum(g, ratioSum(g)) =
+  gridSumIs<Gear>(IsGear(g), gearPlace, gearRatio, ratios(g), (r, c) => placeSum(g, map(rowLooks, g), (a, b) => looksAre(g, a, b), r, c),
+    (x, h, e) => insideAt(g, map(rowLooks, g), (a, b) => looksAre(g, a, b), gearPlace(x), gearRatio(x))(h)(e))
+
+// ---------------------------------------------------------------------------
+// 7. What is printed
+// ---------------------------------------------------------------------------
+
+function report(g : Schematic) -> String = showInt(ratioSum(g))
+// THE TEXT IS THE SUM: whatever number the specification allows, it is the one printed
+erased function reportIs(g : Schematic, n : Int, s : RatioSum(g, n)) -> Id<String>[report(g), showInt(n)] =
+  cong((z : Int) => showInt(z), oneSumOver<Gear>(IsGear(g), gearRatio, ratioSum(g), n, ratioSumIs(g), s))
+
+// Part 1 reads the lines and refuses the ones that are none of a schematic
+function answer(lines : List<String>) -> String = printed(lines, readBack<List<Cell>>(rowText, rowGuess, lines))
+function printed(lines : List<String>, r : Option<Read<List<Cell>>(rowText, lines)>) -> String = switch r { None => refusal(1, lines); Some(rows) => report(rows.items); }
+
+// ---------------------------------------------------------------------------
+// 8. The puzzle's words, checked by the compiler
+// ---------------------------------------------------------------------------
+//
+// `ratioSum` is what the specification says, for every schematic (`ratioSumIs`). So these examples are about the specification: is it the puzzle's?
+
+function sumOf3(a : String, b : String, c : String) -> Int = ratioSum(drawn(Cons(a, Cons(b, Cons(c, Nil)))))
+
+// Challenge: "In this schematic, there are two gears. The first is in the top left; it has part numbers 467 and 35, so its gear ratio is 16345.
+// The second gear is in the lower right; its gear ratio is 451490. (The * adjacent to 617 is not a gear because it is only adjacent to one part
+// number.) Adding up all of the gear ratios produces 467835."
+const firstGear : Id<Int>[sumOf3("467.", "...*", "..35"), 16345] = Refl;
+const secondGear : Id<Int>[sumOf3(".755", ".*..", "598."), 451490] = Refl;
+const noThirdGear : Id<Int>[sumOf3("....", "617*", "...."), 0] = Refl;
+const exampleSum : Id<Int>[ratioSum(drawn(example)), 467835] = Refl;
+
+// Challenge: "adjacent to exactly two part numbers". What neither the example nor the input shows: two numbers with one value, and two gears with one ratio; three numbers, and four;
+// a number that is next to the * with three of its digits; two numbers in one row above it; a number that is part of two gears
+const equalNumbers : Id<Int>[sumOf3("...", "7*7", "..."), 49] = Refl;
+const equalRatios : Id<Int>[sumOf3("7*7", "...", "7*7"), 98] = Refl;
+const threeNumbers : Id<Int>[sumOf3("2.3", ".*.", ".5."), 0] = Refl;
+const fourNumbers : Id<Int>[sumOf3("2.3", ".*.", "5.7"), 0] = Refl;
+const wideNumber : Id<Int>[sumOf3("123", ".*.", ".4."), 492] = Refl;
+const twoAbove : Id<Int>[sumOf3("2.3", ".*.", "..."), 6] = Refl;
+const sharedNumber : Id<Int>[sumOf3(".....", "2*3*5", "....."), 21] = Refl;
+// Challenge: "any * symbol": no other one
+const otherSymbols : Id<Int>[sumOf3("2#3", "...", "5+7"), 0] = Refl;
+// Challenge: "adjacent to": from all eight sides, two at a time; and not from further away
+const allSides : Id<List<Int>>[
+  Cons(sumOf3("5..", ".*.", "..7"), Cons(sumOf3(".5.", ".*.", ".7."), Cons(sumOf3("..5", ".*.", "7.."), Cons(sumOf3("...", "5*7", "..."), Cons(sumOf3("....", "5*.7", "...."), Nil))))),
+  Cons(35, Cons(35, Cons(35, Cons(35, Cons(0, Nil)))))] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day03/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(answer(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

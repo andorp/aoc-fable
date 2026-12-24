@@ -461,6 +461,10 @@ const smallSum : Id<Int>[partSum(drawn(small)), 12367] = Refl;
 const noSymbols : Id<Bool>[either(isSymbol("."), either(isSymbol("7"), either(isSymbol("x"), either(isSymbol(" "), isSymbol(""))))), false] = Refl;
 const printsBack : Id<Bool>[both(eq(rowText(rowGuess("617*..$.")), "617*..$."), eq(rowText(rowGuess("6x.")), "6..")), true] = Refl;
 
+// For part 2 (part2.fab)
+export { Cell, Schematic, Numeral, MkNumeral, digitAt, holds, symbolAmong, symbolAt, placeOf, worth, opens, reads, touches, partNumber, digitSelf, partOpens, partReads,
+  numeralOf, rowText, rowGuess, refusal, num, drawn, example }
+
 effect function main() -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day03/input"; };
   const read = readText(path)!;

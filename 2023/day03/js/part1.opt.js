@@ -19,6 +19,7 @@ const Some = (value) => ({ tag: "Some", value });
 const Z = { tag: "Z" };
 const S = (pred) => ({ tag: "S", pred });
 
+const List = () => "List";
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
@@ -26,6 +27,8 @@ const Up = { tag: "Up" };
 const Right = { tag: "Right" };
 const Down = { tag: "Down" };
 const Left = { tag: "Left" };
+
+const MkPos = (r, c) => ({ tag: "MkPos", r, c });
 
 const BZ = { tag: "BZ" };
 const B0 = (h) => ({ tag: "B0", h });
@@ -44,9 +47,13 @@ const D9 = { tag: "D9" };
 
 const MkRead = (items) => ({ tag: "MkRead", items });
 
+const Cell = "Cell";
 const Dig = (d) => ({ tag: "Dig", d });
 const Dot = { tag: "Dot" };
 const Sym = (s) => ({ tag: "Sym", s });
+
+const Numeral = "Numeral";
+const MkNumeral = (row, col, first, more) => ({ tag: "MkNumeral", row, col, first, more });
 
 const Mark = (d, near) => ({ tag: "Mark", d, near });
 const Gap = { tag: "Gap" };
@@ -70,6 +77,61 @@ function idiv(n, d) {
 
 function digit(d) {
   return "0123456789".slice(Number(d), Number(d + 1n));
+}
+
+function natAdd($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natMul($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $ap = b; while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = p; $p1 = b; continue; }
+    }
+  }
 }
 
 function intToNat($p0) {
@@ -218,7 +280,62 @@ function $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth($p0, $p1) {
   }
 }
 
+function nb(r, c, d) {
+  const $s = d;
+  switch ($s.tag) {
+    case "Up": { const $s$1 = r; switch ($s$1.tag) {
+  case "Z": { return None; }
+  default: return Some(MkPos($s$1.pred, c));
+} }
+    case "Right": { return Some(MkPos(r, S(c))); }
+    case "Down": { return Some(MkPos(S(r), c)); }
+    default: { const $s$1 = c; switch ($s$1.tag) {
+  case "Z": { return None; }
+  default: return Some(MkPos(r, $s$1.pred));
+} }
+  }
+}
+
+function nth2(g, r, c) {
+  return $n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth((((o) => ((($sw) => {
+  switch ($sw.tag) {
+    case "None": { return Nil; }
+    default: return $sw.value;
+  }
+}))(o)))($n$d$n$d$d$n$d$n$d$dlib$dlist$m$nth(g, r)), c);
+}
+
+function nbAt(g, o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: { let q = $s.value; return nth2(g, q.r, q.c); }
+  }
+}
+
+function nbP(p, d) {
+  return nb(p.r, p.c, d);
+}
+
 const dirList = Cons(Up, Cons(Right, Cons(Down, Cons(Left, Nil))));
+
+function andThen(o, d) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: return nbP($s.value, d);
+  }
+}
+
+function eight(p) {
+  const $cse1 = nbP(p, Down);
+  const $cse0 = nbP(p, Up);
+  return Cons(andThen($cse0, Left), Cons($cse0, Cons(andThen($cse0, Right), Cons(nbP(p, Left), Cons(nbP(p, Right), Cons(andThen($cse1, Left), Cons($cse1, Cons(andThen($cse1, Right), Nil))))))));
+}
+
+function around(g, p) {
+  return map((o) => nbAt(g, o), eight(p));
+}
 
 function ring(a, b, c, d, e, f, g, h) {
   return Cons(a, Cons(b, Cons(c, Cons(d, Cons(e, Cons(f, Cons(g, Cons(h, Nil))))))));
@@ -328,6 +445,22 @@ function digitInt(d) {
     case "D7": { return 7n; }
     case "D8": { return 8n; }
     default: return 9n;
+  }
+}
+
+function digitEq(a, b) {
+  return digitInt(a) === digitInt(b);
+}
+
+function numFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), intToNat(digitInt(d))); $p1 = rest; continue; }
+    }
   }
 }
 
@@ -462,6 +595,28 @@ function among($p0, $p1) {
   }
 }
 
+const Schematic = List;
+
+function digitAt(o) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return None; }
+    default: { const $s$1 = $s.value; switch ($s$1.tag) {
+  case "Dig": { return Some($s$1.d); }
+  case "Dot":
+  default: return None;
+} }
+  }
+}
+
+function holds(o, d) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return false; }
+    default: return digitEq($s.value, d);
+  }
+}
+
 function symbolAmong($p0) {
   while (true) {
     let ns = $p0;
@@ -488,6 +643,57 @@ function symbolAt(o) {
   default: return true;
 } }
   }
+}
+
+function placeOf(n) {
+  return MkPos(n.row, n.col);
+}
+
+function part1$m$digitsOf(n) {
+  return Cons(n.first, n.more);
+}
+
+function worth(n) {
+  const ds = part1$m$digitsOf(n);
+  return numFrom(Z, ds);
+}
+
+function opens(g, r, c) {
+  const o = digitAt(nbAt(g, nb(r, c, Left)));
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return true; }
+    default: return false;
+  }
+}
+
+function reads(g, r, c, ds) {
+  const $s = ds;
+  switch ($s.tag) {
+    case "Nil": { const o = digitAt(nth2(g, r, c)); const $s$1 = o; switch ($s$1.tag) {
+  case "None": { return true; }
+  default: return false;
+} }
+    default: { let d = $s.head; const a = holds(digitAt(nth2(g, r, c)), d); const b = reads(g, r, S(c), $s.tail); return a ? b : false; }
+  }
+}
+
+function touches(g, r, c, ds) {
+  const $s = ds;
+  switch ($s.tag) {
+    case "Nil": { return false; }
+    default: { const a = symbolAmong(around(g, MkPos(r, c))); const b = touches(g, r, S(c), $s.tail); return a ? true : b; }
+  }
+}
+
+function partNumber(g, n) {
+  const r = n.row;
+  const c = n.col;
+  const d = n.first;
+  const more = n.more;
+  const a = opens(g, r, c);
+  const b = ((($cse0) => (((a) => (((b) => a ? b : false))(touches(g, r, c, $cse0))))(reads(g, r, c, $cse0))))(Cons(d, more));
+  return a ? b : false;
 }
 
 function spotOf(x, ns) {
@@ -557,6 +763,14 @@ function partSum(g) {
   return sumRows(gridMap(spotOf, Nil, g), 0n);
 }
 
+function part1$m$numeralOf(r, c, ds, other) {
+  const $s = ds;
+  switch ($s.tag) {
+    case "Nil": { return MkNumeral(r, c, other, Nil); }
+    default: return MkNumeral(r, c, $s.head, $s.tail);
+  }
+}
+
 function cellText(x) {
   const $s = x;
   switch ($s.tag) {
@@ -617,6 +831,30 @@ function printed(lines, r) {
 }
 
 const example = Cons("467..114..", Cons("...*......", Cons("..35..633.", Cons("......#...", Cons("617*......", Cons(".....+.58.", Cons("..592.....", Cons("......755.", Cons("...$.*....", Cons(".664.598..", Nil))))))))));
+
+function drawn(lines) {
+  return map(rowGuess, lines);
+}
+
+function num(r, c, ds) {
+  return part1$m$numeralOf(intToNat(r), intToNat(c), digitsIn(charsOf(ds)), D0);
+}
+
+function digitsIn(cs) {
+  const $s = cs;
+  switch ($s.tag) {
+    case "Nil": { return Nil; }
+    default: return digitFirst(digitOf($s.head), digitsIn($s.tail));
+  }
+}
+
+function digitFirst(o, ds) {
+  const $s = o;
+  switch ($s.tag) {
+    case "None": { return ds; }
+    default: return Cons($s.value, ds);
+  }
+}
 
 const small = Cons("7*7.12345", Cons("......*.6", Cons("8#.......", Cons("*........", Nil))));
 

@@ -1,0 +1,75 @@
+// lib/backring.fab: "next to" goes both ways, diagonals included.
+//
+//     import { backRing } from "../../lib/backring.fab"
+//
+// Written here (2023 Day 3 part 2: a digit has a `*` among its eight neighbours exactly when the `*` has the digit among its own). `eight(p)` (lib/around.fab) lists
+// the eight places around p, `None` for one off the grid. If q is on p's list, p is on q's, at the opposite end: number i of one is number 7 - i of the other.
+//
+//   - `backRing(p, q)`: that, for any two places. The proof has a case for each side of each kind of place: in the corner, in the top row, in the first column, and
+//     anywhere else. The four lemmas with these cases were written by a script.
+
+import { Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+
+import { Id, sym } from "fable:id"
+import { transport } from "./id.fab"
+import { someInj, noneSome } from "./option.fab"
+import { Pos, MkPos } from "./grid.fab"
+import { eight } from "./around.fab"
+import { Elem, Here, There, elemCase } from "./elem.fab"
+import { notInNil } from "./howmany.fab"
+
+function Back(p : Pos, q : Pos) -> Prop = Elem<Option<Pos>>[Some(p), eight(q)]
+erased function backBy(p : Pos, q : Pos, y : Pos, e : Id<Option<Pos>>[Some(q), Some(y)], h : Back(p, y)) -> Back(p, q) = transport((z : Pos) => Back(p, z), sym(someInj<Pos>(q, y, e)))(h)
+erased function offMap(p : Pos, q : Pos, e : Id<Option<Pos>>[Some(q), None]) -> Back(p, q) = switch noneSome<Pos>(q, sym(e)) { }
+
+erased function backCorner(q : Pos, m : Elem<Option<Pos>>[Some(q), eight(MkPos(Z, Z))]) -> Back(MkPos(Z, Z), q) =
+  elemCase<Option<Pos>, Back(MkPos(Z, Z), q)>(Some(q), None, Cons(None, Cons(None, Cons(None, Cons(Some(MkPos(Z, S(Z))), Cons(None, Cons(Some(MkPos(S(Z), Z)), Cons(Some(MkPos(S(Z), S(Z))), Nil))))))), m)((e) => offMap(MkPos(Z, Z), q, e))((m0) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, Z), q)>(Some(q), None, Cons(None, Cons(None, Cons(Some(MkPos(Z, S(Z))), Cons(None, Cons(Some(MkPos(S(Z), Z)), Cons(Some(MkPos(S(Z), S(Z))), Nil)))))), m0)((e) => offMap(MkPos(Z, Z), q, e))((m1) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, Z), q)>(Some(q), None, Cons(None, Cons(Some(MkPos(Z, S(Z))), Cons(None, Cons(Some(MkPos(S(Z), Z)), Cons(Some(MkPos(S(Z), S(Z))), Nil))))), m1)((e) => offMap(MkPos(Z, Z), q, e))((m2) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, Z), q)>(Some(q), None, Cons(Some(MkPos(Z, S(Z))), Cons(None, Cons(Some(MkPos(S(Z), Z)), Cons(Some(MkPos(S(Z), S(Z))), Nil)))), m2)((e) => offMap(MkPos(Z, Z), q, e))((m3) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, Z), q)>(Some(q), Some(MkPos(Z, S(Z))), Cons(None, Cons(Some(MkPos(S(Z), Z)), Cons(Some(MkPos(S(Z), S(Z))), Nil))), m3)((e) => backBy(MkPos(Z, Z), q, MkPos(Z, S(Z)), e, There(There(There(Here)))))((m4) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, Z), q)>(Some(q), None, Cons(Some(MkPos(S(Z), Z)), Cons(Some(MkPos(S(Z), S(Z))), Nil)), m4)((e) => offMap(MkPos(Z, Z), q, e))((m5) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, Z), q)>(Some(q), Some(MkPos(S(Z), Z)), Cons(Some(MkPos(S(Z), S(Z))), Nil), m5)((e) => backBy(MkPos(Z, Z), q, MkPos(S(Z), Z), e, There(Here)))((m6) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, Z), q)>(Some(q), Some(MkPos(S(Z), S(Z))), Nil, m6)((e) => backBy(MkPos(Z, Z), q, MkPos(S(Z), S(Z)), e, Here))((m7) =>
+    notInNil<Option<Pos>, Back(MkPos(Z, Z), q)>(Some(q), m7)))))))))
+erased function backTop(b : Nat, q : Pos, m : Elem<Option<Pos>>[Some(q), eight(MkPos(Z, S(b)))]) -> Back(MkPos(Z, S(b)), q) =
+  elemCase<Option<Pos>, Back(MkPos(Z, S(b)), q)>(Some(q), None, Cons(None, Cons(None, Cons(Some(MkPos(Z, b)), Cons(Some(MkPos(Z, S(S(b)))), Cons(Some(MkPos(S(Z), b)), Cons(Some(MkPos(S(Z), S(b))), Cons(Some(MkPos(S(Z), S(S(b)))), Nil))))))), m)((e) => offMap(MkPos(Z, S(b)), q, e))((m0) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, S(b)), q)>(Some(q), None, Cons(None, Cons(Some(MkPos(Z, b)), Cons(Some(MkPos(Z, S(S(b)))), Cons(Some(MkPos(S(Z), b)), Cons(Some(MkPos(S(Z), S(b))), Cons(Some(MkPos(S(Z), S(S(b)))), Nil)))))), m0)((e) => offMap(MkPos(Z, S(b)), q, e))((m1) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, S(b)), q)>(Some(q), None, Cons(Some(MkPos(Z, b)), Cons(Some(MkPos(Z, S(S(b)))), Cons(Some(MkPos(S(Z), b)), Cons(Some(MkPos(S(Z), S(b))), Cons(Some(MkPos(S(Z), S(S(b)))), Nil))))), m1)((e) => offMap(MkPos(Z, S(b)), q, e))((m2) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, S(b)), q)>(Some(q), Some(MkPos(Z, b)), Cons(Some(MkPos(Z, S(S(b)))), Cons(Some(MkPos(S(Z), b)), Cons(Some(MkPos(S(Z), S(b))), Cons(Some(MkPos(S(Z), S(S(b)))), Nil)))), m2)((e) => backBy(MkPos(Z, S(b)), q, MkPos(Z, b), e, There(There(There(There(Here))))))((m3) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, S(b)), q)>(Some(q), Some(MkPos(Z, S(S(b)))), Cons(Some(MkPos(S(Z), b)), Cons(Some(MkPos(S(Z), S(b))), Cons(Some(MkPos(S(Z), S(S(b)))), Nil))), m3)((e) => backBy(MkPos(Z, S(b)), q, MkPos(Z, S(S(b))), e, There(There(There(Here)))))((m4) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, S(b)), q)>(Some(q), Some(MkPos(S(Z), b)), Cons(Some(MkPos(S(Z), S(b))), Cons(Some(MkPos(S(Z), S(S(b)))), Nil)), m4)((e) => backBy(MkPos(Z, S(b)), q, MkPos(S(Z), b), e, There(There(Here))))((m5) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, S(b)), q)>(Some(q), Some(MkPos(S(Z), S(b))), Cons(Some(MkPos(S(Z), S(S(b)))), Nil), m5)((e) => backBy(MkPos(Z, S(b)), q, MkPos(S(Z), S(b)), e, There(Here)))((m6) =>
+    elemCase<Option<Pos>, Back(MkPos(Z, S(b)), q)>(Some(q), Some(MkPos(S(Z), S(S(b)))), Nil, m6)((e) => backBy(MkPos(Z, S(b)), q, MkPos(S(Z), S(S(b))), e, Here))((m7) =>
+    notInNil<Option<Pos>, Back(MkPos(Z, S(b)), q)>(Some(q), m7)))))))))
+erased function backLeft(a : Nat, q : Pos, m : Elem<Option<Pos>>[Some(q), eight(MkPos(S(a), Z))]) -> Back(MkPos(S(a), Z), q) =
+  elemCase<Option<Pos>, Back(MkPos(S(a), Z), q)>(Some(q), None, Cons(Some(MkPos(a, Z)), Cons(Some(MkPos(a, S(Z))), Cons(None, Cons(Some(MkPos(S(a), S(Z))), Cons(None, Cons(Some(MkPos(S(S(a)), Z)), Cons(Some(MkPos(S(S(a)), S(Z))), Nil))))))), m)((e) => offMap(MkPos(S(a), Z), q, e))((m0) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), Z), q)>(Some(q), Some(MkPos(a, Z)), Cons(Some(MkPos(a, S(Z))), Cons(None, Cons(Some(MkPos(S(a), S(Z))), Cons(None, Cons(Some(MkPos(S(S(a)), Z)), Cons(Some(MkPos(S(S(a)), S(Z))), Nil)))))), m0)((e) => backBy(MkPos(S(a), Z), q, MkPos(a, Z), e, There(There(There(There(There(There(Here))))))))((m1) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), Z), q)>(Some(q), Some(MkPos(a, S(Z))), Cons(None, Cons(Some(MkPos(S(a), S(Z))), Cons(None, Cons(Some(MkPos(S(S(a)), Z)), Cons(Some(MkPos(S(S(a)), S(Z))), Nil))))), m1)((e) => backBy(MkPos(S(a), Z), q, MkPos(a, S(Z)), e, There(There(There(There(There(Here)))))))((m2) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), Z), q)>(Some(q), None, Cons(Some(MkPos(S(a), S(Z))), Cons(None, Cons(Some(MkPos(S(S(a)), Z)), Cons(Some(MkPos(S(S(a)), S(Z))), Nil)))), m2)((e) => offMap(MkPos(S(a), Z), q, e))((m3) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), Z), q)>(Some(q), Some(MkPos(S(a), S(Z))), Cons(None, Cons(Some(MkPos(S(S(a)), Z)), Cons(Some(MkPos(S(S(a)), S(Z))), Nil))), m3)((e) => backBy(MkPos(S(a), Z), q, MkPos(S(a), S(Z)), e, There(There(There(Here)))))((m4) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), Z), q)>(Some(q), None, Cons(Some(MkPos(S(S(a)), Z)), Cons(Some(MkPos(S(S(a)), S(Z))), Nil)), m4)((e) => offMap(MkPos(S(a), Z), q, e))((m5) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), Z), q)>(Some(q), Some(MkPos(S(S(a)), Z)), Cons(Some(MkPos(S(S(a)), S(Z))), Nil), m5)((e) => backBy(MkPos(S(a), Z), q, MkPos(S(S(a)), Z), e, There(Here)))((m6) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), Z), q)>(Some(q), Some(MkPos(S(S(a)), S(Z))), Nil, m6)((e) => backBy(MkPos(S(a), Z), q, MkPos(S(S(a)), S(Z)), e, Here))((m7) =>
+    notInNil<Option<Pos>, Back(MkPos(S(a), Z), q)>(Some(q), m7)))))))))
+erased function backIn(a : Nat, b : Nat, q : Pos, m : Elem<Option<Pos>>[Some(q), eight(MkPos(S(a), S(b)))]) -> Back(MkPos(S(a), S(b)), q) =
+  elemCase<Option<Pos>, Back(MkPos(S(a), S(b)), q)>(Some(q), Some(MkPos(a, b)), Cons(Some(MkPos(a, S(b))), Cons(Some(MkPos(a, S(S(b)))), Cons(Some(MkPos(S(a), b)), Cons(Some(MkPos(S(a), S(S(b)))), Cons(Some(MkPos(S(S(a)), b)), Cons(Some(MkPos(S(S(a)), S(b))), Cons(Some(MkPos(S(S(a)), S(S(b)))), Nil))))))), m)((e) => backBy(MkPos(S(a), S(b)), q, MkPos(a, b), e, There(There(There(There(There(There(There(Here)))))))))((m0) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), S(b)), q)>(Some(q), Some(MkPos(a, S(b))), Cons(Some(MkPos(a, S(S(b)))), Cons(Some(MkPos(S(a), b)), Cons(Some(MkPos(S(a), S(S(b)))), Cons(Some(MkPos(S(S(a)), b)), Cons(Some(MkPos(S(S(a)), S(b))), Cons(Some(MkPos(S(S(a)), S(S(b)))), Nil)))))), m0)((e) => backBy(MkPos(S(a), S(b)), q, MkPos(a, S(b)), e, There(There(There(There(There(There(Here))))))))((m1) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), S(b)), q)>(Some(q), Some(MkPos(a, S(S(b)))), Cons(Some(MkPos(S(a), b)), Cons(Some(MkPos(S(a), S(S(b)))), Cons(Some(MkPos(S(S(a)), b)), Cons(Some(MkPos(S(S(a)), S(b))), Cons(Some(MkPos(S(S(a)), S(S(b)))), Nil))))), m1)((e) => backBy(MkPos(S(a), S(b)), q, MkPos(a, S(S(b))), e, There(There(There(There(There(Here)))))))((m2) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), S(b)), q)>(Some(q), Some(MkPos(S(a), b)), Cons(Some(MkPos(S(a), S(S(b)))), Cons(Some(MkPos(S(S(a)), b)), Cons(Some(MkPos(S(S(a)), S(b))), Cons(Some(MkPos(S(S(a)), S(S(b)))), Nil)))), m2)((e) => backBy(MkPos(S(a), S(b)), q, MkPos(S(a), b), e, There(There(There(There(Here))))))((m3) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), S(b)), q)>(Some(q), Some(MkPos(S(a), S(S(b)))), Cons(Some(MkPos(S(S(a)), b)), Cons(Some(MkPos(S(S(a)), S(b))), Cons(Some(MkPos(S(S(a)), S(S(b)))), Nil))), m3)((e) => backBy(MkPos(S(a), S(b)), q, MkPos(S(a), S(S(b))), e, There(There(There(Here)))))((m4) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), S(b)), q)>(Some(q), Some(MkPos(S(S(a)), b)), Cons(Some(MkPos(S(S(a)), S(b))), Cons(Some(MkPos(S(S(a)), S(S(b)))), Nil)), m4)((e) => backBy(MkPos(S(a), S(b)), q, MkPos(S(S(a)), b), e, There(There(Here))))((m5) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), S(b)), q)>(Some(q), Some(MkPos(S(S(a)), S(b))), Cons(Some(MkPos(S(S(a)), S(S(b)))), Nil), m5)((e) => backBy(MkPos(S(a), S(b)), q, MkPos(S(S(a)), S(b)), e, There(Here)))((m6) =>
+    elemCase<Option<Pos>, Back(MkPos(S(a), S(b)), q)>(Some(q), Some(MkPos(S(S(a)), S(S(b)))), Nil, m6)((e) => backBy(MkPos(S(a), S(b)), q, MkPos(S(S(a)), S(S(b))), e, Here))((m7) =>
+    notInNil<Option<Pos>, Back(MkPos(S(a), S(b)), q)>(Some(q), m7)))))))))
+
+erased function backRing(p : Pos, q : Pos) -> (m : Elem<Option<Pos>>[Some(q), eight(p)]) -> Elem<Option<Pos>>[Some(p), eight(q)] = switch p {
+  MkPos(r, c) => switch r {
+    Z => switch c { Z => (m) => backCorner(q, m); S(b) => (m) => backTop(b, q, m); };
+    S(a) => switch c { Z => (m) => backLeft(a, q, m); S(b) => (m) => backIn(a, b, q, m); };
+  };
+}
+
+export { backRing }

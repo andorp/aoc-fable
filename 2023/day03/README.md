@@ -233,7 +233,7 @@ python3 2023/day03/reference/part1.py 2023/day03/input
 python3 2023/day03/reference/sweep.py                # random schematics against the reference
 ```
 
-The input takes about 0.06 s with node, ten copies of it 0.2 s, one row of 200,000 characters 0.4 s and 200,000 rows of three 0.7 s. `fable check` takes about 18 s. The cases are in [`results.md`](results.md). In the sweep's 400 schematics every one of the 29 mistakes changes some sums, the rarest four.
+The input takes about 0.06 s with node, ten copies of it 0.2 s, one row of 200,000 characters 0.4 s and 200,000 rows of three 0.7 s. `fable check` takes about 18 s. The cases are in [`results.md`](results.md). In the sweep's 800 schematics every one of the 29 mistakes changes some sums, the rarest two.
 
 To try: let numbers be read from top to bottom as well. What has to change in `Numeral`, and which numbers would then count twice?
 
@@ -244,3 +244,197 @@ To try: let numbers be read from top to bottom as well. What has to change in `N
 - **Reading**: that `cellText` prints a cell as the puzzle draws it, that `exactLines` finds the lines, and which line a refusal names.
 - **Very long numbers.** `showInt` recurses once per digit. A number of 5,000 digits is fine, with 20,000 node's stack overflows: a crash, not a wrong number.
 - **The compiler**, and node.
+
+# Part 2
+
+**Puzzle.** A *gear* is a `*` that is next to exactly two part numbers, and its ratio is their product. Add up the ratios. The example has two gears, 467 · 35 and 755 · 598, and a `*` that is none, because only 617 is next to it: **467835**. The Python reference
+([`reference/part2.py`](reference/part2.py)) gives **82818007** for our input.
+
+**What part 1 gives us, and what it doesn't.** Schematics, numbers, `partNumber`, the reading and the refusals are used as they are, and "the sum of all of them" is `SumOver` again. But part 1 never had to know *which* number stands somewhere. It added a number where it starts. Now a `*` sees digits, up to
+eight of them, and has to know which of these belong to one number.
+
+New ideas:
+
+- **Counting things by what is seen of them.** Three digits around a `*` can be one number, or two. The proof needs a name for the number behind a digit: the place where it starts.
+- **A list with only the values left.** The program hands on the numbers' values. That they are the values of exactly the numbers around the `*`, each once, is in the type (`Exactly`).
+- **Local sums make the global one.** Each place holds the sum over the gears *there*, which is 0 or one ratio. A library theorem adds the places up.
+
+## 9. What a gear is
+
+A number is next to a place if one of its digits has the place among its eight neighbours:
+
+```fable
+prop Adjacent(n : Numeral, p : Pos) { MkAdjacent(q : Pos, on : Covers(n, q), near : Elem<Option<Pos>>[Some(p), eight(q)]) }
+```
+
+`Covers(n, q)` says that q is the place of one of n's digits. "Exactly two part numbers" is two that differ, and no other:
+
+```fable
+prop GearAt(g : Schematic, p : Pos, k : Nat) {
+  MkGearAt(star : IsTrue(isStar(atPos<Cell>(g, p))), n : Numeral, m : Numeral,
+    partN : IsTrue(partNumber(g, n)), partM : IsTrue(partNumber(g, m)), nearN : Adjacent(n, p), nearM : Adjacent(m, p),
+    two : (e : Id<Numeral>[n, m]) -> Absurd,
+    only : (x : Numeral, part : IsTrue(partNumber(g, x)), near : Adjacent(x, p)) -> Elem<Numeral>[x, Cons(n, Cons(m, Nil))],
+    ratio : Id<Nat>[natMul(worth(n), worth(m)), k])
+}
+```
+
+`two` compares numbers, not values. A `Numeral` has its place, so the two sevens of `7*7` differ and make a gear with the ratio 49.
+
+The sum is over pairs of a place and a ratio:
+
+```fable
+data Gear { MkGear(at : Pos, ratio : Nat) }
+function RatioSum(g : Schematic, n : Int) -> Type = SumOver<Gear>(IsGear(g), gearRatio, n)
+```
+
+If a place could be a gear with two different ratios, both would be added. The puzzle's "its gear ratio" says that there is one, and `oneRatio` proves it: whichever of the two numbers is called n, the product is the same.
+
+## 10. The program
+
+The naive program asks, for each `*`, its eight neighbours, and walks from each digit to both ends of its number. That is a look-up per step, and a look-up in a list of rows walks. As in part 1, we do the walking once for all: each row is read from left to right, and a run of digits becomes as many copies of its number.
+
+```fable
+data Look { Num(v : Bin) | Star | Other }
+function looks(ts : List<Cell>, v : Bin, k : Nat) -> List<Look> = switch ts {
+  Nil => copies(k, v, Nil);
+  Cons(x, rest) => switch x {
+    Dig(d) => looks(rest, binFrom(v, Cons(d, Nil)), S(k));
+```
+
+`467..` becomes 467, 467, 467, Other, Other. Now `ringMap` shows each `*` its eight neighbours, and every digit there knows its whole number.
+
+Which of them are the same number? Compare the values, and `7*7` is wrong. We look at the row above the `*`, three places a, b, c:
+
+- If b is a digit, then a and c, if they are digits, belong to the same number. There is **one**.
+- If b is no digit, a and c belong to different numbers. There are as many as there are digits.
+
+```fable
+function two(a : Option<Look>, b : Option<Look>) -> List<Bin> = appendList(one(numAt(a)), one(numAt(b)))
+function threeBy(mid : Option<Bin>, sides : List<Bin>) -> List<Bin> = switch mid { None => sides; Some(v) => Cons(v, Nil); }
+function three(a : Option<Look>, b : Option<Look>, c : Option<Look>) -> List<Bin> = threeBy(numAt(b), two(a, c))
+```
+
+The row below is alike. In the row of the `*` the middle is the `*` itself, so there it is always `two`. The rest is short:
+
+```fable
+function gearAt(x : Look, ns : List<Option<Look>>) -> Int = switch x { Num(v) => 0; Star => ratioOf(numbers(ns)); Other => 0; }
+function ratios(g : Schematic) -> List<List<Int>> = ringMap<Look, Int>(gearAt, map(rowLooks, g))
+function ratioSum(g : Schematic) -> Int = gridSum(ratios(g), 0)
+```
+
+One pass for the looks, one for the ring, one for the sum. The work is linear in the size, apart from the arithmetic on long numbers.
+
+## 11. Why it is right
+
+**The number behind a digit.** Go left from a place while there are digits: `startAt`. If a number covers the place, that is where it starts (`numberFrom`), and what stands from there on can be read in one way only (`readsOnce`). So:
+
+```fable
+erased function oneNumber(g : Schematic, n : Numeral, m : Numeral, q : Pos, p : Pos, h : IsTrue(numberIn(g, n)), k : IsTrue(numberIn(g, m)), on : Covers(n, q), om : Covers(m, p),
+    e : Id<Pos>[startOf(g, q), startOf(g, p)]) -> Id<Numeral>[n, m] =
+```
+
+Both cases of `three` follow. Two neighbouring digits have the same start (`startsMeet`). And if b is no digit, a number that covers c starts at c, so it can't cover a (`overGap`).
+
+**What the looks say.** At each place the look is a number that covers it, with its value, or the place has no digit. This is `looksAre`, by induction on the row, with the digits read so far as the invariant.
+
+**The numbers around a `*`.** The statement about a group of places os and a list vs of values is a new type, from [`lib/exactly.fab`](../../lib/exactly.fab):
+
+```fable
+function Found(g : Schematic, os : List<Option<Pos>>, vs : List<Bin>) -> Type = Exactly<Numeral, Nat>(OneOf(g, os), worth, map(toNat, vs))
+```
+
+`Exactly(P, f, vs)`: there is a list of exactly the things with the property P, each once, and vs are their values under f. `HowMany` keeps the length of such a list and `SumOver` its sum; here the program goes on with the values themselves. It is put together as the program is: one place (`oneTold`), two places
+(`twoTold`), three (`threeTold`), and the rows, which no number shares (`rowsMeet`).
+
+```fable
+erased function ringTold(g : Schematic, ls : List<List<Look>>, tells : Tells(g, ls), r : Nat, c : Nat, gap : Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, c)), None])
+    -> Found(g, eight(MkPos(r, c)), numbers(around<Look>(ls, MkPos(r, c)))) = switch r {
+```
+
+**From the digit's side to the star's.** The specification asks whether the `*` is around a digit, the program whether a digit is around the `*`. That this is the same is obvious on paper, and a lemma here: `backRing` in [`lib/backring.fab`](../../lib/backring.fab), a case for each side and each kind of edge.
+
+**Every number next to a `*` is a part number**, because a `*` is a symbol. The program never asks, and `numberPart` is the reason.
+
+**The sum.** At each place the program has 0 or one product, and that is the sum over the gears at that place (`placeSum`). [`lib/gridsum.fab`](../../lib/gridsum.fab) has part 1's invariant once more, "the sum over what comes before this place", for any things that have a place:
+
+```fable
+erased function ratioSumIs(g : Schematic) -> RatioSum(g, ratioSum(g)) =
+```
+
+and `reportIs` says that the text printed is the sum, whatever number the specification allows. Nothing is checked at run time.
+
+**A detour that the checker forced.** The product of two `Int`s is the product of the numbers: `fable:intprops` has that law, but with the modules of this day it takes the checker over node's default stack (`the compiler ran out of JavaScript stack`). So the program multiplies in binary (`mul`, with `mulSound`) and converts the
+result.
+
+## 12. What example and input don't show
+
+[`reference/mistakes2.py`](reference/mistakes2.py) runs 20 wrong rules. 13 of them print the right 467835 on the example, and six of these the right answer on our input as well:
+
+| Mistake | Example | Input | Held by |
+|---|---|---|---|
+| at least two numbers, the first two multiplied | 467835 | **82818007** | `threeNumbers` |
+| at least two numbers, all multiplied | 467835 | **82818007** | `threeNumbers` |
+| numbers with the same value are the same number | 467835 | **82818007** | `equalNumbers` |
+| gears with the same ratio count once | 467835 | **82818007** | `equalRatios` |
+| a number belongs to one gear only | 467835 | **82818007** | `sharedNumber` |
+| any symbol can be a gear | 467835 | **82818007** | `otherSymbols` |
+| one number at most in the row above, and below | 467835 | 76791034 | `twoAbove` |
+
+(The other six leave out one of the eight directions.) In our input each of the 378 `*`s is next to one or two numbers, so "exactly" never matters. Each row of the table is a pin of our own, one line each:
+
+```fable
+const equalNumbers : Id<Int>[sumOf3("...", "7*7", "..."), 49] = Refl;
+const threeNumbers : Id<Int>[sumOf3("2.3", ".*.", ".5."), 0] = Refl;
+const sharedNumber : Id<Int>[sumOf3(".....", "2*3*5", "....."), 21] = Refl;
+```
+
+## 13. Breaking it
+
+Again without the pins, one change at a time:
+
+| Change | What happens |
+|---|---|
+| a digit in the middle, and the two next to it counted too | refused in `threeBySpot` |
+| only the first of two numbers in a row above or below | refused in `threeBySpot` |
+| three numbers make a gear, or one does | refused in `gearsBy` |
+| added, not multiplied | refused in `gearsBy` |
+| a digit has a ratio | refused in `placeGears` |
+| the row below is forgotten | refused in `ringTold` |
+| after a period the value goes on from the last number | refused in `looksTell`, where `fresh` starts a new number |
+| a number is put down fewer times than it has digits | refused in `looksTell` |
+| any symbol is a gear, in the specification only | refused in `looksTell` |
+| `two` left out of `GearAt` | `oneRatio` and `pairLength` can't be proven |
+| `only` left out of `GearAt` | `oneRatio` and `pairLength` can't be proven |
+| any symbol is a gear, for both sides | checks; refused by the pin `otherSymbols` |
+| `+` is the gear, not `*`, for both sides | checks; refused by the pin `firstGear` |
+| the ratio is the sum, for both sides | checks; refused by the pin `firstGear` |
+
+For three numbers, the proof has shown that there is no gear, and the program has a product:
+
+```
+type error: cannot unify GearsHere(g, p, 0) with GearsHere(g, p, ratioOf(Cons<Bin>(v, Cons<Bin>(w, Cons<Bin>(z, more)))))
+```
+
+For the two rows about the specification we put holes where the missing field was used, and `fable check` shows what is open there. Without `two` it is `?two : Absurd`, a proof that the two numbers differ; without `only`, it is that any other number is one of them. `oneRatio` is the theorem that says "its gear ratio",
+so it needs both.
+
+## 14. Running it
+
+```
+fable run 2023/day03/part2.fab 2023/day03/example    # 467835
+scripts/run.sh 2023 3 2                              # both bundles on the input, with times
+python3 2023/day03/reference/part2.py 2023/day03/input
+python3 2023/day03/reference/mistakes2.py 2023/day03/cases/*-number*
+```
+
+The input takes about 0.06 s with node, ten copies of it 0.8 s, a random schematic of 600 × 600 with many `*`s 1.5 s, and one row of 100,000 characters 0.6 s. `fable check` takes about 26 s, and part 1, which is checked again with its pins, takes 17 s by itself. The random sweep gives every
+schematic to both parts. In 800 of them every one of the 20 mistakes changes some sums, the rarest four.
+
+To try: let a gear have two *or more* numbers, with the product of all of them. Which fields of `GearAt` go, and what becomes of `oneRatio`?
+
+## What is *not* proven (part 2)
+
+- **The specification**: that `GearAt` is the puzzle's gear. The pins hold it on the puzzle's three `*`s and on the cases of section 12.
+- **Reading, symbols, the compiler and node**: as in part 1.
+- **Very long numbers.** The product is made in binary, and reading it back (`binInt`) recurses once per bit. Numbers of 1,000 digits are fine, with 1,500 node's stack overflows: a crash, not a wrong number.

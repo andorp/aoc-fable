@@ -1,0 +1,114 @@
+// lib/gridsum.fab: a grid of numbers added up, and what the sum is when each number belongs to its place.
+//
+//     import { gridSum, gridSumIs, PlacedAt, PlaceSums, orZero } from "../../lib/gridsum.fab"
+//
+// Written here (2023 Day 3 part 2). The things to add up (gears, there) each stand at a place of the grid, and a grid holds, for each place, the sum of the
+// values of the things there: 0 for none. Then the sum of the grid is the sum over all of them (`SumOver`, lib/sumover.fab).
+//
+//   - `gridSum(rows, acc)`: the sum of a grid of `Int`s, two loops, rows of any lengths.
+//   - `gridSumIs`: THE THEOREM, for any property P of any things with a place. Two hypotheses, both about one place at a time: the number at (r, c) is the sum over
+//     the things at (r, c) (`PlaceSums`), and no thing stands off the grid.
+//
+// The invariant of the loops is "acc is the sum over the things before (r, c) in reading order", with the lemmas of lib/nextplace.fab.
+
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, cong, trans, sym } from "fable:id"
+import { And, andOf, andFst, andSnd, Or, InL, InR, orCase } from "./prop.fab"
+import { transport, transportT } from "./id.fab"
+import { nth } from "./list.fab"
+import { shift } from "./nat.fab"
+import { shiftZ } from "./natprops.fab"
+import { Pos, MkPos, nth2, atPos, posEq, posSound } from "./grid.fab"
+import { posBefore, beforeIrr } from "./readorder.fab"
+import { nextRight, stayRight, passRight, nextDown, stayDown, notFirst, sideOf, AtRight, MkAtRight, Below, MkBelow } from "./nextplace.fab"
+import { SumOver, noneSumOver, sameSumOver, addSumOver } from "./sumover.fab"
+
+// ---------------------------------------------------------------------------
+// The sum
+// ---------------------------------------------------------------------------
+
+function rowSum(xs : List<Int>, acc : Int) -> Int = switch xs { Nil => acc; Cons(x, rest) => rowSum(rest, acc + x); }
+function gridSum(rows : List<List<Int>>, acc : Int) -> Int = switch rows { Nil => acc; Cons(xs, rest) => gridSum(rest, rowSum(xs, acc)); }
+
+// what the grid says about a place, 0 off the grid
+function orZero(o : Option<Int>) -> Int = switch o { None => 0; Some(n) => n; }
+
+// ---------------------------------------------------------------------------
+// The theorem
+// ---------------------------------------------------------------------------
+
+// the things with P at a place, and those before it in reading order
+function PlacedAt<A>(P : (A) -> Prop, place : (A) -> Pos, p : Pos) -> (A) -> Prop = (x : A) => And(P(x), IsTrue(posEq(place(x), p)))
+function PlacedBefore<A>(P : (A) -> Prop, place : (A) -> Pos, p : Pos) -> (A) -> Prop = (x : A) => And(P(x), IsTrue(posBefore(place(x), p)))
+// the number at each place is the sum over the things there
+function PlaceSums<A>(P : (A) -> Prop, place : (A) -> Pos, value : (A) -> Nat, g : List<List<Int>>) -> Type =
+  (r : Nat, c : Nat) -> SumOver<A>(PlacedAt<A>(P, place, MkPos(r, c)), value, orZero(nth2<Int>(g, r, c)))
+// nothing with P stands off the grid
+function AllInside<A>(P : (A) -> Prop, place : (A) -> Pos, g : List<List<Int>>) -> Prop = (x : A, h : P(x), e : Id<Option<Int>>[atPos<Int>(g, place(x)), None]) -> Absurd
+
+// lib/nextplace.fab for a `Pos` that is not taken apart
+erased function rightOf(q : Pos, r : Nat, c : Nat) -> (h : IsTrue(posBefore(q, MkPos(r, S(c))))) -> Or(IsTrue(posBefore(q, MkPos(r, c))), IsTrue(posEq(q, MkPos(r, c)))) = switch q { MkPos(a, b) => nextRight(a, b, r, c); }
+erased function rightStays(q : Pos, r : Nat, c : Nat) -> (h : IsTrue(posBefore(q, MkPos(r, c)))) -> IsTrue(posBefore(q, MkPos(r, S(c)))) = switch q { MkPos(a, b) => stayRight(a, b, r, c); }
+erased function rightHere(q : Pos, r : Nat, c : Nat, h : IsTrue(posEq(q, MkPos(r, c)))) -> IsTrue(posBefore(q, MkPos(r, S(c)))) =
+  transport((z : Pos) => IsTrue(posBefore(z, MkPos(r, S(c)))), sym(posSound(q, MkPos(r, c))(h)))(passRight(r, c))
+erased function downStays(q : Pos, r : Nat, c : Nat) -> (h : IsTrue(posBefore(q, MkPos(r, c)))) -> IsTrue(posBefore(q, MkPos(S(r), Z))) = switch q { MkPos(a, b) => stayDown(a, b, r, c); }
+erased function hereNotBefore(q : Pos, p : Pos, b : IsTrue(posBefore(q, p)), h : IsTrue(posEq(q, p))) -> Absurd =
+  beforeIrr(p)(transport((z : Pos) => IsTrue(posBefore(z, p)), posSound(q, p)(h))(b))
+erased function nothingFirst(q : Pos) -> (h : IsTrue(posBefore(q, MkPos(Z, Z)))) -> Absurd = switch q { MkPos(a, b) => notFirst(a, b); }
+
+// one column on
+erased function columnOn<A>(P : (A) -> Prop, place : (A) -> Pos, value : (A) -> Nat, r : Nat, c : Nat, n : Int, m : Int,
+    a : SumOver<A>(PlacedBefore<A>(P, place, MkPos(r, c)), value, n), b : SumOver<A>(PlacedAt<A>(P, place, MkPos(r, c)), value, m)) -> SumOver<A>(PlacedBefore<A>(P, place, MkPos(r, S(c))), value, n + m) =
+  addSumOver<A>(PlacedBefore<A>(P, place, MkPos(r, c)), PlacedAt<A>(P, place, MkPos(r, c)), PlacedBefore<A>(P, place, MkPos(r, S(c))), value, n, m, a, b,
+    (x, h, k) => hereNotBefore(place(x), MkPos(r, c), andSnd(h), andSnd(k)),
+    (x, h) => andOf(andFst(h), rightStays(place(x), r, c)(andSnd(h))),
+    (x, h) => andOf(andFst(h), rightHere(place(x), r, c, andSnd(h))),
+    (x, h) => orCase<IsTrue(posBefore(place(x), MkPos(r, c))), IsTrue(posEq(place(x), MkPos(r, c))), Or(PlacedBefore<A>(P, place, MkPos(r, c))(x), PlacedAt<A>(P, place, MkPos(r, c))(x))>(rightOf(place(x), r, c)(andSnd(h)))(
+      (k) => InL(andOf(andFst(h), k)))((k) => InR(andOf(andFst(h), k))))
+
+// one row on, where row r has nothing from column c on
+function RowOver(g : List<List<Int>>, r : Nat, c : Nat) -> Type = (j : Nat) -> Id<Option<Int>>[None, nth2<Int>(g, r, shift(j, c))]
+erased function rowDone(g : List<List<Int>>, r : Nat, c : Nat, over : RowOver(g, r, c), q : Pos, out : (e : Id<Option<Int>>[atPos<Int>(g, q), None]) -> Absurd) -> (h : IsTrue(posBefore(q, MkPos(S(r), Z)))) -> IsTrue(posBefore(q, MkPos(r, c))) = switch q {
+  MkPos(a, b) => (h) => orCase<IsTrue(posBefore(MkPos(a, b), MkPos(r, c))), AtRight(r, c, a, b), IsTrue(posBefore(MkPos(a, b), MkPos(r, c)))>(nextDown(a, b, r, c)(h))((k) => k)(
+    (f) => switch pastRow(g, r, c, over, a, b, out, f) { });
+}
+erased function pastRow(g : List<List<Int>>, r : Nat, c : Nat, over : RowOver(g, r, c), a : Nat, b : Nat, out : (e : Id<Option<Int>>[nth2<Int>(g, a, b), None]) -> Absurd, f : AtRight(r, c, a, b)) -> Absurd = switch f {
+  MkAtRight(j, inRow, inCol) => outAt(out, trans(cong((z : Nat) => nth2<Int>(g, z, b), inRow), trans(cong((z : Nat) => nth2<Int>(g, r, z), inCol), sym(over(j)))));
+}
+erased function outAt<T : Type>(out : (e : T) -> Absurd, e : T) -> Absurd = out(e)
+
+// THE ROW
+erased function rowSumIs<A>(P : (A) -> Prop, place : (A) -> Pos, value : (A) -> Nat, g : List<List<Int>>, sums : PlaceSums<A>(P, place, value, g), inside : AllInside<A>(P, place, g),
+    r : Nat, c : Nat, xs : List<Int>, same : (j : Nat) -> Id<Option<Int>>[nth<Int>(xs, j), nth2<Int>(g, r, shift(j, c))], acc : Int, a : SumOver<A>(PlacedBefore<A>(P, place, MkPos(r, c)), value, acc))
+    -> SumOver<A>(PlacedBefore<A>(P, place, MkPos(S(r), Z)), value, rowSum(xs, acc)) = switch xs {
+  Nil => sameSumOver<A>(PlacedBefore<A>(P, place, MkPos(r, c)), PlacedBefore<A>(P, place, MkPos(S(r), Z)), value, acc, a, (x, h) => andOf(andFst(h), downStays(place(x), r, c)(andSnd(h))),
+    (x, h) => andOf(andFst(h), rowDone(g, r, c, same, place(x), (e) => inside(x, andFst(h), e))(andSnd(h))));
+  Cons(n, rest) => rowSumIs<A>(P, place, value, g, sums, inside, r, S(c), rest, (j) => same(S(j)), acc + n,
+    columnOn<A>(P, place, value, r, c, acc, n, a, transportT<Option<Int>>((z : Option<Int>) => SumOver<A>(PlacedAt<A>(P, place, MkPos(r, c)), value, orZero(z)), sym(same(Z)))(sums(r, c))));
+}
+
+// below the last row there is nothing
+function GridOver(g : List<List<Int>>, r : Nat) -> Type = (i : Nat, j : Nat) -> Id<Option<Int>>[None, nth2<Int>(g, shift(i, r), j)]
+erased function gridDone(g : List<List<Int>>, r : Nat, over : GridOver(g, r), q : Pos, out : (e : Id<Option<Int>>[atPos<Int>(g, q), None]) -> Absurd) -> IsTrue(posBefore(q, MkPos(r, Z))) = switch q {
+  MkPos(a, b) => orCase<IsTrue(posBefore(MkPos(a, b), MkPos(r, Z))), Below(r, a), IsTrue(posBefore(MkPos(a, b), MkPos(r, Z)))>(sideOf(a, b, r))((k) => k)((f) => switch pastGrid(g, r, over, a, b, out, f) { });
+}
+erased function pastGrid(g : List<List<Int>>, r : Nat, over : GridOver(g, r), a : Nat, b : Nat, out : (e : Id<Option<Int>>[nth2<Int>(g, a, b), None]) -> Absurd, f : Below(r, a)) -> Absurd = switch f {
+  MkBelow(i, e) => outAt(out, trans(cong((z : Nat) => nth2<Int>(g, z, b), e), sym(over(i, b))));
+}
+
+// THE ROWS
+erased function rowsSumIs<A>(P : (A) -> Prop, place : (A) -> Pos, value : (A) -> Nat, g : List<List<Int>>, sums : PlaceSums<A>(P, place, value, g), inside : AllInside<A>(P, place, g),
+    r : Nat, rows : List<List<Int>>, same : (i : Nat, j : Nat) -> Id<Option<Int>>[nth2<Int>(rows, i, j), nth2<Int>(g, shift(i, r), j)], acc : Int, a : SumOver<A>(PlacedBefore<A>(P, place, MkPos(r, Z)), value, acc))
+    -> SumOver<A>(P, value, gridSum(rows, acc)) = switch rows {
+  Nil => sameSumOver<A>(PlacedBefore<A>(P, place, MkPos(r, Z)), P, value, acc, a, (x, h) => andFst(h), (x, h) => andOf(h, gridDone(g, r, same, place(x), (e) => inside(x, h, e))));
+  Cons(xs, rest) => rowsSumIs<A>(P, place, value, g, sums, inside, S(r), rest, (i, j) => same(S(i), j), rowSum(xs, acc),
+    rowSumIs<A>(P, place, value, g, sums, inside, r, Z, xs, (j) => trans(same(Z, j), cong((z : Nat) => nth2<Int>(g, r, z), sym(shiftZ(j)))), acc, a));
+}
+erased function gridSumIs<A>(P : (A) -> Prop, place : (A) -> Pos, value : (A) -> Nat, g : List<List<Int>>, sums : PlaceSums<A>(P, place, value, g), inside : AllInside<A>(P, place, g)) -> SumOver<A>(P, value, gridSum(g, 0)) =
+  rowsSumIs<A>(P, place, value, g, sums, inside, Z, g, (i, j) => cong((z : Nat) => nth2<Int>(g, z, j), sym(shiftZ(i))), 0,
+    noneSumOver<A>(PlacedBefore<A>(P, place, MkPos(Z, Z)), value, (x, h) => nothingFirst(place(x))(andSnd(h))))
+
+export { rowSum, gridSum, orZero, PlacedAt, PlacedBefore, PlaceSums, AllInside, gridSumIs }
