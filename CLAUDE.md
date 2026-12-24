@@ -293,6 +293,8 @@ proven to read it (`readSound`), and to miss none (`readFinds`, `readNone`) if n
 From 2023 Day 2: `part.fab` (a part and the rest: `subRest`, n + (m − n) = m from the test n <= m, and `leqOfSum` back).
 From its part 2: `highest.fab` (`highest(w, xs, acc)`, the largest w(x) of a list in binary, a loop, described by its bounds: `highestOut`, `highestIn`: it is at most m exactly when every w(x) is), `sumEvery` (`relsum.fab`; the sum of a relation's numbers when
 every element has one: `Has`, `EverySum`).
+From 2023 Day 3: `sumover.fab` (`SumOver(P, value, n)`: n is the sum of the values of exactly the things with the property P, a list that is never built; `oneSumOver`: one sum fits; `noneSumOver`, `sameSumOver`, `moreSumOver`: nothing, an equivalent property, one more thing),
+`ringmap.fab` (`ringMap(f, g)`: a grid mapped by a function that also sees the eight neighbours, one walk, with `ringMapAt`: what is at every place), `nextplace.fab` (a walk in reading order: what is before the next place, one column on, `nextRight`, or one row on, `nextDown`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -571,7 +573,8 @@ that two nested loops carry in erased arguments (2024 Day 25), and "the first" a
 specification (a relation that gives some lines no value) whose sum is either proven or proven not to exist, with a theorem per outcome about the text that is printed (2023 Day 1), and the places of a text as
 the elements of the list, so that things several characters long that may overlap fit a theorem about single elements, with a look-up table proven unambiguous by a test of the table (2023 Day 1 part 2), and a
 theorem about the specification alone (its comparisons hold exactly when a handful and some cubes that stayed make the bag), which refuses mistakes that the program shares with it, and pins at and next to every limit for what a theorem about every bag can't know (2023 Day 2), and
-"the fewest of each" as a point that works and is at most every point that works in all directions at once, its existence a theorem, from a maximum described by its bounds (at most m exactly when every element is) (2023 Day 2 part 2).
+"the fewest of each" as a point that works and is at most every point that works in all directions at once, its existence a theorem, from a maximum described by its bounds (at most m exactly when every element is) (2023 Day 2 part 2), and "the sum of all things with a property" as a list of exactly these things, each once, that only the proof sees, with a loop invariant in the specification's own words (the sum over those that start
+before this place in reading order), so that no two recursive functions are ever compared and nothing is tested at run time (2023 Day 3).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2591,6 +2594,17 @@ effect function main() -{IO}-> Unit {
   other bound) are "it works" and "nothing smaller does".
 - **Take one field out of a minimum and see what prints.** Without `least` a file with sets that are too large checks and prints a wrong sum; the uniqueness theorem needs both fields and refuses either omission.
 - **A digest of a crash is not a wrong answer**: comparing outputs by `md5sum` showed three different values, two of them stack traces. Look at the output before calling it a difference.
+
+### The release, 0.48.1 (2023 Day 3)
+
+- **State a loop's invariant as a property of the things, not of a list built so far**: "acc is the sum over exactly the part numbers that start before (r, c)". Each step needs one lemma about the order (`nextRight`, `nextDown`) and one about the sum (`moreSumOver`, `sameSumOver`). No list occurs, and no equation
+  between two recursive functions, the shape that gives budget errors (2024 Day 2). The whole proof checked at the first try.
+- **`shift(j, c)` in the hypothesis that ties the rest of a row to the grid**: `same : (j) -> Id<…>[nth(ts, j), … shift(j, c) …]` becomes the next column's as `(j) => same(S(j))`, with no arithmetic (2025 Day 4 used the same trick in the library). At the start `shiftZ` turns it into the plain index.
+- **Pin a number as an `Int`, not as printed text.** `Id<String>[report(example), "4361"] = Refl` took 18 s of `fable check`, `Id<Int>[partSum(example), 4361] = Refl` about one. It takes an accumulator: the `showInt` of an expensive
+  number alone costs nothing extra, but with `v` built by a loop `digits(k, 10 * v + f(…))` the time as text doubles per digit (4 digits 4.8 s, 6 digits 19 s,
+  8 more than 60 s; as an `Int` 1.5 s for 8). We guess that the unevaluated chain is evaluated again at each step. A theorem says that the text is the number.
+- **Ask where a rule can show at all.** "Only the first and the last digit" is right for every number of up to three digits, since a symbol next to the middle one touches the first as well. Our input has no longer number: the case has to be made up.
+- **`scripts/build-js.py` pays one `fable check` per case**: 16 cases of 18 s don't fit in a two-minute limit. Run it in the background with `JOBS=9`, and take care that a `timeout` around it isn't mistaken for a result (exit code 124, no `results.md`).
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

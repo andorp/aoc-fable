@@ -1,0 +1,118 @@
+// lib/nextplace.fab: a walk over a grid in reading order, and what lies before the next place.
+//
+//     import { nextRight, stayRight, passRight, nextDown, stayDown, notFirst, sideOf, AtRight, MkAtRight, Below, MkBelow } from "../../lib/nextplace.fab"
+//
+// Written here (2023 Day 3). A loop over a grid that adds something up keeps an invariant "so far this is the sum over what stands before (r, c)"
+// (`posBefore`, lib/readorder.fab). These lemmas say how that changes when the loop goes on.
+//
+//   - One column on, to (r, c + 1): what is before it was before (r, c), or is at (r, c) (`nextRight`); what was before still is (`stayRight`), and so is (r, c)
+//     itself (`passRight`).
+//   - One row on, to (r + 1, 0): what is before it was before (r, c), or stands in row r at column c + j for some j (`nextDown`, `AtRight`); what was before
+//     still is (`stayDown`).
+//   - Nothing is before (0, 0) (`notFirst`), and every place is before (r, 0) or in row r + i for some i (`sideOf`, `Below`).
+//
+// Offsets are written `shift(j, c)` (lib/nat.fab), so that they step along a list by computation.
+
+import { Nat, Z, S, natLt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Or, InL, InR } from "./prop.fab"
+import { natEq, shift } from "./nat.fab"
+import { shiftZ, shiftS } from "./natprops.fab"
+import { MkPos, posEq } from "./grid.fab"
+import { posBefore } from "./readorder.fab"
+
+// b is c + j for some j
+prop From(c : Nat, b : Nat) { MkFrom(j : Nat, e : Id<Nat>[b, shift(j, c)]) }
+// (a, b) stands in row r, at column c or further right
+prop AtRight(r : Nat, c : Nat, a : Nat, b : Nat) { MkAtRight(j : Nat, inRow : Id<Nat>[a, r], inCol : Id<Nat>[b, shift(j, c)]) }
+// row a is r or further down
+prop Below(r : Nat, a : Nat) { MkBelow(i : Nat, e : Id<Nat>[a, shift(i, r)]) }
+
+// ---------------------------------------------------------------------------
+// One number
+// ---------------------------------------------------------------------------
+
+erased function fromUp(b : Nat, c : Nat, o : Or(IsTrue(natLt(b, c)), From(c, b))) -> Or(IsTrue(natLt(S(b), S(c))), From(S(c), S(b))) = switch o {
+  InL(h) => InL(h);
+  InR(f) => InR(fromStep(b, c, f));
+}
+erased function fromStep(b : Nat, c : Nat, f : From(c, b)) -> From(S(c), S(b)) = switch f {
+  MkFrom(j, e) => MkFrom(j, trans(cong((z : Nat) => S(z), e), sym(shiftS(j, c))));
+}
+// below c, or c + j
+erased function ltOrFrom(b : Nat, c : Nat) -> Or(IsTrue(natLt(b, c)), From(c, b)) = switch c {
+  Z => InR(MkFrom(b, sym(shiftZ(b))));
+  S(d) => switch b { Z => InL(trivial); S(a) => fromUp(a, d, ltOrFrom(a, d)); };
+}
+erased function ltNext(b : Nat, c : Nat) -> (h : IsTrue(natLt(b, S(c)))) -> Or(IsTrue(natLt(b, c)), IsTrue(natEq(b, c))) = switch b {
+  Z => switch c { Z => (h) => InR(trivial); S(d) => (h) => InL(trivial); };
+  S(a) => switch c { Z => (h) => switch ltZero(a, h) { }; S(d) => (h) => ltNext(a, d)(h); };
+}
+erased function ltZero(a : Nat, h : IsTrue(natLt(a, Z))) -> Absurd = switch a { Z => h; S(k) => h; }
+erased function ltStay(b : Nat, c : Nat) -> (h : IsTrue(natLt(b, c))) -> IsTrue(natLt(b, S(c))) = switch b {
+  Z => (h) => trivial;
+  S(a) => switch c { Z => (h) => switch ltZero(S(a), h) { }; S(d) => (h) => ltStay(a, d)(h); };
+}
+erased function ltSelf(c : Nat) -> IsTrue(natLt(c, S(c))) = switch c { Z => trivial; S(d) => ltSelf(d); }
+
+// ---------------------------------------------------------------------------
+// One column on
+// ---------------------------------------------------------------------------
+
+erased function nextRight(a : Nat, b : Nat, r : Nat, c : Nat) -> (h : IsTrue(posBefore(MkPos(a, b), MkPos(r, S(c)))))
+    -> Or(IsTrue(posBefore(MkPos(a, b), MkPos(r, c))), IsTrue(posEq(MkPos(a, b), MkPos(r, c)))) = switch a {
+  Z => switch r { Z => (h) => ltNext(b, c)(h); S(q) => (h) => InL(trivial); };
+  S(p) => switch r { Z => (h) => switch h { }; S(q) => (h) => nextRight(p, b, q, c)(h); };
+}
+erased function stayRight(a : Nat, b : Nat, r : Nat, c : Nat) -> (h : IsTrue(posBefore(MkPos(a, b), MkPos(r, c)))) -> IsTrue(posBefore(MkPos(a, b), MkPos(r, S(c)))) = switch a {
+  Z => switch r { Z => (h) => ltStay(b, c)(h); S(q) => (h) => trivial; };
+  S(p) => switch r { Z => (h) => switch h { }; S(q) => (h) => stayRight(p, b, q, c)(h); };
+}
+erased function passRight(r : Nat, c : Nat) -> IsTrue(posBefore(MkPos(r, c), MkPos(r, S(c)))) = switch r { Z => ltSelf(c); S(q) => passRight(q, c); }
+
+// ---------------------------------------------------------------------------
+// One row on
+// ---------------------------------------------------------------------------
+
+erased function nextDown(a : Nat, b : Nat, r : Nat, c : Nat) -> (h : IsTrue(posBefore(MkPos(a, b), MkPos(S(r), Z)))) -> Or(IsTrue(posBefore(MkPos(a, b), MkPos(r, c))), AtRight(r, c, a, b)) = switch a {
+  Z => switch r { Z => (h) => topRow(b, c, ltOrFrom(b, c)); S(q) => (h) => InL(trivial); };
+  S(p) => switch r { Z => (h) => switch notFirst(p, b)(h) { }; S(q) => (h) => rowUp(p, b, q, c, nextDown(p, b, q, c)(h)); };
+}
+erased function topRow(b : Nat, c : Nat, o : Or(IsTrue(natLt(b, c)), From(c, b))) -> Or(IsTrue(natLt(b, c)), AtRight(Z, c, Z, b)) = switch o {
+  InL(h) => InL(h);
+  InR(f) => InR(atTop(b, c, f));
+}
+erased function atTop(b : Nat, c : Nat, f : From(c, b)) -> AtRight(Z, c, Z, b) = switch f { MkFrom(j, e) => MkAtRight(j, Refl, e); }
+erased function rowUp(p : Nat, b : Nat, q : Nat, c : Nat, o : Or(IsTrue(posBefore(MkPos(p, b), MkPos(q, c))), AtRight(q, c, p, b)))
+    -> Or(IsTrue(posBefore(MkPos(S(p), b), MkPos(S(q), c))), AtRight(S(q), c, S(p), b)) = switch o {
+  InL(h) => InL(h);
+  InR(f) => InR(atUp(p, b, q, c, f));
+}
+erased function atUp(p : Nat, b : Nat, q : Nat, c : Nat, f : AtRight(q, c, p, b)) -> AtRight(S(q), c, S(p), b) = switch f {
+  MkAtRight(j, inRow, inCol) => MkAtRight(j, cong((z : Nat) => S(z), inRow), inCol);
+}
+erased function stayDown(a : Nat, b : Nat, r : Nat, c : Nat) -> (h : IsTrue(posBefore(MkPos(a, b), MkPos(r, c)))) -> IsTrue(posBefore(MkPos(a, b), MkPos(S(r), Z))) = switch a {
+  Z => (h) => trivial;
+  S(p) => switch r { Z => (h) => switch h { }; S(q) => (h) => stayDown(p, b, q, c)(h); };
+}
+
+// ---------------------------------------------------------------------------
+// The first place, and the rows from one on
+// ---------------------------------------------------------------------------
+
+erased function notFirst(a : Nat, b : Nat) -> (h : IsTrue(posBefore(MkPos(a, b), MkPos(Z, Z)))) -> Absurd = switch a { Z => (h) => ltZero(b, h); S(p) => (h) => h; }
+erased function sideOf(a : Nat, b : Nat, r : Nat) -> Or(IsTrue(posBefore(MkPos(a, b), MkPos(r, Z))), Below(r, a)) = switch r {
+  Z => InR(MkBelow(a, sym(shiftZ(a))));
+  S(q) => switch a { Z => InL(trivial); S(p) => sideUp(p, b, q, sideOf(p, b, q)); };
+}
+erased function sideUp(p : Nat, b : Nat, q : Nat, o : Or(IsTrue(posBefore(MkPos(p, b), MkPos(q, Z))), Below(q, p)))
+    -> Or(IsTrue(posBefore(MkPos(S(p), b), MkPos(S(q), Z))), Below(S(q), S(p))) = switch o {
+  InL(h) => InL(h);
+  InR(f) => InR(belowUp(p, q, f));
+}
+erased function belowUp(p : Nat, q : Nat, f : Below(q, p)) -> Below(S(q), S(p)) = switch f {
+  MkBelow(i, e) => MkBelow(i, trans(cong((z : Nat) => S(z), e), sym(shiftS(i, q))));
+}
+
+export { From, MkFrom, AtRight, MkAtRight, Below, MkBelow, ltOrFrom, ltNext, ltStay, nextRight, stayRight, passRight, nextDown, stayDown, notFirst, sideOf }

@@ -1,0 +1,118 @@
+// lib/sumover.fab: the sum of the values of all things with a property, as a specification.
+//
+//     import { SumOver, MkSumOver, total, oneSumOver, noneSumOver, sameSumOver, moreSumOver } from "../../lib/sumover.fab"
+//
+// Written here (2023 Day 3). lib/howmany.fab's `HowMany` says how many things have a property; this says what they add up to.
+//
+//   - `SumOver<A>(P, value, n)`: n is the sum of value(x) over exactly the things x of type A with the property `P : (A) -> Prop`. The
+//     witness is a list of them: nothing in it twice (`once`), only things with P (`only`), all of them (`every`). Two things with the same
+//     value count twice, one thing never does. The list is never built by a program that keeps the proof erased.
+//   - `oneSumOver`: the property allows one sum. Each element of one list is taken out of the other, so neither total is larger
+//     (`fitsTotal`). No equality test on A is needed, and the order of the lists doesn't matter. The values are `Nat`s for this: with negative
+//     values "a part is at most the whole" is false.
+//   - Sums by construction, for a loop that meets the things one at a time: `noneSumOver` (nothing has P: 0), `sameSumOver` (two properties
+//     that imply each other), `moreSumOver` (R holds of the things with P and of one more thing x0: value(x0) more).
+
+import { List, Cons, Nil } from "fable:list"
+import { Nat, Z, S, natAdd, natLeq, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Or, orCase, isTrueId, idIsTrue } from "./prop.fab"
+import { transport } from "./id.fab"
+import { natLeqAntisym, natLeqTrans, leqOfEq, leqPlusL, leqSelf, upTo, plusSwap, plusInt } from "./natprops.fab"
+import { Elem, Here, There, elemCase, elemHead, elemStep, Distinct, DNil } from "./elem.fab"
+import { restOf, freshOf, dconsOf, notInNil } from "./howmany.fab"
+
+// ---------------------------------------------------------------------------
+// V1. The specification
+// ---------------------------------------------------------------------------
+
+// the values of a list, added up
+function total<A>(value : (A) -> Nat, xs : List<A>) -> Nat = switch xs { Nil => Z; Cons(x, rest) => natAdd(value(x), total<A>(value, rest)); }
+
+// n is the sum of the values of all things with the property P
+data SumOver<A>(P : (A) -> Prop, value : (A) -> Nat, n : Int) {
+  MkSumOver(xs : List<A>, once : Distinct<A>[xs],
+    only : (x : A, e : Elem<A>[x, xs]) -> P(x),
+    every : (x : A, h : P(x)) -> Elem<A>[x, xs],
+    sum : Id<Int>[natToInt(total<A>(value, xs)), n])
+}
+
+// ---------------------------------------------------------------------------
+// V2. There is one sum
+// ---------------------------------------------------------------------------
+
+// ys without one x: what is left adds up to at most the rest, and everything else is still there
+prop Taken<A>(value : (A) -> Nat, x : A, ys : List<A>) {
+  MkTaken(zs : List<A>, less : IsTrue(natLeq(natAdd(value(x), total<A>(value, zs)), total<A>(value, ys))),
+    others : (y : A, e : Elem<A>[y, ys], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, zs])
+}
+erased function taken<A>(value : (A) -> Nat, x : A, ys : List<A>, e : Elem<A>[x, ys]) -> Taken<A>(value, x, ys) = switch e {
+  Here<z, t> => takenHere<A>(value, z, t);
+  There<z, w, t>(later) => takenLater<A>(value, z, w, t, taken<A>(value, z, t, later));
+}
+erased function takenHere<A>(value : (A) -> Nat, x : A, t : List<A>) -> Taken<A>(value, x, Cons(x, t)) =
+  takenOf<A>(value, x, Cons(x, t), t, leqSelf(natAdd(value(x), total<A>(value, t))),
+    (y, m, apart) => elemCase<A, Elem<A>[y, t]>(y, x, t, m)((s) => switch apart(s) { })((later) => later))
+// `MkTaken` as a lemma, for arguments that apply `value`
+erased function takenOf<A>(value : (A) -> Nat, x : A, ys : List<A>, zs : List<A>, less : IsTrue(natLeq(natAdd(value(x), total<A>(value, zs)), total<A>(value, ys))),
+    others : (y : A, e : Elem<A>[y, ys], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, zs]) -> Taken<A>(value, x, ys) = MkTaken(zs, less, others)
+erased function takenLater<A>(value : (A) -> Nat, x : A, w : A, t : List<A>, r : Taken<A>(value, x, t)) -> Taken<A>(value, x, Cons(w, t)) = switch r {
+  MkTaken(zs, less, others) => takenStep<A>(value, x, w, t, zs, less, others);
+}
+erased function takenStep<A>(value : (A) -> Nat, x : A, w : A, t : List<A>, zs : List<A>, less : IsTrue(natLeq(natAdd(value(x), total<A>(value, zs)), total<A>(value, t))),
+    others : (y : A, e : Elem<A>[y, t], apart : (s : Id<A>[y, x]) -> Absurd) -> Elem<A>[y, zs]) -> Taken<A>(value, x, Cons(w, t)) =
+  takenOf<A>(value, x, Cons(w, t), Cons(w, zs), lessStep(value(x), value(w), total<A>(value, zs), total<A>(value, t), less),
+    (y, m, apart) => elemCase<A, Elem<A>[y, Cons(w, zs)]>(y, w, t, m)((s) => elemHead<A>(y, w, zs, s))((later) => elemStep<A>(y, w, zs, others(y, later, apart))))
+erased function lessStep(x : Nat, w : Nat, z : Nat, t : Nat, less : IsTrue(natLeq(natAdd(x, z), t))) -> IsTrue(natLeq(natAdd(x, natAdd(w, z)), natAdd(w, t))) =
+  idIsTrue(natLeq(natAdd(x, natAdd(w, z)), natAdd(w, t)),
+    natLeqTrans(natAdd(x, natAdd(w, z)), natAdd(w, natAdd(x, z)), natAdd(w, t),
+      leqOfEq(natAdd(x, natAdd(w, z)), natAdd(w, natAdd(x, z)), plusSwap(w, x, z)),
+      leqPlusL(w, natAdd(x, z), t, isTrueId(natLeq(natAdd(x, z), t), less))))
+
+// THE KEY LEMMA: no element twice, and all of them in ys, so they add up to at most as much. Each element of xs uses up one of ys
+erased function fitsTotal<A>(value : (A) -> Nat, xs : List<A>, ys : List<A>, once : Distinct<A>[xs], all : (x : A, e : Elem<A>[x, xs]) -> Elem<A>[x, ys])
+    -> IsTrue(natLeq(total<A>(value, xs), total<A>(value, ys))) = switch xs {
+  Nil => trivial;
+  Cons(x, t) => fitsFirst<A>(value, x, t, ys, once, all, taken<A>(value, x, ys, all(x, Here)));
+}
+erased function fitsFirst<A>(value : (A) -> Nat, x : A, t : List<A>, ys : List<A>, once : Distinct<A>[Cons(x, t)], all : (y : A, e : Elem<A>[y, Cons(x, t)]) -> Elem<A>[y, ys],
+    w : Taken<A>(value, x, ys)) -> IsTrue(natLeq(natAdd(value(x), total<A>(value, t)), total<A>(value, ys))) = switch w {
+  MkTaken(zs, less, others) => joinLess(value(x), total<A>(value, t), total<A>(value, zs), total<A>(value, ys),
+    fitsTotal<A>(value, t, zs, restOf<A>(x, t, once), (y, m) => others(y, all(y, There(m)), (s) => freshOf<A>(x, t, once)(transport((z : A) => Elem<A>[z, t], s)(m)))), less);
+}
+erased function joinLess(x : Nat, t : Nat, z : Nat, y : Nat, p : IsTrue(natLeq(t, z)), q : IsTrue(natLeq(natAdd(x, z), y))) -> IsTrue(natLeq(natAdd(x, t), y)) =
+  upTo(natAdd(x, t), natAdd(x, z), y, idIsTrue(natLeq(natAdd(x, t), natAdd(x, z)), leqPlusL(x, t, z, isTrueId(natLeq(t, z), p))), isTrueId(natLeq(natAdd(x, z), y), q))
+
+// two sums over the things with P: each list fits into the other
+erased function sameTotal<A>(P : (A) -> Prop, value : (A) -> Nat, n : Int, m : Int, a : SumOver<A>(P, value, n), b : SumOver<A>(P, value, m))
+    -> Id<Nat>[total<A>(value, a.xs), total<A>(value, b.xs)] =
+  natLeqAntisym(total<A>(value, a.xs), total<A>(value, b.xs),
+    isTrueId(natLeq(total<A>(value, a.xs), total<A>(value, b.xs)), fitsTotal<A>(value, a.xs, b.xs, a.once, (x, e) => b.every(x, a.only(x, e)))),
+    isTrueId(natLeq(total<A>(value, b.xs), total<A>(value, a.xs)), fitsTotal<A>(value, b.xs, a.xs, b.once, (x, e) => a.every(x, b.only(x, e)))))
+erased function oneSumOver<A>(P : (A) -> Prop, value : (A) -> Nat, n : Int, m : Int, a : SumOver<A>(P, value, n), b : SumOver<A>(P, value, m)) -> Id<Int>[n, m] =
+  trans(sym(a.sum), trans(cong((k : Nat) => natToInt(k), sameTotal<A>(P, value, n, m, a, b)), b.sum))
+
+// ---------------------------------------------------------------------------
+// V3. Sums by construction
+// ---------------------------------------------------------------------------
+
+// nothing has P
+erased function noneSumOver<A>(P : (A) -> Prop, value : (A) -> Nat, none : (x : A, h : P(x)) -> Absurd) -> SumOver<A>(P, value, 0) =
+  MkSumOver(Nil, DNil, (x, e) => notInNil<A, P(x)>(x, e), (x, h) => switch none(x, h) { }, Refl)
+
+// things with P are things with Q and the other way round
+erased function sameSumOver<A>(P : (A) -> Prop, Q : (A) -> Prop, value : (A) -> Nat, n : Int, a : SumOver<A>(P, value, n),
+    pq : (x : A, h : P(x)) -> Q(x), qp : (x : A, h : Q(x)) -> P(x)) -> SumOver<A>(Q, value, n) =
+  MkSumOver(a.xs, a.once, (x, e) => pq(x, a.only(x, e)), (x, h) => a.every(x, qp(x, h)), a.sum)
+
+// ONE MORE: the things with R are the things with P and x0, which hasn't P. "Is x0" is membership in [x0], a proposition
+erased function moreSumOver<A>(P : (A) -> Prop, R : (A) -> Prop, value : (A) -> Nat, n : Int, a : SumOver<A>(P, value, n), x0 : A, here : R(x0), fresh : (h : P(x0)) -> Absurd,
+    fromP : (x : A, h : P(x)) -> R(x), split : (x : A, h : R(x)) -> Or(P(x), Elem<A>[x, Cons(x0, Nil)])) -> SumOver<A>(R, value, n + natToInt(value(x0))) =
+  MkSumOver(Cons(x0, a.xs), dconsOf<A>(x0, a.xs, (e) => fresh(a.only(x0, e)), a.once),
+    (x, e) => elemCase<A, R(x)>(x, x0, a.xs, e)((s) => transport(R, sym(s))(here))((later) => fromP(x, a.only(x, later))),
+    (x, h) => orCase<P(x), Elem<A>[x, Cons(x0, Nil)], Elem<A>[x, Cons(x0, a.xs)]>(split(x, h))((p) => elemStep<A>(x, x0, a.xs, a.every(x, p)))(
+      (m) => elemCase<A, Elem<A>[x, Cons(x0, a.xs)]>(x, x0, Nil, m)((s) => elemHead<A>(x, x0, a.xs, s))((no) => notInNil<A, Elem<A>[x, Cons(x0, a.xs)]>(x, no))),
+    trans(plusInt(value(x0), total<A>(value, a.xs)), cong((z : Int) => natToInt(value(x0)) + z, a.sum)))
+
+export { total, SumOver, MkSumOver, Taken, MkTaken, taken, fitsTotal, sameTotal, oneSumOver, noneSumOver, sameSumOver, moreSumOver }

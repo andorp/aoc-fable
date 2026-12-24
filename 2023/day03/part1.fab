@@ -1,0 +1,470 @@
+// 2023 Day 3, part 1: the sum of the part numbers of an engine schematic, the numbers next to a symbol.
+//
+//   fable run 2023/day03/part1.fab 2023/day03/example   # 4361
+//   fable run 2023/day03/part1.fab 2023/day03/input
+//
+// The tutorial is 2023/day03/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2023/day03/part1.md)
+// ===========================================================================
+//
+//   (a) "The engine schematic (your puzzle input) consists of a visual representation of
+//        the engine"           -> `Schematic`, rows of `Cell`s                 (section 1)
+//   (b) "There are lots of numbers and symbols"
+//                              -> `Numeral`: a row, a column, and digits, at least one;
+//                                 `reads`: they stand there, and no digit comes before or
+//                                 after them. `Sym`: a character of `symbols`  (section 1)
+//   (c) "Periods (.) do not count as a symbol"
+//                              -> `Dot` is a cell of its own, and `Sym(".")` can't be
+//                                 written                                      (section 1)
+//   (d) "any number adjacent to a symbol, even diagonally, is a 'part number'"
+//                              -> `touches`: some digit has a symbol among its eight
+//                                 neighbours; `partNumber`                     (section 1)
+//   (e) "What is the sum of all of the part numbers in the engine schematic?"
+//                              -> `SumOver(PartNumber(g), worth, n)`: n is the sum over exactly
+//                                 the part numbers, each once                  (section 1)
+//
+// The same number at two places is two numbers: the puzzle adds up what stands in the schematic. The
+// input has such pairs, the example has none. A number is counted once, however many symbols it touches.
+//
+// The puzzle doesn't say which characters are symbols. We take the visible ASCII characters that are
+// no letters, digits or periods; the input has ten of them. A line with another character is refused.
+//
+// Nothing about the sum is tested at run time: the program is proven, for every schematic, also one
+// with rows of different lengths. The reading is checked by printing it back.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natToInt, intToNat } from "fable:nat"
+import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, either, andL, andR, andI, Or, InL, InR, orCase, And, andOf, andFst, andSnd, idIsTrue, isTrueId, refute } from "../../lib/prop.fab"
+import { transport, transportT } from "../../lib/id.fab"
+import { shift } from "../../lib/nat.fab"
+import { nth } from "../../lib/list.fab"
+import { shiftZ } from "../../lib/natprops.fab"
+import { Pos, MkPos, Left, nb, nbAt, nth2, posEq, posSound } from "../../lib/grid.fab"
+import { around } from "../../lib/around.fab"
+import { posBefore, beforeIrr } from "../../lib/readorder.fab"
+import { nextRight, stayRight, passRight, nextDown, stayDown, notFirst, sideOf, AtRight, MkAtRight, Below, MkBelow } from "../../lib/nextplace.fab"
+import { mapAt, ringMap, ringMapAt } from "../../lib/ringmap.fab"
+import { Elem, elemHead } from "../../lib/elem.fab"
+import { SumOver, oneSumOver, noneSumOver, sameSumOver, moreSumOver } from "../../lib/sumover.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, digitEq, digitEqSound, digitInt, digitOf, digitsInt, digitsIntIs, numeral } from "../../lib/decimal.fab"
+import { Read, readBack, exactLines, charsOf } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "There are lots of numbers and symbols you don't really understand": the visible ASCII characters
+// that are no letters, digits or periods. The ten of the input come first.
+const symbols : List<String> = charsOf("*-+$@%&#/=!\"'(),:;<>?[\\]^_`{|}~");
+function isSymbol(s : String) -> Bool = among(s, symbols)
+function among(s : String, xs : List<String>) -> Bool = switch xs { Nil => false; Cons(x, rest) => eq(s, x) ? true : among(s, rest); }
+
+// Challenge: "(Periods (.) do not count as a symbol.)": three kinds of cells
+data Cell { Dig(d : Digit) | Dot | Sym(s : String, erased ok : IsTrue(isSymbol(s))) }
+
+// Challenge: "The engine schematic (your puzzle input) consists of a visual representation of the engine"
+const Schematic : Type = List<List<Cell>>;
+
+// Helper: the digit in a cell that may be missing (off the schematic)
+function digitAt(o : Option<Cell>) -> Option<Digit> = switch o { None => None; Some(x) => switch x { Dig(d) => Some(d); Dot => None; Sym(s, ok) => None; }; }
+function holds(o : Option<Digit>, d : Digit) -> Bool = switch o { None => false; Some(e) => digitEq(e, d); }
+
+// Challenge: "adjacent to a symbol, even diagonally": is one of these neighbours a symbol?
+function symbolAmong(ns : List<Option<Cell>>) -> Bool = switch ns { Nil => false; Cons(o, rest) => symbolAt(o) ? true : symbolAmong(rest); }
+function symbolAt(o : Option<Cell>) -> Bool = switch o { None => false; Some(x) => switch x { Dig(d) => false; Dot => false; Sym(s, ok) => true; }; }
+
+// Challenge: "There are lots of numbers": a number is where it stands and what it says, with at least one digit
+data Numeral { MkNumeral(row : Nat, col : Nat, first : Digit, more : List<Digit>) }
+function placeOf(n : Numeral) -> Pos = switch n { MkNumeral(r, c, d, more) => MkPos(r, c); }
+function digitsOf(n : Numeral) -> List<Digit> = switch n { MkNumeral(r, c, d, more) => Cons(d, more); }
+function worth(n : Numeral) -> Nat = numeral(digitsOf(n))
+
+// Helper: no digit stands right before column c, so a number may start there
+function opens(g : Schematic, r : Nat, c : Nat) -> Bool = isNone<Digit>(digitAt(nbAt<Cell>(g, nb(r, c, Left))))
+// Helper: from column c on, row r reads ds, and then no other digit
+function reads(g : Schematic, r : Nat, c : Nat, ds : List<Digit>) -> Bool = switch ds {
+  Nil => isNone<Digit>(digitAt(nth2<Cell>(g, r, c)));
+  Cons(d, rest) => both(holds(digitAt(nth2<Cell>(g, r, c)), d), reads(g, r, S(c), rest));
+}
+// Challenge: "any number adjacent to a symbol, even diagonally": one of its digits has a symbol among its eight neighbours
+function touches(g : Schematic, r : Nat, c : Nat, ds : List<Digit>) -> Bool = switch ds {
+  Nil => false;
+  Cons(d, rest) => either(symbolAmong(around<Cell>(g, MkPos(r, c))), touches(g, r, S(c), rest));
+}
+
+// Challenge: "is a 'part number' and should be included in your sum"
+function partNumber(g : Schematic, n : Numeral) -> Bool = switch n {
+  MkNumeral(r, c, d, more) => both(opens(g, r, c), both(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more))));
+}
+function PartNumber(g : Schematic) -> (Numeral) -> Prop = (n : Numeral) => IsTrue(partNumber(g, n))
+
+// Challenge: "What is the sum of all of the part numbers in the engine schematic?"
+function PartSum(g : Schematic, n : Int) -> Type = SumOver<Numeral>(PartNumber(g), worth, n)
+
+// ---------------------------------------------------------------------------
+// 2. The program
+// ---------------------------------------------------------------------------
+//
+// First every digit is marked: is a symbol next to it? Then the rows are read from left to right. Where a number starts, it is
+// read to its end, and its value is added if one of its digits has the mark. Each cell is looked at a constant number of times.
+
+// Helper: a cell once its neighbours have been looked at
+data Spot { Mark(d : Digit, near : Bool) | Gap }
+function spotOf(x : Cell, ns : List<Option<Cell>>) -> Spot = switch x { Dig(d) => Mark(d, symbolAmong(ns)); Dot => Gap; Sym(s, ok) => Gap; }
+
+// Helper: may a number start right after this spot?
+function isGap(t : Spot) -> Bool = switch t { Mark(d, near) => false; Gap => true; }
+
+// Helper: the number at the front of ts, after digits worth v; near: has one of them been next to a symbol? 0 if none was
+function readOn(ts : List<Spot>, v : Int, near : Bool) -> Int = switch ts {
+  Nil => near ? v : 0;
+  Cons(t, rest) => switch t { Mark(d, b) => readOn(rest, 10 * v + digitInt(d), near ? true : b); Gap => near ? v : 0; };
+}
+// Helper: the rest of a row; opened: no digit stands before it
+function sumRow(opened : Bool, ts : List<Spot>, acc : Int) -> Int = switch ts {
+  Nil => acc;
+  Cons(t, rest) => sumRow(isGap(t), rest, opened ? acc + readOn(ts, 0, false) : acc);
+}
+function sumRows(rows : List<List<Spot>>, acc : Int) -> Int = switch rows { Nil => acc; Cons(ts, rest) => sumRows(rest, sumRow(true, ts, acc)); }
+
+// Challenge: "If you can add up all the part numbers in the engine schematic"
+function partSum(g : Schematic) -> Int = sumRows(ringMap<Cell, Spot>(spotOf, g), 0)
+
+// ---------------------------------------------------------------------------
+// 3. The spots tell all about the schematic
+// ---------------------------------------------------------------------------
+
+// Helper: ts is what the marking made of row r, from column c on
+function Marks(g : Schematic, r : Nat, c : Nat, ts : List<Spot>) -> Type =
+  (j : Nat) -> Id<Option<Spot>>[nth<Spot>(ts, j), mapAt<Cell, Spot>(spotOf, nth2<Cell>(g, r, shift(j, c)), around<Cell>(g, MkPos(r, shift(j, c))))]
+
+// Helper: the digit of a spot, and its mark
+function markAt(o : Option<Spot>) -> Option<Digit> = switch o { None => None; Some(t) => switch t { Mark(d, b) => Some(d); Gap => None; }; }
+function nearAt(o : Option<Spot>) -> Bool = switch o { None => false; Some(t) => switch t { Mark(d, b) => b; Gap => false; }; }
+
+// marking keeps the digit
+erased function digitKept(o : Option<Cell>, ns : List<Option<Cell>>) -> Id<Option<Digit>>[markAt(mapAt<Cell, Spot>(spotOf, o, ns)), digitAt(o)] = switch o {
+  None => Refl;
+  Some(x) => switch x { Dig(d) => Refl; Dot => Refl; Sym(s, ok) => Refl; };
+}
+// and the mark of a digit is right, both ways
+erased function markRight(o : Option<Cell>, ns : List<Option<Cell>>, d : Digit, b : Bool) -> (e : Id<Option<Spot>>[Some(Mark(d, b)), mapAt<Cell, Spot>(spotOf, o, ns)]) -> Id<Bool>[b, symbolAmong(ns)] = switch o {
+  None => (e) => switch noSpot(d, b, Gap, None, e, Refl) { };
+  Some(x) => switch x {
+    Dig(k) => (e) => cong((z : Option<Spot>) => nearAt(z), e);
+    Dot => (e) => switch noSpot(d, b, Gap, Some(Gap), e, Refl) { };
+    Sym(s, ok) => (e) => switch noSpot(d, b, Gap, Some(Gap), e, Refl) { };
+  };
+}
+erased function noSpot(d : Digit, b : Bool, t : Spot, o : Option<Spot>, e : Id<Option<Spot>>[Some(Mark(d, b)), o], n : Id<Option<Digit>>[markAt(o), None]) -> Absurd =
+  transport((z : Option<Digit>) => IsTrue(isSomeDigit(z)), trans(cong((z : Option<Spot>) => markAt(z), e), n))(trivial)
+function isSomeDigit(o : Option<Digit>) -> Bool = switch o { None => false; Some(d) => true; }
+
+// so the digit at column c is the digit of the first spot
+erased function firstDigit(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts)) -> Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, c)), markAt(nth<Spot>(ts, Z))] =
+  trans(sym(digitKept(nth2<Cell>(g, r, c), around<Cell>(g, MkPos(r, c)))), cong((z : Option<Spot>) => markAt(z), sym(same(Z))))
+
+// ---------------------------------------------------------------------------
+// 4. Reading a number
+// ---------------------------------------------------------------------------
+
+// the digits at the front of a row, up to the first gap (only the proof uses them)
+function runOf(ts : List<Spot>) -> List<Digit> = switch ts { Nil => Nil; Cons(t, rest) => switch t { Mark(d, b) => Cons(d, runOf(rest)); Gap => Nil; }; }
+
+erased function digitSelf(d : Digit) -> IsTrue(digitEq(d, d)) = switch d { D0 | D1 | D2 | D3 | D4 | D5 | D6 | D7 | D8 | D9 => trivial; }
+
+// The schematic reads these digits ...
+erased function runReads(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts)) -> IsTrue(reads(g, r, c, runOf(ts))) = switch ts {
+  Nil => transport((z : Option<Digit>) => IsTrue(isNone<Digit>(z)), sym(firstDigit(g, r, c, Nil, same)))(trivial);
+  Cons(t, rest) => switch t {
+    Gap => transport((z : Option<Digit>) => IsTrue(isNone<Digit>(z)), sym(firstDigit(g, r, c, Cons(Gap, rest), same)))(trivial);
+    Mark(d, b) => andI(holds(digitAt(nth2<Cell>(g, r, c)), d), reads(g, r, S(c), runOf(rest)),
+      transport((z : Option<Digit>) => IsTrue(holds(z, d)), sym(firstDigit(g, r, c, Cons(Mark(d, b), rest), same)))(digitSelf(d)),
+      runReads(g, r, S(c), rest, (j) => same(S(j))));
+  };
+}
+// ... and no others.
+erased function oneReading(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), ds : List<Digit>) -> (h : IsTrue(reads(g, r, c, ds))) -> Id<List<Digit>>[ds, runOf(ts)] = switch ts {
+  Nil => (h) => noDigits(g, r, c, ds, firstDigit(g, r, c, Nil, same))(h);
+  Cons(t, rest) => switch t {
+    Gap => (h) => noDigits(g, r, c, ds, firstDigit(g, r, c, Cons(Gap, rest), same))(h);
+    Mark(d, b) => switch ds {
+      Nil => (h) => switch transport((z : Option<Digit>) => IsTrue(isNone<Digit>(z)), firstDigit(g, r, c, Cons(Mark(d, b), rest), same))(h) { };
+      Cons(e, more) => (h) => sameFront(e, d, more, runOf(rest),
+        transport((z : Option<Digit>) => IsTrue(holds(z, e)), firstDigit(g, r, c, Cons(Mark(d, b), rest), same))(andL(holds(digitAt(nth2<Cell>(g, r, c)), e), reads(g, r, S(c), more), h)),
+        oneReading(g, r, S(c), rest, (j) => same(S(j)), more)(andR(holds(digitAt(nth2<Cell>(g, r, c)), e), reads(g, r, S(c), more), h)));
+    };
+  };
+}
+erased function noDigits(g : Schematic, r : Nat, c : Nat, ds : List<Digit>, e : Id<Option<Digit>>[digitAt(nth2<Cell>(g, r, c)), None]) -> (h : IsTrue(reads(g, r, c, ds))) -> Id<List<Digit>>[ds, Nil] = switch ds {
+  Nil => (h) => Refl;
+  Cons(d, more) => (h) => switch transport((z : Option<Digit>) => IsTrue(holds(z, d)), e)(andL(holds(digitAt(nth2<Cell>(g, r, c)), d), reads(g, r, S(c), more), h)) { };
+}
+erased function sameFront(e : Digit, d : Digit, more : List<Digit>, run : List<Digit>, h : IsTrue(digitEq(d, e)), ih : Id<List<Digit>>[more, run]) -> Id<List<Digit>>[Cons(e, more), Cons(d, run)] =
+  trans(cong((z : Digit) => Cons(z, more), sym(digitEqSound(d, e)(h))), cong((z : List<Digit>) => Cons(d, z), ih))
+
+// `readOn` gives their value if the schematic has a symbol next to one of them, and else 0
+erased function eitherAssoc(a : Bool, b : Bool, c : Bool, v : Int) -> Id<Int>[either(a ? true : b, c) ? v : 0, either(a, either(b, c)) ? v : 0] { if (a) { return Refl; } return Refl; }
+erased function noMore(near : Bool, v : Int) -> Id<Int>[near ? v : 0, either(near, false) ? v : 0] { if (near) { return Refl; } return Refl; }
+erased function readOnIs(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), v : Int, near : Bool)
+    -> Id<Int>[readOn(ts, v, near), either(near, touches(g, r, c, runOf(ts))) ? digitsInt(runOf(ts), v) : 0] = switch ts {
+  Nil => noMore(near, v);
+  Cons(t, rest) => switch t {
+    Gap => noMore(near, v);
+    Mark(d, b) => trans(readOnIs(g, r, S(c), rest, (j) => same(S(j)), 10 * v + digitInt(d), near ? true : b),
+      trans(eitherAssoc(near, b, touches(g, r, S(c), runOf(rest)), digitsInt(runOf(rest), 10 * v + digitInt(d))),
+        cong((z : Bool) => either(near, either(z, touches(g, r, S(c), runOf(rest)))) ? digitsInt(runOf(rest), 10 * v + digitInt(d)) : 0,
+          markRight(nth2<Cell>(g, r, c), around<Cell>(g, MkPos(r, c)), d, b)(same(Z)))));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 5. The sum so far
+// ---------------------------------------------------------------------------
+//
+// The invariant of both loops: acc is the sum over exactly the part numbers that start before (r, c) in reading order.
+
+function Earlier(g : Schematic, r : Nat, c : Nat) -> (Numeral) -> Prop = (n : Numeral) => And(IsTrue(partNumber(g, n)), IsTrue(posBefore(placeOf(n), MkPos(r, c))))
+function SoFar(g : Schematic, r : Nat, c : Nat, n : Int) -> Type = SumOver<Numeral>(Earlier(g, r, c), worth, n)
+
+// The parts of `partNumber`
+erased function partOpens(g : Schematic, r : Nat, c : Nat, d : Digit, more : List<Digit>, h : IsTrue(partNumber(g, MkNumeral(r, c, d, more)))) -> IsTrue(opens(g, r, c)) =
+  andL(opens(g, r, c), both(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more))), h)
+erased function partReads(g : Schematic, r : Nat, c : Nat, d : Digit, more : List<Digit>, h : IsTrue(partNumber(g, MkNumeral(r, c, d, more)))) -> IsTrue(reads(g, r, c, Cons(d, more))) =
+  andL(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more)), andR(opens(g, r, c), both(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more))), h))
+erased function partTouches(g : Schematic, r : Nat, c : Nat, d : Digit, more : List<Digit>, h : IsTrue(partNumber(g, MkNumeral(r, c, d, more)))) -> IsTrue(touches(g, r, c, Cons(d, more))) =
+  andR(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more)), andR(opens(g, r, c), both(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more))), h))
+
+// A part number at (r, c), where the row goes on with ts: a number may start there, its digits are the run, and the run touches a symbol
+prop Found(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, n : Numeral) {
+  MkFound(d : Digit, more : List<Digit>, is : Id<Numeral>[n, MkNumeral(r, c, d, more)], open : IsTrue(opens(g, r, c)),
+    run : Id<List<Digit>>[Cons(d, more), runOf(ts)], near : IsTrue(touches(g, r, c, runOf(ts))))
+}
+function put(p : Pos, d : Digit, more : List<Digit>) -> Numeral = switch p { MkPos(r, c) => MkNumeral(r, c, d, more); }
+erased function found(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), n : Numeral, h : IsTrue(partNumber(g, n))) -> (e : IsTrue(posEq(placeOf(n), MkPos(r, c)))) -> Found(g, r, c, ts, n) = switch n {
+  MkNumeral(a, b, d, more) => (e) => foundHere(g, r, c, ts, same, a, b, d, more, posSound(MkPos(a, b), MkPos(r, c))(e),
+    transport((z : Pos) => IsTrue(partNumber(g, put(z, d, more))), posSound(MkPos(a, b), MkPos(r, c))(e))(h));
+}
+erased function foundHere(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), a : Nat, b : Nat, d : Digit, more : List<Digit>, e : Id<Pos>[MkPos(a, b), MkPos(r, c)],
+    h : IsTrue(partNumber(g, MkNumeral(r, c, d, more)))) -> Found(g, r, c, ts, MkNumeral(a, b, d, more)) =
+  foundRun(g, r, c, ts, a, b, d, more, e, h, oneReading(g, r, c, ts, same, Cons(d, more))(partReads(g, r, c, d, more, h)))
+erased function foundRun(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, a : Nat, b : Nat, d : Digit, more : List<Digit>, e : Id<Pos>[MkPos(a, b), MkPos(r, c)],
+    h : IsTrue(partNumber(g, MkNumeral(r, c, d, more))), run : Id<List<Digit>>[Cons(d, more), runOf(ts)]) -> Found(g, r, c, ts, MkNumeral(a, b, d, more)) =
+  MkFound(d, more, cong((z : Pos) => put(z, d, more), e), partOpens(g, r, c, d, more, h), run,
+    transport((z : List<Digit>) => IsTrue(touches(g, r, c, z)), run)(partTouches(g, r, c, d, more, h)))
+
+// One column on. A number that starts before (r, c + 1) starts before (r, c) or there, and the other way round
+erased function split(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), n : Numeral, h : Earlier(g, r, S(c))(n)) -> Or(Earlier(g, r, c)(n), Found(g, r, c, ts, n)) =
+  splitBy(g, r, c, ts, same, n, andFst(h), beforeOr(n, r, c)(andSnd(h)))
+erased function beforeOr(n : Numeral, r : Nat, c : Nat) -> (h : IsTrue(posBefore(placeOf(n), MkPos(r, S(c))))) -> Or(IsTrue(posBefore(placeOf(n), MkPos(r, c))), IsTrue(posEq(placeOf(n), MkPos(r, c)))) = switch n {
+  MkNumeral(a, b, d, more) => (h) => nextRight(a, b, r, c)(h);
+}
+erased function splitBy(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), n : Numeral, h : IsTrue(partNumber(g, n)),
+    o : Or(IsTrue(posBefore(placeOf(n), MkPos(r, c))), IsTrue(posEq(placeOf(n), MkPos(r, c))))) -> Or(Earlier(g, r, c)(n), Found(g, r, c, ts, n)) = switch o {
+  InL(k) => InL(andOf(h, k));
+  InR(e) => InR(found(g, r, c, ts, same, n, h)(e));
+}
+erased function stay(g : Schematic, r : Nat, c : Nat, n : Numeral) -> (h : Earlier(g, r, c)(n)) -> Earlier(g, r, S(c))(n) = switch n {
+  MkNumeral(a, b, d, more) => (h) => andOf(andFst(h), stayRight(a, b, r, c)(andSnd(h)));
+}
+
+// No part number starts at (r, c): the sum stays
+erased function nothingNew(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), acc : Int, a : SoFar(g, r, c, acc), none : (n : Numeral, f : Found(g, r, c, ts, n)) -> Absurd) -> SoFar(g, r, S(c), acc) =
+  sameSumOver<Numeral>(Earlier(g, r, c), Earlier(g, r, S(c)), worth, acc, a, (n, h) => stay(g, r, c, n)(h),
+    (n, h) => orCase<Earlier(g, r, c)(n), Found(g, r, c, ts, n), Earlier(g, r, c)(n)>(split(g, r, c, ts, same, n, h))((k) => k)((f) => switch none(n, f) { }))
+
+// One does: its value is added
+erased function oneNew(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), acc : Int, a : SoFar(g, r, c, acc), d : Digit, more : List<Digit>,
+    run : Id<List<Digit>>[runOf(ts), Cons(d, more)], open : IsTrue(opens(g, r, c)), near : IsTrue(touches(g, r, c, Cons(d, more)))) -> SoFar(g, r, S(c), acc + digitsInt(Cons(d, more), 0)) =
+  transportT<Int>((z : Int) => SoFar(g, r, S(c), acc + z), sym(digitsIntIs(Z, Cons(d, more))))(
+    moreSumOver<Numeral>(Earlier(g, r, c), Earlier(g, r, S(c)), worth, acc, a, MkNumeral(r, c, d, more),
+      andOf(andI(opens(g, r, c), both(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more))), open, andI(reads(g, r, c, Cons(d, more)), touches(g, r, c, Cons(d, more)),
+        transport((z : List<Digit>) => IsTrue(reads(g, r, c, z)), run)(runReads(g, r, c, ts, same)), near)), passRight(r, c)),
+      (h) => beforeIrr(MkPos(r, c))(andSnd(h)),
+      (n, h) => stay(g, r, c, n)(h),
+      (n, h) => orCase<Earlier(g, r, c)(n), Found(g, r, c, ts, n), Or(Earlier(g, r, c)(n), Elem<Numeral>[n, Cons(MkNumeral(r, c, d, more), Nil)])>(split(g, r, c, ts, same, n, h))((k) => InL(k))((f) => InR(isThat(g, r, c, ts, n, d, more, run, f)))))
+erased function isThat(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, n : Numeral, d : Digit, more : List<Digit>, run : Id<List<Digit>>[runOf(ts), Cons(d, more)], f : Found(g, r, c, ts, n))
+    -> Elem<Numeral>[n, Cons(MkNumeral(r, c, d, more), Nil)] = switch f {
+  MkFound(e, rest, is, open, got, near) => elemHead<Numeral>(n, MkNumeral(r, c, d, more), Nil, trans(is, cong((z : List<Digit>) => numeralOf(r, c, z, d), trans(got, run))));
+}
+function numeralOf(r : Nat, c : Nat, ds : List<Digit>, other : Digit) -> Numeral = switch ds { Nil => MkNumeral(r, c, other, Nil); Cons(d, more) => MkNumeral(r, c, d, more); }
+
+// What the loop adds at (r, c) is right in every case
+erased function stepOpen(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), acc : Int, a : SoFar(g, r, c, acc), open : IsTrue(opens(g, r, c)),
+    run : List<Digit>, er : Id<List<Digit>>[runOf(ts), run], near : Bool, en : Id<Bool>[touches(g, r, c, run), near]) -> SoFar(g, r, S(c), acc + (near ? digitsInt(run, 0) : 0)) {
+  if (near) { return stepNear(g, r, c, ts, same, acc, a, open, run, er, idIsTrue(touches(g, r, c, run), en)); }
+  return nothingNew(g, r, c, ts, same, acc, a, (n, f) => notNear(g, r, c, ts, n, run, er, en, f));
+}
+erased function stepNear(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, same : Marks(g, r, c, ts), acc : Int, a : SoFar(g, r, c, acc), open : IsTrue(opens(g, r, c)),
+    run : List<Digit>, er : Id<List<Digit>>[runOf(ts), run], near : IsTrue(touches(g, r, c, run))) -> SoFar(g, r, S(c), acc + digitsInt(run, 0)) = switch run {
+  Nil => impossible "no digit touches a symbol";
+  Cons(d, more) => oneNew(g, r, c, ts, same, acc, a, d, more, er, open, near);
+}
+erased function notNear(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, n : Numeral, run : List<Digit>, er : Id<List<Digit>>[runOf(ts), run], en : Id<Bool>[touches(g, r, c, run), false], f : Found(g, r, c, ts, n)) -> Absurd = switch f {
+  MkFound(d, more, is, open, got, near) => refute(touches(g, r, c, run), en, transport((z : List<Digit>) => IsTrue(touches(g, r, c, z)), er)(near));
+}
+erased function notOpen(g : Schematic, r : Nat, c : Nat, ts : List<Spot>, n : Numeral, eo : Id<Bool>[opens(g, r, c), false], f : Found(g, r, c, ts, n)) -> Absurd = switch f {
+  MkFound(d, more, is, open, got, near) => refute(opens(g, r, c), eo, open);
+}
+erased function step(g : Schematic, r : Nat, c : Nat, opened : Bool, ts : List<Spot>, same : Marks(g, r, c, ts), eo : Id<Bool>[opens(g, r, c), opened], acc : Int, a : SoFar(g, r, c, acc))
+    -> SoFar(g, r, S(c), opened ? acc + readOn(ts, 0, false) : acc) {
+  if (opened) {
+    return transportT<Int>((z : Int) => SoFar(g, r, S(c), acc + z), sym(readOnIs(g, r, c, ts, same, 0, false)))(
+      stepOpen(g, r, c, ts, same, acc, a, idIsTrue(opens(g, r, c), eo), runOf(ts), Refl, touches(g, r, c, runOf(ts)), Refl));
+  }
+  return nothingNew(g, r, c, ts, same, acc, a, (n, f) => notOpen(g, r, c, ts, n, eo, f));
+}
+
+// Where the marked grid ends, the schematic does, and no number starts
+erased function notThere(g : Schematic, a : Nat, b : Nat, n : Numeral, e : Id<Option<Spot>>[None, mapAt<Cell, Spot>(spotOf, nth2<Cell>(g, a, b), around<Cell>(g, MkPos(a, b)))], ep : Id<Pos>[placeOf(n), MkPos(a, b)], h : IsTrue(partNumber(g, n))) -> Absurd = switch n {
+  MkNumeral(r, c, d, more) => notHere(g, a, b, d, more, trans(sym(digitKept(nth2<Cell>(g, a, b), around<Cell>(g, MkPos(a, b)))), cong((z : Option<Spot>) => markAt(z), sym(e))),
+    partReads(g, a, b, d, more, transport((z : Pos) => IsTrue(partNumber(g, put(z, d, more))), ep)(h)));
+}
+erased function notHere(g : Schematic, a : Nat, b : Nat, d : Digit, more : List<Digit>, e : Id<Option<Digit>>[digitAt(nth2<Cell>(g, a, b)), None], h : IsTrue(reads(g, a, b, Cons(d, more)))) -> Absurd =
+  transport((z : Option<Digit>) => IsTrue(holds(z, d)), e)(andL(holds(digitAt(nth2<Cell>(g, a, b)), d), reads(g, a, S(b), more), h))
+
+// One row on
+erased function rowEnds(g : Schematic, r : Nat, c : Nat, same : Marks(g, r, c, Nil), n : Numeral) -> (h : Earlier(g, S(r), Z)(n)) -> Earlier(g, r, c)(n) = switch n {
+  MkNumeral(a, b, d, more) => (h) => orCase<IsTrue(posBefore(MkPos(a, b), MkPos(r, c))), AtRight(r, c, a, b), Earlier(g, r, c)(MkNumeral(a, b, d, more))>(nextDown(a, b, r, c)(andSnd(h)))(
+    (k) => andOf(andFst(h), k))((f) => switch pastRow(g, r, c, same, a, b, d, more, andFst(h), f) { });
+}
+erased function pastRow(g : Schematic, r : Nat, c : Nat, same : Marks(g, r, c, Nil), a : Nat, b : Nat, d : Digit, more : List<Digit>, h : IsTrue(partNumber(g, MkNumeral(a, b, d, more))), f : AtRight(r, c, a, b)) -> Absurd = switch f {
+  MkAtRight(j, inRow, inCol) => notThere(g, r, shift(j, c), MkNumeral(a, b, d, more), same(j), trans(cong((z : Nat) => MkPos(z, b), inRow), cong((z : Nat) => MkPos(r, z), inCol)), h);
+}
+erased function rowStays(g : Schematic, r : Nat, c : Nat, n : Numeral) -> (h : Earlier(g, r, c)(n)) -> Earlier(g, S(r), Z)(n) = switch n {
+  MkNumeral(a, b, d, more) => (h) => andOf(andFst(h), stayDown(a, b, r, c)(andSnd(h)));
+}
+// a number may start after a gap only
+erased function opensNext(g : Schematic, r : Nat, c : Nat, t : Spot, rest : List<Spot>, same : Marks(g, r, c, Cons(t, rest))) -> Id<Bool>[opens(g, r, S(c)), isGap(t)] =
+  trans(cong((z : Option<Digit>) => isNone<Digit>(z), firstDigit(g, r, c, Cons(t, rest), same)), gapIs(t))
+erased function gapIs(t : Spot) -> Id<Bool>[isNone<Digit>(markAt(Some(t))), isGap(t)] = switch t { Mark(d, b) => Refl; Gap => Refl; }
+
+// THE ROW: from the sum before (r, c) to the sum before the next row
+erased function sumRowIs(g : Schematic, r : Nat, c : Nat, opened : Bool, ts : List<Spot>, acc : Int, same : Marks(g, r, c, ts), eo : Id<Bool>[opens(g, r, c), opened], a : SoFar(g, r, c, acc))
+    -> SoFar(g, S(r), Z, sumRow(opened, ts, acc)) = switch ts {
+  Nil => sameSumOver<Numeral>(Earlier(g, r, c), Earlier(g, S(r), Z), worth, acc, a, (n, h) => rowStays(g, r, c, n)(h), (n, h) => rowEnds(g, r, c, same, n)(h));
+  Cons(t, rest) => sumRowIs(g, r, S(c), isGap(t), rest, opened ? acc + readOn(Cons(t, rest), 0, false) : acc, (j) => same(S(j)), opensNext(g, r, c, t, rest, same),
+    step(g, r, c, opened, Cons(t, rest), same, eo, acc, a));
+}
+
+// Helper: rows is what the marking made of the schematic, from row r on
+function MarksFrom(g : Schematic, r : Nat, rows : List<List<Spot>>) -> Type =
+  (i : Nat, j : Nat) -> Id<Option<Spot>>[nth2<Spot>(rows, i, j), mapAt<Cell, Spot>(spotOf, nth2<Cell>(g, shift(i, r), j), around<Cell>(g, MkPos(shift(i, r), j)))]
+
+erased function pastRows(g : Schematic, r : Nat, same : MarksFrom(g, r, Nil), n : Numeral) -> (h : IsTrue(partNumber(g, n))) -> Earlier(g, r, Z)(n) = switch n {
+  MkNumeral(a, b, d, more) => (h) => orCase<IsTrue(posBefore(MkPos(a, b), MkPos(r, Z))), Below(r, a), Earlier(g, r, Z)(MkNumeral(a, b, d, more))>(sideOf(a, b, r))(
+    (k) => andOf(h, k))((f) => switch pastGrid(g, r, same, a, b, d, more, h, f) { });
+}
+erased function pastGrid(g : Schematic, r : Nat, same : MarksFrom(g, r, Nil), a : Nat, b : Nat, d : Digit, more : List<Digit>, h : IsTrue(partNumber(g, MkNumeral(a, b, d, more))), f : Below(r, a)) -> Absurd = switch f {
+  MkBelow(i, e) => notThere(g, shift(i, r), b, MkNumeral(a, b, d, more), same(i, b), cong((z : Nat) => MkPos(z, b), e), h);
+}
+
+// THE ROWS: from the sum before row r to the sum over all part numbers
+erased function sumRowsIs(g : Schematic, r : Nat, rows : List<List<Spot>>, acc : Int, same : MarksFrom(g, r, rows), a : SoFar(g, r, Z, acc)) -> PartSum(g, sumRows(rows, acc)) = switch rows {
+  Nil => sameSumOver<Numeral>(Earlier(g, r, Z), PartNumber(g), worth, acc, a, (n, h) => andFst(h), (n, h) => pastRows(g, r, same, n)(h));
+  Cons(ts, rest) => sumRowsIs(g, S(r), rest, sumRow(true, ts, acc), (i, j) => same(S(i), j),
+    sumRowIs(g, r, Z, true, ts, acc, (j) => trans(same(Z, j), cong((z : Nat) => mapAt<Cell, Spot>(spotOf, nth2<Cell>(g, r, z), around<Cell>(g, MkPos(r, z))), sym(shiftZ(j)))), Refl, a));
+}
+
+erased function noneYet(g : Schematic, n : Numeral) -> (h : Earlier(g, Z, Z)(n)) -> Absurd = switch n { MkNumeral(a, b, d, more) => (h) => notFirst(a, b)(andSnd(h)); }
+
+// THE THEOREM: the program's number is the sum over exactly the part numbers, for every schematic.
+erased function partSumIs(g : Schematic) -> PartSum(g, partSum(g)) =
+  sumRowsIs(g, Z, ringMap<Cell, Spot>(spotOf, g), 0,
+    (i, j) => trans(ringMapAt<Cell, Spot>(spotOf, g, i, j), cong((z : Nat) => mapAt<Cell, Spot>(spotOf, nth2<Cell>(g, z, j), around<Cell>(g, MkPos(z, j))), sym(shiftZ(i)))),
+    noneSumOver<Numeral>(Earlier(g, Z, Z), worth, (n, h) => noneYet(g, n)(h)))
+
+// ---------------------------------------------------------------------------
+// 6. What is printed
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is the sum of all of the part numbers in the engine schematic?", as text
+function report(g : Schematic) -> String = showInt(partSum(g))
+
+// THE TEXT IS THE SUM: whatever number the specification allows, it is the one printed.
+erased function reportIs(g : Schematic, n : Int, s : PartSum(g, n)) -> Id<String>[report(g), showInt(n)] =
+  cong((z : Int) => showInt(z), oneSumOver<Numeral>(PartNumber(g), worth, partSum(g), n, partSumIs(g), s))
+
+// ---------------------------------------------------------------------------
+// 7. Reading the schematic
+// ---------------------------------------------------------------------------
+//
+// The printer is the grammar. The reader may be wrong: a line that doesn't print back as it was is refused
+// (lib/reading.fab).
+
+function cellText(x : Cell) -> String = switch x { Dig(d) => showInt(digitInt(d)); Dot => "."; Sym(s, ok) => s; }
+function rowText(xs : List<Cell>) -> String = joinWith("", map(cellText, xs))
+
+// Helper: the guess. A character that is nothing of ours is read as a period, which prints differently, so the line is refused
+function cellGuess(s : String) -> Cell = eq(s, ".") ? Dot : digitOr(s, digitOf(s))
+function digitOr(s : String, o : Option<Digit>) -> Cell = switch o { Some(d) => Dig(d); None => whenTrue<Cell>(isSymbol(s), (ok) => Sym(s, ok), Dot); }
+function rowGuess(line : String) -> List<Cell> = map(cellGuess, charsOf(line))
+
+// Helper: the challenge doesn't say what to do with a line that is no line of a schematic; we name the first one
+function refusal(at : Int, lines : List<String>) -> String = switch lines {
+  Nil => "refused: the lines don't read as a schematic";
+  Cons(l, rest) => eq(rowText(rowGuess(l)), l) ? refusal(at + 1, rest) : `refused: line ${showInt(at)} is no line of a schematic: "${l}"`;
+}
+function answer(lines : List<String>) -> String = printed(lines, readBack<List<Cell>>(rowText, rowGuess, lines))
+function printed(lines : List<String>, r : Option<Read<List<Cell>>(rowText, lines)>) -> String = switch r { None => refusal(1, lines); Some(rows) => report(rows.items); }
+
+// ---------------------------------------------------------------------------
+// 8. The puzzle's words, checked by the compiler
+// ---------------------------------------------------------------------------
+//
+// The theorems say that the program does what the specification says. These examples say that the specification is the puzzle's.
+
+const example : List<String> =
+  Cons("467..114..", Cons("...*......", Cons("..35..633.", Cons("......#...", Cons("617*......",
+  Cons(".....+.58.", Cons("..592.....", Cons("......755.", Cons("...$.*....", Cons(".664.598..", Nil))))))))));
+function drawn(lines : List<String>) -> Schematic = map(rowGuess, lines)
+function num(r : Int, c : Int, ds : String) -> Numeral = numeralOf(intToNat(r), intToNat(c), digitsIn(charsOf(ds)), D0)
+function digitsIn(cs : List<String>) -> List<Digit> = switch cs { Nil => Nil; Cons(c, rest) => digitFirst(digitOf(c), digitsIn(rest)); }
+function digitFirst(o : Option<Digit>, ds : List<Digit>) -> List<Digit> = switch o { None => ds; Some(d) => Cons(d, ds); }
+function verdicts(g : Schematic, ns : List<Numeral>) -> List<Bool> = map((n : Numeral) => partNumber(g, n), ns)
+
+// Challenge: "In this schematic, two numbers are not part numbers because they are not adjacent to a symbol: 114 (top right) and 58
+// (middle right). Every other number is adjacent to a symbol and so is a part number; their sum is 4361."
+const exampleVerdicts : Id<List<Bool>>[
+  verdicts(drawn(example), Cons(num(0, 0, "467"), Cons(num(0, 5, "114"), Cons(num(2, 2, "35"), Cons(num(2, 6, "633"), Cons(num(4, 0, "617"),
+    Cons(num(5, 7, "58"), Cons(num(6, 2, "592"), Cons(num(7, 6, "755"), Cons(num(9, 1, "664"), Cons(num(9, 5, "598"), Nil))))))))))),
+  Cons(true, Cons(false, Cons(true, Cons(true, Cons(true, Cons(false, Cons(true, Cons(true, Cons(true, Cons(true, Nil))))))))))] = Refl;
+const exampleSum : Id<Int>[partSum(drawn(example)), 4361] = Refl;
+
+// Challenge: "adjacent to a symbol, even diagonally": from each of the eight sides. The example would forgive four of them.
+function beside(a : String, b : String, c : String) -> Bool = partNumber(drawn(Cons(a, Cons(b, Cons(c, Nil)))), num(1, 1, "5"))
+const allSides : Id<List<Bool>>[
+  Cons(beside("*..", ".5.", "..."), Cons(beside(".*.", ".5.", "..."), Cons(beside("..*", ".5.", "..."), Cons(beside("...", "*5.", "..."),
+  Cons(beside("...", ".5*", "..."), Cons(beside("...", ".5.", "*.."), Cons(beside("...", ".5.", ".*."), Cons(beside("...", ".5.", "..*"), Nil)))))))),
+  Cons(true, Cons(true, Cons(true, Cons(true, Cons(true, Cons(true, Cons(true, Cons(true, Nil))))))))] = Refl;
+const tooFar : Id<Bool>[beside("...", ".5.*", "..."), false] = Refl;
+
+// What neither the example nor the input shows: 7 twice; 12345, next to a symbol in the middle only; the 6 that ends a row, and the 8 that
+// starts the next one and has two symbols. (2023/day03/cases/small)
+const small : List<String> = Cons("7*7.12345", Cons("......*.6", Cons("8#.......", Cons("*........", Nil))));
+const smallVerdicts : Id<List<Bool>>[
+  verdicts(drawn(small), Cons(num(0, 0, "7"), Cons(num(0, 2, "7"), Cons(num(0, 4, "12345"), Cons(num(1, 8, "6"), Cons(num(2, 0, "8"),
+    Cons(num(0, 4, "1234"), Cons(num(0, 5, "2345"), Cons(num(1, 8, "68"), Cons(num(0, 4, "12346"), Nil)))))))))),
+  Cons(true, Cons(true, Cons(true, Cons(false, Cons(true, Cons(false, Cons(false, Cons(false, Cons(false, Nil)))))))))] = Refl;
+const smallSum : Id<Int>[partSum(drawn(small)), 12367] = Refl;
+
+// Challenge: "Periods (.) do not count as a symbol": nor do digits, letters, blanks. And what we read is what is there
+const noSymbols : Id<Bool>[either(isSymbol("."), either(isSymbol("7"), either(isSymbol("x"), either(isSymbol(" "), isSymbol(""))))), false] = Refl;
+const printsBack : Id<Bool>[both(eq(rowText(rowGuess("617*..$.")), "617*..$."), eq(rowText(rowGuess("6x.")), "6..")), true] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day03/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(answer(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

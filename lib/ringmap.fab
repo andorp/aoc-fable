@@ -1,0 +1,117 @@
+// lib/ringmap.fab: a grid mapped element by element, where the function also sees the eight neighbours.
+//
+//     import { ringMap, ringMapAt, mapAt } from "../../lib/ringmap.fab"
+//
+// Written here (2023 Day 3). lib/around.fab counts the elements that pass a test of themselves and their neighbours; this keeps an answer
+// per element instead, for a program that goes on with the answers (there: digits, each with "is a symbol next to it?").
+//
+//   - `ringMap(f, g)`: the grid with f(x, around(g, p)) in place of each element x at p. The walk of lib/around.fab, along three neighbouring rows at
+//     a time, O(size), rows of any lengths. Both functions are loops.
+//   - `ringMapAt(f, g, r, c)`: THE THEOREM. What is at row r, column c of the new grid is f of what was there and what is around it; nothing where there was
+//     nothing. So the new grid has the shape of the old one.
+
+import { List, Cons, Nil } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { Id, Refl, trans } from "fable:id"
+import { nth, tailOf } from "./list.fab"
+import { MkPos, orNil, nth2 } from "./grid.fab"
+import { around, ring } from "./around.fab"
+
+// f of an element that may be missing
+function mapAt<A, B>(f : (A, List<Option<A>>) -> B, x : Option<A>, ns : List<Option<A>>) -> Option<B> = switch x { None => None; Some(a) => Some(f(a, ns)); }
+
+// ---------------------------------------------------------------------------
+// The walk
+// ---------------------------------------------------------------------------
+
+// one row, `ms`, with the rows above and below it, all three from the current column on; a, b and d are what they have in the
+// column before (as in lib/around.fab's `lineCount`, where the two inner `switch`es are explained)
+function lineMap<A, B>(f : (A, List<Option<A>>) -> B, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, ms : List<A>, ds : List<A>) -> List<B> = switch ms {
+  Nil => Nil;
+  Cons(x, rest) => switch us {
+    Nil => switch ds {
+      Nil => Cons(f(x, ring<A>(a, None, None, b, nth<A>(rest, Z), d, None, None)), lineMap(f, None, Some(x), None, Nil, rest, Nil));
+      Cons(v, dt) => Cons(f(x, ring<A>(a, None, None, b, nth<A>(rest, Z), d, Some(v), nth<A>(dt, Z))), lineMap(f, None, Some(x), Some(v), Nil, rest, dt));
+    };
+    Cons(u, ut) => switch ds {
+      Nil => Cons(f(x, ring<A>(a, Some(u), nth<A>(ut, Z), b, nth<A>(rest, Z), d, None, None)), lineMap(f, Some(u), Some(x), None, ut, rest, Nil));
+      Cons(v, dt) => Cons(f(x, ring<A>(a, Some(u), nth<A>(ut, Z), b, nth<A>(rest, Z), d, Some(v), nth<A>(dt, Z))), lineMap(f, Some(u), Some(x), Some(v), ut, rest, dt));
+    };
+  };
+}
+// every row with the one above it and the one below it
+function gridMap<A, B>(f : (A, List<Option<A>>) -> B, up : List<A>, rows : List<List<A>>) -> List<List<B>> = switch rows {
+  Nil => Nil;
+  Cons(m, rest) => switch rest {
+    Nil => Cons(lineMap<A, B>(f, None, None, None, up, m, Nil), Nil);
+    Cons(n, more) => Cons(lineMap<A, B>(f, None, None, None, up, m, n), gridMap(f, m, rest));
+  };
+}
+function ringMap<A, B>(f : (A, List<Option<A>>) -> B, g : List<List<A>>) -> List<List<B>> = gridMap<A, B>(f, Nil, g)
+
+// ---------------------------------------------------------------------------
+// The theorem
+// ---------------------------------------------------------------------------
+
+// what the walk sees at column j, counted from the current one
+function left<A>(a : Option<A>, xs : List<A>, j : Nat) -> Option<A> = switch j { Z => a; S(i) => nth<A>(xs, i); }
+function seen<A, B>(f : (A, List<Option<A>>) -> B, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, ms : List<A>, ds : List<A>, j : Nat) -> Option<B> =
+  mapAt<A, B>(f, nth<A>(ms, j), ring<A>(left<A>(a, us, j), nth<A>(us, j), nth<A>(us, S(j)), left<A>(b, ms, j), nth<A>(ms, S(j)), left<A>(d, ds, j), nth<A>(ds, j), nth<A>(ds, S(j))))
+
+// one column on, what was at column j + 1 is at column j
+erased function seenStep<A, B>(f : (A, List<Option<A>>) -> B, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, x : A, ms : List<A>, ds : List<A>, j : Nat)
+    -> Id<Option<B>>[seen<A, B>(f, nth<A>(us, Z), Some(x), nth<A>(ds, Z), tailOf<A>(us), ms, tailOf<A>(ds), j), seen<A, B>(f, a, b, d, us, Cons(x, ms), ds, S(j))] = switch us {
+  Nil => switch ds { Nil => switch j { Z => Refl; S(i) => Refl; }; Cons(z, dt) => switch j { Z => Refl; S(i) => Refl; }; };
+  Cons(y, ut) => switch ds { Nil => switch j { Z => Refl; S(i) => Refl; }; Cons(z, dt) => switch j { Z => Refl; S(i) => Refl; }; };
+}
+// one step of the walk, whatever the rows above and below are
+erased function lineMapNext<A, B>(f : (A, List<Option<A>>) -> B, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, x : A, rest : List<A>, ds : List<A>, j : Nat)
+    -> Id<Option<B>>[nth<B>(lineMap<A, B>(f, a, b, d, us, Cons(x, rest), ds), S(j)),
+      nth<B>(lineMap<A, B>(f, nth<A>(us, Z), Some(x), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds)), j)] = switch us {
+  Nil => switch ds { Nil => Refl; Cons(v, dt) => Refl; };
+  Cons(u, ut) => switch ds { Nil => Refl; Cons(v, dt) => Refl; };
+}
+erased function lineMapFirst<A, B>(f : (A, List<Option<A>>) -> B, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, x : A, rest : List<A>, ds : List<A>)
+    -> Id<Option<B>>[nth<B>(lineMap<A, B>(f, a, b, d, us, Cons(x, rest), ds), Z), seen<A, B>(f, a, b, d, us, Cons(x, rest), ds, Z)] = switch us {
+  Nil => switch ds { Nil => Refl; Cons(v, dt) => Refl; };
+  Cons(u, ut) => switch ds { Nil => Refl; Cons(v, dt) => Refl; };
+}
+erased function lineMapAt<A, B>(f : (A, List<Option<A>>) -> B, a : Option<A>, b : Option<A>, d : Option<A>, us : List<A>, ms : List<A>, ds : List<A>, j : Nat)
+    -> Id<Option<B>>[nth<B>(lineMap<A, B>(f, a, b, d, us, ms, ds), j), seen<A, B>(f, a, b, d, us, ms, ds, j)] = switch ms {
+  Nil => Refl;
+  Cons(x, rest) => switch j {
+    Z => lineMapFirst<A, B>(f, a, b, d, us, x, rest, ds);
+    S(i) => trans(lineMapNext<A, B>(f, a, b, d, us, x, rest, ds, i), trans(
+      lineMapAt<A, B>(f, nth<A>(us, Z), Some(x), nth<A>(ds, Z), tailOf<A>(us), rest, tailOf<A>(ds), i), seenStep<A, B>(f, a, b, d, us, x, rest, ds, i)));
+  };
+}
+
+// the same for the rows, with the row `up` above them
+function rowOr<A>(g : List<List<A>>, i : Nat) -> List<A> = orNil<A>(nth<List<A>>(g, i))
+function over<A>(up : List<A>, rows : List<List<A>>, i : Nat) -> List<A> = switch i { Z => up; S(k) => rowOr<A>(rows, k); }
+erased function gridMapAt<A, B>(f : (A, List<Option<A>>) -> B, up : List<A>, rows : List<List<A>>, i : Nat, j : Nat)
+    -> Id<Option<B>>[nth2<B>(gridMap<A, B>(f, up, rows), i, j), seen<A, B>(f, None, None, None, over<A>(up, rows, i), rowOr<A>(rows, i), rowOr<A>(rows, S(i)), j)] = switch rows {
+  Nil => Refl;
+  Cons(m, rest) => switch i {
+    Z => switch rest { Nil => lineMapAt<A, B>(f, None, None, None, up, m, Nil, j); Cons(n, more) => lineMapAt<A, B>(f, None, None, None, up, m, n, j); };
+    S(k) => trans(gridMapNext<A, B>(f, up, m, rest, k, j), trans(gridMapAt<A, B>(f, m, rest, k, j), overStep<A, B>(f, up, m, rest, k, j)));
+  };
+}
+erased function gridMapNext<A, B>(f : (A, List<Option<A>>) -> B, up : List<A>, m : List<A>, rest : List<List<A>>, k : Nat, j : Nat)
+    -> Id<Option<B>>[nth2<B>(gridMap<A, B>(f, up, Cons(m, rest)), S(k), j), nth2<B>(gridMap<A, B>(f, m, rest), k, j)] = switch rest { Nil => Refl; Cons(n, more) => Refl; }
+erased function overStep<A, B>(f : (A, List<Option<A>>) -> B, up : List<A>, m : List<A>, rest : List<List<A>>, k : Nat, j : Nat)
+    -> Id<Option<B>>[seen<A, B>(f, None, None, None, over<A>(m, rest, k), rowOr<A>(rest, k), rowOr<A>(rest, S(k)), j),
+      seen<A, B>(f, None, None, None, over<A>(up, Cons(m, rest), S(k)), rowOr<A>(Cons(m, rest), S(k)), rowOr<A>(Cons(m, rest), S(S(k))), j)] = switch k { Z => Refl; S(i) => Refl; }
+
+// the window of the walk at (r, c) is what `around` looks up. Four cases (at the top or not, at the left edge or not), each by computation
+erased function seenIs<A, B>(f : (A, List<Option<A>>) -> B, g : List<List<A>>, r : Nat, c : Nat)
+    -> Id<Option<B>>[seen<A, B>(f, None, None, None, over<A>(Nil, g, r), rowOr<A>(g, r), rowOr<A>(g, S(r)), c), mapAt<A, B>(f, nth2<A>(g, r, c), around<A>(g, MkPos(r, c)))] = switch r {
+  Z => switch c { Z => Refl; S(k) => Refl; };
+  S(q) => switch c { Z => Refl; S(k) => Refl; };
+}
+erased function ringMapAt<A, B>(f : (A, List<Option<A>>) -> B, g : List<List<A>>, r : Nat, c : Nat)
+    -> Id<Option<B>>[nth2<B>(ringMap<A, B>(f, g), r, c), mapAt<A, B>(f, nth2<A>(g, r, c), around<A>(g, MkPos(r, c)))] =
+  trans(gridMapAt<A, B>(f, Nil, g, r, c), seenIs<A, B>(f, g, r, c))
+
+export { mapAt, lineMap, gridMap, ringMap, ringMapAt }
