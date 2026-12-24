@@ -111,6 +111,7 @@ prop Fits[n : Nat, pins : Vec<Height>[n], columns : Vec<Height>[n]] {
 data Pairing { MkPairing(lock : Shape, key : Shape) }
 function CouldOpen(p : Pairing) -> Prop = Fits[five, p.lock, p.key]
 
+// Challenge: "converting both locks to pin heights", "converting all three keys to heights". The locks of the list, and its keys, in their order
 function locksOf(ss : List<Schematic>) -> List<Shape> = switch ss { Nil => Nil; Cons(s, more) => switch s { Lock(pins) => Cons(pins, locksOf(more)); Key(columns) => locksOf(more); }; }
 function keysOf(ss : List<Schematic>) -> List<Shape> = switch ss { Nil => Nil; Cons(s, more) => switch s { Lock(pins) => keysOf(more); Key(columns) => Cons(columns, keysOf(more)); }; }
 

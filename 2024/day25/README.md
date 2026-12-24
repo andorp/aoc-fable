@@ -185,7 +185,7 @@ overlap only, and so does the pin now.
 | `n + 1` in the answer | `answerOf`: ``cannot unify Tallies<Pairing>(CouldOpen)[pairings(ss), n] with Tallies<Pairing>(CouldOpen)[pairings(ss), n+1]`` |
 | print `a.n + 1` | `printed` |
 | guess heights wrongly | it checks without the pins, and then refuses both files, since they don't print back |
-| read and draw the columns from right to left | only the pin `lockIs` refuses it. Without the pins it checks and prints 3 and 2950: the order of the columns can't be seen in any count, as long as it is the same for locks and keys |
+| read and draw the columns from right to left | only the pins of the drawings refuse it (the checker reports `lockIs`). Without the pins it checks and prints 3 and 2950: the order of the columns can't be seen in any count, as long as it is the same for locks and keys |
 | `keysOf` forgets a key at the end of the list | only the pins of the example refuse it. Without them it prints 1 for the example, and 2950 for our input, whose last schematic is a lock |
 
 The last one is the reason to pin the example even when "everything is proven": `keysOf` is part of the specification, so a mistake in it is a mistake in what is proven, and our input is one of those on which it doesn't show.

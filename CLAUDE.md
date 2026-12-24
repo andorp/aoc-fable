@@ -2543,7 +2543,7 @@ effect function main() -{IO}-> Unit {
 - **Pin what the text says about each example, not only the total.** "Overlap in the second column" was refused as a list of all overlaps: there is one in the third column too, and the puzzle names only the first.
 - **`appendList(xs, switch more { … f(more) … })` is no loop**, `appendList(xs, f(more))` is. Put a separator in front of every item but the first, not between an item and a look at the rest.
 - **Two shapes of mistake that proofs and input both let through**: a symmetry of the question (all columns reversed, on both sides), and a mistake in a function that the specification itself uses (`keysOf` losing the last key; our input ends with a lock).
-- **Bound the largest input there can be before choosing a technique.** 6⁵ shapes make 60 million pairs at most, three seconds by brute force. Prefix sums over the shapes would be a second theorem that saves nothing.
+- **Bound the largest input there can be before choosing a technique.** Without repeats, 6⁵ shapes make 60 million pairs at most, three seconds by brute force. Prefix sums over the shapes would be a second theorem that saves nothing.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
