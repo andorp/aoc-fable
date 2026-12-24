@@ -290,6 +290,7 @@ From 2023 Day 1: `outermost.fab` (`FirstOf`, `LastOf`: the first and the last el
 or the proof that nothing can be read), `relsum.fab` (`SumsTo(V)[xs, n]`: the sum of numbers that a relation `V : (A, Int) -> Type` gives to the elements, some of which may have none; `oneSumTo`; `sumValued`, a loop: the sum, or an element without a number and the proof that there is no sum).
 From its part 2: `spelled.fab` (`places`: the places of a list, each as the list from there on, with `placeAt`, `placesLength`; `frontIs` + `frontSound`; `Stands`: a word of a table stands at the front of a list, and `readFront`, the look-up,
 proven to read it (`readSound`), and to miss none (`readFinds`, `readNone`) if no word of the table begins another, `prefixFree`).
+From 2023 Day 2: `part.fab` (a part and the rest: `subRest`, n + (m − n) = m from the test n <= m, and `leqOfSum` back).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -2577,7 +2578,9 @@ effect function main() -{IO}-> Unit {
 - **Test the example before trusting it**: a table of plausible mistakes in Python, run on the example and on the input (`reference/mistakes.py`). Here nine of fifteen print the right 8 and a wrong number on the input, all orders of the three limits among them.
 - **Prove what the specification means, if it already is a step away from the puzzle's words.** Comparisons are for the sum; "these cubes and some that stayed are the bag" is what "possible" says. The equivalence costs a few lines and refuses "less than" for "at most" also when specification and
   program share it. A theorem for every bag says nothing about the numbers in this one: pin each limit, and one more.
-- **A `prop` may have a field that is a function into an `Id`** (`all : (c : Color) -> Id<Nat>[…]`), and a pattern-bound field may be applied in a lambda in an arm of a `switch` on that `prop` (`(c) => partLeq(…, stayed(c), …, all(c))`), with no wrapper lemma.
+- **A `prop` may have a field that is a function into an `Id`** (`all : (c : Color) -> Id<Nat>[…]`), and a pattern-bound field may be applied in a lambda in an arm of a `switch` on that `prop` (`(c) => leqOfSum(…, stayed(c), …, all(c))`), with no wrapper lemma.
+- **Two lemmas of two lines each in `lib/natprops.fab` were enough to stop 2024 Day 10 part 2 from checking** (`budget error: the compiler ran out of JavaScript stack`). Don't add to `natprops.fab` any more: a new module (`lib/part.fab`) costs only the days that import it.
+- **An error at a proof's own copy of a changed test isn't evidence yet** (2024 Day 10 part 2). With "fewer than" in the specification the first error was such a copy. With the copies changed as well, it is at `leqOfSum`, where a bag with exactly these cubes needs the "at most". Quote the second one.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

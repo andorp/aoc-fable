@@ -46,8 +46,9 @@ import { Option, None, Some, isNone } from "fable:option"
 import { Nat, Z, natAdd, natSub, natLeq, natToInt, intToNat } from "fable:nat"
 import { IsTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { both, andL, andR, andI, idIsTrue, isTrueId, bothCong, Decided, Passes, Fails, decideBool } from "../../lib/prop.fab"
-import { plusZero, plusAssoc, plusComm, subBack, leqPlusFst } from "../../lib/natprops.fab"
+import { both, andL, andR, andI, bothCong, Decided, Passes, Fails, decideBool } from "../../lib/prop.fab"
+import { plusZero, plusAssoc } from "../../lib/natprops.fab"
+import { subRest, leqOfSum } from "../../lib/part.fab"
 import { Elem } from "../../lib/elem.fab"
 import { allWith, allWithElem, allWithOf, decideAllWith, sumWhere, Summed, sumDecided } from "../../lib/pairs.fab"
 import { Bin, BZ, toNat, add, addSound, binLeq, binLeqIs } from "../../lib/bin.fab"
@@ -119,16 +120,12 @@ erased function colorsOf(t : (Color) -> Bool, each : (c : Color) -> IsTrue(t(c))
   andI(t(Red), both(t(Green), t(Blue)), each(Red), andI(t(Green), t(Blue), each(Green), each(Blue)))
 
 // If no color is shown too often, the rest of the bag is what stayed ...
-erased function staysIs(n : Nat, m : Nat, h : IsTrue(natLeq(n, m))) -> Id<Nat>[natAdd(n, natSub(m, n)), m] =
-  trans(plusComm(n, natSub(m, n)), subBack(n, m, isTrueId(natLeq(n, m), h)))
 erased function fitsOut(bag : Bag, h : Hand, ok : IsTrue(fits(bag)(h))) -> FromBag(bag, h) =
   MkFromBag((c : Color) => natSub(bag(c), shown(c, cubesOf(h))),
-    (c : Color) => staysIs(shown(c, cubesOf(h)), bag(c), atColor((d : Color) => natLeq(shown(d, cubesOf(h)), bag(d)), c, ok)))
+    (c : Color) => subRest(shown(c, cubesOf(h)), bag(c), atColor((d : Color) => natLeq(shown(d, cubesOf(h)), bag(d)), c, ok)))
 // ... and from a bag with these cubes in it, no color can be shown too often.
-erased function partLeq(n : Nat, s : Nat, m : Nat, e : Id<Nat>[natAdd(n, s), m]) -> IsTrue(natLeq(n, m)) =
-  idIsTrue(natLeq(n, m), trans(cong((z : Nat) => natLeq(n, z), sym(e)), leqPlusFst(n, s)))
 erased function fitsIn(bag : Bag, h : Hand, p : FromBag(bag, h)) -> IsTrue(fits(bag)(h)) = switch p {
-  MkFromBag(stayed, all) => colorsOf((c : Color) => natLeq(shown(c, cubesOf(h)), bag(c)), (c : Color) => partLeq(shown(c, cubesOf(h)), stayed(c), bag(c), all(c)));
+  MkFromBag(stayed, all) => colorsOf((c : Color) => natLeq(shown(c, cubesOf(h)), bag(c)), (c : Color) => leqOfSum(shown(c, cubesOf(h)), stayed(c), bag(c), all(c)));
 }
 
 // A GAME IS POSSIBLE EXACTLY WHEN EVERY HANDFUL CAN COME FROM THE BAG, whatever the bag and the game.

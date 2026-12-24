@@ -1,0 +1,25 @@
+// A part and the rest of a natural number (2023 Day 2, part 1)
+//
+// "n is at most m", as a test, and "n and something are m", as a sum, give each other: `subRest`
+// names the something, m - n, and `leqOfSum` goes back. A specification can then speak of what is
+// left, and a program compare numbers.
+//
+// The two belong next to `subBack` and `leqPlusFst` in natprops.fab. They have a module of their
+// own because the release's checker needs stack for every lemma of every module that a file loads:
+// added to natprops.fab, they took 2024 Day 10 part 2 over the limit. Both lemmas are `erased`.
+
+import { Nat, natAdd, natSub, natLeq } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, cong, sym, trans } from "fable:id"
+import { isTrueId, idIsTrue } from "./prop.fab"
+import { plusComm, subBack, leqPlusFst } from "./natprops.fab"
+
+// what is left of m after n, and n, are m
+erased function subRest(n : Nat, m : Nat, h : IsTrue(natLeq(n, m))) -> Id<Nat>[natAdd(n, natSub(m, n)), m] =
+  trans(plusComm(n, natSub(m, n)), subBack(n, m, isTrueId(natLeq(n, m), h)))
+
+// a part is at most the whole
+erased function leqOfSum(n : Nat, s : Nat, m : Nat, e : Id<Nat>[natAdd(n, s), m]) -> IsTrue(natLeq(n, m)) =
+  idIsTrue(natLeq(n, m), trans(cong((z : Nat) => natLeq(n, z), sym(e)), leqPlusFst(n, s)))
+
+export { subRest, leqOfSum }

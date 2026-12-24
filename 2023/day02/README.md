@@ -65,7 +65,7 @@ erased function possibleOut(bag : Bag, g : Game, ok : IsTrue(possible(bag)(g)), 
 erased function possibleIn(bag : Bag, g : Game, each : (h : Hand, m : Elem<Hand>[h, handsOf(g)]) -> FromBag(bag, h)) -> IsTrue(possible(bag)(g)) =
 ```
 
-One way, what stayed is the difference (`subBack` in the library: m − n and n make m if n ≤ m). The other way, a part is at most the whole (`leqPlusFst`). Then `allWithElem` and `allWithOf` turn "every handful" from a test into a statement about any member of the list, and back.
+One way, what stayed is the difference (`subRest`: n and m − n make m if n ≤ m). The other way, a part is at most the whole (`leqOfSum`). Both are in the new [`lib/part.fab`](../../lib/part.fab). Then `allWithElem` and `allWithOf` turn "every handful" from a test into a statement about any member of the list, and back.
 
 Why keep `possible` at all, and not use `FromBag` as the specification? A sum over the possible games needs a test, and the library's sum takes a `Bool`. So the comparisons are the working definition, and `FromBag` is the check on it. Section 6 shows a mistake that only this check finds.
 
@@ -105,7 +105,7 @@ result about the text that is printed:
 erased function reportIs(games : List<Game>) -> Id<String>[report(games), showInt(natToInt(sumWhere<Game>(possible(elfsBag), gameId, games)))] =
 ```
 
-The whole program is linear in the input, and the answer needs no test at run time. The day added nothing to `lib/`.
+The whole program is linear in the input, and the answer needs no test at run time.
 
 ## 5. Reading
 
@@ -146,7 +146,29 @@ So printing 8 says little. If such a mistake is made in the program alone, the p
 | red and green exchanged in both bags | refused by the pins only; without them it prints 2159 |
 | `green` and `blue` exchanged in the printer and the reader | refused by the pins only; without them it prints 2457 |
 
-The rows with "in both" show what the theorem about `FromBag` is for. The program agrees with its specification there, so no proof about the program can object. The theorem does, because a bag with 12 red cubes *can* show 12 red cubes, and because the cubes went back.
+For the exchanged numbers, the checker computes both bags and finds 13 against 12 (shortened):
+
+```
+type error: cannot unify Id<Nat>[toNat(elfsLoad(Red)), toNat(elfsLoad(Red))] (that is, …) with Id<Nat>[toNat(elfsLoad(Red)), elfsBag(Red)] (that is, …)
+```
+
+The rows with "in both" show what the theorem about `FromBag` is for. The program agrees with its specification there, so no proof about the program can object. The theorem does.
+
+**"Fewer than".** The first error is only a place where a proof repeats the test. With those copies changed as well, `fitsOut` can be repaired (fewer than 12 is also at most 12), and `fitsIn` can't:
+
+```
+type error: cannot unify IsTrue(natLeq(shown(c, cubesOf(h)), bag(c))) with IsTrue(natLeq(S(shown(c, cubesOf(h))), bag(c)))
+```
+
+From "these cubes and the rest are the bag" follows "at most", not "fewer": a bag with 12 red cubes *can* show 12 red cubes.
+
+**The whole game together.** Here `possibleIn` has a proof for every handful that was shown, and would need one for all the cubes of the game as one handful. A hole in that place shows what is missing, and nobody can supply it:
+
+```
+?m : Elem<Hand>[together(handsOf(g)), handsOf(g)]
+```
+
+No such handful was shown, because the cubes went back.
 
 The last two rows are beyond any such theorem. It holds for every bag, so it can't know what is in this one, or which color the word `green` means. Only an example can, and the puzzle's own isn't enough for the bag. These are ours:
 
@@ -179,7 +201,7 @@ To try: state "the bag needn't hold more than this" for a single game. Which bag
 - **The specification**: that `FromBag`, for every handful of a game, is what the puzzle means by "possible", that `elfsBag` is the Elf's bag, and that the IDs of those games are to be added. The examples hold the bag.
 - **That a color named twice in a handful counts together.** It is our reading. The input has no such handful.
 - **That the printer is the puzzle's grammar.** The five lines of the example are pinned. That no two games print alike isn't proven either.
-- **Reading the file and splitting it into lines**: `stringSplit` isn't evaluated in types. With `textLines` for `exactLines` everything checks and the answer is the same, but an empty line in the middle would be skipped and not refused (`cases/blank-line-in-the-middle`).
+- **Reading the file and splitting it into lines**: `stringSplit` isn't evaluated in types. With `textLines` for `exactLines` everything checks and the answer is the same, but an empty line in the middle is skipped, not refused: `cases/blank-line-in-the-middle` then gives 4.
 - **Which line a refusal names.** The program looks for the first line that doesn't print back. The cases and the sweep check it.
 - **Numbers with thousands of digits.** 1,000 digits are fine, 3,000 overflow node's stack while they are read into binary: a crash, not a wrong number.
 - **The compiler**, and node.
