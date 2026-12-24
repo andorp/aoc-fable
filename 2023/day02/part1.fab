@@ -1,0 +1,290 @@
+// 2023 Day 2, part 1: the sum of the IDs of the games that were possible with 12 red, 13 green and 14 blue cubes.
+//
+//   fable run 2023/day02/part1.fab 2023/day02/example   # 8
+//   fable run 2023/day02/part1.fab 2023/day02/input
+//
+// The tutorial is 2023/day02/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2023/day02/part1.md)
+// ===========================================================================
+//
+//   (a) "cubes which are either red, green, or blue"
+//                              -> `Color`, three values                        (section 1)
+//   (b) "Each game is listed with its ID number [...] followed by a semicolon-separated
+//        list of subsets of cubes that were revealed from the bag"
+//                              -> `Game`, `Hand`, `Cubes`; read by printing back
+//                                                                              (sections 1, 5)
+//   (c) "grab a handful of random cubes, show them to you, and then put them back in
+//        the bag"              -> every handful is compared with the full bag: `fits`,
+//                                 `possible`                                   (section 1)
+//   (d) "which games would have been possible if the bag contained only 12 red cubes,
+//        13 green cubes, and 14 blue cubes"
+//                              -> `elfsBag`, and `FromBag`: the cubes shown and some
+//                                 cubes that stayed are the bag; `possibleOut` and
+//                                 `possibleIn` prove that the comparisons in `possible`
+//                                 say just that                                (sections 1, 2)
+//   (e) "the sum of the IDs of those games"
+//                              -> `Summed(possible(bag), gameId, games)`       (section 3)
+//
+// The puzzle doesn't say what a handful means that names a color twice, `3 red, 4 red`. We read it
+// as seven red cubes: a handful is the cubes shown. The input has no such handful.
+//
+// Checked, not assumed: that every line has the form of the example, with at least one handful and at
+// least one kind of cubes in each. A line that doesn't print back as it was is refused.
+//
+// Everything about the sum is proven, for every list of games and every bag. There is no run-time
+// test of the answer, only of the reading.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, natAdd, natSub, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR, andI, idIsTrue, isTrueId, bothCong, Decided, Passes, Fails, decideBool } from "../../lib/prop.fab"
+import { plusZero, plusAssoc, plusComm, subBack, leqPlusFst } from "../../lib/natprops.fab"
+import { Elem } from "../../lib/elem.fab"
+import { allWith, allWithElem, allWithOf, decideAllWith, sumWhere, Summed, sumDecided } from "../../lib/pairs.fab"
+import { Bin, BZ, toNat, add, addSound, binLeq, binLeqIs } from "../../lib/bin.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, Num, numValue, numDigits, numText, numGuess, numOfDigits, numBinIs, binNum, digitsInt, digitsIntIs } from "../../lib/decimal.fab"
+import { Read, readBack, exactLines, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "some cubes which are either red, green, or blue"
+data Color { Red | Green | Blue } has <Eq>
+
+// Challenge: "3 red": a number of cubes of one color. The number is kept as it is written, together
+// with its value in binary (`Num`, lib/decimal.fab).
+data Cubes { MkCubes(n : Num, color : Color) }
+
+// Challenge: "subsets of cubes that were revealed from the bag (like 3 red, 5 green, 4 blue)": one kind
+// of cubes, and perhaps more. A handful with nothing in it can't be written.
+data Hand { MkHand(first : Cubes, more : List<Cubes>) }
+function cubesOf(h : Hand) -> List<Cubes> = switch h { MkHand(x, more) => Cons(x, more); }
+
+// Challenge: "Each game is listed with its ID number (like the 11 in Game 11: ...) followed by a
+// semicolon-separated list of subsets"
+data Game { MkGame(id : Num, first : Hand, more : List<Hand>) }
+function handsOf(g : Game) -> List<Hand> = switch g { MkGame(id, h, more) => Cons(h, more); }
+function gameId(g : Game) -> Nat = switch g { MkGame(id, h, more) => numValue(id); }
+
+// Challenge: "a secret number of cubes of each color in the bag"
+const Bag : Type = (Color) -> Nat;
+
+// Challenge: "the bag contained only 12 red cubes, 13 green cubes, and 14 blue cubes"
+function elfsBag(c : Color) -> Nat = switch c { Red => intToNat(12); Green => intToNat(13); Blue => intToNat(14); }
+
+// Challenge: "The first set is 3 blue cubes and 4 red cubes": how many cubes of color c were shown
+function ofColor(c : Color, x : Cubes) -> Nat = switch x { MkCubes(n, d) => eq(c, d) ? numValue(n) : Z; }
+function shown(c : Color, xs : List<Cubes>) -> Nat = switch xs { Nil => Z; Cons(x, rest) => natAdd(ofColor(c, x), shown(c, rest)); }
+
+// Helper: a test of all three colors
+function everyColor(t : (Color) -> Bool) -> Bool = both(t(Red), both(t(Green), t(Blue)))
+
+// Challenge: "game 3 would have been impossible because at one point the Elf showed you 20 red cubes at
+// once": no color was shown more often than it is in the bag
+function fits(bag : Bag) -> (Hand) -> Bool = (h : Hand) => everyColor((c : Color) => natLeq(shown(c, cubesOf(h)), bag(c)))
+
+// Challenge: "which games would have been possible": the cubes go back into the bag each time, so every
+// handful is compared with the same, full bag
+function possible(bag : Bag) -> (Game) -> Bool = (g : Game) => allWith<Hand>(fits(bag), handsOf(g))
+
+// ---------------------------------------------------------------------------
+// 2. What "possible" means
+// ---------------------------------------------------------------------------
+//
+// `possible` compares numbers. The puzzle talks about cubes in a bag. This section connects the two.
+
+// Challenge: "the Elf will reach into the bag, grab a handful of random cubes": some cubes stayed in the
+// bag, and those that were shown and those that stayed are all there were
+prop FromBag(bag : Bag, h : Hand) {
+  MkFromBag(stayed : Bag, all : (c : Color) -> Id<Nat>[natAdd(shown(c, cubesOf(h)), stayed(c)), bag(c)])
+}
+
+// Helper: `everyColor` is a "for all"
+erased function atColor(t : (Color) -> Bool, c : Color, h : IsTrue(everyColor(t))) -> IsTrue(t(c)) = switch c {
+  Red => andL(t(Red), both(t(Green), t(Blue)), h);
+  Green => andL(t(Green), t(Blue), andR(t(Red), both(t(Green), t(Blue)), h));
+  Blue => andR(t(Green), t(Blue), andR(t(Red), both(t(Green), t(Blue)), h));
+}
+erased function colorsOf(t : (Color) -> Bool, each : (c : Color) -> IsTrue(t(c))) -> IsTrue(everyColor(t)) =
+  andI(t(Red), both(t(Green), t(Blue)), each(Red), andI(t(Green), t(Blue), each(Green), each(Blue)))
+
+// If no color is shown too often, the rest of the bag is what stayed ...
+erased function staysIs(n : Nat, m : Nat, h : IsTrue(natLeq(n, m))) -> Id<Nat>[natAdd(n, natSub(m, n)), m] =
+  trans(plusComm(n, natSub(m, n)), subBack(n, m, isTrueId(natLeq(n, m), h)))
+erased function fitsOut(bag : Bag, h : Hand, ok : IsTrue(fits(bag)(h))) -> FromBag(bag, h) =
+  MkFromBag((c : Color) => natSub(bag(c), shown(c, cubesOf(h))),
+    (c : Color) => staysIs(shown(c, cubesOf(h)), bag(c), atColor((d : Color) => natLeq(shown(d, cubesOf(h)), bag(d)), c, ok)))
+// ... and from a bag with these cubes in it, no color can be shown too often.
+erased function partLeq(n : Nat, s : Nat, m : Nat, e : Id<Nat>[natAdd(n, s), m]) -> IsTrue(natLeq(n, m)) =
+  idIsTrue(natLeq(n, m), trans(cong((z : Nat) => natLeq(n, z), sym(e)), leqPlusFst(n, s)))
+erased function fitsIn(bag : Bag, h : Hand, p : FromBag(bag, h)) -> IsTrue(fits(bag)(h)) = switch p {
+  MkFromBag(stayed, all) => colorsOf((c : Color) => natLeq(shown(c, cubesOf(h)), bag(c)), (c : Color) => partLeq(shown(c, cubesOf(h)), stayed(c), bag(c), all(c)));
+}
+
+// A GAME IS POSSIBLE EXACTLY WHEN EVERY HANDFUL CAN COME FROM THE BAG, whatever the bag and the game.
+erased function possibleOut(bag : Bag, g : Game, ok : IsTrue(possible(bag)(g)), h : Hand, m : Elem<Hand>[h, handsOf(g)]) -> FromBag(bag, h) =
+  fitsOut(bag, h, allWithElem<Hand>(fits(bag), handsOf(g), h, m)(ok))
+erased function possibleIn(bag : Bag, g : Game, each : (h : Hand, m : Elem<Hand>[h, handsOf(g)]) -> FromBag(bag, h)) -> IsTrue(possible(bag)(g)) =
+  allWithOf<Hand>(fits(bag), handsOf(g))((h : Hand, m : Elem<Hand>[h, handsOf(g)]) => fitsIn(bag, h, each(h, m)))
+
+// ---------------------------------------------------------------------------
+// 3. The program
+// ---------------------------------------------------------------------------
+//
+// The specification counts cubes in unary. The program does the same in binary, so that a line
+// with 99999999999 red cubes is no trouble, and each step comes with its proof.
+
+// Helper: a bag in binary, for the program
+const Load : Type = (Color) -> Bin;
+// Helper: it is the same bag
+function Holds(load : Load, bag : Bag) -> Type = (c : Color) -> Id<Nat>[toNat(load(c)), bag(c)]
+
+// Challenge: "12 red cubes, 13 green cubes, and 14 blue cubes"
+const red12 : Bin = binNum(Cons(D1, Cons(D2, Nil)));
+const green13 : Bin = binNum(Cons(D1, Cons(D3, Nil)));
+const blue14 : Bin = binNum(Cons(D1, Cons(D4, Nil)));
+function elfsLoad(c : Color) -> Bin = switch c { Red => red12; Green => green13; Blue => blue14; }
+erased function elfsHolds(c : Color) -> Id<Nat>[toNat(elfsLoad(c)), elfsBag(c)] = switch c { Red | Green | Blue => Refl; }
+
+// Helper: `shown` in a loop, with acc counted so far
+function addTo(c : Color, x : Cubes, acc : Bin) -> Bin = switch x { MkCubes(n, d) => eq(c, d) ? add(acc, n.bin) : acc; }
+function count(c : Color, xs : List<Cubes>, acc : Bin) -> Bin = switch xs { Nil => acc; Cons(x, rest) => count(c, rest, addTo(c, x, acc)); }
+erased function addedBy(b : Bool, n : Num, acc : Bin) -> Id<Nat>[toNat(b ? add(acc, n.bin) : acc), natAdd(toNat(acc), b ? numValue(n) : Z)] {
+  if (b) { return trans(addSound(acc, n.bin), cong((z : Nat) => natAdd(toNat(acc), z), numBinIs(n))); } else { return sym(plusZero(toNat(acc))); }
+}
+erased function addToIs(c : Color, x : Cubes, acc : Bin) -> Id<Nat>[toNat(addTo(c, x, acc)), natAdd(toNat(acc), ofColor(c, x))] = switch x { MkCubes(n, d) => addedBy(eq(c, d), n, acc); }
+erased function countIs(c : Color, xs : List<Cubes>, acc : Bin) -> Id<Nat>[toNat(count(c, xs, acc)), natAdd(toNat(acc), shown(c, xs))] = switch xs {
+  Nil => sym(plusZero(toNat(acc)));
+  Cons(x, rest) => trans(countIs(c, rest, addTo(c, x, acc)),
+    trans(cong((z : Nat) => natAdd(z, shown(c, rest)), addToIs(c, x, acc)), plusAssoc(toNat(acc), ofColor(c, x), shown(c, rest))));
+}
+
+// Helper: `fits` in binary. A color that was shown too often ends the test
+function enough(load : Load, c : Color, h : Hand) -> Bool = binLeq(count(c, cubesOf(h), BZ), load(c))
+function fitsFast(load : Load, h : Hand) -> Bool = enough(load, Red, h) ? (enough(load, Green, h) ? enough(load, Blue, h) : false) : false
+erased function enoughIs(bag : Bag, load : Load, same : Holds(load, bag), c : Color, h : Hand) -> Id<Bool>[enough(load, c, h), natLeq(shown(c, cubesOf(h)), bag(c))] =
+  trans(binLeqIs(count(c, cubesOf(h), BZ), load(c)),
+    trans(cong((z : Nat) => natLeq(z, toNat(load(c))), countIs(c, cubesOf(h), BZ)), cong((z : Nat) => natLeq(shown(c, cubesOf(h)), z), same(c))))
+// THE FAST TEST IS THE SPECIFICATION'S: equal, so a "no" is as good as a "yes"
+erased function fitsIs(bag : Bag, load : Load, same : Holds(load, bag), h : Hand) -> Id<Bool>[fitsFast(load, h), fits(bag)(h)] =
+  bothCong(enough(load, Red, h), natLeq(shown(Red, cubesOf(h)), bag(Red)), both(enough(load, Green, h), enough(load, Blue, h)),
+    both(natLeq(shown(Green, cubesOf(h)), bag(Green)), natLeq(shown(Blue, cubesOf(h)), bag(Blue))), enoughIs(bag, load, same, Red, h),
+    bothCong(enough(load, Green, h), natLeq(shown(Green, cubesOf(h)), bag(Green)), enough(load, Blue, h), natLeq(shown(Blue, cubesOf(h)), bag(Blue)),
+      enoughIs(bag, load, same, Green, h), enoughIs(bag, load, same, Blue, h)))
+
+// Challenge: "would have been possible", decided with the evidence, for a handful and for a game
+function decideHand(erased bag : Bag, load : Load, erased same : Holds(load, bag), h : Hand) -> Decided(fits(bag)(h)) = switch decideBool(fitsFast(load, h)) {
+  Passes(yes) => Passes(trans(sym(fitsIs(bag, load, same, h)), yes));
+  Fails(no) => Fails(trans(sym(fitsIs(bag, load, same, h)), no));
+}
+function decideGame(erased bag : Bag, load : Load, erased same : Holds(load, bag), g : Game) -> Decided(possible(bag)(g)) =
+  decideAllWith<Hand>(fits(bag), (h : Hand) => decideHand(bag, load, same, h), handsOf(g))
+
+// Challenge: "What is the sum of the IDs of those games?" The loop is lib/pairs.fab's `sumDecided`; its result is a number
+// with the proof that it is the sum over the possible games.
+function idInt(g : Game) -> Int = switch g { MkGame(id, h, more) => digitsInt(numDigits(id), 0); }
+erased function idIntIs(g : Game) -> Id<Int>[idInt(g), natToInt(gameId(g))] = switch g { MkGame(id, h, more) => digitsIntIs(Z, numDigits(id)); }
+function sumIds(erased bag : Bag, load : Load, erased same : Holds(load, bag), games : List<Game>) -> Summed<Game>(possible(bag), gameId, games) =
+  sumDecided<Game>(possible(bag), gameId, idInt, idIntIs, (g : Game) => decideGame(bag, load, same, g), games)
+
+// ---------------------------------------------------------------------------
+// 4. What is printed
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is the sum of the IDs of those games?", as text
+function report(games : List<Game>) -> String = showInt(sumIds(elfsBag, elfsLoad, elfsHolds, games).total)
+
+// THE TEXT IS THE SUM OF THE SPECIFICATION, for every list of games.
+erased function reportIs(games : List<Game>) -> Id<String>[report(games), showInt(natToInt(sumWhere<Game>(possible(elfsBag), gameId, games)))] =
+  cong((z : Int) => showInt(z), sumIds(elfsBag, elfsLoad, elfsHolds, games).ok)
+
+// ---------------------------------------------------------------------------
+// 5. Reading the games
+// ---------------------------------------------------------------------------
+//
+// The printer is the grammar. The reader may be wrong: a line that doesn't print back as it was is refused
+// (lib/reading.fab).
+
+// Challenge: "Game 1: 3 blue, 4 red; 1 red, 2 green, 6 blue; 2 green"
+function colorText(c : Color) -> String = switch c { Red => "red"; Green => "green"; Blue => "blue"; }
+function cubesText(x : Cubes) -> String = switch x { MkCubes(n, c) => `${numText(n)} ${colorText(c)}`; }
+function handText(h : Hand) -> String = joinWith(", ", map(cubesText, cubesOf(h)))
+function gameText(g : Game) -> String = switch g { MkGame(id, h, more) => `Game ${numText(id)}: ${joinWith("; ", map(handText, Cons(h, more)))}`; }
+
+// Helper: the guess. A word that is no color is read as red, which prints differently, so the line is refused
+function colorGuess(s : String) -> Color = eq(s, "green") ? Green : (eq(s, "blue") ? Blue : Red)
+function cubesGuess(s : String) -> Cubes = cubesOfWords(stringSplit(s, " "))
+function cubesOfWords(ws : List<String>) -> Cubes = MkCubes(numGuess(word(ws, 0)), colorGuess(word(ws, 1)))
+function handGuess(s : String) -> Hand = switch map(cubesGuess, stringSplit(s, ", ")) { Nil => MkHand(cubesGuess(""), Nil); Cons(x, more) => MkHand(x, more); }
+function gameGuess(line : String) -> Game = gameOfParts(stringSplit(line, ": "))
+function gameOfParts(ps : List<String>) -> Game = gameOf(numGuess(word(stringSplit(word(ps, 0), " "), 1)), map(handGuess, stringSplit(word(ps, 1), "; ")))
+function gameOf(id : Num, hs : List<Hand>) -> Game = switch hs { Nil => MkGame(id, handGuess(""), Nil); Cons(h, more) => MkGame(id, h, more); }
+
+// Helper: the challenge doesn't say what to do with a line that is no game; we name the first one
+function refusal(at : Int, lines : List<String>) -> String = switch lines {
+  Nil => "refused: the lines don't read as games";
+  Cons(l, rest) => eq(gameText(gameGuess(l)), l) ? refusal(at + 1, rest) : `refused: line ${showInt(at)} is not a game: "${l}"`;
+}
+function answer(lines : List<String>) -> String = printed(lines, readBack<Game>(gameText, gameGuess, lines))
+function printed(lines : List<String>, r : Option<Read<Game>(gameText, lines)>) -> String = switch r { None => refusal(1, lines); Some(games) => report(games.items); }
+
+// ---------------------------------------------------------------------------
+// 6. Pinned at compile time
+// ---------------------------------------------------------------------------
+//
+// The proofs hold for every bag, so they don't know what is in this one, and the example can't tell either: with
+// the three numbers in any other order it still gives 8 (README, section 6). These lines hold what the proofs can't.
+
+function one(d : Digit, c : Color) -> Cubes = MkCubes(numOfDigits(d, Nil), c)
+function ten(d : Digit, c : Color) -> Cubes = MkCubes(numOfDigits(D1, Cons(d, Nil)), c)
+function only(x : Cubes) -> Hand = MkHand(x, Nil)
+function game(d : Digit, h : Hand, more : List<Hand>) -> Game = MkGame(numOfDigits(d, Nil), h, more)
+
+// Challenge: the record of "a few games", written out
+const game1 : Game = game(D1, MkHand(one(D3, Blue), Cons(one(D4, Red), Nil)),
+  Cons(MkHand(one(D1, Red), Cons(one(D2, Green), Cons(one(D6, Blue), Nil))), Cons(only(one(D2, Green)), Nil)));
+const game2 : Game = game(D2, MkHand(one(D1, Blue), Cons(one(D2, Green), Nil)),
+  Cons(MkHand(one(D3, Green), Cons(one(D4, Blue), Cons(one(D1, Red), Nil))), Cons(MkHand(one(D1, Green), Cons(one(D1, Blue), Nil)), Nil)));
+const game3 : Game = game(D3, MkHand(one(D8, Green), Cons(one(D6, Blue), Cons(MkCubes(numOfDigits(D2, Cons(D0, Nil)), Red), Nil))),
+  Cons(MkHand(one(D5, Blue), Cons(one(D4, Red), Cons(ten(D3, Green), Nil))), Cons(MkHand(one(D5, Green), Cons(one(D1, Red), Nil)), Nil)));
+const game4 : Game = game(D4, MkHand(one(D1, Green), Cons(one(D3, Red), Cons(one(D6, Blue), Nil))),
+  Cons(MkHand(one(D3, Green), Cons(one(D6, Red), Nil)), Cons(MkHand(one(D3, Green), Cons(ten(D5, Blue), Cons(ten(D4, Red), Nil))), Nil)));
+const game5 : Game = game(D5, MkHand(one(D6, Red), Cons(one(D1, Blue), Cons(one(D3, Green), Nil))),
+  Cons(MkHand(one(D2, Blue), Cons(one(D1, Red), Cons(one(D2, Green), Nil))), Nil));
+// they are the lines of the puzzle
+const lineOne : Id<String>[gameText(game1), "Game 1: 3 blue, 4 red; 1 red, 2 green, 6 blue; 2 green"] = Refl;
+const lineTwo : Id<String>[gameText(game2), "Game 2: 1 blue, 2 green; 3 green, 4 blue, 1 red; 1 green, 1 blue"] = Refl;
+const lineThree : Id<String>[gameText(game3), "Game 3: 8 green, 6 blue, 20 red; 5 blue, 4 red, 13 green; 5 green, 1 red"] = Refl;
+const lineFour : Id<String>[gameText(game4), "Game 4: 1 green, 3 red, 6 blue; 3 green, 6 red; 3 green, 15 blue, 14 red"] = Refl;
+const lineFive : Id<String>[gameText(game5), "Game 5: 6 red, 1 blue, 3 green; 2 blue, 1 red, 2 green"] = Refl;
+// Challenge: "games 1, 2, and 5 would have been possible", 3 and 4 not
+const example8 : Id<List<Bool>>[map(possible(elfsBag), Cons(game1, Cons(game2, Cons(game3, Cons(game4, Cons(game5, Nil)))))),
+  Cons(true, Cons(true, Cons(false, Cons(false, Cons(true, Nil)))))] = Refl;
+// Challenge: "If you add up the IDs of the games that would have been possible, you get 8"
+const exampleSum : Id<String>[report(Cons(game1, Cons(game2, Cons(game3, Cons(game4, Cons(game5, Nil)))))), "8"] = Refl;
+
+// Challenge: "only 12 red cubes, 13 green cubes, and 14 blue cubes": each color with all of its cubes, and with one more
+const allOfThem : Id<List<Bool>>[map(fits(elfsBag), Cons(only(ten(D2, Red)), Cons(only(ten(D3, Green)), Cons(only(ten(D4, Blue)), Nil)))), Cons(true, Cons(true, Cons(true, Nil)))] = Refl;
+const oneMore : Id<List<Bool>>[map(fits(elfsBag), Cons(only(ten(D3, Red)), Cons(only(ten(D4, Green)), Cons(only(ten(D5, Blue)), Nil)))), Cons(false, Cons(false, Cons(false, Nil)))] = Refl;
+// Challenge: "and then put them back in the bag": 7 red and then 7 red are possible with 12
+const putBack : Id<Bool>[possible(elfsBag)(game(D1, only(one(D7, Red)), Cons(only(one(D7, Red)), Nil))), true] = Refl;
+// 7 red and 7 red in the same handful are 14 (our reading, see the top of the file)
+const sameHand : Id<Bool>[possible(elfsBag)(game(D1, MkHand(one(D7, Red), Cons(one(D7, Red), Nil)), Nil)), false] = Refl;
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day02/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(answer(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}

@@ -566,7 +566,8 @@ bit of an adder, tested by looking its gates up and read back by an induction ov
 two descriptions of one rule in the puzzle, one of them the specification (no place filled in both drawings) and the other a theorem by computation (the sum of the heights), with a hand-written table whose entries the checker computes, and a count over the list of all pairs
 that two nested loops carry in erased arguments (2024 Day 25), and "the first" and "the last" as cuts of a list, with a theorem that one element fits each, and a partial
 specification (a relation that gives some lines no value) whose sum is either proven or proven not to exist, with a theorem per outcome about the text that is printed (2023 Day 1), and the places of a text as
-the elements of the list, so that things several characters long that may overlap fit a theorem about single elements, with a look-up table proven unambiguous by a test of the table (2023 Day 1 part 2).
+the elements of the list, so that things several characters long that may overlap fit a theorem about single elements, with a look-up table proven unambiguous by a test of the table (2023 Day 1 part 2), and a
+theorem about the specification alone (its comparisons hold exactly when a handful and some cubes that stayed make the bag), which refuses mistakes that the program shares with it, and pins at and next to every limit for what a theorem about every bag can't know (2023 Day 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2570,6 +2571,13 @@ effect function main() -{IO}-> Unit {
 - **Membership in a table as `Id<Option<…>>[nth(table, i), Some(…)]`, not as `Elem`**, when the lemma ends in an `Id`: `Elem` is a `prop` and can't be taken apart there.
 - **`strEqSound` and `strEqRefl` make generic list lemmas usable on characters**: pass `sound` and `refl` for `(a, b) => eq(a, b)`.
 - **Mutate a table row by row to see which rows the pins hold**, in the reference, not in the checker: 190 mutations in a moment. The puzzle's examples left nine of 19 rows open.
+
+### The release, 0.48.1 (2023 Day 2)
+
+- **Test the example before trusting it**: a table of plausible mistakes in Python, run on the example and on the input (`reference/mistakes.py`). Here nine of fifteen print the right 8 and a wrong number on the input, all orders of the three limits among them.
+- **Prove what the specification means, if it already is a step away from the puzzle's words.** Comparisons are for the sum; "these cubes and some that stayed are the bag" is what "possible" says. The equivalence costs a few lines and refuses "less than" for "at most" also when specification and
+  program share it. A theorem for every bag says nothing about the numbers in this one: pin each limit, and one more.
+- **A `prop` may have a field that is a function into an `Id`** (`all : (c : Color) -> Id<Nat>[…]`), and a pattern-bound field may be applied in a lambda in an arm of a `switch` on that `prop` (`(c) => partLeq(…, stayed(c), …, all(c))`), with no wrapper lemma.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
