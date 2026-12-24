@@ -1,0 +1,50 @@
+// lib/crossing.fab: every x of one list tried with every y of another, and how many of the pairs have a property.
+//
+//     import { talliesAppend, talliesMap, countCross } from "../../lib/crossing.fab"
+//
+// Written here (2024 Day 25). The specification is a count over one list, `Tallies(P)[product(f, xs, ys), n]` (lib/settled.fab, lib/product.fab):
+// of all the f(x, y), n have the property P. `countCross` is that count as two nested loops with a decision per pair. The list of
+// pairs is only in the types, so the memory in use doesn't grow with the number of pairs. An element that is listed twice is tried twice.
+//
+//   - `talliesAppend`: the counts of two lists add up to the count of the two in a row.
+//   - `talliesMap`: counting the images f(y) is counting the y whose image has the property.
+
+import { List, Cons, Nil, map, appendList } from "fable:list"
+import { Id, Refl, trans, sym } from "fable:id"
+import { transportT } from "./id.fab"
+import { appendAssoc } from "./list.fab"
+import { product } from "./product.fab"
+import { Settled, Tallies, NoneLeft, OneMore, NotThis, CountIn, MkCountIn, countSettled } from "./settled.fab"
+
+// two lists in a row
+erased function talliesAppend<A>(P : (A) -> Prop, xs : List<A>, ys : List<A>, n : Int, m : Int, a : Tallies<A>(P)[xs, n]) -> (b : Tallies<A>(P)[ys, m])
+    -> Tallies<A>(P)[appendList<A>(xs, ys), n + m] = switch a {
+  NoneLeft => (b) => b;
+  OneMore<x, t, k>(yes, rest) => (b) => OneMore<A, P, x, appendList<A>(t, ys), k + m>(yes, talliesAppend<A>(P, t, ys, k, m, rest)(b));
+  NotThis<x, t, k>(no, rest) => (b) => NotThis<A, P, x, appendList<A>(t, ys), k + m>(no, talliesAppend<A>(P, t, ys, k, m, rest)(b));
+}
+
+// the images of a list
+function After<A, B>(P : (B) -> Prop, f : (A) -> B) -> (A) -> Prop = (x : A) => P(f(x))
+erased function talliesMap<A, B>(P : (B) -> Prop, f : (A) -> B, xs : List<A>, n : Int, a : Tallies<A>(After<A, B>(P, f))[xs, n]) -> Tallies<B>(P)[map<A, B>(f, xs), n] = switch a {
+  NoneLeft => NoneLeft<B, P>;
+  OneMore<x, t, k>(yes, rest) => OneMore<B, P, f(x), map<A, B>(f, t), k>(yes, talliesMap<A, B>(P, f, t, k, rest));
+  NotThis<x, t, k>(no, rest) => NotThis<B, P, f(x), map<A, B>(f, t), k>(no, talliesMap<A, B>(P, f, t, k, rest));
+}
+
+// THE COUNT. The pairs tried so far are the list `done`, with n of them counted; `whole` says that the pairs still to come complete the product
+function countCross<A, B, C>(erased P : (C) -> Prop, f : (A, B) -> C, decide : (x : A, y : B) -> Settled(P(f(x, y))), xs : List<A>, ys : List<B>) -> CountIn<C>(P, product<A, B, C>(f, xs, ys)) =
+  crossFrom<A, B, C>(P, f, decide, xs, ys, xs, Nil<C>, 0, NoneLeft<C, P>, Refl)
+function crossFrom<A, B, C>(erased P : (C) -> Prop, erased f : (A, B) -> C, decide : (x : A, y : B) -> Settled(P(f(x, y))), erased xs : List<A>, ys : List<B>, rest : List<A>, erased done : List<C>, n : Int,
+    erased sofar : Tallies<C>(P)[done, n], erased whole : Id<List<C>>[appendList<C>(done, product<A, B, C>(f, rest, ys)), product<A, B, C>(f, xs, ys)]) -> CountIn<C>(P, product<A, B, C>(f, xs, ys)) = switch rest {
+  Nil => MkCountIn<C, P, product<A, B, C>(f, xs, ys)>(n, crossed<C>(P, done, product<A, B, C>(f, xs, ys), n, sofar, whole));
+  Cons(x, more) => switch countSettled<B>(After<B, C>(P, (y : B) => f(x, y)), (y : B) => decide(x, y), ys) {
+    MkCountIn(m, row) => crossFrom<A, B, C>(P, f, decide, xs, ys, more, appendList<C>(done, map<B, C>((y : B) => f(x, y), ys)), n + m,
+      talliesAppend<C>(P, done, map<B, C>((y : B) => f(x, y), ys), n, m, sofar)(talliesMap<B, C>(P, (y : B) => f(x, y), ys, m, row)),
+      trans(appendAssoc<C>(done, map<B, C>((y : B) => f(x, y), ys), product<A, B, C>(f, more, ys)), whole));
+  };
+}
+erased function crossed<C>(P : (C) -> Prop, done : List<C>, all : List<C>, n : Int, sofar : Tallies<C>(P)[done, n], whole : Id<List<C>>[appendList<C>(done, Nil<C>), all]) -> Tallies<C>(P)[all, n] =
+  transportT<List<C>, appendList<C>(done, Nil<C>), all>((l : List<C>) => Tallies<C>(P)[l, n], whole)(talliesAppend<C>(P, done, Nil<C>, n, 0, sofar)(NoneLeft<C, P>))
+
+export { talliesAppend, After, talliesMap, countCross, crossFrom }

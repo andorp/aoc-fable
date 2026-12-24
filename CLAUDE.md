@@ -284,6 +284,8 @@ From its part 2: `clique.fab` (`largest`: the largest list of candidates that ar
 From 2024 Day 24: `alnum.fab` (`Alnum`, a letter or a digit, for names like `x00`: `alnumEq` with `alnumSound` and `alnumRefl`, `alnumCode` from 0 to 35, `alnumOf`, a guess that computes in types).
 From its part 2: `fulladder.fab` (one column of a binary addition: `sumBit`, `carryBit` and `addBit`, the sum bit in front of the rest is the sum, for any integers above; `halfBit` for the lowest
 column; `bothSym`, `eitherSym`: the two inputs of a gate in either order).
+From 2024 Day 25: `crossing.fab` (`countCross`: how many of all the pairs of two lists have a property, in two nested loops, with a `Tallies` over `product(f, xs, ys)` as the result, a list that is never built;
+`talliesAppend`, `talliesMap`: such counts over two lists in a row and over the images of a list).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -556,7 +558,9 @@ no set is counted twice and none is left out, a sum over all the names there can
 to miss nothing, by an invariant about every list there is (under the limit, or part of the best), with a tie as a second constructor of the answer, and fuel whose running out is a contradiction (2024 Day 23 part 2), and
 the settled state of a circuit as a least relation, with values that carry their derivation (nothing made up, by construction, so the marks need no rank) and one closure test for the rest (nothing missing, one value per wire), and a read-out that may end only
 where no later name is in the input (2024 Day 24), and a claim about every input of a circuit (2^90 assignments of bits, a Π type over a function from wires to bits) from a hint that names the wires inside each
-bit of an adder, tested by looking its gates up and read back by an induction over the bits, with one value per wire from the wiring alone, and with the puzzle's promise that its solution is the only one named as unproven and tested by enumeration on small instances (2024 Day 24 part 2).
+bit of an adder, tested by looking its gates up and read back by an induction over the bits, with one value per wire from the wiring alone, and with the puzzle's promise that its solution is the only one named as unproven and tested by enumeration on small instances (2024 Day 24 part 2), and
+two descriptions of one rule in the puzzle, one of them the specification (no place filled in both drawings) and the other a theorem by computation (the sum of the heights), with a hand-written table whose entries the checker computes, and a count over the list of all pairs
+that two nested loops carry in erased arguments (2024 Day 25).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2532,6 +2536,14 @@ effect function main() -{IO}-> Unit {
 - **Undo what an attempt changed, not the whole state**: 4.7 s to 0.27 s on 99 bits.
 - `Row` once more (2026 Day 9). `i++` is ``parse error: expected an assignment step `i = ...` in the `for` header``: write `i = i + 1`.
 - **An `if` guard outside a loop must return on every path, also when its body is another `if`**: `if (a) { if (b) { return …; } }` is refused at the outer one. Join the conditions or turn them round.
+
+### The release, 0.48.1 (2024 Day 25)
+
+- **If the puzzle explains a rule twice, define it once and prove the other.** The bound and the `<=` of an arithmetic rule are then found by the checker, not by care. Pick the version that talks about the input as the definition.
+- **Pin what the text says about each example, not only the total.** "Overlap in the second column" was refused as a list of all overlaps: there is one in the third column too, and the puzzle names only the first.
+- **`appendList(xs, switch more { … f(more) … })` is no loop**, `appendList(xs, f(more))` is. Put a separator in front of every item but the first, not between an item and a look at the rest.
+- **Two shapes of mistake that proofs and input both let through**: a symmetry of the question (all columns reversed, on both sides), and a mistake in a function that the specification itself uses (`keysOf` losing the last key; our input ends with a lock).
+- **Bound the largest input there can be before choosing a technique.** 6⁵ shapes make 60 million pairs at most, three seconds by brute force. Prefix sums over the shapes would be a second theorem that saves nothing.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

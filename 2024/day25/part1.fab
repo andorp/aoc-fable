@@ -1,0 +1,216 @@
+// 2024 Day 25, part 1: how many pairs of a lock and a key fit together.
+//
+//   fable run 2024/day25/part1.fab 2024/day25/example    # 3
+//   fable run 2024/day25/part1.fab 2024/day25/input      # 2950
+//
+// The tutorial is 2024/day25/README.md. Each definition below has a "Challenge:" note quoting the sentence of the
+// puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2024/day25/part1.md)
+// ===========================================================================
+//
+//   (a) "each schematic is actually a set of columns of various heights, either extending downward from the top (for locks) or upward
+//       from the bottom (for keys)"
+//                              -> `Height`, `Schematic`, and `filled`: which places are `#`      (section 1)
+//   (b) "schematics of every lock and every key for the floor you're on (your puzzle input)"
+//                              -> `written`, which draws them as the puzzle does                 (section 1)
+//   (c) "fit together without overlapping in any column"
+//                              -> `free`: no place is filled by both; `Fits`: in every column    (section 2)
+//   (d) "the sum of the lock height and key height is more than the available space"
+//                              -> `sumRule`: a theorem, that this says the same as (c)           (section 2)
+//   (e) "How many unique lock/key pairs", "try every key with every lock"
+//                              -> `Answer`: a count over the list of all pairs                   (section 2)
+//
+// "The locks are schematics that have the top row filled (#) and the bottom row empty (.)", a column has no holes, and all schematics have five
+// columns: other schematics can't be written as a `Schematic`, and a text that has one is refused.
+//
+// "Unique": each lock is tried once with each key. The puzzle doesn't say what a schematic means that is listed twice. We read it as two locks (or two
+// keys) of the same shape. Our input has none, so there the other reading gives the same number.
+//
+// Nothing is tested at run time except that the schematics print back as the text.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { isEmptyStr } from "fable:string"
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, appendList, joinWith } from "fable:list"
+import { Vec, VNil, VCons, toList } from "fable:vec"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natSub, natLeq } from "fable:nat"
+import { IsTrue } from "fable:prop"
+import { Id, Refl, cong } from "fable:id"
+import { transport } from "../../lib/id.fab"
+import { both, Decided, Passes, Fails, idIsTrue } from "../../lib/prop.fab"
+import { readDoc, exactLines } from "../../lib/reading.fab"
+import { Settled, Proved, Refuted, settledBy, Tallies, oneTallies, CountIn, MkCountIn } from "../../lib/settled.fab"
+import { product } from "../../lib/product.fab"
+import { countCross } from "../../lib/crossing.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The input
+// ---------------------------------------------------------------------------
+
+// Challenge: "you can convert the pins in schematics to a list of heights, one per column". Between the top row and the bottom row are five rows,
+// so there are six heights
+data Height { H0 | H1 | H2 | H3 | H4 | H5 }
+function num(h : Height) -> Nat = switch h { H0 => Z; H1 => S(Z); H2 => S(S(Z)); H3 => S(S(S(Z))); H4 => S(S(S(S(Z)))); H5 => S(S(S(S(S(Z))))); }
+
+// Challenge: "five-pin tumbler locks"
+const five : Nat = S(S(S(S(S(Z)))));
+const Shape : Type = Vec<Height>[five];
+
+// Challenge: "schematics of every lock and every key"
+data Schematic { Lock(pins : Shape) | Key(columns : Shape) }
+
+// Challenge: "extending downward from the top (for locks) or upward from the bottom (for keys)". The rows are 0 to 6, from the top. Is the place of
+// a column in this row filled?
+const bottom : Nat = S(five);
+const rows : List<Nat> = Cons(Z, Cons(S(Z), Cons(S(S(Z)), Cons(S(S(S(Z))), Cons(S(S(S(S(Z)))), Cons(five, Cons(bottom, Nil)))))));
+function pinAt(h : Height, row : Nat) -> Bool = natLeq(row, num(h))
+function keyAt(h : Height, row : Nat) -> Bool = natLeq(natSub(bottom, row), num(h))
+
+// Challenge: "the top row filled (#) and the bottom row empty (.)". A schematic as the puzzle draws it, row by row
+function mark(b : Bool) -> String = b ? "#" : "."
+function drawnBy(at : (Height, Nat) -> Bool, shape : Shape) -> List<String> = map((row : Nat) => joinWith("", map((h : Height) => mark(at(h, row)), toList(shape))), rows)
+function drawing(s : Schematic) -> List<String> = switch s { Lock(pins) => drawnBy(pinAt, pins); Key(columns) => drawnBy(keyAt, columns); }
+
+// Challenge: "He transmits you some example schematics": one after the other, with an empty line between two
+function written(ss : List<Schematic>) -> List<String> = switch ss { Nil => Nil; Cons(s, more) => appendList(drawing(s), others(more)); }
+function others(ss : List<Schematic>) -> List<String> = switch ss { Nil => Nil; Cons(s, more) => appendList(Cons("", drawing(s)), others(more)); }
+
+// Helper: a guess, which need not be right. `readDoc` keeps it only if it prints back as the text. A height is the number of `#` in a column, less
+// the one in the row that is always filled
+function heightOf(n : Int) -> Height = n === 1 ? H0 : (n === 2 ? H1 : (n === 3 ? H2 : (n === 4 ? H3 : (n === 5 ? H4 : H5))))
+function marksIn(column : Int, block : List<String>, n : Int) -> Int = switch block { Nil => n; Cons(l, more) => marksIn(column, more, eq(substr(l, column, column + 1), "#") ? n + 1 : n); }
+function shapeOf(block : List<String>) -> Shape =
+  VCons(heightOf(marksIn(0, block, 0)), VCons(heightOf(marksIn(1, block, 0)), VCons(heightOf(marksIn(2, block, 0)), VCons(heightOf(marksIn(3, block, 0)), VCons(heightOf(marksIn(4, block, 0)), VNil)))))
+// the block's last line comes first here: a lock ends with an empty row
+function schematicOf(block : List<String>) -> Schematic = switch block { Nil => Lock(shapeOf(Nil)); Cons(last, more) => eq(last, "#####") ? Key(shapeOf(block)) : Lock(shapeOf(block)); }
+function guess(text : List<String>) -> List<Schematic> = switch text { Nil => Nil; Cons(l, more) => guessFrom(more, Cons(l, Nil)); }
+function guessFrom(text : List<String>, block : List<String>) -> List<Schematic> = switch text {
+  Nil => Cons(schematicOf(block), Nil);
+  Cons(l, more) => isEmptyStr(l) ? Cons(schematicOf(block), guessFrom(more, Nil)) : guessFrom(more, Cons(l, block));
+}
+
+// ---------------------------------------------------------------------------
+// 2. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "the lock's pin overlaps with the key". One column of a lock and one of a key: is no place filled by both?
+function freeIn(rs : List<Nat>, pin : Height, key : Height) -> Bool = switch rs { Nil => true; Cons(r, more) => both(both(pinAt(pin, r), keyAt(key, r)) ? false : true, freeIn(more, pin, key)); }
+function free(pin : Height, key : Height) -> Bool = freeIn(rows, pin, key)
+
+// Challenge: "fit together without overlapping in any column"
+prop Fits[n : Nat, pins : Vec<Height>[n], columns : Vec<Height>[n]] {
+    NoColumn -> Fits[Z, VNil, VNil]
+  | NextFree<n : Nat, p : Height, k : Height, ps : Vec<Height>[n], ks : Vec<Height>[n]>(here : IsTrue(free(p, k)), rest : Fits[n, ps, ks]) -> Fits[S(n), VCons(p, ps), VCons(k, ks)]
+}
+
+// Challenge: "you can narrow down the keys you'd need to try by just testing each key with each lock"
+data Pairing { MkPairing(lock : Shape, key : Shape) }
+function CouldOpen(p : Pairing) -> Prop = Fits[five, p.lock, p.key]
+
+function locksOf(ss : List<Schematic>) -> List<Shape> = switch ss { Nil => Nil; Cons(s, more) => switch s { Lock(pins) => Cons(pins, locksOf(more)); Key(columns) => locksOf(more); }; }
+function keysOf(ss : List<Schematic>) -> List<Shape> = switch ss { Nil => Nil; Cons(s, more) => switch s { Lock(pins) => keysOf(more); Key(columns) => Cons(columns, keysOf(more)); }; }
+
+// Challenge: "How many unique lock/key pairs fit together without overlapping in any column?", "you can try every key with every lock"
+function pairings(ss : List<Schematic>) -> List<Pairing> = product<Shape, Shape, Pairing>(MkPairing, locksOf(ss), keysOf(ss))
+data Answer(ss : List<Schematic>) { MkAnswer(n : Int, erased ok : Tallies<Pairing>(CouldOpen)[pairings(ss), n]) }
+
+// Challenge: "in that column the sum of the lock height and key height is more than the available space". The puzzle's second description says the
+// same as the first, for all 36 pairs of heights
+erased function sumRule(pin : Height, key : Height) -> Id<Bool>[free(pin, key), natLeq(natAdd(num(pin), num(key)), five)] = switch pin {
+  H0 | H1 | H2 | H3 | H4 | H5 => switch key { H0 | H1 | H2 | H3 | H4 | H5 => Refl; };
+}
+
+// ---------------------------------------------------------------------------
+// 3. The program
+// ---------------------------------------------------------------------------
+
+// Challenge: "Lock 0,5,3,4,3 and key 5,0,2,1,3: overlap in the last column". One column, from a table. The checker computes `free` for each entry
+function column(pin : Height, key : Height) -> Decided(free(pin, key)) = switch pin {
+  H0 => switch key { H0 | H1 | H2 | H3 | H4 | H5 => Passes(Refl); };
+  H1 => switch key { H0 | H1 | H2 | H3 | H4 => Passes(Refl); H5 => Fails(Refl); };
+  H2 => switch key { H0 | H1 | H2 | H3 => Passes(Refl); H4 | H5 => Fails(Refl); };
+  H3 => switch key { H0 | H1 | H2 => Passes(Refl); H3 | H4 | H5 => Fails(Refl); };
+  H4 => switch key { H0 | H1 => Passes(Refl); H2 | H3 | H4 | H5 => Fails(Refl); };
+  H5 => switch key { H0 => Passes(Refl); H1 | H2 | H3 | H4 | H5 => Fails(Refl); };
+}
+
+// Helper: what a lock and a key that fit say about their first column, and about the others
+erased function firstFree<n : Nat>(p : Height, k : Height, ps : Vec<Height>[n], ks : Vec<Height>[n], f : Fits[S(n), VCons(p, ps), VCons(k, ks)]) -> IsTrue(free(p, k)) = switch f { NextFree(here, rest) => here; }
+erased function othersFree<n : Nat>(p : Height, k : Height, ps : Vec<Height>[n], ks : Vec<Height>[n], f : Fits[S(n), VCons(p, ps), VCons(k, ks)]) -> Fits[n, ps, ks] = switch f { NextFree(here, rest) => rest; }
+
+// Challenge: "all columns fit!" Column by column, up to the first overlap
+function decide<n : Nat>(pins : Vec<Height>[n], columns : Vec<Height>[n]) -> Settled(Fits[n, pins, columns]) = switch pins {
+  VNil => switch columns { VNil => Proved(NoColumn); };
+  VCons(p, ps) => switch columns { VCons(k, ks) => switch column(p, k) {
+    Passes(yes) => settledBy(decide(ps, ks), (f) => NextFree(idIsTrue(free(p, k), yes), f), (f) => othersFree(p, k, ps, ks, f));
+    Fails(no) => Refuted((f) => transport((b : Bool) => IsTrue(b), no)(firstFree(p, k, ps, ks, f)));
+  }; };
+}
+
+function solve(ss : List<Schematic>) -> Answer(ss) =
+  answerOf(ss, countCross<Shape, Shape, Pairing>(CouldOpen, MkPairing, (lock : Shape, key : Shape) => decide(lock, key), locksOf(ss), keysOf(ss)))
+function answerOf(erased ss : List<Schematic>, c : CountIn<Pairing>(CouldOpen, pairings(ss))) -> Answer(ss) = switch c { MkCountIn(n, ok) => MkAnswer(n, ok); }
+
+function shown(erased ss : List<Schematic>, a : Answer(ss)) -> String = showInt(a.n)
+// Helper: whatever number the specification allows is the number printed
+erased function printed(ss : List<Schematic>, a : Answer(ss), m : Int, spec : Tallies<Pairing>(CouldOpen)[pairings(ss), m]) -> Id<String>[shown(ss, a), showInt(m)] =
+  cong((z : Int) => showInt(z), oneTallies<Pairing>(CouldOpen, pairings(ss), a.n, m, a.ok)(spec))
+
+// ---------------------------------------------------------------------------
+// 4. Compile-time examples
+// ---------------------------------------------------------------------------
+
+// Challenge: the first lock and the first key of the example, as the puzzle draws them
+const lockDrawn : List<String> = Cons("#####", Cons(".####", Cons(".####", Cons(".####", Cons(".#.#.", Cons(".#...", Cons(".....", Nil)))))));
+const keyDrawn : List<String> = Cons(".....", Cons("#....", Cons("#....", Cons("#...#", Cons("#.#.#", Cons("#.###", Cons("#####", Nil)))))));
+// Challenge: "the first lock has pin heights 0,5,3,4,3", "the first key has heights 5,0,2,1,3", and the other three
+function shape(a : Height, b : Height, c : Height, d : Height, e : Height) -> Shape = VCons(a, VCons(b, VCons(c, VCons(d, VCons(e, VNil)))))
+const lock1 : Shape = shape(H0, H5, H3, H4, H3);
+const lock2 : Shape = shape(H1, H2, H0, H5, H3);
+const key1 : Shape = shape(H5, H0, H2, H1, H3);
+const key2 : Shape = shape(H4, H3, H4, H0, H2);
+const key3 : Shape = shape(H3, H0, H2, H0, H1);
+const exampleDoc : List<Schematic> = Cons(Lock(lock1), Cons(Lock(lock2), Cons(Key(key1), Cons(Key(key2), Cons(Key(key3), Nil)))));
+const lockIs : Id<List<String>>[drawing(Lock(lock1)), lockDrawn] = Refl;
+const keyIs : Id<List<String>>[drawing(Key(key1)), keyDrawn] = Refl;
+// Challenge: "columns of various heights". The six columns of locks and the six of keys, from the top row to the bottom row: no two are alike
+const heights : List<Height> = Cons(H0, Cons(H1, Cons(H2, Cons(H3, Cons(H4, Cons(H5, Nil))))));
+function columnText(at : (Height, Nat) -> Bool) -> (Height) -> String = (h : Height) => joinWith("", map((row : Nat) => mark(at(h, row)), rows))
+const pinColumns : Id<List<String>>[map(columnText(pinAt), heights), Cons("#......", Cons("##.....", Cons("###....", Cons("####...", Cons("#####..", Cons("######.", Nil))))))] = Refl;
+const keyColumns : Id<List<String>>[map(columnText(keyAt), heights), Cons("......#", Cons(".....##", Cons("....###", Cons("...####", Cons("..#####", Cons(".######", Nil))))))] = Refl;
+const exampleRead : Id<List<Schematic>>[guess(appendList(lockDrawn, Cons("", keyDrawn))), Cons(Lock(lock1), Cons(Key(key1), Nil))] = Refl;
+
+// Challenge: "overlap in the last column", "overlap in the second column", "all columns fit!", "overlap in the first column", and twice "all columns fit!".
+// The first column, counted from 1, in which the specification finds an overlap. (The puzzle names only the first: the second key also meets the first
+// lock in the third column, and the first key meets the second lock in the fourth and the last)
+function firstClash<n : Nat>(pins : Vec<Height>[n], columns : Vec<Height>[n], at : Int) -> Option<Int> = switch pins {
+  VNil => switch columns { VNil => None; };
+  VCons(p, ps) => switch columns { VCons(k, ks) => free(p, k) ? firstClash(ps, ks, at + 1) : Some(at); };
+}
+const exampleClashes : Id<List<Option<Int>>>[map((p : Pairing) => firstClash(p.lock, p.key, 1), pairings(exampleDoc)),
+  Cons(Some(5), Cons(Some(2), Cons(None, Cons(Some(1), Cons(None, Cons(None, Nil))))))] = Refl;
+
+// Challenge: "in this example, the number of unique lock/key pairs that fit together without overlapping in any column is 3"
+const exampleCount : Id<Int>[solve(exampleDoc).n, 3] = Refl;
+
+// ---------------------------------------------------------------------------
+// 5. Input and output
+// ---------------------------------------------------------------------------
+
+// Helper: read, solve, print. The rest is the file
+function report(text : List<String>) -> String = switch readDoc<List<Schematic>>(written, guess, text) {
+  None => "refused: not a list of schematics of locks and keys, five columns wide and seven rows high, with an empty line between two";
+  Some(read) => shown(read.doc, solve(read.doc));
+}
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2024/day25/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
