@@ -1,0 +1,490 @@
+// 2023 Day 5, part 1: the lowest location of any seed.
+//
+//   fable run 2023/day05/part1.fab 2023/day05/example   # 35
+//   fable run 2023/day05/part1.fab 2023/day05/input
+//
+// The tutorial is 2023/day05/README.md. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2023/day05/part1.md)
+// ===========================================================================
+//
+//   (a) "Each line within a map contains three numbers: the destination range start, the source
+//        range start, and the range length."
+//                              -> `Line`, and `Converts(l, x, y)`: x is k numbers after the start of the
+//                                 source range, k is less than the length, and y is k numbers after the
+//                                 start of the destination range                  (section 1)
+//   (b) "Any source numbers that aren't mapped correspond to the same destination number."
+//                              -> `NotMapped`, one of the two rules of `Corresponds`  (section 1)
+//   (c) "you'll need to convert each seed number through other categories until you can find its
+//        corresponding location number"
+//                              -> `Through`: one map after the other; and `Maps[from]`, whose type says
+//                                 that each map starts at the category where the one before ended, and
+//                                 that the last one ends at `Location`            (sections 1, 5)
+//   (d) "find the lowest location number that corresponds to any of the initial seeds"
+//                              -> `Least(LocationOf(al), n)`, and `reportOnly`: it is what is printed
+//                                                                              (sections 1, 3)
+//
+// The puzzle doesn't say what two lines of one map mean whose source ranges share a number. We take (a) at its word: such a number corresponds to several
+// numbers, and all of them are followed. If no two lines share a number, every number corresponds to exactly one (`oneNumber`), and in the input that is so.
+//
+// Checked, not assumed: that the text has the form of the example, and that the maps join and lead from `seed` to `location`. Which maps there are is up to the file.
+//
+// Everything about the answer is proven, for every almanac. There is no run-time test of it, only of the reading.
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { stringSplit, isEmptyStr } from "fable:string"
+import { showInt } from "fable:int"
+import { Finite } from "fable:finite"
+import { List, Cons, Nil, map, reverse, appendList } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { Nat, Z, S, natAdd, natLt, natLeq, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andL, andR, either, eitherCase, idIsTrue, isTrueId, decideBool, Passes, Fails } from "../../lib/prop.fab"
+import { natEq } from "../../lib/nat.fab"
+import { natEqOf, natSound, plusComm, plusCancelL, leqPlusFst, natLeqTrans, leqPlusL, plusSucc, leqLtAbsurd } from "../../lib/natprops.fab"
+import { Elem, Here, There, elemCase, From, MkFrom, elemUnmap } from "../../lib/elem.fab"
+import { Bin, BZ, toNat, add, addSound, sub, binLeq, binLeqIs, binLt, binLtIs, binInt, binIntOk } from "../../lib/bin.fab"
+import { subIs } from "../../lib/binsub.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, Num, numValue, numOfDigits, numText, numGuess } from "../../lib/decimal.fab"
+import { Least, oneLeast } from "../../lib/largest.fab"
+import { AllOf, MkAllOf, nothingHas, onlyOne, isIt, recast, SomeOf, MkSome, someOf, RelatedTo, gather, Lowest, LowestIs, NothingHas, lowest } from "../../lib/allof.fab"
+import { Doc, readDoc, exactLines, sameLines, word } from "../../lib/reading.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "Each line within a map contains three numbers: the destination range start, the source range start, and the range length."
+data Line { MkLine(dest : Num, source : Num, len : Num) }
+
+// Challenge: "the source range starts at 98 and contains two values: 98 and 99. The destination range is the same length, but it starts at 50, so its two values
+// are 50 and 51": the number k places after the start of one range corresponds to the number k places after the start of the other
+prop Converts(l : Line, x : Nat, y : Nat) {
+  MkConverts(k : Nat, inside : IsTrue(natLt(k, numValue(l.len))), from : Id<Nat>[x, natAdd(numValue(l.source), k)], to : Id<Nat>[y, natAdd(numValue(l.dest), k)])
+}
+
+// Challenge: "Any source numbers that aren't mapped correspond to the same destination number."
+prop Corresponds(ls : List<Line>, x : Nat, y : Nat) {
+    Mapped(l : Line, on : Elem<Line>[l, ls], by : Converts(l, x, y))
+  | NotMapped(none : (l : Line, on : Elem<Line>[l, ls], z : Nat, by : Converts(l, x, z)) -> Absurd, same : Id<Nat>[y, x])
+}
+
+// Challenge: "you'll need to convert each seed number through other categories": there is a number z in between
+prop Via(P : (Nat) -> Prop, Q : (Nat) -> Prop) { MkVia(z : Nat, first : P(z), then : Q(z)) }
+// Helper: after the last map the number stays what it is
+prop Same(x : Nat, y : Nat) { MkSame(e : Id<Nat>[y, x]) }
+// Helper: the maps one after the other, from the first
+function Through(ms : List<List<Line>>, x : Nat) -> (Nat) -> Prop = switch ms {
+  Nil => (y) => Same(x, y);
+  Cons(ls, rest) => (y) => Via((z) => Corresponds(ls, x, z), (z) => Through(rest, z)(y));
+}
+
+// Challenge: "Every type of seed, soil, fertilizer and so on is identified with a number"
+data Category { Seed | Soil | Fertilizer | Water | Light | Temperature | Humidity | Location } has <Finite>
+// Challenge: "a list of maps which describe how to convert numbers from a source category into numbers in a destination category", as far as `Location`.
+// A map can only be followed by one that starts where it ends
+data Maps[from : Category] {
+    End -> Maps[Location]
+  | Map1<from : Category>(to : Category, lines : List<Line>, rest : Maps[to]) -> Maps[from]
+}
+// Challenge: "The almanac (your puzzle input) lists all of the seeds that need to be planted. It also lists what type of soil to use with each kind of seed"
+data Almanac { MkAlmanac(seeds : List<Num>, maps : Maps[Seed]) }
+
+// Helper: the lines of each map, one map after the other
+function mapLines(c : Category, ms : Maps[c]) -> List<List<Line>> = switch ms { End => Nil; Map1(to, ls, rest) => Cons(ls, mapLines(to, rest)); }
+
+// Challenge: "location number that corresponds to any of the initial seeds"
+function locationFrom(al : Almanac) -> (Num) -> (Nat) -> Prop = (s) => Through(mapLines(Seed, al.maps), numValue(s))
+// Helper: some seed leads to n
+function LocationOf(al : Almanac) -> (Nat) -> Prop = RelatedTo<Num, Nat>(locationFrom(al), al.seeds)
+
+// ---------------------------------------------------------------------------
+// 2. The program
+// ---------------------------------------------------------------------------
+
+// Helper: `Converts` and `Corresponds` for one number x, as families
+function Lines(x : Nat) -> (Line) -> (Nat) -> Prop = (l) => (y) => Converts(l, x, y)
+// Helper: the same for a whole map
+function OfMap(ls : List<Line>, x : Nat) -> (Nat) -> Prop = (y) => Corresponds(ls, x, y)
+
+// Helper: from the start s of a range on, x is x - s places after it
+erased function placeOf(x : Bin, s : Num, h : Id<Bool>[binLeq(s.bin, x), true]) -> Id<Nat>[toNat(x), natAdd(numValue(s), toNat(sub(x, s.bin)))] =
+  trans(sym(subIs(x, s.bin, idIsTrue(binLeq(s.bin, x), h))), trans(plusComm(toNat(sub(x, s.bin)), toNat(s.bin)), cong((z : Nat) => natAdd(z, toNat(sub(x, s.bin))), s.binOk)))
+// Helper: and no other number of places
+erased function onePlace(s : Nat, x : Nat, j : Nat, k : Nat, ej : Id<Nat>[x, natAdd(s, j)], ek : Id<Nat>[x, natAdd(s, k)]) -> Id<Nat>[k, j] = plusCancelL(s, k, j, trans(sym(ek), ej))
+
+// Challenge: "With this map, you can look up the soil number required for each initial seed number": what one line makes of x. One subtraction and one addition,
+// whatever the length of the range
+function convert(l : Line, x : Bin) -> AllOf<Nat, Bin>(toNat, Lines(toNat(x))(l)) = switch l { MkLine(d, s, n) => convertBy(d, s, n, x); }
+// Helper: is x before the start of the range? Then nothing
+function convertBy(d : Num, s : Num, n : Num, x : Bin) -> AllOf<Nat, Bin>(toNat, Lines(toNat(x))(MkLine(d, s, n))) = switch decideBool(binLeq(s.bin, x)) {
+  Fails(no) => nothingHas<Nat, Bin>(toNat, Lines(toNat(x))(MkLine(d, s, n)), (y, c) => tooLow(d, s, n, x, y, no, c));
+  Passes(yes) => convertAt(d, s, n, x, sub(x, s.bin), placeOf(x, s, yes));
+}
+// Helper: x is k places after the start. Are there so many places in the range? Then the number k places after the other start
+function convertAt(d : Num, erased s : Num, n : Num, erased x : Bin, k : Bin, erased at : Id<Nat>[toNat(x), natAdd(numValue(s), toNat(k))]) -> AllOf<Nat, Bin>(toNat, Lines(toNat(x))(MkLine(d, s, n))) = switch decideBool(binLt(k, n.bin)) {
+  Fails(no) => nothingHas<Nat, Bin>(toNat, Lines(toNat(x))(MkLine(d, s, n)), (y, c) => tooHigh(d, s, n, x, k, at, y, no, c));
+  Passes(yes) => onlyOne<Nat, Bin>(toNat, Lines(toNat(x))(MkLine(d, s, n)), add(d.bin, k), goesTo(d, s, n, x, k, at, yes), (y, c) => goesOnly(d, s, n, x, k, at, y, c));
+}
+// Helper: no number before the start is k places after it
+erased function tooLow(d : Num, s : Num, n : Num, x : Bin, y : Nat, no : Id<Bool>[binLeq(s.bin, x), false], c : Converts(MkLine(d, s, n), toNat(x), y)) -> Absurd = switch c {
+  MkConverts(k, inside, from, to) => yesAndNo(natLeq(toNat(s.bin), toNat(x)), startLeq(s, toNat(x), k, from), trans(sym(binLeqIs(s.bin, x)), no));
+}
+// Helper: a test can't say both
+erased function yesAndNo(b : Bool, t : Id<Bool>[b, true], f : Id<Bool>[b, false]) -> Absurd = switch trans(sym(f), t) { }
+// Helper: a number k places after the start is not before it
+erased function startLeq(s : Num, x : Nat, k : Nat, from : Id<Nat>[x, natAdd(numValue(s), k)]) -> Id<Bool>[natLeq(toNat(s.bin), x), true] =
+  trans(cong((z : Nat) => natLeq(z, x), s.binOk), trans(cong((z : Nat) => natLeq(numValue(s), z), from), leqPlusFst(numValue(s), k)))
+// Helper: "less than the length", in binary and in natural numbers
+erased function insideIs(k : Bin, n : Num, b : Bool, e : Id<Bool>[binLt(k, n.bin), b]) -> Id<Bool>[natLeq(S(toNat(k)), numValue(n)), b] =
+  trans(cong((z : Nat) => natLeq(S(toNat(k)), z), sym(n.binOk)), trans(sym(binLtIs(k, n.bin)), e))
+// Helper: k places are too many for the range, and x is no other number of places after the start
+erased function tooHigh(d : Num, s : Num, n : Num, x : Bin, k : Bin, at : Id<Nat>[toNat(x), natAdd(numValue(s), toNat(k))], y : Nat, no : Id<Bool>[binLt(k, n.bin), false],
+    c : Converts(MkLine(d, s, n), toNat(x), y)) -> Absurd = switch c {
+  MkConverts(j, inside, from, to) => yesAndNo(natLeq(S(j), numValue(n)), isTrueId(natLeq(S(j), numValue(n)), inside),
+    trans(cong((z : Nat) => natLeq(S(z), numValue(n)), onePlace(numValue(s), toNat(x), toNat(k), j, at, from)), insideIs(k, n, false, no)));
+}
+// Helper: the sum in binary is the sum of the specification
+erased function sumAt(d : Num, k : Bin) -> Id<Nat>[toNat(add(d.bin, k)), natAdd(numValue(d), toNat(k))] = trans(addSound(d.bin, k), cong((z : Nat) => natAdd(z, toNat(k)), d.binOk))
+// Helper: that number is what the line makes of x …
+erased function goesTo(d : Num, s : Num, n : Num, x : Bin, k : Bin, at : Id<Nat>[toNat(x), natAdd(numValue(s), toNat(k))], yes : Id<Bool>[binLt(k, n.bin), true])
+    -> Converts(MkLine(d, s, n), toNat(x), toNat(add(d.bin, k))) = MkConverts(toNat(k), idIsTrue(natLeq(S(toNat(k)), numValue(n)), insideIs(k, n, true, yes)), at, sumAt(d, k))
+// Helper: … and nothing else is
+erased function goesOnly(d : Num, s : Num, n : Num, x : Bin, k : Bin, at : Id<Nat>[toNat(x), natAdd(numValue(s), toNat(k))], y : Nat, c : Converts(MkLine(d, s, n), toNat(x), y))
+    -> Elem<Nat>[y, Cons(toNat(add(d.bin, k)), Nil)] = switch c {
+  MkConverts(j, inside, from, to) => isIt<Nat>(y, toNat(add(d.bin, k)), trans(to, trans(cong((z : Nat) => natAdd(numValue(d), z), onePlace(numValue(s), toNat(x), toNat(k), j, at, from)), sym(sumAt(d, k)))));
+}
+
+// Challenge: "Any source numbers that aren't mapped correspond to the same destination number.": what a map makes of x. All lines are looked at; if none has x, it
+// is x itself
+function correspond(ls : List<Line>, x : Bin) -> AllOf<Nat, Bin>(toNat, OfMap(ls, toNat(x))) = orItself(ls, x, gather<Line, Nat, Bin>(toNat, Lines(toNat(x)), ls, (l) => convert(l, x)))
+// Helper: the list for all lines together. If it is empty, x stays the same
+function orItself(erased ls : List<Line>, x : Bin, all : AllOf<Nat, Bin>(toNat, RelatedTo<Line, Nat>(Lines(toNat(x)), ls))) -> AllOf<Nat, Bin>(toNat, OfMap(ls, toNat(x))) = switch all {
+  MkAllOf(list, sound, full) => switch list {
+    Nil => onlyOne<Nat, Bin>(toNat, OfMap(ls, toNat(x)), x, itself(ls, toNat(x), full), (y, c) => onlyItself(ls, toNat(x), y, full, c));
+    Cons(y, more) => MkAllOf<Nat, Bin, toNat, OfMap(ls, toNat(x))>(Cons(y, more), (c, m) => byLine(ls, toNat(x), toNat(c), sound(c, m)), (z, c) => full(z, lineOf(ls, toNat(x), toNat(y), z, sound(y, Here), c)));
+  };
+}
+// Helper: nothing is missing on an empty list, so no line has x
+erased function noLine(ls : List<Line>, x : Nat, full : (y : Nat, s : SomeOf<Line, Nat>(Lines(x), ls, y)) -> Elem<Nat>[y, Nil], l : Line, on : Elem<Line>[l, ls], z : Nat, by : Converts(l, x, z)) -> Absurd =
+  switch full(z, someOf<Line, Nat>(Lines(x), ls, z, l, on, by)) { }
+// Helper: then x corresponds to itself …
+erased function itself(ls : List<Line>, x : Nat, full : (y : Nat, s : SomeOf<Line, Nat>(Lines(x), ls, y)) -> Elem<Nat>[y, Nil]) -> Corresponds(ls, x, x) = NotMapped((l, on, z, by) => noLine(ls, x, full, l, on, z, by), Refl)
+// Helper: … and to nothing else
+erased function onlyItself(ls : List<Line>, x : Nat, y : Nat, full : (y : Nat, s : SomeOf<Line, Nat>(Lines(x), ls, y)) -> Elem<Nat>[y, Nil], c : Corresponds(ls, x, y)) -> Elem<Nat>[y, Cons(x, Nil)] = switch c {
+  Mapped(l, on, by) => switch noLine(ls, x, full, l, on, y, by) { };
+  NotMapped(none, same) => isIt<Nat>(y, x, same);
+}
+// Helper: what some line makes of x corresponds to x
+erased function byLine(ls : List<Line>, x : Nat, y : Nat, s : SomeOf<Line, Nat>(Lines(x), ls, y)) -> Corresponds(ls, x, y) = switch s { MkSome(l, on, by) => Mapped(l, on, by); }
+// Helper: some line has x, so whatever x corresponds to is by a line
+erased function lineOf(ls : List<Line>, x : Nat, y : Nat, z : Nat, s : SomeOf<Line, Nat>(Lines(x), ls, y), c : Corresponds(ls, x, z)) -> SomeOf<Line, Nat>(Lines(x), ls, z) = switch c {
+  Mapped(l, on, by) => someOf<Line, Nat>(Lines(x), ls, z, l, on, by);
+  NotMapped(none, same) => switch s { MkSome(l, on, by) => switch none(l, on, y, by) { }; };
+}
+
+// Challenge: "you'll need to convert each seed number through other categories until you can find its corresponding location number": x through all maps
+function through(ms : List<List<Line>>, x : Bin) -> AllOf<Nat, Bin>(toNat, Through(ms, toNat(x))) = switch ms {
+  Nil => onlyOne<Nat, Bin>(toNat, Through(Nil, toNat(x)), x, MkSame(Refl), (y, s) => atTheEnd(toNat(x), y, s));
+  Cons(ls, rest) => onward(ls, rest, x, correspond(ls, x), (z) => through(rest, z));
+}
+// Helper: after the last map there is nothing but the number itself
+erased function atTheEnd(x : Nat, y : Nat, s : Same(x, y)) -> Elem<Nat>[y, Cons(x, Nil)] = switch s { MkSame(e) => isIt<Nat>(y, x, e); }
+// Helper: every number that the first map gives goes through the other maps
+function onward(erased ls : List<Line>, erased rest : List<List<Line>>, erased x : Bin, all : AllOf<Nat, Bin>(toNat, OfMap(ls, toNat(x))),
+    go : (z : Bin) -> AllOf<Nat, Bin>(toNat, Through(rest, toNat(z)))) -> AllOf<Nat, Bin>(toNat, Through(Cons(ls, rest), toNat(x))) = switch all {
+  MkAllOf(list, sound, full) => recast<Nat, Bin>(toNat, RelatedTo<Bin, Nat>(FromHere(rest), list), Through(Cons(ls, rest), toNat(x)),
+    (y, s) => viaOf(ls, rest, toNat(x), list, sound, y, s), (y, v) => ofVia(ls, rest, toNat(x), list, full, y, v), gather<Bin, Nat, Bin>(toNat, FromHere(rest), list, go));
+}
+// Helper: `Through` for the numbers of the program
+function FromHere(ms : List<List<Line>>) -> (Bin) -> (Nat) -> Prop = (z) => Through(ms, toNat(z))
+// Helper: what comes out for a number z on the list came by way of z …
+erased function viaOf(ls : List<Line>, rest : List<List<Line>>, x : Nat, list : List<Bin>, sound : (c : Bin, m : Elem<Bin>[c, list]) -> Corresponds(ls, x, toNat(c)),
+    y : Nat, s : SomeOf<Bin, Nat>(FromHere(rest), list, y)) -> Through(Cons(ls, rest), x)(y) = switch s { MkSome(z, on, r) => MkVia<((z : Nat) => Corresponds(ls, x, z)), ((z : Nat) => Through(rest, z)(y))>(toNat(z), sound(z, on), r); }
+// Helper: … and what comes by way of any z comes out for a number on the list
+erased function ofVia(ls : List<Line>, rest : List<List<Line>>, x : Nat, list : List<Bin>, full : (z : Nat, c : Corresponds(ls, x, z)) -> Elem<Nat>[z, map<Bin, Nat>(toNat, list)],
+    y : Nat, v : Through(Cons(ls, rest), x)(y)) -> SomeOf<Bin, Nat>(FromHere(rest), list, y) = switch v { MkVia(z, c, r) => fromList(rest, list, y, z, elemUnmap<Bin, Nat>(toNat, z, list, full(z, c)), r); }
+// Helper: the place of z on the list
+erased function fromList(rest : List<List<Line>>, list : List<Bin>, y : Nat, z : Nat, f : From<Bin, Nat>(toNat, list, z), r : Through(rest, z)(y)) -> SomeOf<Bin, Nat>(FromHere(rest), list, y) = switch f {
+  MkFrom(b, on, e) => someOf<Bin, Nat>(FromHere(rest), list, y, b, on, alongTo(rest, y, z, toNat(b), e)(r));
+}
+// Helper: equal numbers go to the same places
+erased function alongTo(rest : List<List<Line>>, y : Nat, z : Nat, b : Nat, e : Id<Nat>[b, z]) -> (r : Through(rest, z)(y)) -> Through(rest, b)(y) = switch e { Refl => (r) => r; }
+
+// Challenge: "the closest location that needs a seed": all locations of all seeds
+function locations(al : Almanac) -> AllOf<Nat, Bin>(toNat, LocationOf(al)) = switch al { MkAlmanac(seeds, maps) => locationsBy(seeds, maps, mapLines(Seed, maps), Refl); }
+// Helper: the lines of the maps are put together once
+function locationsBy(seeds : List<Num>, erased maps : Maps[Seed], ms : List<List<Line>>, erased e : Id<List<List<Line>>>[mapLines(Seed, maps), ms]) -> AllOf<Nat, Bin>(toNat, LocationOf(MkAlmanac(seeds, maps))) =
+  gather<Num, Nat, Bin>(toNat, locationFrom(MkAlmanac(seeds, maps)), seeds, (s) => seedAt(maps, s, ms, e, through(ms, s.bin)))
+// Helper: the same locations, said of the seed as it is written and of the maps of the almanac
+function seedAt(erased maps : Maps[Seed], erased s : Num, erased ms : List<List<Line>>, erased e : Id<List<List<Line>>>[mapLines(Seed, maps), ms], all : AllOf<Nat, Bin>(toNat, Through(ms, toNat(s.bin))))
+    -> AllOf<Nat, Bin>(toNat, Through(mapLines(Seed, maps), numValue(s))) =
+  recast<Nat, Bin>(toNat, Through(ms, toNat(s.bin)), Through(mapLines(Seed, maps), numValue(s)), (y, p) => moveBoth(ms, mapLines(Seed, maps), toNat(s.bin), numValue(s), y, sym(e), s.binOk)(p),
+    (y, p) => moveBoth(mapLines(Seed, maps), ms, numValue(s), toNat(s.bin), y, e, sym(s.binOk))(p), all)
+// Helper: equal maps and equal numbers go to the same places
+erased function moveBoth(ms : List<List<Line>>, ns : List<List<Line>>, x : Nat, z : Nat, y : Nat, e : Id<List<List<Line>>>[ms, ns], f : Id<Nat>[x, z]) -> (p : Through(ms, x)(y)) -> Through(ns, z)(y) = switch e { Refl => switch f { Refl => (p) => p; }; }
+
+// ---------------------------------------------------------------------------
+// 3. What is printed
+// ---------------------------------------------------------------------------
+
+// Challenge: "find the lowest location number that corresponds to any of the initial seeds"
+function lowestLocation(al : Almanac) -> Lowest(LocationOf(al)) = lowest(LocationOf(al), locations(al))
+// Challenge: "What is the lowest location number that corresponds to any of the initial seed numbers?"
+function report(al : Almanac) -> String = shown(al, lowestLocation(al))
+// Helper: the text for what was found
+function shown(erased al : Almanac, w : Lowest(LocationOf(al))) -> String = switch w { LowestIs(a, ok) => showInt(binInt(a)); NothingHas(none) => "no location: no seed is listed"; }
+
+// WHATEVER THE LOWEST LOCATION IS, THAT IS THE TEXT …
+erased function reportOnly(al : Almanac, n : Nat, l : Least(LocationOf(al), n)) -> Id<String>[report(al), showInt(natToInt(n))] = textOf(al, n, l, lowestLocation(al))
+// Helper: two lowest locations are the same number
+erased function textOf(al : Almanac, n : Nat, l : Least(LocationOf(al), n), w : Lowest(LocationOf(al))) -> Id<String>[shown(al, w), showInt(natToInt(n))] = switch w {
+  LowestIs(a, ok) => trans(cong((z : Int) => showInt(z), binIntOk(a)), cong((z : Nat) => showInt(natToInt(z)), oneLeast(LocationOf(al), toNat(a), n, ok, l)));
+  NothingHas(none) => impossibleText(al, n, l, none);
+}
+// Helper: a lowest location is a location
+erased function impossibleText(al : Almanac, n : Nat, l : Least(LocationOf(al), n), none : (m : Nat, h : LocationOf(al)(m)) -> Absurd) -> Id<String>["no location: no seed is listed", showInt(natToInt(n))] = switch none(n, l.can) { }
+
+// … AND IF THERE IS NO LOCATION, THE TEXT SAYS SO
+erased function reportNone(al : Almanac, none : (n : Nat, h : LocationOf(al)(n)) -> Absurd) -> Id<String>[report(al), "no location: no seed is listed"] = noneOf(al, none, lowestLocation(al))
+// Helper: a lowest location would be a location
+erased function noneOf(al : Almanac, none : (n : Nat, h : LocationOf(al)(n)) -> Absurd, w : Lowest(LocationOf(al))) -> Id<String>[shown(al, w), "no location: no seed is listed"] = switch w {
+  LowestIs(a, ok) => switch none(toNat(a), ok.can) { };
+  NothingHas(no) => Refl;
+}
+
+// Helper: something has the property P
+prop Reached(P : (Nat) -> Prop) { MkReached(b : Bin, p : P(toNat(b))) }
+// Helper: a map gives something for every number
+erased function goesSomewhere(ls : List<Line>, x : Bin) -> Reached(OfMap(ls, toNat(x))) = switch gather<Line, Nat, Bin>(toNat, Lines(toNat(x)), ls, (l) => convert(l, x)) {
+  MkAllOf(list, sound, full) => switch list {
+    Nil => MkReached<OfMap(ls, toNat(x))>(x, itself(ls, toNat(x), full));
+    Cons(y, more) => MkReached<OfMap(ls, toNat(x))>(y, byLine(ls, toNat(x), toNat(y), sound(y, Here)));
+  };
+}
+// Helper: so do all maps in a row
+erased function arrives(ms : List<List<Line>>, x : Bin) -> Reached(Through(ms, toNat(x))) = switch ms {
+  Nil => MkReached<Through(Nil, toNat(x))>(x, MkSame(Refl));
+  Cons(ls, rest) => switch goesSomewhere(ls, x) { MkReached(z, c) => arrivesVia(ls, rest, x, z, c, arrives(rest, z)); };
+}
+// Helper: one map in front of the others
+erased function arrivesVia(ls : List<Line>, rest : List<List<Line>>, x : Bin, z : Bin, c : Corresponds(ls, toNat(x), toNat(z)), r : Reached(Through(rest, toNat(z)))) -> Reached(Through(Cons(ls, rest), toNat(x))) = switch r {
+  MkReached(y, p) => MkReached<Through(Cons(ls, rest), toNat(x))>(y, MkVia<((w : Nat) => Corresponds(ls, toNat(x), w)), ((w : Nat) => Through(rest, w)(toNat(y)))>(toNat(z), c, p));
+}
+// EVERY SEED HAS A LOCATION, so the other text is printed only for an almanac without a seed
+erased function someLocation(s : Num, more : List<Num>, maps : Maps[Seed], none : (n : Nat, h : LocationOf(MkAlmanac(Cons(s, more), maps))(n)) -> Absurd) -> Absurd = switch arrives(mapLines(Seed, maps), s.bin) {
+  MkReached(y, p) => none(toNat(y), someOf<Num, Nat>(locationFrom(MkAlmanac(Cons(s, more), maps)), Cons(s, more), toNat(y), s, Here,
+    moveBoth(mapLines(Seed, maps), mapLines(Seed, maps), toNat(s.bin), numValue(s), toNat(y), Refl, s.binOk)(p)));
+}
+
+// ---------------------------------------------------------------------------
+// 4. Two lines for one number
+// ---------------------------------------------------------------------------
+
+// Our reading allows several numbers for one. If of every two lines of a map one ends before the other starts, there is only one
+function before(k : Line, l : Line) -> Bool = natLeq(natAdd(numValue(k.source), numValue(k.len)), numValue(l.source))
+// Helper: of every two lines one ends before the other starts
+function apart(ls : List<Line>) -> Bool = switch ls { Nil => true; Cons(l, rest) => both(apartFrom(l, rest), apart(rest)); }
+// Helper: the line l and each of the others
+function apartFrom(l : Line, ls : List<Line>) -> Bool = switch ls { Nil => true; Cons(k, rest) => both(either(before(k, l), before(l, k)), apartFrom(l, rest)); }
+
+// Helper: x can't be in the ranges of two lines of which one ends before the other starts
+erased function notBefore(k : Line, l : Line, x : Nat, y : Nat, z : Nat, byK : Converts(k, x, y), byL : Converts(l, x, z), h : IsTrue(before(k, l))) -> IsTrue(false) = switch byK {
+  MkConverts(i, inI, fromI, toI) => switch byL {
+    MkConverts(j, inJ, fromJ, toJ) => switch leqLtAbsurd(natAdd(numValue(k.source), numValue(k.len)), x,
+      natLeqTrans(natAdd(numValue(k.source), numValue(k.len)), numValue(l.source), x, isTrueId(before(k, l), h), trans(cong((w : Nat) => natLeq(numValue(l.source), w), fromJ), leqPlusFst(numValue(l.source), j))),
+      trans(cong((w : Nat) => natLeq(w, natAdd(numValue(k.source), numValue(k.len))), trans(cong((w : Nat) => S(w), fromI), sym(plusSucc(numValue(k.source), i)))),
+        leqPlusL(numValue(k.source), S(i), numValue(k.len), isTrueId(natLeq(S(i), numValue(k.len)), inI)))) { };
+  };
+}
+// Helper: whichever of the two comes first
+erased function clash(k : Line, l : Line, x : Nat, y : Nat, z : Nat, byK : Converts(k, x, y), byL : Converts(l, x, z), h : IsTrue(either(before(k, l), before(l, k)))) -> IsTrue(natEq(y, z)) =
+  switch eitherCase(before(k, l), before(l, k), false, (b) => notBefore(k, l, x, y, z, byK, byL, b), (b) => notBefore(l, k, x, z, y, byL, byK, b), h) { }
+// Helper: one line makes one number of x
+erased function oneLine(k : Line, l : Line, x : Nat, y : Nat, z : Nat, e : Id<Line>[k, l]) -> (byK : Converts(k, x, y)) -> (byL : Converts(l, x, z)) -> IsTrue(natEq(y, z)) = switch e {
+  Refl => (byK) => (byL) => oneOfLine(k, x, y, z, byK, byL);
+}
+// Helper: one line makes one number of x, since x is one number of places after its start
+erased function oneOfLine(k : Line, x : Nat, y : Nat, z : Nat, byK : Converts(k, x, y), byL : Converts(k, x, z)) -> IsTrue(natEq(y, z)) = switch byK {
+  MkConverts(i, inI, fromI, toI) => switch byL {
+    MkConverts(j, inJ, fromJ, toJ) => natEqOf(y, z, trans(toI, trans(cong((w : Nat) => natAdd(numValue(k.dest), w), onePlace(numValue(k.source), x, j, i, fromJ, fromI)), sym(toJ))));
+  };
+}
+// Helper: the test holds for each of the lines behind h
+erased function apartAt(h : Line, t : List<Line>, k : Line, on : Elem<Line>[k, t]) -> (a : IsTrue(apartFrom(h, t))) -> IsTrue(either(before(k, h), before(h, k))) = switch on {
+  Here<k1, t1> => (a) => andL(either(before(k, h), before(h, k)), apartFrom(h, t1), a);
+  There<k1, u, t1>(later) => (a) => apartAt(h, t1, k, later)(andR(either(before(u, h), before(h, u)), apartFrom(h, t1), a));
+}
+// Helper: the head line has x, and so has the line l behind it
+erased function headAnd(h : Line, t : List<Line>, x : Nat, y : Nat, z : Nat, k : Line, l : Line, a : IsTrue(apartFrom(h, t)), on : Elem<Line>[l, t], byK : Converts(k, x, y), byL : Converts(l, x, z), e : Id<Line>[k, h]) -> IsTrue(natEq(y, z)) =
+  flip(y, z, clash(l, h, x, z, y, byL, asLine(k, h, x, y, e)(byK), apartAt(h, t, l, on)(a)))
+// Helper: the same line
+erased function asLine(k : Line, h : Line, x : Nat, y : Nat, e : Id<Line>[k, h]) -> (c : Converts(k, x, y)) -> Converts(h, x, y) = switch e { Refl => (c) => c; }
+// Helper: two lines that both have x are the same line, or they would share a number
+erased function sameLine(ls : List<Line>, x : Nat, y : Nat, z : Nat, k : Line, l : Line, onK : Elem<Line>[k, ls], onL : Elem<Line>[l, ls])
+    -> (a : IsTrue(apart(ls))) -> (byK : Converts(k, x, y)) -> (byL : Converts(l, x, z)) -> IsTrue(natEq(y, z)) = switch ls {
+  Nil => impossible "no line is in an empty map";
+  Cons(h, t) => (a) => (byK) => (byL) => elemCase<Line, IsTrue(natEq(y, z))>(k, h, t, onK)(
+    (ek) => elemCase<Line, IsTrue(natEq(y, z))>(l, h, t, onL)((el) => oneLine(k, l, x, y, z, trans(ek, sym(el)))(byK)(byL))((inL) => headAnd(h, t, x, y, z, k, l, andL(apartFrom(h, t), apart(t), a), inL, byK, byL, ek)))(
+    (inK) => elemCase<Line, IsTrue(natEq(y, z))>(l, h, t, onL)((el) => flip(y, z, headAnd(h, t, x, z, y, l, k, andL(apartFrom(h, t), apart(t), a), inK, byL, byK, el)))((inL) =>
+      sameLine(t, x, y, z, k, l, inK, inL)(andR(apartFrom(h, t), apart(t), a))(byK)(byL)));
+}
+// Helper: equal either way round
+erased function flip(y : Nat, z : Nat, h : IsTrue(natEq(z, y))) -> IsTrue(natEq(y, z)) = natEqOf(y, z, sym(natSound(z, y, h)))
+
+// IF NO TWO LINES SHARE A NUMBER, A NUMBER CORRESPONDS TO ONE NUMBER
+erased function oneNumber(ls : List<Line>, a : IsTrue(apart(ls)), x : Nat, y : Nat, z : Nat, c : Corresponds(ls, x, y), d : Corresponds(ls, x, z)) -> IsTrue(natEq(y, z)) = switch c {
+  Mapped(k, onK, byK) => switch d {
+    Mapped(l, onL, byL) => sameLine(ls, x, y, z, k, l, onK, onL)(a)(byK)(byL);
+    NotMapped(none, same) => switch none(k, onK, y, byK) { };
+  };
+  NotMapped(none, same) => switch d {
+    Mapped(l, onL, byL) => switch none(l, onL, z, byL) { };
+    NotMapped(no, also) => natEqOf(y, z, trans(same, sym(also)));
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 5. Reading the almanac
+// ---------------------------------------------------------------------------
+//
+// The printer is the grammar. The reader may be wrong: a text that doesn't print back as it was is refused
+// (lib/reading.fab).
+
+// Challenge: "seed-to-soil map:", the names as the almanac writes them
+function name(c : Category) -> String = switch c {
+  Seed => "seed"; Soil => "soil"; Fertilizer => "fertilizer"; Water => "water"; Light => "light"; Temperature => "temperature"; Humidity => "humidity"; Location => "location";
+}
+// Challenge: "seeds: 79 14 55 13"
+function seedsText(ns : List<Num>, acc : String) -> String = switch ns { Nil => acc; Cons(n, rest) => seedsText(rest, `${acc} ${numText(n)}`); }
+// Challenge: "50 98 2": "the destination range start, the source range start, and the range length"
+function lineText(l : Line) -> String = switch l { MkLine(d, s, n) => `${numText(d)} ${numText(s)} ${numText(n)}`; }
+// Challenge: "seed-to-soil map:", behind an empty line. Where a map starts is not in it: it is where the one before ended
+function headerText(from : Category, to : Category) -> String = `${name(from)}-to-${name(to)} map:`
+// Challenge: each map behind an empty line, under its header
+function mapsText(from : Category, ms : Maps[from]) -> List<String> = switch ms {
+  End => Nil;
+  Map1(to, ls, rest) => Cons("", Cons(headerText(from, to), appendList(map(lineText, ls), mapsText(to, rest))));
+}
+// Challenge: "The almanac (your puzzle input) lists all of the seeds that need to be planted", then the maps
+function almanacText(al : Almanac) -> List<String> = switch al { MkAlmanac(seeds, ms) => Cons(seedsText(seeds, "seeds:"), mapsText(Seed, ms)); }
+
+// Helper: the guess. What isn't there is read as something that prints differently
+function almanacGuess(lines : List<String>) -> Almanac = almanacOf(sections(lines, Nil))
+// the parts between empty lines (`lib/pieces.fab` has the same, but as a recursion that isn't a loop)
+function sections(ls : List<String>, now : List<String>) -> List<List<String>> = switch ls {
+  Nil => Cons(reverse(now), Nil);
+  Cons(l, rest) => isEmptyStr(l) ? Cons(reverse(now), sections(rest, Nil)) : sections(rest, Cons(l, now));
+}
+// Helper: the first part is the seeds, each other part a map
+function almanacOf(ss : List<List<String>>) -> Almanac = switch ss {
+  Nil => MkAlmanac(Nil, mapsGuess(Seed, Nil));
+  Cons(s, rest) => MkAlmanac(map(numGuess, afterFirst(stringSplit(word(s, 0), " "))), mapsGuess(Seed, rest));
+}
+// Helper: all but the first
+function afterFirst<A>(xs : List<A>) -> List<A> = switch xs { Nil => Nil; Cons(x, rest) => rest; }
+// Helper: the maps from a category on
+function mapsGuess(from : Category, ss : List<List<String>>) -> Maps[from] = switch ss { Nil => ended(from); Cons(s, rest) => mapGuess(from, target(word(s, 0)), afterFirst(s), rest); }
+// Helper: one map, and the others from where it ends
+function mapGuess(from : Category, to : Category, ls : List<String>, rest : List<List<String>>) -> Maps[from] = Map1(to, map(lineGuess, ls), mapsGuess(to, rest))
+// the maps are over. If that is not at `Location`, a map that isn't in the text
+function ended(from : Category) -> Maps[from] = switch from { Location => End; Seed | Soil | Fertilizer | Water | Light | Temperature | Humidity => Map1(Location, Nil, End); }
+// Helper: "seed-to-soil map:" ends at soil
+function target(header : String) -> Category = categoryIn(word(stringSplit(word(stringSplit(header, " "), 0), "-to-"), 1), has Finite(Category).all())
+// Helper: the category with this name
+function categoryIn(w : String, cs : List<Category>) -> Category = switch cs { Nil => Location; Cons(c, rest) => eq(name(c), w) ? c : categoryIn(w, rest); }
+// Helper: three numbers
+function lineGuess(l : String) -> Line = lineOfWords(stringSplit(l, " "))
+// Helper: the numbers in their order: destination, source, length
+function lineOfWords(ws : List<String>) -> Line = MkLine(numGuess(word(ws, 0)), numGuess(word(ws, 1)), numGuess(word(ws, 2)))
+
+// Helper: the challenge doesn't say what to do with a text that is no almanac; we name the first line that doesn't fit
+function refusal(at : Int, printed : List<String>, lines : List<String>) -> String = switch lines {
+  Nil => "refused: the text ends before the maps reach a location";
+  Cons(l, rest) => switch printed {
+    Nil => misfit(at, l);
+    Cons(p, more) => eq(p, l) ? refusal(at + 1, more, rest) : misfit(at, l);
+  };
+}
+// Helper: the line that doesn't fit
+function misfit(at : Int, l : String) -> String = `refused: line ${showInt(at)} doesn't fit here: "${l}"`
+// Helper: what a part prints for its almanac, or the refusal
+function answer(text : (Almanac) -> String, lines : List<String>) -> String = printed(text, lines, readDoc<Almanac>(almanacText, almanacGuess, lines))
+// Helper: the answer, or why there is none
+function printed(text : (Almanac) -> String, lines : List<String>, r : Option<Doc<Almanac>(almanacText, lines)>) -> String = switch r {
+  None => refusal(1, almanacText(almanacGuess(lines)), lines);
+  Some(d) => text(d.doc);
+}
+
+// ---------------------------------------------------------------------------
+// 6. The examples of the puzzle
+// ---------------------------------------------------------------------------
+
+// Helper: numbers of one and of two digits
+function one(d : Digit) -> Num = numOfDigits(d, Nil)
+function two(d : Digit, e : Digit) -> Num = numOfDigits(d, Cons(e, Nil))
+
+// Challenge: the almanac of the example, written out
+const toSoil : List<Line> = Cons(MkLine(two(D5, D0), two(D9, D8), one(D2)), Cons(MkLine(two(D5, D2), two(D5, D0), two(D4, D8)), Nil));
+const toFertilizer : List<Line> = Cons(MkLine(one(D0), two(D1, D5), two(D3, D7)), Cons(MkLine(two(D3, D7), two(D5, D2), one(D2)), Cons(MkLine(two(D3, D9), one(D0), two(D1, D5)), Nil)));
+const toWater : List<Line> = Cons(MkLine(two(D4, D9), two(D5, D3), one(D8)), Cons(MkLine(one(D0), two(D1, D1), two(D4, D2)), Cons(MkLine(two(D4, D2), one(D0), one(D7)), Cons(MkLine(two(D5, D7), one(D7), one(D4)), Nil))));
+const toLight : List<Line> = Cons(MkLine(two(D8, D8), two(D1, D8), one(D7)), Cons(MkLine(two(D1, D8), two(D2, D5), two(D7, D0)), Nil));
+const toTemperature : List<Line> = Cons(MkLine(two(D4, D5), two(D7, D7), two(D2, D3)), Cons(MkLine(two(D8, D1), two(D4, D5), two(D1, D9)), Cons(MkLine(two(D6, D8), two(D6, D4), two(D1, D3)), Nil)));
+const toHumidity : List<Line> = Cons(MkLine(one(D0), two(D6, D9), one(D1)), Cons(MkLine(one(D1), one(D0), two(D6, D9)), Nil));
+const toLocation : List<Line> = Cons(MkLine(two(D6, D0), two(D5, D6), two(D3, D7)), Cons(MkLine(two(D5, D6), two(D9, D3), one(D4)), Nil));
+const planting : Almanac = MkAlmanac(Cons(two(D7, D9), Cons(two(D1, D4), Cons(two(D5, D5), Cons(two(D1, D3), Nil)))),
+  Map1(Soil, toSoil, Map1(Fertilizer, toFertilizer, Map1(Water, toWater, Map1(Light, toLight, Map1(Temperature, toTemperature, Map1(Humidity, toHumidity, Map1(Location, toLocation, End))))))));
+// its text: the lines of the example
+const plantingText : IsTrue(sameLines(almanacText(planting),
+  Cons("seeds: 79 14 55 13", Cons("", Cons("seed-to-soil map:", Cons("50 98 2", Cons("52 50 48", Cons("", Cons("soil-to-fertilizer map:", Cons("0 15 37", Cons("37 52 2", Cons("39 0 15", Cons("", Cons("fertilizer-to-water map:", Cons("49 53 8", Cons("0 11 42", Cons("42 0 7", Cons("57 7 4", Cons("", Cons("water-to-light map:", Cons("88 18 7", Cons("18 25 70", Cons("", Cons("light-to-temperature map:", Cons("45 77 23", Cons("81 45 19", Cons("68 64 13", Cons("", Cons("temperature-to-humidity map:", Cons("0 69 1", Cons("1 0 69", Cons("", Cons("humidity-to-location map:", Cons("60 56 37", Cons("56 93 4", Nil))))))))))))))))))))))))))))))))))) = trivial;
+
+// Helper: what a number becomes, by one map and by all the maps so far, as the numbers they print as
+function numbers<P : (Nat) -> Prop>(all : AllOf<Nat, Bin>(toNat, P)) -> List<Int> = map(binInt, all.list)
+// Helper: by one map
+function becomes(ls : List<Line>, x : Num) -> List<Int> = numbers(correspond(ls, x.bin))
+// Helper: after each map in turn
+function onTheWay(ms : List<List<Line>>, x : Bin) -> List<Int> = switch ms {
+  Nil => Nil;
+  Cons(ls, rest) => switch correspond(ls, x) { MkAllOf(list, sound, full) => switch list { Nil => Nil; Cons(y, more) => Cons(binInt(y), onTheWay(rest, y)); }; };
+}
+
+// Challenge: "the entire list of seed numbers and their corresponding soil numbers": the rows of the table at the ends of the ranges, and "seed number 10 corresponds to soil number 10",
+// "seed number 53 corresponds to soil number 55"
+const soils : Id<List<List<Int>>>[map((x : Num) => becomes(toSoil, x), Cons(one(D0), Cons(one(D1), Cons(two(D4, D8), Cons(two(D4, D9), Cons(two(D5, D0), Cons(two(D5, D1), Cons(two(D9, D6), Cons(two(D9, D7), Cons(two(D9, D8), Cons(two(D9, D9), Cons(two(D1, D0), Cons(two(D5, D3), Nil))))))))))))),
+  Cons(Cons(0, Nil), Cons(Cons(1, Nil), Cons(Cons(48, Nil), Cons(Cons(49, Nil), Cons(Cons(52, Nil), Cons(Cons(53, Nil), Cons(Cons(98, Nil), Cons(Cons(99, Nil), Cons(Cons(50, Nil), Cons(Cons(51, Nil), Cons(Cons(10, Nil), Cons(Cons(55, Nil), Nil))))))))))))] = Refl;
+// 100 is behind the last range: a range ends before start + length
+const behindTheRange : Id<List<Int>>[becomes(toSoil, numOfDigits(D1, Cons(D0, Cons(D0, Nil)))), Cons(100, Nil)] = Refl;
+
+// Challenge: "Seed 79, soil 81, fertilizer 81, water 81, light 74, temperature 78, humidity 78, location 82", and the other three
+const seed79 : Id<List<Int>>[onTheWay(mapLines(Seed, planting.maps), two(D7, D9).bin), Cons(81, Cons(81, Cons(81, Cons(74, Cons(78, Cons(78, Cons(82, Nil)))))))] = Refl;
+const seed14 : Id<List<Int>>[onTheWay(mapLines(Seed, planting.maps), two(D1, D4).bin), Cons(14, Cons(53, Cons(49, Cons(42, Cons(42, Cons(43, Cons(43, Nil)))))))] = Refl;
+const seed55 : Id<List<Int>>[onTheWay(mapLines(Seed, planting.maps), two(D5, D5).bin), Cons(57, Cons(57, Cons(53, Cons(46, Cons(82, Cons(82, Cons(86, Nil)))))))] = Refl;
+const seed13 : Id<List<Int>>[onTheWay(mapLines(Seed, planting.maps), two(D1, D3).bin), Cons(13, Cons(52, Cons(41, Cons(34, Cons(34, Cons(35, Cons(35, Nil)))))))] = Refl;
+// Challenge: "find the lowest location number": 7, 6 and 5 become 7, 1 and 3. (For the four seeds above the checker takes too long; the program prints 35, see results.md)
+const three : Almanac = MkAlmanac(Cons(one(D7), Cons(one(D6), Cons(one(D5), Nil))), Map1(Location, Cons(MkLine(one(D3), one(D5), one(D1)), Cons(MkLine(one(D1), one(D6), one(D1)), Nil)), End));
+const threeLowest : Id<String>[report(three), "1"] = Refl;
+
+// Our reading of two lines for one number: 5 is in both ranges, and becomes 1 and 9
+const overlap : List<Line> = Cons(MkLine(one(D9), one(D5), one(D1)), Cons(MkLine(one(D0), one(D4), one(D2)), Nil));
+const bothLines : Id<List<Int>>[becomes(overlap, one(D5)), Cons(1, Cons(9, Nil))] = Refl;
+const notApart : Id<Bool>[apart(overlap), false] = Refl;
+// and in the map of the example no two lines share a number
+const soilApart : Id<Bool>[apart(toSoil), true] = Refl;
+// no seed, no location
+const noSeed : Id<String>[report(MkAlmanac(Nil, planting.maps)), "no location: no seed is listed"] = Refl;
+
+// Helper: read the file, print the answer (part 2 can use it too)
+effect function runDay(text : (Almanac) -> String) -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day05/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(answer(text, exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
+effect function main() -{IO}-> Unit = runDay(report)!
+
+export { Line, MkLine, Converts, MkConverts, Corresponds, Mapped, NotMapped, Through, Maps, End, Map1, Almanac, MkAlmanac, mapLines, runDay }

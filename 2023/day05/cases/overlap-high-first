@@ -1,0 +1,9 @@
+seeds: 5
+
+seed-to-soil map:
+9 5 1
+0 4 2
+
+soil-to-location map:
+3 9 1
+7 1 1

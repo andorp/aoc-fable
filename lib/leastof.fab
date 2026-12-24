@@ -90,4 +90,4 @@ erased function moved(P : (Nat) -> Prop, m : Nat, n : Nat, e : Id<Nat>[m, n]) ->
 erased function orNotThis(P : (Nat) -> Prop, x : Bin, more : List<Bin>, no : (h : P(toNat(x))) -> Absurd, a : Bin, n : Nat, h : P(n), o : Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, Cons(x, more))))
     -> Or(IsTrue(natLeq(toNat(a), n)), ValueIn(n, more)) = orCase(o)((p) => InL(p))((m) => InR(notThis(P, x, more, no, n, h, m)))
 
-export { ValueIn, Tried, Works, Fails, Unsure, LeastOf, LeastIs, NoneHas, Undecided, leastOf }
+export { ValueIn, Tried, Works, Fails, Unsure, LeastOf, LeastIs, NoneHas, Undecided, leastOf, Best, NoBest, BestSoFar, better, notInNil, bestOfAll }

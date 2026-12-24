@@ -1,0 +1,7 @@
+seeds: 5
+
+seed-to-compost map:
+1 5 1
+
+compost-to-location map:
+1 5 1

@@ -300,6 +300,8 @@ place is the sum over the things at that place, and nothing stands off the grid,
 From 2023 Day 4: `common.fab` (`InCommon(xs, ys, both)`: both lists exactly the things on two lists, each once; `sameCommon`: all such lists are equally long; `swapCommon`; `placesAmong`: with nothing twice in ys, counting places is counting things; `common`: the program, a loop,
 for elements that stand for a value, with a test that is right in both directions, `SameValue`), `padded.fab` (`Padded`: a number with the spaces in front of it, so that aligned columns of any width print back; `samePad` with `samePadSound`, `samePadComplete`, `padsText`, `padsGuess`).
 From its part 2: `onward.fab` (`Onward(leads)[xs, js]`: a way through a row of things, each leading to some of those behind it, as a list of steps; `countOnward`: how many ways there are, as a `HowManyOf`, from the last thing to the first, given for each thing the number n of the next things it leads to, `Leads`).
+From 2023 Day 5: `allof.fab` (`AllOf(val, P)`: a list that a program builds, with proofs that everything on it has the property P and that everything with P is on it, repeats allowed, elements standing for things by `val`; `nothingHas`, `onlyOne`,
+`gather`: what some element of a list is related to, a loop; `recast`; `lowest`: the `Least` of them, or a proof that there is none).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -583,7 +585,8 @@ before this place in reading order), so that no two recursive functions are ever
 counted by what is seen of them (several digits of one number around a place), with the place where a number starts as the name that tells whether two digits belong to one number, a list whose type says that it has the values of exactly the things with a property, each once, and a sum over a grid from one statement
 per place (2023 Day 3 part 2), and an intersection as a description (exactly the things on both lists, each once) that many lists fit, all equally long, found by a loop whose invariant is "in common means found or still to come", and an accumulator that carries the equation saying what it is, in place of a
 proof that two recursive functions agree (2023 Day 4), and copies told apart by their history: what is counted is plain data (how one got there), a relation says which
-histories there are, and the number comes from a table over the suffixes, one entry per card, with one loop for the next n entries and for the whole pile (2023 Day 4 part 2).
+histories there are, and the number comes from a table over the suffixes, one entry per card, with one loop for the next n entries and for the whole pile (2023 Day 4 part 2), and "all things with a property" as a list with two proofs, nothing made up and nothing missing, put together
+by one loop at three levels (the lines of a map, the maps in a row, the seeds), where an empty list that misses nothing is itself the proof that a number isn't mapped (2023 Day 5).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2645,6 +2648,16 @@ effect function main() -{IO}-> Unit {
   (cause not isolated); the file without that pin checks in 24 s. Pin derivations of single histories, and a refutation of one that must not be there.
 - **A puzzle's table may count from the other end than the program.** Ours gives the ways that start at each card, the puzzle the instances that end there. Pin sums that both can say (the first k cards alone), not one table as the other.
 - **Check the table of mistakes itself**: our "copies past the end count" first started the places past the end at 1, and seemed to be caught by the example. It isn't.
+
+### The release, 0.48.1 (2023 Day 5)
+
+- **A hypothesis "only this one" should end in a membership, not in an `Id`**, when it is proven by taking a `prop` apart: `(b, p : P(b)) -> Elem<B>[b, Cons(x, Nil)]` checks where `-> Id<B>[b, x]` is ``a proposition eliminates only into a proposition; the
+  exception is an empty one (ex-falso)``. `isIt` (`lib/allof.fab`) makes the membership from the equation, inside the arm.
+- **An empty list that is proven complete is a refutation**: "no line has x" is `full` at `Nil`. A second pass that asks whether anything matched, with its own proof, isn't needed.
+- **A pin's cost can multiply with each element joined.** `report` of the example with one or two of its seeds took a few seconds, with four it hadn't finished after 50 s of `fable check` (cause not isolated). Pin the parts (one chain per seed) and the join on a small instance whose answer is in the middle.
+- **Time checks in CPU seconds when other programs run.** The same file took 43 s, then 16 s of wall time, and we first blamed definitions that cost nothing. `TIMEFORMAT=%U`, with a control in the same batch.
+- **Look where the input never goes.** None of our 20 seeds meets the end of a range, so all three off-by-one ranges print the right answer. The table in the puzzle's text goes through the ends: pin its rows.
+- **A recursion's stand-in for an indexed family**: a guess must return some `Maps[from]` for every `from`, also at the end of a text that stops too early. Give it a value that isn't in the text (`ended`), and printing back refuses it.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -1,0 +1,139 @@
+// lib/allof.fab: all things with a property, as a list that a program builds.
+//
+//     import { AllOf, MkAllOf, nothingHas, onlyOne, isIt, SomeOf, MkSome, someOf, RelatedTo, gather, recast, Lowest, LowestIs, NothingHas, lowest } from "../../lib/allof.fab"
+//
+// Written here (2023 Day 5). `AllOf<B, C>(val, P)`: a list whose elements stand (by `val`) for things with the property P (`sound`), and in which every thing with P
+// is found (`full`). In any order, and a thing may be there more than once: it is what "for all of them" and "the lowest of them" need. To count, take lib/exactly.fab,
+// whose list has each thing once.
+//
+// It is made piece by piece, with no run-time test:
+//   - `nothingHas`, `onlyOne`: from a proof that nothing has P, or that one thing does and nothing else;
+//   - `gather(R, xs, f)`: what some element of xs is related to, from a list for each element. One loop, the lists are pushed onto one stack;
+//   - `recast`: the same list for a property that says the same.
+// `lowest(all)`: the least number with P, with its `Least` (lib/largest.fab), or a proof that there is none. A loop with one comparison in binary per element.
+//
+// Compare lib/leastof.fab: there the list may hold too much, and a test settles each candidate. Here the list is right already.
+
+import { List, Cons, Nil, map, reverseOnto } from "fable:list"
+import { Nat, natLeq } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl } from "fable:id"
+import { Or, InL, InR } from "./prop.fab"
+import { Elem, Here, There, elemStep, elemCase } from "./elem.fab"
+import { Bin, toNat } from "./bin.fab"
+import { Least, MkLeast } from "./largest.fab"
+import { ValueIn, Best, NoBest, BestSoFar, better, notInNil, bestOfAll } from "./leastof.fab"
+
+// ---------------------------------------------------------------------------
+// A1. The list
+// ---------------------------------------------------------------------------
+
+data AllOf<B, C>(val : (C) -> B, P : (B) -> Prop) {
+  MkAllOf(list : List<C>, erased sound : (c : C, m : Elem<C>[c, list]) -> P(val(c)), erased full : (b : B, p : P(b)) -> Elem<B>[b, map<C, B>(val, list)])
+}
+
+erased function noElem<A, P : Prop>(a : A, m : Elem<A>[a, Nil<A>]) -> P = switch m { }
+
+// nothing has the property
+function nothingHas<B, C>(erased val : (C) -> B, erased P : (B) -> Prop, erased none : (b : B, p : P(b)) -> Absurd) -> AllOf<B, C>(val, P) =
+  MkAllOf<B, C, val, P>(Nil<C>, (c, m) => noElem<C, P(val(c))>(c, m), (b, p) => noneIn<B>(b, none(b, p)))
+erased function noneIn<B>(b : B, w : Absurd) -> Elem<B>[b, Nil<B>] = switch w { }
+
+// one thing has it, and nothing else. `only` ends in a membership and not in an equation, because P is a proposition: taking its proof apart may only give
+// another proposition. `isIt` makes the membership from the equation
+function onlyOne<B, C>(erased val : (C) -> B, erased P : (B) -> Prop, c : C, erased has : P(val(c)), erased only : (b : B, p : P(b)) -> Elem<B>[b, Cons<B>(val(c), Nil<B>)]) -> AllOf<B, C>(val, P) =
+  MkAllOf<B, C, val, P>(Cons<C>(c, Nil<C>), (d, m) => theOne<B, C>(val, P, c, d, has, m), only)
+erased function theOne<B, C>(val : (C) -> B, P : (B) -> Prop, c : C, d : C, has : P(val(c)), m : Elem<C>[d, Cons<C>(c, Nil<C>)]) -> P(val(d)) =
+  elemCase<C, P(val(d))>(d, c, Nil<C>, m)((e) => carried<B, C>(val, P, c, d, e)(has))((later) => noElem<C, P(val(d))>(d, later))
+erased function carried<B, C>(val : (C) -> B, P : (B) -> Prop, c : C, d : C, e : Id<C>[d, c]) -> (h : P(val(c))) -> P(val(d)) = switch e { Refl => (h) => h; }
+erased function isIt<B>(b : B, c : B, e : Id<B>[b, c]) -> Elem<B>[b, Cons<B>(c, Nil<B>)] = switch e { Refl => Here; }
+
+// the same list for a property that says the same
+function recast<B, C>(erased val : (C) -> B, erased P : (B) -> Prop, erased Q : (B) -> Prop, erased to : (b : B, p : P(b)) -> Q(b), erased back : (b : B, q : Q(b)) -> P(b),
+    all : AllOf<B, C>(val, P)) -> AllOf<B, C>(val, Q) = switch all {
+  MkAllOf(list, sound, full) => MkAllOf<B, C, val, Q>(list, (c, m) => to(val(c), sound(c, m)), (b, q) => full(b, back(b, q)));
+}
+
+// ---------------------------------------------------------------------------
+// A2. What the elements of a list are related to
+// ---------------------------------------------------------------------------
+
+// some element of xs is related to b
+prop SomeOf<A, B>(R : (A) -> (B) -> Prop, xs : List<A>, b : B) { MkSome(a : A, on : Elem<A>[a, xs], r : R(a)(b)) }
+function RelatedTo<A, B>(R : (A) -> (B) -> Prop, xs : List<A>) -> (B) -> Prop = (b) => SomeOf<A, B>(R, xs, b)
+// the constructor as a lemma, for the places where the checker wants one
+erased function someOf<A, B>(R : (A) -> (B) -> Prop, xs : List<A>, b : B, a : A, on : Elem<A>[a, xs], r : R(a)(b)) -> SomeOf<A, B>(R, xs, b) = MkSome<A, B, R, xs, b>(a, on, r)
+
+// the loop: `rest` is what is left of xs, `acc` holds what the elements before it are related to
+function gather<A, B, C>(erased val : (C) -> B, erased R : (A) -> (B) -> Prop, xs : List<A>, f : (a : A) -> AllOf<B, C>(val, R(a))) -> AllOf<B, C>(val, RelatedTo<A, B>(R, xs)) =
+  gatherOn<A, B, C>(val, R, xs, f, xs, (a, m) => m, Nil<C>, (c, m) => noElem<C, SomeOf<A, B>(R, xs, val(c))>(c, m), (b, s) => InR(s))
+function gatherOn<A, B, C>(erased val : (C) -> B, erased R : (A) -> (B) -> Prop, erased xs : List<A>, f : (a : A) -> AllOf<B, C>(val, R(a)),
+    rest : List<A>, erased within : (a : A, m : Elem<A>[a, rest]) -> Elem<A>[a, xs], acc : List<C>, erased sound : (c : C, m : Elem<C>[c, acc]) -> SomeOf<A, B>(R, xs, val(c)),
+    erased full : (b : B, s : SomeOf<A, B>(R, xs, b)) -> Or(Elem<B>[b, map<C, B>(val, acc)], SomeOf<A, B>(R, rest, b))) -> AllOf<B, C>(val, RelatedTo<A, B>(R, xs)) = switch rest {
+  Nil => MkAllOf<B, C, val, RelatedTo<A, B>(R, xs)>(acc, sound, (b, s) => nothingLeft<A, B>(R, b, map<C, B>(val, acc), full(b, s)));
+  Cons(a, more) => switch f(a) {
+    MkAllOf(ys, soundA, fullA) => gatherOn<A, B, C>(val, R, xs, f, more, (z, m) => within(z, elemStep<A>(z, a, more, m)), reverseOnto<C>(ys, acc),
+      (c, m) => fromEither<A, B, C>(val, R, xs, a, within(a, Here), ys, acc, c, soundA, sound, inPushed<C>(c, ys, acc, m)),
+      (b, s) => oneFurther<A, B, C>(val, R, a, more, ys, acc, b, fullA, full(b, s)));
+  };
+}
+erased function nothingLeft<A, B>(R : (A) -> (B) -> Prop, b : B, bs : List<B>, o : Or(Elem<B>[b, bs], SomeOf<A, B>(R, Nil<A>, b))) -> Elem<B>[b, bs] = switch o {
+  InL(m) => m;
+  InR(s) => switch s { MkSome(a, on, r) => impossible "nothing is in an empty list"; };
+}
+
+// Helper: membership in a list with ys pushed onto it
+erased function inPushed<C>(c : C, ys : List<C>, acc : List<C>, m : Elem<C>[c, reverseOnto<C>(ys, acc)]) -> Or(Elem<C>[c, ys], Elem<C>[c, acc]) = switch ys {
+  Nil => InR(m);
+  Cons(y, t) => pushedStep<C>(c, y, t, acc, inPushed<C>(c, t, Cons<C>(y, acc), m));
+}
+erased function pushedStep<C>(c : C, y : C, t : List<C>, acc : List<C>, o : Or(Elem<C>[c, t], Elem<C>[c, Cons<C>(y, acc)])) -> Or(Elem<C>[c, Cons<C>(y, t)], Elem<C>[c, acc]) = switch o {
+  InL(m) => InL(There(m));
+  InR(m) => elemCase<C, Or(Elem<C>[c, Cons<C>(y, t)], Elem<C>[c, acc])>(c, y, acc, m)((e) => InL(atHead<C>(c, y, t, e)))((later) => InR(later));
+}
+erased function atHead<C>(c : C, y : C, t : List<C>, e : Id<C>[c, y]) -> Elem<C>[c, Cons<C>(y, t)] = switch e { Refl => Here; }
+erased function pushedOld<B, C>(val : (C) -> B, b : B, ys : List<C>, acc : List<C>, m : Elem<B>[b, map<C, B>(val, acc)]) -> Elem<B>[b, map<C, B>(val, reverseOnto<C>(ys, acc))] = switch ys {
+  Nil => m;
+  Cons(y, t) => pushedOld<B, C>(val, b, t, Cons<C>(y, acc), elemStep<B>(b, val(y), map<C, B>(val, acc), m));
+}
+erased function pushedNew<B, C>(val : (C) -> B, b : B, ys : List<C>, acc : List<C>, m : Elem<B>[b, map<C, B>(val, ys)]) -> Elem<B>[b, map<C, B>(val, reverseOnto<C>(ys, acc))] = switch ys {
+  Nil => impossible "nothing is in an empty list";
+  Cons(y, t) => elemCase<B, Elem<B>[b, map<C, B>(val, reverseOnto<C>(t, Cons<C>(y, acc)))]>(b, val(y), map<C, B>(val, t), m)(
+    (e) => pushedOld<B, C>(val, b, t, Cons<C>(y, acc), atHead<B>(b, val(y), map<C, B>(val, acc), e)))(
+    (later) => pushedNew<B, C>(val, b, t, Cons<C>(y, acc), later));
+}
+
+// Helper: one element of xs further
+erased function fromEither<A, B, C>(val : (C) -> B, R : (A) -> (B) -> Prop, xs : List<A>, a : A, on : Elem<A>[a, xs], ys : List<C>, acc : List<C>, c : C,
+    soundA : (c : C, m : Elem<C>[c, ys]) -> R(a)(val(c)), sound : (c : C, m : Elem<C>[c, acc]) -> SomeOf<A, B>(R, xs, val(c)), o : Or(Elem<C>[c, ys], Elem<C>[c, acc])) -> SomeOf<A, B>(R, xs, val(c)) = switch o {
+  InL(m) => someOf<A, B>(R, xs, val(c), a, on, soundA(c, m));
+  InR(m) => sound(c, m);
+}
+erased function oneFurther<A, B, C>(val : (C) -> B, R : (A) -> (B) -> Prop, a : A, more : List<A>, ys : List<C>, acc : List<C>, b : B, fullA : (b : B, r : R(a)(b)) -> Elem<B>[b, map<C, B>(val, ys)],
+    o : Or(Elem<B>[b, map<C, B>(val, acc)], SomeOf<A, B>(R, Cons<A>(a, more), b))) -> Or(Elem<B>[b, map<C, B>(val, reverseOnto<C>(ys, acc))], SomeOf<A, B>(R, more, b)) = switch o {
+  InL(m) => InL(pushedOld<B, C>(val, b, ys, acc, m));
+  InR(s) => switch s {
+    MkSome(z, on, r) => elemCase<A, Or(Elem<B>[b, map<C, B>(val, reverseOnto<C>(ys, acc))], SomeOf<A, B>(R, more, b))>(z, a, more, on)(
+      (e) => InL(pushedNew<B, C>(val, b, ys, acc, fullA(b, sameFirst<A, B>(R, b, z, a, e)(r)))))(
+      (later) => InR(someOf<A, B>(R, more, b, z, later, r)));
+  };
+}
+erased function sameFirst<A, B>(R : (A) -> (B) -> Prop, b : B, z : A, a : A, e : Id<A>[z, a]) -> (r : R(z)(b)) -> R(a)(b) = switch e { Refl => (r) => r; }
+
+// ---------------------------------------------------------------------------
+// A3. The lowest of them
+// ---------------------------------------------------------------------------
+
+data Lowest(P : (Nat) -> Prop) { LowestIs(a : Bin, erased ok : Least(P, toNat(a))) | NothingHas(erased none : (n : Nat, h : P(n)) -> Absurd) }
+
+function lowest(erased P : (Nat) -> Prop, all : AllOf<Nat, Bin>(toNat, P)) -> Lowest(P) = switch all { MkAllOf(list, sound, full) => lowestOn(P, list, sound, NoBest(full)); }
+function lowestOn(erased P : (Nat) -> Prop, rest : List<Bin>, erased sound : (c : Bin, m : Elem<Bin>[c, rest]) -> P(toNat(c)), best : Best(P, rest)) -> Lowest(P) = switch rest {
+  Nil => atEnd(P, best);
+  Cons(x, more) => lowestOn(P, more, (c, m) => sound(c, elemStep<Bin>(c, x, more, m)), better(P, x, more, sound(x, Here), best));
+}
+function atEnd(erased P : (Nat) -> Prop, best : Best(P, Nil)) -> Lowest(P) = switch best {
+  NoBest(all) => NothingHas((n, h) => notInNil(n, all(n, h)));
+  BestSoFar(a, can, others) => LowestIs(a, MkLeast(can, (n, h) => bestOfAll(a, n, others(n, h))));
+}
+
+export { AllOf, MkAllOf, noElem, nothingHas, onlyOne, isIt, recast, SomeOf, MkSome, someOf, RelatedTo, gather, Lowest, LowestIs, NothingHas, lowest }

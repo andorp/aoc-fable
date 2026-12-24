@@ -1,0 +1,7 @@
+seeds: 5
+
+seed-to-soil map:
+1 5 1
+
+water-to-location map:
+1 5 1
