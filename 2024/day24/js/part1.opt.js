@@ -89,6 +89,13 @@ const MkDevice = (starts, gates) => ({ tag: "MkDevice", starts, gates });
 
 const MkSignal = (w, v) => ({ tag: "MkSignal", w, v });
 
+const Combined = (d, names, bits) => "Combined";
+const AllRead = (none) => ({ tag: "AllRead", none });
+const ThenBit = (here, rest) => ({ tag: "ThenBit", here, rest });
+
+const Shows = (d, names, n) => "Shows";
+const MkShows = (v, more, bits, all, value) => ({ tag: "MkShows", v, more, bits, all, value });
+
 const MkAnswer = (n) => ({ tag: "MkAnswer", n });
 
 const MkBits = (bits) => ({ tag: "MkBits", bits });
@@ -1793,6 +1800,10 @@ const zNames = $n$d$n$d$d$n$d$n$d$dlib$dproduct$m$product(zWire, digits, digits)
 
 function startsZ(w) {
   return alnumEq(w.first, OfLetter(Lz));
+}
+
+function Numbered(d, names) {
+  return "(w : Wire, OnDevice(d, w), IsTrue(startsZ(w))) -> Found<Wire>((n : Wire) => wireEq(w, n), names)";
 }
 
 function numberOf(bits) {

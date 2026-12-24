@@ -1,0 +1,35 @@
+x00: 0
+x01: 1
+x02: 1
+x03: 0
+x04: 0
+y00: 1
+y01: 0
+y02: 1
+y03: 1
+y04: 1
+
+x04 XOR y04 -> t1q
+y03 XOR x03 -> l31
+x01 AND y01 -> l4d
+x00 XOR y00 -> gb8
+x02 XOR y02 -> f9u
+rj5 OR g9o -> z05
+x02 AND y02 -> rj5
+tzt XOR db3 -> z01
+x03 AND y03 -> w35
+gxs OR g64 -> oqk
+db3 AND tzt -> m6j
+gb8 AND f9u -> g64
+x00 AND y00 -> tzt
+l31 XOR oqk -> z03
+t1q OR l4d -> z00
+qsb AND m6j -> gxs
+l31 AND oqk -> gct
+w35 OR gct -> g9o
+x04 AND y04 -> qsb
+gb8 XOR f9u -> z02
+m6j XOR qsb -> z04
+y01 XOR x01 -> db3
+x00 AND y01 -> aaa
+aaa XOR aaa -> aab

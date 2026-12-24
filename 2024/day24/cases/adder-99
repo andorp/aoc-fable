@@ -1,0 +1,691 @@
+x00: 0
+x01: 1
+x02: 1
+x03: 0
+x04: 0
+x05: 0
+x06: 0
+x07: 0
+x08: 0
+x09: 0
+x10: 0
+x11: 0
+x12: 0
+x13: 0
+x14: 0
+x15: 1
+x16: 0
+x17: 1
+x18: 0
+x19: 1
+x20: 1
+x21: 0
+x22: 1
+x23: 1
+x24: 1
+x25: 1
+x26: 1
+x27: 0
+x28: 1
+x29: 0
+x30: 1
+x31: 1
+x32: 1
+x33: 0
+x34: 1
+x35: 1
+x36: 1
+x37: 1
+x38: 1
+x39: 0
+x40: 0
+x41: 1
+x42: 0
+x43: 0
+x44: 0
+x45: 1
+x46: 0
+x47: 1
+x48: 1
+x49: 1
+x50: 0
+x51: 0
+x52: 1
+x53: 1
+x54: 1
+x55: 1
+x56: 0
+x57: 0
+x58: 1
+x59: 0
+x60: 0
+x61: 1
+x62: 0
+x63: 0
+x64: 0
+x65: 1
+x66: 0
+x67: 0
+x68: 0
+x69: 1
+x70: 0
+x71: 1
+x72: 1
+x73: 0
+x74: 1
+x75: 0
+x76: 1
+x77: 0
+x78: 1
+x79: 1
+x80: 0
+x81: 0
+x82: 1
+x83: 0
+x84: 1
+x85: 1
+x86: 1
+x87: 0
+x88: 0
+x89: 0
+x90: 0
+x91: 0
+x92: 0
+x93: 0
+x94: 1
+x95: 1
+x96: 0
+x97: 1
+x98: 1
+y00: 1
+y01: 1
+y02: 0
+y03: 0
+y04: 1
+y05: 0
+y06: 0
+y07: 1
+y08: 0
+y09: 0
+y10: 1
+y11: 0
+y12: 1
+y13: 0
+y14: 0
+y15: 1
+y16: 0
+y17: 0
+y18: 0
+y19: 1
+y20: 0
+y21: 1
+y22: 1
+y23: 0
+y24: 0
+y25: 0
+y26: 0
+y27: 1
+y28: 1
+y29: 0
+y30: 1
+y31: 0
+y32: 0
+y33: 1
+y34: 0
+y35: 1
+y36: 1
+y37: 1
+y38: 1
+y39: 0
+y40: 1
+y41: 0
+y42: 1
+y43: 0
+y44: 1
+y45: 1
+y46: 1
+y47: 1
+y48: 0
+y49: 1
+y50: 0
+y51: 1
+y52: 1
+y53: 1
+y54: 1
+y55: 0
+y56: 0
+y57: 1
+y58: 1
+y59: 1
+y60: 0
+y61: 1
+y62: 1
+y63: 0
+y64: 1
+y65: 0
+y66: 1
+y67: 1
+y68: 0
+y69: 0
+y70: 1
+y71: 1
+y72: 1
+y73: 1
+y74: 0
+y75: 0
+y76: 0
+y77: 1
+y78: 1
+y79: 1
+y80: 0
+y81: 0
+y82: 0
+y83: 1
+y84: 0
+y85: 1
+y86: 0
+y87: 1
+y88: 0
+y89: 0
+y90: 0
+y91: 1
+y92: 1
+y93: 0
+y94: 0
+y95: 1
+y96: 1
+y97: 0
+y98: 0
+
+x75 XOR y75 -> jjl
+uvg OR jfg -> iyl
+jg0 XOR erx -> z64
+ugk OR bms -> th4
+x26 AND y26 -> ifm
+jol XOR vm9 -> z38
+x35 AND y35 -> g3a
+fyh XOR djg -> z10
+x89 XOR y89 -> pji
+x70 XOR y70 -> pjd
+m2w XOR qgs -> z58
+x89 AND y89 -> t3q
+y93 AND x93 -> hi2
+y14 AND x14 -> sp8
+hi9 OR jds -> iku
+pji AND uqn -> akp
+hpo AND w95 -> wqg
+hgf XOR q8f -> z71
+x28 XOR y28 -> az3
+w95 XOR hpo -> z05
+lvp OR wqg -> dhe
+twn OR k67 -> a4o
+oat AND lhe -> aw1
+y08 AND x08 -> pfx
+la0 XOR pel -> z60
+bnp OR tzz -> qwx
+y60 XOR x60 -> pel
+cc7 AND do2 -> ui3
+y57 XOR x57 -> ufe
+x49 XOR y49 -> tgi
+km2 XOR pei -> z07
+y53 AND x53 -> i2c
+x41 AND y41 -> ujh
+ntn AND k2e -> moz
+qvg OR azz -> v7d
+wup XOR bb4 -> z08
+nv8 AND hqe -> na8
+vwd OR hhk -> h2t
+y07 XOR x07 -> q8f
+kmk OR ddj -> sio
+ml0 XOR smw -> z24
+sp8 OR o12 -> gv2
+svv XOR kb9 -> z85
+x47 AND y47 -> gjc
+vw2 AND ctb -> otd
+hqe XOR nv8 -> z03
+f6j XOR oj7 -> z43
+y25 AND x25 -> n8h
+u3c AND oqy -> az4
+y23 AND x23 -> go7
+pls OR apk -> vm9
+ntn XOR k2e -> z91
+t4p AND kel -> bix
+pjd XOR iyl -> z70
+x37 AND y37 -> pls
+x14 XOR y14 -> owe
+x44 AND y44 -> e84
+s0u XOR cl3 -> z11
+oqy XOR u3c -> z94
+dms AND tnw -> wqz
+x74 XOR y74 -> sa1
+t3q OR akp -> o2f
+n9e OR vrb -> h06
+g5w XOR rdv -> z18
+g3a OR tlq -> q1l
+x66 AND y66 -> vrb
+y95 AND x95 -> rg2
+pk9 OR w52 -> mf3
+x47 XOR y47 -> ftv
+nol OR kh6 -> z99
+y20 XOR x20 -> iqx
+x09 XOR y09 -> hoy
+wzj XOR h06 -> z67
+x45 AND y45 -> m1k
+x82 XOR y82 -> tfr
+x46 XOR y46 -> cas
+x74 AND y74 -> n4s
+gan OR bix -> cjr
+h76 XOR q1l -> z36
+ri7 OR dqd -> eo1
+x66 XOR y66 -> jmh
+snl OR n94 -> la0
+y32 AND x32 -> dld
+hoy XOR e91 -> z09
+soc AND g7r -> v38
+y85 XOR x85 -> kb9
+jg0 AND erx -> cw8
+x91 XOR y91 -> k2e
+ejw OR vco -> nqu
+y30 XOR x30 -> ctb
+y91 AND x91 -> o7k
+l0q XOR az3 -> z28
+y00 XOR x00 -> z00
+uop AND mi8 -> tzz
+y07 AND x07 -> eeo
+q1l AND h76 -> cxw
+vhz XOR lvs -> z69
+vl9 XOR o2f -> z90
+th4 AND aqp -> uya
+sxe AND nqu -> kh6
+wdu XOR ef9 -> z97
+x64 XOR y64 -> erx
+sy9 OR i1n -> rug
+y05 XOR x05 -> hpo
+nv4 XOR l8o -> z26
+f4a AND mo1 -> ioa
+qw9 OR hu9 -> vw2
+x29 XOR y29 -> a1l
+d0b AND s4c -> obm
+y00 AND x00 -> cku
+v5n OR p2l -> cl7
+fyh AND djg -> ca4
+di0 OR kkz -> hqe
+pr9 XOR ufe -> z57
+ctb XOR vw2 -> z30
+y17 XOR x17 -> dms
+y03 AND x03 -> uan
+y11 AND x11 -> bms
+y73 XOR x73 -> g8i
+y85 AND x85 -> f04
+x77 AND y77 -> cq6
+cjr AND nex -> pqj
+y78 AND x78 -> ga1
+dvm OR l5j -> ojx
+x48 AND y48 -> ri7
+voa OR pfa -> svv
+x93 XOR y93 -> nex
+x23 XOR y23 -> voa
+x94 AND y94 -> wpi
+x31 AND y31 -> vml
+o2f AND vl9 -> ecl
+rpe XOR ugj -> z19
+ggy AND ves -> gn3
+x19 XOR y19 -> ugj
+x98 AND y98 -> nol
+x76 XOR y76 -> uop
+y76 AND x76 -> bnp
+x36 AND y36 -> vhv
+qmr OR uya -> k88
+y86 AND x86 -> h4u
+nlj AND gv2 -> vez
+f04 OR bla -> jbl
+y05 AND x05 -> lvp
+chz OR cva -> wdu
+um8 OR w5p -> kzj
+rug XOR sa1 -> z74
+i2n XOR p9q -> z32
+y59 AND x59 -> snl
+o6c XOR mxa -> z68
+ql8 AND k69 -> nep
+o39 AND fap -> cap
+w0f XOR cl7 -> z61
+vb7 XOR h2t -> z55
+o7k OR moz -> t4p
+a4o AND ujh -> dvm
+sj0 OR nnm -> do2
+jmh AND gdc -> n9e
+tnf OR ioa -> gdc
+y16 XOR x16 -> vo2
+hq6 AND qj9 -> d24
+ugj AND rpe -> c8o
+l4k OR keu -> vor
+x82 AND y82 -> ddv
+jbl AND v1r -> d67
+x29 AND y29 -> qw9
+y44 XOR x44 -> qo1
+y90 AND x90 -> lc4
+iqx XOR r72 -> z20
+x65 AND y65 -> tnf
+x63 XOR y63 -> o39
+q8l OR bzn -> nkd
+ui3 OR rxb -> ggy
+y97 XOR x97 -> ef9
+u8p OR sup -> fap
+u7n XOR t2o -> z81
+kpx OR o5x -> mxa
+y88 XOR x88 -> d0b
+wup AND bb4 -> cme
+tf3 OR cap -> jg0
+x71 XOR y71 -> km2
+x27 AND y27 -> lbq
+q4w XOR ojx -> z51
+tl6 XOR tfr -> z82
+y69 XOR x69 -> vhz
+y83 AND x83 -> wpb
+y83 XOR x83 -> rtl
+x53 XOR y53 -> mk2
+x92 AND y92 -> gan
+m0m AND tgk -> dgf
+y06 AND x06 -> vxb
+x06 XOR y06 -> ano
+x65 XOR y65 -> f4a
+fr0 OR k8t -> pr9
+y86 XOR x86 -> v1r
+m7s XOR t86 -> z48
+gn3 OR go7 -> smw
+y56 XOR x56 -> jce
+c2p OR mqb -> dus
+ku7 XOR cas -> z46
+x96 XOR y96 -> j77
+r5j OR vxb -> pei
+cl3 AND s0u -> ugk
+c43 AND vo2 -> q8r
+i3d AND r9h -> n94
+q91 AND gzp -> ab6
+y43 AND x43 -> fpu
+x25 XOR y25 -> gzp
+oa4 OR c8c -> rpe
+sxe XOR nqu -> z98
+x15 XOR y15 -> qvg
+x40 XOR y40 -> tc6
+x79 XOR y79 -> k69
+rtl AND f4q -> k4c
+y88 AND x88 -> teo
+caa XOR sgx -> z31
+ggy XOR ves -> z23
+hoy AND e91 -> uoe
+eo1 AND tgi -> k67
+gjc OR mxt -> m7s
+sio AND a1l -> hu9
+x28 AND y28 -> ddj
+tgi XOR eo1 -> z49
+y16 AND x16 -> c6n
+y58 AND x58 -> o9n
+r16 OR r5z -> mi8
+u33 OR vez -> c43
+cl7 AND w0f -> h3x
+g4d OR io2 -> dti
+dus XOR mzb -> z39
+y72 XOR x72 -> t64
+tfr AND tl6 -> p1p
+y38 XOR x38 -> jol
+rtl XOR f4q -> z83
+efp OR dld -> v1d
+x26 XOR y26 -> l8o
+teo OR obm -> uqn
+x31 XOR y31 -> sgx
+y22 AND x22 -> rxb
+pei AND km2 -> u5d
+x61 XOR y61 -> w0f
+pbs AND v7d -> di0
+fhg OR q9l -> knx
+x17 AND y17 -> u44
+i33 OR o9n -> i3d
+x87 AND y87 -> q9g
+k69 XOR ql8 -> z79
+y87 XOR x87 -> if6
+fpu OR wbr -> r46
+x18 AND y18 -> c8c
+y01 XOR x01 -> pxp
+iyl AND pjd -> wld
+x02 AND y02 -> kkz
+cas AND ku7 -> ktl
+y62 AND x62 -> sup
+knx XOR mk2 -> z53
+iia XOR k88 -> z13
+x39 AND y39 -> hq0
+dgf OR ted -> w95
+wld OR fvl -> hgf
+g8i XOR mf3 -> z73
+y33 XOR x33 -> pun
+ca4 OR pg3 -> cl3
+aqp XOR th4 -> z12
+r46 AND qo1 -> ove
+e84 OR ove -> qj9
+hw6 OR lvf -> tl6
+ddv OR p1p -> f4q
+y55 XOR x55 -> vb7
+vhz AND lvs -> uvg
+g7r XOR soc -> z80
+y20 AND x20 -> jds
+f01 OR i2c -> opz
+y46 AND x46 -> l5q
+x13 AND y13 -> bzn
+x63 AND y63 -> tf3
+x95 XOR y95 -> cdv
+y78 XOR x78 -> oat
+azl OR h3x -> van
+nkd AND owe -> o12
+hi2 OR pqj -> u3c
+opz XOR akf -> z54
+x30 AND y30 -> g7f
+kzj XOR ggr -> z42
+dti XOR jce -> z56
+x61 AND y61 -> azl
+y10 XOR x10 -> djg
+nep OR szi -> g7r
+x09 AND y09 -> j18
+y15 AND x15 -> u33
+lhe XOR oat -> z78
+t64 AND h1s -> pk9
+ds8 AND j77 -> cva
+x42 AND y42 -> h3z
+m1j OR wwd -> lvs
+ku6 XOR van -> z62
+y22 XOR x22 -> cc7
+y34 XOR x34 -> f05
+vo2 XOR c43 -> z16
+ftv XOR gl6 -> z47
+x92 XOR y92 -> kel
+x67 AND y67 -> o5x
+vhv OR cxw -> j0o
+pfx OR cme -> e91
+y52 XOR x52 -> jyq
+y02 XOR x02 -> pbs
+uqn XOR pji -> z89
+ab6 OR n8h -> nv4
+jxj XOR cdv -> z95
+rg2 OR ou4 -> ds8
+nkd XOR owe -> z14
+ecl OR lc4 -> ntn
+x56 AND y56 -> fr0
+knx AND mk2 -> f01
+x50 AND y50 -> l5j
+f6j AND oj7 -> wbr
+c6n OR q8r -> tnw
+k4c OR wpb -> f1x
+ujh XOR a4o -> z50
+x32 XOR y32 -> p9q
+i3d XOR r9h -> z59
+uxi OR aug -> ihx
+jyq AND ihx -> fhg
+m1k OR d24 -> ku7
+kfq XOR qwx -> z77
+aw1 OR ga1 -> ql8
+x12 XOR y12 -> aqp
+p6l OR ifm -> lkw
+hgf AND q8f -> c2x
+x48 XOR y48 -> t86
+x72 AND y72 -> w52
+x60 AND y60 -> p2l
+b77 XOR j0o -> z37
+l5q OR ktl -> gl6
+r3b OR a99 -> jmm
+q4w AND ojx -> aug
+y42 XOR x42 -> ggr
+x13 XOR y13 -> iia
+cis XOR lkw -> z27
+f05 AND knf -> l4k
+ml0 AND smw -> hkb
+kfq AND qwx -> dab
+sgx AND caa -> qcy
+kel XOR t4p -> z92
+h2t AND vb7 -> io2
+van AND ku6 -> u8p
+ufe AND pr9 -> nrj
+c8o OR mea -> r72
+cq6 OR dab -> lhe
+x59 XOR y59 -> r9h
+qj9 XOR hq6 -> z45
+y43 XOR x43 -> oj7
+x04 XOR y04 -> m0m
+vor AND k6f -> tlq
+y64 AND x64 -> kip
+dti AND jce -> k8t
+bdh AND f1x -> pfa
+jjl XOR n34 -> z75
+ds8 XOR j77 -> z96
+lkw AND cis -> svy
+pun XOR v1d -> z33
+kb9 AND svv -> bla
+i2n AND p9q -> efp
+y24 AND x24 -> v7u
+x27 XOR y27 -> cis
+eez OR ro1 -> knf
+x45 XOR y45 -> hq6
+uop XOR mi8 -> z76
+y55 AND x55 -> g4d
+y68 XOR x68 -> o6c
+y19 AND x19 -> mea
+svy OR lbq -> l0q
+x39 XOR y39 -> mzb
+x40 AND y40 -> a99
+sio XOR a1l -> z29
+x01 AND y01 -> nlj
+wzj AND h06 -> kpx
+x73 AND y73 -> i1n
+dhe XOR ano -> z06
+fap XOR o39 -> z63
+y10 AND x10 -> pg3
+u5d OR eeo -> bb4
+y69 AND x69 -> jfg
+x80 XOR y80 -> soc
+vm9 AND jol -> c2p
+v7u OR hkb -> q91
+y18 XOR x18 -> g5w
+uoe OR j18 -> fyh
+t2o AND u7n -> hw6
+dhe AND ano -> r5j
+x21 XOR y21 -> i38
+y12 AND x12 -> qmr
+eax XOR tc6 -> z40
+amy OR h3z -> f6j
+y11 XOR x11 -> s0u
+sz1 XOR if6 -> z87
+x96 AND y96 -> chz
+wdu AND ef9 -> vco
+y38 AND x38 -> mqb
+nrj OR fov -> m2w
+kzj AND ggr -> amy
+y97 AND x97 -> ejw
+nex XOR cjr -> z93
+x57 AND y57 -> fov
+f4a XOR mo1 -> z65
+x90 XOR y90 -> vl9
+f05 XOR knf -> z34
+ftv AND gl6 -> mxt
+x21 AND y21 -> nnm
+jmh XOR gdc -> z66
+n34 AND jjl -> r16
+gzp XOR q91 -> z25
+y94 XOR x94 -> oqy
+y84 XOR x84 -> bdh
+sa1 AND rug -> egs
+d0b XOR s4c -> z88
+if6 AND sz1 -> a46
+x49 AND y49 -> twn
+y51 XOR x51 -> q4w
+vml OR qcy -> i2n
+t86 AND m7s -> dqd
+x54 AND y54 -> hhk
+x71 AND y71 -> mse
+iqx AND r72 -> hi9
+jyq XOR ihx -> z52
+iku XOR i38 -> z21
+y34 AND x34 -> keu
+y58 XOR x58 -> qgs
+i38 AND iku -> sj0
+cc7 XOR do2 -> z22
+la0 AND pel -> v5n
+bv8 XOR jmm -> z41
+bdh XOR f1x -> z84
+x62 XOR y62 -> ku6
+y81 AND x81 -> lvf
+pun AND v1d -> ro1
+j0o AND b77 -> apk
+wpi OR az4 -> jxj
+x77 XOR y77 -> kfq
+d67 OR h4u -> sz1
+y36 XOR x36 -> h76
+x67 XOR y67 -> wzj
+opz AND akf -> vwd
+tc6 AND eax -> r3b
+y51 AND x51 -> uxi
+g7f OR otd -> caa
+jxj AND cdv -> ou4
+x04 AND y04 -> ted
+uan OR na8 -> tgk
+vor XOR k6f -> z35
+mxa AND o6c -> m1j
+dus AND mzb -> d6w
+m2w AND qgs -> i33
+x84 AND y84 -> ves
+bv8 AND jmm -> um8
+dms XOR tnw -> z17
+az3 AND l0q -> kmk
+x35 XOR y35 -> k6f
+wqz OR u44 -> rdv
+v38 OR pps -> u7n
+y37 XOR x37 -> b77
+y54 XOR x54 -> akf
+cku AND pxp -> azz
+tgk XOR m0m -> z04
+jbl XOR v1r -> z86
+y52 AND x52 -> q9l
+y98 XOR x98 -> sxe
+r46 XOR qo1 -> z44
+gv2 XOR nlj -> z15
+k88 AND iia -> q8l
+y75 AND x75 -> r5z
+cw8 OR kip -> mo1
+x08 XOR y08 -> wup
+x41 XOR y41 -> bv8
+q9g OR a46 -> s4c
+y03 XOR x03 -> nv8
+t64 XOR h1s -> z72
+n4s OR egs -> n34
+x79 AND y79 -> szi
+y24 XOR x24 -> ml0
+hq0 OR d6w -> eax
+x50 XOR y50 -> w5p
+nv4 AND l8o -> p6l
+v7d XOR pbs -> z02
+c2x OR mse -> h1s
+mf3 AND g8i -> sy9
+cku XOR pxp -> z01
+y33 AND x33 -> eez
+x80 AND y80 -> pps
+x70 AND y70 -> fvl
+x81 XOR y81 -> t2o
+g5w AND rdv -> oa4
+y68 AND x68 -> wwd

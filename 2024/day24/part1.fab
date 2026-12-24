@@ -214,3 +214,5 @@ const stray : Device = MkDevice(Cons(MkStart(zWire(D0, D0), true), Cons(MkStart(
 erased function strayShowsNothing(n : Int, s : Shows(stray, zNames, n)) -> Absurd = switch s { MkShows(v, more, bits, all, value) => zabNotFound(all(zab, OfStart(There(Here)), trivial)); }
 erased function zabNotFound(f : Found<Wire>((n : Wire) => wireEq(zab, n), zNames)) -> Absurd = switch f { MkFound(n, m, ok) =>
   notBoth(wireEq(zab, n), ok, allWithElem<Wire>((k : Wire) => not(wireEq(zab, k)), zNames, n, m)(trivial)); }
+
+export { zWire, zNames, Combined, AllRead, ThenBit, Numbered, numberOf, Shows, MkShows, oneNumber, notAmong, noneAmong, numbered, numberedIs, startsZ }

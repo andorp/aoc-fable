@@ -1,0 +1,19 @@
+x00: 0
+x01: 1
+x02: 1
+y00: 0
+y01: 1
+y02: 0
+
+y00 XOR x00 -> z00
+y00 AND x00 -> kkz
+x01 AND y01 -> z03
+cku XOR pxp -> v7d
+pbs AND v7d -> di0
+di0 OR kkz -> qvg
+v7d XOR pbs -> z02
+x02 AND y02 -> cku
+qvg OR azz -> z01
+cku AND pxp -> azz
+y02 XOR x02 -> pxp
+y01 XOR x01 -> pbs

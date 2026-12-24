@@ -1,0 +1,19 @@
+x00: 1
+x01: 0
+x02: 1
+y00: 0
+y01: 1
+y02: 0
+
+gb8 XOR f9u -> z01
+x00 XOR y00 -> g64
+x02 XOR y02 -> gxs
+gb8 AND f9u -> z00
+x02 AND y02 -> f9u
+x00 AND y00 -> tzt
+tzt XOR db3 -> z02
+y01 XOR x01 -> db3
+x01 AND y01 -> t1q
+t1q OR l4d -> gb8
+gxs OR g64 -> z03
+db3 AND tzt -> l4d

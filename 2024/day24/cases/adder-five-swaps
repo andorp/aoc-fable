@@ -1,0 +1,40 @@
+x00: 1
+x01: 1
+x02: 0
+x03: 1
+x04: 1
+x05: 0
+y00: 0
+y01: 1
+y02: 1
+y03: 1
+y04: 1
+y05: 0
+
+lvp OR wqg -> z06
+y01 XOR x01 -> lvp
+m0m AND tgk -> dgf
+qvg OR azz -> w95
+y03 AND x03 -> uan
+y00 AND x00 -> cku
+pbs AND v7d -> di0
+hpo AND w95 -> hqe
+x01 AND y01 -> pbs
+x04 XOR y04 -> m0m
+hqe XOR nv8 -> tgk
+tgk XOR m0m -> z04
+w95 XOR hpo -> z05
+nv8 AND hqe -> na8
+y00 XOR x00 -> z00
+y02 XOR x02 -> qvg
+y05 XOR x05 -> hpo
+uan OR na8 -> z03
+di0 OR kkz -> wqg
+cku XOR pxp -> z01
+dgf OR ted -> v7d
+y05 AND x05 -> pxp
+cku AND pxp -> azz
+x02 AND y02 -> kkz
+x04 AND y04 -> ted
+v7d XOR pbs -> z02
+y03 XOR x03 -> nv8

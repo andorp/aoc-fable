@@ -7,12 +7,26 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 6997 lines, `js/part1.opt.js`: 1917 lines.
+`js/part1.js`: 6997 lines, `js/part1.opt.js`: 1928 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `2024` | same | same |
 | `input` | `48508229772400` | same | same |
+| `cases/adder-3` | `12` | same | same |
+| `cases/adder-5` | `47` | same | same |
+| `cases/adder-99` | `661444088520405664408684172309` | same | same |
+| `cases/adder-extra-gate` | `47` | same | same |
+| `cases/adder-extra-z` | `47` | same | same |
+| `cases/adder-five-swaps` | `105` | same | same |
+| `cases/adder-gate-on-start` | `refused: a wire gets two different values, or the search missed one` | same | same |
+| `cases/adder-no-swap` | `19` | same | same |
+| `cases/adder-odd-input` | `47` | same | same |
+| `cases/adder-other-start` | `47` | same | same |
+| `cases/adder-three-swaps` | `54` | same | same |
+| `cases/adder-two-answers` | `12` | same | same |
+| `cases/adder-wire-twice` | `47` | same | same |
+| `cases/adder-z-other-name` | `refused: a wire starts with z and isn't z and two digits` | same | same |
 | `cases/all-hundred` | `1267650600228229401496703205375` | same | same |
 | `cases/all-zero` | `0` | same | same |
 | `cases/bad-gate` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
@@ -40,5 +54,55 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/z-in-a-loop` | `refused: a wire that starts with z never gets a value, or a number is left out between two of them` | same | same |
 | `cases/z-other-name` | `refused: a wire starts with z and isn't z and two digits` | same | same |
 | `cases/z-undriven` | `refused: a wire that starts with z never gets a value, or a number is left out between two of them` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 7961 lines, `js/part2.opt.js`: 2782 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `refused: found no four swaps that make it add` | same | same |
+| `input` | `cqr,ncd,nfj,qnw,vkg,z15,z20,z37` | same | same |
+| `cases/adder-3` | `cku,kkz,pbs,pxp,qvg,v7d,z01,z03` | same | same |
+| `cases/adder-5` | `g9o,gb8,gxs,m6j,qsb,rj5,t1q,z00` | same | same |
+| `cases/adder-99` | `km2,nlj,q8f,qvg,ujh,ves,voa,w5p` | same | same |
+| `cases/adder-extra-gate` | `g9o,gb8,gxs,m6j,qsb,rj5,t1q,z00` | same | same |
+| `cases/adder-extra-z` | `refused: after the swaps the gates are not an adder` | same | same |
+| `cases/adder-five-swaps` | `refused: found no four swaps that make it add` | same | same |
+| `cases/adder-gate-on-start` | `refused: two gates write to one wire, or a gate writes to a wire that starts with a value` | same | same |
+| `cases/adder-no-swap` | `refused: fewer than four swaps make it add` | same | same |
+| `cases/adder-odd-input` | `refused: found no four swaps that make it add` | same | same |
+| `cases/adder-other-start` | `g9o,gb8,gxs,m6j,qsb,rj5,t1q,z00` | same | same |
+| `cases/adder-three-swaps` | `refused: fewer than four swaps make it add` | same | same |
+| `cases/adder-two-answers` | `refused: more than one set of swaps makes it add` | same | same |
+| `cases/adder-wire-twice` | `refused: two gates write to one wire, or a gate writes to a wire that starts with a value` | same | same |
+| `cases/adder-z-other-name` | `refused: a wire starts with z and isn't z and two digits` | same | same |
+| `cases/all-hundred` | `refused: found no four swaps that make it add` | same | same |
+| `cases/all-zero` | `refused: found no four swaps that make it add` | same | same |
+| `cases/bad-gate` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/bad-value` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/beyond-doubles` | `refused: found no four swaps that make it add` | same | same |
+| `cases/capital-name` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/empty` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/gap` | `refused: found no four swaps that make it add` | same | same |
+| `cases/inputs-later` | `refused: found no four swaps that make it add` | same | same |
+| `cases/long-name` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/loop-aside` | `refused: found no four swaps that make it add` | same | same |
+| `cases/lower-case-gate` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/no-blank-line` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/no-final-newline` | `refused: found no four swaps that make it add` | same | same |
+| `cases/no-gates` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/no-z-at-all` | `refused: found no four swaps that make it add` | same | same |
+| `cases/no-z00` | `refused: found no four swaps that make it add` | same | same |
+| `cases/same-wire-twice` | `refused: found no four swaps that make it add` | same | same |
+| `cases/similar-names` | `refused: found no four swaps that make it add` | same | same |
+| `cases/small-example` | `refused: found no four swaps that make it add` | same | same |
+| `cases/start-on-output` | `refused: found no four swaps that make it add` | same | same |
+| `cases/start-twice` | `refused: found no four swaps that make it add` | same | same |
+| `cases/two-that-agree` | `refused: found no four swaps that make it add` | same | same |
+| `cases/two-values` | `refused: found no four swaps that make it add` | same | same |
+| `cases/z-in-a-loop` | `refused: found no four swaps that make it add` | same | same |
+| `cases/z-other-name` | `refused: found no four swaps that make it add` | same | same |
+| `cases/z-undriven` | `refused: found no four swaps that make it add` | same | same |
 
 **All builds agree with `fable run`.**

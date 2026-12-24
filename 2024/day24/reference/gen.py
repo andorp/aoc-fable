@@ -4,6 +4,7 @@
     python3 2024/day24/reference/gen.py random SEED     # a few gates, often with a broken promise
     python3 2024/day24/reference/gen.py chain N         # x00 through N gates in a row into z00 (N <= 29808: names have three characters)
     python3 2024/day24/reference/gen.py wide N          # N gates that all read x00 and y00, in 46 z wires
+    python3 2024/day24/reference/gen.py adder BITS SEED [SWAPS]   # part 2: a shuffled adder with 4 (or SWAPS) pairs of outputs exchanged
 
 `random` keeps some z wires in order, and with small probabilities adds a gate that closes a loop, a second gate or start for a wire,
 a z wire out of order or a name like zab. Lines are shuffled, so gates come before their inputs. The other
@@ -51,6 +52,51 @@ def small(seed):
     return device(starts, gates)
 
 
+def adder(bits, seed, swaps=4):
+    return scrambled(bits, seed, swaps)[0]
+
+
+def scrambled(bits, seed, swaps=4):
+    """a ripple-carry adder, some outputs exchanged, and the names of those. No gate depends on itself afterwards"""
+    r = random.Random(seed)
+    free = list(names())
+    r.shuffle(free)
+    free = iter(w for w in free if w[0] not in "xyz")
+    gates, carry = [], None
+    for i in range(bits):
+        x, y, z = f"x{i:02}", f"y{i:02}", f"z{i:02}"
+        if i == 0:
+            carry = next(free) if bits > 1 else "z01"
+            gates += [(x, "XOR", y, z), (x, "AND", y, carry)]
+            continue
+        half, made, passed = next(free), next(free), next(free)
+        after = next(free) if i + 1 < bits else f"z{bits:02}"
+        gates += [(x, "XOR", y, half), (x, "AND", y, made), (half, "XOR", carry, z), (half, "AND", carry, passed), (made, "OR", passed, after)]
+        carry = after
+    gates = [(b, op, a, c) if r.random() < 0.5 else (a, op, b, c) for a, op, b, c in gates]
+    while True:
+        out = [g[3] for g in gates]
+        moved = r.sample(range(len(gates)), 2 * swaps)
+        for p, q in zip(*[iter(moved)] * 2):
+            out[p], out[q] = out[q], out[p]
+        new = [(a, op, b, c) for (a, op, b, _), c in zip(gates, out)]
+        if ordered(new):
+            break
+    r.shuffle(new)
+    return device([(f"{l}{i:02}", r.randint(0, 1)) for l in "xy" for i in range(bits)], new), ",".join(sorted(gates[m][3] for m in moved))
+
+
+def ordered(gates):
+    """is there no loop?"""
+    wait = {c: {a, b} for a, _, b, c in gates}
+    while True:
+        ready = [c for c, needs in wait.items() if not needs & wait.keys()]
+        if not ready:
+            return not wait
+        for c in ready:
+            del wait[c]
+
+
 def names():
     for a in SIGNS[:23]:
         for b in SIGNS:
@@ -77,4 +123,5 @@ def wide(n):
 
 
 if __name__ == "__main__":
-    sys.stdout.write({"random": small, "chain": chain, "wide": wide}[sys.argv[1]](int(sys.argv[2])))
+    kind, numbers = sys.argv[1], [int(a) for a in sys.argv[2:]]
+    sys.stdout.write({"random": small, "chain": chain, "wide": wide, "adder": adder}[kind](*numbers))

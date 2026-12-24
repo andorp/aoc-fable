@@ -553,7 +553,8 @@ its loop's invariant a claim about every key at once (absent keys included, sinc
 no set is counted twice and none is left out, a sum over all the names there can be, so that no list made from the input needs a proof, and tables that the proofs know only by the law of writing to them (2024 Day 23), and "the largest, and the only one" from a search that is proven
 to miss nothing, by an invariant about every list there is (under the limit, or part of the best), with a tie as a second constructor of the answer, and fuel whose running out is a contradiction (2024 Day 23 part 2), and
 the settled state of a circuit as a least relation, with values that carry their derivation (nothing made up, by construction, so the marks need no rank) and one closure test for the rest (nothing missing, one value per wire), and a read-out that may end only
-where no later name is in the input (2024 Day 24).
+where no later name is in the input (2024 Day 24), and a claim about every input of a circuit (2^90 assignments of bits, a Π type over a function from wires to bits) from a hint that names the wires inside each
+bit of an adder, tested by looking its gates up and read back by an induction over the bits, with one value per wire from the wiring alone, and with the puzzle's promise that its solution is the only one named as unproven and tested by enumeration on small instances (2024 Day 24 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2518,6 +2519,17 @@ effect function main() -{IO}-> Unit {
 - **0.48.1 turns `eq` on `String` into an `Id`**: `strEqSound(a, b, isTrueId(eq(a, b), h))` with `strEqSound` from `fable:stringprops` (and `strEqRefl`), so the notes above that say it can't be done are about 0.48.0. It loads `fable:intprops`.
   We noticed after writing `Alnum`, and kept that: only real names can be written.
 - **A guess that uses `eq` and `substr`, not `stringCodeAt`, can be pinned with `Refl`**: `deviceOf(lines)` on ten written lines computes to the device.
+
+### The release, 0.48.1 (2024 Day 24 part 2)
+
+- **Give a lemma the conjunction written out, not the test's name.** `andLI(andRI(ok))` on `ok : IsTrue(rowOk(…))` is `cannot unify IsTrue(rowOk(gs, t, r, x, y, c, z)) with IsTrue(both(?a, both(…, ?b)))` (2026 Day 10 part 2's rule). Instead of writing every
+  implicit out, state the hypothesis of the helper as `IsTrue(both(A, both(B, …)))` and pass `ok` as it is: the call converts, and `andLI`/`andRI` need no implicits inside.
+- **Make the inputs a function to say "for any input"**: `valued(v, d)` replaces the start values by v's, and part 1's relation and theorems about one device apply to `valued(v, d)` for an unknown v. Only a certificate that listed values has to be replaced.
+- **An answer that the input confirms can come from an incomplete search.** Ours needed one exchange at a time to make a bit right; the input was fine, random narrow adders weren't. Let the generator return what it did, so that a sweep can tell "refused, though there is an answer" from a deserved refusal.
+- **Test an unproven uniqueness by enumeration on the smallest instance that has room for the question** (12 gates: 51,975 sets of four pairs, half a second each). It also shows how often the promise fails, here through swaps that change nothing (the two inputs of an OR gate).
+- **Undo what an attempt changed, not the whole state**: 4.7 s to 0.27 s on 99 bits.
+- `Row` once more (2026 Day 9). `i++` is ``parse error: expected an assignment step `i = ...` in the `for` header``: write `i = i + 1`.
+- **An `if` guard outside a loop must return on every path, also when its body is another `if`**: `if (a) { if (b) { return …; } }` is refused at the outer one. Join the conditions or turn them round.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
