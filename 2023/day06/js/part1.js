@@ -5718,7 +5718,7 @@ function runDay(text) {
     return {};
   } else {
 }
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(answer(text, exactLines(((($sw) => {
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(text(exactLines(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";
@@ -5728,6 +5728,6 @@ function runDay(text) {
 }
 
 function main() {
-  return runDay(report);
+  return runDay((lines) => answer(report, lines));
 }
 main();

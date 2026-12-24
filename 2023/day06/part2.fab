@@ -1,0 +1,130 @@
+// 2023 Day 6, part 2: in how many ways can you beat the record, if the spaces on the paper mean nothing and there is only one race?
+//
+//   fable run 2023/day06/part2.fab 2023/day06/example   # 71503
+//   fable run 2023/day06/part2.fab 2023/day06/input
+//
+// The tutorial is 2023/day06/README.md, from "Part 2" on. Each definition below has a
+// "Challenge:" note quoting the sentence of the puzzle that makes it necessary.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2023/day06/part2.md)
+// ===========================================================================
+//
+//   (a) "There's really only one race - ignore the spaces between the numbers on each line."
+//                              -> `ignoring`: the digits of a line in their order, without the spaces   (section 1)
+//   (b) "you have to figure out how many ways there are to win this single race"
+//                              -> `HowMany<Nat>(Winning(sheet), n)`, with part 1's `Farther`   (section 1)
+//   (c) "You could hold the button anywhere from 14 to 71516 milliseconds"
+//                              -> `exampleStart` and `exampleWays`, pinned   (section 4)
+//   (d) "How many ways can you beat the record in this one much longer race?"
+//                              -> `reportOnly`: it is what is printed   (section 2)
+//
+// If the spaces mean nothing, the columns don't either: the two lines may have different numbers of pieces, and a space may stand anywhere behind the colon.
+// Part 1 refuses such a paper, part 2 answers it.
+//
+// Checked, not assumed: that there are two such lines, and that each has a digit.
+//
+// The count, and its proof for a race of any length, are part 1's (`count`). New is only what the paper says.
+
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map, joinWith } from "fable:list"
+import { None, Some } from "fable:option"
+import { Nat, Z, S, intToNat } from "fable:nat"
+import { Id, Refl, cong } from "fable:id"
+import { transportT } from "../../lib/id.fab"
+import { Bin, BZ, B0, B1, toNat } from "../../lib/bin.fab"
+import { HowMany, oneHowMany } from "../../lib/howmany.fab"
+import { D0, D1, D2, D3, D4, D5, D7, D9, Digit, numeral, binNum, binFromSound, digitsText, digitOf } from "../../lib/decimal.fab"
+import { MkDoc, readDoc, charsOf, word } from "../../lib/reading.fab"
+import { Farther, farBin, Count, MkCount, count, paper, example, runDay } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "the piece of paper with race times and record distances you got earlier actually just has very bad kerning": behind the colon there are digits and spaces, nothing else
+data Mark { Space | Dig(d : Digit) }
+data Sheet { MkSheet(times : List<Mark>, records : List<Mark>) }
+
+// Challenge: "ignore the spaces between the numbers on each line"
+function ignoring(ms : List<Mark>) -> List<Digit> = switch ms {
+  Nil => Nil;
+  Cons(m, rest) => switch m { Space => ignoring(rest); Dig(d) => Cons(d, ignoring(rest)); };
+}
+
+// Challenge: "Time:      71530" and "Distance:  940200": the numbers that the digits write
+function timeOn(s : Sheet) -> Nat = switch s { MkSheet(ts, ds) => numeral(ignoring(ts)); }
+function recordOn(s : Sheet) -> Nat = switch s { MkSheet(ts, ds) => numeral(ignoring(ds)); }
+
+// Challenge: "hold the button … and beat the record": as in part 1, farther than the record
+function Winning(s : Sheet) -> (Nat) -> Prop = Farther(timeOn(s), recordOn(s))
+
+// ---------------------------------------------------------------------------
+// 2. The answer
+// ---------------------------------------------------------------------------
+
+// Challenge: "how many ways there are to win this single race"
+data Ways(s : Sheet) { MkWays(n : Int, erased ok : HowMany<Nat>(Winning(s), n)) }
+function waysOn(s : Sheet) -> Ways(s) = switch s { MkSheet(ts, ds) => onSheet(ts, ds, count(binNum(ignoring(ts)), binNum(ignoring(ds)))); }
+// Helper: the numbers in binary are the ones that the digits write
+function onSheet(erased ts : List<Mark>, erased ds : List<Mark>, c : Count(toNat(binNum(ignoring(ts))), toNat(binNum(ignoring(ds))))) -> Ways(MkSheet(ts, ds)) = switch c {
+  MkCount(n, ok) => MkWays(n, transportT((z : Nat) => HowMany<Nat>(Farther(numeral(ignoring(ts)), z), n), binFromSound(BZ, ignoring(ds)))(
+    transportT((z : Nat) => HowMany<Nat>(Farther(z, toNat(binNum(ignoring(ds)))), n), binFromSound(BZ, ignoring(ts)))(ok)));
+}
+function report(s : Sheet) -> String = showInt(waysOn(s).n)
+
+// THE TEXT THAT IS PRINTED is the number of ways, whoever counts them
+erased function reportOnly(s : Sheet, n : Int, h : HowMany<Nat>(Winning(s), n)) -> Id<String>[report(s), showInt(n)] =
+  cong((z : Int) => showInt(z), oneHowMany<Nat>(Winning(s), waysOn(s).n, n, waysOn(s).ok, h))
+
+// ---------------------------------------------------------------------------
+// 3. Reading
+// ---------------------------------------------------------------------------
+
+// Challenge: "Time:      7  15   30" and "Distance:  9  40  200", the same paper as in part 1, mark by mark
+function markText(m : Mark) -> String = switch m { Space => " "; Dig(d) => digitsText(Cons(d, Nil)); }
+function lineText(label : String, ms : List<Mark>) -> String = strcat(label, joinWith("", map(markText, ms)))
+function page(s : Sheet) -> List<String> = switch s { MkSheet(ts, ds) => Cons(lineText("Time:", ts), Cons(lineText("Distance:", ds), Nil)); }
+// Helper: a guess. A character that is no digit is taken for a space, and doesn't print back if it was something else
+function markOf(c : String) -> Mark = switch digitOf(c) { None => Space; Some(d) => Dig(d); }
+function marksOf(label : String, line : String) -> List<Mark> = map(markOf, charsOf(substr(line, strlen(label), strlen(line))))
+function guess(lines : List<String>) -> Sheet = MkSheet(marksOf("Time:", word(lines, 0)), marksOf("Distance:", word(lines, 1)))
+
+// Helper: the text for the lines of a file, or a refusal. Without a digit there is no race
+function blank(ms : List<Mark>) -> Bool = switch ignoring(ms) { Nil => true; Cons(d, more) => false; }
+function answer(lines : List<String>) -> String = switch readDoc<Sheet>(page, guess, lines) {
+  None => "refused: the text is not a line of times and a line of distances";
+  Some(doc) => switch doc { MkDoc(s, ok) => (blank(s.times) ? true : blank(s.records)) ? "refused: a line has no number" : report(s); };
+}
+
+// ---------------------------------------------------------------------------
+// 4. The example
+// ---------------------------------------------------------------------------
+
+// Helper: spaces in front of marks
+function gap(n : Nat, ms : List<Mark>) -> List<Mark> = switch n { Z => ms; S(k) => Cons(Space, gap(k, ms)); }
+
+// Challenge: "So, the example from before", the very paper of part 1
+const sheet : Sheet = MkSheet(gap(intToNat(6), Cons(Dig(D7), gap(intToNat(2), Cons(Dig(D1), Cons(Dig(D5), gap(intToNat(3), Cons(Dig(D3), Cons(Dig(D0), Nil)))))))),
+  gap(intToNat(2), Cons(Dig(D9), gap(intToNat(2), Cons(Dig(D4), Cons(Dig(D0), gap(intToNat(2), Cons(Dig(D2), Cons(Dig(D0), Cons(Dig(D0), Nil))))))))));
+const samePaper : Id<List<String>>[page(sheet), paper(example)] = Refl;
+// Challenge: "now instead means this": 71530 and 940200
+const oneTime : Id<String>[digitsText(ignoring(sheet.times)), "71530"] = Refl;
+const oneRecord : Id<String>[digitsText(ignoring(sheet.records)), "940200"] = Refl;
+
+// Helper: the same two numbers in binary, written out. Pins that name them through the sheet's digits weren't finished after more than a minute, so the ones below use these
+const theTime : Bin = B0(B1(B0(B1(B0(B1(B1(B0(B1(B1(B1(B0(B1(B0(B0(B0(B1(BZ)))))))))))))))));
+const theRecord : Bin = B0(B0(B0(B1(B0(B1(B0(B1(B0(B0(B0(B1(B1(B0(B1(B0(B0(B1(B1(B1(BZ))))))))))))))))))));
+const inBinary : Id<List<Bin>>[Cons(binNum(ignoring(sheet.times)), Cons(binNum(ignoring(sheet.records)), Nil)), Cons(theTime, Cons(theRecord, Nil))] = Refl;
+
+// Challenge: "You could hold the button anywhere from 14": 13 is too short. Asked with part 1's test in binary, which is proven to be the rule
+const exampleStart : Id<List<Bool>>[map(farBin(theTime, theRecord), Cons(B1(B0(B1(B1(BZ)))), Cons(B0(B1(B1(B1(BZ)))), Nil))), Cons(false, Cons(true, Nil))] = Refl;
+// Challenge: "a total of 71503 ways!"
+function numberOf(erased t : Nat, erased d : Nat, c : Count(t, d)) -> Int = switch c { MkCount(n, ok) => n; }
+const exampleWays : Id<Int>[numberOf(toNat(theTime), toNat(theRecord), count(theTime, theRecord)), 71503] = Refl;
+
+// Challenge: "ignore the spaces between the numbers", through the whole answer: `1 5` and `4 0` are the second race of part 1, 15 and 40, with its 8 ways
+const small : Sheet = MkSheet(Cons(Dig(D1), Cons(Space, Cons(Dig(D5), Nil))), Cons(Dig(D4), Cons(Space, Cons(Dig(D0), Nil))));
+const smallWays : Id<Int>[waysOn(small).n, 8] = Refl;
+
+effect function main() -{IO}-> Unit = runDay(answer)!

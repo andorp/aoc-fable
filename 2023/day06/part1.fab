@@ -301,12 +301,14 @@ const exampleWays : Id<List<Int>>[map(waysAre, example), Cons(4, Cons(8, Cons(9,
 // Challenge: "you get 288 (4 * 8 * 9)"
 const exampleMargin : Id<Int>[margin(example).n, 288] = Refl;
 
-// Helper: read the file, print the answer
-effect function runDay(text : (List<Race>) -> String) -{IO}-> Unit {
+// Helper: read the file, print the text for its lines (part 2 reads the same lines in its own way)
+effect function runDay(text : (List<String>) -> String) -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day06/input"; };
   const read = readText(path)!;
   if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
-  print(answer(text, exactLines(switch read { Some(t) => t; None => ""; })));
+  print(text(exactLines(switch read { Some(t) => t; None => ""; })));
   return {};
 }
-effect function main() -{IO}-> Unit = runDay(report)!
+effect function main() -{IO}-> Unit = runDay((lines) => answer(report, lines))!
+
+export { distance, Farther, farBin, Count, MkCount, count, paper, example, runDay }

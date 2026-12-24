@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5733 lines, `js/part1.opt.js`: 817 lines.
+`js/part1.js`: 5733 lines, `js/part1.opt.js`: 892 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -16,8 +16,10 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/empty-file` | `refused: the text is not a line of times and a line of as many distances` | same | same |
 | `cases/lines-swapped` | `refused: the text is not a line of times and a line of as many distances` | same | same |
 | `cases/long-race` | `5172241428` | same | same |
+| `cases/long-when-joined` | `0` | same | same |
 | `cases/longer-than-a-double` | `141421356237310` | same | same |
 | `cases/negative` | `refused: the text is not a line of times and a line of as many distances` | same | same |
+| `cases/no-digit` | `refused: the text is not a line of times and a line of as many distances` | same | same |
 | `cases/no-races` | `1` | same | same |
 | `cases/no-space` | `refused: the text is not a line of times and a line of as many distances` | same | same |
 | `cases/no-time` | `0` | same | same |
@@ -31,8 +33,46 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/record-zero` | `6` | same | same |
 | `cases/three-lines` | `refused: the text is not a line of times and a line of as many distances` | same | same |
 | `cases/tie-at-the-top` | `0` | same | same |
+| `cases/tie-when-joined` | `0` | same | same |
 | `cases/trailing-space` | `refused: the text is not a line of times and a line of as many distances` | same | same |
 | `cases/two-ways` | `2` | same | same |
+| `cases/uneven-pieces` | `refused: the text is not a line of times and a line of as many distances` | same | same |
 | `cases/zeros-in-front` | `4` | same | same |
+| `cases/zeros-split` | `refused: the text is not a line of times and a line of as many distances` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5930 lines, `js/part2.opt.js`: 798 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `71503` | same | same |
+| `input` | `36530883` | same | same |
+| `cases/empty-file` | `refused: the text is not a line of times and a line of distances` | same | same |
+| `cases/lines-swapped` | `refused: the text is not a line of times and a line of distances` | same | same |
+| `cases/long-race` | `12294679762711` | same | same |
+| `cases/long-when-joined` | `1218462844111355353628140` | same | same |
+| `cases/longer-than-a-double` | `141421356237310` | same | same |
+| `cases/negative` | `refused: the text is not a line of times and a line of distances` | same | same |
+| `cases/no-digit` | `refused: a line has no number` | same | same |
+| `cases/no-races` | `refused: a line has no number` | same | same |
+| `cases/no-space` | `712` | same | same |
+| `cases/no-time` | `11` | same | same |
+| `cases/nobody-can-win` | `71267` | same | same |
+| `cases/not-a-number` | `refused: the text is not a line of times and a line of distances` | same | same |
+| `cases/odd-tie` | `0` | same | same |
+| `cases/one-column-off` | `71529` | same | same |
+| `cases/one-line` | `refused: the text is not a line of times and a line of distances` | same | same |
+| `cases/one-time-missing` | `0` | same | same |
+| `cases/one-way` | `1` | same | same |
+| `cases/record-zero` | `71` | same | same |
+| `cases/three-lines` | `refused: the text is not a line of times and a line of distances` | same | same |
+| `cases/tie-at-the-top` | `43` | same | same |
+| `cases/tie-when-joined` | `0` | same | same |
+| `cases/trailing-space` | `712` | same | same |
+| `cases/two-ways` | `2` | same | same |
+| `cases/uneven-pieces` | `71503` | same | same |
+| `cases/zeros-in-front` | `4` | same | same |
+| `cases/zeros-split` | `4` | same | same |
 
 **All builds agree with `fable run`.**

@@ -2,7 +2,7 @@
 
 **Puzzle.** A toy boat gains one millimeter per millisecond of speed for each millisecond that you hold its button, but the button costs time: in a race of 7 ms, a hold of 2 leaves 5 ms at speed 2, so 10 mm. In how many ways (whole milliseconds) can you beat the record of each race? Multiply the numbers. In the example they are 4, 8 and 9: **288**.
 
-Our input has four races of at most 80 ms. The Python reference ([`reference/part1.py`](reference/part1.py)) gives **512295**.
+Our input has four races of at most 80 ms. The Python reference ([`reference/part1.py`](reference/part1.py)) gives **512295**. Part 2 has its own section below.
 
 **Plan.**
 
@@ -148,26 +148,82 @@ We also let a tie win *everywhere*, in the rule, the test and the lemmas. It is 
 
 The two labels exchanged, in the printer, pass every proof. The example's two lines (`examplePaper`) hold them.
 
-## 7. Running it
+## Part 2: one race, badly kerned
+
+**Puzzle.** The spaces between the digits mean nothing. The example's paper says `71530` and `940200`, one race with **71503** ways to win. Our input's race lasts 8 digits of milliseconds, and the reference ([`reference/part2.py`](reference/part2.py)) gives **36530883**, by the formula and by trying every hold (4 s in Python).
+
+The race is new only in its size, and part 1's `count` was proven for a race of any size, with O(log t) tests. So the algorithm, its proof and its certificate stay as they are: `part2.fab` imports `count` and says what the paper means now.
+
+### 8. The spaces are part of the value
+
+Part 1 read a paper as races, one per column. Now the columns mean nothing either: `Time:71530` over `Distance: 9 4 0 2 0 0` is a paper of part 2, and part 1 refuses it (`cases/uneven-pieces`). So a line is a list of marks, digits and spaces as they stand there, and the puzzle's sentence is a function on it:
+
+```fable
+data Mark { Space | Dig(d : Digit) }
+data Sheet { MkSheet(times : List<Mark>, records : List<Mark>) }
+function ignoring(ms : List<Mark>) -> List<Digit> = switch ms {
+```
+
+We could have deleted the spaces from the text and read what is left. Then the printing back (2026 Day 11) would have compared with a text that the program had changed first, and the step that the puzzle is about would have been outside of the specification. This way the file is printed back character by character, and "ignore the spaces" is a line that a type mentions:
+
+```fable
+function timeOn(s : Sheet) -> Nat = switch s { MkSheet(ts, ds) => numeral(ignoring(ts)); }
+function Winning(s : Sheet) -> (Nat) -> Prop = Farther(timeOn(s), recordOn(s))
+data Ways(s : Sheet) { MkWays(n : Int, erased ok : HowMany<Nat>(Winning(s), n)) }
+```
+
+`Farther` is part 1's rule. Doubles would still do for our input and the example: the four formulas of section 6 print the right numbers there. On `cases/long-when-joined`, with 25 digits of ways, rounding the roots inwards is wrong from the 16th digit on. The program runs `count` on the digits read in binary, and `binFromSound` (`lib/decimal.fab`) says that these are the same two numbers:
+
+```fable
+function waysOn(s : Sheet) -> Ways(s) = switch s { MkSheet(ts, ds) => onSheet(ts, ds, count(binNum(ignoring(ts)), binNum(ignoring(ds)))); }
+```
+
+`reportOnly` is again the theorem about the printed text. A line with no digit at all is refused (`cases/no-digit`). That is a message, not a proof: the specification would read it as 0.
+
+### 9. Pins on large numbers
+
+`samePaper` says that the sheet of part 2 prints as part 1's example, so both parts read the same paper. The two large numbers took more care. Our first pins named them as `binNum(ignoring(sheet.times))`, and the one for the 71503 ways wasn't finished after 80 s of CPU time on top of the file's 33: we think that the checker reads the digits again at every use. With the two numbers written out in binary, `71503` costs about 9 s, and one more pin says that these are the sheet's numbers.
+
+```fable
+const inBinary : Id<List<Bin>>[Cons(binNum(ignoring(sheet.times)), Cons(binNum(ignoring(sheet.records)), Nil)), Cons(theTime, Cons(theRecord, Nil))] = Refl;
+const exampleWays : Id<Int>[numberOf(toNat(theTime), toNat(theRecord), count(theTime, theRecord)), 71503] = Refl;
+const smallWays : Id<Int>[waysOn(small).n, 8] = Refl;
+```
+
+`smallWays` runs the whole answer, on `1 5` over `4 0`: with the spaces ignored it is part 1's second race. The puzzle's first winning hold, 14, is pinned with 13. Its last one, 71516, isn't: a pin of the four holds 13, 14, 71516 and 71517 took about 20 s, which every `fable run` would pay, and 14 with 71503 ways side by side gives it.
+
+What the checker says to changes of part 2 (without the pins, where nothing else is said):
+
+| change | refused by |
+|---|---|
+| time and record exchanged in the call of `count` | `cannot unify Count(toNat(binNum(ignoring(ds))), toNat(binNum(ignoring(ts)))) with Count(toNat(binNum(ignoring(ts))), …)` |
+| the number plus one | `cannot unify HowMany<Nat>(…, n) with HowMany<Nat>(Winning(MkSheet(ts, ds)), n+1)` |
+| the number plus one, only where it is printed | `cannot unify Id<String>[showInt(waysOn(s).n), showInt(n)] with Id<String>[report(s), showInt(n)]` |
+| only the first piece of each line counts | nothing: `ignoring` is the specification. The pin `oneTime` refuses it |
+| the labels exchanged | nothing. The pin `samePaper` refuses it |
+
+## 10. Running it
 
 ```
 fable run 2023/day06/part1.fab 2023/day06/example    # 288
-scripts/run.sh 2023 6 1                              # both bundles on the input, with times
+fable run 2023/day06/part2.fab 2023/day06/example    # 71503
+scripts/run.sh 2023 6                                # both bundles of both parts on the input, with times
 JOBS=6 scripts/build-js.py 2023/day06                # rebuild js/ and results.md
 python3 2023/day06/reference/part1.py 2023/day06/input
+python3 2023/day06/reference/part2.py 2023/day06/input --by-hand
 python3 2023/day06/reference/mistakes.py             # section 6
-python3 2023/day06/reference/sweep.py 300            # random papers
+python3 2023/day06/reference/sweep.py 250 1          # random papers, both parts
 ```
 
-Both bundles take about 0.03 s on the input, node included, 0.06 s with its races ten times in a row and 0.2 s with a thousand times. A race of n digits costs O(n³): O(n) tests with a multiplication each. Thirty digits take 0.1 s, a hundred digits 1.4 s, and we stopped one with 500 digits after more than a minute. `fable check` takes about 20 s.
+Both bundles take about 0.03 s on the input, node included, 0.06 s with its races ten times in a row and 0.2 s with a thousand times. A race of n digits costs O(n³): O(n) tests with a multiplication each. Thirty digits take 0.1 s, a hundred digits 1.4 s, and we stopped one with 500 digits after more than a minute. `fable check` takes about 20 s. Part 2 takes less than 0.1 s on the input, 0.6 s with its digits ten times in a row (80 and 150 digits), and 30 s of `fable check`, of which 20 s are part 1.
 
-The sweep compared 600 random papers (seeds 1 and 2) with the reference: 449 numbers and 151 refusals, all the same. 113 of the numbers are 0, which says little, since one race that can't be won hides the others; 41 of the rest have a long race. The records are drawn at and next to real distances, so that ties are common: letting a tie win would have changed 228 papers.
+The sweep compared 500 random papers (250 each for seeds 1 and 2) with the references, in both parts and both bundles, and found no difference. Part 1 gave 198 numbers and 302 refusals, since half of the papers are cut into pieces for part 2; part 2 gave 400 numbers and 100 refusals. 47 of part 1's numbers are 0, which says little, since one race that can't be won hides the others. The records are drawn at and next to real distances, so that ties are common: letting a tie win would have changed 94 papers in part 1 and 143 in part 2.
 
 To try: replace `inc(add(h, lo))` by `add(h, lo)` in the arm quoted in section 4, and read which equation breaks.
 
 ## What is *not* proven
 
-- **The specification**: that `distance`, `wins` and the product are what the puzzle means. The first race's eight distances, the ends of each race's winning holds, the numbers 4, 8 and 9 and the product are pinned.
+- **The specification**: that `distance`, `wins` and the product are what the puzzle means. The first race's eight distances, the ends of each race's winning holds, the numbers 4, 8 and 9 and the product are pinned. For part 2, that `ignoring` is what "ignore the spaces" means: the example's two numbers, its first winning hold and its 71503 ways are pinned.
 - **That the printer is the puzzle's grammar.** The example's two lines are pinned. That no two papers print alike isn't proven either.
 - **Reading the file and splitting it into lines and words**: `stringSplit` isn't evaluated in types. The numbers are safe, since they are printed back.
 - **The running time.** That the search ends is checked. The number of its tests is read off the code, not proven.

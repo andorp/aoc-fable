@@ -22,6 +22,10 @@ const S = (pred) => ({ tag: "S", pred });
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
+const Absurd = "Absurd";
+
+const Truth = "Truth";
+
 const Passes = { tag: "Passes" };
 const Fails = { tag: "Fails" };
 
@@ -54,6 +58,7 @@ const MkDoc = (doc) => ({ tag: "MkDoc", doc });
 
 const MkRace = (time, record) => ({ tag: "MkRace", time, record });
 
+const Count = (t, d) => "Count";
 const MkCount = (n) => ({ tag: "MkCount", n });
 
 const String$whas$wEq = { eq: ($x0, $x1) => $x0 === $x1 };
@@ -75,6 +80,68 @@ function idiv(n, d) {
 
 function digit(d) {
   return "0123456789".slice(Number(d), Number(d + 1n));
+}
+
+function natMul($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $ap = b; while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natSub($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = b;
+    switch ($v.tag) {
+      case "Z": { return a; }
+      default: { let q = $v.pred; let $v1 = a; switch ($v1.tag) {
+  case "Z": { return Z; }
+  default: { let p = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function natLeq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return true; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
 }
 
 function map($p0, $p1) {
@@ -681,8 +748,16 @@ function word($p0, $p1) {
   }
 }
 
+function distance(time, hold) {
+  return natMul(hold, natSub(time, hold));
+}
+
 function farBin(t, d) {
   return (h) => binLeBy(add(d, mul(h, h)), mul(h, t), true);
+}
+
+function Farther(t, d) {
+  return (hold) => (((b) => natLeq(S(d), b)))(distance(t, hold)) ? Truth : Absurd;
 }
 
 function part1$m$count(t, d) {
@@ -802,7 +877,7 @@ function runDay(text) {
     return {};
   } else {
 }
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(answer(text, exactLines(((($sw) => {
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(text(exactLines(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";
@@ -812,6 +887,6 @@ function runDay(text) {
 }
 
 function main() {
-  return runDay(report);
+  return runDay((lines) => answer(report, lines));
 }
 main();

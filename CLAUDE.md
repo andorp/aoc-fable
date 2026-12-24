@@ -592,7 +592,7 @@ proof that two recursive functions agree (2023 Day 4), and copies told apart by 
 histories there are, and the number comes from a table over the suffixes, one entry per card, with one loop for the next n entries and for the whole pile (2023 Day 4 part 2), and "all things with a property" as a list with two proofs, nothing made up and nothing missing, put together
 by one loop at three levels (the lines of a map, the maps in a row, the seeds), where an empty list that misses nothing is itself the proof that a number isn't mapped (2023 Day 5), and two billion numbers carried through
 relations as a few spans, each step saying in its type which numbers they are, so that an end that is off by one is a type error and nothing is tested at run time (2023 Day 5 part 2), and a binary search whose invariant ("no" here, "yes" there) is
-all it needs, with no monotonicity and no fuel, and a hill whose two sides are one lemma about more and less even splits, so that two neighbouring tests settle a race of any length (2023 Day 6).
+all it needs, with no monotonicity and no fuel, and a hill whose two sides are one lemma about more and less even splits, so that two neighbouring tests settle a race of any length (2023 Day 6), and a part 2 that only reads the paper anew, with what is to be ignored kept in the value and ignored by the specification (2023 Day 6 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2685,6 +2685,14 @@ effect function main() -{IO}-> Unit {
 - **Let the pins call the specification's own function.** Our first `wins` was a copy of the rule that `Beats` states, so a wrong `Beats` would have passed its pins (2024 Day 1 again). `Beats` is `IsTrue(wins(…))` now.
 - **`fable:natprops` has the laws of `natMul` that `lib/natprops.fab` lacks** (`mulDistL`: a(b + c) = ab + ac). We had written it again. Importing the module next to ours cost no measurable stack here.
 - **Look at a timeout's input before suspecting a loop.** 500-digit races seemed to hang; the cost is cubic in the digits (30: 0.1 s, 100: 1.4 s). Grow such an input step by step.
+
+### The release, 0.48.1 (2023 Day 6 part 2)
+
+- **An orphaned batch makes the next one time out.** We "found" that a function about a closed value takes more than 55 s to check, and committed it. Alone it costs nothing: the first batch of checks was still running beside the second one. Before
+  blaming a definition, look for your own leftover processes, run the control in the same batch, and compare CPU seconds.
+- **Pin large numbers written out in `Bin`, and pin once that they are the numbers read.** Through the digits (`binNum(ignoring(sheet.times))`) a pin wasn't finished after 80 s of CPU time, with `B0`/`B1` literals a whole binary search over 17 bits takes 9 s.
+- **Keep in the value what the puzzle says to ignore.** Deleting the spaces before reading puts the puzzle's step outside of the specification, and printing back then compares with a text that was changed. As a function on a list of marks, it is in the type.
+- **`wait` in a pipeline waits for nothing**: in `… & done; wait | grep -v Done`, `wait` runs in a subshell without the jobs. Let each job append its line to a file.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 
