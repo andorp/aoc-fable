@@ -151,7 +151,7 @@ cover every document, and nothing is tested at run time.
 |---|---|
 | the program reads the last digit from the front (`firstRead(read, xs)` twice) | refused: `cannot unify Id<Option<B>>[firstRead<A, B>(read, reverse<A>(xs)), …] with …` |
 | the program writes the digits in the wrong order | refused, and the message names a pair: `… (that is, Id<Int>[10, 10], …) with Id<Int>[tensOnes(D0, D1), written(D0, D1)] (that is, Id<Int>[10, 1], …)` |
-| a line without a digit counts 0, with made-up cuts | refused: `cannot unify Truth with FirstOf<String, Digit>(digitOf, charsOf(line), D0)` |
+| a line without a digit counts 0, with made-up cuts | refused: `cannot unify Truth with FirstOf<A, Digit>(read, places(line), D0)` |
 | a line without a digit is skipped | refused: `cannot unify SumsTo<A>(V)[seen, n] with SumsTo<A>(V)[Cons<A>(x, seen), n]` |
 | `report` prints n + 1 | refused by the examples, and without them by `printedBy` |
 | `LastOf` without "no digit after it", in the specification | refused by `oneLast` only |
@@ -274,7 +274,7 @@ The proofs compare characters, which are `String`s. `strEqSound` from `fable:str
 |---|---|
 | a row `ninety` in the table | refused at `oneReading`: `cannot unify Truth with IsTrue(prefixFree<String, Digit>(sameChar, spellings)) (that is, Absurd, …)` |
 | `frontIs` doesn't compare the last letter | refused at `oneReading` as well |
-| `readFront` looks at the first row only | refused at `soundBy`, in the library |
+| `readFront` looks at the first row only | refused in the proof of `readSound`, in the library |
 | `places` leaves out the last place | refused at `placeAt`, in the library |
 | the row `eight` missing | refused by the examples only; without them it prints 54857 |
 

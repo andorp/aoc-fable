@@ -13,6 +13,9 @@
 //   (a) "calibration document (your puzzle input) [...] consists of lines of text"
 //                              -> `List<String>`, any characters; a line is its
 //                                 characters (`charsOf`)                      (section 1)
+//                                 What a digit is, and where in a line one can be, are
+//                                 parameters (`read`, `places`), since part 2 changes them;
+//                                 `answer` gives them part 1's values         (section 4)
 //   (b) "the first digit and the last digit"
 //                              -> `FirstOf` and `LastOf` (lib/outermost.fab): a cut
 //                                 of the line at a digit with no digit before it, or
@@ -61,7 +64,7 @@ data Calibration<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, l
     value : Id<Int>[v, written(a, b)])
 }
 
-// the same as a relation between a line and a number, for lib/relsum.fab
+// Helper: the same as a relation between a line and a number, for lib/relsum.fab
 function Value<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>) -> (String, Int) -> Type = (line, v) => Calibration<A>(places, read, line, v)
 
 // Challenge: "What is the sum of all of the calibration values?" n is that sum.
@@ -119,7 +122,7 @@ function recover<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, l
 // Helper: the challenge doesn't say what to do with a line without a digit; we name it
 function refusal(at : Int, line : String) -> String = `refused: line ${showInt(at)} has no digit: "${line}"`
 // Challenge: "What is the sum of all of the calibration values?" The text for each outcome, and for a
-// document (`main` prints this)
+// document
 function textOf<A>(erased places : (String) -> List<A>, erased read : (A) -> Option<Digit>, erased lines : List<String>, r : SumIn<String>(Value<A>(places, read), lines)) -> String = switch r { MkSumIn(n, ok) => showInt(n); NoSum(at, line, no) => refusal(at, line); }
 function report<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>) -> String = textOf<A>(places, read, lines, recover<A>(places, read, lines))
 
@@ -138,15 +141,15 @@ erased function refusedBy<A>(places : (String) -> List<A>, read : (A) -> Option<
   NoSum(at, line, no) => MkRefused(at, line, e);
 }
 
+// Challenge: "the first digit and the last digit": in part 1 the places are the characters, and a place is read by itself
+function answer(lines : List<String>) -> String = report<String>(charsOf, digitOf, lines)
+
 // ---------------------------------------------------------------------------
 // 5. Pinned at compile time
 // ---------------------------------------------------------------------------
 //
 // The proofs don't know what a digit is, nor which digit is written first: `digitOf`, `charsOf` and
 // `written` are in the specification and in the program. These examples hold them.
-
-// Challenge: "the first digit and the last digit": in part 1 the places are the characters, and a place is read by itself
-function answer(lines : List<String>) -> String = report<String>(charsOf, digitOf, lines)
 
 // Challenge: "1abc2": written out by hand, the cuts of the specification
 erased function line1() -> Calibration<String>(charsOf, digitOf, "1abc2", 12) = MkCalibration(D1, D2,
