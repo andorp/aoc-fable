@@ -487,4 +487,5 @@ effect function runDay(text : (Almanac) -> String) -{IO}-> Unit {
 }
 effect function main() -{IO}-> Unit = runDay(report)!
 
-export { Line, MkLine, Converts, MkConverts, Corresponds, Mapped, NotMapped, Through, Maps, End, Map1, Almanac, MkAlmanac, mapLines, runDay }
+export { Line, MkLine, Converts, MkConverts, Corresponds, Mapped, NotMapped, Via, MkVia, Same, MkSame, Through, Category, Seed, Soil, Location, Maps, End, Map1, Almanac, MkAlmanac, mapLines, OfMap, Reached, MkReached, arrives,
+  one, two, toSoil, planting, onTheWay, runDay }

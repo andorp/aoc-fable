@@ -1,0 +1,7 @@
+seeds: 10 10
+
+seed-to-soil map:
+40 12 6
+
+soil-to-location map:
+3 44 1

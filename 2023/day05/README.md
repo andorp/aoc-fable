@@ -16,7 +16,7 @@ Today's ideas:
 - **All things with a property, as a list with two proofs**: everything on it has the property, and everything with the property is on it. Such lists are put together from smaller ones.
 - **A chain in the type**: a map that starts where the one before didn't end is a type error.
 
-Hitchhiker sections: §5 (`data`, `switch`), §6 (indexed families), §9 (`Prop`, `Id`), §23 (erasure). Written for the released fable 0.48.1.
+Hitchhiker sections: §5 (`data`, `switch`), §6 (indexed families), §9 (`Prop`, `Id`), §23 (erasure). Written for the released fable 0.48.1. [Part 2](#part-2) is below.
 
 ## 1. The rule
 
@@ -209,3 +209,177 @@ To try: say that the first line of a map that has a number counts, and no later 
 - **Reading the file and splitting it into lines**: `stringSplit` isn't evaluated in types. Which line a refusal names is only tested.
 - **Resources.** The reader and `through` call themselves once per map. 1,500 maps are fine in both bundles, 2,000 overflow node's stack in the plain one and 3,000 in both: a crash, not a wrong number. And if the lines of many maps overlap, every way through is followed, which can double the work with each map.
 - **The compiler**, and node.
+
+# Part 2
+
+**Puzzle.** The first line lists ranges, not seeds: `79 14 55 13` means the 14 numbers from 79 on and the 13 numbers from 55 on. What is the lowest location of any of these seeds? For the example: **46**.
+
+Our input lists ten ranges with 1,917,300,386 seeds. The reference ([`reference/part2.py`](reference/part2.py)) gives **37806486**.
+
+Part 1 needs about a second for 20,000 seeds (with maps of our input's size). At that speed two billion of them take more than a day. But a line of a map moves all its numbers by the same distance, so neighbours stay neighbours until a border of a range comes between them. The program carries *runs* of numbers through the maps, and cuts them at the borders. In our input the ten ranges become no more than 65 runs.
+
+Today's ideas:
+
+- **A set of numbers as a list of spans, with two proofs**: part 1's "all things with a property", with a pair of ends in place of a billion entries.
+- **Interval arithmetic where a mistake by one doesn't check**: each cut says which numbers are on each side.
+
+## 7. The rule
+
+What a map does to a number is part 1's `Through`, unchanged. New is only which numbers are seeds:
+
+```fable
+data Range { MkRange(start : Num, len : Num) }
+prop Contains(r : Range, x : Nat) { MkContains(k : Nat, inside : IsTrue(natLt(k, numValue(r.len))), from : Id<Nat>[x, natAdd(numValue(r.start), k)]) }
+function SeedIn(rs : List<Range>) -> (Nat) -> Prop = RelatedTo<Range, Nat>(Values, rs)
+function LocationIn(rs : List<Range>, maps : Maps[Seed]) -> (Nat) -> Prop = ImageOf(SeedIn(rs), ByMaps(mapLines(Seed, maps)))
+```
+
+`SeedIn(rs)(x)`: some range of the list contains x. `ImageOf(P, R)(y)`: y is what R makes of some x with P. So a location is what the maps make of some seed, and nothing here mentions borders, cuts or runs. That is the algorithm's business.
+
+## 8. Spans
+
+Part 1's `AllOf` lists the things with a property one by one. [`lib/spans.fab`](../../lib/spans.fab) does it with runs:
+
+```fable
+prop Between(lo : Nat, hi : Nat, x : Nat) { MkBetween(from : IsTrue(natLeq(lo, x)), below : IsTrue(natLt(x, hi))) }
+data Span { MkSpan(lo : Bin, hi : Bin, erased some : IsTrue(natLt(toNat(lo), toNat(hi)))) }
+data Spans(P : (Nat) -> Prop) { MkSpans(list : List<Span>, erased sound : (x : Nat, on : OnSome(list)(x)) -> P(x), erased full : (x : Nat, p : P(x)) -> OnSome(list)(x)) }
+```
+
+A span [lo, hi) contains lo and doesn't contain hi, so two spans that touch share no end, and the length is hi − lo. It can't be empty: `some` is part of it. That matters for "the lowest", because the start of an empty span would be a number that isn't there. `Spans(P)` is a list of them, in any order, with proofs that every number on them has P, and that every number with P is on one.
+
+At run time a span is two binary numbers, and the proofs are gone:
+
+```js
+function movedBy(l, r) {
+  const all = slide(l.source.bin, l.dest.bin, l.len.bin, r.lo, r.hi);
+  return MkSpans(all.list);
+}
+```
+
+**Moving.** `slide(s, d, n, lo, hi)` takes the part of [lo, hi) on the n numbers from s on, and moves it to d. With i = lo − s (0 if lo is below s) and j = hi − s, the numbers k places after s that count are those from i on and below both n and j. They go to [d + i, d + min(n, j)).
+
+**What no line has.** `outsideSpans` cuts the source range of each line out of what is left. A cut leaves what is before the range and what is behind it, each of which may be nothing: `between(lo, hi)` makes one span, or none if lo isn't below hi.
+
+One map is these two together:
+
+```fable
+function oneSpanBy(ls : List<Line>, r : Span) -> Spans(ImageOf(In(r), ByMap(ls))) = recastSpans(Either(Moved(ls, r), Kept(ls, r)), ImageOf(In(r), ByMap(ls)), (y, o) => bySome(ls, r, y, o), (y, i) => ofSome(ls, r, y, i),
+  joinSpans(Moved(ls, r), Kept(ls, r), gatherSpans<Line>((l) => ImageOf(In(r), ByLine(l)), ls, (l) => movedBy(l, r)), outsideSpans<Line>(In(r), HasNumber, ls, sourceOf, oneOf(r))))
+```
+
+Read the type first: *the numbers that this map makes of the numbers on r*. `Mapped` numbers come from the first half and `NotMapped` ones from the second. `bySome` and `ofSome` are the two directions of that sentence.
+
+**Two lines for one number.** A usual way to write this loop lets each line take its numbers away, so that the next line sees only the rest. If two lines share a number, the first one then wins. In part 1 we decided that both count, so here every line gets the whole span. For an almanac whose ranges don't overlap, like ours, there is no difference.
+
+**All maps.** The numbers after one map are the seeds of the next:
+
+```fable
+function allBy(ms : List<List<Line>>, erased P : (Nat) -> Prop, all : Spans(P)) -> Spans(ImageOf(P, ByMaps(ms))) = switch ms {
+  Nil => recastSpans(P, ImageOf(P, ByMaps(Nil)), (y, p) => image(P, ByMaps(Nil), y, y, p, MkSame(Refl)), (y, i) => atTheEnd(P, y, i), all);
+  Cons(ls, rest) => recastSpans(ImageOf(ImageOf(P, ByMap(ls)), ByMaps(rest)), ImageOf(P, ByMaps(Cons(ls, rest))), (y, i) => inOne(P, ls, rest, y, i), (y, i) => inTwo(P, ls, rest, y, i),
+    allBy(rest, ImageOf(P, ByMap(ls)), imageSpans(P, ByMap(ls), (r) => oneSpanBy(ls, r), all)));
+}
+```
+
+The property P is erased and grows with each map, from "is a seed" to "comes from a seed through the maps so far". The list of spans is all that is there at run time.
+
+**The lowest.** `lowestSpan` compares only the starts. Each start is a number on its span, and every other number there is larger, so the least start is the least number.
+
+## 9. What is printed
+
+`flat` writes ranges as a line of numbers, and `pairs` reads them back. These theorems are about the text, for all ranges and all maps:
+
+```fable
+erased function rangesOnly(rs : List<Range>, maps : Maps[Seed], n : Nat, l : Least(LocationIn(rs, maps), n)) -> Id<String>[report(MkAlmanac(flat(rs), maps)), showInt(natToInt(n))] = trans(textFor(rs, maps), textOf(rs, maps, n, l, lowestLocation(rs, maps)))
+```
+
+- `rangesOnly`: whatever number is the lowest location, that number is printed.
+- `rangesNone`: if no range contains a seed (they may all have length 0), the text is `no location: there is no seed`.
+- `someLocation`: every seed has a location, so with a seed there is always a number.
+- `leftOver`: if a value is left over behind the pairs, the text is `refused: the seed numbers don't come in pairs`.
+- `paired`: there are no other lines. Every list of numbers is `flat` of some ranges, or that and one value.
+
+The answer needs no test at run time.
+
+## 10. What the example can't tell in part 2
+
+[`reference/mistakes2.py`](reference/mistakes2.py) changes one thing at a time in a right program. Eight of the 21 wrong rules print 46 for the example, and five of those print the right answer for the input as well:
+
+| Rule | example | input | what holds it |
+|---|---|---|---|
+| right | 46 | 37806486 | |
+| one seed more in each range | 46 | 37806486 | `theSeeds` |
+| one seed less in each range | 46 | 37806486 | `theSeeds` |
+| a line takes one number more | 46 | 37806486 | `threeWays` |
+| what is behind a line's range is lost | 46 | 37806486 | `bothLines` |
+| a line eats its numbers | 46 | 37806486 | the same rule, unless lines overlap; `bothLines` |
+| a line takes one number less | 46 | 6683080 | |
+| only the first range | 46 | 100644325 | |
+| the first line that fits, the rest stays | 46 | 0 | |
+
+The puzzle's text helps again: "79, 80, ..., 91, 92" gives the last number of a range, and `theSeeds` pins it. The other two pins are maps of one span each:
+
+```fable
+const threeWays : Id<List<List<Int>>>[ends(oneSpanBy(toSoil, MkSpan(two(D4, D5).bin, two(D9, D9).bin, trivial))), Cons(Cons(50, Cons(50, Nil)), Cons(Cons(52, Cons(99, Nil)), Cons(Cons(45, Cons(49, Nil)), Nil)))] = Refl;
+```
+
+The example's first map cuts 45 to 98 in three: 98 becomes 50, 50 to 97 become 52 to 99, and 45 to 49 stay.
+
+Changes to our own files, with the pins removed, so that only the proofs can object:
+
+| Change | What `fable check` says |
+|---|---|
+| a range has one seed more, in the program | ``cannot unify Spans(InBetween(toNat(s.bin), toNat(add(add(s.bin, n.bin), B1(BZ))))) with Spans(InBetween(toNat(s.bin), toNat(add(s.bin, n.bin))))`` |
+| one seed more, in the specification | ``cannot unify IsTrue(natLt(k, numValue(n))) with IsTrue(natLeq(k, numValue(n)))`` |
+| the numbers that no line has are forgotten | ``cannot unify In(r)(y) with OnSome(Nil<Span>)(y)`` |
+| only the first line of a map is used | ``cannot unify Spans(ImageOf(In(r), ByLine(l))) with Spans(Moved(Cons<Line>(l, more), r))`` |
+| a line's range starts one number later when it is cut out | ``cannot unify Between(toNat(inc(s.bin)), toNat(add(s.bin, n.bin)), x) with Between(toNat(s.bin), toNat(add(s.bin, n.bin)), x)`` |
+| what is behind the cut is lost (`lib/spans.fab`) | ``cannot unify Spans(InBetween(toNat(b), toNat(b))) with Spans(InBetween(toNat(larger(a, e)), toNat(b)))`` |
+| the moved part starts at the start of the range (`lib/spans.fab`) | ``cannot unify Spans(InBetween(toNat(d), toNat(add(d, lesser(n, j))))) with Spans(InBetween(toNat(add(d, i)), toNat(add(d, lesser(n, j)))))`` |
+| the end of a span in place of its start, for the lowest (`lib/spans.fab`) | ``cannot unify IsTrue(natLeq(toNat(lo), m)) with IsTrue(natLeq(toNat(startOf(MkSpan(lo, hi, some))), m))`` |
+| `pairs` reads the length first | refused in `pairsOf` |
+| a value left over is ignored | refused in `noPairs` |
+| `shown` prints one more | refused in `textOf` |
+| `pairs` *and* `flat` have the length first | checks |
+
+Most of these errors compare two types that name the numbers a step computes, so the type is the claim. If the claim is changed together with the step, the lemma about the step no longer fits it. We tried that for the seed more, the lost part behind the cut and the moved part:
+
+```
+type error: cannot unify InBetween(toNat(s.bin), toNat(add(add(s.bin, n.bin), B1(BZ))))(x) with Between(toNat(s.bin), toNat(add(s.bin, n.bin)), x)
+```
+
+The last row is held only by the pin `theLine`, which compares the two ranges in the puzzle's words with the example's line:
+
+```
+type error: cannot unify Id<List<Num>>[flat(twoRanges), flat(twoRanges)] with Id<List<Num>>[flat(twoRanges), Cons<Num>(two(D7, D9), …
+```
+
+As in part 1, the whole example is too much for the checker: `report(planting) = "46"` hadn't checked after 80 s. `inTheMiddle` pins a small almanac, the seeds 3 to 6 and one line, where the lowest location belongs to a seed in the middle of its range. That the program prints 46 is in [`results.md`](results.md).
+
+## 11. Running part 2
+
+```
+fable run 2023/day05/part2.fab 2023/day05/example    # 46
+scripts/run.sh 2023 5 2
+python3 2023/day05/reference/part2.py 2023/day05/input
+python3 2023/day05/reference/mistakes2.py            # the table of section 10
+python3 2023/day05/reference/sweep2.py 300           # random almanacs
+python3 2023/day05/reference/gen.py 20 7 310 1 permute
+```
+
+Both bundles take less than 0.1 s on the input, node included. `fable check` takes 35 s of CPU time, which includes checking part 1 again.
+
+The reference goes the other way: it carries each border back to the seeds, and follows only those seeds forwards. The sweep compared both bundles with a third way, every seed by itself: 600 random almanacs (seeds 1 and 2), 362 numbers (61 of them with overlapping ranges), 54 without a seed and 184 refusals, all the same. 92 of the almanacs had only ranges of length 1, and there part 2 prints what part 1 prints without the lengths.
+
+**The cost** is the number of spans times the number of lines, for each map, and larger almanacs have more of both. An almanac from `gen.py` with ten ranges and seven maps of 31 lines (`20 7 31 1 permute`) ends with 579 spans and takes 0.3 s of CPU time; with ten times the ranges it is 7,420 spans and 3.5 s, with ten times the lines per map 5,213 spans and 29 s, with ten times the maps 31 s. (The reference doesn't finish on that last one in 50 s; the forward solution in `mistakes2.py` agrees with our number.) Sorted lines and a binary search would find the few lines that a span meets. Our input doesn't need it.
+
+To try: write `joined : (a : Span, b : Span) -> Option<Span>` for two spans that touch or overlap, and use it to merge neighbours in a `Spans(P)` from left to right. The property P stays the same. What do `sound` and `full` ask of `joined`?
+
+## What is *not* proven in part 2
+
+- **The specification**: that `Contains` and `SeedIn` are what the puzzle means by a range. Its two ranges, their first and last numbers and the chain of seed 82 are pinned.
+- **Two lines for one number**: that both count is part 1's reading.
+- **How many spans there are.** Nothing proves that they stay few. Spans that overlap aren't merged, and if the lines of many maps overlap, their number can double with each map.
+- **Resources.** `allBy` and the reader call themselves once per map: 3,000 maps are fine in both bundles, 6,000 overflow node's stack. That is a crash, not a wrong number. 20,000 ranges, or 20,000 lines in one map, are fine.
+- **Reading, printing back, the compiler and node**, as in part 1.

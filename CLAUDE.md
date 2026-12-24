@@ -302,6 +302,8 @@ for elements that stand for a value, with a test that is right in both direction
 From its part 2: `onward.fab` (`Onward(leads)[xs, js]`: a way through a row of things, each leading to some of those behind it, as a list of steps; `countOnward`: how many ways there are, as a `HowManyOf`, from the last thing to the first, given for each thing the number n of the next things it leads to, `Leads`).
 From 2023 Day 5: `allof.fab` (`AllOf(val, P)`: a list that a program builds, with proofs that everything on it has the property P and that everything with P is on it, repeats allowed, elements standing for things by `val`; `nothingHas`, `onlyOne`,
 `gather`: what some element of a list is related to, a loop; `recast`; `lowest`: the `Least` of them, or a proof that there is none).
+From its part 2: `spans.fab` (`Spans(P)`: the same for numbers in long runs, a list of non-empty half-open spans [lo, hi) with `sound` and `full`: `between`, `recastSpans`, `joinSpans`, `gatherSpans`; `imageSpans`: what a relation makes of them, given for one span;
+`outsideSpans`: what is left when a list of blocks, `Window`, is cut out; `slide`: the part on n numbers moved to another place; `lowestSpan`: the `Least`; `placedIn`/`inPlaced`: "k below n places after s" and "in [s, s + n)").
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -586,7 +588,8 @@ counted by what is seen of them (several digits of one number around a place), w
 per place (2023 Day 3 part 2), and an intersection as a description (exactly the things on both lists, each once) that many lists fit, all equally long, found by a loop whose invariant is "in common means found or still to come", and an accumulator that carries the equation saying what it is, in place of a
 proof that two recursive functions agree (2023 Day 4), and copies told apart by their history: what is counted is plain data (how one got there), a relation says which
 histories there are, and the number comes from a table over the suffixes, one entry per card, with one loop for the next n entries and for the whole pile (2023 Day 4 part 2), and "all things with a property" as a list with two proofs, nothing made up and nothing missing, put together
-by one loop at three levels (the lines of a map, the maps in a row, the seeds), where an empty list that misses nothing is itself the proof that a number isn't mapped (2023 Day 5).
+by one loop at three levels (the lines of a map, the maps in a row, the seeds), where an empty list that misses nothing is itself the proof that a number isn't mapped (2023 Day 5), and two billion numbers carried through
+relations as a few spans, each step saying in its type which numbers they are, so that an end that is off by one is a type error and nothing is tested at run time (2023 Day 5 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2658,6 +2661,18 @@ effect function main() -{IO}-> Unit {
 - **Time checks in CPU seconds when other programs run.** The same file took 43 s, then 16 s of wall time, and we first blamed definitions that cost nothing. `TIMEFORMAT=%U`, with a control in the same batch.
 - **Look where the input never goes.** None of our 20 seeds meets the end of a range, so all three off-by-one ranges print the right answer. The table in the puzzle's text goes through the ends: pin its rows.
 - **A recursion's stand-in for an indexed family**: a guess must return some `Maps[from]` for every `from`, also at the end of a text that stops too early. Give it a value that isn't in the text (`ended`), and printing back refuses it.
+
+### The release, 0.48.1 (2023 Day 5 part 2)
+
+- **Put "not empty" into the span.** Half-open ends make lengths and touching spans simple, but the start of an empty span is a number that isn't in it, and "the lowest start" is then wrong. With `some : lo < hi` in the constructor, one function (`between`) decides it, once.
+- **A shortcut of the usual algorithm can change the rule.** "Each line takes its numbers away from the lines behind it" is first-come-first-served, which is another reading as soon as two lines share a number. Our input can't show it. Give every line the whole span and cut the blocks out separately.
+- **Let the property be an erased argument that grows** (`allBy(ms, P, all : Spans(P))`): each step passes on "comes from P by this map", and an associativity lemma per step brings it back. No invariant has to be written for the accumulator.
+- **Read the message of every refused variant.** One of ours was "refused" for a missing import (`scope error`), which says nothing about the proof. We only noticed when the messages went into the README's table.
+- **Large inputs must have the input's structure, not only its size.** Our generator's destinations overlapped, so spans were carried twice. In the puzzle's maps the destinations are the sources rearranged (`gen.py … permute`). Check such a property on the example and on the input first.
+- **An inferred implicit refuses a proposition that is a stuck, curried `switch`.** With `function In(t : T) -> (Nat) -> Prop = switch t { MkT(n) => (x) => …; }` and `k : In(t)(y)`, `InR(k)` is ``cannot unify In(t)(y) with ?B — the implicit must be a proposition — displacement is one uniform k per
+  use: this implicit is stationed at Prop``. It checks with the implicits written out (`InR<P(y), In(t)(y)>(k)`), or with `In(t : T, x : Nat) -> Prop`, where the `switch` ends in `Prop` itself.
+- **An equal count in three sweeps is worth a look, and can still be chance.** Ours had 92 refusals for each of three seeds; 21 more seeds gave 84 to 109.
+- **The whole example as a pin was out of reach again** (more than 80 s for two ranges and seven maps; one span through one map costs next to nothing). Pin each stage, and the read-out on a small almanac.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

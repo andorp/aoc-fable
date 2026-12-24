@@ -1,0 +1,361 @@
+// lib/spans.fab: a set of natural numbers as a list of spans, that a program builds.
+//
+//     import { Placed, MkPlaced, placedIn, inPlaced, Between, MkBetween, Span, MkSpan, In, OnSome, Spans, MkSpans, noSpans, InBetween, between,
+//       recastSpans, Either, joinSpans, gatherSpans, Image, MkImage, ImageOf, image, imageSpans, Window, MkWindow, But, MkBut, ButNot, Outside,
+//       MkOutside, OutsideOf, outsideSpans, Slid, MkSlid, SlidOf, slide, lowestSpan } from "../../lib/spans.fab"
+//
+// Written here (2023 Day 5 part 2). lib/allof.fab lists the things with a property one by one. If they are billions of numbers in a few runs, `Spans(P)` is the same
+// with a span [lo, hi) for each run: every number on a span has the property P (`sound`), and every number with P is on a span (`full`). In any order, and spans may
+// overlap. A span is never empty, by its type.
+//
+// It is made piece by piece, with no run-time test of the result:
+//   - `between(lo, hi)`: the numbers from lo on and below hi, one span or none; `noSpans`: from a proof that nothing has P;
+//   - `recastSpans`: the same spans for a property that says the same; `joinSpans`: one property or another; `gatherSpans(R, xs, f)`: what some element of xs has;
+//   - `imageSpans(P, R, f, all)`: what the numbers with P are related to by R, if f says it for one span. Numbers are never looked at one by one;
+//   - `outsideSpans(R, xs, block, all)`: the numbers with P that no element of xs has, if each element has the numbers of one block: each block cuts every span
+//     that is left into at most two;
+//   - `slide(s, d, n, lo, hi)`: the n numbers from s on are moved to d; where the numbers of [lo, hi) among them go.
+// `placedIn`, `inPlaced`: "one of the n numbers from s on" and "in [s, s + n)" give each other.
+// `lowestSpan(all)`: the least number with P, with its `Least` (lib/largest.fab), or a proof that there is none. Only the starts of the spans are compared.
+//
+// lib/intervals.fab is the other way round: disjoint intervals in a search tree, for "is y in the set?" and "how many?".
+
+import { List, Cons, Nil, map, reverseOnto } from "fable:list"
+import { Nat, Z, S, natAdd, natSub, natLeq, natLt } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, trans, cong, sym } from "fable:id"
+import { Or, InL, InR, isTrueId, idIsTrue, decideBool, Passes, Fails } from "./prop.fab"
+import { natLeqTrans, leqPlusFst, leqSelf, leqFalse, leqNotLt, otherWay, plusComm, plusCancelL } from "./natprops.fab"
+import { Elem, Here, elemStep, elemCase, elemMap, elemUnmap, MkFrom } from "./elem.fab"
+import { Bin, BZ, toNat, add, addSound, sub, binLeq, binLeqIs, binLt, binLtIs } from "./bin.fab"
+import { subIs } from "./binsub.fab"
+import { subRest } from "./part.fab"
+import { MkLeast } from "./largest.fab"
+import { SomeOf, MkSome, someOf, RelatedTo, AllOf, MkAllOf, Lowest, LowestIs, NothingHas, lowest } from "./allof.fab"
+
+// ---------------------------------------------------------------------------
+// S1. A span, and a set as a list of them
+// ---------------------------------------------------------------------------
+
+// x is in [lo, hi)
+prop Between(lo : Nat, hi : Nat, x : Nat) { MkBetween(from : IsTrue(natLeq(lo, x)), below : IsTrue(natLt(x, hi))) }
+data Span { MkSpan(lo : Bin, hi : Bin, erased some : IsTrue(natLt(toNat(lo), toNat(hi)))) }
+// x is on the span
+function In(r : Span) -> (Nat) -> Prop = switch r { MkSpan(lo, hi, some) => (x) => Between(toNat(lo), toNat(hi), x); }
+// x is on one of the spans
+function OnSome(rs : List<Span>) -> (Nat) -> Prop = RelatedTo<Span, Nat>(In, rs)
+
+data Spans(P : (Nat) -> Prop) { MkSpans(list : List<Span>, erased sound : (x : Nat, on : OnSome(list)(x)) -> P(x), erased full : (x : Nat, p : P(x)) -> OnSome(list)(x)) }
+
+erased function onNone<Q : Prop>(x : Nat, on : OnSome(Nil)(x)) -> Q = switch on { MkSome(r, m, i) => impossible "nothing is in an empty list"; }
+// on the first span, or on a later one
+erased function onSplit<Q : Prop>(r : Span, rs : List<Span>, x : Nat, on : OnSome(Cons(r, rs))(x)) -> (first : (i : In(r)(x)) -> Q) -> (later : (m : OnSome(rs)(x)) -> Q) -> Q = switch on {
+  MkSome(t, m, i) => (first) => (later) => elemCase<Span, Q>(t, r, rs, m)((e) => first(sameSpan(t, r, x, e)(i)))((n) => later(someOf<Span, Nat>(In, rs, x, t, n, i)));
+}
+erased function sameSpan(t : Span, r : Span, x : Nat, e : Id<Span>[t, r]) -> (i : In(t)(x)) -> In(r)(x) = switch e { Refl => (i) => i; }
+erased function onFirst(r : Span, rs : List<Span>, x : Nat, i : In(r)(x)) -> OnSome(Cons(r, rs))(x) = someOf<Span, Nat>(In, Cons(r, rs), x, r, Here, i)
+erased function onLater(r : Span, rs : List<Span>, x : Nat, on : OnSome(rs)(x)) -> OnSome(Cons(r, rs))(x) = switch on { MkSome(t, m, i) => someOf<Span, Nat>(In, Cons(r, rs), x, t, elemStep<Span>(t, r, rs, m), i); }
+
+function noSpans(erased P : (Nat) -> Prop, erased none : (x : Nat, p : P(x)) -> Absurd) -> Spans(P) = MkSpans<P>(Nil, (x, on) => onNone<P(x)>(x, on), (x, p) => absurdly<OnSome(Nil)(x)>(none(x, p)))
+erased function absurdly<Q : Prop>(w : Absurd) -> Q = switch w { }
+
+function InBetween(lo : Nat, hi : Nat) -> (Nat) -> Prop = (x) => Between(lo, hi, x)
+// the numbers of [lo, hi): one span, or none if there are none
+function between(lo : Bin, hi : Bin) -> Spans(InBetween(toNat(lo), toNat(hi))) = switch decideBool(binLt(lo, hi)) {
+  Passes(yes) => oneSpan(MkSpan(lo, hi, idIsTrue(natLt(toNat(lo), toNat(hi)), trans(sym(binLtIs(lo, hi)), yes))));
+  Fails(no) => noSpans(InBetween(toNat(lo), toNat(hi)), (x, p) => emptySpan(toNat(lo), toNat(hi), x, trans(sym(binLtIs(lo, hi)), no), p));
+}
+function oneSpan(r : Span) -> Spans(In(r)) = MkSpans<In(r)>(Cons(r, Nil), (x, on) => onSplit<In(r)(x)>(r, Nil, x, on)((i) => i)((m) => onNone<In(r)(x)>(x, m)), (x, i) => onFirst(r, Nil, x, i))
+erased function emptySpan(lo : Nat, hi : Nat, x : Nat, no : Id<Bool>[natLeq(S(lo), hi), false], p : Between(lo, hi, x)) -> Absurd = switch p {
+  MkBetween(from, below) => leqNotLt(hi, x, idIsTrue(natLeq(hi, x), natLeqTrans(hi, lo, x, notBelow(lo, hi, no), isTrueId(natLeq(lo, x), from))), below);
+}
+// not lo < hi, so hi <= lo
+erased function notBelow(lo : Nat, hi : Nat, no : Id<Bool>[natLeq(S(lo), hi), false]) -> Id<Bool>[natLeq(hi, lo), true] = leqFalse(S(lo), hi, no)
+
+function recastSpans(erased P : (Nat) -> Prop, erased Q : (Nat) -> Prop, erased to : (x : Nat, p : P(x)) -> Q(x), erased back : (x : Nat, q : Q(x)) -> P(x), all : Spans(P)) -> Spans(Q) = switch all {
+  MkSpans(list, sound, full) => MkSpans<Q>(list, (x, on) => to(x, sound(x, on)), (x, q) => full(x, back(x, q)));
+}
+
+// ---------------------------------------------------------------------------
+// S2. Several sets together
+// ---------------------------------------------------------------------------
+
+erased function pushedSplit<Q : Prop>(ys : List<Span>, acc : List<Span>, x : Nat, on : OnSome(reverseOnto<Span>(ys, acc))(x)) -> (fresh : (m : OnSome(ys)(x)) -> Q) -> (old : (m : OnSome(acc)(x)) -> Q) -> Q = switch ys {
+  Nil => (fresh) => (old) => old(on);
+  Cons(y, t) => (fresh) => (old) => pushedSplit<Q>(t, Cons(y, acc), x, on)((m) => fresh(onLater(y, t, x, m)))((m) => onSplit<Q>(y, acc, x, m)((i) => fresh(onFirst(y, t, x, i)))((n) => old(n)));
+}
+erased function pushedOld(ys : List<Span>, acc : List<Span>, x : Nat, on : OnSome(acc)(x)) -> OnSome(reverseOnto<Span>(ys, acc))(x) = switch ys { Nil => on; Cons(y, t) => pushedOld(t, Cons(y, acc), x, onLater(y, acc, x, on)); }
+erased function pushedNew(ys : List<Span>, acc : List<Span>, x : Nat, on : OnSome(ys)(x)) -> OnSome(reverseOnto<Span>(ys, acc))(x) = switch ys {
+  Nil => onNone<OnSome(acc)(x)>(x, on);
+  Cons(y, t) => onSplit<OnSome(reverseOnto<Span>(t, Cons(y, acc)))(x)>(y, t, x, on)((i) => pushedOld(t, Cons(y, acc), x, onFirst(y, acc, x, i)))((m) => pushedNew(t, Cons(y, acc), x, m));
+}
+
+function Either(P : (Nat) -> Prop, Q : (Nat) -> Prop) -> (Nat) -> Prop = (x) => Or(P(x), Q(x))
+function joinSpans(erased P : (Nat) -> Prop, erased Q : (Nat) -> Prop, a : Spans(P), b : Spans(Q)) -> Spans(Either(P, Q)) = switch a {
+  MkSpans(as1, soundA, fullA) => switch b {
+    MkSpans(bs, soundB, fullB) => MkSpans<Either(P, Q)>(reverseOnto<Span>(as1, bs), (x, on) => pushedSplit<Or(P(x), Q(x))>(as1, bs, x, on)((m) => InL(soundA(x, m)))((m) => InR(soundB(x, m))),
+      (x, o) => joinFull(P, Q, as1, bs, x, fullA, fullB, o));
+  };
+}
+erased function joinFull(P : (Nat) -> Prop, Q : (Nat) -> Prop, as1 : List<Span>, bs : List<Span>, x : Nat, fullA : (x : Nat, p : P(x)) -> OnSome(as1)(x), fullB : (x : Nat, q : Q(x)) -> OnSome(bs)(x),
+    o : Or(P(x), Q(x))) -> OnSome(reverseOnto<Span>(as1, bs))(x) = switch o { InL(p) => pushedNew(as1, bs, x, fullA(x, p)); InR(q) => pushedOld(as1, bs, x, fullB(x, q)); }
+
+// what some element of xs has. The loop: `rest` is what is left of xs, `acc` holds the spans of the elements before it
+function gatherSpans<A>(erased R : (A) -> (Nat) -> Prop, xs : List<A>, f : (a : A) -> Spans(R(a))) -> Spans(RelatedTo<A, Nat>(R, xs)) =
+  gatherLoop<A>(R, xs, f, xs, (a, m) => m, Nil, (x, on) => onNone<SomeOf<A, Nat>(R, xs, x)>(x, on), (x, s) => InR(s))
+function gatherLoop<A>(erased R : (A) -> (Nat) -> Prop, erased xs : List<A>, f : (a : A) -> Spans(R(a)), rest : List<A>, erased within : (a : A, m : Elem<A>[a, rest]) -> Elem<A>[a, xs],
+    acc : List<Span>, erased sound : (x : Nat, on : OnSome(acc)(x)) -> SomeOf<A, Nat>(R, xs, x), erased full : (x : Nat, s : SomeOf<A, Nat>(R, xs, x)) -> Or(OnSome(acc)(x), SomeOf<A, Nat>(R, rest, x)))
+    -> Spans(RelatedTo<A, Nat>(R, xs)) = switch rest {
+  Nil => MkSpans<RelatedTo<A, Nat>(R, xs)>(acc, sound, (x, s) => noneLeft<A>(R, acc, x, full(x, s)));
+  Cons(a, more) => switch f(a) {
+    MkSpans(ys, soundA, fullA) => gatherLoop<A>(R, xs, f, more, (z, m) => within(z, elemStep<A>(z, a, more, m)), reverseOnto<Span>(ys, acc),
+      (x, on) => pushedSplit<SomeOf<A, Nat>(R, xs, x)>(ys, acc, x, on)((m) => someOf<A, Nat>(R, xs, x, a, within(a, Here), soundA(x, m)))((m) => sound(x, m)),
+      (x, s) => oneOn<A>(R, a, more, ys, acc, x, fullA, full(x, s)));
+  };
+}
+erased function noneLeft<A>(R : (A) -> (Nat) -> Prop, acc : List<Span>, x : Nat, o : Or(OnSome(acc)(x), SomeOf<A, Nat>(R, Nil<A>, x))) -> OnSome(acc)(x) = switch o {
+  InL(m) => m;
+  InR(s) => switch s { MkSome(a, on, r) => impossible "nothing is in an empty list"; };
+}
+erased function oneOn<A>(R : (A) -> (Nat) -> Prop, a : A, more : List<A>, ys : List<Span>, acc : List<Span>, x : Nat, fullA : (x : Nat, r : R(a)(x)) -> OnSome(ys)(x),
+    o : Or(OnSome(acc)(x), SomeOf<A, Nat>(R, Cons<A>(a, more), x))) -> Or(OnSome(reverseOnto<Span>(ys, acc))(x), SomeOf<A, Nat>(R, more, x)) = switch o {
+  InL(m) => InL(pushedOld(ys, acc, x, m));
+  InR(s) => switch s {
+    MkSome(z, on, r) => elemCase<A, Or(OnSome(reverseOnto<Span>(ys, acc))(x), SomeOf<A, Nat>(R, more, x))>(z, a, more, on)((e) => InL(pushedNew(ys, acc, x, fullA(x, sameThing<A>(R, x, z, a, e)(r)))))(
+      (later) => InR(someOf<A, Nat>(R, more, x, z, later, r)));
+  };
+}
+erased function sameThing<A>(R : (A) -> (Nat) -> Prop, x : Nat, z : A, a : A, e : Id<A>[z, a]) -> (r : R(z)(x)) -> R(a)(x) = switch e { Refl => (r) => r; }
+
+// ---------------------------------------------------------------------------
+// S3. What the numbers of a set are related to
+// ---------------------------------------------------------------------------
+
+// some x with P is related to y
+prop Image(P : (Nat) -> Prop, R : (Nat) -> (Nat) -> Prop, y : Nat) { MkImage(x : Nat, of : P(x), to : R(x)(y)) }
+function ImageOf(P : (Nat) -> Prop, R : (Nat) -> (Nat) -> Prop) -> (Nat) -> Prop = (y) => Image(P, R, y)
+// the constructor as a lemma, for the places where the checker wants one
+erased function image(P : (Nat) -> Prop, R : (Nat) -> (Nat) -> Prop, y : Nat, x : Nat, of : P(x), to : R(x)(y)) -> Image(P, R, y) = MkImage<P, R, y>(x, of, to)
+
+function OfSpan(R : (Nat) -> (Nat) -> Prop) -> (Span) -> (Nat) -> Prop = (r) => ImageOf(In(r), R)
+// f says it for the numbers of one span; then it is so for all of them
+function imageSpans(erased P : (Nat) -> Prop, erased R : (Nat) -> (Nat) -> Prop, f : (r : Span) -> Spans(ImageOf(In(r), R)), all : Spans(P)) -> Spans(ImageOf(P, R)) = switch all {
+  MkSpans(list, sound, full) => recastSpans(RelatedTo<Span, Nat>(OfSpan(R), list), ImageOf(P, R), (y, s) => bySpan(P, R, list, sound, y, s), (y, i) => toSpan(P, R, list, full, y, i),
+    gatherSpans<Span>(OfSpan(R), list, f));
+}
+erased function bySpan(P : (Nat) -> Prop, R : (Nat) -> (Nat) -> Prop, list : List<Span>, sound : (x : Nat, on : OnSome(list)(x)) -> P(x), y : Nat, s : SomeOf<Span, Nat>(OfSpan(R), list, y)) -> Image(P, R, y) = switch s {
+  MkSome(r, m, i) => switch i { MkImage(x, of, to) => image(P, R, y, x, sound(x, someOf<Span, Nat>(In, list, x, r, m, of)), to); };
+}
+erased function toSpan(P : (Nat) -> Prop, R : (Nat) -> (Nat) -> Prop, list : List<Span>, full : (x : Nat, p : P(x)) -> OnSome(list)(x), y : Nat, i : Image(P, R, y)) -> SomeOf<Span, Nat>(OfSpan(R), list, y) = switch i {
+  MkImage(x, of, to) => onThat(R, list, x, y, to, full(x, of));
+}
+erased function onThat(R : (Nat) -> (Nat) -> Prop, list : List<Span>, x : Nat, y : Nat, to : R(x)(y), on : OnSome(list)(x)) -> SomeOf<Span, Nat>(OfSpan(R), list, y) = switch on {
+  MkSome(r, m, i) => someOf<Span, Nat>(OfSpan(R), list, y, r, m, image(In(r), R, y, x, i, to));
+}
+
+// ---------------------------------------------------------------------------
+// S4. What is left outside of some blocks
+// ---------------------------------------------------------------------------
+
+function lesser(a : Bin, b : Bin) -> Bin = binLeq(a, b) ? a : b
+function larger(a : Bin, b : Bin) -> Bin = binLeq(a, b) ? b : a
+// below both, or from both on, for the number that the test picks
+erased function belowLesser(a : Bin, b : Bin, x : Nat, s : Bool, ha : IsTrue(natLt(x, toNat(a))), hb : IsTrue(natLt(x, toNat(b)))) -> IsTrue(natLt(x, toNat(s ? a : b))) { if (s) { return ha; } return hb; }
+erased function fromLarger(a : Bin, b : Bin, x : Nat, s : Bool, ha : IsTrue(natLeq(toNat(a), x)), hb : IsTrue(natLeq(toNat(b), x))) -> IsTrue(natLeq(toNat(s ? b : a), x)) { if (s) { return hb; } return ha; }
+prop Two(A : Prop, B : Prop) { MkTwo(a : A, b : B) }
+erased function chain(a : Nat, b : Nat, c : Nat, p : IsTrue(natLeq(a, b)), q : Id<Bool>[natLeq(b, c), true]) -> IsTrue(natLeq(a, c)) = idIsTrue(natLeq(a, c), natLeqTrans(a, b, c, isTrueId(natLeq(a, b), p), q))
+erased function chainL(a : Nat, b : Nat, c : Nat, p : Id<Bool>[natLeq(a, b), true], q : IsTrue(natLeq(b, c))) -> IsTrue(natLeq(a, c)) = idIsTrue(natLeq(a, c), natLeqTrans(a, b, c, p, isTrueId(natLeq(b, c), q)))
+erased function lesserBelow(a : Bin, b : Bin, x : Nat, s : Bool, e : Id<Bool>[natLeq(toNat(a), toNat(b)), s]) -> (h : IsTrue(natLt(x, toNat(s ? a : b)))) -> Two(IsTrue(natLt(x, toNat(a))), IsTrue(natLt(x, toNat(b)))) {
+  if (s) { return (h) => MkTwo(h, chain(S(x), toNat(a), toNat(b), h, e)); }
+  return (h) => MkTwo(chain(S(x), toNat(b), toNat(a), h, otherWay(toNat(a), toNat(b), e)), h);
+}
+erased function largerFrom(a : Bin, b : Bin, x : Nat, s : Bool, e : Id<Bool>[natLeq(toNat(a), toNat(b)), s]) -> (h : IsTrue(natLeq(toNat(s ? b : a), x))) -> Two(IsTrue(natLeq(toNat(a), x)), IsTrue(natLeq(toNat(b), x))) {
+  if (s) { return (h) => MkTwo(chainL(toNat(a), toNat(b), x, e, h), h); }
+  return (h) => MkTwo(h, chainL(toNat(b), toNat(a), x, otherWay(toNat(a), toNat(b), e), h));
+}
+
+// the numbers with Q are those of a block, which may be empty
+data Window(Q : (Nat) -> Prop) { MkWindow(lo : Bin, hi : Bin, erased has : (x : Nat, b : Between(toNat(lo), toNat(hi), x)) -> Q(x), erased only : (x : Nat, q : Q(x)) -> Between(toNat(lo), toNat(hi), x)) }
+
+// x is in P and not in Q
+prop But(P : (Nat) -> Prop, Q : (Nat) -> Prop, x : Nat) { MkBut(here : P(x), not : (q : Q(x)) -> Absurd) }
+function ButNot(P : (Nat) -> Prop, Q : (Nat) -> Prop) -> (Nat) -> Prop = (x) => But(P, Q, x)
+
+// one span without a block: what is before the block, and what is behind it
+function cut(erased Q : (Nat) -> Prop, k : Window(Q), r : Span) -> Spans(ButNot(In(r), Q)) = switch k { MkWindow(s, e, has, only) => switch r {
+  MkSpan(a, b, some) => recastSpans(Either(InBetween(toNat(a), toNat(lesser(b, s))), InBetween(toNat(larger(a, e)), toNat(b))), ButNot(In(MkSpan(a, b, some)), Q),
+    (x, o) => cutSound(Q, s, e, a, b, x, only, o), (x, n) => cutFull(Q, s, e, a, b, x, has, n),
+    joinSpans(InBetween(toNat(a), toNat(lesser(b, s))), InBetween(toNat(larger(a, e)), toNat(b)), between(a, lesser(b, s)), between(larger(a, e), b)));
+}; }
+erased function cutSound(Q : (Nat) -> Prop, s : Bin, e : Bin, a : Bin, b : Bin, x : Nat, only : (x : Nat, q : Q(x)) -> Between(toNat(s), toNat(e), x),
+    o : Or(Between(toNat(a), toNat(lesser(b, s)), x), Between(toNat(larger(a, e)), toNat(b), x))) -> But(InBetween(toNat(a), toNat(b)), Q, x) = switch o {
+  InL(l) => switch l { MkBetween(from, below) => switch lesserBelow(b, s, x, binLeq(b, s), sym(binLeqIs(b, s)))(below) {
+    MkTwo(inB, inS) => MkBut<InBetween(toNat(a), toNat(b)), Q, x>(MkBetween(from, inB), (q) => tooEarly(toNat(s), toNat(e), x, inS, only(x, q))); }; };
+  InR(l) => switch l { MkBetween(from, below) => switch largerFrom(a, e, x, binLeq(a, e), sym(binLeqIs(a, e)))(from) {
+    MkTwo(onA, onE) => MkBut<InBetween(toNat(a), toNat(b)), Q, x>(MkBetween(onA, below), (q) => tooLate(toNat(s), toNat(e), x, onE, only(x, q))); }; };
+}
+erased function tooEarly(s : Nat, e : Nat, x : Nat, h : IsTrue(natLt(x, s)), b : Between(s, e, x)) -> Absurd = switch b { MkBetween(from, below) => leqNotLt(s, x, from, h); }
+erased function tooLate(s : Nat, e : Nat, x : Nat, h : IsTrue(natLeq(e, x)), b : Between(s, e, x)) -> Absurd = switch b { MkBetween(from, below) => leqNotLt(e, x, h, below); }
+erased function cutFull(Q : (Nat) -> Prop, s : Bin, e : Bin, a : Bin, b : Bin, x : Nat, has : (x : Nat, b : Between(toNat(s), toNat(e), x)) -> Q(x), n : But(InBetween(toNat(a), toNat(b)), Q, x))
+    -> Or(Between(toNat(a), toNat(lesser(b, s)), x), Between(toNat(larger(a, e)), toNat(b), x)) = switch n {
+  MkBut(here, not) => switch here { MkBetween(from, below) => sideOf(s, e, a, b, x, from, below, (i) => not(has(x, i)), natLeq(toNat(s), x), Refl, natLeq(S(x), toNat(e)), Refl); };
+}
+// before the block, behind it, or on it, which can't be
+erased function sideOf(s : Bin, e : Bin, a : Bin, b : Bin, x : Nat, from : IsTrue(natLeq(toNat(a), x)), below : IsTrue(natLt(x, toNat(b))), not : (i : Between(toNat(s), toNat(e), x)) -> Absurd,
+    u : Bool, eu : Id<Bool>[natLeq(toNat(s), x), u], v : Bool, ev : Id<Bool>[natLeq(S(x), toNat(e)), v]) -> Or(Between(toNat(a), toNat(lesser(b, s)), x), Between(toNat(larger(a, e)), toNat(b), x)) {
+  if (u) {
+    if (v) { return absurdly<Or(Between(toNat(a), toNat(lesser(b, s)), x), Between(toNat(larger(a, e)), toNat(b), x))>(not(MkBetween(idIsTrue(natLeq(toNat(s), x), eu), idIsTrue(natLeq(S(x), toNat(e)), ev)))); }
+    return InR(MkBetween(fromLarger(a, e, x, binLeq(a, e), from, idIsTrue(natLeq(toNat(e), x), notBelow(x, toNat(e), ev))), below));
+  }
+  return InL(MkBetween(from, belowLesser(b, s, x, binLeq(b, s), below, idIsTrue(natLeq(S(x), toNat(s)), leqFalse(toNat(s), x, eu)))));
+}
+
+// x has P, and no element of xs has it
+prop Outside<A>(P : (Nat) -> Prop, R : (A) -> (Nat) -> Prop, xs : List<A>, x : Nat) { MkOutside(here : P(x), none : (a : A, on : Elem<A>[a, xs], r : R(a)(x)) -> Absurd) }
+function OutsideOf<A>(P : (Nat) -> Prop, R : (A) -> (Nat) -> Prop, xs : List<A>) -> (Nat) -> Prop = (x) => Outside<A>(P, R, xs, x)
+
+// one block cuts every span
+function cutAll(erased P : (Nat) -> Prop, erased Q : (Nat) -> Prop, k : Window(Q), all : Spans(P)) -> Spans(ButNot(P, Q)) = switch all {
+  MkSpans(list, sound, full) => recastSpans(RelatedTo<Span, Nat>(LeftOf(Q), list), ButNot(P, Q), (x, s) => leftSound(P, Q, list, x, sound, s), (x, n) => leftFull(P, Q, list, x, full, n),
+    gatherSpans<Span>(LeftOf(Q), list, (r) => cut(Q, k, r)));
+}
+function LeftOf(Q : (Nat) -> Prop) -> (Span) -> (Nat) -> Prop = (r) => ButNot(In(r), Q)
+erased function but(P : (Nat) -> Prop, Q : (Nat) -> Prop, x : Nat, here : P(x), not : (q : Q(x)) -> Absurd) -> But(P, Q, x) = MkBut<P, Q, x>(here, not)
+erased function leftSound(P : (Nat) -> Prop, Q : (Nat) -> Prop, list : List<Span>, x : Nat, sound : (x : Nat, on : OnSome(list)(x)) -> P(x), s : SomeOf<Span, Nat>(LeftOf(Q), list, x)) -> But(P, Q, x) = switch s {
+  MkSome(r, m, n) => switch n { MkBut(i, not) => but(P, Q, x, sound(x, someOf<Span, Nat>(In, list, x, r, m, i)), not); };
+}
+erased function leftFull(P : (Nat) -> Prop, Q : (Nat) -> Prop, list : List<Span>, x : Nat, full : (x : Nat, p : P(x)) -> OnSome(list)(x), n : But(P, Q, x)) -> SomeOf<Span, Nat>(LeftOf(Q), list, x) = switch n {
+  MkBut(p, not) => leftOn(Q, list, x, not, full(x, p));
+}
+erased function leftOn(Q : (Nat) -> Prop, list : List<Span>, x : Nat, not : (q : Q(x)) -> Absurd, on : OnSome(list)(x)) -> SomeOf<Span, Nat>(LeftOf(Q), list, x) = switch on {
+  MkSome(r, m, i) => someOf<Span, Nat>(LeftOf(Q), list, x, r, m, but(In(r), Q, x, i, not));
+}
+
+// all blocks, one after the other. Q is what is true of the numbers left so far; with the elements still to come it says the same as P with all of xs
+function outsideSpans<A>(erased P : (Nat) -> Prop, erased R : (A) -> (Nat) -> Prop, xs : List<A>, block : (a : A) -> Window(R(a)), all : Spans(P)) -> Spans(OutsideOf<A>(P, R, xs)) =
+  outsideLoop<A>(P, R, xs, block, xs, P, (x, o) => o, (x, o) => o, all)
+function outsideLoop<A>(erased P : (Nat) -> Prop, erased R : (A) -> (Nat) -> Prop, erased xs : List<A>, block : (a : A) -> Window(R(a)), rest : List<A>, erased Q : (Nat) -> Prop,
+    erased to : (x : Nat, o : Outside<A>(Q, R, rest, x)) -> Outside<A>(P, R, xs, x), erased back : (x : Nat, o : Outside<A>(P, R, xs, x)) -> Outside<A>(Q, R, rest, x), all : Spans(Q)) -> Spans(OutsideOf<A>(P, R, xs)) = switch rest {
+  Nil => recastSpans(Q, OutsideOf<A>(P, R, xs), (x, q) => to(x, outsideNone<A>(Q, R, x, q)), (x, o) => insideOf<A>(Q, R, Nil<A>, x, back(x, o)), all);
+  Cons(a, more) => outsideLoop<A>(P, R, xs, block, more, ButNot(Q, R(a)), (x, o) => to(x, oneMore<A>(Q, R, a, more, x, o)), (x, o) => oneLess<A>(Q, R, a, more, x, back(x, o)), cutAll(Q, R(a), block(a), all));
+}
+erased function outsideNone<A>(Q : (Nat) -> Prop, R : (A) -> (Nat) -> Prop, x : Nat, q : Q(x)) -> Outside<A>(Q, R, Nil<A>, x) = MkOutside<A, Q, R, Nil<A>, x>(q, (a, on, r) => notInNone<A>(a, on))
+erased function notInNone<A>(a : A, on : Elem<A>[a, Nil<A>]) -> Absurd = switch on { }
+erased function insideOf<A>(Q : (Nat) -> Prop, R : (A) -> (Nat) -> Prop, xs : List<A>, x : Nat, o : Outside<A>(Q, R, xs, x)) -> Q(x) = switch o { MkOutside(here, none) => here; }
+erased function outside<A>(Q : (Nat) -> Prop, R : (A) -> (Nat) -> Prop, xs : List<A>, x : Nat, here : Q(x), none : (a : A, on : Elem<A>[a, xs], r : R(a)(x)) -> Absurd) -> Outside<A>(Q, R, xs, x) = MkOutside<A, Q, R, xs, x>(here, none)
+erased function oneMore<A>(Q : (Nat) -> Prop, R : (A) -> (Nat) -> Prop, a : A, more : List<A>, x : Nat, o : Outside<A>(ButNot(Q, R(a)), R, more, x)) -> Outside<A>(Q, R, Cons<A>(a, more), x) = switch o {
+  MkOutside(here, none) => switch here { MkBut(q, not) => outside<A>(Q, R, Cons<A>(a, more), x, q, (z, on, r) => neitherHas<A>(R, a, more, x, z, on, r, not, none)); };
+}
+erased function neitherHas<A>(R : (A) -> (Nat) -> Prop, a : A, more : List<A>, x : Nat, z : A, on : Elem<A>[z, Cons<A>(a, more)], r : R(z)(x), not : (q : R(a)(x)) -> Absurd,
+    none : (b : A, on : Elem<A>[b, more], r : R(b)(x)) -> Absurd) -> Absurd = elemCase<A, Absurd>(z, a, more, on)((e) => not(sameThing<A>(R, x, z, a, e)(r)))((later) => none(z, later, r))
+erased function oneLess<A>(Q : (Nat) -> Prop, R : (A) -> (Nat) -> Prop, a : A, more : List<A>, x : Nat, o : Outside<A>(Q, R, Cons<A>(a, more), x)) -> Outside<A>(ButNot(Q, R(a)), R, more, x) = switch o {
+  MkOutside(q, none) => outside<A>(ButNot(Q, R(a)), R, more, x, but(Q, R(a), x, q, (r) => none(a, Here, r)), (z, on, r) => none(z, elemStep<A>(z, a, more, on), r));
+}
+
+// ---------------------------------------------------------------------------
+// S5. A block of numbers moved
+// ---------------------------------------------------------------------------
+
+// y is k places after d, and the number k places after s is one of the n from s on, and in [lo, hi)
+prop Slid(s : Nat, d : Nat, n : Nat, lo : Nat, hi : Nat, y : Nat) { MkSlid(k : Nat, short : IsTrue(natLt(k, n)), on : Between(lo, hi, natAdd(s, k)), to : Id<Nat>[y, natAdd(d, k)]) }
+function SlidOf(s : Nat, d : Nat, n : Nat, lo : Nat, hi : Nat) -> (Nat) -> Prop = (y) => Slid(s, d, n, lo, hi, y)
+
+// a - b, or 0
+function monus(a : Bin, b : Bin) -> Bin = binLeq(b, a) ? sub(a, b) : BZ
+erased function monusIs(a : Bin, b : Bin) -> Id<Nat>[toNat(monus(a, b)), natSub(toNat(a), toNat(b))] = monusBy(a, b, binLeq(b, a), Refl)
+erased function monusBy(a : Bin, b : Bin, s : Bool, e : Id<Bool>[binLeq(b, a), s]) -> Id<Nat>[toNat(s ? sub(a, b) : BZ), natSub(toNat(a), toNat(b))] {
+  if (s) { return restIs(toNat(sub(a, b)), toNat(b), toNat(a), subIs(a, b, idIsTrue(binLeq(b, a), e))); }
+  return sym(subNone(toNat(a), toNat(b), trans(sym(binLeqIs(b, a)), e)));
+}
+erased function restIs(r : Nat, b : Nat, a : Nat, e : Id<Nat>[natAdd(r, b), a]) -> Id<Nat>[r, natSub(a, b)] =
+  plusCancelL(b, r, natSub(a, b), trans(trans(plusComm(b, r), e), sym(subRest(b, a, idIsTrue(natLeq(b, a), trans(cong((z : Nat) => natLeq(b, z), trans(sym(e), plusComm(r, b))), leqPlusFst(b, r)))))))
+erased function subNone(a : Nat, b : Nat, no : Id<Bool>[natLeq(b, a), false]) -> Id<Nat>[natSub(a, b), Z] = switch b { Z => impossible "0 <= a"; S(q) => switch a { Z => Refl; S(p) => subNone(p, q, no); }; }
+
+// where the block meets [lo, hi), counted from the start of the block
+erased function subLeqIs(a : Nat, s : Nat, k : Nat) -> Id<Bool>[natLeq(natSub(a, s), k), natLeq(a, natAdd(s, k))] = switch s { Z => Refl; S(q) => switch a { Z => Refl; S(p) => subLeqIs(p, q, k); }; }
+erased function subLtIs(b : Nat, s : Nat, k : Nat) -> Id<Bool>[natLeq(S(k), natSub(b, s)), natLeq(S(natAdd(s, k)), b)] = switch s { Z => Refl; S(q) => switch b { Z => Refl; S(p) => subLtIs(p, q, k); }; }
+erased function plusLeqIs(d : Nat, i : Nat, k : Nat) -> Id<Bool>[natLeq(natAdd(d, i), natAdd(d, k)), natLeq(i, k)] = switch d { Z => Refl; S(p) => plusLeqIs(p, i, k); }
+erased function plusLtIs(d : Nat, k : Nat, j : Nat) -> Id<Bool>[natLeq(S(natAdd(d, k)), natAdd(d, j)), natLeq(S(k), j)] = switch d { Z => Refl; S(p) => plusLtIs(p, k, j); }
+erased function byId(a : Bool, b : Bool, e : Id<Bool>[a, b], h : IsTrue(a)) -> IsTrue(b) = idIsTrue(b, trans(sym(e), isTrueId(a, h)))
+
+// i and j: the first place of the block on [lo, hi), and the first one behind it
+function slide(s : Bin, d : Bin, n : Bin, lo : Bin, hi : Bin) -> Spans(SlidOf(toNat(s), toNat(d), toNat(n), toNat(lo), toNat(hi))) = slideBy(s, d, n, lo, hi, monus(lo, s), monus(hi, s), monusIs(lo, s), monusIs(hi, s))
+function slideBy(erased s : Bin, d : Bin, n : Bin, erased lo : Bin, erased hi : Bin, i : Bin, j : Bin, erased ei : Id<Nat>[toNat(i), natSub(toNat(lo), toNat(s))], erased ej : Id<Nat>[toNat(j), natSub(toNat(hi), toNat(s))])
+    -> Spans(SlidOf(toNat(s), toNat(d), toNat(n), toNat(lo), toNat(hi))) =
+  recastSpans(InBetween(toNat(add(d, i)), toNat(add(d, lesser(n, j)))), SlidOf(toNat(s), toNat(d), toNat(n), toNat(lo), toNat(hi)),
+    (y, b) => slidSound(s, d, n, lo, hi, i, j, ei, ej, y, b), (y, p) => slidFull(s, d, n, lo, hi, i, j, ei, ej, y, p), between(add(d, i), add(d, lesser(n, j))))
+erased function slidSound(s : Bin, d : Bin, n : Bin, lo : Bin, hi : Bin, i : Bin, j : Bin, ei : Id<Nat>[toNat(i), natSub(toNat(lo), toNat(s))], ej : Id<Nat>[toNat(j), natSub(toNat(hi), toNat(s))],
+    y : Nat, b : Between(toNat(add(d, i)), toNat(add(d, lesser(n, j))), y)) -> Slid(toNat(s), toNat(d), toNat(n), toNat(lo), toNat(hi), y) = switch b {
+  MkBetween(from, below) => slidAt(s, d, n, lo, hi, i, j, ei, ej, y, natSub(y, toNat(d)),
+    subRest(toNat(d), y, chainL(toNat(d), natAdd(toNat(d), toNat(i)), y, leqPlusFst(toNat(d), toNat(i)), startIs(d, i, y, from))), startIs(d, i, y, from), endIs(d, lesser(n, j), y, below));
+}
+erased function startIs(d : Bin, i : Bin, y : Nat, h : IsTrue(natLeq(toNat(add(d, i)), y))) -> IsTrue(natLeq(natAdd(toNat(d), toNat(i)), y)) = byId(natLeq(toNat(add(d, i)), y), natLeq(natAdd(toNat(d), toNat(i)), y), cong((z : Nat) => natLeq(z, y), addSound(d, i)), h)
+erased function endIs(d : Bin, j : Bin, y : Nat, h : IsTrue(natLt(y, toNat(add(d, j))))) -> IsTrue(natLt(y, natAdd(toNat(d), toNat(j)))) = byId(natLeq(S(y), toNat(add(d, j))), natLeq(S(y), natAdd(toNat(d), toNat(j))), cong((z : Nat) => natLeq(S(y), z), addSound(d, j)), h)
+erased function slidAt(s : Bin, d : Bin, n : Bin, lo : Bin, hi : Bin, i : Bin, j : Bin, ei : Id<Nat>[toNat(i), natSub(toNat(lo), toNat(s))], ej : Id<Nat>[toNat(j), natSub(toNat(hi), toNat(s))],
+    y : Nat, k : Nat, at : Id<Nat>[natAdd(toNat(d), k), y], from : IsTrue(natLeq(natAdd(toNat(d), toNat(i)), y)), below : IsTrue(natLt(y, natAdd(toNat(d), toNat(lesser(n, j)))))) -> Slid(toNat(s), toNat(d), toNat(n), toNat(lo), toNat(hi), y) =
+  switch lesserBelow(n, j, k, binLeq(n, j), sym(binLeqIs(n, j)))(byId(natLeq(S(y), natAdd(toNat(d), toNat(lesser(n, j)))), natLeq(S(k), toNat(lesser(n, j))),
+      trans(cong((z : Nat) => natLeq(S(z), natAdd(toNat(d), toNat(lesser(n, j)))), sym(at)), plusLtIs(toNat(d), k, toNat(lesser(n, j)))), below)) {
+    MkTwo(short, inJ) => MkSlid(k, short, MkBetween(
+      byId(natLeq(natAdd(toNat(d), toNat(i)), y), natLeq(toNat(lo), natAdd(toNat(s), k)), trans(trans(cong((z : Nat) => natLeq(natAdd(toNat(d), toNat(i)), z), sym(at)), plusLeqIs(toNat(d), toNat(i), k)), loIs(s, lo, i, ei, k)), from),
+      byId(natLeq(S(k), toNat(j)), natLeq(S(natAdd(toNat(s), k)), toNat(hi)), hiIs(s, hi, j, ej, k), inJ)), sym(at));
+  }
+erased function loIs(s : Bin, lo : Bin, i : Bin, ei : Id<Nat>[toNat(i), natSub(toNat(lo), toNat(s))], k : Nat) -> Id<Bool>[natLeq(toNat(i), k), natLeq(toNat(lo), natAdd(toNat(s), k))] = trans(cong((z : Nat) => natLeq(z, k), ei), subLeqIs(toNat(lo), toNat(s), k))
+erased function hiIs(s : Bin, hi : Bin, j : Bin, ej : Id<Nat>[toNat(j), natSub(toNat(hi), toNat(s))], k : Nat) -> Id<Bool>[natLeq(S(k), toNat(j)), natLeq(S(natAdd(toNat(s), k)), toNat(hi))] = trans(cong((z : Nat) => natLeq(S(k), z), ej), subLtIs(toNat(hi), toNat(s), k))
+erased function slidFull(s : Bin, d : Bin, n : Bin, lo : Bin, hi : Bin, i : Bin, j : Bin, ei : Id<Nat>[toNat(i), natSub(toNat(lo), toNat(s))], ej : Id<Nat>[toNat(j), natSub(toNat(hi), toNat(s))],
+    y : Nat, p : Slid(toNat(s), toNat(d), toNat(n), toNat(lo), toNat(hi), y)) -> Between(toNat(add(d, i)), toNat(add(d, lesser(n, j))), y) = switch p {
+  MkSlid(k, short, on, to) => switch on { MkBetween(from, below) => MkBetween(
+    byId(natLeq(toNat(lo), natAdd(toNat(s), k)), natLeq(toNat(add(d, i)), y), sym(trans(trans(cong((z : Nat) => natLeq(z, y), addSound(d, i)), trans(cong((z : Nat) => natLeq(natAdd(toNat(d), toNat(i)), z), to), plusLeqIs(toNat(d), toNat(i), k))), loIs(s, lo, i, ei, k))), from),
+    byId(natLeq(S(k), toNat(lesser(n, j))), natLeq(S(y), toNat(add(d, lesser(n, j)))),
+      sym(trans(cong((z : Nat) => natLeq(S(y), z), addSound(d, lesser(n, j))), trans(cong((z : Nat) => natLeq(S(z), natAdd(toNat(d), toNat(lesser(n, j)))), to), plusLtIs(toNat(d), k, toNat(lesser(n, j)))))),
+      belowLesser(n, j, k, binLeq(n, j), short, byId(natLeq(S(natAdd(toNat(s), k)), toNat(hi)), natLeq(S(k), toNat(j)), sym(hiIs(s, hi, j, ej, k)), below)))); };
+}
+
+// ---------------------------------------------------------------------------
+// S6. The lowest number of a set
+// ---------------------------------------------------------------------------
+
+function startOf(r : Span) -> Bin = switch r { MkSpan(lo, hi, some) => lo; }
+// n is where one of the spans starts
+function Starts(list : List<Span>) -> (Nat) -> Prop = (n) => Elem<Nat>[n, map<Bin, Nat>(toNat, map<Span, Bin>(startOf, list))]
+function lowestSpan(erased P : (Nat) -> Prop, all : Spans(P)) -> Lowest(P) = switch all { MkSpans(list, sound, full) => ofAll(P, list, sound, full, lowest(Starts(list), startsOf(list, map<Span, Bin>(startOf, list), Refl))); }
+function startsOf(erased list : List<Span>, los : List<Bin>, erased e : Id<List<Bin>>[map<Span, Bin>(startOf, list), los]) -> AllOf<Nat, Bin>(toNat, Starts(list)) =
+  MkAllOf<Nat, Bin, toNat, Starts(list)>(los, (c, m) => elemMap<Bin, Nat>(toNat, c, map<Span, Bin>(startOf, list), alongList(c, los, map<Span, Bin>(startOf, list), sym(e))(m)), (n, p) => alongStarts(n, map<Span, Bin>(startOf, list), los, e)(p))
+erased function alongList(c : Bin, as1 : List<Bin>, bs : List<Bin>, e : Id<List<Bin>>[as1, bs]) -> (m : Elem<Bin>[c, as1]) -> Elem<Bin>[c, bs] = switch e { Refl => (m) => m; }
+erased function alongStarts(n : Nat, as1 : List<Bin>, bs : List<Bin>, e : Id<List<Bin>>[as1, bs]) -> (m : Elem<Nat>[n, map<Bin, Nat>(toNat, as1)]) -> Elem<Nat>[n, map<Bin, Nat>(toNat, bs)] = switch e { Refl => (m) => m; }
+function ofAll(erased P : (Nat) -> Prop, erased list : List<Span>, erased sound : (x : Nat, on : OnSome(list)(x)) -> P(x), erased full : (x : Nat, p : P(x)) -> OnSome(list)(x), w : Lowest(Starts(list))) -> Lowest(P) = switch w {
+  LowestIs(a, ok) => LowestIs(a, MkLeast(sound(toNat(a), startOn(list, toNat(a), ok.can)), (m, h) => underStart(list, toNat(a), m, (z, q) => ok.least(z, q), full(m, h))));
+  NothingHas(none) => NothingHas((n, h) => noStart(list, n, none, full(n, h)));
+}
+// a start is on its span
+erased function startOn(list : List<Span>, n : Nat, m : Starts(list)(n)) -> OnSome(list)(n) = switch elemUnmap<Bin, Nat>(toNat, n, map<Span, Bin>(startOf, list), m) {
+  MkFrom(b, on, e) => switch elemUnmap<Span, Bin>(startOf, b, list, on) { MkFrom(r, onR, f) => someOf<Span, Nat>(In, list, n, r, onR, startIn(r, n, trans(cong((z : Bin) => toNat(z), f), e))); };
+}
+erased function startIn(r : Span, n : Nat, e : Id<Nat>[toNat(startOf(r)), n]) -> In(r)(n) = switch r { MkSpan(lo, hi, some) => atStart(toNat(lo), toNat(hi), n, some, e); }
+erased function atStart(lo : Nat, hi : Nat, n : Nat, some : IsTrue(natLt(lo, hi)), e : Id<Nat>[lo, n]) -> Between(lo, hi, n) = switch e { Refl => MkBetween(leqSelf(lo), some); }
+erased function startListed(r : Span, list : List<Span>, m : Elem<Span>[r, list]) -> Starts(list)(toNat(startOf(r))) = elemMap<Bin, Nat>(toNat, startOf(r), map<Span, Bin>(startOf, list), elemMap<Span, Bin>(startOf, r, list, m))
+// every number of a span is at least its start
+erased function underStart(list : List<Span>, a : Nat, m : Nat, least : (z : Nat, q : Starts(list)(z)) -> IsTrue(natLeq(a, z)), on : OnSome(list)(m)) -> IsTrue(natLeq(a, m)) = switch on {
+  MkSome(r, onR, i) => chain(a, toNat(startOf(r)), m, least(toNat(startOf(r)), startListed(r, list, onR)), fromStart(r, m, i));
+}
+erased function fromStart(r : Span, m : Nat, i : In(r)(m)) -> Id<Bool>[natLeq(toNat(startOf(r)), m), true] = isTrueId(natLeq(toNat(startOf(r)), m), fromStartOf(r, m)(i))
+erased function fromStartOf(r : Span, m : Nat) -> (i : In(r)(m)) -> IsTrue(natLeq(toNat(startOf(r)), m)) = switch r { MkSpan(lo, hi, some) => (i) => switch i { MkBetween(from, below) => from; }; }
+erased function noStart(list : List<Span>, n : Nat, none : (z : Nat, q : Starts(list)(z)) -> Absurd, on : OnSome(list)(n)) -> Absurd = switch on { MkSome(r, onR, i) => none(toNat(startOf(r)), startListed(r, list, onR)); }
+
+// ---------------------------------------------------------------------------
+// S7. The n numbers from s on
+// ---------------------------------------------------------------------------
+
+// x is k places after s, for a k below n
+prop Placed(s : Nat, n : Nat, x : Nat) { MkPlaced(k : Nat, short : IsTrue(natLt(k, n)), from : Id<Nat>[x, natAdd(s, k)]) }
+erased function placedIn(s : Nat, n : Nat, x : Nat, b : Between(s, natAdd(s, n), x)) -> Placed(s, n, x) = switch b {
+  MkBetween(from, below) => placedAt(s, n, x, natSub(x, s), subRest(s, x, from), below);
+}
+erased function placedAt(s : Nat, n : Nat, x : Nat, k : Nat, at : Id<Nat>[natAdd(s, k), x], below : IsTrue(natLt(x, natAdd(s, n)))) -> Placed(s, n, x) =
+  MkPlaced(k, byId(natLeq(S(x), natAdd(s, n)), natLeq(S(k), n), trans(cong((z : Nat) => natLeq(S(z), natAdd(s, n)), sym(at)), plusLtIs(s, k, n)), below), sym(at))
+erased function inPlaced(s : Nat, n : Nat, x : Nat, p : Placed(s, n, x)) -> Between(s, natAdd(s, n), x) = switch p {
+  MkPlaced(k, short, from) => MkBetween(idIsTrue(natLeq(s, x), trans(cong((z : Nat) => natLeq(s, z), from), leqPlusFst(s, k))),
+    byId(natLeq(S(k), n), natLeq(S(x), natAdd(s, n)), sym(trans(cong((z : Nat) => natLeq(S(z), natAdd(s, n)), from), plusLtIs(s, k, n))), short));
+}
+
+export { Placed, MkPlaced, placedIn, inPlaced, Between, MkBetween, Span, MkSpan, In, OnSome, Spans, MkSpans, noSpans, InBetween, between, recastSpans, Either, joinSpans, gatherSpans, Image, MkImage, ImageOf, image, imageSpans, Window, MkWindow, But, MkBut, ButNot,
+  Outside, MkOutside, OutsideOf, outsideSpans, Slid, MkSlid, SlidOf, slide, lowestSpan }

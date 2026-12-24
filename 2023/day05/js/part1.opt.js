@@ -60,6 +60,7 @@ const Via = (P, Q) => "Via";
 
 const Same = (x, y) => "Same";
 
+const Category = "Category";
 const Seed = { tag: "Seed" };
 const Soil = { tag: "Soil" };
 const Fertilizer = { tag: "Fertilizer" };
@@ -75,6 +76,8 @@ const Map1 = (to, lines, rest) => ({ tag: "Map1", to, lines, rest });
 
 const Almanac = "Almanac";
 const MkAlmanac = (seeds, maps) => ({ tag: "MkAlmanac", seeds, maps });
+
+const Reached = (P) => "Reached";
 
 const String$whas$wEq = { eq: ($x0, $x1) => $x0 === $x1 };
 
@@ -845,6 +848,10 @@ function mapLines($p0, $p1) {
   }
 }
 
+function OfMap(ls, x) {
+  return (y) => Corresponds(ls, x, y);
+}
+
 function convert(l, x) {
   return convertBy(l.dest, l.source, l.len, x);
 }
@@ -1107,6 +1114,10 @@ function printed(text, lines, r) {
   }
 }
 
+function one(d) {
+  return numOfDigits(d, Nil);
+}
+
 function two(d, e) {
   return numOfDigits(d, Cons(e, Nil));
 }
@@ -1126,6 +1137,41 @@ const toHumidity = Cons(MkLine(numOfDigits(D0, Nil), two(D6, D9), numOfDigits(D1
 const toLocation = Cons(MkLine(two(D6, D0), two(D5, D6), two(D3, D7)), Cons(MkLine(two(D5, D6), two(D9, D3), numOfDigits(D4, Nil)), Nil));
 
 const planting = MkAlmanac(Cons(two(D7, D9), Cons(two(D1, D4), Cons(two(D5, D5), Cons(two(D1, D3), Nil)))), Map1(Soil, toSoil, Map1(Fertilizer, toFertilizer, Map1(Water, toWater, Map1(Light, toLight, Map1(Temperature, toTemperature, Map1(Humidity, toHumidity, Map1(Location, toLocation, End))))))));
+
+function onTheWay($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let ms = $p0;
+    let x = $p1;
+    let $v = ms;
+    switch ($v.tag) {
+      case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+      default: { let ls = $v.head; let rest = $v.tail; let $v1 = correspond(ls, x); {
+  let list = $v1.list;
+  let $v2 = list;
+  switch ($v2.tag) {
+    case "Nil": { let $b = Nil; if ($t === undefined) {
+  return $b;
+} else {
+  $t.tail = $b;
+  return $h;
+} }
+    default: { let y = $v2.head; let $n = Cons(binInt(y), undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.tail = $n;
+} $t = $n; $p0 = rest; $p1 = y; continue; }
+  }
+} }
+    }
+  }
+}
 
 const three = MkAlmanac(Cons(numOfDigits(D7, Nil), Cons(numOfDigits(D6, Nil), Cons(numOfDigits(D5, Nil), Nil))), Map1(Location, Cons(MkLine(numOfDigits(D3, Nil), numOfDigits(D5, Nil), numOfDigits(D1, Nil)), Cons(MkLine(numOfDigits(D1, Nil), numOfDigits(D6, Nil), numOfDigits(D1, Nil)), Nil)), End));
 

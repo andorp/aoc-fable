@@ -1,0 +1,259 @@
+// 2023 Day 5, part 2: the lowest location of any seed, where the seeds are ranges of numbers.
+//
+//   fable run 2023/day05/part2.fab 2023/day05/example   # 46
+//   fable run 2023/day05/part2.fab 2023/day05/input
+//
+// The tutorial is 2023/day05/README.md. The almanac, its text and what a map does to one number are part 1's.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2023/day05/part2.md)
+// ===========================================================================
+//
+//   (a) "The values on the initial seeds: line come in pairs. Within each pair, the first value is
+//        the start of the range and the second value is the length of the range."
+//                              -> `Range` and `flat`, the numbers of a list of ranges in the order of the line. An
+//                                 odd number of values is refused                 (sections 1, 3)
+//   (b) "The first range starts with seed number 79 and contains 14 values: 79, 80, ..., 91, 92."
+//                              -> `Contains(r, x)`: x is k numbers after the start, and k is less than the
+//                                 length                                          (section 1)
+//   (c) "What is the lowest location number that corresponds to any of the initial seed numbers?"
+//                              -> `Least(LocationIn(rs, ms), n)`, and `rangesOnly`: it is what is printed
+//                                                                              (sections 1, 3)
+//
+// What the maps do is part 1's `Through`, word for word, also for two lines that share a number: both count.
+//
+// The program never looks at a single seed. It carries a list of spans (lib/spans.fab) through the maps, proven at every step to hold exactly the numbers
+// that the seeds become. There is no run-time test of the answer.
+
+import { showInt } from "fable:int"
+import { List, Cons, Nil, reverse, reverseOnto, map, appendList } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, natAdd, natLt, natToInt } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { Or, InL, InR } from "../../lib/prop.fab"
+import { Bin, toNat, add, addSound, binInt, binIntOk, natBin, natBinSound } from "../../lib/bin.fab"
+import { D0, D1, D2, D3, D4, D5, D7, D8, D9, Num, numValue } from "../../lib/decimal.fab"
+import { Least, oneLeast } from "../../lib/largest.fab"
+import { MkSome, someOf, RelatedTo, Lowest, LowestIs, NothingHas } from "../../lib/allof.fab"
+import { Between, Span, MkSpan, In, Spans, MkSpans, InBetween, between, recastSpans, Either, joinSpans, gatherSpans, Image, MkImage, ImageOf, image, imageSpans, Window, MkWindow, MkOutside, OutsideOf, outsideSpans, Slid, MkSlid, SlidOf, slide, MkPlaced, placedIn, inPlaced, lowestSpan } from "../../lib/spans.fab"
+import { Line, MkLine, Converts, MkConverts, Corresponds, Mapped, NotMapped, MkVia, MkSame, Through, Seed, Location, Maps, End, Map1, Almanac, MkAlmanac, mapLines, OfMap, MkReached, arrives, one, two, toSoil, planting, onTheWay, runDay } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "the first value is the start of the range and the second value is the length of the range"
+data Range { MkRange(start : Num, len : Num) }
+// Challenge: "The first range starts with seed number 79 and contains 14 values": x is the number k places after the start
+prop Contains(r : Range, x : Nat) { MkContains(k : Nat, inside : IsTrue(natLt(k, numValue(r.len))), from : Id<Nat>[x, natAdd(numValue(r.start), k)]) }
+// Helper: the same as a family
+function Values(r : Range) -> (Nat) -> Prop = (x) => Contains(r, x)
+
+// Challenge: "Consider all of the initial seed numbers listed in the ranges on the first line of the almanac"
+function SeedIn(rs : List<Range>) -> (Nat) -> Prop = RelatedTo<Range, Nat>(Values, rs)
+// Challenge: "The values on the initial seeds: line come in pairs": the line that these ranges are written as
+function flat(rs : List<Range>) -> List<Num> = switch rs { Nil => Nil; Cons(r, rest) => switch r { MkRange(s, n) => Cons(s, Cons(n, flat(rest))); }; }
+
+// Helper: part 1's maps, one after the other, as a relation
+function ByMaps(ms : List<List<Line>>) -> (Nat) -> (Nat) -> Prop = (x) => Through(ms, x)
+// Challenge: "location number that corresponds to any of the initial seed numbers"
+function LocationIn(rs : List<Range>, maps : Maps[Seed]) -> (Nat) -> Prop = ImageOf(SeedIn(rs), ByMaps(mapLines(Seed, maps)))
+
+// ---------------------------------------------------------------------------
+// 2. The program
+// ---------------------------------------------------------------------------
+
+// Helper: the ends in binary are the start, and the start + the length
+erased function endIs(s : Num, n : Num) -> Id<Nat>[toNat(add(s.bin, n.bin)), natAdd(numValue(s), numValue(n))] =
+  trans(addSound(s.bin, n.bin), trans(cong((z : Nat) => natAdd(z, toNat(n.bin)), s.binOk), cong((z : Nat) => natAdd(numValue(s), z), n.binOk)))
+// Helper: equal ends, the same numbers
+erased function sameEnds(a : Nat, b : Nat, c : Nat, d : Nat, x : Nat, e : Id<Nat>[a, c], f : Id<Nat>[b, d]) -> (h : Between(a, b, x)) -> Between(c, d, x) = switch e { Refl => switch f { Refl => (h) => h; }; }
+// Helper: a number between the ends is in the range, and the other way round
+erased function toRange(s : Num, n : Num, x : Nat, b : Between(toNat(s.bin), toNat(add(s.bin, n.bin)), x)) -> Contains(MkRange(s, n), x) =
+  switch placedIn(numValue(s), numValue(n), x, sameEnds(toNat(s.bin), toNat(add(s.bin, n.bin)), numValue(s), natAdd(numValue(s), numValue(n)), x, s.binOk, endIs(s, n))(b)) { MkPlaced(k, short, from) => MkContains(k, short, from); }
+erased function ofRange(s : Num, n : Num, x : Nat, c : Contains(MkRange(s, n), x)) -> Between(toNat(s.bin), toNat(add(s.bin, n.bin)), x) = switch c {
+  MkContains(k, inside, from) => sameEnds(numValue(s), natAdd(numValue(s), numValue(n)), toNat(s.bin), toNat(add(s.bin, n.bin)), x, sym(s.binOk), sym(endIs(s, n)))(inPlaced(numValue(s), numValue(n), x, MkPlaced(k, inside, from)));
+}
+
+// Challenge: "the start of the range" and "the length of the range": one span, or none for a range of length 0
+function seedSpan(r : Range) -> Spans(Values(r)) = switch r {
+  MkRange(s, n) => recastSpans(InBetween(toNat(s.bin), toNat(add(s.bin, n.bin))), Values(MkRange(s, n)), (x, b) => toRange(s, n, x, b), (x, c) => ofRange(s, n, x, c), between(s.bin, add(s.bin, n.bin)));
+}
+
+// Helper: what one line, or one map, makes of a number, as relations
+function ByLine(l : Line) -> (Nat) -> (Nat) -> Prop = (x) => (y) => Converts(l, x, y)
+function ByMap(ls : List<Line>) -> (Nat) -> (Nat) -> Prop = (x) => OfMap(ls, x)
+// Helper: the numbers that a line has
+function HasNumber(l : Line) -> (Nat) -> Prop = (x) => Contains(MkRange(l.source, l.len), x)
+
+// Challenge: "the destination range start, the source range start, and the range length": the part of the span on the source range, moved to the destination range. One
+// step, however many numbers there are
+function movedBy(l : Line, r : Span) -> Spans(ImageOf(In(r), ByLine(l))) = switch l { MkLine(d, s, n) => switch r { MkSpan(lo, hi, some) =>
+  recastSpans(SlidOf(toNat(s.bin), toNat(d.bin), toNat(n.bin), toNat(lo), toNat(hi)), ImageOf(In(MkSpan(lo, hi, some)), ByLine(MkLine(d, s, n))),
+    (y, m) => byLine(d, s, n, lo, hi, some, y, m), (y, i) => ofLine(d, s, n, lo, hi, some, y, i), slide(s.bin, d.bin, n.bin, lo, hi));
+}; }
+// Helper: a number that was moved is what the line makes of a number on the span …
+erased function byLine(d : Num, s : Num, n : Num, lo : Bin, hi : Bin, some : IsTrue(natLt(toNat(lo), toNat(hi))), y : Nat, m : Slid(toNat(s.bin), toNat(d.bin), toNat(n.bin), toNat(lo), toNat(hi), y))
+    -> Image(In(MkSpan(lo, hi, some)), ByLine(MkLine(d, s, n)), y) = switch m {
+  MkSlid(k, short, on, to) => image(In(MkSpan(lo, hi, some)), ByLine(MkLine(d, s, n)), y, natAdd(toNat(s.bin), k), on,
+    MkConverts(k, below(k, toNat(n.bin), numValue(n), n.binOk)(short), cong((z : Nat) => natAdd(z, k), s.binOk), trans(to, cong((z : Nat) => natAdd(z, k), d.binOk))));
+}
+// Helper: … and the other way round
+erased function ofLine(d : Num, s : Num, n : Num, lo : Bin, hi : Bin, some : IsTrue(natLt(toNat(lo), toNat(hi))), y : Nat, i : Image(In(MkSpan(lo, hi, some)), ByLine(MkLine(d, s, n)), y))
+    -> Slid(toNat(s.bin), toNat(d.bin), toNat(n.bin), toNat(lo), toNat(hi), y) = switch i {
+  MkImage(x, on, c) => switch c { MkConverts(k, inside, from, to) => MkSlid(k, below(k, numValue(n), toNat(n.bin), sym(n.binOk))(inside),
+    onAt(toNat(lo), toNat(hi), x, natAdd(toNat(s.bin), k), trans(from, cong((z : Nat) => natAdd(z, k), sym(s.binOk))))(on), trans(to, cong((z : Nat) => natAdd(z, k), sym(d.binOk)))); };
+}
+// Helper: equal numbers, in a bound and in a place
+erased function below(k : Nat, m : Nat, n : Nat, e : Id<Nat>[m, n]) -> (h : IsTrue(natLt(k, m))) -> IsTrue(natLt(k, n)) = switch e { Refl => (h) => h; }
+erased function onAt(lo : Nat, hi : Nat, x : Nat, y : Nat, e : Id<Nat>[x, y]) -> (b : Between(lo, hi, x)) -> Between(lo, hi, y) = switch e { Refl => (b) => b; }
+
+// Challenge: "Any source numbers that aren't mapped": the source range of a line, to be cut out of the span
+function sourceOf(l : Line) -> Window(HasNumber(l)) = switch l { MkLine(d, s, n) => MkWindow<HasNumber(MkLine(d, s, n))>(s.bin, add(s.bin, n.bin), (x, b) => toRange(s, n, x, b), (x, c) => ofRange(s, n, x, c)); }
+
+// Helper: what the lines of a map make of the span, and the numbers of the span that no line has
+function Moved(ls : List<Line>, r : Span) -> (Nat) -> Prop = RelatedTo<Line, Nat>((l) => ImageOf(In(r), ByLine(l)), ls)
+function Kept(ls : List<Line>, r : Span) -> (Nat) -> Prop = OutsideOf<Line>(In(r), HasNumber, ls)
+// Challenge: "With this map, you can look up the soil number required for each initial seed number": what a map makes of all the numbers on a span. Every line gets the whole
+// span, so a number that two lines have goes both ways, as in part 1
+function oneSpanBy(ls : List<Line>, r : Span) -> Spans(ImageOf(In(r), ByMap(ls))) = recastSpans(Either(Moved(ls, r), Kept(ls, r)), ImageOf(In(r), ByMap(ls)), (y, o) => bySome(ls, r, y, o), (y, i) => ofSome(ls, r, y, i),
+  joinSpans(Moved(ls, r), Kept(ls, r), gatherSpans<Line>((l) => ImageOf(In(r), ByLine(l)), ls, (l) => movedBy(l, r)), outsideSpans<Line>(In(r), HasNumber, ls, sourceOf, oneOf(r))))
+// Helper: the numbers of one span
+function oneOf(r : Span) -> Spans(In(r)) = switch r { MkSpan(lo, hi, some) => between(lo, hi); }
+// Helper: moved by a line, or not on any line: that is what the map makes of a number of the span
+erased function bySome(ls : List<Line>, r : Span, y : Nat, o : Or(Moved(ls, r)(y), Kept(ls, r)(y))) -> Image(In(r), ByMap(ls), y) = switch o {
+  InL(m) => switch m { MkSome(l, on, i) => switch i { MkImage(x, of, c) => image(In(r), ByMap(ls), y, x, of, Mapped(l, on, c)); }; };
+  InR(k) => switch k { MkOutside(here, none) => image(In(r), ByMap(ls), y, y, here, NotMapped((l, on, z, c) => none(l, on, hasIt(l, y, z, c)), Refl)); };
+}
+// Helper: a line that makes something of x has x
+erased function hasIt(l : Line, x : Nat, y : Nat, c : Converts(l, x, y)) -> Contains(MkRange(l.source, l.len), x) = switch c { MkConverts(k, inside, from, to) => MkContains(k, inside, from); }
+// Helper: a line that has x makes something of it
+erased function makesOne<Q : Prop>(l : Line, x : Nat, h : Contains(MkRange(l.source, l.len), x), no : (z : Nat, c : Converts(l, x, z)) -> Q) -> Q = switch h { MkContains(k, inside, from) => no(natAdd(numValue(l.dest), k), MkConverts(k, inside, from, Refl)); }
+// Helper: whatever the map makes of a number of the span was moved, or is on no line
+erased function ofSome(ls : List<Line>, r : Span, y : Nat, i : Image(In(r), ByMap(ls), y)) -> Or(Moved(ls, r)(y), Kept(ls, r)(y)) = switch i {
+  MkImage(x, of, c) => switch c {
+    Mapped(l, on, by) => InL(someOf<Line, Nat>((l) => ImageOf(In(r), ByLine(l)), ls, y, l, on, image(In(r), ByLine(l), y, x, of, by)));
+    NotMapped(none, same) => InR(keptAt(ls, r, x, y, sym(same))(MkOutside<Line, In(r), HasNumber, ls, x>(of, (l, on, h) => makesOne<Absurd>(l, x, h, (z, c) => none(l, on, z, c)))));
+  };
+}
+// Helper: equal numbers
+erased function keptAt(ls : List<Line>, r : Span, x : Nat, y : Nat, e : Id<Nat>[x, y]) -> (k : Kept(ls, r)(x)) -> Kept(ls, r)(y) = switch e { Refl => (k) => k; }
+
+// Challenge: "you'll need to convert each seed number through other categories until you can find its corresponding location number": all numbers with the property P, through all maps
+function allBy(ms : List<List<Line>>, erased P : (Nat) -> Prop, all : Spans(P)) -> Spans(ImageOf(P, ByMaps(ms))) = switch ms {
+  Nil => recastSpans(P, ImageOf(P, ByMaps(Nil)), (y, p) => image(P, ByMaps(Nil), y, y, p, MkSame(Refl)), (y, i) => atTheEnd(P, y, i), all);
+  Cons(ls, rest) => recastSpans(ImageOf(ImageOf(P, ByMap(ls)), ByMaps(rest)), ImageOf(P, ByMaps(Cons(ls, rest))), (y, i) => inOne(P, ls, rest, y, i), (y, i) => inTwo(P, ls, rest, y, i),
+    allBy(rest, ImageOf(P, ByMap(ls)), imageSpans(P, ByMap(ls), (r) => oneSpanBy(ls, r), all)));
+}
+// Helper: after the last map a number stays what it is
+erased function atTheEnd(P : (Nat) -> Prop, y : Nat, i : Image(P, ByMaps(Nil), y)) -> P(y) = switch i { MkImage(x, p, s) => switch s { MkSame(e) => sameHas(P, x, y, sym(e))(p); }; }
+erased function sameHas(P : (Nat) -> Prop, x : Nat, y : Nat, e : Id<Nat>[x, y]) -> (p : P(x)) -> P(y) = switch e { Refl => (p) => p; }
+// Helper: through the first map and then through the others is through all of them
+erased function inOne(P : (Nat) -> Prop, ls : List<Line>, rest : List<List<Line>>, y : Nat, i : Image(ImageOf(P, ByMap(ls)), ByMaps(rest), y)) -> Image(P, ByMaps(Cons(ls, rest)), y) = switch i {
+  MkImage(z, first, r) => switch first { MkImage(x, p, c) => image(P, ByMaps(Cons(ls, rest)), y, x, p, MkVia<((z : Nat) => Corresponds(ls, x, z)), ((z : Nat) => Through(rest, z)(y))>(z, c, r)); };
+}
+erased function inTwo(P : (Nat) -> Prop, ls : List<Line>, rest : List<List<Line>>, y : Nat, i : Image(P, ByMaps(Cons(ls, rest)), y)) -> Image(ImageOf(P, ByMap(ls)), ByMaps(rest), y) = switch i {
+  MkImage(x, p, v) => switch v { MkVia(z, c, r) => image(ImageOf(P, ByMap(ls)), ByMaps(rest), y, z, image(P, ByMap(ls), z, x, p, c), r); };
+}
+
+// Challenge: "the lowest location number that corresponds to any of the initial seed numbers", or the proof that there is no location
+function lowestLocation(rs : List<Range>, maps : Maps[Seed]) -> Lowest(LocationIn(rs, maps)) =
+  lowestSpan(LocationIn(rs, maps), allBy(mapLines(Seed, maps), SeedIn(rs), gatherSpans<Range>(Values, rs, seedSpan)))
+
+// ---------------------------------------------------------------------------
+// 3. What is printed
+// ---------------------------------------------------------------------------
+
+// Challenge: "The values on the initial seeds: line come in pairs": the ranges of the line, or nothing if a value is left over
+function pairs(ns : List<Num>, acc : List<Range>) -> Option<List<Range>> = switch ns {
+  Nil => Some(reverse(acc));
+  Cons(s, more) => switch more { Nil => None; Cons(n, rest) => pairs(rest, Cons(MkRange(s, n), acc)); };
+}
+// Challenge: "What is the lowest location number that corresponds to any of the initial seed numbers?"
+function report(al : Almanac) -> String = switch al { MkAlmanac(seeds, maps) => ofPairs(maps, pairs(seeds, Nil)); }
+// Helper: the text for the pairs, if there are any
+function ofPairs(maps : Maps[Seed], o : Option<List<Range>>) -> String = switch o { None => "refused: the seed numbers don't come in pairs"; Some(rs) => shown(rs, maps, lowestLocation(rs, maps)); }
+// Helper: the text for what was found
+function shown(erased rs : List<Range>, erased maps : Maps[Seed], w : Lowest(LocationIn(rs, maps))) -> String = switch w { LowestIs(a, ok) => showInt(binInt(a)); NothingHas(none) => "no location: there is no seed"; }
+
+// Helper: the line that some ranges are written as is read as these ranges
+erased function pairsOf(rs : List<Range>, acc : List<Range>) -> Id<Option<List<Range>>>[pairs(flat(rs), acc), Some(reverseOnto(acc, rs))] = switch rs {
+  Nil => Refl;
+  Cons(r, rest) => switch r { MkRange(s, n) => pairsOf(rest, Cons(MkRange(s, n), acc)); };
+}
+// Helper: so their text is about them
+erased function textFor(rs : List<Range>, maps : Maps[Seed]) -> Id<String>[report(MkAlmanac(flat(rs), maps)), shown(rs, maps, lowestLocation(rs, maps))] = cong((o : Option<List<Range>>) => ofPairs(maps, o), pairsOf(rs, Nil))
+
+// WHATEVER THE LOWEST LOCATION OF THESE RANGES IS, THAT IS THE TEXT …
+erased function rangesOnly(rs : List<Range>, maps : Maps[Seed], n : Nat, l : Least(LocationIn(rs, maps), n)) -> Id<String>[report(MkAlmanac(flat(rs), maps)), showInt(natToInt(n))] = trans(textFor(rs, maps), textOf(rs, maps, n, l, lowestLocation(rs, maps)))
+// Helper: two lowest locations are the same number
+erased function textOf(rs : List<Range>, maps : Maps[Seed], n : Nat, l : Least(LocationIn(rs, maps), n), w : Lowest(LocationIn(rs, maps))) -> Id<String>[shown(rs, maps, w), showInt(natToInt(n))] = switch w {
+  LowestIs(a, ok) => trans(cong((z : Int) => showInt(z), binIntOk(a)), cong((z : Nat) => showInt(natToInt(z)), oneLeast(LocationIn(rs, maps), toNat(a), n, ok, l)));
+  NothingHas(none) => notNone(rs, maps, n, none(n, l.can));
+}
+// Helper: a lowest location is a location
+erased function notNone(rs : List<Range>, maps : Maps[Seed], n : Nat, w : Absurd) -> Id<String>["no location: there is no seed", showInt(natToInt(n))] = switch w { }
+
+// … IF THERE IS NO SEED IN THEM, THE TEXT SAYS SO …
+erased function rangesNone(rs : List<Range>, maps : Maps[Seed], none : (x : Nat, h : SeedIn(rs)(x)) -> Absurd) -> Id<String>[report(MkAlmanac(flat(rs), maps)), "no location: there is no seed"] =
+  trans(textFor(rs, maps), noneOf(rs, maps, none, lowestLocation(rs, maps)))
+// Helper: a location comes from a seed
+erased function noneOf(rs : List<Range>, maps : Maps[Seed], none : (x : Nat, h : SeedIn(rs)(x)) -> Absurd, w : Lowest(LocationIn(rs, maps))) -> Id<String>[shown(rs, maps, w), "no location: there is no seed"] = switch w {
+  LowestIs(a, ok) => switch fromSeed(rs, maps, none, toNat(a), ok.can) { };
+  NothingHas(no) => Refl;
+}
+erased function fromSeed(rs : List<Range>, maps : Maps[Seed], none : (x : Nat, h : SeedIn(rs)(x)) -> Absurd, n : Nat, i : Image(SeedIn(rs), ByMaps(mapLines(Seed, maps)), n)) -> Absurd = switch i { MkImage(x, s, t) => none(x, s); }
+
+// … WHICH IT ONLY DOES THEN: EVERY SEED HAS A LOCATION …
+erased function someLocation(rs : List<Range>, maps : Maps[Seed], x : Nat, s : SeedIn(rs)(x), none : (n : Nat, h : LocationIn(rs, maps)(n)) -> Absurd) -> Absurd = switch arrives(mapLines(Seed, maps), natBin(x)) {
+  MkReached(b, t) => none(toNat(b), image(SeedIn(rs), ByMaps(mapLines(Seed, maps)), toNat(b), x, s, fromHere(mapLines(Seed, maps), toNat(natBin(x)), x, toNat(b), natBinSound(x))(t)));
+}
+// Helper: equal numbers go to the same places
+erased function fromHere(ms : List<List<Line>>, x : Nat, z : Nat, y : Nat, e : Id<Nat>[x, z]) -> (t : Through(ms, x)(y)) -> Through(ms, z)(y) = switch e { Refl => (t) => t; }
+
+// … AND A VALUE THAT IS LEFT OVER BEHIND THE PAIRS IS REFUSED
+erased function leftOver(rs : List<Range>, s : Num, maps : Maps[Seed]) -> Id<String>[report(MkAlmanac(appendList(flat(rs), Cons(s, Nil)), maps)), "refused: the seed numbers don't come in pairs"] =
+  cong((o : Option<List<Range>>) => ofPairs(maps, o), noPairs(rs, s, Nil))
+// Helper: the ranges in front of it don't matter
+erased function noPairs(rs : List<Range>, s : Num, acc : List<Range>) -> Id<Option<List<Range>>>[pairs(appendList(flat(rs), Cons(s, Nil)), acc), None] = switch rs {
+  Nil => Refl;
+  Cons(r, rest) => switch r { MkRange(t, n) => noPairs(rest, s, Cons(MkRange(t, n), acc)); };
+}
+
+// THERE ARE NO OTHER LINES: a list of numbers is some ranges, or some ranges and one value
+data Paired(ns : List<Num>) { AllPairs(rs : List<Range>, e : Id<List<Num>>[ns, flat(rs)]) | OneLeft(rs : List<Range>, s : Num, e : Id<List<Num>>[ns, appendList(flat(rs), Cons(s, Nil))]) }
+erased function paired(ns : List<Num>) -> Paired(ns) = switch ns {
+  Nil => AllPairs(Nil, Refl);
+  Cons(s, more) => switch more { Nil => OneLeft(Nil, s, Refl); Cons(n, rest) => switch paired(rest) {
+    AllPairs(rs, e) => AllPairs(Cons(MkRange(s, n), rs), cong((t : List<Num>) => Cons(s, Cons(n, t)), e));
+    OneLeft(rs, x, e) => OneLeft(Cons(MkRange(s, n), rs), x, cong((t : List<Num>) => Cons(s, Cons(n, t)), e));
+  }; };
+}
+
+// ---------------------------------------------------------------------------
+// 4. The examples of the puzzle
+// ---------------------------------------------------------------------------
+
+// Helper: the first and the last number of each span
+function endsOf(rs : List<Span>) -> List<List<Int>> = map((r : Span) => switch r { MkSpan(lo, hi, some) => Cons(binInt(lo), Cons(binInt(hi) - 1, Nil)); }, rs)
+function ends<P : (Nat) -> Prop>(all : Spans(P)) -> List<List<Int>> = switch all { MkSpans(list, sound, full) => endsOf(list); }
+
+// Challenge: "seeds: 79 14 55 13": "This line describes two ranges of seed numbers"
+const twoRanges : List<Range> = Cons(MkRange(two(D7, D9), two(D1, D4)), Cons(MkRange(two(D5, D5), two(D1, D3)), Nil));
+const theLine : Id<List<Num>>[flat(twoRanges), planting.seeds] = Refl;
+// Challenge: "14 values: 79, 80, ..., 91, 92" and "13 values: 55, 56, ..., 66, 67"
+const theSeeds : Id<List<List<Int>>>[ends(gatherSpans<Range>(Values, twoRanges, seedSpan)), Cons(Cons(55, Cons(67, Nil)), Cons(Cons(79, Cons(92, Nil)), Nil))] = Refl;
+// Challenge: "seed number 82, which corresponds to soil 84, fertilizer 84, water 84, light 77, temperature 45, humidity 46, and location 46"
+const seed82 : Id<List<Int>>[onTheWay(mapLines(Seed, planting.maps), two(D8, D2).bin), Cons(84, Cons(84, Cons(84, Cons(77, Cons(45, Cons(46, Cons(46, Nil)))))))] = Refl;
+// The first map of the example cuts 45 to 98 in three: 98 becomes 50, 50 to 97 become 52 to 99, and 45 to 49 are on no line
+const threeWays : Id<List<List<Int>>>[ends(oneSpanBy(toSoil, MkSpan(two(D4, D5).bin, two(D9, D9).bin, trivial))), Cons(Cons(50, Cons(50, Nil)), Cons(Cons(52, Cons(99, Nil)), Cons(Cons(45, Cons(49, Nil)), Nil)))] = Refl;
+// Two lines that share 5, for the numbers 4 to 6: 5 becomes 9 and 1, 4 becomes 0, and 6 stays
+const overlap : List<Line> = Cons(MkLine(one(D9), one(D5), one(D1)), Cons(MkLine(one(D0), one(D4), one(D2)), Nil));
+const bothLines : Id<List<List<Int>>>[ends(oneSpanBy(overlap, MkSpan(one(D4).bin, one(D7).bin, trivial))), Cons(Cons(9, Cons(9, Nil)), Cons(Cons(0, Cons(1, Nil)), Cons(Cons(6, Cons(6, Nil)), Nil)))] = Refl;
+// Challenge: "the lowest location number": the seeds 3 to 6 become 3, 4, 1, 2. The lowest one belongs to a seed in the middle. (For the whole example the checker takes too long;
+// the program prints 46, see results.md)
+const small : Almanac = MkAlmanac(Cons(one(D3), Cons(one(D4), Nil)), Map1(Location, Cons(MkLine(one(D1), one(D5), one(D9)), Nil), End));
+const inTheMiddle : Id<String>[report(small), "1"] = Refl;
+
+effect function main() -{IO}-> Unit = runDay(report)!

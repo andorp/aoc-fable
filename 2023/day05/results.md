@@ -7,12 +7,28 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5100 lines, `js/part1.opt.js`: 1167 lines.
+`js/part1.js`: 5100 lines, `js/part1.opt.js`: 1213 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
 | `example` | `35` | same | same |
 | `input` | `1181555926` | same | same |
+| `cases/2-both-sides` | `20` | same | same |
+| `cases/2-empty-line` | `5` | same | same |
+| `cases/2-ends-at-a-border` | `2` | same | same |
+| `cases/2-inside-a-line` | `2` | same | same |
+| `cases/2-length-zero` | `0` | same | same |
+| `cases/2-lines-share` | `0` | same | same |
+| `cases/2-no-seeds` | `0` | same | same |
+| `cases/2-odd` | `1` | same | same |
+| `cases/2-over-the-end` | `4` | same | same |
+| `cases/2-over-the-start` | `3` | same | same |
+| `cases/2-past-doubles` | `9007199254740993` | same | same |
+| `cases/2-ranges-share` | `5` | same | same |
+| `cases/2-second-map` | `10` | same | same |
+| `cases/2-shared-far` | `1` | same | same |
+| `cases/2-starts-behind` | `2` | same | same |
+| `cases/2-two-lines` | `24` | same | same |
 | `cases/behind-the-range` | `100` | same | same |
 | `cases/blank-in-map` | `refused: line 6 doesn't fit here: "2 6 1"` | same | same |
 | `cases/empty-file` | `refused: the text ends before the maps reach a location` | same | same |
@@ -44,5 +60,61 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/two-spaces` | `refused: line 1 doesn't fit here: "seeds: 5  6"` | same | same |
 | `cases/unknown-category` | `refused: line 3 doesn't fit here: "seed-to-compost map:"` | same | same |
 | `cases/windows-lines` | `1` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5527 lines, `js/part2.opt.js`: 1270 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `46` | same | same |
+| `input` | `37806486` | same | same |
+| `cases/2-both-sides` | `7` | same | same |
+| `cases/2-empty-line` | `5` | same | same |
+| `cases/2-ends-at-a-border` | `3` | same | same |
+| `cases/2-inside-a-line` | `3` | same | same |
+| `cases/2-length-zero` | `5` | same | same |
+| `cases/2-lines-share` | `0` | same | same |
+| `cases/2-no-seeds` | `no location: there is no seed` | same | same |
+| `cases/2-odd` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/2-over-the-end` | `15` | same | same |
+| `cases/2-over-the-start` | `0` | same | same |
+| `cases/2-past-doubles` | `9007199254740993` | same | same |
+| `cases/2-ranges-share` | `0` | same | same |
+| `cases/2-second-map` | `3` | same | same |
+| `cases/2-shared-far` | `1` | same | same |
+| `cases/2-starts-behind` | `15` | same | same |
+| `cases/2-two-lines` | `20` | same | same |
+| `cases/behind-the-range` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/blank-in-map` | `refused: line 6 doesn't fit here: "2 6 1"` | same | same |
+| `cases/empty-file` | `refused: the text ends before the maps reach a location` | same | same |
+| `cases/ends-early` | `refused: the text ends before the maps reach a location` | same | same |
+| `cases/first-of-the-range` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/four-numbers` | `refused: line 4 doesn't fit here: "1 5 1 1"` | same | same |
+| `cases/large-numbers` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/last-of-the-range` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/leading-zeros` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/length-zero` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/line-after-line` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/maps-dont-join` | `refused: line 6 doesn't fit here: "water-to-location map:"` | same | same |
+| `cases/negative` | `refused: line 4 doesn't fit here: "-1 5 1"` | same | same |
+| `cases/no-blank` | `refused: line 2 doesn't fit here: "seed-to-location map:"` | same | same |
+| `cases/no-lines` | `5` | same | same |
+| `cases/no-seeds` | `no location: there is no seed` | same | same |
+| `cases/not-a-number` | `refused: line 4 doesn't fit here: "1 5 x"` | same | same |
+| `cases/one-map` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/overlap` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/overlap-high-first` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/past-32-bits` | `4294967298` | same | same |
+| `cases/range-ends` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/round-trip` | `refused: the seed numbers don't come in pairs` | same | same |
+| `cases/same-seed-twice` | `1` | same | same |
+| `cases/starts-elsewhere` | `refused: line 3 doesn't fit here: "soil-to-location map:"` | same | same |
+| `cases/trailing-space` | `refused: line 4 doesn't fit here: "1 5 1 "` | same | same |
+| `cases/two-blanks` | `refused: line 3 doesn't fit here: ""` | same | same |
+| `cases/two-numbers` | `refused: line 4 doesn't fit here: "1 5"` | same | same |
+| `cases/two-spaces` | `refused: line 1 doesn't fit here: "seeds: 5  6"` | same | same |
+| `cases/unknown-category` | `refused: line 3 doesn't fit here: "seed-to-compost map:"` | same | same |
+| `cases/windows-lines` | `refused: the seed numbers don't come in pairs` | same | same |
 
 **All builds agree with `fable run`.**
