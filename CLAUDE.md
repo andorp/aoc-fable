@@ -286,6 +286,8 @@ From its part 2: `fulladder.fab` (one column of a binary addition: `sumBit`, `ca
 column; `bothSym`, `eitherSym`: the two inputs of a gate in either order).
 From 2024 Day 25: `crossing.fab` (`countCross`: how many of all the pairs of two lists have a property, in two nested loops, with a `Tallies` over `product(f, xs, ys)` as the result, a list that is never built;
 `talliesAppend`, `talliesMap`: such counts over two lists in a row and over the images of a list).
+From 2023 Day 1: `outermost.fab` (`FirstOf`, `LastOf`: the first and the last element of a list that a `read : (A) -> Option<B>` reads as something, as cuts with only `silent` elements on one side; `oneFirst`, `oneLast`: one fits; `outermost`: both with their proofs,
+or the proof that nothing can be read), `relsum.fab` (`SumsTo(V)[xs, n]`: the sum of numbers that a relation `V : (A, Int) -> Type` gives to the elements, some of which may have none; `oneSumTo`; `sumValued`, a loop: the sum, or an element without a number and the proof that there is no sum).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -560,7 +562,8 @@ the settled state of a circuit as a least relation, with values that carry their
 where no later name is in the input (2024 Day 24), and a claim about every input of a circuit (2^90 assignments of bits, a Π type over a function from wires to bits) from a hint that names the wires inside each
 bit of an adder, tested by looking its gates up and read back by an induction over the bits, with one value per wire from the wiring alone, and with the puzzle's promise that its solution is the only one named as unproven and tested by enumeration on small instances (2024 Day 24 part 2), and
 two descriptions of one rule in the puzzle, one of them the specification (no place filled in both drawings) and the other a theorem by computation (the sum of the heights), with a hand-written table whose entries the checker computes, and a count over the list of all pairs
-that two nested loops carry in erased arguments (2024 Day 25).
+that two nested loops carry in erased arguments (2024 Day 25), and "the first" and "the last" as cuts of a list, with a theorem that one element fits each, and a partial
+specification (a relation that gives some lines no value) whose sum is either proven or proven not to exist, with a theorem per outcome about the text that is printed (2023 Day 1).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2544,6 +2547,17 @@ effect function main() -{IO}-> Unit {
 - **`appendList(xs, switch more { … f(more) … })` is no loop**, `appendList(xs, f(more))` is. Put a separator in front of every item but the first, not between an item and a look at the rest.
 - **Two shapes of mistake that proofs and input both let through**: a symmetry of the question (all columns reversed, on both sides), and a mistake in a function that the specification itself uses (`keysOf` losing the last key; our input ends with a lock).
 - **Bound the largest input there can be before choosing a technique.** Without repeats, 6⁵ shapes make 60 million pairs at most, three seconds by brute force. Prefix sums over the shapes would be a second theorem that saves nothing.
+
+### The release, 0.48.1 (2023 Day 1)
+
+- **An arm that can't happen may have a true answer.** `outermost` searches from both ends, and "found from the front, not from the back" is absurd. An erased contradiction can't end an arm that runs (2025 Day 3 part 2). But "nothing from the back" by itself proves
+  that there is nothing at all, so the arm returns that answer with that proof. Look at what the arm's own facts prove before looking for the contradiction.
+- **For the last of something, reuse the search for the first on the reversed list**: one lemma about reversed cuts (`lastBack`) in place of a second loop with its own invariant, for a copy of the list.
+- **Let the specification have no answer where the puzzle has none.** With a relation (`Calibration(line, v)`) a line without a digit has no value, and neither has the sum. A function would need an `Option`, or a 0 that nobody asked for. The refusal then carries a refutation.
+- **Weaken each field of a specification once, with the uniqueness theorem removed as a control.** "Last" without "no digit after it" checks and prints the right answer; only `oneLast` refuses it.
+- **Look for characters that the input doesn't have.** Ours has no `0`, so a reader that doesn't know it is right on the example and on the input. Pin all ten digits.
+- `str.isdigit()` and `\d` in Python accept the digits of other scripts (`٣`, and `isdigit` also `²`). Write `[0-9]` in a reference.
+- `scripts/build-js.py` takes a day or a year, and no options: `JOBS=6 scripts/build-js.py 2023/day01`. Each case pays for one `fable check`, so run it in the background when a day has many.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

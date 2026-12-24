@@ -1,0 +1,169 @@
+// lib/outermost.fab: the first and the last thing that can be read in a list.
+//
+//     import { silent, FirstOf, MkFirstOf, LastOf, MkLastOf, oneFirst, oneLast, noFirst, firstRead, Outermost, FirstAndLast, AllSilent, outermost } from "../../lib/outermost.fab"
+//
+// Written here (2023 Day 1: the first and the last digit of a line). `read : (A) -> Option<B>` says what an element is read as, if
+// it is anything. For any element type and any `read`:
+//   - `FirstOf(read, xs, b)`: xs is cut at an element that reads as b, and no element before it reads as anything. `LastOf` is the same
+//     with no such element after it. Descriptions, never run; the witness is the cut;
+//   - `oneFirst`, `oneLast`: they allow one b only, so "the first" and "the last" are functions of the list (from lib/cut.fab's
+//     `firstCut` and `lastCut`). With one readable element in the list, it is the first and the last;
+//   - `outermost(read, xs)`: both, with their proofs, or the proof that nothing in xs can be read. Two walks, one from each end
+//     (`firstRead` on the list and on its reverse), each a loop that stops at its first hit; O(length) for the reversal.
+// The proofs are erased: `FirstAndLast(first, last)` and `AllSilent` are all that reaches the JavaScript.
+
+import { List, Cons, Nil, appendList, reverse, reverseOnto } from "fable:list"
+import { Option, None, Some, isNone } from "fable:option"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, sym, trans } from "fable:id"
+import { transport } from "./id.fab"
+import { andI } from "./prop.fab"
+import { someInj, noneSome } from "./option.fab"
+import { consHead, reverseReverse, revOntoAppend } from "./list.fab"
+import { allWith } from "./pairs.fab"
+import { appendCancel, revOntoApp, allWithRevOnto, failsLater, firstCut, lastCut } from "./cut.fab"
+
+// ---------------------------------------------------------------------------
+// O1. The descriptions
+// ---------------------------------------------------------------------------
+
+// the test "x reads as nothing"
+function silent<A, B>(read : (A) -> Option<B>) -> (A) -> Bool = (x : A) => isNone<B>(read(x))
+
+data FirstOf<A, B>(read : (A) -> Option<B>, xs : List<A>, b : B) {
+  MkFirstOf(before : List<A>, x : A, after : List<A>, cut : Id<List<A>>[xs, appendList<A>(before, Cons<A>(x, after))],
+    here : Id<Option<B>>[read(x), Some<B>(b)], none : IsTrue(allWith<A>(silent<A, B>(read), before)))
+}
+data LastOf<A, B>(read : (A) -> Option<B>, xs : List<A>, b : B) {
+  MkLastOf(before : List<A>, x : A, after : List<A>, cut : Id<List<A>>[xs, appendList<A>(before, Cons<A>(x, after))],
+    here : Id<Option<B>>[read(x), Some<B>(b)], none : IsTrue(allWith<A>(silent<A, B>(read), after)))
+}
+
+// ---------------------------------------------------------------------------
+// O2. There is one first, and one last
+// ---------------------------------------------------------------------------
+
+// an element that reads as b isn't silent
+erased function heard<A, B>(read : (A) -> Option<B>, x : A, b : B, here : Id<Option<B>>[read(x), Some<B>(b)]) -> Id<Bool>[silent<A, B>(read)(x), false] =
+  cong((o : Option<B>) => isNone<B>(o), here)
+
+// two cuts of one list with the same front are at the same element
+erased function sameElement<A>(m : List<A>, n : List<A>, x : A, y : A, r : List<A>, s : List<A>, same : Id<List<A>>[m, n])
+    -> (e : Id<List<A>>[appendList<A>(m, Cons<A>(x, r)), appendList<A>(n, Cons<A>(y, s))]) -> Id<A>[x, y] = switch same {
+  Refl => (e) => consHead<A>(x, r, y, s, appendCancel<A>(m, Cons<A>(x, r), Cons<A>(y, s), e));
+}
+// and what one element reads as is one thing
+erased function sameReading<A, B>(read : (A) -> Option<B>, x : A, y : A, b : B, c : B, same : Id<A>[x, y],
+    hx : Id<Option<B>>[read(x), Some<B>(b)], hy : Id<Option<B>>[read(y), Some<B>(c)]) -> Id<B>[b, c] =
+  someInj<B>(b, c, trans(sym(hx), trans(cong((z : A) => read(z), same), hy)))
+
+erased function oneFirst<A, B>(read : (A) -> Option<B>, xs : List<A>, b : B, c : B, p : FirstOf<A, B>(read, xs, b), q : FirstOf<A, B>(read, xs, c)) -> Id<B>[b, c] = switch p {
+  MkFirstOf(m, x, r, cut1, here1, none1) => switch q {
+    MkFirstOf(n, y, s, cut2, here2, none2) => sameReading<A, B>(read, x, y, b, c,
+      sameElement<A>(m, n, x, y, r, s,
+        firstCut<A>(silent<A, B>(read), m, n, x, y, r, s, heard<A, B>(read, x, b, here1), heard<A, B>(read, y, c, here2), none1, none2, trans(sym(cut1), cut2)))
+        (trans(sym(cut1), cut2)),
+      here1, here2);
+  };
+}
+erased function oneLast<A, B>(read : (A) -> Option<B>, xs : List<A>, b : B, c : B, p : LastOf<A, B>(read, xs, b), q : LastOf<A, B>(read, xs, c)) -> Id<B>[b, c] = switch p {
+  MkLastOf(m, x, r, cut1, here1, none1) => switch q {
+    MkLastOf(n, y, s, cut2, here2, none2) => sameReading<A, B>(read, x, y, b, c,
+      sameElement<A>(m, n, x, y, r, s,
+        lastCut<A>(silent<A, B>(read), m, n, x, y, r, s, heard<A, B>(read, x, b, here1), heard<A, B>(read, y, c, here2), none1, none2, trans(sym(cut1), cut2)))
+        (trans(sym(cut1), cut2)),
+      here1, here2);
+  };
+}
+
+// where every element is silent there is no first
+erased function noFirst<A, B>(read : (A) -> Option<B>, xs : List<A>, b : B, all : IsTrue(allWith<A>(silent<A, B>(read), xs)), p : FirstOf<A, B>(read, xs, b)) -> Absurd = switch p {
+  MkFirstOf(m, x, r, cut, here, none) => failsLater<A>(silent<A, B>(read), m, x, r, heard<A, B>(read, x, b, here))
+    (transport((w : List<A>) => IsTrue(allWith<A>(silent<A, B>(read), w)), cut)(all));
+}
+
+// ---------------------------------------------------------------------------
+// O3. The walk from the front
+// ---------------------------------------------------------------------------
+
+// what the first readable element reads as, a loop
+function firstRead<A, B>(read : (A) -> Option<B>, xs : List<A>) -> Option<B> = switch xs {
+  Nil => None<B>;
+  Cons(x, rest) => switch read(x) { None => firstRead<A, B>(read, rest); Some(b) => Some<B>(b); };
+}
+
+// one element more in front of a cut
+erased function firstLater<A, B>(read : (A) -> Option<B>, x : A, rest : List<A>, b : B, quiet : Id<Option<B>>[read(x), None<B>], p : FirstOf<A, B>(read, rest, b))
+    -> FirstOf<A, B>(read, Cons<A>(x, rest), b) = switch p {
+  MkFirstOf(m, y, r, cut, here, none) => MkFirstOf(Cons<A>(x, m), y, r, cong((w : List<A>) => Cons<A>(x, w), cut), here, silentCons<A, B>(read, x, m, quiet, none));
+}
+erased function silentCons<A, B>(read : (A) -> Option<B>, x : A, m : List<A>, quiet : Id<Option<B>>[read(x), None<B>], none : IsTrue(allWith<A>(silent<A, B>(read), m)))
+    -> IsTrue(allWith<A>(silent<A, B>(read), Cons<A>(x, m))) =
+  andI(silent<A, B>(read)(x), allWith<A>(silent<A, B>(read), m), transport((o : Option<B>) => IsTrue(isNone<B>(o)), sym(quiet))(trivial), none)
+
+// a hit is the first
+erased function firstIs<A, B>(read : (A) -> Option<B>, xs : List<A>, b : B) -> (e : Id<Option<B>>[firstRead<A, B>(read, xs), Some<B>(b)]) -> FirstOf<A, B>(read, xs, b) = switch xs {
+  Nil => (e) => switch noneSome<B>(b, e) { };
+  Cons(x, rest) => firstIsBy<A, B>(read, x, rest, b, read(x), Refl, firstIs<A, B>(read, rest, b));
+}
+erased function firstIsBy<A, B>(read : (A) -> Option<B>, x : A, rest : List<A>, b : B, o : Option<B>, eo : Id<Option<B>>[read(x), o],
+    ih : (e : Id<Option<B>>[firstRead<A, B>(read, rest), Some<B>(b)]) -> FirstOf<A, B>(read, rest, b))
+    -> (e : Id<Option<B>>[(switch o { None => firstRead<A, B>(read, rest); Some(c) => Some<B>(c); }), Some<B>(b)]) -> FirstOf<A, B>(read, Cons<A>(x, rest), b) = switch o {
+  None => (e) => firstLater<A, B>(read, x, rest, b, eo, ih(e));
+  Some(c) => (e) => MkFirstOf(Nil<A>, x, rest, Refl, trans(eo, e), trivial);
+}
+
+// no hit: every element is silent
+erased function noneIs<A, B>(read : (A) -> Option<B>, xs : List<A>) -> (e : Id<Option<B>>[firstRead<A, B>(read, xs), None<B>]) -> IsTrue(allWith<A>(silent<A, B>(read), xs)) = switch xs {
+  Nil => (e) => trivial;
+  Cons(x, rest) => noneIsBy<A, B>(read, x, rest, read(x), Refl, noneIs<A, B>(read, rest));
+}
+erased function noneIsBy<A, B>(read : (A) -> Option<B>, x : A, rest : List<A>, o : Option<B>, eo : Id<Option<B>>[read(x), o],
+    ih : (e : Id<Option<B>>[firstRead<A, B>(read, rest), None<B>]) -> IsTrue(allWith<A>(silent<A, B>(read), rest)))
+    -> (e : Id<Option<B>>[(switch o { None => firstRead<A, B>(read, rest); Some(c) => Some<B>(c); }), None<B>]) -> IsTrue(allWith<A>(silent<A, B>(read), Cons<A>(x, rest))) = switch o {
+  None => (e) => silentCons<A, B>(read, x, rest, eo, ih(e));
+  Some(c) => (e) => switch noneSome<B>(c, sym(e)) { };
+}
+
+// ---------------------------------------------------------------------------
+// O4. From the end: the first of the reversed list is the last
+// ---------------------------------------------------------------------------
+
+// reverse(xs) = m ++ [x] ++ r gives xs = reverse(r) ++ [x] ++ reverse(m)
+erased function cutBack<A>(xs : List<A>, m : List<A>, x : A, r : List<A>, cut : Id<List<A>>[reverse<A>(xs), appendList<A>(m, Cons<A>(x, r))])
+    -> Id<List<A>>[xs, appendList<A>(reverse<A>(r), Cons<A>(x, reverse<A>(m)))] =
+  trans(sym(reverseReverse<A>(xs)),
+   trans(cong((w : List<A>) => reverse<A>(w), cut),
+    trans(revOntoApp<A>(m, Cons<A>(x, r), Nil<A>), revOntoAppend<A>(r, Cons<A>(x, reverse<A>(m))))))
+
+erased function lastBack<A, B>(read : (A) -> Option<B>, xs : List<A>, b : B, p : FirstOf<A, B>(read, reverse<A>(xs), b)) -> LastOf<A, B>(read, xs, b) = switch p {
+  MkFirstOf(m, x, r, cut, here, none) =>
+    MkLastOf(reverse<A>(r), x, reverse<A>(m), cutBack<A>(xs, m, x, r, cut), here, allWithRevOnto<A>(silent<A, B>(read), m, Nil<A>, none)(trivial));
+}
+// silent when reversed, silent
+erased function silentBack<A, B>(read : (A) -> Option<B>, xs : List<A>, h : IsTrue(allWith<A>(silent<A, B>(read), reverse<A>(xs)))) -> IsTrue(allWith<A>(silent<A, B>(read), xs)) =
+  transport((w : List<A>) => IsTrue(allWith<A>(silent<A, B>(read), w)), reverseReverse<A>(xs))(allWithRevOnto<A>(silent<A, B>(read), reverse<A>(xs), Nil<A>, h)(trivial))
+
+// ---------------------------------------------------------------------------
+// O5. Both
+// ---------------------------------------------------------------------------
+
+data Outermost<A, B>(read : (A) -> Option<B>, xs : List<A>) {
+    FirstAndLast(first : B, last : B, erased isFirst : FirstOf<A, B>(read, xs, first), erased isLast : LastOf<A, B>(read, xs, last))
+  | AllSilent(erased none : IsTrue(allWith<A>(silent<A, B>(read), xs)))
+}
+
+// THE PROGRAM. The second walk can't miss if the first one hit; if it did, that would prove `AllSilent` just as well, so
+// nothing has to be said about it
+function outermost<A, B>(read : (A) -> Option<B>, xs : List<A>) -> Outermost<A, B>(read, xs) =
+  outerBy<A, B>(read, xs, firstRead<A, B>(read, xs), Refl, firstRead<A, B>(read, reverse<A>(xs)), Refl)
+function outerBy<A, B>(erased read : (A) -> Option<B>, erased xs : List<A>, o : Option<B>, erased eo : Id<Option<B>>[firstRead<A, B>(read, xs), o],
+    u : Option<B>, erased eu : Id<Option<B>>[firstRead<A, B>(read, reverse<A>(xs)), u]) -> Outermost<A, B>(read, xs) = switch o {
+  None => AllSilent(noneIs<A, B>(read, xs)(eo));
+  Some(a) => switch u {
+    None => AllSilent(silentBack<A, B>(read, xs, noneIs<A, B>(read, reverse<A>(xs))(eu)));
+    Some(b) => FirstAndLast(a, b, firstIs<A, B>(read, xs, a)(eo), lastBack<A, B>(read, xs, b, firstIs<A, B>(read, reverse<A>(xs), b)(eu)));
+  };
+}
+
+export { silent, FirstOf, MkFirstOf, LastOf, MkLastOf, oneFirst, oneLast, noFirst, firstRead, firstIs, noneIs, lastBack, Outermost, FirstAndLast, AllSilent, outermost }
