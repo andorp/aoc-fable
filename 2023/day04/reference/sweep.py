@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""2023 Day 4: random piles of cards, both bundles against the reference, refusals included.
+"""2023 Day 4: random piles of cards, both bundles of both parts against the references, refusals included.
 
 The numbers come from a small range, so that matches and repeated numbers are common; alignment and leading zeros vary, and in about a quarter of the piles one
-line is damaged. At the end it counts how many piles each mistake of mistakes.py would have answered wrongly.
+line is damaged. Part 2's reference is compared with `by_hand` as well, scratchcard by scratchcard. At the end it
+counts how many piles each mistake of mistakes.py and mistakes2.py would have answered wrongly.
 
     python3 2023/day04/reference/sweep.py [runs] [seed]     # default: 300 runs, seed 1
 """
@@ -17,7 +18,9 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import part1  # noqa: E402
+import part2  # noqa: E402
 from mistakes import MISTAKES  # noqa: E402
+from mistakes2 import MISTAKES as MISTAKES2  # noqa: E402
 
 
 def numbers(rnd, top):
@@ -47,16 +50,24 @@ def run(job):
     path = os.path.join(tmp, str(i))
     with open(path, "w", newline="") as f:
         f.write(text)
-    want = part1.answer(text)
-    got = [subprocess.run(["node", os.path.join(HERE, "..", "js", b), path], capture_output=True, text=True, timeout=10).stdout.rstrip("\n")
-           for b in ("part1.js", "part1.opt.js")]
-    if got != [want, want]:
-        print("DIFFERENT", got, want, repr(text))
-        return ["DIFFERENT"]
+    keys = []
+    for name, ref in (("part1", part1), ("part2", part2)):
+        want = ref.answer(text)
+        got = [subprocess.run(["node", os.path.join(HERE, "..", "js", name + b), path], capture_output=True, text=True, timeout=10).stdout.rstrip("\n") for b in (".js", ".opt.js")]
+        if got != [want, want]:
+            print("DIFFERENT", name, got, want, repr(text))
+            return ["DIFFERENT"]
+        keys.append(name + (" same refusal" if want.startswith("refused") else " same number"))
     if want.startswith("refused"):
-        return ["same refusal"]
+        return keys
     cards = [part1.parse(line) for line in part1.lines_of(text)]
-    return ["same number"] + ["  would be wrong: " + name for name, value in MISTAKES.items() if sum(value(*c) for c in cards) != int(want)]
+    hand = part2.by_hand([part2.matches(c) for c in cards])
+    if hand is not None and str(hand) != want:
+        return ["DIFFERENT by hand"]
+    keys.append("part2 same by hand" if hand is not None else "part2 too many to do by hand")
+    points = int(part1.answer(text))
+    return (keys + ["part1 would be wrong: " + name for name, value in MISTAKES.items() if sum(value(*c) for c in cards) != points]
+            + ["part2 would be wrong: " + name for name, count in MISTAKES2.items() if count(cards) != int(want)])
 
 
 if __name__ == "__main__":

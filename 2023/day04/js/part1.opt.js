@@ -52,6 +52,7 @@ const MkPadded = (extra, num) => ({ tag: "MkPadded", extra, num });
 
 const MkRead = (items) => ({ tag: "MkRead", items });
 
+const Card = "Card";
 const MkCard = (id, winners, mine) => ({ tag: "MkCard", id, winners, mine });
 
 const MkWorth = (v) => ({ tag: "MkWorth", v });
@@ -75,6 +76,88 @@ function idiv(n, d) {
 
 function digit(d) {
   return "0123456789".slice(Number(d), Number(d + 1n));
+}
+
+function natAdd($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natMul($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $ap = b; while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function intToNat($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let n = $p0;
+    if (n <= 0n) {
+      let $b = Z;
+      if ($t === undefined) {
+        return $b;
+      } else {
+        $t.pred = $b;
+        return $h;
+      }
+    } else {
+      let $n = S(undefined);
+      if ($t === undefined) {
+        $h = $n;
+      } else {
+        $t.pred = $n;
+      }
+      $t = $n;
+      $p0 = n - 1n;
+      continue;
+    }
+  }
 }
 
 function lengthNat($p0) {
@@ -461,6 +544,18 @@ function digitBin(d) {
   }
 }
 
+function numFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), intToNat(digitInt(d))); $p1 = rest; continue; }
+    }
+  }
+}
+
 const tenBin = B0(B1(B0(B1(BZ))));
 
 function binFrom($p0, $p1) {
@@ -554,6 +649,11 @@ function numGuess(s) {
   default: return numOfDigits($s$1.head, $s$1.tail);
 } }
   }
+}
+
+function padValue(x) {
+  const ds = numDigits(x.num);
+  return numFrom(Z, ds);
 }
 
 function samePad(x, y) {
@@ -686,6 +786,14 @@ function word($p0, $p1) {
 } }
     }
   }
+}
+
+function winning(c) {
+  return map(padValue, c.winners);
+}
+
+function have(c) {
+  return map(padValue, c.mine);
 }
 
 function part1$m$matches(c) {

@@ -299,6 +299,7 @@ From its part 2: `exactly.fab` (`Exactly(P, f, vs)`: vs are the values f(x) of e
 place is the sum over the things at that place, and nothing stands off the grid, it is the `SumOver` of all of them), `backring.fab` (`backRing`: q is around p exactly when p is around q, for `eight`), `singleSumOver`, `addSumOver` (`sumover.fab`; one thing, two disjoint kinds).
 From 2023 Day 4: `common.fab` (`InCommon(xs, ys, both)`: both lists exactly the things on two lists, each once; `sameCommon`: all such lists are equally long; `swapCommon`; `placesAmong`: with nothing twice in ys, counting places is counting things; `common`: the program, a loop,
 for elements that stand for a value, with a test that is right in both directions, `SameValue`), `padded.fab` (`Padded`: a number with the spaces in front of it, so that aligned columns of any width print back; `samePad` with `samePadSound`, `samePadComplete`, `padsText`, `padsGuess`).
+From its part 2: `onward.fab` (`Onward(leads)[xs, js]`: a way through a row of things, each leading to some of those behind it, as a list of steps; `countOnward`: how many ways there are, as a `HowManyOf`, from the last thing to the first, given for each thing the number n of the next things it leads to, `Leads`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -581,7 +582,8 @@ theorem about the specification alone (its comparisons hold exactly when a handf
 before this place in reading order), so that no two recursive functions are ever compared and nothing is tested at run time (2023 Day 3), and things
 counted by what is seen of them (several digits of one number around a place), with the place where a number starts as the name that tells whether two digits belong to one number, a list whose type says that it has the values of exactly the things with a property, each once, and a sum over a grid from one statement
 per place (2023 Day 3 part 2), and an intersection as a description (exactly the things on both lists, each once) that many lists fit, all equally long, found by a loop whose invariant is "in common means found or still to come", and an accumulator that carries the equation saying what it is, in place of a
-proof that two recursive functions agree (2023 Day 4).
+proof that two recursive functions agree (2023 Day 4), and copies told apart by their history: what is counted is plain data (how one got there), a relation says which
+histories there are, and the number comes from a table over the suffixes, one entry per card, with one loop for the next n entries and for the whole pile (2023 Day 4 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2631,6 +2633,18 @@ effect function main() -{IO}-> Unit {
 - **When a puzzle leaves a case open that the input doesn't have, prove that the readings agree there** (`countPlaces`: no number twice), and pin the one you chose on the case where they differ.
 - **Look for a symmetry of the question** (2024 Day 18): "on both lists" can't tell the two lists apart, so exchanging them in printer and reader checks and prints 22897. Only a pin of the text and the matches holds it.
 - **A deleted field is refused as `` `InCommon` has no field once ``**, wherever it is used. That says that a proof reads the field, not that the theorem needs it (2023 Day 3 part 2).
+
+### The release, 0.48.1 (2023 Day 4 part 2)
+
+- **If copies look alike, count histories.** "How many scratchcards" has no answer until it is said what makes two copies two. The list of choices that led to a copy is plain data, so `HowMany` applies.
+- **Carry a window over a table as "the first i, and the table from there on"** (`addWays`): `Id<List<A>>[dropNat(i, xs), ys]` with `dropStep`, i counted up and erased, k counted down, the result at `shift(k, i)`. The same loop
+  sums the next n entries and the whole table, and at the end of the row it goes on with an entry of 0, so that no lemma about "past the end" is needed.
+- **A lambda among a call's `<…>` arguments needs parentheses**: `MkPreimage<…, (js : List<Nat>) => Cons<Nat>(i, js), …>(…)` is ``parse error: a `switch` arm needs `=> <expr>` after the pattern``, and in a smaller file `MkBox1<(n : Nat) => S(n)>(Z)` is
+  ``cannot unify Bool with Box1<up>`` (it seems to read `<` as "less than"). `MkBox1<((n : Nat) => S(n))>(Z)` checks. We gave the function a name (`pushOn(i)`).
+- **The list inside a `HowMany` can be named in a type, but comparing it was out of reach**: `Id<List<List<Nat>>>[owned(…).ok.xs, …] = Refl` was neither accepted nor refused after 90 s, run alone, for the three histories of two cards
+  (cause not isolated); the file without that pin checks in 24 s. Pin derivations of single histories, and a refutation of one that must not be there.
+- **A puzzle's table may count from the other end than the program.** Ours gives the ways that start at each card, the puzzle the instances that end there. Pin sums that both can say (the first k cards alone), not one table as the other.
+- **Check the table of mistakes itself**: our "copies past the end count" first started the places past the end at 1, and seemed to be caught by the example. It isn't.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

@@ -1,0 +1,165 @@
+// lib/onward.fab: things in a row, each of which leads to some of those behind it, and how many ways there are to go on.
+//
+//     import { Onward, Stop, GoOn, OnwardFrom, StartsBelow, MkStartsBelow, FirstBelow, Leads, MkLeads, countOnward } from "../../lib/onward.fab"
+//
+// Written here (2023 Day 4 part 2). `leads(x, j)` says that x leads to the thing behind it with j others in between: j = 0 is the next one.
+// `Onward(leads)[xs, js]`: from the first thing of xs, one can go on by the steps js and stop there. A step j is a number of things passed over, so a
+// way is a plain list of numbers, and two ways are the same exactly when their lists are. There is nothing to go on to behind the end of the row, whatever `leads` says.
+// `StartsBelow(leads, n, xs)[ways]`: a way that may start at any of the first n things of xs, its first number saying which.
+//
+// `countOnward` counts the ways that start anywhere in the row, if for every x we have a number n with "x leads to j exactly when j < n" (`Leads`). It goes from
+// the last thing to the first with a table (lib/suffixes.fab) of how many ways start at each thing: 1 (stop here) and those of the next n things. Things times the
+// largest n, whatever the number of ways. All of it is loops.
+
+import { List, Cons, Nil, reverse, lengthNat } from "fable:list"
+import { Nat, Z, S, natLt } from "fable:nat"
+import { IsTrue, Absurd } from "fable:prop"
+import { Id, Refl, sym } from "fable:id"
+import { shift } from "./nat.fab"
+import { shiftZ, natLtIrr, ltSucc, ltStep, ltOr, LtOr, ltCase, LtCase, IsBelow, IsEnd } from "./natprops.fab"
+import { Or, InL, InR } from "./prop.fab"
+import { transport, transportT } from "./id.fab"
+import { dropNat, dropStep, consTail, reverseReverse } from "./list.fab"
+import { Elem, Here } from "./elem.fab"
+import { HowMany, singleHowMany, mapHowMany, addHowMany, sameHowMany, Preimage, MkPreimage } from "./howmany.fab"
+import { noneHowMany } from "./pairs.fab"
+import { HowManyOf, MkHowManyOf } from "./counted.fab"
+import { Suffixes, SEnd, SAt, firstOf, suffixesOf } from "./suffixes.fab"
+
+// ---------------------------------------------------------------------------
+// O1. The ways
+// ---------------------------------------------------------------------------
+
+prop Onward<A>(leads : (A, Nat) -> Prop)[xs : List<A>, js : List<Nat>] {
+    Stop<x : A, xs : List<A>>() -> Onward<A>(leads)[Cons<A>(x, xs), Nil<Nat>]
+  | GoOn<x : A, xs : List<A>, j : Nat, js : List<Nat>>(l : leads(x, j), more : Onward<A>(leads)[dropNat<A>(j, xs), js]) -> Onward<A>(leads)[Cons<A>(x, xs), Cons<Nat>(j, js)]
+}
+function OnwardFrom<A>(leads : (A, Nat) -> Prop, xs : List<A>) -> (List<Nat>) -> Prop = (js : List<Nat>) => Onward<A>(leads)[xs, js]
+
+// from one of the first n things of xs
+prop StartsBelow<A>(leads : (A, Nat) -> Prop, n : Nat, xs : List<A>)[way : List<Nat>] {
+  MkStartsBelow<i : Nat, js : List<Nat>>(lt : IsTrue(natLt(i, n)), on : Onward<A>(leads)[dropNat<A>(i, xs), js]) -> StartsBelow<A>(leads, n, xs)[Cons<Nat>(i, js)]
+}
+function FirstBelow<A>(leads : (A, Nat) -> Prop, n : Nat, xs : List<A>) -> (List<Nat>) -> Prop = (way : List<Nat>) => StartsBelow<A>(leads, n, xs)[way]
+
+// where x leads to, as a number
+data Leads<A>(leads : (A, Nat) -> Prop, x : A) {
+  MkLeads(n : Nat, erased into : (j : Nat, h : IsTrue(natLt(j, n))) -> leads(x, j), erased outOf : (j : Nat, l : leads(x, j)) -> IsTrue(natLt(j, n)))
+}
+
+// ---------------------------------------------------------------------------
+// O2. One more place to start from
+// ---------------------------------------------------------------------------
+
+erased function ltOf<A>(leads : (A, Nat) -> Prop, n : Nat, xs : List<A>, i : Nat, js : List<Nat>, h : StartsBelow<A>(leads, n, xs)[Cons<Nat>(i, js)]) -> IsTrue(natLt(i, n)) = switch h { MkStartsBelow(lt, on) => lt; }
+
+// from the thing at place i
+prop StartsAt<A>(leads : (A, Nat) -> Prop, i : Nat, xs : List<A>)[way : List<Nat>] {
+  MkStartsAt<js : List<Nat>>(on : Onward<A>(leads)[dropNat<A>(i, xs), js]) -> StartsAt<A>(leads, i, xs)[Cons<Nat>(i, js)]
+}
+function FirstAt<A>(leads : (A, Nat) -> Prop, i : Nat, xs : List<A>) -> (List<Nat>) -> Prop = (way : List<Nat>) => StartsAt<A>(leads, i, xs)[way]
+
+function pushOn(i : Nat) -> (List<Nat>) -> List<Nat> = (js : List<Nat>) => Cons<Nat>(i, js)
+
+erased function noneBelow<A>(leads : (A, Nat) -> Prop, xs : List<A>, way : List<Nat>, h : StartsBelow<A>(leads, Z, xs)[way]) -> Absurd = switch h { MkStartsBelow(lt, on) => impossible "nothing is below 0"; }
+erased function atBack<A>(leads : (A, Nat) -> Prop, i : Nat, xs : List<A>, way : List<Nat>, h : StartsAt<A>(leads, i, xs)[way])
+    -> Preimage<List<Nat>, List<Nat>>(OnwardFrom<A>(leads, dropNat<A>(i, xs)), pushOn(i), way) = switch h {
+  MkStartsAt<js>(on) => MkPreimage<List<Nat>, List<Nat>, OnwardFrom<A>(leads, dropNat<A>(i, xs)), pushOn(i), Cons<Nat>(i, js)>(js, on, Refl);
+}
+erased function atApart<A>(leads : (A, Nat) -> Prop, i : Nat, xs : List<A>, way : List<Nat>, h : StartsAt<A>(leads, i, xs)[way]) -> (b : StartsBelow<A>(leads, i, xs)[way]) -> Absurd = switch h {
+  MkStartsAt<js>(on) => (b) => ltSelf(i, ltOf<A>(leads, i, xs, i, js, b));
+}
+erased function ltSelf(i : Nat, h : IsTrue(natLt(i, i))) -> Absurd = switch transport((b : Bool) => IsTrue(b), natLtIrr(i))(h) { }
+erased function atIsBelow<A>(leads : (A, Nat) -> Prop, i : Nat, xs : List<A>, way : List<Nat>, h : StartsAt<A>(leads, i, xs)[way]) -> StartsBelow<A>(leads, S(i), xs)[way] = switch h {
+  MkStartsAt<js>(on) => MkStartsBelow<A, leads, S(i), xs, i, js>(ltSucc(i), on);
+}
+erased function belowMore<A>(leads : (A, Nat) -> Prop, i : Nat, xs : List<A>, way : List<Nat>, h : StartsBelow<A>(leads, i, xs)[way]) -> StartsBelow<A>(leads, S(i), xs)[way] = switch h {
+  MkStartsBelow<j, js>(lt, on) => MkStartsBelow<A, leads, S(i), xs, j, js>(ltStep(j, i)(lt), on);
+}
+erased function belowSplit<A>(leads : (A, Nat) -> Prop, i : Nat, xs : List<A>, way : List<Nat>, h : StartsBelow<A>(leads, S(i), xs)[way]) -> Or(StartsBelow<A>(leads, i, xs)[way], StartsAt<A>(leads, i, xs)[way]) = switch h {
+  MkStartsBelow<j, js>(lt, on) => splitBy<A>(leads, i, xs, j, js, on, ltCase(j, i, ltOr(j, i)(lt)));
+}
+erased function splitBy<A>(leads : (A, Nat) -> Prop, i : Nat, xs : List<A>, j : Nat, js : List<Nat>, on : Onward<A>(leads)[dropNat<A>(j, xs), js], c : LtCase(j, i))
+    -> Or(StartsBelow<A>(leads, i, xs)[Cons<Nat>(j, js)], StartsAt<A>(leads, i, xs)[Cons<Nat>(j, js)]) = switch c {
+  IsBelow(lt) => InL(MkStartsBelow<A, leads, i, xs, j, js>(lt, on));
+  IsEnd(e) => InR(transport((k : Nat) => StartsAt<A>(leads, k, xs)[Cons<Nat>(j, js)], sym(e))(MkStartsAt<A, leads, j, xs, js>(on)));
+}
+
+// n ways start at the first i things and m at the one after them, so n + m at the first i + 1
+erased function oneFurther<A>(leads : (A, Nat) -> Prop, i : Nat, xs : List<A>, ys : List<A>, e : Id<List<A>>[dropNat<A>(i, xs), ys], n : Int, a : HowMany<List<Nat>>(FirstBelow<A>(leads, i, xs), n),
+    m : Int, b : HowMany<List<Nat>>(OnwardFrom<A>(leads, ys), m)) -> HowMany<List<Nat>>(FirstBelow<A>(leads, S(i), xs), n + m) =
+  addHowMany<List<Nat>>(FirstBelow<A>(leads, i, xs), FirstAt<A>(leads, i, xs), FirstBelow<A>(leads, S(i), xs), n, m, a,
+    mapHowMany<List<Nat>, List<Nat>>(OnwardFrom<A>(leads, dropNat<A>(i, xs)), FirstAt<A>(leads, i, xs), m,
+      transportT((zs : List<A>) => HowMany<List<Nat>>(OnwardFrom<A>(leads, zs), m), sym(e))(b),
+      pushOn(i), (us, vs, s) => consTail<Nat>(i, us, i, vs, s), (js, on) => MkStartsAt<A, leads, i, xs, js>(on), (way, h) => atBack<A>(leads, i, xs, way, h)),
+    (way, p, q) => atApart<A>(leads, i, xs, way, q)(p), (way, h) => belowMore<A>(leads, i, xs, way, h), (way, h) => atIsBelow<A>(leads, i, xs, way, h), (way, h) => belowSplit<A>(leads, i, xs, way, h))
+
+// ---------------------------------------------------------------------------
+// O3. The next n things, from the table
+// ---------------------------------------------------------------------------
+
+// how many ways start at the first thing of xs
+function WaysFrom<A>(leads : (A, Nat) -> Prop) -> (List<A>) -> Type = (xs : List<A>) => HowManyOf<List<Nat>>(OnwardFrom<A>(leads, xs))
+
+// k more things to add up, after the first i of xs; `table` is about the row from there on. A loop. At the end of the row there is nothing more to add
+function addWays<A>(erased leads : (A, Nat) -> Prop, erased xs : List<A>, k : Nat, erased i : Nat, erased ys : List<A>, table : Suffixes<A>(WaysFrom<A>(leads))[ys], erased e : Id<List<A>>[dropNat<A>(i, xs), ys],
+    n : Int, erased a : HowMany<List<Nat>>(FirstBelow<A>(leads, i, xs), n)) -> HowManyOf<List<Nat>>(FirstBelow<A>(leads, shift(k, i), xs)) = switch k {
+  Z => MkHowManyOf<List<Nat>, FirstBelow<A>(leads, i, xs)>(n, a);
+  S(q) => switch table {
+    SEnd(v) => switch v { MkHowManyOf(m, b) => addWays<A>(leads, xs, q, S(i), Nil<A>, SEnd<A, WaysFrom<A>(leads)>(v), dropStep<A>(i, xs, Nil<A>, e), n + m, oneFurther<A>(leads, i, xs, Nil<A>, e, n, a, m, b)); };
+    SAt<zs>(x, v, rest) => switch v { MkHowManyOf(m, b) => addWays<A>(leads, xs, q, S(i), zs, rest, dropStep<A>(i, xs, Cons<A>(x, zs), e), n + m, oneFurther<A>(leads, i, xs, Cons<A>(x, zs), e, n, a, m, b)); };
+  };
+}
+// the ways that start at one of the first k things
+function waysBelow<A>(erased leads : (A, Nat) -> Prop, erased xs : List<A>, table : Suffixes<A>(WaysFrom<A>(leads))[xs], k : Nat) -> HowManyOf<List<Nat>>(FirstBelow<A>(leads, k, xs)) =
+  switch addWays<A>(leads, xs, k, Z, xs, table, Refl, 0, noneHowMany<List<Nat>>(FirstBelow<A>(leads, Z, xs), (way, h) => noneBelow<A>(leads, xs, way, h))) {
+    MkHowManyOf(n, a) => MkHowManyOf<List<Nat>, FirstBelow<A>(leads, k, xs)>(n, transportT((j : Nat) => HowMany<List<Nat>>(FirstBelow<A>(leads, j, xs), n), shiftZ(k))(a));
+  }
+
+// ---------------------------------------------------------------------------
+// O4. The table
+// ---------------------------------------------------------------------------
+
+// the way that stops at once
+prop StopsAt[js : List<Nat>] { MkStopsAt() -> StopsAt[Nil<Nat>] }
+function AtOnce() -> (List<Nat>) -> Prop = (js : List<Nat>) => StopsAt[js]
+erased function onlyAtOnce(js : List<Nat>, h : StopsAt[js]) -> Elem<List<Nat>>[js, Cons<List<Nat>>(Nil<Nat>, Nil<List<Nat>>)] = switch h { MkStopsAt => Here; }
+erased function stopsApart<A>(leads : (A, Nat) -> Prop, n : Nat, xs : List<A>, js : List<Nat>, h : StopsAt[js]) -> (b : StartsBelow<A>(leads, n, xs)[js]) -> Absurd = switch h { MkStopsAt => (b) => switch b { }; }
+erased function stopsIsWay<A>(leads : (A, Nat) -> Prop, x : A, xs : List<A>, js : List<Nat>, h : StopsAt[js]) -> Onward<A>(leads)[Cons<A>(x, xs), js] = switch h { MkStopsAt => Stop<A, leads, x, xs>; }
+erased function goesIsWay<A>(leads : (A, Nat) -> Prop, x : A, xs : List<A>, n : Nat, into : (j : Nat, h : IsTrue(natLt(j, n))) -> leads(x, j), js : List<Nat>, h : StartsBelow<A>(leads, n, xs)[js]) -> Onward<A>(leads)[Cons<A>(x, xs), js] = switch h {
+  MkStartsBelow<j, more>(lt, on) => goOn<A>(leads, x, xs, j, more, into(j, lt), on);
+}
+erased function goOn<A>(leads : (A, Nat) -> Prop, x : A, xs : List<A>, j : Nat, js : List<Nat>, l : leads(x, j), on : Onward<A>(leads)[dropNat<A>(j, xs), js]) -> Onward<A>(leads)[Cons<A>(x, xs), Cons<Nat>(j, js)] = GoOn<A, leads, x, xs, j, js>(l, on)
+erased function wayIs<A>(leads : (A, Nat) -> Prop, x : A, xs : List<A>, n : Nat, js : List<Nat>, h : Onward<A>(leads)[Cons<A>(x, xs), js]) -> (outOf : (j : Nat, l : leads(x, j)) -> IsTrue(natLt(j, n)))
+    -> Or(StopsAt[js], StartsBelow<A>(leads, n, xs)[js]) = switch h {
+  Stop<y, ys> => (outOf) => InL(MkStopsAt);
+  GoOn<y, ys, j, more>(l, on) => (outOf) => InR(startsBelow<A>(leads, n, xs, j, more, outOf(j, l), on));
+}
+erased function startsBelow<A>(leads : (A, Nat) -> Prop, n : Nat, xs : List<A>, i : Nat, js : List<Nat>, lt : IsTrue(natLt(i, n)), on : Onward<A>(leads)[dropNat<A>(i, xs), js]) -> StartsBelow<A>(leads, n, xs)[Cons<Nat>(i, js)] = MkStartsBelow<A, leads, n, xs, i, js>(lt, on)
+
+// from x: stop, or go on from one of the n things behind it
+function stepOnward<A>(erased leads : (A, Nat) -> Prop, reach : (x : A) -> Leads<A>(leads, x), x : A, erased xs : List<A>, table : Suffixes<A>(WaysFrom<A>(leads))[xs]) -> HowManyOf<List<Nat>>(OnwardFrom<A>(leads, Cons<A>(x, xs))) =
+  switch reach(x) { MkLeads(n, into, outOf) => switch waysBelow<A>(leads, xs, table, n) {
+    MkHowManyOf(m, a) => MkHowManyOf<List<Nat>, OnwardFrom<A>(leads, Cons<A>(x, xs))>(1 + m, stopOrGo<A>(leads, x, xs, n, into, outOf, m, a));
+  }; }
+erased function stopOrGo<A>(leads : (A, Nat) -> Prop, x : A, xs : List<A>, n : Nat, into : (j : Nat, h : IsTrue(natLt(j, n))) -> leads(x, j), outOf : (j : Nat, l : leads(x, j)) -> IsTrue(natLt(j, n)),
+    m : Int, a : HowMany<List<Nat>>(FirstBelow<A>(leads, n, xs), m)) -> HowMany<List<Nat>>(OnwardFrom<A>(leads, Cons<A>(x, xs)), 1 + m) =
+  addHowMany<List<Nat>>(AtOnce(), FirstBelow<A>(leads, n, xs), OnwardFrom<A>(leads, Cons<A>(x, xs)), 1, m,
+    singleHowMany<List<Nat>>(AtOnce(), Nil<Nat>, MkStopsAt, (js, h) => onlyAtOnce(js, h)), a,
+    (js, p, q) => stopsApart<A>(leads, n, xs, js, p)(q), (js, h) => stopsIsWay<A>(leads, x, xs, js, h), (js, h) => goesIsWay<A>(leads, x, xs, n, into, js, h),
+    (js, h) => wayIs<A>(leads, x, xs, n, js, h)((j, l) => outOf(j, l)))
+
+erased function nowhere<A>(leads : (A, Nat) -> Prop, js : List<Nat>, h : Onward<A>(leads)[Nil<A>, js]) -> Absurd = switch h { }
+
+function waysTable<A>(erased leads : (A, Nat) -> Prop, reach : (x : A) -> Leads<A>(leads, x), xs : List<A>) -> Suffixes<A>(WaysFrom<A>(leads))[reverse(reverse(xs))] =
+  suffixesOf<A>(WaysFrom<A>(leads), (x : A, erased ys : List<A>, table : Suffixes<A>(WaysFrom<A>(leads))[ys]) => stepOnward<A>(leads, reach, x, ys, table),
+    MkHowManyOf<List<Nat>, OnwardFrom<A>(leads, Nil<A>)>(0, noneHowMany<List<Nat>>(OnwardFrom<A>(leads, Nil<A>), (js, h) => nowhere<A>(leads, js, h))), reverse(xs))
+
+// THE COUNT: all the ways that start anywhere in the row
+function countOnward<A>(erased leads : (A, Nat) -> Prop, reach : (x : A) -> Leads<A>(leads, x), xs : List<A>) -> HowManyOf<List<Nat>>(FirstBelow<A>(leads, lengthNat(xs), xs)) =
+  switch waysBelow<A>(leads, reverse(reverse(xs)), waysTable<A>(leads, reach, xs), lengthNat(xs)) {
+    MkHowManyOf(n, a) => MkHowManyOf<List<Nat>, FirstBelow<A>(leads, lengthNat(xs), xs)>(n,
+      transportT((zs : List<A>) => HowMany<List<Nat>>(FirstBelow<A>(leads, lengthNat(xs), zs), n), reverseReverse<A>(xs))(a));
+  }
+
+export { Onward, Stop, GoOn, OnwardFrom, StartsBelow, MkStartsBelow, FirstBelow, Leads, MkLeads, goOn, startsBelow, WaysFrom, addWays, waysBelow, stepOnward, waysTable, countOnward }

@@ -220,3 +220,5 @@ effect function runDay(text : (List<Card>) -> String) -{IO}-> Unit {
   return {};
 }
 effect function main() -{IO}-> Unit = runDay(report)!
+
+export { Card, MkCard, winning, have, matches, runDay, id, pile }

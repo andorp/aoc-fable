@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 4901 lines, `js/part1.opt.js`: 846 lines.
+`js/part1.js`: 4901 lines, `js/part1.opt.js`: 954 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -25,10 +25,42 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/no-match` | `0` | same | same |
 | `cases/no-space` | `refused: line 1 is not a card: "Card 1:1 \| 1"` | same | same |
 | `cases/not-a-number` | `refused: line 1 is not a card: "Card 1: 1 x \| 1"` | same | same |
+| `cases/numbers-out-of-order` | `3` | same | same |
+| `cases/past-the-end` | `7` | same | same |
 | `cases/repeats` | `4` | same | same |
 | `cases/seventy-matches` | `590295810358705651712` | same | same |
 | `cases/trailing-space` | `refused: line 1 is not a card: "Card 1: 1 \| 1 "` | same | same |
+| `cases/tripling` | `280` | same | same |
 | `cases/two-bars` | `refused: line 1 is not a card: "Card 1: 1 \| 2 \| 1"` | same | same |
 | `cases/zeros` | `4` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5606 lines, `js/part2.opt.js`: 876 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `30` | same | same |
+| `input` | `5095824` | same | same |
+| `cases/alignment` | `3` | same | same |
+| `cases/bar-without-space` | `refused: line 1 is not a card: "Card 1: 1\| 1"` | same | same |
+| `cases/blank-line` | `refused: line 2 is not a card: ""` | same | same |
+| `cases/empty-file` | `0` | same | same |
+| `cases/empty-lists` | `3` | same | same |
+| `cases/large-numbers` | `1` | same | same |
+| `cases/negative` | `refused: line 1 is not a card: "Card 1: -1 \| -1"` | same | same |
+| `cases/no-bar` | `refused: line 2 is not a card: "Card 2: 1 2 3"` | same | same |
+| `cases/no-id` | `refused: line 1 is not a card: "Card: 1 \| 1"` | same | same |
+| `cases/no-match` | `1` | same | same |
+| `cases/no-space` | `refused: line 1 is not a card: "Card 1:1 \| 1"` | same | same |
+| `cases/not-a-number` | `refused: line 1 is not a card: "Card 1: 1 x \| 1"` | same | same |
+| `cases/numbers-out-of-order` | `8` | same | same |
+| `cases/past-the-end` | `7` | same | same |
+| `cases/repeats` | `6` | same | same |
+| `cases/seventy-matches` | `1` | same | same |
+| `cases/trailing-space` | `refused: line 1 is not a card: "Card 1: 1 \| 1 "` | same | same |
+| `cases/tripling` | `5414685293868179210` | same | same |
+| `cases/two-bars` | `refused: line 1 is not a card: "Card 1: 1 \| 2 \| 1"` | same | same |
+| `cases/zeros` | `12` | same | same |
 
 **All builds agree with `fable run`.**
