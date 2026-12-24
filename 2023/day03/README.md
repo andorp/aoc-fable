@@ -404,8 +404,8 @@ Again without the pins, one change at a time:
 | after a period the value goes on from the last number | refused in `looksTell`, where `fresh` starts a new number |
 | a number is put down fewer times than it has digits | refused in `looksTell` |
 | any symbol is a gear, in the specification only | refused in `looksTell` |
-| `two` left out of `GearAt` | `oneRatio` and `pairLength` can't be proven |
-| `only` left out of `GearAt` | `oneRatio` and `pairLength` can't be proven |
+| `two` left out of `GearAt` | the proof stops in `pairLength`: a single number is a gear now |
+| `only` left out of `GearAt` | the proof stops in `oneRatio` and in `pairLength`: any two of three numbers are a gear now |
 | any symbol is a gear, for both sides | checks; refused by the pin `otherSymbols` |
 | `+` is the gear, not `*`, for both sides | checks; refused by the pin `firstGear` |
 | the ratio is the sum, for both sides | checks; refused by the pin `firstGear` |
@@ -416,8 +416,12 @@ For three numbers, the proof has shown that there is no gear, and the program ha
 type error: cannot unify GearsHere(g, p, 0) with GearsHere(g, p, ratioOf(Cons<Bin>(v, Cons<Bin>(w, Cons<Bin>(z, more)))))
 ```
 
-For the two rows about the specification we put holes where the missing field was used, and `fable check` shows what is open there. Without `two` it is `?two : Absurd`, a proof that the two numbers differ; without `only`, it is that any other number is one of them. `oneRatio` is the theorem that says "its gear ratio",
-so it needs both.
+For the two rows about the fields of `GearAt` we put holes where the missing field was used, and `fable check` listed what is open. A hole only says that *our* proof has a gap, so we also proved in each variant what the weaker specification allows:
+
+- Without `two`, a `*` with one number next to it is a gear with that number squared (n and m may both be it). The program adds 0 there, so its theorem is false. `oneRatio` doesn't notice: it can still be proven, with one more look at `only`.
+- Without `only`, any two different numbers around a `*` make a gear. Three numbers then give a place several ratios, and "its gear ratio" has no meaning.
+
+So the theorem that there is one ratio tests one of the two fields, and the program's proof tests both.
 
 ## 14. Running it
 

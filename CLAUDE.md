@@ -2614,9 +2614,10 @@ effect function main() -{IO}-> Unit {
 
 - **Give the thing behind a sighting a name that computes.** "Do these two digits belong to one number?" has no answer in values (`7*7`). Where the number starts (`startAt`) is a function of the place, and one lemma (numbers that cover places with one start are equal) carries all cases.
 - **Look for the readings that the input can't tell apart before writing the pins.** Six of 20 wrong rules print the right answer on the example and on the input ("at least two", equal values, any symbol, …), since every `*` of ours has one or two numbers. Run the mistakes on the cases as well: ours had none for "each ratio once" until we did.
-- **A field of the specification that the program's proof doesn't mention may be needed by the uniqueness proof only.** Delete it, put a hole at each use, and `fable check` lists what is open. An error at the pattern says nothing.
+- **A hole at a deleted field shows a gap in your proof, not that the theorem is false.** We deleted `two` ("the two numbers differ") and wrote that uniqueness of the ratio needs it, since there was a hole. It doesn't: another proof exists, and only the program's theorem fails, for a `*` with one number. Prove in
+  the variant what the weaker specification allows (`loneGear`: one number is a gear with its square) before saying which theorem notices.
 - **`natEq` is in `fable:nat` and in `lib/nat.fab`**, and a proof that meets both is ``budget error: conversion nested too deeply (kernel depth budget 103) … (while comparing a call of `…lib.nat.natEq` with a call of `Nat has Eq.eq` …)``. Import `lib/nat.fab`'s: our lemmas are about that one.
-- **`fable:intprops` can be too much for a day** (the checker's stack, 2024 Day 12), here for one law, `natToInt` of a product. Multiply in `Bin` (`mulSound`) and convert once (`binIntOk`).
+- **`fable:intprops` can be too much for a day** (the checker's stack, 2024 Day 12), here for one law, `natToInt` of a product. Multiply in `Bin` (`mulSound`) and convert once (`binIntOk`). The day still needs between 880 and 920 KB of stack, of node's default of about 984: as close as 2024 Day 12.
 - **Never wait with `pgrep -f` for a script whose name is in the waiting command** (2024 Day 19 part 2): we did it again, and the wait never ended. Keep the process id (`echo $! > pid`).
 
 ### Our library, `lib/` (Days 7–9 refactor)
