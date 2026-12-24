@@ -2602,8 +2602,8 @@ effect function main() -{IO}-> Unit {
 - **`shift(j, c)` in the hypothesis that ties the rest of a row to the grid**: `same : (j) -> Id<…>[nth(ts, j), … shift(j, c) …]` becomes the next column's as `(j) => same(S(j))`, with no arithmetic (2025 Day 4 used the same trick in the library). At the start `shiftZ` turns it into the plain index.
 - **Pin a number as an `Int`, not as printed text.** `Id<String>[report(example), "4361"] = Refl` took 18 s of `fable check`, `Id<Int>[partSum(example), 4361] = Refl` about one. It takes an accumulator: the `showInt` of an expensive
   number alone costs nothing extra, but with `v` built by a loop `digits(k, 10 * v + f(…))` the time as text doubles per digit (4 digits 4.8 s, 6 digits 19 s,
-  8 more than 60 s; as an `Int` 1.5 s for 8). We guess that the unevaluated chain is evaluated again at each step. A theorem says that the text is the number.
-- **Ask where a rule can show at all.** "Only the first and the last digit" is right for every number of up to three digits, since a symbol next to the middle one touches the first as well. Our input has no longer number: the case has to be made up.
+  8 more than 60 s; as an `Int` 1.5 s for 8). Cause not isolated. A theorem says that the text is the number.
+- **Ask where a rule can show at all.** "Only the first and the last digit" is right for every number of up to three digits, since a symbol next to the middle one touches the first as well. Our input has no longer number: the case has to be made up, and run through the wrong rules, to see that it tells them apart.
 - **`scripts/build-js.py` pays one `fable check` per case**: 16 cases of 18 s don't fit in a two-minute limit. Run it in the background with `JOBS=9`, and take care that a `timeout` around it isn't mistaken for a result (exit code 124, no `results.md`).
 
 ### Our library, `lib/` (Days 7–9 refactor)

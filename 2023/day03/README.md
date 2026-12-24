@@ -175,7 +175,9 @@ A `-` is a symbol and no sign: `-5.5-` has two part numbers and the sum 10 (`cas
 | no look up, to the left, or down | 4361 | 539615, 489741, 539627 |
 | `%`, `&`, `-`, `/`, `=` or `@` is no symbol | 4361 | six wrong numbers |
 
-The first three are invisible on our input as well. No number there has more than three digits, so its middle digit never touches a symbol alone. Our own example has all of them, on 36 places ([`cases/small`](cases/small), sum 12367):
+The first three are invisible on our input as well. No number there has more than three digits, so its middle digit never touches a symbol alone. No number touches two symbols. And there is only one place where a row ends with a digit and the next one starts with one, where it makes no difference.
+
+Our own example has 36 places and gives another sum than 12367 for each of the first five ([`cases/small`](cases/small)):
 
 ```
 7*7.12345
@@ -204,7 +206,8 @@ We deleted all pins and changed one thing at a time, so that only the proofs cou
 | a number is read at every digit (467 + 67 + 7) | refused in `sumRowIs` |
 | a number may start after a digit | refused in `sumRowIs`, at `opensNext` |
 | every digit counts as marked | refused in `markRight` |
-| `reads` or `opens` forgets the digit next door | refused in `runReads` and `opensNext` |
+| `reads` allows another digit after the number (46 in 467) | refused in `oneReading` |
+| `opens` allows a digit before it (67 in 467) | refused in `opensNext` |
 | `touches` asks the first digit only | refused in `readOnIs` |
 | `touches` left out of `partNumber` | refused in `partTouches` |
 | `report` prints one more | refused in `reportIs` |
@@ -219,7 +222,7 @@ type error: cannot unify Id<Bool>[opens(g, r, S(c)), isGap(t)] with Id<Bool>[ope
 
 The last two rows are why the pins are there. `symbolAmong` is used by the specification and by the program, so a mistake in it is a mistake in both, and no proof can notice. The example lets the last one through.
 
-If you try the third or fourth row, change the proof's own copy of the line too. Otherwise the first error is only that the copy differs.
+For most rows the proof has its own copy of the changed line, and the first error is only that the copy differs. Change the copies too: the lemmas named here are the ones that refuse after that, where we tried it (the third, fourth, sixth, seventh and ninth rows).
 
 ## 8. Running it
 
