@@ -54,15 +54,18 @@ function written(a : Digit, b : Digit) -> Int = parseIntStr(digitsText(Cons(a, C
 
 // Challenge: "On each line, the calibration value can be found by combining the first digit and
 // the last digit". v is the calibration value of the line.
-data Calibration(line : String, v : Int) {
+data Calibration<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, line : String, v : Int) {
   MkCalibration(a : Digit, b : Digit,
-    first : FirstOf<String, Digit>(digitOf, charsOf(line), a),
-    last : LastOf<String, Digit>(digitOf, charsOf(line), b),
+    first : FirstOf<A, Digit>(read, places(line), a),
+    last : LastOf<A, Digit>(read, places(line), b),
     value : Id<Int>[v, written(a, b)])
 }
 
+// the same as a relation between a line and a number, for lib/relsum.fab
+function Value<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>) -> (String, Int) -> Type = (line, v) => Calibration<A>(places, read, line, v)
+
 // Challenge: "What is the sum of all of the calibration values?" n is that sum.
-function Total(lines : List<String>, n : Int) -> Type = SumsTo<String>(Calibration)[lines, n]
+function Total<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>, n : Int) -> Type = SumsTo<String>(Value<A>(places, read))[lines, n]
 
 // ---------------------------------------------------------------------------
 // 2. The description fits one number
@@ -70,19 +73,19 @@ function Total(lines : List<String>, n : Int) -> Type = SumsTo<String>(Calibrati
 
 // Helper: "the" calibration value. There is one first digit and one last digit (lib/outermost.fab), so a
 // line has one value ...
-erased function oneValue(line : String, v : Int, w : Int, p : Calibration(line, v), q : Calibration(line, w)) -> Id<Int>[v, w] = switch p {
+erased function oneValue<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, line : String, v : Int, w : Int, p : Calibration<A>(places, read, line, v), q : Calibration<A>(places, read, line, w)) -> Id<Int>[v, w] = switch p {
   MkCalibration(a, b, fa, lb, ev) => switch q {
     MkCalibration(c, d, fc, ld, ew) =>
-      trans(ev, trans(cong((z : Digit) => written(z, b), oneFirst<String, Digit>(digitOf, charsOf(line), a, c, fa, fc)),
-                trans(cong((z : Digit) => written(c, z), oneLast<String, Digit>(digitOf, charsOf(line), b, d, lb, ld)), sym(ew))));
+      trans(ev, trans(cong((z : Digit) => written(z, b), oneFirst<A, Digit>(read, places(line), a, c, fa, fc)),
+                trans(cong((z : Digit) => written(c, z), oneLast<A, Digit>(read, places(line), b, d, lb, ld)), sym(ew))));
   };
 }
 // ... and a document has one sum.
-erased function oneTotal(lines : List<String>, n : Int, m : Int, p : Total(lines, n), q : Total(lines, m)) -> Id<Int>[n, m] =
-  oneSumTo<String>(Calibration, oneValue, lines, n, m, p)(q)
+erased function oneTotal<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>, n : Int, m : Int, p : Total<A>(places, read, lines, n), q : Total<A>(places, read, lines, m)) -> Id<Int>[n, m] =
+  oneSumTo<String>(Value<A>(places, read), (l, v, w, p, q) => oneValue<A>(places, read, l, v, w, p, q), lines, n, m, p)(q)
 
 // Helper: without a digit there is no calibration value
-erased function noDigit(line : String, none : (a : Digit, p : FirstOf<String, Digit>(digitOf, charsOf(line), a)) -> Absurd, v : Int, p : Calibration(line, v)) -> Absurd = switch p {
+erased function noDigit<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, line : String, none : (a : Digit, p : FirstOf<A, Digit>(read, places(line), a)) -> Absurd, v : Int, p : Calibration<A>(places, read, line, v)) -> Absurd = switch p {
   MkCalibration(a, b, fa, lb, ev) => none(a, fa);
 }
 
@@ -99,15 +102,15 @@ erased function tensOnesIs(a : Digit, b : Digit) -> Id<Int>[tensOnes(a, b), writ
 
 // Challenge: "recover" the value of one line: from the front to the first digit, from the end to the
 // last (lib/outermost.fab's `outermost`), or a proof that the line has none
-function calibrate(line : String) -> Valued<String>(Calibration, line) = combine(line, outermost<String, Digit>(digitOf, charsOf(line)))
-function combine(erased line : String, o : Outermost<String, Digit>(digitOf, charsOf(line))) -> Valued<String>(Calibration, line) = switch o {
+function calibrate<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, line : String) -> Valued<String>(Value<A>(places, read), line) = combine<A>(places, read, line, outermost<A, Digit>(read, places(line)))
+function combine<A>(erased places : (String) -> List<A>, erased read : (A) -> Option<Digit>, erased line : String, o : Outermost<A, Digit>(read, places(line))) -> Valued<String>(Value<A>(places, read), line) = switch o {
   FirstAndLast(a, b, isFirst, isLast) => HasValue(tensOnes(a, b), MkCalibration(a, b, isFirst, isLast, tensOnesIs(a, b)));
-  AllSilent(none) => NoValue((v, p) => noDigit(line, (a, f) => noFirst<String, Digit>(digitOf, charsOf(line), a, none, f), v, p));
+  AllSilent(none) => NoValue((v, p) => noDigit<A>(places, read, line, (a, f) => noFirst<A, Digit>(read, places(line), a, none, f), v, p));
 }
 
 // Challenge: "Adding these together": the sum with its proof, or a line without a digit and the proof
 // that the document has no sum
-function recover(lines : List<String>) -> SumIn<String>(Calibration, lines) = sumValued<String>(Calibration, calibrate, lines)
+function recover<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>) -> SumIn<String>(Value<A>(places, read), lines) = sumValued<String>(Value<A>(places, read), (l) => calibrate<A>(places, read, l), lines)
 
 // ---------------------------------------------------------------------------
 // 4. What is printed
@@ -117,20 +120,20 @@ function recover(lines : List<String>) -> SumIn<String>(Calibration, lines) = su
 function refusal(at : Int, line : String) -> String = `refused: line ${showInt(at)} has no digit: "${line}"`
 // Challenge: "What is the sum of all of the calibration values?" The text for each outcome, and for a
 // document (`main` prints this)
-function textOf(erased lines : List<String>, r : SumIn<String>(Calibration, lines)) -> String = switch r { MkSumIn(n, ok) => showInt(n); NoSum(at, line, no) => refusal(at, line); }
-function report(lines : List<String>) -> String = textOf(lines, recover(lines))
+function textOf<A>(erased places : (String) -> List<A>, erased read : (A) -> Option<Digit>, erased lines : List<String>, r : SumIn<String>(Value<A>(places, read), lines)) -> String = switch r { MkSumIn(n, ok) => showInt(n); NoSum(at, line, no) => refusal(at, line); }
+function report<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>) -> String = textOf<A>(places, read, lines, recover<A>(places, read, lines))
 
 // If the document has a sum, that number is printed, whatever the document.
-erased function printedTotal(lines : List<String>, n : Int, p : Total(lines, n)) -> Id<String>[report(lines), showInt(n)] = printedBy(lines, n, p, recover(lines))
-erased function printedBy(lines : List<String>, n : Int, p : Total(lines, n), r : SumIn<String>(Calibration, lines)) -> Id<String>[textOf(lines, r), showInt(n)] = switch r {
-  MkSumIn(m, ok) => cong((z : Int) => showInt(z), oneTotal(lines, m, n, ok, p));
+erased function printedTotal<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>, n : Int, p : Total<A>(places, read, lines, n)) -> Id<String>[report<A>(places, read, lines), showInt(n)] = printedBy<A>(places, read, lines, n, p, recover<A>(places, read, lines))
+erased function printedBy<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>, n : Int, p : Total<A>(places, read, lines, n), r : SumIn<String>(Value<A>(places, read), lines)) -> Id<String>[textOf<A>(places, read, lines, r), showInt(n)] = switch r {
+  MkSumIn(m, ok) => cong((z : Int) => showInt(z), oneTotal<A>(places, read, lines, m, n, ok, p));
   NoSum(at, line, no) => switch no(n, p) { };
 }
 
 // If it has none, a refusal is printed.
-data Refused(lines : List<String>) { MkRefused(at : Int, line : String, e : Id<String>[report(lines), refusal(at, line)]) }
-erased function printedRefusal(lines : List<String>, none : (n : Int, p : Total(lines, n)) -> Absurd) -> Refused(lines) = refusedBy(lines, none, recover(lines), Refl)
-erased function refusedBy(lines : List<String>, none : (n : Int, p : Total(lines, n)) -> Absurd, r : SumIn<String>(Calibration, lines), e : Id<String>[report(lines), textOf(lines, r)]) -> Refused(lines) = switch r {
+data Refused<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>) { MkRefused(at : Int, line : String, e : Id<String>[report<A>(places, read, lines), refusal(at, line)]) }
+erased function printedRefusal<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>, none : (n : Int, p : Total<A>(places, read, lines, n)) -> Absurd) -> Refused<A>(places, read, lines) = refusedBy<A>(places, read, lines, none, recover<A>(places, read, lines), Refl)
+erased function refusedBy<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>, none : (n : Int, p : Total<A>(places, read, lines, n)) -> Absurd, r : SumIn<String>(Value<A>(places, read), lines), e : Id<String>[report<A>(places, read, lines), textOf<A>(places, read, lines, r)]) -> Refused<A>(places, read, lines) = switch r {
   MkSumIn(m, ok) => switch none(m, ok) { };
   NoSum(at, line, no) => MkRefused(at, line, e);
 }
@@ -142,32 +145,38 @@ erased function refusedBy(lines : List<String>, none : (n : Int, p : Total(lines
 // The proofs don't know what a digit is, nor which digit is written first: `digitOf`, `charsOf` and
 // `written` are in the specification and in the program. These examples hold them.
 
+// Challenge: "the first digit and the last digit": in part 1 the places are the characters, and a place is read by itself
+function answer(lines : List<String>) -> String = report<String>(charsOf, digitOf, lines)
+
 // Challenge: "1abc2": written out by hand, the cuts of the specification
-erased function line1() -> Calibration("1abc2", 12) = MkCalibration(D1, D2,
+erased function line1() -> Calibration<String>(charsOf, digitOf, "1abc2", 12) = MkCalibration(D1, D2,
   MkFirstOf(Nil<String>, "1", Cons("a", Cons("b", Cons("c", Cons("2", Nil)))), Refl, Refl, trivial),
   MkLastOf(Cons("1", Cons("a", Cons("b", Cons("c", Nil)))), "2", Nil<String>, Refl, Refl, trivial), Refl)
 // Challenge: "treb7uchet" is 77: both cuts are at the same place
-erased function line4() -> Calibration("treb7uchet", 77) = MkCalibration(D7, D7,
+erased function line4() -> Calibration<String>(charsOf, digitOf, "treb7uchet", 77) = MkCalibration(D7, D7,
   MkFirstOf(Cons("t", Cons("r", Cons("e", Cons("b", Nil)))), "7", Cons("u", Cons("c", Cons("h", Cons("e", Cons("t", Nil))))), Refl, Refl, trivial),
   MkLastOf(Cons("t", Cons("r", Cons("e", Cons("b", Nil)))), "7", Cons("u", Cons("c", Cons("h", Cons("e", Cons("t", Nil))))), Refl, Refl, trivial), Refl)
 
 // Challenge: "the calibration values of these four lines are 12, 38, 15, and 77"
-const values : Id<List<String>>[Cons(report(Cons("1abc2", Nil)), Cons(report(Cons("pqr3stu8vwx", Nil)), Cons(report(Cons("a1b2c3d4e5f", Nil)), Cons(report(Cons("treb7uchet", Nil)), Nil)))),
+const values : Id<List<String>>[Cons(answer(Cons("1abc2", Nil)), Cons(answer(Cons("pqr3stu8vwx", Nil)), Cons(answer(Cons("a1b2c3d4e5f", Nil)), Cons(answer(Cons("treb7uchet", Nil)), Nil)))),
   Cons("12", Cons("38", Cons("15", Cons("77", Nil))))] = Refl;
 // Challenge: "Adding these together produces 142"
-const example142 : Id<String>[report(Cons("1abc2", Cons("pqr3stu8vwx", Cons("a1b2c3d4e5f", Cons("treb7uchet", Nil))))), "142"] = Refl;
+const example142 : Id<String>[answer(Cons("1abc2", Cons("pqr3stu8vwx", Cons("a1b2c3d4e5f", Cons("treb7uchet", Nil))))), "142"] = Refl;
 // 0 is a digit, in front as well (our input has none)
-const zeros : Id<String>[report(Cons("a0b9", Cons("7x0", Nil))), "79"] = Refl;
+const zeros : Id<String>[answer(Cons("a0b9", Cons("7x0", Nil))), "79"] = Refl;
 // all ten digits are read as themselves: 1 + 23 + 45 + 67 + 89
-const tenDigits : Id<String>[report(Cons("0-1", Cons("2-3", Cons("4-5", Cons("6-7", Cons("8-9", Nil)))))), "225"] = Refl;
+const tenDigits : Id<String>[answer(Cons("0-1", Cons("2-3", Cons("4-5", Cons("6-7", Cons("8-9", Nil)))))), "225"] = Refl;
 // a number spelled with letters is no digit
-const words : Id<String>[report(Cons("two1nine", Nil)), "11"] = Refl;
-const refusedLine : Id<String>[report(Cons("1a", Cons("abc", Nil))), "refused: line 2 has no digit: \"abc\""] = Refl;
+const words : Id<String>[answer(Cons("two1nine", Nil)), "11"] = Refl;
+const refusedLine : Id<String>[answer(Cons("1a", Cons("abc", Nil))), "refused: line 2 has no digit: \"abc\""] = Refl;
 
 effect function main() -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day01/input"; };
   const read = readText(path)!;
   if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
-  print(report(exactLines(switch read { Some(t) => t; None => ""; })));
+  print(answer(exactLines(switch read { Some(t) => t; None => ""; })));
   return {};
 }
+
+// for part 2
+export { written, Calibration, MkCalibration, Total, Refused, calibrate, report, printedTotal, printedRefusal }

@@ -38,11 +38,20 @@ const D9 = { tag: "D9" };
 const FirstAndLast = (first, last) => ({ tag: "FirstAndLast", first, last });
 const AllSilent = { tag: "AllSilent" };
 
+const SumsTo = (V, xs, n) => "SumsTo";
+
+
 const HasValue = (v) => ({ tag: "HasValue", v });
 const NoValue = { tag: "NoValue" };
 
 const MkSumIn = (n) => ({ tag: "MkSumIn", n });
 const NoSum = (at, x) => ({ tag: "NoSum", at, x });
+
+const Calibration = (places, read, line, v) => "Calibration";
+const MkCalibration = (a, b, first, last, value) => ({ tag: "MkCalibration", a, b, first, last, value });
+
+const Refused = (places, read, lines) => "Refused";
+const MkRefused = (at, line, e) => ({ tag: "MkRefused", at, line, e });
 
 const String$whas$wEq = { eq: ($x0, $x1) => $x0 === $x1 };
 
@@ -171,6 +180,32 @@ function args() {
   return acc;
 }
 
+function parseIntStr(s) {
+  return s.charAt(Number(0n)) === "-" ? 0n - parseIntFrom(s, 1n, BigInt(s.length) - 1n, 0n) : parseIntFrom(s, 0n, BigInt(s.length), 0n);
+}
+
+function parseIntFrom($p0, $p1, $p2, $p3) {
+  while (true) {
+    let s = $p0;
+    let i = $p1;
+    let rem = $p2;
+    let acc = $p3;
+    if (rem <= 0n) {
+      return acc;
+    } else {
+      $p0 = s;
+      $p1 = i + 1n;
+      $p2 = rem - 1n;
+      $p3 = acc * 10n + digitVal(s.charAt(Number(i)));
+      continue;
+    }
+  }
+}
+
+function digitVal(c) {
+  return c === "1" ? 1n : c === "2" ? 2n : c === "3" ? 3n : c === "4" ? 4n : c === "5" ? 5n : c === "6" ? 6n : c === "7" ? 7n : c === "8" ? 8n : c === "9" ? 9n : 0n;
+}
+
 function stringSplit(s, sep) {
   return s.split(sep).reduceRight(($x5, $x6) => Cons($x6, $x5), Nil);
 }
@@ -218,6 +253,14 @@ function digitIn($p0, $p1) {
   continue;
 } }
     }
+  }
+}
+
+function digitsText(ds) {
+  const $s = ds;
+  switch ($s.tag) {
+    case "Nil": { return ""; }
+    default: return showInt(digitInt($s.head)) + digitsText($s.tail);
   }
 }
 
@@ -325,12 +368,24 @@ function sumFrom($p0, $p1, $p2, $p3) {
   }
 }
 
+function written(a, b) {
+  return parseIntStr(digitsText(Cons(a, Cons(b, Nil))));
+}
+
+function Value(places, read) {
+  return (line, v) => Calibration(places, read, line, v);
+}
+
+function Total(places, read, lines, n) {
+  return SumsTo(Value(places, read), lines, n);
+}
+
 function tensOnes(a, b) {
   return 10n * digitInt(a) + digitInt(b);
 }
 
-function calibrate(line) {
-  return combine(outermost(digitOf, charsOf(line)));
+function calibrate(places, read, line) {
+  return combine(outermost(read, places(line)));
 }
 
 function combine(o) {
@@ -339,6 +394,10 @@ function combine(o) {
     case "FirstAndLast": { return HasValue(tensOnes($s.first, $s.last)); }
     default: return NoValue;
   }
+}
+
+function recover(places, read, lines) {
+  return sumValued((l) => calibrate(places, read, l), lines);
 }
 
 function refusal(at, line) {
@@ -351,6 +410,10 @@ function textOf(r) {
     case "MkSumIn": { return showInt($s.n); }
     default: return refusal($s.at, $s.x);
   }
+}
+
+function report(places, read, lines) {
+  return textOf(recover(places, read, lines));
 }
 
 function main() {
@@ -374,7 +437,7 @@ function main() {
     return {};
   } else {
 }
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))((((lines) => textOf(sumValued(calibrate, lines))))(exactLines(((($sw) => {
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))((((lines) => report(charsOf, digitOf, lines)))(exactLines(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";

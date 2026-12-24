@@ -288,6 +288,8 @@ From 2024 Day 25: `crossing.fab` (`countCross`: how many of all the pairs of two
 `talliesAppend`, `talliesMap`: such counts over two lists in a row and over the images of a list).
 From 2023 Day 1: `outermost.fab` (`FirstOf`, `LastOf`: the first and the last element of a list that a `read : (A) -> Option<B>` reads as something, as cuts with only `silent` elements on one side; `oneFirst`, `oneLast`: one fits; `outermost`: both with their proofs,
 or the proof that nothing can be read), `relsum.fab` (`SumsTo(V)[xs, n]`: the sum of numbers that a relation `V : (A, Int) -> Type` gives to the elements, some of which may have none; `oneSumTo`; `sumValued`, a loop: the sum, or an element without a number and the proof that there is no sum).
+From its part 2: `spelled.fab` (`places`: the places of a list, each as the list from there on, with `placeAt`, `placesLength`; `frontIs` + `frontSound`; `Stands`: a word of a table stands at the front of a list, and `readFront`, the look-up,
+proven to read it (`readSound`), and to miss none (`readFinds`, `readNone`) if no word of the table begins another, `prefixFree`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -563,7 +565,8 @@ where no later name is in the input (2024 Day 24), and a claim about every input
 bit of an adder, tested by looking its gates up and read back by an induction over the bits, with one value per wire from the wiring alone, and with the puzzle's promise that its solution is the only one named as unproven and tested by enumeration on small instances (2024 Day 24 part 2), and
 two descriptions of one rule in the puzzle, one of them the specification (no place filled in both drawings) and the other a theorem by computation (the sum of the heights), with a hand-written table whose entries the checker computes, and a count over the list of all pairs
 that two nested loops carry in erased arguments (2024 Day 25), and "the first" and "the last" as cuts of a list, with a theorem that one element fits each, and a partial
-specification (a relation that gives some lines no value) whose sum is either proven or proven not to exist, with a theorem per outcome about the text that is printed (2023 Day 1).
+specification (a relation that gives some lines no value) whose sum is either proven or proven not to exist, with a theorem per outcome about the text that is printed (2023 Day 1), and the places of a text as
+the elements of the list, so that things several characters long that may overlap fit a theorem about single elements, with a look-up table proven unambiguous by a test of the table (2023 Day 1 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2558,6 +2561,15 @@ effect function main() -{IO}-> Unit {
 - **Look for characters that the input doesn't have.** Ours has no `0`, so a reader that doesn't know it is right on the example and on the input. Pin all ten digits.
 - `str.isdigit()` and `\d` in Python accept the digits of other scripts (`٣`, and `isdigit` also `²`). Write `[0-9]` in a reference.
 - `scripts/build-js.py` takes a day or a year, and no options: `JOBS=6 scripts/build-js.py 2023/day01`. Each case pays for one `fable check`, so run it in the background when a day has many.
+
+### The release, 0.48.1 (2023 Day 1 part 2)
+
+- **If the things searched for are longer than one element, search the places**, each the list from there on. They share their tails (n cells for n places), overlapping words are no special case, and a theorem about elements applies as it is.
+- **Try the common reading of a rule on the example before trusting the example.** Matches that don't overlap give 281 too, and a wrong number on the input (25 of 1000 lines). Pin the case that tells the readings apart (`twone`).
+- **Making a fixed function a parameter of a whole proven file can be mechanical**: `charsOf` and `digitOf` became `places` and `read` in every definition of part 1, by a script, and it checked at once. Pass a named generic lemma as a lambda (`(l, v, w, p, q) => oneValue<A>(places, read, l, v, w, p, q)`).
+- **Membership in a table as `Id<Option<…>>[nth(table, i), Some(…)]`, not as `Elem`**, when the lemma ends in an `Id`: `Elem` is a `prop` and can't be taken apart there.
+- **`strEqSound` and `strEqRefl` make generic list lemmas usable on characters**: pass `sound` and `refl` for `(a, b) => eq(a, b)`.
+- **Mutate a table row by row to see which rows the pins hold**, in the reference, not in the checker: 190 mutations in a moment. The puzzle's examples left nine of 19 rows open.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

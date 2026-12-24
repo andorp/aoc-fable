@@ -190,10 +190,10 @@ const SumIn = (V, xs) => "SumIn";
 const MkSumIn = (n) => ({ tag: "MkSumIn", n });
 const NoSum = (at, x) => ({ tag: "NoSum", at, x });
 
-const Calibration = (line, v) => "Calibration";
+const Calibration = (places, read, line, v) => "Calibration";
 const MkCalibration = (a, b, first, last, value) => ({ tag: "MkCalibration", a, b, first, last, value });
 
-const Refused = (lines) => "Refused";
+const Refused = (places, read, lines) => "Refused";
 const MkRefused = (at, line, e) => ({ tag: "MkRefused", at, line, e });
 
 const Eq = (A) => "{ eq : (A, A) -> Bool }";
@@ -5020,16 +5020,20 @@ function written(a, b) {
   return parseIntStr(digitsText(Cons(a, Cons(b, Nil))));
 }
 
-function Total(lines, n) {
-  return SumsTo(Calibration, lines, n);
+function Value(places, read) {
+  return (line, v) => Calibration(places, read, line, v);
+}
+
+function Total(places, read, lines, n) {
+  return SumsTo(Value(places, read), lines, n);
 }
 
 function tensOnes(a, b) {
   return 10n * digitInt(a) + digitInt(b);
 }
 
-function calibrate(line) {
-  return combine(outermost(digitOf, charsOf(line)));
+function calibrate(places, read, line) {
+  return combine(outermost(read, places(line)));
 }
 
 function combine(o) {
@@ -5042,8 +5046,8 @@ function combine(o) {
   }
 }
 
-function recover(lines) {
-  return sumValued(calibrate, lines);
+function recover(places, read, lines) {
+  return sumValued((l) => calibrate(places, read, l), lines);
 }
 
 function refusal(at, line) {
@@ -5060,8 +5064,12 @@ function textOf(r) {
   }
 }
 
-function report(lines) {
-  return textOf(recover(lines));
+function report(places, read, lines) {
+  return textOf(recover(places, read, lines));
+}
+
+function answer(lines) {
+  return report(charsOf, digitOf, lines);
 }
 
 const values = Refl;
@@ -5089,7 +5097,7 @@ function main() {
     return {};
   } else {
 }
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(report(exactLines(((($sw) => {
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(answer(exactLines(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";

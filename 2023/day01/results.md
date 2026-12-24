@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5100 lines, `js/part1.opt.js`: 385 lines.
+`js/part1.js`: 5108 lines, `js/part1.opt.js`: 448 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -17,6 +17,9 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/blank-lines-at-the-end` | `46` | same | same |
 | `cases/digits-of-other-scripts` | `110` | same | same |
 | `cases/empty` | `0` | same | same |
+| `cases/every-digit` | `refused: line 1 has no digit: "one"` | same | same |
+| `cases/example2` | `refused: line 2 has no digit: "eightwothree"` | same | same |
+| `cases/near-misses` | `132` | same | same |
 | `cases/no-digit` | `refused: line 2 has no digit: "abc"` | same | same |
 | `cases/no-newline-at-the-end` | `45` | same | same |
 | `cases/number-words` | `132` | same | same |
@@ -24,7 +27,36 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/only-words` | `refused: line 1 has no digit: "onetwothree"` | same | same |
 | `cases/order` | `110` | same | same |
 | `cases/other-characters` | `126` | same | same |
+| `cases/shared-letters` | `refused: line 1 has no digit: "twone"` | same | same |
 | `cases/windows-lines` | `46` | same | same |
+| `cases/zero-alone` | `refused: line 1 has no digit: "four"` | same | same |
+| `cases/zeros` | `75` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 6019 lines, `js/part2.opt.js`: 639 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `142` | same | same |
+| `input` | `57345` | same | same |
+| `cases/blank-line-in-the-middle` | `refused: line 2 has no digit: ""` | same | same |
+| `cases/blank-lines-at-the-end` | `46` | same | same |
+| `cases/digits-of-other-scripts` | `110` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/every-digit` | `495` | same | same |
+| `cases/example2` | `281` | same | same |
+| `cases/near-misses` | `132` | same | same |
+| `cases/no-digit` | `refused: line 2 has no digit: "abc"` | same | same |
+| `cases/no-newline-at-the-end` | `45` | same | same |
+| `cases/number-words` | `120` | same | same |
+| `cases/one-character` | `99` | same | same |
+| `cases/only-words` | `13` | same | same |
+| `cases/order` | `110` | same | same |
+| `cases/other-characters` | `126` | same | same |
+| `cases/shared-letters` | `488` | same | same |
+| `cases/windows-lines` | `46` | same | same |
+| `cases/zero-alone` | `refused: line 2 has no digit: "zero"` | same | same |
 | `cases/zeros` | `75` | same | same |
 
 **All builds agree with `fable run`.**

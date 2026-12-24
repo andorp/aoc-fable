@@ -1,0 +1,201 @@
+// lib/spelled.fab: words that stand at a place of a list, looked up in a table of spellings.
+//
+//     import { places, placeAt, placesLength, Spelling, MkSpelling, frontIs, Fronted, MkFronted, frontSound, Stands, MkStands, readFront, prefixFree, readSound, readFinds, readNone } from "../../lib/spelled.fab"
+//
+// Written here (2023 Day 1 part 2: "one" at any place of a line stands for 1). For any element type A with a test `same` that is
+// sound (true only of equal elements) and reflexive:
+//   - `places(xs)`: the places of a list, each as the list from there on; xs first, the last element's place last. A loop. The places
+//     share their tails, so there are as many cells as elements. With lib/outermost.fab: the first and the last place where something can be read.
+//     `placeAt`, `placesLength`: every cut of the list is at the place with its number, and there are no others;
+//   - `frontIs(same, w, xs)`: does xs begin with w? `frontSound`: then xs = w ++ more;
+//   - `Stands(table, xs, v)`: some spelling in the table that means v stands at the front of xs. The description;
+//   - `readFront(same, table, xs)`: the meaning of the first spelling in the table that stands there. `readSound`: what it reads stands there.
+//     `readFinds`: if no spelling in the table is the beginning of another one (`prefixFree`, a test to run once, at compile time), it reads whatever stands there, so
+//     the order of the table says nothing and a place has one meaning; `readNone`: and when it reads nothing, nothing stands there.
+// O(letters of the table) per place in the worst case. For a large table use a trie (lib/trie.fab). Every lemma is erased.
+
+import { List, Cons, Nil, appendList, lengthNat } from "fable:list"
+import { Option, None, Some } from "fable:option"
+import { Nat, Z, S } from "fable:nat"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl, cong, sym, trans } from "fable:id"
+import { transport } from "./id.fab"
+import { both, andL, andR, not, notBoth, idIsTrue } from "./prop.fab"
+import { nth } from "./list.fab"
+import { someInj, noneSome } from "./option.fab"
+
+// ---------------------------------------------------------------------------
+// W1. Places
+// ---------------------------------------------------------------------------
+
+function places<A>(xs : List<A>) -> List<List<A>> = switch xs { Nil => Nil; Cons(x, rest) => Cons(xs, places(rest)); }
+
+// however xs is cut in front of an element c, the place at that number is the list from c on; and there are as many places as elements
+erased function placeAt<A>(before : List<A>, c : A, after : List<A>)
+    -> Id<Option<List<A>>>[nth<List<A>>(places<A>(appendList<A>(before, Cons<A>(c, after))), lengthNat<A>(before)), Some<List<A>>(Cons<A>(c, after))] = switch before {
+  Nil => Refl;
+  Cons(x, rest) => placeAt<A>(rest, c, after);
+}
+erased function placesLength<A>(xs : List<A>) -> Id<Nat>[lengthNat<List<A>>(places<A>(xs)), lengthNat<A>(xs)] = switch xs {
+  Nil => Refl;
+  Cons(x, rest) => cong((n : Nat) => S(n), placesLength<A>(rest));
+}
+
+// ---------------------------------------------------------------------------
+// W2. A word at the front
+// ---------------------------------------------------------------------------
+
+function Sound<A>(same : (A, A) -> Bool) -> Type = (a : A, b : A, h : IsTrue(same(a, b))) -> Id<A>[a, b]
+function Reflexive<A>(same : (A, A) -> Bool) -> Prop = (a : A) -> IsTrue(same(a, a))
+
+function frontIs<A>(same : (A, A) -> Bool, w : List<A>, xs : List<A>) -> Bool = switch w {
+  Nil => true;
+  Cons(a, more) => switch xs { Nil => false; Cons(x, rest) => same(a, x) ? frontIs(same, more, rest) : false; };
+}
+
+data Fronted<A>(w : List<A>, xs : List<A>) { MkFronted(more : List<A>, cut : Id<List<A>>[xs, appendList<A>(w, more)]) }
+
+erased function frontSound<A>(same : (A, A) -> Bool, sound : Sound<A>(same), w : List<A>, xs : List<A>) -> (h : IsTrue(frontIs<A>(same, w, xs))) -> Fronted<A>(w, xs) = switch w {
+  Nil => (h) => MkFronted(xs, Refl);
+  Cons(a, more) => switch xs {
+    Nil => (h) => switch h { };
+    Cons(x, rest) => (h) => frontCons<A>(a, x, more, rest, sound(a, x, andL(same(a, x), frontIs<A>(same, more, rest), h)),
+      frontSound<A>(same, sound, more, rest)(andR(same(a, x), frontIs<A>(same, more, rest), h)));
+  };
+}
+erased function frontCons<A>(a : A, x : A, more : List<A>, rest : List<A>, e : Id<A>[a, x], f : Fronted<A>(more, rest)) -> Fronted<A>(Cons<A>(a, more), Cons<A>(x, rest)) = switch f {
+  MkFronted(r, cut) => MkFronted(r, trans(cong((z : A) => Cons<A>(z, rest), sym(e)), cong((t : List<A>) => Cons<A>(a, t), cut)));
+}
+
+// w ++ more begins with w
+erased function frontAll<A>(same : (A, A) -> Bool, refl : Reflexive<A>(same), w : List<A>, more : List<A>) -> IsTrue(frontIs<A>(same, w, appendList<A>(w, more))) = switch w {
+  Nil => trivial;
+  Cons(a, t) => frontStep<A>(same(a, a), frontIs<A>(same, t, appendList<A>(t, more)), refl(a), frontAll<A>(same, refl, t, more));
+}
+erased function frontStep<A>(b : Bool, c : Bool, hb : IsTrue(b), hc : IsTrue(c)) -> IsTrue(both(b, c)) {
+  if (b) { return hc; }
+  return switch hb { };
+}
+
+// if xs begins with v and v ++ more is xs, one of the two words begins with the other
+erased function comparable<A>(same : (A, A) -> Bool, w : List<A>, v : List<A>, more : List<A>) -> (h : IsTrue(frontIs<A>(same, w, appendList<A>(v, more))))
+    -> (n1 : IsTrue(not(frontIs<A>(same, w, v)))) -> (n2 : IsTrue(not(frontIs<A>(same, v, w)))) -> (sound : Sound<A>(same)) -> (refl : Reflexive<A>(same)) -> Absurd = switch w {
+  Nil => (h) => (n1) => (n2) => (sound) => (refl) => switch n1 { };
+  Cons(a, wt) => switch v {
+    Nil => (h) => (n1) => (n2) => (sound) => (refl) => switch n2 { };
+    Cons(b, vt) => (h) => (n1) => (n2) => (sound) => (refl) =>
+      comparable<A>(same, wt, vt, more)(andR(same(a, b), frontIs<A>(same, wt, appendList<A>(vt, more)), h))
+        (notRest(same(a, b), frontIs<A>(same, wt, vt), andL(same(a, b), frontIs<A>(same, wt, appendList<A>(vt, more)), h), n1))
+        (notRest(same(b, a), frontIs<A>(same, vt, wt),
+          transport((z : A) => IsTrue(same(z, a)), sound(a, b, andL(same(a, b), frontIs<A>(same, wt, appendList<A>(vt, more)), h)))(refl(a)), n2))
+        (sound)(refl);
+  };
+}
+erased function notRest(b : Bool, c : Bool, hb : IsTrue(b), n : IsTrue(not(both(b, c)))) -> IsTrue(not(c)) {
+  if (b) { return n; }
+  return switch hb { };
+}
+
+// ---------------------------------------------------------------------------
+// W3. A table of spellings
+// ---------------------------------------------------------------------------
+
+data Spelling<A, V> { MkSpelling(word : List<A>, means : V) }
+
+// what stands at the front of xs: the i-th spelling of the table, which means v
+data Stands<A, V>(table : List<Spelling<A, V>>, xs : List<A>, v : V) {
+  MkStands(i : Nat, word : List<A>, more : List<A>, listed : Id<Option<Spelling<A, V>>>[nth<Spelling<A, V>>(table, i), Some<Spelling<A, V>>(MkSpelling<A, V>(word, v))],
+    cut : Id<List<A>>[xs, appendList<A>(word, more)])
+}
+
+function readFront<A, V>(same : (A, A) -> Bool, table : List<Spelling<A, V>>, xs : List<A>) -> Option<V> = switch table {
+  Nil => None<V>;
+  Cons(s, rest) => switch s { MkSpelling(w, v) => frontIs<A>(same, w, xs) ? Some<V>(v) : readFront<A, V>(same, rest, xs); };
+}
+
+// what is read stands there
+erased function readSound<A, V>(same : (A, A) -> Bool, sound : Sound<A>(same), table : List<Spelling<A, V>>, xs : List<A>, v : V)
+    -> (e : Id<Option<V>>[readFront<A, V>(same, table, xs), Some<V>(v)]) -> Stands<A, V>(table, xs, v) = switch table {
+  Nil => (e) => switch noneSome<V>(v, e) { };
+  Cons(s, rest) => switch s { MkSpelling(w, u) => soundBy<A, V>(same, sound, w, u, rest, xs, v, frontIs<A>(same, w, xs), Refl, readSound<A, V>(same, sound, rest, xs, v)); };
+}
+erased function soundBy<A, V>(same : (A, A) -> Bool, sound : Sound<A>(same), w : List<A>, u : V, rest : List<Spelling<A, V>>, xs : List<A>, v : V, b : Bool, eb : Id<Bool>[frontIs<A>(same, w, xs), b],
+    ih : (e : Id<Option<V>>[readFront<A, V>(same, rest, xs), Some<V>(v)]) -> Stands<A, V>(rest, xs, v))
+    -> (e : Id<Option<V>>[(b ? Some<V>(u) : readFront<A, V>(same, rest, xs)), Some<V>(v)]) -> Stands<A, V>(Cons<Spelling<A, V>>(MkSpelling<A, V>(w, u), rest), xs, v) {
+  if (b) { return (e) => standsHere<A, V>(w, u, rest, xs, v, someInj<V>(u, v, e), frontSound<A>(same, sound, w, xs)(idIsTrue(frontIs<A>(same, w, xs), eb))); }
+  return (e) => standsLater<A, V>(MkSpelling<A, V>(w, u), rest, xs, v, ih(e));
+}
+erased function standsHere<A, V>(w : List<A>, u : V, rest : List<Spelling<A, V>>, xs : List<A>, v : V, e : Id<V>[u, v], f : Fronted<A>(w, xs))
+    -> Stands<A, V>(Cons<Spelling<A, V>>(MkSpelling<A, V>(w, u), rest), xs, v) = switch f {
+  MkFronted(more, cut) => MkStands(Z, w, more, cong((z : V) => Some<Spelling<A, V>>(MkSpelling<A, V>(w, z)), e), cut);
+}
+erased function standsLater<A, V>(s : Spelling<A, V>, rest : List<Spelling<A, V>>, xs : List<A>, v : V, h : Stands<A, V>(rest, xs, v)) -> Stands<A, V>(Cons<Spelling<A, V>>(s, rest), xs, v) = switch h {
+  MkStands(i, w, more, listed, cut) => MkStands(S(i), w, more, listed, cut);
+}
+
+// ---------------------------------------------------------------------------
+// W4. No spelling begins another: a place has one meaning
+// ---------------------------------------------------------------------------
+
+function clearOf<A, V>(same : (A, A) -> Bool, w : List<A>, table : List<Spelling<A, V>>) -> Bool = switch table {
+  Nil => true;
+  Cons(s, rest) => switch s { MkSpelling(v, m) => both(both(not(frontIs<A>(same, w, v)), not(frontIs<A>(same, v, w))), clearOf<A, V>(same, w, rest)); };
+}
+function prefixFree<A, V>(same : (A, A) -> Bool, table : List<Spelling<A, V>>) -> Bool = switch table {
+  Nil => true;
+  Cons(s, rest) => switch s { MkSpelling(w, m) => both(clearOf<A, V>(same, w, rest), prefixFree<A, V>(same, rest)); };
+}
+
+// a word clearOf of the table doesn't stand where one of the table does
+erased function clearAt<A, V>(same : (A, A) -> Bool, sound : Sound<A>(same), refl : Reflexive<A>(same), w : List<A>, table : List<Spelling<A, V>>, i : Nat, v : List<A>, m : V, more : List<A>,
+    h : IsTrue(frontIs<A>(same, w, appendList<A>(v, more)))) -> (c : IsTrue(clearOf<A, V>(same, w, table)))
+    -> (e : Id<Option<Spelling<A, V>>>[nth<Spelling<A, V>>(table, i), Some<Spelling<A, V>>(MkSpelling<A, V>(v, m))]) -> Absurd = switch table {
+  Nil => (c) => (e) => noneSome<Spelling<A, V>>(MkSpelling<A, V>(v, m), e);
+  Cons(s, rest) => switch s { MkSpelling(u, k) => switch i {
+    Z => (c) => (e) => clearHere<A>(same, sound, refl, w, u, v, more, h, wordSame<A, V>(u, k, v, m, e),
+      andL(both(not(frontIs<A>(same, w, u)), not(frontIs<A>(same, u, w))), clearOf<A, V>(same, w, rest), c));
+    S(j) => (c) => (e) => clearAt<A, V>(same, sound, refl, w, rest, j, v, m, more, h)(andR(both(not(frontIs<A>(same, w, u)), not(frontIs<A>(same, u, w))), clearOf<A, V>(same, w, rest), c))(e);
+  }; };
+}
+function wordOf<A, V>(s : Spelling<A, V>) -> List<A> = switch s { MkSpelling(w, m) => w; }
+function meansOf<A, V>(s : Spelling<A, V>) -> V = switch s { MkSpelling(w, m) => m; }
+erased function wordSame<A, V>(u : List<A>, k : V, v : List<A>, m : V, e : Id<Option<Spelling<A, V>>>[Some<Spelling<A, V>>(MkSpelling<A, V>(u, k)), Some<Spelling<A, V>>(MkSpelling<A, V>(v, m))]) -> Id<List<A>>[u, v] =
+  cong((s : Spelling<A, V>) => wordOf<A, V>(s), someInj<Spelling<A, V>>(MkSpelling<A, V>(u, k), MkSpelling<A, V>(v, m), e))
+erased function meansSame<A, V>(u : List<A>, k : V, v : List<A>, m : V, e : Id<Option<Spelling<A, V>>>[Some<Spelling<A, V>>(MkSpelling<A, V>(u, k)), Some<Spelling<A, V>>(MkSpelling<A, V>(v, m))]) -> Id<V>[k, m] =
+  cong((s : Spelling<A, V>) => meansOf<A, V>(s), someInj<Spelling<A, V>>(MkSpelling<A, V>(u, k), MkSpelling<A, V>(v, m), e))
+erased function clearHere<A>(same : (A, A) -> Bool, sound : Sound<A>(same), refl : Reflexive<A>(same), w : List<A>, u : List<A>, v : List<A>, more : List<A>,
+    h : IsTrue(frontIs<A>(same, w, appendList<A>(v, more))), e : Id<List<A>>[u, v], c : IsTrue(both(not(frontIs<A>(same, w, u)), not(frontIs<A>(same, u, w))))) -> Absurd =
+  comparable<A>(same, w, u, more)(transport((z : List<A>) => IsTrue(frontIs<A>(same, w, appendList<A>(z, more))), sym(e))(h))
+    (andL(not(frontIs<A>(same, w, u)), not(frontIs<A>(same, u, w)), c))(andR(not(frontIs<A>(same, w, u)), not(frontIs<A>(same, u, w)), c))(sound)(refl)
+
+// what stands there is read
+erased function readFinds<A, V>(same : (A, A) -> Bool, sound : Sound<A>(same), refl : Reflexive<A>(same), table : List<Spelling<A, V>>, ok : IsTrue(prefixFree<A, V>(same, table)), xs : List<A>, v : V, h : Stands<A, V>(table, xs, v))
+    -> Id<Option<V>>[readFront<A, V>(same, table, xs), Some<V>(v)] = switch h {
+  MkStands(i, w, more, listed, cut) => trans(cong((z : List<A>) => readFront<A, V>(same, table, z), cut), findAt<A, V>(same, sound, refl, table, i, w, more, v)(ok)(listed));
+}
+erased function findAt<A, V>(same : (A, A) -> Bool, sound : Sound<A>(same), refl : Reflexive<A>(same), table : List<Spelling<A, V>>, i : Nat, w : List<A>, more : List<A>, v : V) -> (ok : IsTrue(prefixFree<A, V>(same, table)))
+    -> (e : Id<Option<Spelling<A, V>>>[nth<Spelling<A, V>>(table, i), Some<Spelling<A, V>>(MkSpelling<A, V>(w, v))]) -> Id<Option<V>>[readFront<A, V>(same, table, appendList<A>(w, more)), Some<V>(v)] = switch table {
+  Nil => (ok) => (e) => switch noneSome<Spelling<A, V>>(MkSpelling<A, V>(w, v), e) { };
+  Cons(s, rest) => switch s { MkSpelling(u, k) => switch i {
+    Z => (ok) => (e) => findHere<V>(frontIs<A>(same, u, appendList<A>(w, more)), readFront<A, V>(same, rest, appendList<A>(w, more)), k, v, meansSame<A, V>(u, k, w, v, e),
+      transport((z : List<A>) => IsTrue(frontIs<A>(same, z, appendList<A>(w, more))), sym(wordSame<A, V>(u, k, w, v, e)))(frontAll<A>(same, refl, w, more)));
+    S(j) => (ok) => (e) => findLater<V>(frontIs<A>(same, u, appendList<A>(w, more)), readFront<A, V>(same, rest, appendList<A>(w, more)), k, v,
+      (h) => clearAt<A, V>(same, sound, refl, u, rest, j, w, v, more, h)(andL(clearOf<A, V>(same, u, rest), prefixFree<A, V>(same, rest), ok))(e),
+      findAt<A, V>(same, sound, refl, rest, j, w, more, v)(andR(clearOf<A, V>(same, u, rest), prefixFree<A, V>(same, rest), ok))(e));
+  }; };
+}
+erased function findHere<V>(b : Bool, o : Option<V>, k : V, v : V, e : Id<V>[k, v], h : IsTrue(b)) -> Id<Option<V>>[(b ? Some<V>(k) : o), Some<V>(v)] {
+  if (b) { return cong((z : V) => Some<V>(z), e); }
+  return switch h { };
+}
+erased function findLater<V>(b : Bool, o : Option<V>, k : V, v : V, no : (h : IsTrue(b)) -> Absurd, e : Id<Option<V>>[o, Some<V>(v)]) -> Id<Option<V>>[(b ? Some<V>(k) : o), Some<V>(v)] {
+  if (b) { return switch no(trivial) { }; }
+  return e;
+}
+
+// nothing read: nothing stands there
+erased function readNone<A, V>(same : (A, A) -> Bool, sound : Sound<A>(same), refl : Reflexive<A>(same), table : List<Spelling<A, V>>, ok : IsTrue(prefixFree<A, V>(same, table)), xs : List<A>,
+    e : Id<Option<V>>[readFront<A, V>(same, table, xs), None<V>], v : V, h : Stands<A, V>(table, xs, v)) -> Absurd =
+  noneSome<V>(v, trans(sym(e), readFinds<A, V>(same, sound, refl, table, ok, xs, v, h)))
+
+export { places, placeAt, placesLength, frontIs, Fronted, MkFronted, frontSound, frontAll, Spelling, MkSpelling, Stands, MkStands, readFront, prefixFree, readSound, readFinds, readNone }

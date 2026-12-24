@@ -1,5 +1,7 @@
 # 2023 Day 1: Trebuchet?! What "the first" and "the last" mean
 
+Part 1 is below; [part 2](#part-2) follows it.
+
 **Puzzle.** Every line of a text hides a two-digit number: its first digit, followed by its last digit. `a1b2c3d4e5f` is 15, and `treb7uchet` is 77. Add up the numbers of all lines. In the example the sum is **142**.
 
 Our input has 1000 lines and 21,568 characters. The Python reference ([`reference/part1.py`](reference/part1.py)) gives **57346**.
@@ -35,7 +37,7 @@ is the test "reads as nothing". `LastOf` is the same type, with `none` about `af
 You can write such a value by hand. This is the first digit of `1abc2` in our file, as part of a proof that the line's value is 12:
 
 ```fable
-erased function line1() -> Calibration("1abc2", 12) = MkCalibration(D1, D2,
+erased function line1() -> Calibration<String>(charsOf, digitOf, "1abc2", 12) = MkCalibration(D1, D2,
   MkFirstOf(Nil<String>, "1", Cons("a", Cons("b", Cons("c", Cons("2", Nil)))), Refl, Refl, trivial),
   MkLastOf(Cons("1", Cons("a", Cons("b", Cons("c", Nil)))), "2", Nil<String>, Refl, Refl, trivial), Refl)
 ```
@@ -46,13 +48,15 @@ The three proofs at the end of each cut are computed by the checker: the parts g
 
 ```fable
 function written(a : Digit, b : Digit) -> Int = parseIntStr(digitsText(Cons(a, Cons(b, Nil))))
-data Calibration(line : String, v : Int) {
+data Calibration<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, line : String, v : Int) {
   MkCalibration(a : Digit, b : Digit,
-    first : FirstOf<String, Digit>(digitOf, charsOf(line), a),
-    last : LastOf<String, Digit>(digitOf, charsOf(line), b),
+    first : FirstOf<A, Digit>(read, places(line), a),
+    last : LastOf<A, Digit>(read, places(line), b),
     value : Id<Int>[v, written(a, b)])
 }
 ```
+
+`places` says where a digit can be in a line, and `read` what is there. In part 1 the places are the characters (`charsOf`) and `read` is `digitOf`. We first wrote part 1 with these two built in; part 2 made them parameters.
 
 "Combining the first digit and the last digit (in that order)" is about writing, so `written` writes: it puts the digits next to each other as text and reads the number.
 
@@ -68,10 +72,10 @@ data SumsTo<A>(V : (A, Int) -> Type)[xs : List<A>, n : Int] {
 ```
 
 ```fable
-function Total(lines : List<String>, n : Int) -> Type = SumsTo<String>(Calibration)[lines, n]
+function Total<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>, n : Int) -> Type = SumsTo<String>(Value<A>(places, read))[lines, n]
 ```
 
-`SumsTo` is in the new [`lib/relsum.fab`](../../lib/relsum.fab). Why a relation, and not a function that adds? Because `Calibration` isn't a function: it describes a value, and some lines have none. A document with such a line has no `Total` for any n, which is what we want
+`SumsTo` is in the new [`lib/relsum.fab`](../../lib/relsum.fab). (`Value(places, read)` is `Calibration` as a function of the line and the number.) Why a relation, and not a function that adds? Because `Calibration` isn't a function: it describes a value, and some lines have none. A document with such a line has no `Total` for any n, which is what we want
 to say about it.
 
 ## 3. One description, one number
@@ -135,10 +139,10 @@ When a line has no value, the loop stops and returns `NoSum(at, x, no)`, where `
 ## 6. What is printed
 
 ```fable
-erased function printedTotal(lines : List<String>, n : Int, p : Total(lines, n)) -> Id<String>[report(lines), showInt(n)] = printedBy(lines, n, p, recover(lines))
+erased function printedTotal<A>(places : (String) -> List<A>, read : (A) -> Option<Digit>, lines : List<String>, n : Int, p : Total<A>(places, read, lines, n)) -> Id<String>[report<A>(places, read, lines), showInt(n)] = printedBy<A>(places, read, lines, n, p, recover<A>(places, read, lines))
 ```
 
-For every document: if n is its sum, then the text printed is n. `report` is the function that `main` calls, so `showInt(n + 1)` in it would be refused. `printedRefusal` is the other half: if there is no sum, the text is the refusal of some line. Together they
+For every document: if n is its sum, then the text printed is n. `main` prints `report(charsOf, digitOf, lines)`, so `showInt(n + 1)` in it would be refused. `printedRefusal` is the other half: if there is no sum, the text is the refusal of some line. Together they
 cover every document, and nothing is tested at run time.
 
 ## 7. Try breaking it
@@ -158,7 +162,7 @@ The last two rows are the limit of the method. A proof shows that the program do
 even the right answer wouldn't show it. That is why `zeros` is in the file next to the puzzle's examples:
 
 ```fable
-const zeros : Id<String>[report(Cons("a0b9", Cons("7x0", Nil))), "79"] = Refl;
+const zeros : Id<String>[answer(Cons("a0b9", Cons("7x0", Nil))), "79"] = Refl;
 ```
 
 ## 8. Running it
@@ -172,7 +176,7 @@ python3 2023/day01/reference/sweep.py 300            # random documents
 ```
 
 Both bundles take about 0.1 s on the input, node included, and 1.7 s on a hundred copies of it. One line of a million characters and 200,000 short lines run as well, so nothing recurses along the text. The sweep compared 300 random documents with the reference, with
-accents, emoji and the digits of other scripts among the characters: 221 sums and 79 refusals, all the same.
+accents, emoji and the digits of other scripts among the characters: 213 sums and 87 refusals, all the same.
 
 A detail for the Python side: `str.isdigit()` is true for `٣` and `²`. The reference looks for `[0-9]`, like `digitOf`.
 
@@ -189,3 +193,113 @@ To try: replace the reversed search by one pass that remembers the latest digit.
 - **Which line a refusal names.** `NoSum` proves that there is no sum; that the line it names is the first one without a digit, and the number in front of it, is checked by the example `refusedLine` and the sweep.
 - **How long it takes.** Every loop is structural, so it ends.
 - **The compiler**, and node.
+
+# Part 2
+
+**Puzzle.** `one`, `two`, … `nine` also count as digits. `eightwothree` is 83, `7pqrstsixteen` is 76. The example ([`cases/example2`](cases/example2)) sums to **281**, our input to **57345**, one less than in part 1. That is an accident: the values of 623 of the 1000 lines changed.
+
+**What changed.** Only what a digit is. The first, the last, the two-digit number, the sum, the refusal and all the theorems stay. But a digit is no longer a character: `one` is three of them. So part 1's list of characters is the wrong list.
+
+## 9. Places instead of characters
+
+A digit *is somewhere* in the line. Take as elements the places of the line, and let a place be the line from there on. `twone` has five: `twone`, `wone`, `one`, `ne`, `e`. At each place we can ask whether a spelled digit begins there.
+
+```fable
+function places<A>(xs : List<A>) -> List<List<A>> = switch xs { Nil => Nil; Cons(x, rest) => Cons(xs, places(rest)); }
+```
+
+It looks quadratic, and it isn't: the places are tails of one list, so they share their cells, and n characters give n more cells. `placeAt` and `placesLength` ([`lib/spelled.fab`](../../lib/spelled.fab), new) prove that no place is missing and none is made up.
+
+Then part 1's `Calibration` does the rest, unchanged, with other arguments:
+
+```fable
+function placesOf(line : String) -> List<List<String>> = places<String>(charsOf(line))
+```
+
+```fable
+function answer(lines : List<String>) -> String = report<List<String>>(placesOf, digitAt, lines)
+```
+
+`FirstOf` and `outermost` were written for any element type and any `read`. Only the day had `String` and `digitOf` built in, and part 1's file needed two more parameters. No proof in it needed a new idea.
+
+## 10. The trap: digits that share letters
+
+What is the value of `twone`? The common way to do this puzzle is a regular expression that collects all digits, and it finds `two`, goes on after it, and sees `ne`. That gives 22. But the last digit in `twone` is `one`: it is there, in full. The value is 21.
+
+The example can't tell. Three of its lines have such pairs (`eightwothree`, `xtwone3four`, `zoneight234`), but always in the middle or at the front, where the first digit is right either way. Both readings give 281. On our input they differ on 25 lines: 57345 against 57325.
+
+With places the question doesn't come up. Each place is asked on its own, and what stands at another place has no say. The search from the end goes through the places in reverse, not through the letters, so there are no words to spell backwards. Since the puzzle doesn't spell this case out,
+we pin it, with both cuts written by hand:
+
+```fable
+erased function twone() -> Calibration<List<String>>(placesOf, digitAt, "twone", 21) = MkCalibration(D2, D1,
+  MkFirstOf(Nil<List<String>>, from("twone"), Cons(from("wone"), Cons(from("one"), Cons(from("ne"), Cons(from("e"), Nil)))), Refl, Refl, trivial),
+  MkLastOf(Cons(from("twone"), Cons(from("wone"), Nil)), from("one"), Cons(from("ne"), Cons(from("e"), Nil)), Refl, Refl, trivial), Refl)
+```
+
+## 11. What stands at a place
+
+The digits are a table of nineteen spellings, `spellings`: the ten characters and the nine words. The puzzle's list has no `zero`, so neither has ours. `readFront` goes through the table and returns the meaning of the first spelling that the place begins with.
+
+The specification uses `readFront` too, so what it does should be said without it:
+
+```fable
+data Stands<A, V>(table : List<Spelling<A, V>>, xs : List<A>, v : V) {
+  MkStands(i : Nat, word : List<A>, more : List<A>, listed : Id<Option<Spelling<A, V>>>[nth<Spelling<A, V>>(table, i), Some<Spelling<A, V>>(MkSpelling<A, V>(word, v))],
+    cut : Id<List<A>>[xs, appendList<A>(word, more)])
+}
+```
+
+Some row of the table has a word that means v, and the place is that word followed by something. The day proves both directions and the negative one:
+
+```fable
+erased function digitStands(place : List<String>, d : Digit, e : Id<Option<Digit>>[digitAt(place), Some<Digit>(d)]) -> Stands<String, Digit>(spellings, place, d) =
+erased function standsDigit(place : List<String>, d : Digit, h : Stands<String, Digit>(spellings, place, d)) -> Id<Option<Digit>>[digitAt(place), Some<Digit>(d)] =
+erased function noneStands(place : List<String>, e : Id<Option<Digit>>[digitAt(place), None<Digit>], d : Digit, h : Stands<String, Digit>(spellings, place, d)) -> Absurd =
+```
+
+`standsDigit` isn't true for every table. With `nine` and `ninety` in it, two spellings begin at one place, and which of them is read depends on the order of the rows. It is true if no spelling is the beginning of another one, and the checker tests that for our table:
+
+```fable
+const oneReading : IsTrue(prefixFree<String, Digit>(sameChar, spellings)) = trivial;
+```
+
+From this test the theorem follows for every text. If two words both stand at the front of one list, the shorter one is the beginning of the longer one (`comparable` in the library). So a place has one meaning, and the order of the rows doesn't matter.
+
+The proofs compare characters, which are `String`s. `strEqSound` from `fable:stringprops` turns `eq(a, b)` into an equation; this is new in 0.48.1.
+
+## 12. Try breaking it
+
+| Change | What happens |
+|---|---|
+| a row `ninety` in the table | refused at `oneReading`: `cannot unify Truth with IsTrue(prefixFree<String, Digit>(sameChar, spellings)) (that is, Absurd, …)` |
+| `frontIs` doesn't compare the last letter | refused at `oneReading` as well |
+| `readFront` looks at the first row only | refused at `soundBy`, in the library |
+| `places` leaves out the last place | refused at `placeAt`, in the library |
+| the row `eight` missing | refused by the examples only; without them it prints 54857 |
+
+The last row is about trust again: the table is the puzzle's rule, and no theorem can know that `eight` belongs in it. So we changed each of the 19 rows, in Python, by deleting it or giving it any of the nine other values. The puzzle's seven lines notice such a mistake in ten rows
+only; for nine rows (`0`, `1`, `3`, `5`, `6`, `8`, `9`, `five`, `seven`) some mistake gets through. With the pin `table`, which uses every row, none does.
+
+## 13. Cost
+
+Each place is compared with 19 spellings, and nearly all comparisons end at the first letter. The input takes about 0.05 s in node, a hundred copies of it 0.4 s, one line of a million characters 0.45 s and 200,000 short lines 0.35 s. (Part 1's times above were taken on a busier machine.) With hundreds of words one would use a trie ([2024 Day 19](../../2024/day19/README.md)).
+
+`part2.fab` checks `part1.fab` again, examples included.
+
+```
+fable run 2023/day01/part2.fab 2023/day01/cases/example2     # 281
+scripts/run.sh 2023 1 2                                      # both bundles on the input
+python3 2023/day01/reference/part2.py 2023/day01/input       # two ways that must agree
+python3 2023/day01/reference/sweep.py 300                    # both parts
+```
+
+The sweep's lines are full of pieces like `twone` and `sevenine`. Of its 300 documents, 259 have a sum in part 2, and for 120 of these the sum depends on digits that share letters. Both bundles agree with the reference on all of them, and on the 41 refusals.
+
+To try: write the regular expression's reading as a specification. Which place may the next digit begin at, and what does the search from the end have to know?
+
+## What is *not* proven (part 2)
+
+- Everything on part 1's list, with the table `spellings` in place of `digitOf`.
+- **That digits may share letters.** It is our reading of "the real first and last digit". The puzzle's examples allow both.
+- **That "last" means the one that begins last.** One could also ask which one ends last. No spelling occurs inside another one (checked with a line of Python), so the two are the same digit; we didn't prove that step.

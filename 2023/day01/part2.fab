@@ -1,0 +1,125 @@
+// 2023 Day 1, part 2: the calibration values again, where a digit may be spelled out with letters.
+//
+//   fable run 2023/day01/part2.fab 2023/day01/cases/example2   # 281
+//   fable run 2023/day01/part2.fab 2023/day01/input
+//
+// The tutorial is 2023/day01/README.md, "Part 2". Part 1's specification, program and theorems take what a digit
+// is as a parameter; this file gives them another one, with theorems about it.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2023/day01/part2.md)
+// ===========================================================================
+//
+//   (a) "some of the digits are actually spelled out with letters: one, two, three, four,
+//        five, six, seven, eight, and nine also count as valid "digits""
+//                              -> `spellings`: nineteen of them, the ten characters and nine
+//                                 words. "zero" is not on the puzzle's list       (section 1)
+//   (b) "find the real first and last digit on each line"
+//                              -> a digit is at a place of the line, where one of the
+//                                 spellings begins (`Stands`, lib/spelled.fab); part 1's
+//                                 `Calibration` over the places of the line       (sections 1, 2)
+//   (c) "What is the sum of all of the calibration values?"
+//                              -> part 1's `Total` and `report`                   (section 3)
+//
+// What the puzzle leaves open: may two spelled digits share a letter? "eightwothree" is 83 either way, and so are all
+// the examples; "twone" is 21 if they may and 22 if they may not. "The real last digit" of twone is `one`: it is there to be
+// read. So a digit is wherever its spelling is, whatever stands around it. (25 lines of our input depend on this.)
+
+import { readText } from "fable:fs"
+import { args } from "fable:env"
+import { List, Cons, Nil } from "fable:list"
+import { showInt } from "fable:int"
+import { Option, None, Some, isNone } from "fable:option"
+import { IsTrue, Absurd, trivial } from "fable:prop"
+import { Id, Refl } from "fable:id"
+import { strEqSound, strEqRefl } from "fable:stringprops"
+import { isTrueId, idIsTrue } from "../../lib/prop.fab"
+import { Digit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9 } from "../../lib/decimal.fab"
+import { charsOf, exactLines } from "../../lib/reading.fab"
+import { MkFirstOf, MkLastOf } from "../../lib/outermost.fab"
+import { places, Spelling, MkSpelling, Stands, MkStands, readFront, prefixFree, readSound, readFinds, readNone } from "../../lib/spelled.fab"
+import { Calibration, MkCalibration, Total, report, printedTotal } from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. What a digit is
+// ---------------------------------------------------------------------------
+
+// Challenge: "one, two, three, four, five, six, seven, eight, and nine also count as valid "digits"" ("also": next to the ten characters)
+function spelled(word : String, d : Digit) -> Spelling<String, Digit> = MkSpelling(charsOf(word), d)
+const spellings : List<Spelling<String, Digit>> =
+  Cons(spelled("0", D0), Cons(spelled("1", D1), Cons(spelled("2", D2), Cons(spelled("3", D3), Cons(spelled("4", D4),
+  Cons(spelled("5", D5), Cons(spelled("6", D6), Cons(spelled("7", D7), Cons(spelled("8", D8), Cons(spelled("9", D9),
+  Cons(spelled("one", D1), Cons(spelled("two", D2), Cons(spelled("three", D3), Cons(spelled("four", D4), Cons(spelled("five", D5),
+  Cons(spelled("six", D6), Cons(spelled("seven", D7), Cons(spelled("eight", D8), Cons(spelled("nine", D9), Nil)))))))))))))))))));
+
+// Challenge: "the real first and last digit on each line": the places where one can be, each as the line from there on
+function placesOf(line : String) -> List<List<String>> = places<String>(charsOf(line))
+
+// Helper: the digit at a place, if there is one
+function sameChar(a : String, b : String) -> Bool = eq(a, b)
+function digitAt(place : List<String>) -> Option<Digit> = readFront<String, Digit>(sameChar, spellings, place)
+
+// ---------------------------------------------------------------------------
+// 2. `digitAt` reads what the table says, all of it
+// ---------------------------------------------------------------------------
+
+erased function charSound(a : String, b : String, h : IsTrue(sameChar(a, b))) -> Id<String>[a, b] = strEqSound(a, b, isTrueId(eq(a, b), h))
+erased function charRefl(a : String) -> IsTrue(sameChar(a, a)) = idIsTrue(eq(a, a), strEqRefl(a))
+
+// Helper: no spelling is the beginning of another one, so a place can't be read in two ways. Tested by the checker.
+const oneReading : IsTrue(prefixFree<String, Digit>(sameChar, spellings)) = trivial;
+
+// "one of the spellings of d begins at this place", and `digitAt` says d: each gives the other ...
+erased function digitStands(place : List<String>, d : Digit, e : Id<Option<Digit>>[digitAt(place), Some<Digit>(d)]) -> Stands<String, Digit>(spellings, place, d) =
+  readSound<String, Digit>(sameChar, charSound, spellings, place, d)(e)
+erased function standsDigit(place : List<String>, d : Digit, h : Stands<String, Digit>(spellings, place, d)) -> Id<Option<Digit>>[digitAt(place), Some<Digit>(d)] =
+  readFinds<String, Digit>(sameChar, charSound, charRefl, spellings, oneReading, place, d, h)
+// ... and where it says nothing, no spelling begins.
+erased function noneStands(place : List<String>, e : Id<Option<Digit>>[digitAt(place), None<Digit>], d : Digit, h : Stands<String, Digit>(spellings, place, d)) -> Absurd =
+  readNone<String, Digit>(sameChar, charSound, charRefl, spellings, oneReading, place, e, d, h)
+
+// ---------------------------------------------------------------------------
+// 3. The program
+// ---------------------------------------------------------------------------
+
+// Challenge: "What is the sum of all of the calibration values?" Part 1's program, with the places and the digits of part 2
+function answer(lines : List<String>) -> String = report<List<String>>(placesOf, digitAt, lines)
+
+// If the document has a sum in the sense of part 2, it is printed: part 1's theorem.
+erased function printed(lines : List<String>, n : Int, p : Total<List<String>>(placesOf, digitAt, lines, n)) -> Id<String>[answer(lines), showInt(n)] =
+  printedTotal<List<String>>(placesOf, digitAt, lines, n, p)
+
+// ---------------------------------------------------------------------------
+// 4. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+function each(lines : List<String>) -> List<String> = switch lines { Nil => Nil; Cons(l, rest) => Cons(answer(Cons(l, Nil)), each(rest)); }
+
+// Challenge: "the calibration values are 29, 83, 13, 24, 42, 14, and 76"
+const values : Id<List<String>>[
+  each(Cons("two1nine", Cons("eightwothree", Cons("abcone2threexyz", Cons("xtwone3four", Cons("4nineeightseven2", Cons("zoneight234", Cons("7pqrstsixteen", Nil)))))))),
+  Cons("29", Cons("83", Cons("13", Cons("24", Cons("42", Cons("14", Cons("76", Nil)))))))] = Refl;
+// Challenge: "Adding these together produces 281"
+const example281 : Id<String>[
+  answer(Cons("two1nine", Cons("eightwothree", Cons("abcone2threexyz", Cons("xtwone3four", Cons("4nineeightseven2", Cons("zoneight234", Cons("7pqrstsixteen", Nil)))))))),
+  "281"] = Refl;
+// every row of the table
+const table : Id<List<String>>[
+  each(Cons("one two", Cons("three four", Cons("five six", Cons("seven eight", Cons("nine 0", Cons("1 2", Cons("3 4", Cons("5 6", Cons("7 8", Cons("9 9", Nil))))))))))),
+  Cons("12", Cons("34", Cons("56", Cons("78", Cons("90", Cons("12", Cons("34", Cons("56", Cons("78", Cons("99", Nil))))))))))] = Refl;
+// "zero" isn't on the list, and neither are capitals
+const notOnTheList : Id<List<String>>[each(Cons("zero7zero", Cons("ONE", Nil))), Cons("77", Cons("refused: line 1 has no digit: \"ONE\"", Nil))] = Refl;
+
+// two digits may share a letter. Written out by hand: the five places of "twone", its first digit at the first one and its last at the third
+function from(s : String) -> List<String> = charsOf(s)
+erased function twone() -> Calibration<List<String>>(placesOf, digitAt, "twone", 21) = MkCalibration(D2, D1,
+  MkFirstOf(Nil<List<String>>, from("twone"), Cons(from("wone"), Cons(from("one"), Cons(from("ne"), Cons(from("e"), Nil)))), Refl, Refl, trivial),
+  MkLastOf(Cons(from("twone"), Cons(from("wone"), Nil)), from("one"), Cons(from("ne"), Cons(from("e"), Nil)), Refl, Refl, trivial), Refl)
+
+effect function main() -{IO}-> Unit {
+  const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day01/input"; };
+  const read = readText(path)!;
+  if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
+  print(answer(exactLines(switch read { Some(t) => t; None => ""; })));
+  return {};
+}
