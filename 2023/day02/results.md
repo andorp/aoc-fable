@@ -19,6 +19,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/empty` | `0` | same | same |
 | `cases/empty-handful` | `refused: line 1 is not a game: "Game 1: 1 red; ; 2 red"` | same | same |
 | `cases/huge-numbers` | `100000000000000000000000` | same | same |
+| `cases/huge-powers` | `0` | same | same |
 | `cases/leading-zeros` | `9` | same | same |
 | `cases/most-in-different-handfuls` | `1` | same | same |
 | `cases/negative` | `refused: line 1 is not a game: "Game 1: -1 red"` | same | same |
@@ -29,6 +30,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/put-back` | `3` | same | same |
 | `cases/same-color-twice` | `2` | same | same |
 | `cases/same-id-twice` | `10` | same | same |
+| `cases/split-color` | `1` | same | same |
 | `cases/windows-lines` | `3` | same | same |
 
 ## part2.fab
@@ -45,6 +47,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/empty` | `0` | same | same |
 | `cases/empty-handful` | `refused: line 1 is not a game: "Game 1: 1 red; ; 2 red"` | same | same |
 | `cases/huge-numbers` | `0` | same | same |
+| `cases/huge-powers` | `12193263114024386510929357658525526` | same | same |
 | `cases/leading-zeros` | `0` | same | same |
 | `cases/most-in-different-handfuls` | `504` | same | same |
 | `cases/negative` | `refused: line 1 is not a game: "Game 1: -1 red"` | same | same |
@@ -55,6 +58,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/put-back` | `2184` | same | same |
 | `cases/same-color-twice` | `0` | same | same |
 | `cases/same-id-twice` | `0` | same | same |
+| `cases/split-color` | `24` | same | same |
 | `cases/windows-lines` | `0` | same | same |
 
 **All builds agree with `fable run`.**

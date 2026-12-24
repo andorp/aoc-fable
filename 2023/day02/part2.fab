@@ -41,7 +41,7 @@ import { allWith, allWithElem, allWithOf, allWithImp } from "../../lib/pairs.fab
 import { Bin, BZ, toNat, mul, mulSound, binInt, binIntOk } from "../../lib/bin.fab"
 import { D1, D2, D3, D5, D7 } from "../../lib/decimal.fab"
 import { highest, highestOut, highestIn } from "../../lib/highest.fab"
-import { SumsTo, oneSumTo, Has, MkHas, SumOf, sumEvery } from "../../lib/relsum.fab"
+import { SumsTo, oneSumTo, Has, MkHas, EverySum, sumEvery } from "../../lib/relsum.fab"
 import {
   Color, Red, Green, Blue, Hand, MkHand, cubesOf, Game, handsOf, Bag, shown, everyColor, fits, possible, atColor, colorsOf, Load, count, countIs,
   one, ten, only, game, game1, game2, game3, game4, game5, runDay
@@ -122,7 +122,7 @@ function powerOf(g : Game) -> Has<Game>(PowerOf, g) =
   MkHas(binInt(powerBin(mostShown(g))), MkPowerOf(asBag(mostShown(g)), fewestIs(g), trans(binIntOk(powerBin(mostShown(g))), cong((z : Nat) => natToInt(z), powerBinIs(mostShown(g))))))
 
 // Challenge: "What is the sum of the power of these sets?"
-function sumPowers(games : List<Game>) -> SumOf<Game>(PowerOf, games) = sumEvery<Game>(PowerOf, powerOf, games)
+function sumPowers(games : List<Game>) -> EverySum<Game>(PowerOf, games) = sumEvery<Game>(PowerOf, powerOf, games)
 function report(games : List<Game>) -> String = showInt(sumPowers(games).n)
 
 // THE TEXT IS THE SUM: whatever number is the sum of the powers of the minimum sets of these games, it is the one that is printed. (There is one:

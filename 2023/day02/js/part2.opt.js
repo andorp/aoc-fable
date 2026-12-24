@@ -38,7 +38,7 @@ const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
 
 const MkHas = (v) => ({ tag: "MkHas", v });
 
-const MkSumOf = (n) => ({ tag: "MkSumOf", n });
+const MkEverySum = (n) => ({ tag: "MkEverySum", n });
 
 const MkRead = (items) => ({ tag: "MkRead", items });
 
@@ -461,7 +461,7 @@ function everyFrom($p0, $p1, $p2) {
     let n = $p2;
     let $v = rest;
     switch ($v.tag) {
-      case "Nil": { return MkSumOf(n); }
+      case "Nil": { return MkEverySum(n); }
       default: { let x = $v.head; let more = $v.tail; let $v1 = value(x); {
   let v = $v1.v;
   $p0 = value;

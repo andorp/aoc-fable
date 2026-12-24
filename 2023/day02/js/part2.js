@@ -168,8 +168,8 @@ const NoSum = (at, x) => ({ tag: "NoSum", at, x });
 const Has = (V, x) => "Has";
 const MkHas = (v) => ({ tag: "MkHas", v });
 
-const SumOf = (V, xs) => "SumOf";
-const MkSumOf = (n) => ({ tag: "MkSumOf", n });
+const EverySum = (V, xs) => "EverySum";
+const MkEverySum = (n) => ({ tag: "MkEverySum", n });
 
 const PathKind = "PathKind";
 const Missing = { tag: "Missing" };
@@ -4721,7 +4721,7 @@ function everyFrom($p0, $p1, $p2) {
     let n = $p2;
     let $v = rest;
     switch ($v.tag) {
-      case "Nil": { return MkSumOf(n); }
+      case "Nil": { return MkEverySum(n); }
       default: { let x = $v.head; let more = $v.tail; let $v1 = value(x); switch ($v1.tag) {
   default: { let v = $v1.v; $p0 = value; $p1 = more; $p2 = v + n; continue; }
 } }

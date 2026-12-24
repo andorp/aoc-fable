@@ -266,7 +266,7 @@ Part 1 added the IDs of *some* games, those that pass a test. Here every game ha
 
 ```fable
 function powerOf(g : Game) -> Has<Game>(PowerOf, g) =
-function sumPowers(games : List<Game>) -> SumOf<Game>(PowerOf, games) = sumEvery<Game>(PowerOf, powerOf, games)
+function sumPowers(games : List<Game>) -> EverySum<Game>(PowerOf, games) = sumEvery<Game>(PowerOf, powerOf, games)
 ```
 
 The product is computed in binary (`mul`, proven by `mulSound`), and the theorem is about the text, as in part 1:
@@ -297,9 +297,9 @@ type error: cannot unify Truth with IsTrue(natLeq(toNat(oneB), m))
 
 Row four is reported as `budget error: conversion nested too deeply (kernel depth budget 103) …`, not as a mismatch: the checker compares two products of binary numbers whose second factors differ, and unfolds them until it gives up. If you see this at a `mul`, compare the factors.
 
-**Is `least` worth its proof?** We took it out of `Fewest`, together with the two theorems that use it, and started `highest` at 10. The file checks and prints 160659. The sets make every game possible, and they aren't the fewest. The uniqueness theorem is the test of the specification that notices.
+**Is `least` worth its proof?** We took it out of `Fewest` and started `highest` at 10. What needs `least` had to go too: the uniqueness of the set and of the power, `oneFewer`, `reportOnly`, and the lemmas that prove "no fewer" (`enoughOut`, `mostIn`, `shownIn`). What is left checks and prints 160659. The sets make every game possible, and they aren't the fewest. The uniqueness theorem is the test of the specification that notices.
 
-This time the example is a good one: of the ten mistakes in [`reference/mistakes.py`](reference/mistakes.py), eight give another number on it. The other two are invisible in the input as well: a color named twice in a handful, and a color that a game never shows. The first is our reading, as in part 1 (`together` pins it). The second follows from the text: the fewest number of green cubes is 0 if no green cube was seen, and so the power is 0 (`neverShown`, `cases/color-never-shown`).
+This time the example is a good one: of the ten mistakes in [`reference/mistakes.py`](reference/mistakes.py), eight give another number on it. The other two are invisible in the input as well: a color named twice in a handful, and a color that a game never shows. The first is our reading, as in part 1 (`together` pins it, and `cases/split-color` gives 24, not 14). The second follows from the text: the fewest number of green cubes is 0 if no green cube was seen, and so the power is 0 (`neverShown`, `cases/color-never-shown`).
 
 ## 5. Running it
 

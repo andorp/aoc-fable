@@ -292,7 +292,7 @@ From its part 2: `spelled.fab` (`places`: the places of a list, each as the list
 proven to read it (`readSound`), and to miss none (`readFinds`, `readNone`) if no word of the table begins another, `prefixFree`).
 From 2023 Day 2: `part.fab` (a part and the rest: `subRest`, n + (m − n) = m from the test n <= m, and `leqOfSum` back).
 From its part 2: `highest.fab` (`highest(w, xs, acc)`, the largest w(x) of a list in binary, a loop, described by its bounds: `highestOut`, `highestIn`: it is at most m exactly when every w(x) is), `sumEvery` (`relsum.fab`; the sum of a relation's numbers when
-every element has one: `Has`, `SumOf`).
+every element has one: `Has`, `EverySum`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).

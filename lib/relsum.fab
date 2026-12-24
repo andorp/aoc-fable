@@ -1,7 +1,7 @@
 // lib/relsum.fab: the sum of a list whose elements have their numbers by a relation.
 //
 //     import { SumsTo, NoTerms, Term, oneSumTo, Valued, HasValue, NoValue, SumIn, MkSumIn, NoSum, sumValued,
-//              Has, MkHas, SumOf, MkSumOf, sumEvery } from "../../lib/relsum.fab"
+//              Has, MkHas, EverySum, MkEverySum, sumEvery } from "../../lib/relsum.fab"
 //
 // Written here (2023 Day 1). `V : (A, Int) -> Type` says which number an element has; it may be a description that no program computes,
 // and an element may have none.
@@ -9,7 +9,7 @@
 //   - `oneSumTo`: if V gives an element one number only, a list has one sum only;
 //   - `sumValued`: the sum in a loop, from a function that finds the number of an element with its proof, or a proof that it has
 //     none (`Valued`). The result is the sum with its `SumsTo`, or the first element without a number and the proof that the list has no sum.
-//   - `sumEvery` (2023 Day 2 part 2): the same when every element has a number, so that there is always a sum (`SumOf`).
+//   - `sumEvery` (2023 Day 2 part 2): the same when every element has a number, so that there is always a sum (`EverySum`).
 // `Tallies` (lib/settled.fab) is the same shape for a count, where an element without the property counts nothing; here it spoils the sum.
 
 import { List, Cons, Nil, reverseOnto } from "fable:list"
@@ -73,13 +73,13 @@ function sumFrom<A>(erased V : (A, Int) -> Type, value : (x : A) -> Valued<A>(V,
 
 // THE SUM WHEN EVERY ELEMENT HAS A NUMBER, a loop
 data Has<A>(V : (A, Int) -> Type, x : A) { MkHas(v : Int, erased has : V(x, v)) }
-data SumOf<A>(V : (A, Int) -> Type, xs : List<A>) { MkSumOf(n : Int, erased ok : SumsTo<A>(V)[xs, n]) }
-function sumEvery<A>(erased V : (A, Int) -> Type, value : (x : A) -> Has<A>(V, x), xs : List<A>) -> SumOf<A>(V, xs) =
+data EverySum<A>(V : (A, Int) -> Type, xs : List<A>) { MkEverySum(n : Int, erased ok : SumsTo<A>(V)[xs, n]) }
+function sumEvery<A>(erased V : (A, Int) -> Type, value : (x : A) -> Has<A>(V, x), xs : List<A>) -> EverySum<A>(V, xs) =
   everyFrom<A>(V, value, Nil<A>, xs, 0, NoTerms<A, V>)
 function everyFrom<A>(erased V : (A, Int) -> Type, value : (x : A) -> Has<A>(V, x), erased seen : List<A>, rest : List<A>, n : Int, erased sofar : SumsTo<A>(V)[seen, n])
-    -> SumOf<A>(V, reverseOnto<A>(seen, rest)) = switch rest {
-  Nil => MkSumOf<A, V, reverseOnto<A>(seen, Nil<A>)>(n, sumOnto<A>(V, seen, Nil<A>, n, 0, sofar)(NoTerms<A, V>));
+    -> EverySum<A>(V, reverseOnto<A>(seen, rest)) = switch rest {
+  Nil => MkEverySum<A, V, reverseOnto<A>(seen, Nil<A>)>(n, sumOnto<A>(V, seen, Nil<A>, n, 0, sofar)(NoTerms<A, V>));
   Cons(x, more) => switch value(x) { MkHas(v, has) => everyFrom<A>(V, value, Cons<A>(x, seen), more, v + n, Term<A, V, x, seen, v, n>(has, sofar)); };
 }
 
-export { Has, MkHas, SumOf, MkSumOf, sumEvery, SumsTo, NoTerms, Term, oneSumTo, sumOnto, SomeSum, MkSomeSum, sumOfRest, Valued, HasValue, NoValue, SumIn, MkSumIn, NoSum, sumValued }
+export { Has, MkHas, EverySum, MkEverySum, sumEvery, SumsTo, NoTerms, Term, oneSumTo, sumOnto, SomeSum, MkSomeSum, sumOfRest, Valued, HasValue, NoValue, SumIn, MkSumIn, NoSum, sumValued }
