@@ -232,8 +232,9 @@ function refusal(at : Int, lines : List<String>) -> String = switch lines {
   Nil => "refused: the lines don't read as games";
   Cons(l, rest) => eq(gameText(gameGuess(l)), l) ? refusal(at + 1, rest) : `refused: line ${showInt(at)} is not a game: "${l}"`;
 }
-function answer(lines : List<String>) -> String = printed(lines, readBack<Game>(gameText, gameGuess, lines))
-function printed(lines : List<String>, r : Option<Read<Game>(gameText, lines)>) -> String = switch r { None => refusal(1, lines); Some(games) => report(games.items); }
+// Helper: what a part prints for its games (part 2 passes another `text`), or the refusal
+function answer(text : (List<Game>) -> String, lines : List<String>) -> String = printed(text, lines, readBack<Game>(gameText, gameGuess, lines))
+function printed(text : (List<Game>) -> String, lines : List<String>, r : Option<Read<Game>(gameText, lines)>) -> String = switch r { None => refusal(1, lines); Some(games) => text(games.items); }
 
 // ---------------------------------------------------------------------------
 // 6. Pinned at compile time
@@ -278,10 +279,17 @@ const putBack : Id<Bool>[possible(elfsBag)(game(D1, only(one(D7, Red)), Cons(onl
 // 7 red and 7 red in the same handful are 14 (our reading, see the top of the file)
 const sameHand : Id<Bool>[possible(elfsBag)(game(D1, MkHand(one(D7, Red), Cons(one(D7, Red), Nil)), Nil)), false] = Refl;
 
-effect function main() -{IO}-> Unit {
+// Helper: read the file, print the answer (part 2 uses it too)
+effect function runDay(text : (List<Game>) -> String) -{IO}-> Unit {
   const path = switch args()! { Cons(p, rest) => p; Nil => "2023/day02/input"; };
   const read = readText(path)!;
   if (isNone(read)) { print(strcat("refused: cannot read ", path)); return {}; }
-  print(answer(exactLines(switch read { Some(t) => t; None => ""; })));
+  print(answer(text, exactLines(switch read { Some(t) => t; None => ""; })));
   return {};
+}
+effect function main() -{IO}-> Unit = runDay(report)!
+
+export {
+  Color, Red, Green, Blue, Cubes, MkCubes, Hand, MkHand, cubesOf, Game, MkGame, handsOf, Bag, shown, everyColor, fits, possible, atColor, colorsOf,
+  Load, count, countIs, one, ten, only, game, game1, game2, game3, game4, game5, runDay
 }

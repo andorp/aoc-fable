@@ -190,11 +190,11 @@ python3 2023/day02/reference/mistakes.py             # the table of section 6
 python3 2023/day02/reference/sweep.py 300            # random records
 ```
 
-Both bundles take about 0.03 s on the input, node included, and 0.35 s on a hundred copies of it. A game with 100,000 handfuls and a handful with 200,000 entries take 0.4 s at most. `fable check` takes about 11 s.
+Both bundles take about 0.03 s on the input, node included, and 0.35 s on a hundred copies of it. A game with 100,000 handfuls and a handful with 200,000 entries take 0.4 s at most. `fable check` takes about 13 s.
 
-The sweep compared 300 random records with the reference: 229 sums and 71 refusals, all the same. Its numbers lie mostly at and next to the limits (964 times a color was exactly at its limit, 374 times one over it), and it counts the sums that each mistake of section 6 would have changed: at least 106 of the 229.
+The sweep compared 300 random records with the reference: 229 sums and 71 refusals, all the same. Its numbers lie mostly at and next to the limits (960 times a color was exactly at its limit, 388 times one over it), and it counts the sums that each mistake of section 6 would have changed: at least 102 of the 229.
 
-To try: state "the bag needn't hold more than this" for a single game. Which bag is the smallest that makes it possible, and how would you prove that no smaller one does?
+To try: which bag is the smallest that makes a game possible, and how would you prove that no smaller one does? Part 2 asks just that.
 
 ## What is *not* proven
 
@@ -204,4 +204,120 @@ To try: state "the bag needn't hold more than this" for a single game. Which bag
 - **Reading the file and splitting it into lines**: `stringSplit` isn't evaluated in types. With `textLines` for `exactLines` everything checks and the answer is the same, but an empty line in the middle is skipped, not refused: `cases/blank-line-in-the-middle` then gives 4.
 - **Which line a refusal names.** The program looks for the first line that doesn't print back. The cases and the sweep check it.
 - **Numbers with thousands of digits.** 1,000 digits are fine, 3,000 overflow node's stack while they are read into binary: a crash, not a wrong number.
+- **The compiler**, and node.
+
+# Part 2: the fewest cubes
+
+**Puzzle.** For each game: what is the fewest number of cubes of each color that could have been in the bag? Multiply the three numbers, and add up these *powers* over all games. In the example that is 48 + 12 + 1560 + 630 + 36 = **2286**. The reference gives **74804** for our input.
+
+The program is short: of each color, take the largest number shown in one handful. The question is why that is the *fewest*. Part 1's bag was a parameter of `possible` from the start, so there is nothing to change in the rule. Today's ideas:
+
+- **A minimum in several directions at once.** "Fewest red" and "fewest green" could have been in conflict. That one bag has the fewest of every color is a theorem.
+- **A maximum described by its bounds**: one sentence about every bound m gives both halves of the proof.
+
+## 1. The minimum set
+
+```fable
+data Fewest(g : Game, bag : Bag) {
+  MkFewest(can : IsTrue(possible(bag)(g)), least : (b : Bag, ok : IsTrue(possible(b)(g)), c : Color) -> IsTrue(natLeq(bag(c), b(c))))
+}
+```
+
+The bag makes the game possible, and *every* bag that does has at least as many cubes of every color. The definition speaks about all bags there are, and says nothing of a largest number. The puzzle also explains it the other way round: "If any color had even one fewer cube, the game would have been impossible." That is a theorem here, for every color and whatever the other two numbers are:
+
+```fable
+erased function oneFewer(g : Game, bag : Bag, f : Fewest(g, bag), b : Bag, c : Color, less : IsTrue(natLeq(S(b(c)), bag(c)))) -> Id<Bool>[possible(b)(g), false] =
+```
+
+The power is a function of the bag, and `PowerOf(g, v)` says that v is the power of a minimum set of g:
+
+```fable
+function power(bag : Bag) -> Nat = natMul(natMul(bag(Red), bag(Green)), bag(Blue))
+data PowerOf(g : Game, v : Int) { MkPowerOf(bag : Bag, fewest : Fewest(g, bag), is : Id<Int>[v, natToInt(power(bag))]) }
+```
+
+A relation may allow two answers, or none. `onePower` proves that it allows one: two minimum sets are each at most the other. Two bags are functions, and the proof doesn't claim that they are equal as functions, only at each color, which is all that `power` reads (`samePower`).
+
+## 2. The most that was shown
+
+```fable
+function mostShown(g : Game) -> Load = (c : Color) => highest<Hand>((h : Hand) => count(c, cubesOf(h), BZ), handsOf(g), BZ)
+```
+
+`highest` is new in the library ([`lib/highest.fab`](../../lib/highest.fab)): the largest w(x) of a list, in binary, as a loop. How do you say that a loop computes a maximum? Not with a second recursive function for the maximum, but by its bounds. For every m:
+
+- `highestOut`: if the highest is at most m, then every w(x) is;
+- `highestIn`: if every w(x) is at most m, then the highest is.
+
+Both are inductions with one comparison per step, and they are all that anybody needs. Take m to be the highest itself: `highestOut` says that nothing is above it. Take any other bound: `highestIn` says that it isn't smaller.
+
+Translated to bags, with part 1's `count` and `countIs`, a bag makes a game possible exactly when it has at least `mostShown` of each color (`enoughIn`, `enoughOut`). Then the theorem is one line:
+
+```fable
+erased function fewestIs(g : Game) -> Fewest(g, asBag(mostShown(g))) =
+  MkFewest(enoughIn(g, asBag(mostShown(g)), (c : Color) => leqSelf(asBag(mostShown(g))(c))), (b : Bag, ok : IsTrue(possible(b)(g)), c : Color) => enoughOut(g, b, ok, c))
+```
+
+The colors don't get in each other's way because `possible` asks a question per color. With a rule like "at most 39 cubes in the bag", `fewestIs` would be false.
+
+## 3. The sum
+
+Part 1 added the IDs of *some* games, those that pass a test. Here every game has a number, given by a relation. [2023 Day 1](../day01/README.md) has that sum, `SumsTo` ([`lib/relsum.fab`](../../lib/relsum.fab)), but its loop allows for elements without a number. Its new sibling `sumEvery` takes a number for each element and always returns a sum:
+
+```fable
+function powerOf(g : Game) -> Has<Game>(PowerOf, g) =
+function sumPowers(games : List<Game>) -> SumOf<Game>(PowerOf, games) = sumEvery<Game>(PowerOf, powerOf, games)
+```
+
+The product is computed in binary (`mul`, proven by `mulSound`), and the theorem is about the text, as in part 1:
+
+```fable
+erased function reportOnly(games : List<Game>, n : Int, s : SumsTo<Game>(PowerOf)[games, n]) -> Id<String>[report(games), showInt(n)] =
+```
+
+Whatever number is the sum of the powers of the minimum sets, it is the one that is printed. The statement names no part of the algorithm. The whole is linear in the input, three passes over each game.
+
+## 4. Breaking it
+
+| Change | What happens |
+|---|---|
+| only the first handful is looked at | refused in `mostOut`: nothing is known about the others |
+| `highest` starts at 1, so that a color never shown counts as one cube | refused in `mostIn`: a bag without that color works too |
+| the smaller of two numbers, or the last one, in `highest` | refused in `pickOut` |
+| red is multiplied twice, in the program | refused in `powerBinIs` |
+| `report` prints one more | refused in `reportOnly` |
+| `least` or `can` left out of `Fewest` | refused in `sameFewest`, which needs both |
+| green instead of blue in the product, in specification and program | refused by the pins only; without them it prints 104386 |
+
+For the second one, the comparison that would be needed is that 1 is at most every m:
+
+```
+type error: cannot unify Truth with IsTrue(natLeq(toNat(oneB), m))
+```
+
+Row four is reported as `budget error: conversion nested too deeply (kernel depth budget 103) …`, not as a mismatch: the checker compares two products of binary numbers whose second factors differ, and unfolds them until it gives up. If you see this at a `mul`, compare the factors.
+
+**Is `least` worth its proof?** We took it out of `Fewest`, together with the two theorems that use it, and started `highest` at 10. The file checks and prints 160659. The sets make every game possible, and they aren't the fewest. The uniqueness theorem is the test of the specification that notices.
+
+This time the example is a good one: of the ten mistakes in [`reference/mistakes.py`](reference/mistakes.py), eight give another number on it. The other two are invisible in the input as well: a color named twice in a handful, and a color that a game never shows. The first is our reading, as in part 1 (`together` pins it). The second follows from the text: the fewest number of green cubes is 0 if no green cube was seen, and so the power is 0 (`neverShown`, `cases/color-never-shown`).
+
+## 5. Running it
+
+```
+fable run 2023/day02/part2.fab 2023/day02/example    # 2286
+scripts/run.sh 2023 2 2                              # both bundles on the input, with times
+python3 2023/day02/reference/part2.py 2023/day02/input
+```
+
+About 0.04 s on the input with node, 0.35 s on a hundred copies of it, and under half a second for 100,000 handfuls in one game. `fable check` takes about 16 s, most of it for part 1, which is checked again.
+
+The sweep runs both parts on each record. In 166 of the 229 records without an error some game never shows a color, and each of the ten mistakes changes at least 149 of the sums. The reference itself is compared with a search through all small bags.
+
+To try: prove part 1's answer from part 2's sets. A game is possible with the Elf's bag exactly when its minimum set fits into it, and `enoughIn` and `enoughOut` say nearly that.
+
+## What is *not* proven (part 2)
+
+- **The specification**: that `Fewest` is what the puzzle means by the minimum set, that `power` multiplies the right three numbers, and that the powers of all games are added, possible in part 1 or not. The five sets, their powers and the sum of the example are pinned.
+- **Reading, splitting into lines, and the line that a refusal names**, as in part 1. The code is the same.
+- **Very large numbers.** The product is read back from binary by a recursion on its digits. Factors of 700 digits are fine; with three factors of 1,000 digits node's stack overflows: a crash, not a wrong number.
 - **The compiler**, and node.

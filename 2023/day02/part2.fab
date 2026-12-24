@@ -1,0 +1,158 @@
+// 2023 Day 2, part 2: for each game the fewest cubes of each color that make it possible, multiplied, and the sum of these numbers.
+//
+//   fable run 2023/day02/part2.fab 2023/day02/example   # 2286
+//   fable run 2023/day02/part2.fab 2023/day02/input
+//
+// The tutorial is 2023/day02/README.md, "Part 2". Games, bags and what "possible" means come from part1.fab.
+//
+// ===========================================================================
+// READING THE CHALLENGE (2023/day02/part2.md)
+// ===========================================================================
+//
+//   (a) "what is the fewest number of cubes of each color that could have been in the bag to make
+//        the game possible?"   -> `Fewest`: a bag that makes the game possible, and no bag that does has
+//                                 fewer cubes of any color                     (section 1)
+//   (b) "If any color had even one fewer cube, the game would have been impossible."
+//                              -> a theorem, `oneFewer`                        (section 1)
+//   (c) "The power of a set of cubes is equal to the numbers of red, green, and blue cubes
+//        multiplied together"  -> `power`                                      (section 1)
+//   (d) "find the minimum set of cubes that must have been present"
+//                              -> `fewestIs`: every game has one; it is the largest number shown of
+//                                 each color                                   (section 2)
+//   (e) "What is the sum of the power of these sets?"
+//                              -> `SumsTo(PowerOf)`, and `reportOnly`: it is what is printed
+//                                                                              (section 3)
+//
+// A color that was never shown needs no cubes, and then the power is 0. The puzzle doesn't mention this, and
+// in the input every game shows every color.
+//
+// Everything is proven, for every list of games. There is no run-time test but the reading's.
+
+import { showInt } from "fable:int"
+import { List, Cons, Nil, map } from "fable:list"
+import { Nat, Z, S, natMul, natLeq, natToInt, intToNat } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, Refl, cong, trans, sym } from "fable:id"
+import { both, andR, isTrueId, idIsTrue, falseBy } from "../../lib/prop.fab"
+import { transport } from "../../lib/id.fab"
+import { leqSelf, ltNotLeq, natLeqAntisym, natLeqTrans } from "../../lib/natprops.fab"
+import { Elem } from "../../lib/elem.fab"
+import { allWith, allWithElem, allWithOf, allWithImp } from "../../lib/pairs.fab"
+import { Bin, BZ, toNat, mul, mulSound, binInt, binIntOk } from "../../lib/bin.fab"
+import { D1, D2, D3, D5, D7 } from "../../lib/decimal.fab"
+import { highest, highestOut, highestIn } from "../../lib/highest.fab"
+import { SumsTo, oneSumTo, Has, MkHas, SumOf, sumEvery } from "../../lib/relsum.fab"
+import {
+  Color, Red, Green, Blue, Hand, MkHand, cubesOf, Game, handsOf, Bag, shown, everyColor, fits, possible, atColor, colorsOf, Load, count, countIs,
+  one, ten, only, game, game1, game2, game3, game4, game5, runDay
+} from "./part1.fab"
+
+// ---------------------------------------------------------------------------
+// 1. The specification
+// ---------------------------------------------------------------------------
+
+// Challenge: "the fewest number of cubes of each color that could have been in the bag to make the game possible"
+data Fewest(g : Game, bag : Bag) {
+  MkFewest(can : IsTrue(possible(bag)(g)), least : (b : Bag, ok : IsTrue(possible(b)(g)), c : Color) -> IsTrue(natLeq(bag(c), b(c))))
+}
+
+// Challenge: "the numbers of red, green, and blue cubes multiplied together"
+function power(bag : Bag) -> Nat = natMul(natMul(bag(Red), bag(Green)), bag(Blue))
+
+// Challenge: "The power of the minimum set of cubes in game 1 is 48": v is the power of such a set
+data PowerOf(g : Game, v : Int) { MkPowerOf(bag : Bag, fewest : Fewest(g, bag), is : Id<Int>[v, natToInt(power(bag))]) }
+
+// THERE IS ONE MINIMUM SET: two of them have the same number of cubes of each color, and the same power
+erased function sameFewest(g : Game, a : Bag, b : Bag, p : Fewest(g, a), q : Fewest(g, b), c : Color) -> Id<Nat>[a(c), b(c)] =
+  natLeqAntisym(a(c), b(c), isTrueId(natLeq(a(c), b(c)), p.least(b, q.can, c)), isTrueId(natLeq(b(c), a(c)), q.least(a, p.can, c)))
+erased function samePower(a : Bag, b : Bag, same : (c : Color) -> Id<Nat>[a(c), b(c)]) -> Id<Nat>[power(a), power(b)] =
+  trans(cong((z : Nat) => natMul(natMul(z, a(Green)), a(Blue)), same(Red)),
+    trans(cong((z : Nat) => natMul(natMul(b(Red), z), a(Blue)), same(Green)), cong((z : Nat) => natMul(natMul(b(Red), b(Green)), z), same(Blue))))
+erased function onePower(g : Game, v : Int, w : Int, p : PowerOf(g, v), q : PowerOf(g, w)) -> Id<Int>[v, w] = switch p {
+  MkPowerOf(a, fa, ea) => switch q {
+    MkPowerOf(b, fb, eb) => trans(ea, trans(cong((z : Nat) => natToInt(z), samePower(a, b, (c : Color) => sameFewest(g, a, b, fa, fb, c))), sym(eb)));
+  };
+}
+
+// Challenge: "If any color had even one fewer cube, the game would have been impossible."
+erased function oneFewer(g : Game, bag : Bag, f : Fewest(g, bag), b : Bag, c : Color, less : IsTrue(natLeq(S(b(c)), bag(c)))) -> Id<Bool>[possible(b)(g), false] =
+  falseBy(possible(b)(g), natLeq(bag(c), b(c)), (ok) => f.least(b, ok, c), ltNotLeq(bag(c), b(c), isTrueId(natLeq(S(b(c)), bag(c)), less)))
+
+// ---------------------------------------------------------------------------
+// 2. The program: the most that was shown
+// ---------------------------------------------------------------------------
+
+// Challenge: "Game 3 must have been played with at least 20 red": of each color the largest number in one handful
+function mostShown(g : Game) -> Load = (c : Color) => highest<Hand>((h : Hand) => count(c, cubesOf(h), BZ), handsOf(g), BZ)
+function asBag(load : Load) -> Bag = (c : Color) => toNat(load(c))
+
+// Helper: a number is at least the most that was shown exactly when no handful shows more
+erased function shownOut(c : Color, m : Nat, h : Hand) -> (k : IsTrue(natLeq(toNat(count(c, cubesOf(h), BZ)), m))) -> IsTrue(natLeq(shown(c, cubesOf(h)), m)) =
+  transport((z : Nat) => IsTrue(natLeq(z, m)), countIs(c, cubesOf(h), BZ))
+erased function shownIn(c : Color, m : Nat, h : Hand) -> (k : IsTrue(natLeq(shown(c, cubesOf(h)), m))) -> IsTrue(natLeq(toNat(count(c, cubesOf(h), BZ)), m)) =
+  transport((z : Nat) => IsTrue(natLeq(z, m)), sym(countIs(c, cubesOf(h), BZ)))
+erased function mostOut(g : Game, c : Color, m : Nat, k : IsTrue(natLeq(asBag(mostShown(g))(c), m))) -> IsTrue(allWith<Hand>((h : Hand) => natLeq(shown(c, cubesOf(h)), m), handsOf(g))) =
+  allWithImp<Hand>((h : Hand) => natLeq(toNat(count(c, cubesOf(h), BZ)), m), (h : Hand) => natLeq(shown(c, cubesOf(h)), m), (h : Hand) => shownOut(c, m, h), handsOf(g))(
+    andR(true, allWith<Hand>((h : Hand) => natLeq(toNat(count(c, cubesOf(h), BZ)), m), handsOf(g)), highestOut<Hand>((h : Hand) => count(c, cubesOf(h), BZ), handsOf(g), BZ, m)(k)))
+erased function mostIn(g : Game, c : Color, m : Nat, k : IsTrue(allWith<Hand>((h : Hand) => natLeq(shown(c, cubesOf(h)), m), handsOf(g)))) -> IsTrue(natLeq(asBag(mostShown(g))(c), m)) =
+  highestIn<Hand>((h : Hand) => count(c, cubesOf(h), BZ), handsOf(g), BZ, m, trivial)(
+    allWithImp<Hand>((h : Hand) => natLeq(shown(c, cubesOf(h)), m), (h : Hand) => natLeq(toNat(count(c, cubesOf(h), BZ)), m), (h : Hand) => shownIn(c, m, h), handsOf(g))(k))
+
+// A bag makes the game possible exactly when, color by color, it has at least the most that was shown
+erased function enoughIn(g : Game, b : Bag, each : (c : Color) -> IsTrue(natLeq(asBag(mostShown(g))(c), b(c)))) -> IsTrue(possible(b)(g)) =
+  allWithOf<Hand>(fits(b), handsOf(g))((h : Hand, m : Elem<Hand>[h, handsOf(g)]) => colorsOf((c : Color) => natLeq(shown(c, cubesOf(h)), b(c)),
+    (c : Color) => allWithElem<Hand>((x : Hand) => natLeq(shown(c, cubesOf(x)), b(c)), handsOf(g), h, m)(mostOut(g, c, b(c), each(c)))))
+erased function enoughOut(g : Game, b : Bag, ok : IsTrue(possible(b)(g)), c : Color) -> IsTrue(natLeq(asBag(mostShown(g))(c), b(c))) =
+  mostIn(g, c, b(c), allWithOf<Hand>((h : Hand) => natLeq(shown(c, cubesOf(h)), b(c)), handsOf(g))((h : Hand, m : Elem<Hand>[h, handsOf(g)]) =>
+    atColor((d : Color) => natLeq(shown(d, cubesOf(h)), b(d)), c, allWithElem<Hand>(fits(b), handsOf(g), h, m)(ok))))
+
+// EVERY GAME HAS A MINIMUM SET, and this is it
+erased function fewestIs(g : Game) -> Fewest(g, asBag(mostShown(g))) =
+  MkFewest(enoughIn(g, asBag(mostShown(g)), (c : Color) => leqSelf(asBag(mostShown(g))(c))), (b : Bag, ok : IsTrue(possible(b)(g)), c : Color) => enoughOut(g, b, ok, c))
+
+// ---------------------------------------------------------------------------
+// 3. The sum, and what is printed
+// ---------------------------------------------------------------------------
+
+// Challenge: "multiplied together", in binary
+function powerBin(load : Load) -> Bin = mul(mul(load(Red), load(Green)), load(Blue))
+erased function powerBinIs(load : Load) -> Id<Nat>[toNat(powerBin(load)), power(asBag(load))] =
+  trans(mulSound(mul(load(Red), load(Green)), load(Blue)), cong((z : Nat) => natMul(z, toNat(load(Blue))), mulSound(load(Red), load(Green))))
+function powerOf(g : Game) -> Has<Game>(PowerOf, g) =
+  MkHas(binInt(powerBin(mostShown(g))), MkPowerOf(asBag(mostShown(g)), fewestIs(g), trans(binIntOk(powerBin(mostShown(g))), cong((z : Nat) => natToInt(z), powerBinIs(mostShown(g))))))
+
+// Challenge: "What is the sum of the power of these sets?"
+function sumPowers(games : List<Game>) -> SumOf<Game>(PowerOf, games) = sumEvery<Game>(PowerOf, powerOf, games)
+function report(games : List<Game>) -> String = showInt(sumPowers(games).n)
+
+// THE TEXT IS THE SUM: whatever number is the sum of the powers of the minimum sets of these games, it is the one that is printed. (There is one:
+// `sumPowers(games).ok`.)
+erased function reportOnly(games : List<Game>, n : Int, s : SumsTo<Game>(PowerOf)[games, n]) -> Id<String>[report(games), showInt(n)] =
+  cong((z : Int) => showInt(z), oneSumTo<Game>(PowerOf, onePower, games, sumPowers(games).n, n, sumPowers(games).ok)(s))
+
+// ---------------------------------------------------------------------------
+// 4. Pinned at compile time
+// ---------------------------------------------------------------------------
+
+function three(load : Load) -> List<Int> = Cons(binInt(load(Red)), Cons(binInt(load(Green)), Cons(binInt(load(Blue)), Nil)))
+function bagOf(r : Int, g : Int, b : Int) -> Bag = (c : Color) => switch c { Red => intToNat(r); Green => intToNat(g); Blue => intToNat(b); }
+
+// Challenge: "as few as 4 red, 2 green, and 6 blue cubes" and the sentences about games 2 to 5
+const set1 : Id<List<Int>>[three(mostShown(game1)), Cons(4, Cons(2, Cons(6, Nil)))] = Refl;
+const set2 : Id<List<Int>>[three(mostShown(game2)), Cons(1, Cons(3, Cons(4, Nil)))] = Refl;
+const set3 : Id<List<Int>>[three(mostShown(game3)), Cons(20, Cons(13, Cons(6, Nil)))] = Refl;
+const set4 : Id<List<Int>>[three(mostShown(game4)), Cons(14, Cons(3, Cons(15, Nil)))] = Refl;
+const set5 : Id<List<Int>>[three(mostShown(game5)), Cons(6, Cons(3, Cons(2, Nil)))] = Refl;
+// Challenge: "is 48. In games 2-5 it was 12, 1560, 630, and 36, respectively. Adding up these five powers produces the sum 2286."
+const powers : Id<List<Int>>[map((g : Game) => powerOf(g).v, Cons(game1, Cons(game2, Cons(game3, Cons(game4, Cons(game5, Nil)))))),
+  Cons(48, Cons(12, Cons(1560, Cons(630, Cons(36, Nil)))))] = Refl;
+const exampleSum : Id<String>[report(Cons(game1, Cons(game2, Cons(game3, Cons(game4, Cons(game5, Nil)))))), "2286"] = Refl;
+// Challenge: "If any color had even one fewer cube, the game would have been impossible", in the words of part 1
+const oneLess : Id<List<Bool>>[map((b : Bag) => possible(b)(game1), Cons(bagOf(4, 2, 6), Cons(bagOf(3, 2, 6), Cons(bagOf(4, 1, 6), Cons(bagOf(4, 2, 5), Nil))))),
+  Cons(true, Cons(false, Cons(false, Cons(false, Nil))))] = Refl;
+// A color that was never shown needs no cubes: the power is 0
+const neverShown : Id<Int>[powerOf(game(D1, MkHand(one(D3, Red), Cons(one(D5, Blue), Nil)), Nil)).v, 0] = Refl;
+// A color named twice in a handful counts together, as in part 1: 7 and 5 red, 2 green, 1 blue
+const together : Id<Int>[powerOf(game(D1, MkHand(one(D7, Red), Cons(one(D2, Green), Cons(one(D5, Red), Nil))), Cons(only(one(D1, Blue)), Nil))).v, 24] = Refl;
+
+effect function main() -{IO}-> Unit = runDay(report)!

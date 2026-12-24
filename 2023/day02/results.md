@@ -7,7 +7,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 
 ## part1.fab
 
-`js/part1.js`: 5325 lines, `js/part1.opt.js`: 843 lines.
+`js/part1.js`: 5329 lines, `js/part1.opt.js`: 1039 lines.
 
 | case | `fable run` | `node js/part1.js` | `node js/part1.opt.js` |
 |---|---|---|---|
@@ -15,10 +15,12 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `input` | `2317` | same | same |
 | `cases/at-the-limits` | `3` | same | same |
 | `cases/blank-line-in-the-middle` | `refused: line 2 is not a game: ""` | same | same |
+| `cases/color-never-shown` | `3` | same | same |
 | `cases/empty` | `0` | same | same |
 | `cases/empty-handful` | `refused: line 1 is not a game: "Game 1: 1 red; ; 2 red"` | same | same |
 | `cases/huge-numbers` | `100000000000000000000000` | same | same |
 | `cases/leading-zeros` | `9` | same | same |
+| `cases/most-in-different-handfuls` | `1` | same | same |
 | `cases/negative` | `refused: line 1 is not a game: "Game 1: -1 red"` | same | same |
 | `cases/no-handful` | `refused: line 2 is not a game: "Game 2: "` | same | same |
 | `cases/no-newline-at-the-end` | `3` | same | same |
@@ -28,5 +30,31 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/same-color-twice` | `2` | same | same |
 | `cases/same-id-twice` | `10` | same | same |
 | `cases/windows-lines` | `3` | same | same |
+
+## part2.fab
+
+`js/part2.js`: 5479 lines, `js/part2.opt.js`: 807 lines.
+
+| case | `fable run` | `node js/part2.js` | `node js/part2.opt.js` |
+|---|---|---|---|
+| `example` | `2286` | same | same |
+| `input` | `74804` | same | same |
+| `cases/at-the-limits` | `4368` | same | same |
+| `cases/blank-line-in-the-middle` | `refused: line 2 is not a game: ""` | same | same |
+| `cases/color-never-shown` | `24` | same | same |
+| `cases/empty` | `0` | same | same |
+| `cases/empty-handful` | `refused: line 1 is not a game: "Game 1: 1 red; ; 2 red"` | same | same |
+| `cases/huge-numbers` | `0` | same | same |
+| `cases/leading-zeros` | `0` | same | same |
+| `cases/most-in-different-handfuls` | `504` | same | same |
+| `cases/negative` | `refused: line 1 is not a game: "Game 1: -1 red"` | same | same |
+| `cases/no-handful` | `refused: line 2 is not a game: "Game 2: "` | same | same |
+| `cases/no-newline-at-the-end` | `0` | same | same |
+| `cases/no-such-color` | `refused: line 2 is not a game: "Game 2: 3 yellow"` | same | same |
+| `cases/one-over` | `0` | same | same |
+| `cases/put-back` | `2184` | same | same |
+| `cases/same-color-twice` | `0` | same | same |
+| `cases/same-id-twice` | `0` | same | same |
+| `cases/windows-lines` | `0` | same | same |
 
 **All builds agree with `fable run`.**

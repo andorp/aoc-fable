@@ -1,0 +1,61 @@
+// The highest number of a list (2023 Day 2, part 2)
+//
+//     import { highest, highestOut, highestIn } from "../../lib/highest.fab"
+//
+// `highest(w, xs, acc)`: the largest of acc and the numbers w(x), in binary, as a loop. What it is, is said by one
+// sentence about every bound m, in two directions:
+//   - `highestOut`: if the highest is at most m, then acc and every w(x) are;
+//   - `highestIn`: if acc and every w(x) are at most m, then the highest is.
+// The first at m = the highest itself: nothing is above it. The second: no bound is below it, so it is the least one.
+// The bounds are natural numbers, and "every" is lib/pairs.fab's `allWith`. All lemmas are `erased`.
+
+import { List, Cons, Nil } from "fable:list"
+import { Nat, natLeq } from "fable:nat"
+import { IsTrue, trivial } from "fable:prop"
+import { Id, sym } from "fable:id"
+import { both, andL, andR, andI, isTrueId, idIsTrue } from "./prop.fab"
+import { natLeqTrans, otherWay } from "./natprops.fab"
+import { allWith } from "./pairs.fab"
+import { Bin, toNat, binLeq, binLeqIs } from "./bin.fab"
+
+// the larger of two
+function higher(a : Bin, b : Bin) -> Bin = binLeq(a, b) ? b : a
+
+// Helper: the two directions for two numbers, with the comparison as a variable
+erased function pickOut(s : Bool, a : Bin, b : Bin, m : Nat, e : Id<Bool>[natLeq(toNat(a), toNat(b)), s])
+    -> (h : IsTrue(natLeq(toNat(s ? b : a), m))) -> IsTrue(both(natLeq(toNat(a), m), natLeq(toNat(b), m))) {
+  if (s) { return (h) => andI(natLeq(toNat(a), m), natLeq(toNat(b), m), idIsTrue(natLeq(toNat(a), m), natLeqTrans(toNat(a), toNat(b), m, e, isTrueId(natLeq(toNat(b), m), h))), h); }
+  return (h) => andI(natLeq(toNat(a), m), natLeq(toNat(b), m), h, idIsTrue(natLeq(toNat(b), m), natLeqTrans(toNat(b), toNat(a), m, otherWay(toNat(a), toNat(b), e), isTrueId(natLeq(toNat(a), m), h))));
+}
+erased function pickIn(s : Bool, a : Bin, b : Bin, m : Nat, ha : IsTrue(natLeq(toNat(a), m)), hb : IsTrue(natLeq(toNat(b), m))) -> IsTrue(natLeq(toNat(s ? b : a), m)) {
+  if (s) { return hb; } else { return ha; }
+}
+erased function higherOut(a : Bin, b : Bin, m : Nat, h : IsTrue(natLeq(toNat(higher(a, b)), m))) -> IsTrue(both(natLeq(toNat(a), m), natLeq(toNat(b), m))) =
+  pickOut(binLeq(a, b), a, b, m, sym(binLeqIs(a, b)))(h)
+erased function higherIn(a : Bin, b : Bin, m : Nat, ha : IsTrue(natLeq(toNat(a), m)), hb : IsTrue(natLeq(toNat(b), m))) -> IsTrue(natLeq(toNat(higher(a, b)), m)) =
+  pickIn(binLeq(a, b), a, b, m, ha, hb)
+
+// THE HIGHEST, a loop, with acc so far
+function highest<A>(w : (A) -> Bin, xs : List<A>, acc : Bin) -> Bin = switch xs { Nil => acc; Cons(x, rest) => highest<A>(w, rest, higher(acc, w(x))); }
+
+// Helper: one step, with what is known about the rest
+erased function outStep(a : Bin, b : Bin, m : Nat, r : Bool, h : IsTrue(both(natLeq(toNat(higher(a, b)), m), r))) -> IsTrue(both(natLeq(toNat(a), m), both(natLeq(toNat(b), m), r))) =
+  andI(natLeq(toNat(a), m), both(natLeq(toNat(b), m), r),
+    andL(natLeq(toNat(a), m), natLeq(toNat(b), m), higherOut(a, b, m, andL(natLeq(toNat(higher(a, b)), m), r, h))),
+    andI(natLeq(toNat(b), m), r, andR(natLeq(toNat(a), m), natLeq(toNat(b), m), higherOut(a, b, m, andL(natLeq(toNat(higher(a, b)), m), r, h))),
+      andR(natLeq(toNat(higher(a, b)), m), r, h)))
+
+erased function highestOut<A>(w : (A) -> Bin, xs : List<A>, acc : Bin, m : Nat)
+    -> (h : IsTrue(natLeq(toNat(highest<A>(w, xs, acc)), m))) -> IsTrue(both(natLeq(toNat(acc), m), allWith<A>((x : A) => natLeq(toNat(w(x)), m), xs))) = switch xs {
+  Nil => (h) => andI(natLeq(toNat(acc), m), true, h, trivial);
+  Cons(x, rest) => (h) => outStep(acc, w(x), m, allWith<A>((y : A) => natLeq(toNat(w(y)), m), rest), highestOut<A>(w, rest, higher(acc, w(x)), m)(h));
+}
+erased function highestIn<A>(w : (A) -> Bin, xs : List<A>, acc : Bin, m : Nat, ha : IsTrue(natLeq(toNat(acc), m)))
+    -> (h : IsTrue(allWith<A>((x : A) => natLeq(toNat(w(x)), m), xs))) -> IsTrue(natLeq(toNat(highest<A>(w, xs, acc)), m)) = switch xs {
+  Nil => (h) => ha;
+  Cons(x, rest) => (h) => highestIn<A>(w, rest, higher(acc, w(x)), m,
+      higherIn(acc, w(x), m, ha, andL(natLeq(toNat(w(x)), m), allWith<A>((y : A) => natLeq(toNat(w(y)), m), rest), h)))(
+    andR(natLeq(toNat(w(x)), m), allWith<A>((y : A) => natLeq(toNat(w(y)), m), rest), h));
+}
+
+export { higher, higherOut, higherIn, highest, highestOut, highestIn }

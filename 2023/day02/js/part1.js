@@ -5239,16 +5239,16 @@ function refusal($p0, $p1) {
   }
 }
 
-function answer(lines) {
-  return printed(lines, readBack(gameText, gameGuess, lines));
+function answer(text, lines) {
+  return printed(text, lines, readBack(gameText, gameGuess, lines));
 }
 
-function printed(lines, r) {
+function printed(text, lines, r) {
   {
     const $sw = r;
     switch ($sw.tag) {
       case "None": { return refusal(1n, lines); }
-      default: { let games = $sw.value; return report(games.items); }
+      default: { let games = $sw.value; return text(games.items); }
     }
   }
 }
@@ -5301,7 +5301,7 @@ const putBack = Refl;
 
 const sameHand = Refl;
 
-function main() {
+function runDay(text) {
   const path = ((($sw) => {
   switch ($sw.tag) {
     case "Cons": { return $sw.head; }
@@ -5314,12 +5314,16 @@ function main() {
     return {};
   } else {
 }
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(answer(exactLines(((($sw) => {
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(answer(text, exactLines(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";
   }
 }))(read))));
   return {};
+}
+
+function main() {
+  return runDay(report);
 }
 main();

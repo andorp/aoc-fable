@@ -291,6 +291,8 @@ or the proof that nothing can be read), `relsum.fab` (`SumsTo(V)[xs, n]`: the su
 From its part 2: `spelled.fab` (`places`: the places of a list, each as the list from there on, with `placeAt`, `placesLength`; `frontIs` + `frontSound`; `Stands`: a word of a table stands at the front of a list, and `readFront`, the look-up,
 proven to read it (`readSound`), and to miss none (`readFinds`, `readNone`) if no word of the table begins another, `prefixFree`).
 From 2023 Day 2: `part.fab` (a part and the rest: `subRest`, n + (m − n) = m from the test n <= m, and `leqOfSum` back).
+From its part 2: `highest.fab` (`highest(w, xs, acc)`, the largest w(x) of a list in binary, a loop, described by its bounds: `highestOut`, `highestIn`: it is at most m exactly when every w(x) is), `sumEvery` (`relsum.fab`; the sum of a relation's numbers when
+every element has one: `Has`, `SumOf`).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -568,7 +570,8 @@ two descriptions of one rule in the puzzle, one of them the specification (no pl
 that two nested loops carry in erased arguments (2024 Day 25), and "the first" and "the last" as cuts of a list, with a theorem that one element fits each, and a partial
 specification (a relation that gives some lines no value) whose sum is either proven or proven not to exist, with a theorem per outcome about the text that is printed (2023 Day 1), and the places of a text as
 the elements of the list, so that things several characters long that may overlap fit a theorem about single elements, with a look-up table proven unambiguous by a test of the table (2023 Day 1 part 2), and a
-theorem about the specification alone (its comparisons hold exactly when a handful and some cubes that stayed make the bag), which refuses mistakes that the program shares with it, and pins at and next to every limit for what a theorem about every bag can't know (2023 Day 2).
+theorem about the specification alone (its comparisons hold exactly when a handful and some cubes that stayed make the bag), which refuses mistakes that the program shares with it, and pins at and next to every limit for what a theorem about every bag can't know (2023 Day 2), and
+"the fewest of each" as a point that works and is at most every point that works in all directions at once, its existence a theorem, from a maximum described by its bounds (at most m exactly when every element is) (2023 Day 2 part 2).
 
 ### Solution file format (`YYYY/dayXX/partN.fab`)
 
@@ -2581,6 +2584,13 @@ effect function main() -{IO}-> Unit {
 - **A `prop` may have a field that is a function into an `Id`** (`all : (c : Color) -> Id<Nat>[…]`), and a pattern-bound field may be applied in a lambda in an arm of a `switch` on that `prop` (`(c) => leqOfSum(…, stayed(c), …, all(c))`), with no wrapper lemma.
 - **Two lemmas of two lines each in `lib/natprops.fab` were enough to stop 2024 Day 10 part 2 from checking** (`budget error: the compiler ran out of JavaScript stack`). Don't add to `natprops.fab` any more: a new module (`lib/part.fab`) costs only the days that import it.
 - **An error at a proof's own copy of a changed test isn't evidence yet** (2024 Day 10 part 2). With "fewer than" in the specification the first error was such a copy. With the copies changed as well, it is at `leqOfSum`, where a bag with exactly these cubes needs the "at most". Quote the second one.
+
+### The release, 0.48.1 (2023 Day 2 part 2)
+
+- **Describe a maximum by its bounds, not by a second recursive function**: "highest <= m exactly when every element is <= m", as two implications for every m. Each is an induction of one comparison per step, no two recursive functions meet in an `Id`, and the two instances (m the highest itself, m any
+  other bound) are "it works" and "nothing smaller does".
+- **Take one field out of a minimum and see what prints.** Without `least` a file with sets that are too large checks and prints a wrong sum; the uniqueness theorem needs both fields and refuses either omission.
+- **A digest of a crash is not a wrong answer**: comparing outputs by `md5sum` showed three different values, two of them stack traces. Look at the output before calling it a difference.
 
 ### Our library, `lib/` (Days 7–9 refactor)
 

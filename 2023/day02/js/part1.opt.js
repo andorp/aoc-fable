@@ -16,6 +16,9 @@ const $v$IO$0 = { tag: "IO" };
 const None = { tag: "None" };
 const Some = (value) => ({ tag: "Some", value });
 
+const Z = { tag: "Z" };
+const S = (pred) => ({ tag: "S", pred });
+
 const Nil = { tag: "Nil" };
 const Cons = (head, tail) => ({ tag: "Cons", head, tail });
 
@@ -43,14 +46,18 @@ const MkNum = (first, more, bin) => ({ tag: "MkNum", first, more, bin });
 
 const MkRead = (items) => ({ tag: "MkRead", items });
 
+const Color = "Color";
 const Red = { tag: "Red" };
 const Green = { tag: "Green" };
 const Blue = { tag: "Blue" };
 
+const Cubes = "Cubes";
 const MkCubes = (n, color) => ({ tag: "MkCubes", n, color });
 
+const Hand = "Hand";
 const MkHand = (first, more) => ({ tag: "MkHand", first, more });
 
+const Game = "Game";
 const MkGame = (id, first, more) => ({ tag: "MkGame", id, first, more });
 
 const String$whas$wEq = { eq: ($x0, $x1) => $x0 === $x1 };
@@ -72,6 +79,103 @@ function idiv(n, d) {
 
 function digit(d) {
   return "0123456789".slice(Number(d), Number(d + 1n));
+}
+
+function natAdd($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = b; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $n = S(undefined); if ($t === undefined) {
+  $h = $n;
+} else {
+  $t.pred = $n;
+} $t = $n; $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natMul($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let p = $v.pred; let $ap = b; while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = p; $p1 = b; continue; }
+    }
+  }
+}
+
+function natLeq($p0, $p1) {
+  while (true) {
+    let a = $p0;
+    let b = $p1;
+    let $v = a;
+    switch ($v.tag) {
+      case "Z": { return true; }
+      default: { let p = $v.pred; let $v1 = b; switch ($v1.tag) {
+  case "Z": { return false; }
+  default: { let q = $v1.pred; $p0 = p; $p1 = q; continue; }
+} }
+    }
+  }
+}
+
+function intToNat($p0) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let n = $p0;
+    if (n <= 0n) {
+      let $b = Z;
+      if ($t === undefined) {
+        return $b;
+      } else {
+        $t.pred = $b;
+        return $h;
+      }
+    } else {
+      let $n = S(undefined);
+      if ($t === undefined) {
+        $h = $n;
+      } else {
+        $t.pred = $n;
+      }
+      $t = $n;
+      $p0 = n - 1n;
+      continue;
+    }
+  }
 }
 
 function map($p0, $p1) {
@@ -192,6 +296,24 @@ function decideBool(b) {
   } else {
 }
   return Fails;
+}
+
+function allWith($p0, $p1) {
+  while (true) {
+    let g = $p0;
+    let ys = $p1;
+    let $v = ys;
+    switch ($v.tag) {
+      case "Nil": { return true; }
+      default: { let y = $v.head; let rest = $v.tail; if (g(y)) {
+  $p0 = g;
+  $p1 = rest;
+  continue;
+} else {
+  return false;
+} }
+    }
+  }
 }
 
 function decideAllFrom($p0, $p1) {
@@ -422,6 +544,18 @@ function digitBin(d) {
   }
 }
 
+function numFrom($p0, $p1) {
+  while (true) {
+    let acc = $p0;
+    let ds = $p1;
+    let $v = ds;
+    switch ($v.tag) {
+      case "Nil": { return acc; }
+      default: { let d = $v.head; let rest = $v.tail; $p0 = natAdd(natMul(acc, intToNat(10n)), intToNat(digitInt(d))); $p1 = rest; continue; }
+    }
+  }
+}
+
 const tenBin = B0(B1(B0(B1(BZ))));
 
 function binFrom($p0, $p1) {
@@ -635,6 +769,60 @@ function handsOf(g) {
   return Cons(g.first, g.more);
 }
 
+const Bag = "(Color) -> Nat";
+
+function ofColor(c, x) {
+  return Color$whas$wEq$m$eq(c, x.color) ? numFrom(Z, numDigits(x.n)) : Z;
+}
+
+function shown($p0, $p1) {
+  let $h = undefined;
+  let $t = undefined;
+  while (true) {
+    let c = $p0;
+    let xs = $p1;
+    let $v = xs;
+    switch ($v.tag) {
+      case "Nil": { let $b = Z; if ($t === undefined) {
+  return $b;
+} else {
+  $t.pred = $b;
+  return $h;
+} }
+      default: { let x = $v.head; let rest = $v.tail; let $ap = ofColor(c, x); while (true) {
+  if ($ap.tag !== "S") {
+    break;
+  } else {
+}
+  let $an = S(undefined);
+  if ($t === undefined) {
+    $h = $an;
+  } else {
+    $t.pred = $an;
+  }
+  $t = $an;
+  $ap = $ap.pred;
+} $p0 = c; $p1 = rest; continue; }
+    }
+  }
+}
+
+function everyColor(t) {
+  const a = t(Red);
+  const b = (((a) => (((b) => a ? b : false))(t(Blue))))(t(Green));
+  return a ? b : false;
+}
+
+function part1$m$fits(bag) {
+  return (h) => everyColor((c) => natLeq(shown(c, cubesOf(h)), bag(c)));
+}
+
+function possible(bag) {
+  return (g) => allWith(part1$m$fits(bag), handsOf(g));
+}
+
+const Load = "(Color) -> Bin";
+
 const red12 = binFrom(BZ, Cons(D1, Cons(D2, Nil)));
 
 const green13 = binFrom(BZ, Cons(D1, Cons(D3, Nil)));
@@ -777,15 +965,15 @@ function refusal($p0, $p1) {
   }
 }
 
-function answer(lines) {
-  return printed(lines, readBack(gameText, gameGuess, lines));
+function answer(text, lines) {
+  return printed(text, lines, readBack(gameText, gameGuess, lines));
 }
 
-function printed(lines, r) {
+function printed(text, lines, r) {
   const $s = r;
   switch ($s.tag) {
     case "None": { return refusal(1n, lines); }
-    default: return report($s.value.items);
+    default: return text($s.value.items);
   }
 }
 
@@ -795,6 +983,10 @@ function one(d, c) {
 
 function ten(d, c) {
   return MkCubes(numOfDigits(D1, Cons(d, Nil)), c);
+}
+
+function only(x) {
+  return MkHand(x, Nil);
 }
 
 function game(d, h, more) {
@@ -811,7 +1003,7 @@ const game4 = game(D4, MkHand(one(D1, Green), Cons(one(D3, Red), Cons(one(D6, Bl
 
 const game5 = game(D5, MkHand(one(D6, Red), Cons(one(D1, Blue), Cons(one(D3, Green), Nil))), Cons(MkHand(one(D2, Blue), Cons(one(D1, Red), Cons(one(D2, Green), Nil))), Nil));
 
-function main() {
+function runDay(text) {
   const path = ((($sw) => {
   switch ($sw.tag) {
     case "Cons": { return $sw.head; }
@@ -832,12 +1024,16 @@ function main() {
     return {};
   } else {
 }
-  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(answer(exactLines(((($sw) => {
+  ((($v) => console.log(typeof $v === "bigint" ? $v.toString() : $v)))(answer(text, exactLines(((($sw) => {
   switch ($sw.tag) {
     case "Some": { return $sw.value; }
     default: return "";
   }
 }))(read))));
   return {};
+}
+
+function main() {
+  return runDay(report);
 }
 main();
