@@ -152,7 +152,7 @@ cover every document, and nothing is tested at run time.
 | `report` prints n + 1 | refused by the examples, and without them by `printedBy` |
 | `LastOf` without "no digit after it", in the specification | refused by `oneLast` only |
 | the wrong order in the specification *and* in the program | refused by the examples only; without them it prints 55888 |
-| 0 is no digit, in both | refused by the example `zeros` only; without it, it prints 57346 |
+| 0 is no digit, in both | refused by the examples `zeros` and `tenDigits` only; without the examples it prints 57346 |
 
 The last two rows are the limit of the method. A proof shows that the program does what the specification says. If both make one mistake, the proofs still go through, and only the puzzle's own numbers can object. The last one is worse: our input has no 0 at all, so
 even the right answer wouldn't show it. That is why `zeros` is in the file next to the puzzle's examples:
@@ -182,7 +182,8 @@ To try: replace the reversed search by one pass that remembers the latest digit.
 
 ## What is *not* proven
 
-- **The specification**: that `Calibration`, `written` and `Total` say what the puzzle means, and that `digitOf` knows the ten digits. The examples hold them, all ten digits included.
+- **The specification**: that `Calibration`, `written` and `Total` say what the puzzle means, that `digitOf` knows the ten digits, and that `charsOf` gives
+  the characters of a line. The program uses the last two as well, so no proof can object to them. The examples hold them, all ten digits included.
 - **Reading the file and splitting it into lines.** `stringSplit` isn't evaluated in types, so no example can run it. With `lib/reading.fab`'s `textLines`, which drops empty lines, in place of `exactLines`, everything checks, and only `cases/blank-line-in-the-middle` differs. An empty
   line in the middle of the document is a line without a digit for us, and is refused. Empty lines at the end aren't lines.
 - **Which line a refusal names.** `NoSum` proves that there is no sum; that the line it names is the first one without a digit, and the number in front of it, is checked by the example `refusedLine` and the sweep.

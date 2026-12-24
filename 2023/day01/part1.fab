@@ -113,7 +113,10 @@ function recover(lines : List<String>) -> SumIn<String>(Calibration, lines) = su
 // 4. What is printed
 // ---------------------------------------------------------------------------
 
+// Helper: the challenge doesn't say what to do with a line without a digit; we name it
 function refusal(at : Int, line : String) -> String = `refused: line ${showInt(at)} has no digit: "${line}"`
+// Challenge: "What is the sum of all of the calibration values?" The text for each outcome, and for a
+// document (`main` prints this)
 function textOf(erased lines : List<String>, r : SumIn<String>(Calibration, lines)) -> String = switch r { MkSumIn(n, ok) => showInt(n); NoSum(at, line, no) => refusal(at, line); }
 function report(lines : List<String>) -> String = textOf(lines, recover(lines))
 
