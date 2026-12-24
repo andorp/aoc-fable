@@ -229,7 +229,7 @@ data Stage { MkStage(half : Wire, made : Wire, passed : Wire, next : Wire) }
 A gate is found by its output, in a search tree (`lib/tab.fab`, as in part 1), and `x AND y` may be written `y AND x`. The tree isn't trusted: each entry carries the proof that it is a gate of the device (`Listed<Gate>(gs)`), and a wrong tree only makes
 look-ups miss.
 
-`rowAdds` turns a row that passes into derivations: if x, y and the carry wire carry p, q and u, then z carries `xor(xor(p, q), u)` and the next carry wire the new carry. The arithmetic of one column is a proof by eight cases, with the numbers above it unknown:
+`rowAdds` turns a row that passes into derivations: if x, y and the carry wire carry p, q and u, then z carries `xor(xor(p, q), u)` and the next carry wire the new carry. The arithmetic of one column has nothing to do with wires, so it is in [`lib/fulladder.fab`](../../lib/fulladder.fab): a proof by eight cases, with the numbers above it unknown:
 
 ```fable
 erased function addBit(p : Bool, q : Bool, u : Bool, x : Int, y : Int, n : Int) -> (e : Id<Int>[n, x + y + bitInt(carryBit(p, q, u))])
@@ -259,7 +259,7 @@ The naive way tries every set of four pairs: about 222^8 / 384, some 10^16, and 
 **Let the bit say what must change.** Where the wires don't meet, some XOR gate must still be the one that makes z_i. Choose it, say with inputs u and v. Then `half` has to write to u, the carry gate to v and the XOR gate to z_i. Each of these is right already or needs one definite
 exchange, since only one gate writes to that wire. The same for the OR gate. So a broken bit costs at most two attempts per gate, and more than four exchanges end an attempt.
 
-Our first version tried to exchange each of the bit's gates with every other gate and kept what made the bit right. It found our answer. On random narrow adders it refused devices that can be repaired, when one bit needs two exchanges at once. The choice of a gate makes both together.
+Our first version tried to exchange each of the bit's gates with every other gate and kept what made the bit right. It found our answer. But a bit that needs two exchanges can't become right after one, and such devices were refused: of 89 random adders of 5 to 20 bits that the search above answers, the first version refused 45. The choice of a gate makes both exchanges together.
 
 The first version of the new search also reset all outputs after each attempt: 4.7 s for a 99-bit adder. Undoing only the attempt's own exchanges takes 0.27 s.
 
@@ -283,7 +283,7 @@ The puzzle promises that there is one. What we do about it:
 
 - the search goes through *all* its choices, and refuses if it meets two different sets of names, or if fewer than four swaps are enough (`cases/adder-two-answers`, `cases/adder-three-swaps`);
 - [`reference/allpairs.py`](reference/allpairs.py) tries all 51,975 sets of four disjoint pairs of a 3-bit adder on all 64 inputs. Of 100 random devices (seeds 100 to 199) we answered 74, each with the only set of names there is. We refused the other 26. 16 of those had one answer too, so we refuse more than we must;
-- [`reference/part2.py`](reference/part2.py) finds our answer in another way: it simulates 256 pairs of numbers at once, takes the lowest wrong z wire and tries exchanges, with no idea of what an adder looks like inside.
+- [`reference/part2.py`](reference/part2.py) finds our answer in another way: it simulates 256 pairs of numbers at once, takes the lowest wrong z wire and tries exchanges, with no idea of what an adder looks like inside. It has the weakness of our first version: every single exchange must make a wire right. It finds nothing for `cases/adder-3`, for example. So `sweep2.py` compares with what the generator exchanged, and uses `part2.py` only to test that the answer adds.
 
 A proof would have to refute every other set, for which we know no short certificate.
 
@@ -301,8 +301,8 @@ Each test that a proof uses, weakened in a copy (with its restatement in the pro
 | the sum in the specification reads x twice | `addsOf` |
 | the screen shows the names pair by pair | `printed` |
 
-Mistakes that the specification and the program share pass the proofs. Sorting backwards in both prints `z00,t1q,rj5,…` for `cases/adder-5`, and dropping "at most one such pair" changes no answer at all. The pins refuse both. The text's own example is a device that computes a
-bitwise AND, which our search can't repair, but the specification's words fit it, so it is pinned: `rewired` gives `x00>z00 x01>z01 …`, and the names are `z00,z01,z02,z05`. The order of digits and letters (`aa9` before `aaa`) doesn't matter on our input, where only z names have digits. It is pinned too.
+Mistakes that the specification and the program share pass the proofs. Sorting backwards in both prints `z00,t1q,rj5,…` for `cases/adder-5`, and dropping "at most one such pair" changes neither that answer nor our input's. The pins refuse both. The text's own example (`cases/example2`) is a device that computes a
+bitwise AND, with two swaps. The program refuses it, since it is no adder, but the specification's words fit it, so it is pinned: `rewired` gives `x00>z00 x01>z01 …`, and the names are `z00,z01,z02,z05`. The order of digits and letters (`aa9` before `aaa`) doesn't matter on our input, where only z names have digits. It is pinned too.
 
 ## What is *not* proven in part 2
 

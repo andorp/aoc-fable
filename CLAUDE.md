@@ -282,6 +282,8 @@ From 2024 Day 23: `byletter.fab` (`ByLetter<V>`, a value for each of the 26 lett
 From its part 2: `clique.fab` (`largest`: the largest list of candidates that are all linked, by a branch and bound proven to miss nothing: `OneLargest`, or `TwoLargest` for a tie; `anyLink`; lemmas about `Sub`: `subFilter`, `subPasses`,
 `subTrans`, `subWhole`), `inorder.fab` (`ascendingSub`/`subAscending`: the sets of things in xs are its `Sub`s; `eitherWay`, `ascendingOf`, `productUp`), `once.fab` (`lettersOnce`, `productOnce`, moved out of `byletter.fab` and `product.fab`: they load the counting modules).
 From 2024 Day 24: `alnum.fab` (`Alnum`, a letter or a digit, for names like `x00`: `alnumEq` with `alnumSound` and `alnumRefl`, `alnumCode` from 0 to 35, `alnumOf`, a guess that computes in types).
+From its part 2: `fulladder.fab` (one column of a binary addition: `sumBit`, `carryBit` and `addBit`, the sum bit in front of the rest is the sum, for any integers above; `halfBit` for the lowest
+column; `bothSym`, `eitherSym`: the two inputs of a gate in either order).
 Days 7–12 import every general helper from there; what stays in a day is about its puzzle. Import from it
 before writing a helper again. `lib/README.md` has the full list and what couldn't be copied (the
 `Int` laws).
@@ -2525,7 +2527,7 @@ effect function main() -{IO}-> Unit {
 - **Give a lemma the conjunction written out, not the test's name.** `andLI(andRI(ok))` on `ok : IsTrue(rowOk(…))` is `cannot unify IsTrue(rowOk(gs, t, r, x, y, c, z)) with IsTrue(both(?a, both(…, ?b)))` (2026 Day 10 part 2's rule). Instead of writing every
   implicit out, state the hypothesis of the helper as `IsTrue(both(A, both(B, …)))` and pass `ok` as it is: the call converts, and `andLI`/`andRI` need no implicits inside.
 - **Make the inputs a function to say "for any input"**: `valued(v, d)` replaces the start values by v's, and part 1's relation and theorems about one device apply to `valued(v, d)` for an unknown v. Only a certificate that listed values has to be replaced.
-- **An answer that the input confirms can come from an incomplete search.** Ours needed one exchange at a time to make a bit right; the input was fine, random narrow adders weren't. Let the generator return what it did, so that a sweep can tell "refused, though there is an answer" from a deserved refusal.
+- **An answer that the input confirms can come from an incomplete search.** Ours wanted each exchange to make a whole bit right; the input was fine, 45 of 89 random adders weren't. Let the generator return what it did, so that a sweep can tell "refused, though there is an answer" from a deserved refusal.
 - **Test an unproven uniqueness by enumeration on the smallest instance that has room for the question** (12 gates: 51,975 sets of four pairs, half a second each). It also shows how often the promise fails, here through swaps that change nothing (the two inputs of an OR gate).
 - **Undo what an attempt changed, not the whole state**: 4.7 s to 0.27 s on 99 bits.
 - `Row` once more (2026 Day 9). `i++` is ``parse error: expected an assignment step `i = ...` in the `for` header``: write `i = i + 1`.

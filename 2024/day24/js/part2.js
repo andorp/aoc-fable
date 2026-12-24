@@ -2496,6 +2496,18 @@ function decidedOr(db, dc) {
   }
 }
 
+function bitInt(u) {
+  return u ? 1n : 0n;
+}
+
+function sumBit(p, q, u) {
+  return xor(xor(p, q), u);
+}
+
+function carryBit(p, q, u) {
+  return either(both(p, q), both(xor(p, q), u));
+}
+
 function $n$d$n$d$d$n$d$n$d$dlib$dnat$m$natEq($p0, $p1) {
   while (true) {
     let a = $p0;
@@ -7300,18 +7312,6 @@ function adderOk(ss, gs, t, c, rows, xs, ys, names) {
 } }
     }
   }
-}
-
-function bitInt(u) {
-  return u ? 1n : 0n;
-}
-
-function sumBit(p, q, u) {
-  return xor(xor(p, q), u);
-}
-
-function carryBit(p, q, u) {
-  return either(both(p, q), both(xor(p, q), u));
 }
 
 function noGate(o) {

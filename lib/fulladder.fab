@@ -1,0 +1,41 @@
+// lib/fulladder.fab: one column of a binary addition, as `Bool`s, and the number it stands for.
+//
+//     import { bothSym, eitherSym, bitInt, sumBit, carryBit, addBit, halfBit } from "../../lib/fulladder.fab"
+//
+// Written here (2024 Day 24 part 2, a circuit that adds). A number is read lowest bit first: bit + 2 * (the rest), on `Int`.
+//
+//   - F1: `bothSym`, `eitherSym`: the order of two inputs doesn't matter (`xorSym` is in lib/prop.fab). They would belong there too; they are here
+//     because every day loads that module.
+//   - F2: a full adder. `sumBit(p, q, u)` and `carryBit(p, q, u)` are what one column gives for two bits and a carry in, as the usual gates compute it.
+//     `addBit`: if n is x + y with this column's carry added, then the sum bit in front of n is the sum of the two longer numbers and the carry in.
+//     x, y and n are any integers, so an induction over the bits uses it once per column.
+//   - F3: `halfBit`, the same for the lowest column, which has no carry in.
+
+import { Id, Refl, cong } from "fable:id"
+import { both, either, xor } from "./prop.fab"
+
+// F1
+erased function bothSym(u : Bool, v : Bool) -> Id<Bool>[both(u, v), both(v, u)] { if (u) { if (v) { return Refl; } return Refl; } if (v) { return Refl; } return Refl; }
+erased function eitherSym(u : Bool, v : Bool) -> Id<Bool>[either(u, v), either(v, u)] { if (u) { if (v) { return Refl; } return Refl; } if (v) { return Refl; } return Refl; }
+
+// F2
+function bitInt(u : Bool) -> Int = u ? 1 : 0
+function sumBit(p : Bool, q : Bool, u : Bool) -> Bool = xor(xor(p, q), u)
+function carryBit(p : Bool, q : Bool, u : Bool) -> Bool = either(both(p, q), both(xor(p, q), u))
+erased function addBit(p : Bool, q : Bool, u : Bool, x : Int, y : Int, n : Int) -> (e : Id<Int>[n, x + y + bitInt(carryBit(p, q, u))])
+    -> Id<Int>[(sumBit(p, q, u) ? 1 : 0) + 2 * n, ((p ? 1 : 0) + 2 * x) + ((q ? 1 : 0) + 2 * y) + bitInt(u)] {
+  if (p) {
+    if (q) { if (u) { return (e) => cong((z : Int) => 1 + 2 * z, e); } return (e) => cong((z : Int) => 0 + 2 * z, e); }
+    if (u) { return (e) => cong((z : Int) => 0 + 2 * z, e); } return (e) => cong((z : Int) => 1 + 2 * z, e);
+  }
+  if (q) { if (u) { return (e) => cong((z : Int) => 0 + 2 * z, e); } return (e) => cong((z : Int) => 1 + 2 * z, e); }
+  if (u) { return (e) => cong((z : Int) => 1 + 2 * z, e); } return (e) => cong((z : Int) => 0 + 2 * z, e);
+}
+
+// F3
+erased function halfBit(p : Bool, q : Bool, x : Int, y : Int, n : Int) -> (e : Id<Int>[n, x + y + bitInt(both(p, q))]) -> Id<Int>[(xor(p, q) ? 1 : 0) + 2 * n, ((p ? 1 : 0) + 2 * x) + ((q ? 1 : 0) + 2 * y)] {
+  if (p) { if (q) { return (e) => cong((z : Int) => 0 + 2 * z, e); } return (e) => cong((z : Int) => 1 + 2 * z, e); }
+  if (q) { return (e) => cong((z : Int) => 1 + 2 * z, e); } return (e) => cong((z : Int) => 0 + 2 * z, e);
+}
+
+export { bothSym, eitherSym, bitInt, sumBit, carryBit, addBit, halfBit }

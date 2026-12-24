@@ -34,6 +34,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/beyond-doubles` | `590304817557960392705` | same | same |
 | `cases/capital-name` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
 | `cases/empty` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/example2` | `9` | same | same |
 | `cases/gap` | `refused: a wire that starts with z never gets a value, or a number is left out between two of them` | same | same |
 | `cases/inputs-later` | `3` | same | same |
 | `cases/long-name` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
@@ -84,6 +85,7 @@ Each case runs three ways: `fable run` (the reference), the plain build `js/part
 | `cases/beyond-doubles` | `refused: found no four swaps that make it add` | same | same |
 | `cases/capital-name` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
 | `cases/empty` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |
+| `cases/example2` | `refused: found no four swaps that make it add` | same | same |
 | `cases/gap` | `refused: found no four swaps that make it add` | same | same |
 | `cases/inputs-later` | `refused: found no four swaps that make it add` | same | same |
 | `cases/long-name` | `refused: not a section of lines like x00: 1, an empty line, and a section of lines like x00 AND y00 -> z00` | same | same |

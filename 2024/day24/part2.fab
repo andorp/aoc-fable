@@ -31,7 +31,8 @@ import { arrayNew, arrayFill, arrayLength, arrayGetOr, arrayPush, arraySet, arra
 import { hashMapNew, hashMapGet, hashMapGetOr, hashMapSet } from "fable:hashmap"
 import { IsTrue, Absurd, trivial, whenTrue } from "fable:prop"
 import { Id, Refl, cong, trans, sym } from "fable:id"
-import { both, either, not, notBoth, eqB, eqTrans, eqSymm, eqRefl, andL, andR, andI, andLI, andRI, boolSame, xor } from "../../lib/prop.fab"
+import { both, either, not, notBoth, eqB, eqTrans, eqSymm, eqRefl, andL, andR, andI, andLI, andRI, idIsTrue, boolSame, xor, xorSym } from "../../lib/prop.fab"
+import { bothSym, eitherSym, bitInt, sumBit, carryBit, addBit, halfBit } from "../../lib/fulladder.fab"
 import { transport } from "../../lib/id.fab"
 import { Elem, Here, There, Listed, MkListed, listedAll, Whole, elemMap, elemUnmap, From, MkFrom } from "../../lib/elem.fab"
 import { allWith, allWithElem, allPairs, anyWith, anyFound, Found, MkFound } from "../../lib/pairs.fab"
@@ -157,20 +158,16 @@ erased function foundGate(gs : List<Gate>, o : Option<Listed<Gate>(gs)>, g : Gat
   Some(l) => switch l { MkListed(i, given) => (h) => transport((z : Gate) => Elem<Gate>[z, gs], gateSound(i, g)(h))(given); };
 }
 erased function outputSwap(k : Kind, u : Bool, v : Bool) -> Id<Bool>[output(k, u, v), output(k, v, u)] = switch k {
-  AndGate => andSwap(u, v); OrGate => orSwap(u, v); XorGate => xorSwap2(u, v);
+  AndGate => bothSym(u, v); OrGate => eitherSym(u, v); XorGate => xorSym(u, v);
 }
-erased function andSwap(u : Bool, v : Bool) -> Id<Bool>[both(u, v), both(v, u)] { if (u) { if (v) { return Refl; } return Refl; } if (v) { return Refl; } return Refl; }
-erased function orSwap(u : Bool, v : Bool) -> Id<Bool>[either(u, v), either(v, u)] { if (u) { if (v) { return Refl; } return Refl; } if (v) { return Refl; } return Refl; }
-erased function xorSwap2(u : Bool, v : Bool) -> Id<Bool>[xor(u, v), xor(v, u)] { if (u) { if (v) { return Refl; } return Refl; } if (v) { return Refl; } return Refl; }
 erased function through(ss : List<Start>, gs : List<Gate>, t : Tab<Wire, Listed<Gate>(gs)>, k : Kind, a : Wire, b : Wire, c : Wire, u : Bool, v : Bool, ha : Carries(MkDevice(ss, gs))[a, u], hb : Carries(MkDevice(ss, gs))[b, v],
     h : IsTrue(wired(gs, t, k, a, b, c))) -> Carries(MkDevice(ss, gs))[c, output(k, u, v)] =
   throughBy(ss, gs, source(gs, t, c), k, a, b, c, u, v, ha, hb, isGate(gs, source(gs, t, c), MkGate(a, k, b, c)), Refl, h)
 erased function throughBy(ss : List<Start>, gs : List<Gate>, o : Option<Listed<Gate>(gs)>, k : Kind, a : Wire, b : Wire, c : Wire, u : Bool, v : Bool, ha : Carries(MkDevice(ss, gs))[a, u], hb : Carries(MkDevice(ss, gs))[b, v],
     s : Bool, e : Id<Bool>[isGate(gs, o, MkGate(a, k, b, c)), s], h : IsTrue(s ? true : isGate(gs, o, MkGate(b, k, a, c)))) -> Carries(MkDevice(ss, gs))[c, output(k, u, v)] {
-  if (s) { return FromGate(k, foundGate(gs, o, MkGate(a, k, b, c))(idTrue(isGate(gs, o, MkGate(a, k, b, c)), e)), ha, hb); }
+  if (s) { return FromGate(k, foundGate(gs, o, MkGate(a, k, b, c))(idIsTrue(isGate(gs, o, MkGate(a, k, b, c)), e)), ha, hb); }
   return transport((z : Bool) => Carries(MkDevice(ss, gs))[c, z], outputSwap(k, v, u))(FromGate(k, foundGate(gs, o, MkGate(b, k, a, c))(h), hb, ha));
 }
-erased function idTrue(b : Bool, e : Id<Bool>[b, true]) -> IsTrue(b) = transport((z : Bool) => IsTrue(z), sym(e))(trivial)
 
 // Helper: a wire that starts with a value carries the bit v gives it
 erased function startCarries(ss : List<Start>, gs : List<Gate>, v : (Wire) -> Bool, x : Wire, h : IsTrue(begins(ss)(x))) -> Carries(MkDevice(map(revalued(v), ss), gs))[x, v(x)] =
@@ -189,20 +186,6 @@ erased function startWas(d : Device, v : (Wire) -> Bool, w : Wire, u : Bool, f :
 }
 erased function startOn(d : Device, s : Start, m : Elem<Start>[s, d.starts]) -> OnDevice(d)[s.w] = startOnBy(d, s)(m)
 erased function startOnBy(d : Device, s : Start) -> (m : Elem<Start>[s, d.starts]) -> OnDevice(d)[s.w] = switch s { MkStart(w, u) => (m) => OfStart(m); }
-
-// One bit of the addition, for the numbers read so far: eight cases
-function bitInt(u : Bool) -> Int = u ? 1 : 0
-function sumBit(p : Bool, q : Bool, u : Bool) -> Bool = xor(xor(p, q), u)
-function carryBit(p : Bool, q : Bool, u : Bool) -> Bool = either(both(p, q), both(xor(p, q), u))
-erased function addBit(p : Bool, q : Bool, u : Bool, x : Int, y : Int, n : Int) -> (e : Id<Int>[n, x + y + bitInt(carryBit(p, q, u))])
-    -> Id<Int>[(sumBit(p, q, u) ? 1 : 0) + 2 * n, ((p ? 1 : 0) + 2 * x) + ((q ? 1 : 0) + 2 * y) + bitInt(u)] {
-  if (p) {
-    if (q) { if (u) { return (e) => cong((z : Int) => 1 + 2 * z, e); } return (e) => cong((z : Int) => 0 + 2 * z, e); }
-    if (u) { return (e) => cong((z : Int) => 0 + 2 * z, e); } return (e) => cong((z : Int) => 1 + 2 * z, e);
-  }
-  if (q) { if (u) { return (e) => cong((z : Int) => 0 + 2 * z, e); } return (e) => cong((z : Int) => 1 + 2 * z, e); }
-  if (u) { return (e) => cong((z : Int) => 1 + 2 * z, e); } return (e) => cong((z : Int) => 0 + 2 * z, e);
-}
 
 // Helper: some bits that the names show, and the number they are
 data Reading(d : Device, names : List<Wire>, n : Int) { MkReading(bits : List<Bool>, ok : Combined(d)[names, bits], value : Id<Int>[numberOf(bits), n]) }
@@ -274,10 +257,6 @@ erased function firstBit(ss : List<Start>, gs : List<Gate>, t : Tab<Wire, Listed
 erased function firstOf(d : Device, z : Wire, more : List<Wire>, p : Bool, q : Bool, x : Int, y : Int, all : Numbered(d, Cons(z, more)), hz : Carries(d)[z, xor(p, q)], r : Reading(d, more, x + y + bitInt(both(p, q))))
     -> Shows(d, Cons(z, more), ((p ? 1 : 0) + 2 * x) + ((q ? 1 : 0) + 2 * y)) = switch r {
   MkReading(bits, ok, value) => MkShows(xor(p, q), bits, ThenBit(hz, ok), all, halfBit(p, q, x, y, numberOf(bits))(value));
-}
-erased function halfBit(p : Bool, q : Bool, x : Int, y : Int, n : Int) -> (e : Id<Int>[n, x + y + bitInt(both(p, q))]) -> Id<Int>[(xor(p, q) ? 1 : 0) + 2 * n, ((p ? 1 : 0) + 2 * x) + ((q ? 1 : 0) + 2 * y)] {
-  if (p) { if (q) { return (e) => cong((z : Int) => 0 + 2 * z, e); } return (e) => cong((z : Int) => 1 + 2 * z, e); }
-  if (q) { return (e) => cong((z : Int) => 1 + 2 * z, e); } return (e) => cong((z : Int) => 0 + 2 * z, e);
 }
 
 // ---------------------------------------------------------------------------
